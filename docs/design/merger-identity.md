@@ -43,6 +43,6 @@ It does not create checks, edit rulesets, or bypass the required check.
 
 ## Residual limits
 
-- The verify report is consumed from a workflow artifact; it is not yet independently signed.
+- The verify report is signed with the evidence key and verified before merge.
 - A ledger receipt is not yet attached to the report.
-- Auto-merge workflow is not enabled; the script is manual until the report/ledger binding is signed.
+- Auto-merge is enabled after a successful verdict and a signed report; the ledger remains per-run.

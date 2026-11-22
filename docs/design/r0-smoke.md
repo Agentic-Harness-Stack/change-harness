@@ -1,4 +1,6 @@
-# R0 Verdict Smoke — 2026-11-22
+# R0 Verdict Smoke — 2026-11-22 (Historical)
+
+> Historical pre-split smoke. Current required verdict uses the trusted verifier; see `docs/design/trusted-verifier.md`.
 
 Manual `workflow_dispatch` runs of `.github/workflows/verdict.yml`. Required check is not enabled.
 

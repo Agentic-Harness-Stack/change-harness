@@ -1,4 +1,6 @@
-# Final Multi-Role Audit — 2026-11-22
+# Final Multi-Role Audit — 2026-11-22 (Historical)
+
+> Historical pre-remediation audit. See `2026-11-22-trusted-verifier-p0.md` for fixes and residual limits.
 
 ## Verdict
 

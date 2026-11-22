@@ -43,7 +43,7 @@ merge job (separate)
 ## Remaining limits (post-v0.1)
 
 - Raw tests run in the unprivileged PR job; test results are not independently attested beyond run/artifact binding.
-- Verify report is not separately signed; ledger is per-run, not persistent.
+- Verify report is signed; ledger is per-run, not persistent.
 - No `merge_group` candidate-tree re-gating.
 - Root bypass remains a manual admin bypass; no RootApproval automation.
 - No hidden-test oracle for adversarial code.
