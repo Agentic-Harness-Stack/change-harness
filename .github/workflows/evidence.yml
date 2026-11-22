@@ -1,0 +1,39 @@
+name: evidence
+
+on:
+  pull_request:
+
+concurrency:
+  group: evidence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Generate raw evidence (no secrets)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          PYTHONPATH=src python3 scripts/ci_evidence.py \
+            --repo . \
+            --slug "${{ github.repository }}" \
+            --pr "${{ github.event.pull_request.number }}" \
+            --base "$BASE" \
+            --head "$HEAD" \
+            --policy policies/change-harness.policy.json \
+            --out "$RUNNER_TEMP/evidence-raw.json" \
+            --test-command "python3 -m unittest discover -s tests" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: evidence-raw
+          path: ${{ runner.temp }}/evidence-raw.json
+          if-no-files-found: error

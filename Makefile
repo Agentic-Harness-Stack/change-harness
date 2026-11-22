@@ -1,7 +1,7 @@
 .PHONY: test validate
 
 test:
-	python -m unittest discover -s tests -v
+	PYTHONPATH=src python -m unittest discover -s tests -v
 
 validate:
-	python -m unittest tests.test_schemas -v
+	PYTHONPATH=src python -m unittest tests.test_schemas -v
