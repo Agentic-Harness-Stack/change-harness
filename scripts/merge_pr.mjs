@@ -56,6 +56,9 @@ const pullResponse = await fetch(`${apiBase}/repos/${repo}/pulls/${pr}`, { heade
 if (!pullResponse.ok) fail(`pull request fetch failed: ${pullResponse.status}`);
 const pull = await pullResponse.json();
 if (pull.head.sha !== head) fail("report head does not match current PR head");
+if (pull.base.sha !== report.inputs?.base_sha) fail("report base does not match current PR base");
+if (pull.base.ref !== "main") fail("PR base is not main");
+if (pull.head.repo?.full_name !== repo) fail("fork PR cannot auto-merge");
 
 const checksResponse = await fetch(
   `${apiBase}/repos/${repo}/commits/${head}/check-runs?check_name=change-harness/verdict&per_page=100`,
@@ -64,7 +67,11 @@ const checksResponse = await fetch(
 if (!checksResponse.ok) fail(`verdict check fetch failed: ${checksResponse.status}`);
 const checks = await checksResponse.json();
 const verdict = (checks.check_runs || []).find(
-  (run) => run.name === "change-harness/verdict" && run.app?.id === 5871655 && run.conclusion === "success",
+  (run) =>
+    run.name === "change-harness/verdict" &&
+    run.app?.id === 5871655 &&
+    run.conclusion === "success" &&
+    run.external_id === report.external_id,
 );
 if (!verdict) fail("no successful App-owned verdict for the current head");
 
