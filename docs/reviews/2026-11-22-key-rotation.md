@@ -27,14 +27,14 @@ permit:   sha256:1d690c748027852af9d977d4d258596b1b09ce46a0ed95c4f11690e963d5677
 
 ## Old keys
 
-Old App keys remain listed in GitHub App settings until explicitly deleted. Old evidence/permit keys are no longer used by Actions secrets. Old local private-key files are removed after verification.
+Old App keys were deleted after the new installation tokens were verified. Old evidence/permit keys are no longer used by Actions secrets. Local private-key files were removed.
 
 ## Gate state
 
-- required `change-harness/verdict`: removed
-- auto-merge: disabled
-- `test`: remains required
-- v0.1: HOLD until the trusted verifier is rebuilt
+- required `change-harness/verdict`: active after trusted verifier smoke
+- auto-merge: active on successful signed report
+- `test`: required
+- v0.1: trusted-verifier preview
 
 ## Next rotation
 

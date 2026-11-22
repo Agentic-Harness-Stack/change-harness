@@ -20,6 +20,8 @@ function fail(message) {
 if (!repo || !pr || !reportPath) fail("--repo, --pr, --report are required");
 const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
 if (report.verdict !== "PASS") fail("verify report is not PASS");
+if (report.conclusion !== "success") fail("verify report conclusion is not success");
+if (report.verification?.signatures_verified !== true) fail("signatures are not verified");
 if (report.consumption?.consumed !== true) fail("permit is not consumed");
 if (report.authorizes_merge !== false) fail("report must not itself authorize merge");
 const head = report.inputs?.head_sha;

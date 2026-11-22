@@ -6,7 +6,7 @@ English | [简体中文](README.zh-CN.md)
 
 > **Status: design-stage, experimental red mode. Not production-safe.**
 >
-> v0.1 targets **GitHub.com only**. The repository currently contains the design, JSON schemas, a structural verifier, a CLI skeleton, and schema tests. The gate, GitHub adapter, permit ledger, and auto-merge path are **not implemented yet**.
+> v0.1 targets **GitHub.com only**. It implements a split trusted verifier, an App-owned required verdict, cosign-signed evidence and permit, a signed verdict report, and auto-merge with a separate merger identity. The permit ledger is per-run; GitLab/Gerrit adapters and `merge_group` are post-v0.1.
 >
 > Red mode means: L5 autonomy, no per-PR human approval, no blocking launch gate, and a solo 1-of-1 offline root. Use it only on repositories you can restore from scratch. Key loss may be unrecoverable. The App may hold `contents: write` and can push; protection depends on rulesets and audit. LLM reviewers remain prompt-injectable; machine checks must carry the verdict.
 
@@ -27,7 +27,7 @@ Existing tools answer "did CI pass?" They do not answer:
 
 Change Harness is an **admission controller** for source changes. It sits between your agents and your forge.
 
-Target v0.1 pipeline (**not implemented yet**):
+Target v0.1 pipeline (implemented for GitHub preview):
 
 ```text
 ChangeSet -> EvidenceBundle -> PolicyDecision -> MergePermit -> Merge -> Receipt
@@ -53,7 +53,7 @@ v0.1 is **GitHub.com only**. GitLab and Gerrit are design notes, not implementat
 
 1. **Two-phase, exact-tree binding.** Admission binds the PR head and evidence; consumption binds the merge-queue candidate tree. A head-only approval is never permission to merge a different tree.
 2. **Verdicts are computed, not asserted.** The gate recomputes digests and verdicts, derives risk from the base-tree policy plus the real diff, rejects test edits as evidence for behavior changes, and treats missing evidence as INCOMPLETE (deny). Agent self-reports are inputs, never authority.
-3. **A constitutional root, not a super-admin.** Humans leave per-PR review but retain offline keys, policy, revocation, budget, and freeze. C0 changes (gate, policy, root, agent permissions, signing keys) require a signed `RootApproval`; agents never auto-merge the rules that govern agents.
+3. **A constitutional root, not a super-admin.** Humans leave per-PR review but retain offline keys, policy, revocation, budget, and freeze. C0 changes (gate, policy, root, agent permissions, signing keys) are hard-failed by the gate; the solo root uses an audited ruleset bypass. RootApproval automation is post-v0.1.
 4. **Composition over replacement.** Native merge queues, existing agents, CI, Sigstore, and OPA stay. Seats are roles; adapters are vendors; the gate is one lightweight check, not a platform migration.
 5. **Tamper-evident receipts, not "proof".** Single-use permits use compare-and-swap on a protected git ref. The ledger records `issued -> consumed -> merged`. With `contents: write`, it is tamper-evident, not tamper-proof.
 
@@ -75,22 +75,24 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | RFC, threat model, C0/root design, review findings | written |
 | JSON schemas for contract, evidence, permit, decision, receipt, root approval | written |
 | `ch verify` structural report (head/tree/digest/tests) | working |
-| `ch why`, `ch observe`, cryptographic signature verification | not implemented |
+| `ch why`, `ch observe` | not implemented |
+| Cosign evidence/permit/report verification | working |
 | Schema, verifier, report, and ledger tests, CI | working |
 | GitHub App installation and check-run write | verified with the adjudicator app |
 | Solo 1-of-1 root key and public fingerprint | complete |
-| Verify report to check-run mapping | dry-run only; live publish not enabled |
+| Verify report to App-owned check-run | working |
 | Shadow on zeren/doc-harness | policy baseline and live open-PR report done |
 | Non-required PR policy shadow gate | working (GitHub Actions attribution) |
-| App-owned verdict gate | working for policy-only `action_required`; no success path |
+| App-owned verdict gate | working success/failure path |
 | Signed evidence verification (cosign, A1) | working locally |
 | Permit issuance and signing | working locally |
 | Required verdict check | v0.1 trusted verifier preview; signed report + required verdict + auto-merge |
-| Gate, required check, adapter | not implemented |
+| Trusted verifier + required verdict | working |
+| GitLab/Gerrit adapters | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | Ledger-backed verify report (read-only lookup) | working |
-| GitHub-ref permit ledger, append-only receipts | not implemented |
-| zeren / doc-harness pilot, auto-merge | not started |
+| GitHub-ref permit ledger, append-only receipts | not implemented; per-run local ledger |
+| zeren / doc-harness pilot | shadow reports only |
 
 **v0.1 target:** GitHub.com, L5 all-risk auto-merge (R0-R3), C0 root-only, no deploy/release automation, experimental red mode, no blocking launch gate.
 

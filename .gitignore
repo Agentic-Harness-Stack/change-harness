@@ -1,5 +1,6 @@
 # Secrets and keys
 *.pem
+!root/trustees.public.pem
 *.key
 *.p12
 *.pfx
