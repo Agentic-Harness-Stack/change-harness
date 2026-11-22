@@ -1,0 +1,6 @@
+# C0 paths require the root principal.
+/root/ @ralf003
+/.github/ @ralf003
+/spec/ @ralf003
+/core/gate/ @ralf003
+/upstream/ @ralf003
