@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+import unittest
+from datetime import UTC, datetime
+
+from change_harness.report import build_report, conclusion_for
+from test_verify import make_bundle, make_permit
+
+NOW = datetime(2026, 11, 22, tzinfo=UTC)
+
+
+class ConclusionTests(unittest.TestCase):
+    def test_failure(self) -> None:
+        self.assertEqual(conclusion_for(errors=["x"], signatures_verified=False, consumed=False), ("FAIL", "failure", 1))
+
+    def test_structural_only_is_incomplete(self) -> None:
+        self.assertEqual(
+            conclusion_for(errors=[], signatures_verified=False, consumed=False),
+            ("INCOMPLETE", "action_required", 3),
+        )
+
+    def test_pass_unconsumed_is_action_required(self) -> None:
+        self.assertEqual(
+            conclusion_for(errors=[], signatures_verified=True, consumed=False),
+            ("PASS", "action_required", 4),
+        )
+
+    def test_pass_consumed_is_success(self) -> None:
+        self.assertEqual(
+            conclusion_for(errors=[], signatures_verified=True, consumed=True),
+            ("PASS", "success", 0),
+        )
+
+
+class ReportTests(unittest.TestCase):
+    def test_report_is_not_merge_authority(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        report = build_report(bundle, permit, [], now=NOW)
+        self.assertFalse(report["authorizes_merge"])
+        self.assertEqual(report["conclusion"], "action_required")
+        self.assertEqual(report["verdict"], "INCOMPLETE")
+        self.assertTrue(report["external_id"].startswith("chv1:"))
+        self.assertTrue(report["report_digest"].startswith("sha256:"))
+
+    def test_external_id_is_stable(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        first = build_report(bundle, permit, [], now=NOW)
+        second = build_report(bundle, permit, [], now=NOW)
+        self.assertEqual(first["external_id"], second["external_id"])
+        self.assertNotEqual(first["report_id"], second["report_id"])
+
+
+if __name__ == "__main__":
+    unittest.main()
