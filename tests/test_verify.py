@@ -138,6 +138,24 @@ class VerifyTests(unittest.TestCase):
         permit["evidence_bundle_digest"] = "sha256:" + "0" * 64
         self.assertIn("permit evidence_bundle_digest does not match bundle", verify_documents(bundle, permit, now=NOW))
 
+    def test_repo_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        permit["repo"] = "Agentic-Harness-Stack/other"
+        self.assertIn("bundle repo does not match permit", verify_documents(bundle, permit, now=NOW))
+
+    def test_base_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        permit["base_sha"] = "d" * 40
+        self.assertIn("bundle base_sha does not match permit", verify_documents(bundle, permit, now=NOW))
+
+    def test_ci_oidc_head_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["ci_oidc"]["sha"] = "d" * 40
+        permit = make_permit(bundle)
+        self.assertIn("CI OIDC sha does not match bundle head", verify_documents(bundle, permit, now=NOW))
+
     def test_verify_files(self) -> None:
         bundle = make_bundle()
         permit = make_permit(bundle)

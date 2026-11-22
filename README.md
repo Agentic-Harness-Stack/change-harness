@@ -74,10 +74,11 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 |---|---|
 | RFC, threat model, C0/root design, review findings | written |
 | JSON schemas for contract, evidence, permit, decision, receipt, root approval | written |
-| `ch verify` structural checks (head/tree/digest/tests) | working |
+| `ch verify` structural report (head/tree/digest/tests) | working |
 | `ch why`, `ch observe`, cryptographic signature verification | not implemented |
-| Schema and verifier tests, CI | working |
+| Schema, verifier, report, and ledger tests, CI | working |
 | GitHub App installation and check-run write | verified with the adjudicator app |
+| Verify report to check-run mapping | dry-run only; live publish not enabled |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | GitHub-ref permit ledger, append-only receipts | not implemented |

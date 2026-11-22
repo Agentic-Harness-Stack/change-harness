@@ -78,10 +78,11 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 |---|---|
 | RFC、威胁模型、C0/root 设计、review findings | 已写 |
 | contract/evidence/permit/decision/receipt/root-approval JSON Schema | 已写 |
-| `ch verify` 结构校验（head/tree/digest/tests） | 可用 |
+| `ch verify` 结构报告（head/tree/digest/tests） | 可用 |
 | `ch why`、`ch observe`、密码学签名验证 | 未实现 |
-| Schema/verifier 测试、CI | 可用 |
+| Schema/verifier/report/ledger 测试、CI | 可用 |
 | GitHub App 安装与 check-run 写入 | 已用 adjudicator app 验证 |
+| verify report → check-run 映射 | 仅 dry-run，未启用 live publish |
 | Gate、required check、adapter | 未实现 |
 | 本地单次消费 ledger（实验性、单机） | 可用 |
 | GitHub ref permit ledger、append-only receipts | 未实现 |

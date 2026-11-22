@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .ledger import LocalLedger
+from .report import build_report, write_report
 from .verify import verify_files
 
 
@@ -20,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
     verify = sub.add_parser("verify", help="verify an evidence bundle and permit")
     verify.add_argument("--bundle", required=True, type=Path)
     verify.add_argument("--permit", required=True, type=Path)
+    verify.add_argument("--report-out", type=Path)
 
     why = sub.add_parser("why", help="explain a decision")
     why.add_argument("change")
@@ -41,14 +43,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "verify":
+        bundle = json.loads(args.bundle.read_text(encoding="utf-8"))
+        permit = json.loads(args.permit.read_text(encoding="utf-8"))
         errors = verify_files(args.bundle, args.permit)
-        report = {
-            "ok": not errors,
-            "scope": "structural-only; signatures are not cryptographically verified yet",
-            "errors": errors,
-        }
+        report = build_report(bundle, permit, errors)
+        if args.report_out:
+            write_report(args.report_out, report)
         print(json.dumps(report, indent=2, sort_keys=True))
-        return 0 if not errors else 1
+        return report["exit_code"]
 
     if args.command == "consume":
         permit = json.loads(args.permit.read_text(encoding="utf-8"))
@@ -67,3 +69,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(__version__)
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

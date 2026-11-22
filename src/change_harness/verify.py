@@ -49,6 +49,12 @@ def verify_documents(
 
     subject = bundle.get("subject", {})
     tests = bundle.get("tests", {})
+    if bundle.get("repo") != permit.get("repo"):
+        errors.append("bundle repo does not match permit")
+    if bundle.get("change_id") != permit.get("change_id"):
+        errors.append("bundle change_id does not match permit")
+    if subject.get("base_sha") != permit.get("base_sha"):
+        errors.append("bundle base_sha does not match permit")
     if subject.get("head_sha") != permit.get("head_sha"):
         errors.append("bundle head_sha does not match permit")
     if subject.get("tree_sha") != permit.get("head_tree_sha"):
@@ -59,6 +65,9 @@ def verify_documents(
         errors.append("bundle policy digest does not match permit")
     if permit.get("evidence_bundle_digest") != digest(bundle):
         errors.append("permit evidence_bundle_digest does not match bundle")
+    ci_oidc = bundle.get("ci_oidc", {})
+    if ci_oidc.get("sha") != subject.get("head_sha"):
+        errors.append("CI OIDC sha does not match bundle head")
 
     if tests.get("ran_on_head") is not True:
         errors.append("tests did not run on the exact head")

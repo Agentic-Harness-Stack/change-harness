@@ -1,63 +1,126 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 
-const appId = Number(process.env.GH_APP_ID);
-const installationId = Number(process.env.GH_INSTALLATION_ID);
-const privateKey = fs.readFileSync(process.env.GH_APP_KEY, "utf8");
-const repo = process.env.GH_REPO;
-const headSha = process.env.GH_HEAD_SHA;
-const name = process.env.GH_CHECK_NAME || "change-harness/verdict";
-const conclusion = process.env.GH_CONCLUSION || "neutral";
+const args = process.argv.slice(2);
+const reportPath = args.includes("--report") ? args[args.indexOf("--report") + 1] : null;
+const dryRun = args.includes("--dry-run");
+const checkName = "change-harness/verdict";
 
-if (!appId || !installationId || !repo || !headSha) {
-  console.error("GH_APP_ID, GH_INSTALLATION_ID, GH_REPO, GH_HEAD_SHA are required");
-  process.exit(2);
+function fail(message, code = 2) {
+  console.error(message);
+  process.exit(code);
 }
 
-const base64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-const now = Math.floor(Date.now() / 1000);
-const header = base64url({ alg: "RS256", typ: "JWT" });
-const payload = base64url({ iat: now - 60, exp: now + 540, iss: appId });
-const signature = crypto
-  .sign("RSA-SHA256", Buffer.from(`${header}.${payload}`), privateKey)
-  .toString("base64url");
-const jwt = `${header}.${payload}.${signature}`;
+function deriveConclusion(report) {
+  if (report?.verification?.errors?.length) return "failure";
+  if (report?.verdict === "FAIL") return "failure";
+  if (report?.verdict === "INCOMPLETE") return "action_required";
+  if (report?.verdict !== "PASS") return "failure";
+  if (report?.verification?.signatures_verified !== true) return "action_required";
+  if (report?.consumption?.consumed !== true) return "action_required";
+  return "success";
+}
 
+if (!reportPath) fail("--report PATH is required");
+const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+if (report.schema !== "change-harness/verify-report/v0.1") fail("unexpected report schema");
+if (report.authorizes_merge !== false) fail("report must not authorize merge");
+if (!report.external_id) fail("report has no external_id");
+if (!report.report_digest) fail("report has no report_digest");
+const inputs = report.inputs || {};
+if (!inputs.repo || !inputs.head_sha) fail("report has no repo/head binding");
+
+const conclusion = deriveConclusion(report);
+if (report.conclusion !== conclusion) fail(`report conclusion mismatch: ${report.conclusion} != ${conclusion}`);
+
+const repo = inputs.repo;
+const headSha = inputs.head_sha;
+if (process.env.GH_REPO && process.env.GH_REPO !== repo) fail("GH_REPO does not match report");
+if (process.env.GH_HEAD_SHA && process.env.GH_HEAD_SHA !== headSha) fail("GH_HEAD_SHA does not match report");
+
+const body = {
+  name: checkName,
+  head_sha: headSha,
+  status: "completed",
+  conclusion,
+  external_id: report.external_id,
+  output: {
+    title: "Change Harness structural verification",
+    summary: "Structural-only verification. Not a merge decision.",
+    text: JSON.stringify({
+      report_digest: report.report_digest,
+      head_sha: headSha,
+      authorizes_merge: false,
+    }),
+  },
+};
+
+if (dryRun) {
+  console.log(JSON.stringify({ method: "POST", path: `/repos/${repo}/check-runs`, body }, null, 2));
+  process.exit(0);
+}
+
+const appId = Number(process.env.GH_APP_ID);
+const installationId = Number(process.env.GH_INSTALLATION_ID);
+const keyPath = process.env.GH_APP_KEY;
+if (!appId || !installationId || !keyPath) fail("GH_APP_ID, GH_INSTALLATION_ID, GH_APP_KEY are required");
+if (!fs.existsSync(keyPath)) fail("GH_APP_KEY path does not exist");
+
+const apiBase = process.env.GH_API_URL || "https://api.github.com";
 const apiHeaders = {
   Accept: "application/vnd.github+json",
   "X-GitHub-Api-Version": "2022-11-28",
 };
 
-const tokenResponse = await fetch(
-  `https://api.github.com/app/installations/${installationId}/access_tokens`,
-  {
-    method: "POST",
-    headers: { ...apiHeaders, Authorization: `Bearer ${jwt}` },
-  },
-);
-if (!tokenResponse.ok) {
-  console.error("token request failed", tokenResponse.status, await tokenResponse.text());
-  process.exit(1);
-}
+const privateKey = fs.readFileSync(keyPath, "utf8");
+const base64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const now = Math.floor(Date.now() / 1000);
+const header = base64url({ alg: "RS256", typ: "JWT" });
+const payload = base64url({ iat: now - 60, exp: now + 540, iss: appId });
+const signature = crypto.sign("RSA-SHA256", Buffer.from(`${header}.${payload}`), privateKey).toString("base64url");
+const jwt = `${header}.${payload}.${signature}`;
+
+const tokenResponse = await fetch(`${apiBase}/app/installations/${installationId}/access_tokens`, {
+  method: "POST",
+  headers: { ...apiHeaders, Authorization: `Bearer ${jwt}` },
+});
+if (!tokenResponse.ok) fail(`token request failed: ${tokenResponse.status}`, 3);
 const { token } = await tokenResponse.json();
 
-const checkResponse = await fetch(`https://api.github.com/repos/${repo}/check-runs`, {
-  method: "POST",
-  headers: { ...apiHeaders, Authorization: `Bearer ${token}` },
-  body: JSON.stringify({
-    name,
-    head_sha: headSha,
-    status: "completed",
-    conclusion,
-    output: {
-      title: "Change Harness bootstrap check",
-      summary: "App identity and check-run write path verified. Not a merge decision.",
-    },
-  }),
-});
-if (!checkResponse.ok) {
-  console.error("check-run request failed", checkResponse.status, await checkResponse.text());
-  process.exit(1);
+const authHeaders = { ...apiHeaders, Authorization: `Bearer ${token}` };
+const listUrl = `${apiBase}/repos/${repo}/commits/${headSha}/check-runs?check_name=${encodeURIComponent(checkName)}&filter=all&per_page=100`;
+const listResponse = await fetch(listUrl, { headers: authHeaders });
+if (!listResponse.ok) fail(`check-run list failed: ${listResponse.status}`, 4);
+const list = await listResponse.json();
+const matching = (list.check_runs || []).filter(
+  (run) => run.name === checkName && run.app?.id === appId && run.head_sha === headSha,
+);
+if (matching.length > 1) fail("multiple matching check-runs; refusing to create another", 5);
+if (matching.length === 1 && matching[0].external_id !== report.external_id) {
+  fail("conflicting check-run exists for this head; refusing to overwrite", 5);
 }
-const check = await checkResponse.json();
-console.log(JSON.stringify({ id: check.id, name: check.name, conclusion: check.conclusion, app: check.app.slug, head_sha: check.head_sha }, null, 2));
+
+let method = "POST";
+let requestPath = `/repos/${repo}/check-runs`;
+let response;
+if (matching.length === 1) {
+  method = "PATCH";
+  requestPath = `/repos/${repo}/check-runs/${matching[0].id}`;
+  const existing = matching[0];
+  const sameReport = (existing.output?.text || "").includes(report.report_digest);
+  if (existing.conclusion === conclusion && sameReport) {
+    console.log(JSON.stringify({ ok: true, state: "NOOP", id: existing.id, conclusion }, null, 2));
+    process.exit(0);
+  }
+}
+response = await fetch(`${apiBase}${requestPath}`, {
+  method,
+  headers: { ...authHeaders, "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+if (!response.ok) fail(`check-run ${method} failed: ${response.status}`, 4);
+const check = await response.json();
+if (check.app?.id !== appId || check.name !== checkName || check.head_sha !== headSha || check.conclusion !== conclusion) {
+  fail("published check-run does not match the requested identity/bindings", 4);
+}
+console.log(JSON.stringify({ ok: true, state: method === "PATCH" ? "UPDATED" : "CREATED", id: check.id, conclusion, app: check.app.slug }, null, 2));
