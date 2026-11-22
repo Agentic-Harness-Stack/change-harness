@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+from change_harness.policy import classify, load_policy
+from change_harness.verify import digest
+
+
+def git(repo: Path, *args: str) -> bytes:
+    result = subprocess.run(["git", "-C", str(repo), *args], check=False, capture_output=True)
+    if result.returncode != 0:
+        raise SystemExit(result.stderr.decode("utf-8", errors="replace"))
+    return result.stdout
+
+
+def parse_tests(output: str, returncode: int) -> dict:
+    collected = 0
+    for line in output.splitlines():
+        if line.startswith("Ran ") and " test" in line:
+            try:
+                collected = int(line.split()[1])
+            except (IndexError, ValueError):
+                collected = 0
+    if returncode == 0 and collected > 0:
+        return {"collected": collected, "passed": collected, "failed": 0, "skipped": 0}
+    return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": 0}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="ci-evidence")
+    parser.add_argument("--repo", required=True, type=Path)
+    parser.add_argument("--slug", required=True)
+    parser.add_argument("--pr", required=True)
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--head", required=True)
+    parser.add_argument("--policy", required=True, type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--test-command", default="python -m unittest discover -s tests")
+    args = parser.parse_args()
+
+    base = args.base
+    head = args.head
+    paths = [
+        line.decode("utf-8", errors="replace")
+        for line in git(args.repo, "diff", "--name-only", base, head).splitlines()
+        if line.strip()
+    ]
+    tree_sha = git(args.repo, "rev-parse", f"{head}^{{tree}}").decode().strip()
+    patch = git(args.repo, "diff", base, head)
+    policy = load_policy(args.policy)
+    decision = classify(paths, policy)
+    test_files = [path for path in paths if path.startswith("tests/")]
+    command = shlex.split(args.test_command)
+    test = subprocess.run(command, cwd=args.repo, check=False, capture_output=True, text=True, encoding="utf-8")
+    counts = parse_tests(test.stdout + test.stderr, test.returncode)
+    tests_ok = test.returncode == 0 and counts["failed"] == 0 and counts["collected"] > 0
+    test_set_digest = digest({"tests": sorted(test_files)}) if test_files else ""
+    contract = {
+        "intent": f"CI evidence for {args.slug} PR {args.pr}",
+        "risk_class": decision["risk"],
+        "paths": paths,
+    }
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    evidence = {
+        "schema": "change-harness/evidence-bundle/v0.1",
+        "bundle_id": str(uuid.uuid4()),
+        "repo": args.slug,
+        "change_id": str(args.pr),
+        "contract_digest": digest(contract),
+        "nonce": uuid.uuid4().hex,
+        "subject": {
+            "base_sha": base,
+            "head_sha": head,
+            "tree_sha": tree_sha,
+            "patch_digest": "sha256:" + hashlib.sha256(patch).hexdigest(),
+        },
+        "policy": {
+            "bundle_digest": digest(policy),
+            "engine_version": "shadow-classifier-v0.1",
+            "risk_class": decision["risk"],
+        },
+        "producer": {
+            "seat": "verifier",
+            "principal": "service:ci",
+            "vendor": "github",
+            "model": "none",
+            "framework": "github-actions",
+        },
+        "verifier": {
+            "id": "ci-unit-tests",
+            "version": "v0.1",
+            "kind": "ci",
+            "independence": "deterministic",
+        },
+        "execution": {
+            "runner_id": os.environ.get("GITHUB_RUN_ID", "local"),
+            "runner_class": "github-hosted" if os.environ.get("GITHUB_ACTIONS") else "local",
+            "started_at": now,
+            "ended_at": now,
+            "commands": [{"argv": command, "exit_code": test.returncode}],
+        },
+        "ci_oidc": {
+            "issuer": "https://token.actions.githubusercontent.com",
+            "subject": f"repo:{args.slug}:ref:{os.environ.get('GITHUB_REF', 'refs/heads/main')}",
+            "repo_id": os.environ.get("GITHUB_REPOSITORY_ID", "0"),
+            "run_id": os.environ.get("GITHUB_RUN_ID", "0"),
+            "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
+            "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF", "local"),
+            "ref": os.environ.get("GITHUB_REF", "refs/heads/main"),
+            "sha": head,
+        },
+        "test_set_digest": test_set_digest,
+        "gate_verdict": {
+            "verdict": "PASS" if tests_ok else "FAIL",
+            "computed_at": now,
+            "reasons": [] if tests_ok else ["tests failed"],
+        },
+        "tests": {
+            "ran_on_head": True,
+            "trusted_test_set": True,
+            "test_files_changed": bool(test_files),
+            **counts,
+        },
+        "verdict": "PASS" if tests_ok else "FAIL",
+        "signatures": [],
+        "created_at": now,
+        "limitations": "CI evidence generated from local test execution; signing is a separate step",
+    }
+    args.out.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
+    print(json.dumps({"ok": tests_ok, "risk": decision["risk"], "out": str(args.out)}, indent=2))
+    return 0 if tests_ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

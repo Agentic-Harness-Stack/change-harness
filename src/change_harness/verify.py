@@ -69,6 +69,8 @@ def verify_documents(
         errors.append("bundle test_set_digest does not match permit")
     if permit.get("phase") != "consumption":
         errors.append("permit phase is not consumption")
+    if permit.get("risk_class") == "C0":
+        errors.append("C0 change requires root approval")
     if permit.get("evidence_bundle_digest") != digest(bundle):
         errors.append("permit evidence_bundle_digest does not match bundle")
     ci_oidc = bundle.get("ci_oidc", {})

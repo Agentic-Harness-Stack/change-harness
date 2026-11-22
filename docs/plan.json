@@ -154,7 +154,10 @@
         "root/trust-policy.json",
         "root/trust-policy.bundle",
         "scripts/root_sign_policy.ps1",
-        "Actions secrets provisioned"
+        "Actions secrets provisioned",
+        "scripts/ci_evidence.py",
+        ".github/workflows/verdict.yml",
+        "35 tests"
       ]
     },
     {

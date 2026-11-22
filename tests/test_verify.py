@@ -168,6 +168,13 @@ class VerifyTests(unittest.TestCase):
         permit["risk_class"] = "R3"
         self.assertIn("bundle risk_class does not match permit", verify_documents(bundle, permit, now=NOW))
 
+    def test_c0_requires_root_approval(self) -> None:
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "C0"
+        permit = make_permit(bundle)
+        permit["risk_class"] = "C0"
+        self.assertIn("C0 change requires root approval", verify_documents(bundle, permit, now=NOW))
+
     def test_zero_tests_are_rejected(self) -> None:
         bundle = make_bundle()
         bundle["tests"].update({"collected": 0, "passed": 0, "failed": 0, "skipped": 0})
