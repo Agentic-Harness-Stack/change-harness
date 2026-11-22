@@ -4,7 +4,7 @@
 
 **R0: Required verdict check**
 
-Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. A manual dry-run and false-result drill remain before the check becomes required.
+Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. Manual success and C0-failure drills pass; required-check scope/PR trigger remains.
 
 ## Recently completed
 
@@ -29,7 +29,7 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 
 ## Blockers
 
-- R0 needs a workflow_dispatch dry-run and false-result drill. No credential blocker remains.
+- R0 needs a PR trigger and required-check scope decision; C0 PRs must not be silently bypassed.
 - Do not set `change-harness/verdict` required or fake `signatures_verified`.
 
 ## Decisions

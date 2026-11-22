@@ -157,7 +157,10 @@
         "Actions secrets provisioned",
         "scripts/ci_evidence.py",
         ".github/workflows/verdict.yml",
-        "35 tests"
+        "35 tests",
+        "docs/design/r0-smoke.md",
+        "App-owned success check 137230962266",
+        "App-owned C0 failure check 137231579417"
       ]
     },
     {
