@@ -54,7 +54,12 @@ def main() -> int:
 
     raw = json.loads(args.raw.read_text(encoding="utf-8-sig"))
     files = json.loads(args.files.read_text(encoding="utf-8-sig"))
-    paths = [item.get("filename", "") for item in files if item.get("filename")]
+    paths = []
+    for item in files:
+        if item.get("filename"):
+            paths.append(item["filename"])
+        if item.get("previous_filename"):
+            paths.append(item["previous_filename"])
     errors: list[str] = []
     subject = raw.get("subject", {})
     if raw.get("repo") != args.repo:

@@ -49,14 +49,31 @@ jobs:
         run: |
           PR=$(jq -r '.workflow_run.pull_requests[0].number // empty' "$GITHUB_EVENT_PATH")
           if [ -z "$PR" ]; then echo "no PR associated with run"; exit 1; fi
-          BASE=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/pulls/$PR" | jq -r '.base.sha')
+          PR_JSON=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls/$PR")
+          BASE=$(echo "$PR_JSON" | jq -r '.base.sha')
+          PR_HEAD=$(echo "$PR_JSON" | jq -r '.head.sha')
+          PR_BASE_REF=$(echo "$PR_JSON" | jq -r '.base.ref')
+          PR_HEAD_REPO=$(echo "$PR_JSON" | jq -r '.head.repo.full_name')
+          if [ "$PR_HEAD" != "$HEAD_SHA" ]; then echo "PR head moved; refusing stale verdict"; exit 1; fi
+          if [ "$PR_BASE_REF" != "main" ]; then echo "PR base is not main; refusing"; exit 1; fi
+          if [ "$PR_HEAD_REPO" != "${{ github.repository }}" ]; then echo "fork PR; refusing auto-merge"; exit 1; fi
           echo "pr=$PR" >> "$GITHUB_OUTPUT"
           echo "PR=$PR" >> "$GITHUB_ENV"
           echo "BASE=$BASE" >> "$GITHUB_ENV"
           echo "HEAD=$HEAD_SHA" >> "$GITHUB_ENV"
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/pulls/$PR/files?per_page=100" > "$RUNNER_TEMP/files.json"
+          : > "$RUNNER_TEMP/files.json"
+          echo '[]' > "$RUNNER_TEMP/files.json"
+          page=1
+          while [ "$page" -le 30 ]; do
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${{ github.repository }}/pulls/$PR/files?per_page=100&page=$page" > "$RUNNER_TEMP/page.json"
+            jq -s 'add' "$RUNNER_TEMP/files.json" "$RUNNER_TEMP/page.json" > "$RUNNER_TEMP/files.merged.json"
+            mv "$RUNNER_TEMP/files.merged.json" "$RUNNER_TEMP/files.json"
+            count=$(jq 'length' "$RUNNER_TEMP/page.json")
+            [ "$count" -lt 100 ] && break
+            page=$((page+1))
+          done
           ARTIFACT_ID=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" | jq -r '.artifacts[] | select(.name=="evidence-raw") | .id' | head -1)
           if [ -z "$ARTIFACT_ID" ]; then echo "raw evidence artifact missing"; exit 1; fi
