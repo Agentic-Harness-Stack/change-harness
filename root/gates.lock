@@ -12,13 +12,13 @@ app:
 gate:
   version: 0.1.0.dev0
   status: design-stage
-  commit: 56110655227a4848bf9eb1435245e36fe4dab660
+  commit: 705d9fc52ee2a2d46a0f7f81df3c4ce44a763e28
   verifier: src/change_harness/verify.py
-  verifier_digest: sha256:f8cf6895b8ca07f9554bc58fc655eeec744756bd11ce53220c41e71787964dcb
+  verifier_digest: sha256:4ceee7f034e641c512e3fb1075d345e5738f5cabc49deddbf8ae3e27e18fa0f2
 schemas:
   change-contract: sha256:0e95400459327d4d1a34526a8c36ae803952f6270dfd57a84e2b9e245b415062
   evidence-bundle: sha256:51ec973d25a8d29a3a04d7557862bcf8835534e8151aafcd3fc5ebc079a2f811
-  merge-permit: sha256:cb8a60562a66eb7560f7d43ed0108ce4be5d4b0bb90fffa9a701f9dcf40e1953
+  merge-permit: sha256:d7f97000bfef9fe1d2b62454974ceb55ea4ca88bcd2550dc6fe2657afefab4e7
   policy-decision: sha256:a5e3e4df127a84e4e059585e3ab6757d5366eedf0f78e15cb0d61b40325803da
   receipt: sha256:c74c4ed5c3d945b5525a6ab3afe3bc7df16103b0285a3cd7fe2d747da64ca32a
   root-approval: sha256:ea8ccd578069430242dfb5fa3c92b1f456b9b612eabb21ca87494b7ce49d7693
