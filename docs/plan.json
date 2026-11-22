@@ -146,10 +146,16 @@
     {
       "id": "R0",
       "title": "Required verdict check",
-      "status": "blocked",
+      "status": "active",
       "depends_on": ["G2b"],
       "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
-      "evidence": ["docs/design/production-secrets.md", "root/trust-policy.json", "scripts/root_sign_policy.ps1", "Actions secrets provisioned"]
+      "evidence": [
+        "docs/design/production-secrets.md",
+        "root/trust-policy.json",
+        "root/trust-policy.bundle",
+        "scripts/root_sign_policy.ps1",
+        "Actions secrets provisioned"
+      ]
     },
     {
       "id": "M0",
