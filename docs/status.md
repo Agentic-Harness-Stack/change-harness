@@ -28,7 +28,8 @@ Implement a real success path: signed evidence verification, permit issuance, an
 
 ## Blockers
 
-- G2 needs a workable signature/evidence verification path. Do not fake `success`; keep `action_required` until real evidence and permit consumption exist.
+- G2 is blocked on the C0 signature-stack decision. Recommended: Sigstore/cosign with a root-held key, in-toto Statement + DSSE, pinned cosign binary, and a disposable test key. See [signature choice](design/signature-choice.md).
+- Do not fake `signatures_verified`; keep `action_required` until the live verifier is wired.
 
 ## Decisions
 

@@ -117,10 +117,10 @@
     {
       "id": "G2",
       "title": "Evidence and permit success path",
-      "status": "active",
+      "status": "blocked",
       "depends_on": ["G1", "L1", "T0"],
       "exit": ["signed evidence verification", "permit issuance", "success only for PASS+consumed", "negative tests"],
-      "evidence": []
+      "evidence": ["docs/design/signature-choice.md"]
     },
     {
       "id": "R0",
