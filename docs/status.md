@@ -26,7 +26,7 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 - L1: read-only ledger lookup
 - T0: solo 1-of-1 root key ceremony
 - S0: policy shadow baseline and live report
-- G0: non-required policy shadow check
+- G0: non-required policy shadow report artifact
 - G1: App-owned policy verdict check
 - G2: cosign evidence verification; signed + consumed success path
 - G2b: separate evidence/permit keys; permit issue/sign/verify; trusted key digests; consume verifies before ledger; forged permit refused
