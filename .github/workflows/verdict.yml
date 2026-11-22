@@ -1,6 +1,7 @@
 name: verdict
 
 on:
+  pull_request:
   workflow_dispatch:
     inputs:
       base:
@@ -24,6 +25,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Install pinned cosign
         run: |
@@ -44,8 +46,8 @@ jobs:
 
       - name: Build evidence
         env:
-          BASE: ${{ inputs.base }}
-          HEAD: ${{ inputs.head }}
+          BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
+          HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
         run: |
           BASE_SHA="${BASE:-HEAD^}"
           HEAD_SHA="${HEAD:-$GITHUB_SHA}"
@@ -75,7 +77,7 @@ jobs:
         env:
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
           PERMIT_PASSWORD: ${{ secrets.CHANGE_HARNESS_PERMIT_PASSWORD }}
-          HEAD: ${{ inputs.head }}
+          HEAD: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
         run: |
           HEAD_SHA="${HEAD:-$GITHUB_SHA}"
           EVIDENCE_DIGEST=$(awk '/evidence_public_key_digest:/ {print $2}' root/gates.lock)
@@ -130,7 +132,7 @@ jobs:
           GH_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
           GH_APP_KEY: ${{ runner.temp }}/app.pem
           GH_REPO: ${{ github.repository }}
-          GH_HEAD_SHA: ${{ inputs.head }}
+          GH_HEAD_SHA: ${{ inputs.head || github.event.pull_request.head.sha || github.sha }}
         run: |
           HEAD_SHA="${GH_HEAD_SHA:-$GITHUB_SHA}"
           export GH_HEAD_SHA="$HEAD_SHA"
