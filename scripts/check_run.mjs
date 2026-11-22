@@ -38,6 +38,8 @@ const headSha = inputs.head_sha;
 if (process.env.GH_REPO && process.env.GH_REPO !== repo) fail("GH_REPO does not match report");
 if (process.env.GH_HEAD_SHA && process.env.GH_HEAD_SHA !== headSha) fail("GH_HEAD_SHA does not match report");
 
+const scope = report.verification?.scope || "structural-only";
+const title = scope === "policy-only" ? "Change Harness policy verdict" : "Change Harness structural verification";
 const body = {
   name: checkName,
   head_sha: headSha,
@@ -45,8 +47,8 @@ const body = {
   conclusion,
   external_id: report.external_id,
   output: {
-    title: "Change Harness structural verification",
-    summary: "Structural-only verification. Not a merge decision.",
+    title,
+    summary: `${scope} verification. Not a merge decision.`,
     text: JSON.stringify({
       report_digest: report.report_digest,
       head_sha: headSha,
