@@ -117,6 +117,7 @@ tests/       schema/verifier 测试
 - [RFC 0001: Change Harness v0.1](docs/rfc/0001-change-harness.md)
 - [C0、嵌入式 root、trusted gate](docs/design/c0-and-root.md)
 - [Root key ceremony](docs/design/root-ceremony.md)
+- [Trusted verifier](docs/design/trusted-verifier.md)
 - [Signature stack decision](docs/design/signature-choice.md)
 - [A1 evidence signing](docs/design/a1-evidence.md)
 - [Permit signing](docs/design/permit-signing.md)

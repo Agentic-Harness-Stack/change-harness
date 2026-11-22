@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**HOLD: final audit failed (trust boundary)**
+**v0.1 Trusted Verifier Preview**
 
-R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. The final multi-role audit found P0 trust-boundary failures. Auto-merge and the PR-triggered privileged verdict are disabled; required verdict was removed. Production evidence/permit and App keys were rotated and the root trust policy was re-signed. Trusted verifier smoke passed; required verdict is re-enabled; final auto-merge verification is in progress.
+The first multi-role audit found P0 trust-boundary failures. The verifier is now split: PR tests run without secrets; the privileged verifier runs from main, loads policy/gates from main, rejects C0/test changes, signs evidence/permit, publishes the App verdict, and merges in a separate merger-key job. Required verdict and auto-merge were re-enabled and verified on docs-only PRs. Evidence/permit/App keys were rotated and the root trust policy was re-signed.
 
 Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. Manual success and C0-failure drills pass; required-check scope/PR trigger remains.
 
@@ -25,14 +25,14 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 
 ## Next
 
-- Rebuild the verifier as a trusted base-code job, then re-enable required verdict
+- Post-v0.1: signed verify report, persistent ledger, merge_group, RootApproval, pilot rollout
 - M0: separate merger identity
 - REL: v0.1 release
 
 ## Blockers
 
 - P0: PR-head code with keys; head policy/trust; unsigned report; temp ledger. See docs/reviews/2026-11-22-final-audit.md.
-- Do not set `change-harness/verdict` required or fake `signatures_verified`.
+- Required verdict is active. Remaining limits: unsigned report, per-run ledger, no merge_group, no RootApproval automation.
 
 ## Decisions
 
