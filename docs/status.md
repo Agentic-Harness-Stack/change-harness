@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**G2: Evidence and permit success path**
+**G2b: Permit issuance and signing**
 
-Implement a real success path: signed evidence verification, permit issuance, and `PASS + consumed` as the only route to a `success` conclusion. Until G2 is done, `change-harness/verdict` remains non-required and publishes `action_required`.
+Issue a permit from verified evidence, sign it with the evidence signer, and require single-use consumption before any `success`. No required check yet.
 
 ## Recently completed
 
@@ -17,25 +17,27 @@ Implement a real success path: signed evidence verification, permit issuance, an
 - T0: solo 1-of-1 root key ceremony; public key and gates lock committed
 - S0: policy shadow baseline and live open-PR report for both pilot repos
 - G0: non-required policy shadow check (`change-harness/shadow`)
-- G1: App-owned `change-harness/verdict` policy check published by `change-harness-bot`; non-required, `action_required`
+- G1: App-owned `change-harness/verdict` policy check
+- G2: cosign key-based evidence verification; signed + consumed local success path; tamper/wrong-key rejection
 
 ## Next
 
-- G2: evidence + permit success path
-- R0: required check (only after G2)
+- G2b: permit issuance and signing
+- R0: required check (only after G2b)
 - M0: separate merger identity
 - REL: v0.1 release
 
 ## Blockers
 
-- G2 is blocked on the C0 signature-stack decision. Recommended: Sigstore/cosign with a root-held key, in-toto Statement + DSSE, pinned cosign binary, and a disposable test key. See [signature choice](design/signature-choice.md).
-- Do not fake `signatures_verified`; keep `action_required` until the live verifier is wired.
+- Production evidence key and root-signed policy are not created yet. Use the disposable test key only for local tests.
+- Do not set `change-harness/verdict` required or fake `signatures_verified`.
 
 ## Decisions
 
 - L5 all-risk auto-merge in red mode, no blocking launch gate.
 - One repository; embedded `root/`; solo 1-of-1 root.
 - Repository is private until the M3/M4 baseline is ready.
+- A1: cosign key-based evidence signatures; root certifies the evidence public key.
 - C0 changes require the root principal; agents never auto-merge gate/policy changes.
 
 ## How to update

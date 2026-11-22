@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__
 from .ledger import LocalLedger
 from .report import build_report, write_report
+from .signature import CosignVerifier
 from .verify import verify_files
 
 
@@ -24,6 +25,9 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--report-out", type=Path)
     verify.add_argument("--ledger-dir", type=Path)
     verify.add_argument("--request-id")
+    verify.add_argument("--signature-bundle", type=Path)
+    verify.add_argument("--public-key", type=Path)
+    verify.add_argument("--cosign", default="cosign")
 
     why = sub.add_parser("why", help="explain a decision")
     why.add_argument("change")
@@ -48,6 +52,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         bundle = json.loads(args.bundle.read_text(encoding="utf-8"))
         permit = json.loads(args.permit.read_text(encoding="utf-8"))
         errors = verify_files(args.bundle, args.permit)
+        signatures_verified = False
+        if args.signature_bundle:
+            if not args.public_key:
+                parser.error("--public-key is required with --signature-bundle")
+            signature = CosignVerifier(args.public_key, args.cosign).verify(args.bundle, args.signature_bundle)
+            signatures_verified = signature.ok
+            if not signature.ok:
+                errors.append(f"signature verification failed: {signature.detail}")
         consumption = None
         if args.ledger_dir:
             if not args.request_id:
@@ -58,7 +70,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "state": result.state,
                 "consumed": result.ok and result.state == "CONSUMED",
             }
-        report = build_report(bundle, permit, errors, consumption=consumption)
+        report = build_report(
+            bundle,
+            permit,
+            errors,
+            consumption=consumption,
+            signatures_verified=signatures_verified,
+        )
         if args.report_out:
             write_report(args.report_out, report)
         print(json.dumps(report, indent=2, sort_keys=True))
