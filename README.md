@@ -105,6 +105,7 @@ tests/       schema and verifier tests
 
 - [RFC 0001: Change Harness v0.1](docs/rfc/0001-change-harness.md)
 - [C0, embedded root, and trusted gate](docs/design/c0-and-root.md)
+- [Root key ceremony](docs/design/root-ceremony.md)
 - [Review findings and design fixes](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
 - [Machine-checked plan DAG](docs/plan.json)

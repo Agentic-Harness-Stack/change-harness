@@ -1,0 +1,53 @@
+# Root Key Ceremony (T0)
+
+This is a solo 1-of-1 ceremony. The private key never enters the repository, CI, logs, or agent context.
+
+## Before you start
+
+- Use a trusted/offline machine.
+- Choose a long passphrase and store it separately from the key.
+- Have an encrypted offline backup location ready.
+- The public key and fingerprint are safe to commit; the private key is not.
+
+## Generate
+
+From the repository root:
+
+```bash
+ROOT_KEY_PASSPHRASE='<long passphrase>' \
+node scripts/root_keygen.mjs \
+  --key-out /secure/offline/change-harness-root-2026.pem \
+  --public-out root/trustees.public.pem
+```
+
+The script refuses to write the private key inside the repository and refuses to overwrite existing files. It prints only paths and the public-key fingerprint.
+
+## Commit only the public part
+
+```text
+root/trustees.public.pem
+root/trustees.yaml  # update key_id, fingerprint, custody, backup
+```
+
+Never commit the private key, passphrase, or an unencrypted copy.
+
+## Backup and recovery
+
+- Keep the encrypted private key offline.
+- Keep the passphrase separately.
+- Test a restore on a second offline machine.
+- Document that loss of the only key may be unrecoverable.
+
+## Freeze and rotation
+
+- A freeze token must be usable without the offline key.
+- Publish a successor key before rotation.
+- Rotation is a C0 change and requires the root principal.
+- Record the ceremony date, fingerprint, and backup location in `root/trustees.yaml`.
+
+## What this does not do
+
+- It does not create the GitHub App.
+- It does not configure rulesets.
+- It does not enable required checks or merge.
+- It does not make the system production-safe.

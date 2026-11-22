@@ -4,7 +4,7 @@
 
 **T0: Root key and trustee ceremony (requires owner)**
 
-The code path is ready for a solo 1-of-1 root, but the offline key, public key, backup, and freeze procedure must be created by the owner. Until T0 is done, shadow/required-check work stays blocked.
+The code path is ready for a solo 1-of-1 root, but the offline key, public key, backup, and freeze procedure must be created by the owner. Until T0 is done, shadow/required-check work stays blocked. See [the root key ceremony](design/root-ceremony.md).
 
 ## Recently completed
 
