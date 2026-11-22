@@ -83,7 +83,7 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | Shadow on zeren/doc-harness | policy baseline and live open-PR report done |
 | Non-required PR policy shadow gate | working (GitHub Actions attribution) |
 | App-owned verdict gate | working for policy-only `action_required`; no success path |
-| Signed evidence + permit success path | not implemented |
+| Signed evidence + permit success path | blocked on C0 signature-stack decision |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | Ledger-backed verify report (read-only lookup) | working |
@@ -111,6 +111,7 @@ tests/       schema and verifier tests
 - [RFC 0001: Change Harness v0.1](docs/rfc/0001-change-harness.md)
 - [C0, embedded root, and trusted gate](docs/design/c0-and-root.md)
 - [Root key ceremony](docs/design/root-ceremony.md)
+- [Signature stack decision](docs/design/signature-choice.md)
 - [Review findings and design fixes](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
 - [Machine-checked plan DAG](docs/plan.json)

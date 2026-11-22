@@ -87,7 +87,7 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | zeren/doc-harness shadow | 策略基线和 live open-PR 报告完成 |
 | 非 required 的 PR policy shadow gate | 可用（GitHub Actions 身份） |
 | App-owned verdict gate | 可用（仅 policy-only action_required；无成功路径） |
-| 签名证据 + permit 成功路径 | 未实现 |
+| 签名证据 + permit 成功路径 | 阻塞于 C0 签名栈决策 |
 | Gate、required check、adapter | 未实现 |
 | 本地单次消费 ledger（实验性、单机） | 可用 |
 | Ledger-backed verify report（只读查询） | 可用 |
@@ -115,6 +115,7 @@ tests/       schema/verifier 测试
 - [RFC 0001: Change Harness v0.1](docs/rfc/0001-change-harness.md)
 - [C0、嵌入式 root、trusted gate](docs/design/c0-and-root.md)
 - [Root key ceremony](docs/design/root-ceremony.md)
+- [Signature stack decision](docs/design/signature-choice.md)
 - [Review findings 与设计修正](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
 - [可机检的 plan DAG](docs/plan.json)
