@@ -1,0 +1,22 @@
+{
+  "schema": "change-harness/trust-policy/v0.1",
+  "epoch": 1,
+  "root_fingerprint": "c6:6f:23:29:34:d0:b9:a9:d7:45:0e:e7:0e:90:95:14:94:18:44:f9:b0:fc:b7:48:57:49:c3:50:7d:60:a3:75",
+  "valid_from": "2026-11-22T00:00:00Z",
+  "valid_until": "2027-02-28T23:59:59Z",
+  "evidence": {
+    "public_key": "root/trusted-evidence.pub",
+    "digest": "sha256:29339f7f12bfa3303892d3c3fdbaa872c2885e2ccd9459c58fd070947fc07bde",
+    "role": "evidence"
+  },
+  "permit": {
+    "public_key": "root/trusted-permit.pub",
+    "digest": "sha256:b2f2ad1ddb183e971143f5d6ad668344aac3cdd3fe8f56803409a074d3915209",
+    "role": "permit"
+  },
+  "constraints": {
+    "evidence_and_permit_must_differ": true,
+    "max_permit_ttl_seconds": 600,
+    "required_phase": "consumption"
+  }
+}
