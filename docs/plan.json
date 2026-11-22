@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
-  "current": "S0",
+  "current": "G0",
   "nodes": [
     {
       "id": "D0",
@@ -77,17 +77,28 @@
     },
     {
       "id": "S0",
-      "title": "Shadow on zeren and doc-harness",
-      "status": "active",
+      "title": "Policy shadow on zeren and doc-harness",
+      "status": "done",
       "depends_on": ["L1", "T0"],
-      "exit": ["observe-only check", "decision comparison report", "no required check"],
-      "evidence": ["docs/shadow/2026-11-22-baseline.md"]
+      "exit": ["historical baseline", "live open-PR report", "no required check", "no writes"],
+      "evidence": [
+        "docs/shadow/2026-11-22-baseline.md",
+        "docs/shadow/2026-11-22-live.md"
+      ]
+    },
+    {
+      "id": "G0",
+      "title": "Minimal non-required PR policy gate",
+      "status": "active",
+      "depends_on": ["S0", "L1", "T0"],
+      "exit": ["PR diff to policy decision", "action_required check", "no required check", "no merge"],
+      "evidence": []
     },
     {
       "id": "R0",
       "title": "Required verdict check",
       "status": "planned",
-      "depends_on": ["S0"],
+      "depends_on": ["G0"],
       "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
       "evidence": []
     },

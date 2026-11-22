@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**S0: Shadow on zeren and doc-harness**
+**G0: Minimal non-required PR policy gate**
 
-Run the verifier and check-run path in observe-only mode against both pilot repositories. No required check, no merge, no auto-merge. Compare decisions and record differences.
+Publish a non-required `change-harness/verdict` check from the PR diff and the policy classifier. It must be `action_required` for policy-only decisions and must never merge, mutate rulesets, or become required.
 
 ## Recently completed
 
@@ -15,18 +15,18 @@ Run the verifier and check-run path in observe-only mode against both pilot repo
 - C0: verify report to non-passing check-run mapping
 - L1: read-only ledger lookup; `consumed` only when record bindings match
 - T0: solo 1-of-1 root key ceremony; public key and gates lock committed
-- S0a: policy-only shadow baseline on the last 12 commits of both pilot repos; 2 expected zeren C0 tightenings documented
+- S0: policy shadow baseline and live open-PR report for both pilot repos
 
 ## Next
 
-- S0: shadow on zeren and doc-harness
-- R0: required check (only after shadow)
+- G0: non-required PR policy gate
+- R0: required check (only after G0)
 - M0: separate merger identity
 - REL: v0.1 release
 
 ## Blockers
 
-- None for shadow setup.
+- None for G0.
 - Live check-run smoke should use a disposable test head, not a product PR.
 
 ## Decisions
