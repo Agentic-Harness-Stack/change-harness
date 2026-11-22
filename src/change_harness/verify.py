@@ -1,0 +1,97 @@
+"""Structural verification for Change Harness evidence and permits."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+
+def canonical_bytes(value: Any) -> bytes:
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+
+def digest(value: Any) -> str:
+    return "sha256:" + hashlib.sha256(canonical_bytes(value)).hexdigest()
+
+
+def _parse_time(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
+
+
+def verify_documents(
+    bundle: dict[str, Any],
+    permit: dict[str, Any],
+    now: datetime | None = None,
+) -> list[str]:
+    errors: list[str] = []
+    current = now or datetime.now(UTC)
+
+    if bundle.get("schema") != "change-harness/evidence-bundle/v0.1":
+        errors.append("bundle schema is not evidence-bundle/v0.1")
+    if permit.get("schema") != "change-harness/merge-permit/v0.1":
+        errors.append("permit schema is not merge-permit/v0.1")
+    if bundle.get("verdict") != "PASS":
+        errors.append("bundle verdict is not PASS")
+    if bundle.get("gate_verdict", {}).get("verdict") != "PASS":
+        errors.append("gate verdict is not PASS")
+    if not bundle.get("signatures"):
+        errors.append("bundle has no signatures")
+    if not permit.get("signatures"):
+        errors.append("permit has no signatures")
+
+    subject = bundle.get("subject", {})
+    tests = bundle.get("tests", {})
+    if subject.get("head_sha") != permit.get("head_sha"):
+        errors.append("bundle head_sha does not match permit")
+    if subject.get("tree_sha") != permit.get("head_tree_sha"):
+        errors.append("bundle tree_sha does not match permit")
+    if bundle.get("contract_digest") != permit.get("contract_digest"):
+        errors.append("bundle contract_digest does not match permit")
+    if bundle.get("policy", {}).get("bundle_digest") != permit.get("policy_digest"):
+        errors.append("bundle policy digest does not match permit")
+    if permit.get("evidence_bundle_digest") != digest(bundle):
+        errors.append("permit evidence_bundle_digest does not match bundle")
+
+    if tests.get("ran_on_head") is not True:
+        errors.append("tests did not run on the exact head")
+    if tests.get("trusted_test_set") is not True:
+        errors.append("tests are not from a trusted test set")
+    if tests.get("failed") != 0:
+        errors.append("tests report failures")
+    if tests.get("test_files_changed") is True:
+        errors.append("test files changed in a behavior-bearing change")
+
+    expires_at = permit.get("expires_at")
+    if not expires_at:
+        errors.append("permit has no expiry")
+    else:
+        try:
+            if _parse_time(expires_at) <= current:
+                errors.append("permit is expired")
+        except ValueError:
+            errors.append("permit expiry is not a valid timestamp")
+
+    if not permit.get("result_tree_sha"):
+        errors.append("permit has no result_tree_sha")
+    if permit.get("phase") not in {"admission", "consumption"}:
+        errors.append("permit phase is invalid")
+
+    return errors
+
+
+def verify_files(
+    bundle_path: Path,
+    permit_path: Path,
+    now: datetime | None = None,
+) -> list[str]:
+    bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+    permit = json.loads(permit_path.read_text(encoding="utf-8"))
+    return verify_documents(bundle, permit, now=now)
