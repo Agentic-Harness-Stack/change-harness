@@ -81,7 +81,7 @@
       "status": "active",
       "depends_on": ["L1", "T0"],
       "exit": ["observe-only check", "decision comparison report", "no required check"],
-      "evidence": []
+      "evidence": ["docs/shadow/2026-11-22-baseline.md"]
     },
     {
       "id": "R0",

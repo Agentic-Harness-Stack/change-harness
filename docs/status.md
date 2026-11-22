@@ -15,6 +15,7 @@ Run the verifier and check-run path in observe-only mode against both pilot repo
 - C0: verify report to non-passing check-run mapping
 - L1: read-only ledger lookup; `consumed` only when record bindings match
 - T0: solo 1-of-1 root key ceremony; public key and gates lock committed
+- S0a: policy-only shadow baseline on the last 12 commits of both pilot repos; 2 expected zeren C0 tightenings documented
 
 ## Next
 

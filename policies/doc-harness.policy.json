@@ -1,0 +1,78 @@
+{
+  "schema": "change-harness/policy/v0.1",
+  "profile": "doc-harness",
+  "autonomy": "L5",
+  "risk_ceiling": "R3",
+  "default_risk": "R2",
+  "c0": [
+    ".github/workflows/**",
+    ".github/reviewers.yml",
+    ".github/actions/**",
+    ".kilo/agent/**",
+    ".kilo/command/**",
+    ".kilo/skills/**",
+    "AGENTS.md",
+    "Makefile",
+    "pyproject.toml",
+    "kilo.json",
+    ".mcp.json",
+    "**/conftest.py",
+    "sitecustomize*.py",
+    "usercustomize*.py",
+    "GOVERNANCE.md",
+    "docs/process/UNIFIED-AGENT-WORKFLOW.md",
+    "docs/process/MERGE-GUARDIAN.md",
+    "docs/process/REVIEW.md",
+    "docs/process/CI.md",
+    "docs/process/BRANCH-PROTECTION.md",
+    "docs/process/PR-ISSUE-SOP.md",
+    "docs/process/WORKING-AGREEMENTS.md",
+    "docs/process/WORKING-DISCIPLINE.md",
+    "docs/process/AGENT-TEAM.md",
+    "docs/PROJECT-PANORAMA.md",
+    "docs/PROJECT-MAP.*",
+    "packages/doc-harness-contracts/**",
+    "schema/**",
+    "scripts/agent_gate_common.py",
+    "scripts/review_gate.py",
+    "scripts/guardian.py",
+    "scripts/evidence_check.py",
+    "scripts/maintenance_report.py"
+  ],
+  "r3": [
+    "deploy/**",
+    "packages/**"
+  ],
+  "r2": [
+    "schema/**",
+    "scripts/**",
+    "docs/architecture/**",
+    "docs/adr/**",
+    "docs/rfcs/**",
+    "docs/reference/**",
+    "docs/guides/**",
+    "docs/process/**",
+    "docs/benchmarks/**",
+    "benchmark/**"
+  ],
+  "r1": [
+    "examples/**",
+    "tests/**",
+    "src/**"
+  ],
+  "r0": [
+    "docs/**",
+    "**/*.md",
+    "**/*.txt",
+    ".kilo/claims/**"
+  ],
+  "test_paths": ["tests/**"],
+  "dependency_paths": [
+    "uv.lock",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "requirements.txt",
+    "requirements-dev.txt"
+  ]
+}

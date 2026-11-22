@@ -1,0 +1,77 @@
+{
+  "schema": "change-harness/policy/v0.1",
+  "profile": "zeren",
+  "autonomy": "L5",
+  "risk_ceiling": "R3",
+  "default_risk": "R2",
+  "c0": [
+    ".github/workflows/**",
+    ".github/reviewers.yml",
+    ".github/actions/**",
+    ".kilo/agent/**",
+    ".kilo/command/**",
+    ".kilo/skills/**",
+    "AGENTS.md",
+    "Makefile",
+    "pyproject.toml",
+    "kilo.json",
+    ".mcp.json",
+    "**/conftest.py",
+    "sitecustomize*.py",
+    "usercustomize*.py",
+    "docs/00-program/architecture-charter.md",
+    "docs/00-program/agent-team-discipline.md",
+    "docs/00-program/agentic-development-methodology.md",
+    "docs/PROJECT-PANORAMA.md",
+    "docs/PROJECT-MAP.*",
+    "tools/agent_gate_common.py",
+    "tools/review_gate.py",
+    "tools/guardian.py",
+    "tools/evidence_check.py",
+    "tools/branch_hygiene.py"
+  ],
+  "r3": [
+    "deploy/**",
+    "platform/**",
+    "services/**",
+    "packages/**"
+  ],
+  "r2": [
+    "zeren/domain/**",
+    "zeren/kernel/**",
+    "zeren/task/**",
+    "zeren/registry/**",
+    "zeren/conformance/**",
+    "zeren/runtime/**",
+    "zeren/policy/**",
+    "zeren/evidence/**",
+    "zeren/delivery/**",
+    "zeren/scheduler/**",
+    "zeren/evolution/**",
+    "spec/**",
+    "tools/**",
+    "docs/07-adr/**",
+    "docs/09-appendix/**"
+  ],
+  "r1": [
+    "zeren/adapters/**",
+    "zeren/api/**",
+    "examples/**",
+    "tests/**"
+  ],
+  "r0": [
+    "docs/**",
+    "**/*.md",
+    "**/*.txt",
+    ".kilo/claims/**"
+  ],
+  "test_paths": ["tests/**"],
+  "dependency_paths": [
+    "uv.lock",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "requirements.txt",
+    "requirements-dev.txt"
+  ]
+}
