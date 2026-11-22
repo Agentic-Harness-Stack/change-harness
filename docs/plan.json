@@ -1,0 +1,100 @@
+{
+  "schema": "change-harness/plan/v0.1",
+  "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
+  "current": "L1",
+  "nodes": [
+    {
+      "id": "D0",
+      "title": "Design, RFC, schemas, review findings",
+      "status": "done",
+      "depends_on": [],
+      "exit": ["RFC published", "schemas parse", "review findings recorded"],
+      "evidence": ["docs/rfc/0001-change-harness.md", "docs/review/0001-findings.md", "spec/v0.1", "PR #3"]
+    },
+    {
+      "id": "T0",
+      "title": "Root key and trustee ceremony",
+      "status": "planned",
+      "depends_on": ["D0"],
+      "exit": ["offline key created", "public key committed", "backup and freeze procedure tested"],
+      "evidence": []
+    },
+    {
+      "id": "A0",
+      "title": "Adjudicator GitHub App",
+      "status": "done",
+      "depends_on": ["D0"],
+      "exit": ["app installed on target repos", "check-run write verified with app identity"],
+      "evidence": ["root/apps.yaml", "PR #4", "check-run 137137065273"]
+    },
+    {
+      "id": "V0",
+      "title": "Structural verifier",
+      "status": "done",
+      "depends_on": ["D0"],
+      "exit": ["head/tree/digest bindings checked", "negative tests pass"],
+      "evidence": ["src/change_harness/verify.py", "tests/test_verify.py", "PR #2"]
+    },
+    {
+      "id": "L0",
+      "title": "Local single-use ledger",
+      "status": "done",
+      "depends_on": ["D0"],
+      "exit": ["atomic consume", "replay rejected", "concurrency test passes"],
+      "evidence": ["src/change_harness/ledger.py", "tests/test_ledger.py", "PR #6"]
+    },
+    {
+      "id": "C0",
+      "title": "Verify report to check-run mapping",
+      "status": "done",
+      "depends_on": ["A0", "V0"],
+      "exit": ["structural-only maps to action_required", "no success without PASS and consumption", "dry-run verified"],
+      "evidence": ["src/change_harness/report.py", "scripts/check_run.mjs", "tests/test_report.py", "PR #7"]
+    },
+    {
+      "id": "L1",
+      "title": "Ledger-backed verify report",
+      "status": "active",
+      "depends_on": ["L0", "C0"],
+      "exit": [
+        "read-only ledger lookup",
+        "consumed only when record bindings match",
+        "replay/expired/corrupt states fail closed",
+        "tests pass"
+      ],
+      "evidence": []
+    },
+    {
+      "id": "S0",
+      "title": "Shadow on zeren and doc-harness",
+      "status": "planned",
+      "depends_on": ["L1", "T0"],
+      "exit": ["observe-only check", "decision comparison report", "no required check"],
+      "evidence": []
+    },
+    {
+      "id": "R0",
+      "title": "Required verdict check",
+      "status": "planned",
+      "depends_on": ["S0"],
+      "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
+      "evidence": []
+    },
+    {
+      "id": "M0",
+      "title": "Separate merger identity",
+      "status": "planned",
+      "depends_on": ["C0", "T0"],
+      "exit": ["adjudicator has no contents write", "merger cannot create verdict", "permit consumption bound to merge"],
+      "evidence": []
+    },
+    {
+      "id": "REL",
+      "title": "v0.1 release",
+      "status": "planned",
+      "depends_on": ["R0", "M0"],
+      "exit": ["release notes", "red-mode limits documented", "rollback tested"],
+      "evidence": []
+    }
+  ]
+}
