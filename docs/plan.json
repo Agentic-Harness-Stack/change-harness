@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
-  "current": "G0",
+  "current": "G1",
   "nodes": [
     {
       "id": "D0",
@@ -89,16 +89,30 @@
     {
       "id": "G0",
       "title": "Minimal non-required PR policy gate",
-      "status": "active",
+      "status": "done",
       "depends_on": ["S0", "L1", "T0"],
       "exit": ["PR diff to policy decision", "action_required check", "no required check", "no merge"],
+      "evidence": [
+        ".github/workflows/policy-shadow.yml",
+        "scripts/policy_report.py",
+        "scripts/publish_check.py",
+        "PR #15",
+        "check-run change-harness/shadow action_required"
+      ]
+    },
+    {
+      "id": "G1",
+      "title": "App-owned verdict gate",
+      "status": "active",
+      "depends_on": ["G0", "C0", "T0"],
+      "exit": ["App-owned check-run", "verify report + policy input", "non-required", "no merge"],
       "evidence": []
     },
     {
       "id": "R0",
       "title": "Required verdict check",
       "status": "planned",
-      "depends_on": ["G0"],
+      "depends_on": ["G1"],
       "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
       "evidence": []
     },
