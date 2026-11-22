@@ -50,3 +50,5 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 4. Every PR states `Plan: <node-id>`.
 
 P0 hardening smoke: full file pagination, rename classification, PR head/base/fork checks, and isolated unittest are enabled.
+
+Signed-report smoke: merge job verifies the evidence-key signature on the verdict report before merging.
