@@ -19,7 +19,7 @@ class PolicyError(RuntimeError):
 
 
 def load_policy(path: Path | str) -> dict[str, Any]:
-    policy = json.loads(Path(path).read_text(encoding="utf-8"))
+    policy = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if policy.get("schema") != "change-harness/policy/v0.1":
         raise PolicyError("unexpected policy schema")
     for key in ("c0", "r3", "r2", "r1", "r0", "default_risk"):
@@ -96,3 +96,4 @@ def evaluate_git(repo: Path, base: str, head: str, policy: dict[str, Any]) -> di
     report = classify(paths, policy)
     report.update({"repo": str(repo), "base": base, "head": head})
     return report
+
