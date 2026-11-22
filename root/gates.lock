@@ -23,3 +23,9 @@ schemas:
   receipt: sha256:c74c4ed5c3d945b5525a6ab3afe3bc7df16103b0285a3cd7fe2d747da64ca32a
   root-approval: sha256:ea8ccd578069430242dfb5fa3c92b1f456b9b612eabb21ca87494b7ce49d7693
   public-key: sha256:65b3f18b865c41f647cb90fe0dbfd948ccc28d0a3732018523db431eaeb244ca
+
+trust:
+  evidence_public_key: root/trusted-evidence.pub
+  evidence_public_key_digest: sha256:29339f7f12bfa3303892d3c3fdbaa872c2885e2ccd9459c58fd070947fc07bde
+  permit_public_key: root/trusted-permit.pub
+  permit_public_key_digest: sha256:b2f2ad1ddb183e971143f5d6ad668344aac3cdd3fe8f56803409a074d3915209

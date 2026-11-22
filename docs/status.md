@@ -4,7 +4,7 @@
 
 **R0: Required verdict check (blocked on production secrets)**
 
-The gate can issue, sign, and verify permits locally. R0 cannot be enabled until production evidence/permit keys and App secrets are provisioned.
+The evidence/permit keys and App secret are provisioned in Actions. R0 still needs the root-signed trust policy; the root private key passphrase is owner-only.
 
 ## Recently completed
 
@@ -29,7 +29,7 @@ The gate can issue, sign, and verify permits locally. R0 cannot be enabled until
 
 ## Blockers
 
-- R0 requires production secrets and root-signed evidence/permit key policies. See [production secrets](design/production-secrets.md).
+- R0 requires the root-signed trust policy (`root/trust-policy.bundle`). See [production secrets](design/production-secrets.md) and run `scripts/root_sign_policy.ps1` once with the root passphrase.
 - Do not set `change-harness/verdict` required or fake `signatures_verified`.
 
 ## Decisions
