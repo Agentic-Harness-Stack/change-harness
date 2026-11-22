@@ -1,0 +1,61 @@
+schema: change-harness/authority/v0.1
+autonomy:
+  default: L5
+  ceiling: L5
+  human_per_change: none
+risk:
+  classes:
+    R0:
+      description: docs, tests, dependency updates with provenance
+      auto_merge: true
+    R1:
+      description: small non-protected code changes
+      auto_merge: true
+    R2:
+      description: contracts, schema, migrations, deploy configuration
+      auto_merge: true
+    R3:
+      description: security, auth, release, infrastructure
+      auto_merge: true
+    C0:
+      description: constitutional changes to gate, policy, root, agent permissions, keys
+      auto_merge: false
+      requires_root: true
+seats:
+  author:
+    principals: [agent:implementer]
+    write: [branch]
+  primary_reviewer:
+    principals: [agent:kilo]
+    write: [attestation]
+  adversarial_reviewer:
+    principals: [agent:workbuddy]
+    write: [attestation]
+  contracts_reviewer:
+    principals: [agent:qwen]
+    write: [attestation]
+  docs_reviewer:
+    principals: [agent:doubao]
+    write: [attestation]
+  fixer:
+    principals: [agent:openclaw]
+    write: [fix-branch]
+  verifier:
+    principals: [service:deterministic-verifier]
+    write: [attestation]
+  merger:
+    principals: [service:change-harness]
+    write: [merge]
+  root:
+    principals: [human:ralf003]
+    write: [c0, revoke, freeze, policy]
+constraints:
+  author_may_not_review: true
+  author_may_not_merge: true
+  fixer_may_not_review_own_fix: true
+  independent_review:
+    require_distinct_vendor: true
+    require_distinct_model_family: true
+    require_distinct_framework: true
+    require_isolated_context: true
+  max_review_seats_per_change: 2

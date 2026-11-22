@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/v0.1/root-approval.schema.json",
+  "title": "Root Approval v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repo", "base_sha", "head_sha", "result_tree_sha", "c0_paths_digest", "policy_digest", "epoch", "nonce", "approved_at", "expires_at", "root_key_id", "signature"],
+  "properties": {
+    "schema": {"const": "change-harness/root-approval/v0.1"},
+    "repo": {"type": "string", "pattern": "^[^/]+/[^/]+$"},
+    "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "result_tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "c0_paths_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "policy_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "epoch": {"type": "integer", "minimum": 0},
+    "nonce": {"type": "string", "minLength": 16},
+    "approved_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "root_key_id": {"type": "string", "minLength": 1},
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "sig"],
+      "properties": {
+        "alg": {"type": "string"},
+        "sig": {"type": "string"}
+      }
+    }
+  }
+}

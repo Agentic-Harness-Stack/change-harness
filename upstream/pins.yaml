@@ -1,0 +1,66 @@
+version: 1
+updated_at: "2026-11-22"
+policy: >
+  A pin is valid only when ref, commit, digest, owner, and last_verified are present.
+  CI must fail on status: pending for any upstream used by v0.1.
+upstreams:
+  - id: gh-aw
+    repo: github/gh-aw
+    seam: safe-outputs-authorization
+    channel: production
+    ref: pending
+    commit: pending
+    digest: pending
+    owner: ralf003
+    last_verified: null
+    expires: null
+    status: pending
+    notes: Preview. Pin a release/commit before enabling the adapter. Never depend on compiler internals.
+  - id: sigstore-cosign
+    repo: sigstore/cosign
+    seam: dsse-bundle-verification
+    channel: production
+    ref: pending
+    commit: pending
+    digest: pending
+    owner: ralf003
+    last_verified: null
+    expires: null
+    status: pending
+    notes: Used for evidence and permit signatures.
+  - id: in-toto-attestation
+    repo: in-toto/attestation
+    seam: statement-predicate
+    channel: production
+    ref: pending
+    commit: pending
+    digest: pending
+    owner: ralf003
+    last_verified: null
+    expires: null
+    status: pending
+    notes: EvidenceBundle subject/predicate model.
+  - id: open-policy-agent
+    repo: open-policy-agent/opa
+    seam: rego-bundle-eval
+    channel: production
+    ref: pending
+    commit: pending
+    digest: pending
+    owner: ralf003
+    last_verified: null
+    expires: null
+    status: pending
+    notes: Deterministic policy engine.
+  - id: github-merge-queue
+    repo: github/docs
+    seam: merge-group-expected-head-oid
+    channel: production
+    ref: "2022-11-28"
+    commit: api-version
+    digest: api-version
+    owner: ralf003
+    last_verified: null
+    expires: null
+    status: pending
+    notes: Native merge queue; pin X-GitHub-Api-Version and verify behavior in the target repo.

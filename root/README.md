@@ -1,0 +1,17 @@
+# Root of trust
+
+`root/` is the constitutional layer of Change Harness.
+
+- It is C0: changes require the root principal.
+- It contains public keys, signed policy bundles, gate pins, and revocations.
+- Private keys are never committed; the solo trustee key is offline.
+- The v0.1 model is 1-of-1 (solo).
+- The schema supports a later upgrade to 2-of-3 without changing the model.
+
+## Files
+
+- `trustees.yaml`: root principals and threshold.
+- `authority.yaml`: seats, authority classes, autonomy ceiling, risk classes.
+- `policy/`: OPA/Rego policy and signatures.
+- `gates.lock`: pinned gate/verifier versions and digests.
+- `revocations/`: revocation records and epoch.

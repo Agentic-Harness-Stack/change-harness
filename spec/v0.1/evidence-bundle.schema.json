@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/v0.1/evidence-bundle.schema.json",
+  "title": "Evidence Bundle v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "bundle_id", "repo", "change_id", "contract_digest", "subject", "policy", "producer", "verifier", "execution", "tests", "ci_oidc", "gate_verdict", "verdict", "signatures", "created_at"],
+  "properties": {
+    "schema": {"const": "change-harness/evidence-bundle/v0.1"},
+    "bundle_id": {"type": "string", "minLength": 1},
+    "repo": {"type": "string", "pattern": "^[^/]+/[^/]+$"},
+    "change_id": {"type": "string", "minLength": 1},
+    "contract_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "nonce": {"type": "string", "minLength": 16},
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base_sha", "head_sha", "tree_sha", "patch_digest"],
+      "properties": {
+        "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "patch_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "blob_sha", "status"],
+            "properties": {
+              "path": {"type": "string"},
+              "blob_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+              "status": {"enum": ["added", "modified", "removed", "renamed"]}
+            }
+          }
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bundle_digest", "engine_version", "risk_class"],
+      "properties": {
+        "bundle_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "engine_version": {"type": "string"},
+        "risk_class": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+        "decision_id": {"type": "string"}
+      }
+    },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seat", "principal", "vendor", "model", "framework"],
+      "properties": {
+        "seat": {"type": "string"},
+        "principal": {"type": "string"},
+        "vendor": {"type": "string"},
+        "model": {"type": "string"},
+        "model_version": {"type": "string"},
+        "framework": {"type": "string"},
+        "framework_version": {"type": "string"},
+        "prompt_digest": {"type": "string"},
+        "context_isolation": {"enum": ["isolated", "shared", "unknown"]},
+        "tool_permissions_digest": {"type": "string"}
+      }
+    },
+    "verifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "kind", "independence"],
+      "properties": {
+        "id": {"type": "string"},
+        "version": {"type": "string"},
+        "kind": {"enum": ["ci", "agent", "human", "deterministic"]},
+        "independence": {"type": "string"},
+        "image_digest": {"type": "string"}
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runner_id", "started_at", "ended_at", "commands"],
+      "properties": {
+        "runner_id": {"type": "string"},
+        "runner_class": {"enum": ["github-hosted", "self-hosted", "local"]},
+        "os": {"type": "string"},
+        "arch": {"type": "string"},
+        "started_at": {"type": "string", "format": "date-time"},
+        "ended_at": {"type": "string", "format": "date-time"},
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["argv", "exit_code"],
+            "properties": {
+              "argv": {"type": "array", "items": {"type": "string"}},
+              "exit_code": {"type": "integer"},
+              "log_digest": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "ci_oidc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["issuer", "subject", "repo_id", "run_id", "attempt", "workflow_ref", "ref", "sha"],
+      "properties": {
+        "issuer": {"type": "string"},
+        "subject": {"type": "string"},
+        "repo_id": {"type": "string"},
+        "run_id": {"type": "string"},
+        "attempt": {"type": "integer"},
+        "workflow_ref": {"type": "string"},
+        "ref": {"type": "string"},
+        "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+      }
+    },
+    "test_set_digest": {"type": "string"},
+    "retries": {"type": "integer", "minimum": 0},
+    "gate_verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "computed_at"],
+      "properties": {
+        "verdict": {"enum": ["PASS", "FAIL", "INCOMPLETE"]},
+        "computed_at": {"type": "string", "format": "date-time"},
+        "reasons": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ran_on_head", "trusted_test_set", "collected", "passed", "failed", "skipped"],
+      "properties": {
+        "ran_on_head": {"type": "boolean"},
+        "trusted_test_set": {"type": "boolean"},
+        "collected": {"type": "integer", "minimum": 0},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0},
+        "junit_digest": {"type": "string"},
+        "test_files_changed": {"type": "boolean"}
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "line": {"type": "number"},
+        "branch": {"type": "number"},
+        "changed_lines": {"type": "number"},
+        "report_digest": {"type": "string"}
+      }
+    },
+    "mutation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tool": {"type": "string"},
+        "killed": {"type": "integer", "minimum": 0},
+        "survived": {"type": "integer", "minimum": 0},
+        "score": {"type": "number", "minimum": 0, "maximum": 1},
+        "report_digest": {"type": "string"}
+      }
+    },
+    "attestations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "subject_digest", "signature"],
+        "properties": {
+          "type": {"type": "string"},
+          "subject_digest": {"type": "string"},
+          "predicate_digest": {"type": "string"},
+          "signature": {"type": "string"}
+        }
+      }
+    },
+    "verdict": {"enum": ["PASS", "FAIL", "INCOMPLETE"]},
+    "reasons": {"type": "array", "items": {"type": "string"}},
+    "created_at": {"type": "string", "format": "date-time"},
+    "signatures": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key_id", "alg", "sig"],
+        "properties": {
+          "key_id": {"type": "string"},
+          "alg": {"type": "string"},
+          "sig": {"type": "string"}
+        }
+      }
+    },
+    "upstreams": {
+      "type": "object",
+      "additionalProperties": {"type": "string"}
+    }
+  }
+}

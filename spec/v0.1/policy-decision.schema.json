@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/v0.1/policy-decision.schema.json",
+  "title": "Policy Decision v0.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "decision_id", "repo", "change_id", "risk_class", "verdict", "policy_digest", "input_digest", "authority_set_hash", "epoch", "created_at"],
+  "properties": {
+    "schema": {"const": "change-harness/policy-decision/v0.1"},
+    "decision_id": {"type": "string", "minLength": 1},
+    "repo": {"type": "string", "pattern": "^[^/]+/[^/]+$"},
+    "change_id": {"type": "string", "minLength": 1},
+    "risk_class": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+    "verdict": {"enum": ["ALLOW", "DENY", "ESCALATE"]},
+    "reasons": {"type": "array", "items": {"type": "string"}},
+    "obligations": {"type": "array", "items": {"type": "string"}},
+    "policy_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "input_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "authority_set_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "epoch": {"type": "integer", "minimum": 0},
+    "engine_version": {"type": "string"},
+    "evidence_bundle_digest": {"type": "string"},
+    "created_at": {"type": "string", "format": "date-time"}
+  }
+}
