@@ -43,6 +43,21 @@ class ReportTests(unittest.TestCase):
         self.assertTrue(report["external_id"].startswith("chv1:"))
         self.assertTrue(report["report_digest"].startswith("sha256:"))
 
+    def test_consumed_and_signed_can_succeed(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        report = build_report(
+            bundle,
+            permit,
+            [],
+            consumption={"checked": True, "state": "CONSUMED", "consumed": True},
+            signatures_verified=True,
+            now=NOW,
+        )
+        self.assertEqual(report["verdict"], "PASS")
+        self.assertEqual(report["conclusion"], "success")
+        self.assertEqual(report["exit_code"], 0)
+
     def test_external_id_is_stable(self) -> None:
         bundle = make_bundle()
         permit = make_permit(bundle)

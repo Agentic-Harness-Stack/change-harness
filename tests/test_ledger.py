@@ -69,6 +69,34 @@ class LocalLedgerTests(unittest.TestCase):
             self.assertFalse(third.ok)
             self.assertEqual(third.state, "REPLAY")
 
+    def test_lookup_after_consume(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_permit()
+            ledger.consume(permit, "request-1", now=NOW)
+            result = ledger.lookup(permit, "request-1")
+            self.assertTrue(result.ok)
+            self.assertEqual(result.state, "CONSUMED")
+            self.assertEqual(ledger.lookup(permit, "request-2").state, "REQUEST_MISMATCH")
+
+    def test_lookup_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            result = ledger.lookup(make_permit(), "request-1")
+            self.assertFalse(result.ok)
+            self.assertEqual(result.state, "NOT_FOUND")
+
+    def test_lookup_binding_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_permit()
+            ledger.consume(permit, "request-1", now=NOW)
+            other = make_permit()
+            other["repo"] = "Agentic-Harness-Stack/other"
+            result = ledger.lookup(other, "request-1")
+            self.assertFalse(result.ok)
+            self.assertEqual(result.state, "BINDING_MISMATCH")
+
     def test_expired_permit(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ledger = LocalLedger(Path(tmp))

@@ -22,6 +22,8 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--bundle", required=True, type=Path)
     verify.add_argument("--permit", required=True, type=Path)
     verify.add_argument("--report-out", type=Path)
+    verify.add_argument("--ledger-dir", type=Path)
+    verify.add_argument("--request-id")
 
     why = sub.add_parser("why", help="explain a decision")
     why.add_argument("change")
@@ -46,7 +48,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         bundle = json.loads(args.bundle.read_text(encoding="utf-8"))
         permit = json.loads(args.permit.read_text(encoding="utf-8"))
         errors = verify_files(args.bundle, args.permit)
-        report = build_report(bundle, permit, errors)
+        consumption = None
+        if args.ledger_dir:
+            if not args.request_id:
+                parser.error("--request-id is required with --ledger-dir")
+            result = LocalLedger(args.ledger_dir).lookup(permit, args.request_id)
+            consumption = {
+                "checked": True,
+                "state": result.state,
+                "consumed": result.ok and result.state == "CONSUMED",
+            }
+        report = build_report(bundle, permit, errors, consumption=consumption)
         if args.report_out:
             write_report(args.report_out, report)
         print(json.dumps(report, indent=2, sort_keys=True))

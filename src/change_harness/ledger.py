@@ -85,6 +85,26 @@ class LocalLedger:
             temp_path.unlink(missing_ok=True)
         return LedgerResult(True, "CONSUMED", "permit consumed", record)
 
+    def lookup(self, permit: dict[str, Any], request_id: str) -> LedgerResult:
+        permit_id = permit.get("permit_id")
+        if not permit_id:
+            return LedgerResult(False, "INVALID", "permit_id is required")
+        path = self._path_for(permit_id)
+        if not path.exists():
+            return LedgerResult(False, "NOT_FOUND", "permit has not been consumed")
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return LedgerResult(False, "CORRUPT", "ledger record is unreadable")
+        if record.get("permit_digest") != digest(permit):
+            return LedgerResult(False, "BINDING_MISMATCH", "ledger record permit digest mismatch")
+        for field in ("repo", "head_sha", "head_tree_sha", "result_tree_sha"):
+            if record.get(field) != permit.get(field):
+                return LedgerResult(False, "BINDING_MISMATCH", f"ledger record {field} mismatch")
+        if record.get("request_id") != request_id:
+            return LedgerResult(False, "REQUEST_MISMATCH", "ledger record request id mismatch")
+        return LedgerResult(True, "CONSUMED", "permit already consumed", record)
+
     def _existing(self, path: Path, request_id: str) -> LedgerResult:
         try:
             existing = json.loads(path.read_text(encoding="utf-8"))
