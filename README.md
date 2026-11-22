@@ -77,7 +77,8 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | `ch verify` structural checks (head/tree/digest/tests) | working |
 | `ch why`, `ch observe`, cryptographic signature verification | not implemented |
 | Schema and verifier tests, CI | working |
-| GitHub App, required check, gate, adapter | not implemented |
+| GitHub App installation and check-run write | verified with the adjudicator app |
+| Gate, required check, adapter | not implemented |
 | Permit ledger, append-only receipts | not implemented |
 | zeren / doc-harness pilot, auto-merge | not started |
 
