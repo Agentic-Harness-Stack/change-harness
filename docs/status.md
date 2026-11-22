@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**R0: Required verdict check (blocked on production secrets)**
+**R0: Required verdict check**
 
-The evidence/permit keys and App secret are provisioned in Actions. R0 still needs the root-signed trust policy; the root private key passphrase is owner-only.
+Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. R0 now needs the App-owned verdict workflow and a false-result drill before the check becomes required.
 
 ## Recently completed
 
@@ -29,7 +29,7 @@ The evidence/permit keys and App secret are provisioned in Actions. R0 still nee
 
 ## Blockers
 
-- R0 requires the root-signed trust policy (`root/trust-policy.bundle`). See [production secrets](design/production-secrets.md) and run `scripts/root_sign_policy.ps1` once with the root passphrase.
+- R0 needs the verdict workflow wired to the provisioned secrets and a false-result drill. No credential blocker remains.
 - Do not set `change-harness/verdict` required or fake `signatures_verified`.
 
 ## Decisions
