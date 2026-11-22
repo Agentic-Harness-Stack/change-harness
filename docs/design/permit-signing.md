@@ -62,5 +62,5 @@ Negative checks:
 
 - `authority_set_hash`, `revocation_digest`, `gate_digest`, `epoch`, and `ledger_seq` are currently derived placeholders; production policy/root wiring is still required.
 - A1 uses `--insecure-ignore-tlog=true`; there is no transparency-log audit.
-- Production evidence/permit keys and root-signed trust policies are not provisioned.
-- Do not enable a required check on this basis alone.
+- Production evidence/permit keys and the root-signed trust policy are provisioned.
+- Required verdict and signed-report auto-merge are enabled; remaining ledger limits are documented in the release notes.

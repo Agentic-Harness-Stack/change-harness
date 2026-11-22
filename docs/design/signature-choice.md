@@ -39,4 +39,4 @@ Adopt **A**: Sigstore/cosign with the root public key, in-toto Statement + DSSE 
 
 - Do not set `signatures_verified: true` without cryptographic verification.
 - Do not map policy-only or structural-only reports to `success`.
-- Do not make `change-harness/verdict` required before G2.
+- G2 is implemented; required verdict is active under the trusted verifier.

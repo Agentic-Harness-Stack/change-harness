@@ -39,8 +39,8 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 
 ## Blockers
 
-- P0: PR-head code with keys; head policy/trust; unsigned report; temp ledger. See docs/reviews/2026-11-22-final-audit.md.
-- Required verdict is active. Remaining limits: unsigned report, per-run ledger, no merge_group, no RootApproval automation.
+- P1 limits: per-run ledger, no merge_group, no RootApproval automation, raw tests not independently attested. See docs/reviews/2026-11-22-trusted-verifier-p0.md.
+- Required verdict and auto-merge are active. The report is signed; remaining limits are per-run ledger, no merge_group, no RootApproval automation, and raw test evidence.
 
 ## Decisions
 

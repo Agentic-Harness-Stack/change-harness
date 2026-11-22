@@ -6,7 +6,7 @@
 
 > **状态：设计阶段，实验性 red mode，不适用于生产。**
 >
-> v0.1 只支持 **GitHub.com**。仓库目前包含设计文档、JSON Schema、结构校验器、CLI skeleton 和测试。Gate、GitHub App、permit ledger 和自动合并路径**尚未实现**。
+> v0.1 只支持 **GitHub.com**。v0.1 已实现 split trusted verifier、App-owned required verdict、cosign 签名的 evidence/permit/report，以及独立 merger 自动合并。Ledger 仍是 per-run；GitLab/Gerrit 和 merge_group 属于 post-v0.1。
 >
 > red mode 的含义是：L5 自治、无逐 PR 人工审批、无阻塞式上线门禁、solo 1-of-1 离线根密钥。请只在随时能从零重建的仓库上使用。密钥丢失可能不可恢复。App 可能持有 `contents: write` 并能 push；防护依赖 ruleset 和审计。LLM reviewer 仍可能被 prompt injection；最终 verdict 必须由机器检查承载。
 
@@ -31,7 +31,7 @@ Agent 已经能写完一个 PR，卡住的只剩“合并”这一步。可选�
 
 Change Harness 是源码变更的**准入控制器**，站在 agent 和 forge 之间。
 
-v0.1 目标流水线（**尚未实现**）：
+v0.1 目标流水线（GitHub preview 已实现）：
 
 ```text
 ChangeSet -> EvidenceBundle -> PolicyDecision -> MergePermit -> Merge -> Receipt
@@ -79,21 +79,23 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | RFC、威胁模型、C0/root 设计、review findings | 已写 |
 | contract/evidence/permit/decision/receipt/root-approval JSON Schema | 已写 |
 | `ch verify` 结构报告（head/tree/digest/tests） | 可用 |
-| `ch why`、`ch observe`、密码学签名验证 | 未实现 |
+| `ch why`、`ch observe` | 未实现 |
+| cosign evidence/permit/report 验证 | 可用 |
 | Schema/verifier/report/ledger 测试、CI | 可用 |
 | GitHub App 安装与 check-run 写入 | 已用 adjudicator app 验证 |
 | Solo 1-of-1 root key 与公钥 fingerprint | 完成 |
-| verify report → check-run 映射 | 仅 dry-run，未启用 live publish |
+| verify report → App-owned check-run | 可用 |
 | zeren/doc-harness shadow | 策略基线和 live open-PR 报告完成 |
 | 非 required 的 PR policy shadow gate | 可用（GitHub Actions 身份） |
-| App-owned verdict gate | 可用（仅 policy-only action_required；无成功路径） |
+| App-owned verdict gate | 成功/失败路径可用 |
 | 签名证据验证（cosign，A1） | 本地可用 |
 | Permit 签发与签名 | 本地可用 |
-| Required verdict check | 阻塞于生产 secrets |
-| Gate、required check、adapter | 未实现 |
+| Required verdict check | 已启用；signed report + auto-merge |
+| Trusted verifier + required verdict | 可用 |
+| GitLab/Gerrit adapter | 未实现 |
 | 本地单次消费 ledger（实验性、单机） | 可用 |
 | Ledger-backed verify report（只读查询） | 可用 |
-| GitHub ref permit ledger、append-only receipts | 未实现 |
+| GitHub ref permit ledger、append-only receipts | 未实现；当前 per-run local ledger |
 | zeren / doc-harness 试点、自动合并 | 未开始 |
 
 **v0.1 目标**：GitHub.com、L5 全风险自动合并（R0-R3）、C0 仅 root、无自动 deploy/release、实验性 red mode、无阻塞式上线门禁。
