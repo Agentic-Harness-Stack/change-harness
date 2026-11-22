@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
-  "current": "T0",
+  "current": "S0",
   "nodes": [
     {
       "id": "D0",
@@ -14,10 +14,15 @@
     {
       "id": "T0",
       "title": "Root key and trustee ceremony",
-      "status": "active",
+      "status": "done",
       "depends_on": ["D0"],
       "exit": ["offline key created", "public key committed", "backup and freeze procedure tested"],
-      "evidence": []
+      "evidence": [
+        "root/trustees.yaml",
+        "root/trustees.public.pem",
+        "root/gates.lock",
+        "docs/design/root-ceremony.md"
+      ]
     },
     {
       "id": "A0",
@@ -73,7 +78,7 @@
     {
       "id": "S0",
       "title": "Shadow on zeren and doc-harness",
-      "status": "planned",
+      "status": "active",
       "depends_on": ["L1", "T0"],
       "exit": ["observe-only check", "decision comparison report", "no required check"],
       "evidence": []

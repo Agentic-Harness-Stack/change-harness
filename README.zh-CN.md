@@ -82,7 +82,9 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | `ch why`、`ch observe`、密码学签名验证 | 未实现 |
 | Schema/verifier/report/ledger 测试、CI | 可用 |
 | GitHub App 安装与 check-run 写入 | 已用 adjudicator app 验证 |
+| Solo 1-of-1 root key 与公钥 fingerprint | 完成 |
 | verify report → check-run 映射 | 仅 dry-run，未启用 live publish |
+| zeren/doc-harness shadow | 未开始 |
 | Gate、required check、adapter | 未实现 |
 | 本地单次消费 ledger（实验性、单机） | 可用 |
 | Ledger-backed verify report（只读查询） | 可用 |
