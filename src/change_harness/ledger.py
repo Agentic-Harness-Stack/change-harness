@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,7 +30,9 @@ class LocalLedger:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.permits = root / "permits"
+        self.tmp = root / "tmp"
         self.permits.mkdir(parents=True, exist_ok=True)
+        self.tmp.mkdir(parents=True, exist_ok=True)
 
     def _path_for(self, permit_id: str) -> Path:
         key = hashlib.sha256(permit_id.encode("utf-8")).hexdigest()
@@ -67,16 +70,19 @@ class LocalLedger:
             "state": "CONSUMED",
         }
         path = self._path_for(permit_id)
+        temp_path = self.tmp / f"{uuid.uuid4().hex}.json"
+        fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            return self._existing(path, request_id)
-        try:
-            payload = canonical_bytes(record)
-            os.write(fd, payload)
+            os.write(fd, canonical_bytes(record))
             os.fsync(fd)
         finally:
             os.close(fd)
+        try:
+            os.link(temp_path, path)
+        except FileExistsError:
+            return self._existing(path, request_id)
+        finally:
+            temp_path.unlink(missing_ok=True)
         return LedgerResult(True, "CONSUMED", "permit consumed", record)
 
     def _existing(self, path: Path, request_id: str) -> LedgerResult:
