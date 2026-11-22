@@ -118,6 +118,7 @@ tests/       schema/verifier 测试
 - [C0、嵌入式 root、trusted gate](docs/design/c0-and-root.md)
 - [Root key ceremony](docs/design/root-ceremony.md)
 - [Trusted verifier](docs/design/trusted-verifier.md)
+- [Trusted verifier P0 hardening](docs/reviews/2026-11-22-trusted-verifier-p0.md)
 - [Signature stack decision](docs/design/signature-choice.md)
 - [A1 evidence signing](docs/design/a1-evidence.md)
 - [Permit signing](docs/design/permit-signing.md)

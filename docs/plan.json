@@ -162,7 +162,9 @@
         "App-owned success check 137230962266",
         "App-owned C0 failure check 137231579417",
         "PR #41 required trusted auto-merge",
-        "trusted verifier: no PR code with secrets"
+        "trusted verifier: no PR code with secrets",
+        "PR #49 signed report + required auto-merge",
+        "C0 rename drill failure"
       ]
     },
     {
@@ -171,7 +173,7 @@
       "status": "done",
       "depends_on": ["C0", "T0"],
       "exit": ["adjudicator has no contents write", "merger cannot create verdict", "permit consumption bound to merge"],
-      "evidence": ["root/apps.yaml", "scripts/merge_pr.mjs", "docs/design/merger-identity.md", "auto-merge smoke PR #33", "merge e9a9eec"]
+      "evidence": ["root/apps.yaml", "scripts/merge_pr.mjs", "docs/design/merger-identity.md", "auto-merge smoke PR #33", "merge e9a9eec", "PR #49 signed report + auto-merge"]
     },
     {
       "id": "REL",
@@ -179,7 +181,7 @@
       "status": "done",
       "depends_on": ["R0", "M0"],
       "exit": ["release notes", "red-mode limits documented", "rollback tested"],
-      "evidence": ["docs/reviews/2026-11-22-final-audit.md", "docs/releases/v0.1.md"]
+      "evidence": ["docs/reviews/2026-11-22-final-audit.md", "docs/reviews/2026-11-22-trusted-verifier-p0.md", "docs/releases/v0.1.md", "PR #49 d481559"]
     }
   ]
 }
