@@ -4,7 +4,7 @@
 
 **M0: Separate merger identity**
 
-R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. M0 needs a separate merger identity with contents write and no verdict authority.
+R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. M0 now has a separate merger identity; a docs-only auto-merge smoke is in progress.
 
 Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. Manual success and C0-failure drills pass; required-check scope/PR trigger remains.
 
