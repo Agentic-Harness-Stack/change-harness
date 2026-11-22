@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import argparse
+import json
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+from change_harness.policy import classify, load_policy
+from change_harness.verify import digest
+
+
+def failure_report(repo: str, head: str, base: str, errors: list[str]) -> dict:
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    external = "chf:" + digest({"repo": repo, "base": base, "head": head})[7:39]
+    report = {
+        "schema": "change-harness/verify-report/v0.1",
+        "report_id": str(uuid.uuid4()),
+        "generated_at": now,
+        "tool": {"name": "change-harness", "version": "0.1.0.dev0"},
+        "inputs": {"repo": repo, "base_sha": base, "head_sha": head},
+        "verification": {
+            "scope": "trusted-verifier",
+            "structural_ok": False,
+            "signatures_verified": False,
+            "errors": errors,
+        },
+        "consumption": {"checked": False, "state": "NOT_CHECKED", "consumed": False},
+        "verdict": "FAIL",
+        "conclusion": "failure",
+        "exit_code": 1,
+        "external_id": external,
+        "authorizes_merge": False,
+        "check_run": None,
+    }
+    digest_input = dict(report)
+    digest_input.pop("report_digest", None)
+    report["report_digest"] = digest(digest_input)
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="trusted-evidence")
+    parser.add_argument("--raw", required=True, type=Path)
+    parser.add_argument("--files", required=True, type=Path)
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--pr", required=True)
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--head", required=True)
+    parser.add_argument("--policy", required=True, type=Path)
+    parser.add_argument("--out-evidence", required=True, type=Path)
+    parser.add_argument("--out-report", required=True, type=Path)
+    args = parser.parse_args()
+
+    raw = json.loads(args.raw.read_text(encoding="utf-8-sig"))
+    files = json.loads(args.files.read_text(encoding="utf-8-sig"))
+    paths = [item.get("filename", "") for item in files if item.get("filename")]
+    errors: list[str] = []
+    subject = raw.get("subject", {})
+    if raw.get("repo") != args.repo:
+        errors.append("raw evidence repo mismatch")
+    if subject.get("base_sha") != args.base or subject.get("head_sha") != args.head:
+        errors.append("raw evidence base/head mismatch")
+    if raw.get("verdict") != "PASS":
+        errors.append("raw evidence verdict is not PASS")
+    policy = load_policy(args.policy)
+    decision = classify(paths, policy)
+    if decision["risk"] == "C0":
+        errors.append("C0 change requires root approval")
+    if any(path.startswith("tests/") for path in paths):
+        errors.append("test files changed in a behavior-bearing change")
+    if errors:
+        report = failure_report(args.repo, args.head, args.base, errors)
+        args.out_report.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+        print(json.dumps({"ok": False, "errors": errors}, indent=2))
+        return 1
+
+    evidence = dict(raw)
+    evidence["bundle_id"] = str(uuid.uuid4())
+    evidence["nonce"] = uuid.uuid4().hex
+    evidence["policy"] = {
+        "bundle_digest": digest(policy),
+        "engine_version": "trusted-policy-v0.1",
+        "risk_class": decision["risk"],
+    }
+    evidence["contract_digest"] = digest({"intent": f"CI evidence for {args.pr}", "risk_class": decision["risk"], "paths": paths})
+    evidence["verdict"] = "PASS"
+    evidence["signatures"] = []
+    args.out_evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
+    print(json.dumps({"ok": True, "risk": decision["risk"], "out": str(args.out_evidence)}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
