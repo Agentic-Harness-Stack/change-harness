@@ -1,4 +1,6 @@
-# Production Secrets Required for R0
+# Production Secrets for R0 (Historical)
+
+> Historical pre-R0 checklist. R0 is now enabled; see `docs/design/trusted-verifier.md`.
 
 R0 is the first required check. It must not be enabled until the gate can use production credentials without exposing them to agents.
 
@@ -25,13 +27,13 @@ The private keys and passphrases must never be printed, committed, or passed to 
 
 ## Required workflow
 
-- `pull_request` and `merge_group`
+- `pull_request` (merge_group is post-v0.1)
 - `permissions: contents: read`, `pull-requests: read`, `checks: write`
 - cosign installed at a pinned version, checksum verified
 - one App-owned `change-harness/verdict` check
-- no merge API, no ruleset mutation
+- signed report verification before merge; no ruleset mutation
 - dry-run/observe mode first
 
-## Why this is blocked
+## Original blocker (resolved)
 
 R0 changes the merge gate. Enabling it without production key custody and App secret provisioning would either keep publishing `action_required` and block every PR, or tempt a fake `success` path. Neither is acceptable.
