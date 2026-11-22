@@ -88,7 +88,8 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | 非 required 的 PR policy shadow gate | 可用（GitHub Actions 身份） |
 | App-owned verdict gate | 可用（仅 policy-only action_required；无成功路径） |
 | 签名证据验证（cosign，A1） | 本地可用 |
-| Permit 签发与签名 | 未实现 |
+| Permit 签发与签名 | 本地可用 |
+| Required verdict check | 阻塞于生产 secrets |
 | Gate、required check、adapter | 未实现 |
 | 本地单次消费 ledger（实验性、单机） | 可用 |
 | Ledger-backed verify report（只读查询） | 可用 |
@@ -118,6 +119,8 @@ tests/       schema/verifier 测试
 - [Root key ceremony](docs/design/root-ceremony.md)
 - [Signature stack decision](docs/design/signature-choice.md)
 - [A1 evidence signing](docs/design/a1-evidence.md)
+- [Permit signing](docs/design/permit-signing.md)
+- [Production secrets](docs/design/production-secrets.md)
 - [Review findings 与设计修正](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
 - [可机检的 plan DAG](docs/plan.json)

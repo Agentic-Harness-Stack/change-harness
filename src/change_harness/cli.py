@@ -11,7 +11,32 @@ from . import __version__
 from .ledger import LocalLedger
 from .report import build_report, write_report
 from .signature import CosignVerifier
-from .verify import verify_files
+from .verify import verify_documents
+
+
+def _read(path: Path) -> tuple[bytes, dict]:
+    data = path.read_bytes()
+    return data, json.loads(data.decode("utf-8-sig"))
+
+
+def _verify_signature(
+    payload: bytes,
+    bundle: Path | None,
+    public_key: Path | None,
+    key_digest: str | None,
+    cosign: str,
+    label: str,
+) -> tuple[bool, list[str]]:
+    if bundle is None:
+        return False, []
+    if public_key is None:
+        return False, [f"{label} signature bundle requires a public key"]
+    if not key_digest:
+        return False, [f"{label} signature bundle requires a trusted public key digest"]
+    result = CosignVerifier(public_key, cosign, key_digest).verify_bytes(payload, bundle)
+    if result.ok:
+        return True, []
+    return False, [f"{label} signature verification failed: {result.detail}"]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,6 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--request-id")
     verify.add_argument("--signature-bundle", type=Path)
     verify.add_argument("--public-key", type=Path)
+    verify.add_argument("--public-key-digest")
+    verify.add_argument("--permit-signature-bundle", type=Path)
+    verify.add_argument("--permit-public-key", type=Path)
+    verify.add_argument("--permit-public-key-digest")
     verify.add_argument("--cosign", default="cosign")
 
     why = sub.add_parser("why", help="explain a decision")
@@ -35,10 +64,18 @@ def build_parser() -> argparse.ArgumentParser:
     observe = sub.add_parser("observe", help="run in observe-only mode")
     observe.add_argument("--repo", required=True)
 
-    consume = sub.add_parser("consume", help="consume a permit in the local ledger")
+    consume = sub.add_parser("consume", help="verify and consume a permit")
+    consume.add_argument("--bundle", required=True, type=Path)
     consume.add_argument("--permit", required=True, type=Path)
     consume.add_argument("--request-id", required=True)
     consume.add_argument("--ledger-dir", required=True, type=Path)
+    consume.add_argument("--signature-bundle", required=True, type=Path)
+    consume.add_argument("--public-key", required=True, type=Path)
+    consume.add_argument("--public-key-digest", required=True)
+    consume.add_argument("--permit-signature-bundle", required=True, type=Path)
+    consume.add_argument("--permit-public-key", required=True, type=Path)
+    consume.add_argument("--permit-public-key-digest", required=True)
+    consume.add_argument("--cosign", default="cosign")
 
     sub.add_parser("version", help="print the version")
     return parser
@@ -49,17 +86,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "verify":
-        bundle = json.loads(args.bundle.read_text(encoding="utf-8"))
-        permit = json.loads(args.permit.read_text(encoding="utf-8"))
-        errors = verify_files(args.bundle, args.permit)
-        signatures_verified = False
-        if args.signature_bundle:
-            if not args.public_key:
-                parser.error("--public-key is required with --signature-bundle")
-            signature = CosignVerifier(args.public_key, args.cosign).verify(args.bundle, args.signature_bundle)
-            signatures_verified = signature.ok
-            if not signature.ok:
-                errors.append(f"signature verification failed: {signature.detail}")
+        bundle_bytes, bundle = _read(args.bundle)
+        permit_bytes, permit = _read(args.permit)
+        errors = verify_documents(bundle, permit)
+        evidence_ok, evidence_errors = _verify_signature(
+            bundle_bytes,
+            args.signature_bundle,
+            args.public_key,
+            args.public_key_digest,
+            args.cosign,
+            "evidence",
+        )
+        permit_ok, permit_errors = _verify_signature(
+            permit_bytes,
+            args.permit_signature_bundle,
+            args.permit_public_key,
+            args.permit_public_key_digest,
+            args.cosign,
+            "permit",
+        )
+        errors.extend(evidence_errors)
+        errors.extend(permit_errors)
+        signatures_verified = evidence_ok and permit_ok
         consumption = None
         if args.ledger_dir:
             if not args.request_id:
@@ -83,15 +131,40 @@ def main(argv: Sequence[str] | None = None) -> int:
         return report["exit_code"]
 
     if args.command == "consume":
-        permit = json.loads(args.permit.read_text(encoding="utf-8"))
+        bundle_bytes, bundle = _read(args.bundle)
+        permit_bytes, permit = _read(args.permit)
+        errors = verify_documents(bundle, permit)
+        if permit.get("phase") != "consumption":
+            errors.append("permit phase is not consumption")
+        evidence_ok, evidence_errors = _verify_signature(
+            bundle_bytes,
+            args.signature_bundle,
+            args.public_key,
+            args.public_key_digest,
+            args.cosign,
+            "evidence",
+        )
+        permit_ok, permit_errors = _verify_signature(
+            permit_bytes,
+            args.permit_signature_bundle,
+            args.permit_public_key,
+            args.permit_public_key_digest,
+            args.cosign,
+            "permit",
+        )
+        errors.extend(evidence_errors)
+        errors.extend(permit_errors)
+        if errors or not (evidence_ok and permit_ok):
+            print(json.dumps({"ok": False, "state": "REFUSED", "errors": errors}, indent=2, sort_keys=True))
+            return 1
         result = LocalLedger(args.ledger_dir).consume(permit, args.request_id)
-        report = {
-            "ok": result.ok,
-            "state": result.state,
-            "reason": result.reason,
-            "record": result.record,
-        }
-        print(json.dumps(report, indent=2, sort_keys=True))
+        print(
+            json.dumps(
+                {"ok": result.ok, "state": result.state, "reason": result.reason, "record": result.record},
+                indent=2,
+                sort_keys=True,
+            )
+        )
         return 0 if result.ok else 1
 
     if args.command in {"why", "observe"}:

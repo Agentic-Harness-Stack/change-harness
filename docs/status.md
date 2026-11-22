@@ -2,34 +2,34 @@
 
 ## Current goal
 
-**G2b: Permit issuance and signing**
+**R0: Required verdict check (blocked on production secrets)**
 
-Issue a permit from verified evidence, sign it with the evidence signer, and require single-use consumption before any `success`. No required check yet.
+The gate can issue, sign, and verify permits locally. R0 cannot be enabled until production evidence/permit keys and App secrets are provisioned.
 
 ## Recently completed
 
 - D0: RFC, schemas, review findings
 - A0: adjudicator app installed; check-run write verified
-- V0: structural verifier with deep negative tests
-- L0: local single-use ledger with atomic publication
-- C0: verify report to non-passing check-run mapping
-- L1: read-only ledger lookup; `consumed` only when record bindings match
-- T0: solo 1-of-1 root key ceremony; public key and gates lock committed
-- S0: policy shadow baseline and live open-PR report for both pilot repos
-- G0: non-required policy shadow check (`change-harness/shadow`)
-- G1: App-owned `change-harness/verdict` policy check
-- G2: cosign key-based evidence verification; signed + consumed local success path; tamper/wrong-key rejection
+- V0: structural verifier
+- L0: local single-use ledger
+- C0: verify report to check-run mapping
+- L1: read-only ledger lookup
+- T0: solo 1-of-1 root key ceremony
+- S0: policy shadow baseline and live report
+- G0: non-required policy shadow check
+- G1: App-owned policy verdict check
+- G2: cosign evidence verification; signed + consumed success path
+- G2b: separate evidence/permit keys; permit issue/sign/verify; trusted key digests; consume verifies before ledger; forged permit refused
 
 ## Next
 
-- G2b: permit issuance and signing
-- R0: required check (only after G2b)
+- R0: provision production secrets, then required check
 - M0: separate merger identity
 - REL: v0.1 release
 
 ## Blockers
 
-- Production evidence key and root-signed policy are not created yet. Use the disposable test key only for local tests.
+- R0 requires production secrets and root-signed evidence/permit key policies. See [production secrets](design/production-secrets.md).
 - Do not set `change-harness/verdict` required or fake `signatures_verified`.
 
 ## Decisions
@@ -37,7 +37,7 @@ Issue a permit from verified evidence, sign it with the evidence signer, and req
 - L5 all-risk auto-merge in red mode, no blocking launch gate.
 - One repository; embedded `root/`; solo 1-of-1 root.
 - Repository is private until the M3/M4 baseline is ready.
-- A1: cosign key-based evidence signatures; root certifies the evidence public key.
+- A1: cosign key-based evidence signatures; root certifies evidence/permit public keys.
 - C0 changes require the root principal; agents never auto-merge gate/policy changes.
 
 ## How to update

@@ -1,0 +1,66 @@
+# Permit Signing and Consumption
+
+## Model
+
+Evidence and permits use separate signing keys:
+
+| Key | Signs |
+|---|---|
+| evidence key | EvidenceBundle |
+| permit key | MergePermit |
+| root key | trust policy, revocation, C0 |
+
+The permit signature is **detached**: the permit JSON is signed as a blob, and the cosign bundle is stored next to it. `signatures` in the permit may be empty; the detached bundle is the signature.
+
+## Trust pinning
+
+`ch verify`/`ch consume` require:
+
+```text
+--public-key PATH --public-key-digest sha256:<pem-file-digest>
+--permit-public-key PATH --permit-public-key-digest sha256:<pem-file-digest>
+```
+
+The digest must come from a root-controlled trust file/`gates.lock`. A caller cannot simply supply an arbitrary key and be trusted.
+
+## TOCTOU
+
+The CLI reads the bundle and permit bytes once, parses those bytes, and passes the same bytes to cosign via a temporary file. It does not re-read the files between structural verification and signature verification.
+
+## Consumption
+
+`ch consume` verifies before writing:
+
+- bundle/permit structure and bindings;
+- permit phase is `consumption`;
+- evidence signature;
+- permit signature;
+- trusted key digests.
+
+Only then does it write the single-use ledger record. A forged or unsigned permit is refused and the ledger remains empty.
+
+## Local end-to-end
+
+```text
+permit issue
+-> sign evidence with evidence key
+-> sign permit with permit key
+-> ch consume (verifies both, then consumes)
+-> ch verify with ledger
+= verdict PASS / conclusion success / exit 0
+```
+
+Negative checks:
+
+- forged/minimal permit -> REFUSED, no ledger write;
+- tampered permit -> cosign failure;
+- wrong key digest -> refusal;
+- missing signature bundle -> non-success;
+- replay/request mismatch -> rejected.
+
+## Residual limits
+
+- `authority_set_hash`, `revocation_digest`, `gate_digest`, `epoch`, and `ledger_seq` are currently derived placeholders; production policy/root wiring is still required.
+- A1 uses `--insecure-ignore-tlog=true`; there is no transparency-log audit.
+- Production evidence/permit keys and root-signed trust policies are not provisioned.
+- Do not enable a required check on this basis alone.

@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
-  "current": "G2b",
+  "current": "R0",
   "nodes": [
     {
       "id": "D0",
@@ -130,18 +130,26 @@
     {
       "id": "G2b",
       "title": "Permit issuance and signing",
-      "status": "active",
+      "status": "done",
       "depends_on": ["G2", "T0"],
       "exit": ["issue permit", "sign permit", "single-use binding", "negative tests"],
-      "evidence": []
+      "evidence": [
+        "src/change_harness/permit.py",
+        "scripts/permit_issue.py",
+        "scripts/permit_sign.py",
+        "scripts/permit_verify.py",
+        "docs/design/permit-signing.md",
+        "separate evidence/permit keys; trusted key digests; consume verifies before ledger",
+        "local e2e success; forged permit refused"
+      ]
     },
     {
       "id": "R0",
       "title": "Required verdict check",
-      "status": "planned",
+      "status": "blocked",
       "depends_on": ["G2b"],
       "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
-      "evidence": []
+      "evidence": ["docs/design/production-secrets.md"]
     },
     {
       "id": "M0",

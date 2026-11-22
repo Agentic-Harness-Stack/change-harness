@@ -156,6 +156,24 @@ class VerifyTests(unittest.TestCase):
         permit = make_permit(bundle)
         self.assertIn("CI OIDC sha does not match bundle head", verify_documents(bundle, permit, now=NOW))
 
+    def test_admission_phase_is_rejected(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        permit["phase"] = "admission"
+        self.assertIn("permit phase is not consumption", verify_documents(bundle, permit, now=NOW))
+
+    def test_risk_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        permit["risk_class"] = "R3"
+        self.assertIn("bundle risk_class does not match permit", verify_documents(bundle, permit, now=NOW))
+
+    def test_zero_tests_are_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["tests"].update({"collected": 0, "passed": 0, "failed": 0, "skipped": 0})
+        permit = make_permit(bundle)
+        self.assertIn("tests collected zero cases", verify_documents(bundle, permit, now=NOW))
+
     def test_verify_files(self) -> None:
         bundle = make_bundle()
         permit = make_permit(bundle)
