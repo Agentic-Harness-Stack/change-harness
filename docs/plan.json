@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
-  "current": "M0",
+  "current": "REL",
   "nodes": [
     {
       "id": "D0",
@@ -168,18 +168,18 @@
     {
       "id": "M0",
       "title": "Separate merger identity",
-      "status": "active",
+      "status": "done",
       "depends_on": ["C0", "T0"],
       "exit": ["adjudicator has no contents write", "merger cannot create verdict", "permit consumption bound to merge"],
-      "evidence": []
+      "evidence": ["root/apps.yaml", "scripts/merge_pr.mjs", "docs/design/merger-identity.md", "auto-merge smoke PR #33", "merge e9a9eec"]
     },
     {
       "id": "REL",
       "title": "v0.1 release",
-      "status": "planned",
+      "status": "done",
       "depends_on": ["R0", "M0"],
       "exit": ["release notes", "red-mode limits documented", "rollback tested"],
-      "evidence": []
+      "evidence": ["docs/releases/v0.1.md", "auto-merge smoke PR #33"]
     }
   ]
 }

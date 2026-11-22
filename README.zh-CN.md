@@ -124,6 +124,7 @@ tests/       schema/verifier 测试
 - [Review findings 与设计修正](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
 - [可机检的 plan DAG](docs/plan.json)
+- [v0.1 release notes](docs/releases/v0.1.md)
 - [项目状态](docs/status.md)
 - [Shadow baseline 2026-11-22](docs/shadow/2026-11-22-baseline.md)
 - [Live shadow 2026-11-22](docs/shadow/2026-11-22-live.md)
