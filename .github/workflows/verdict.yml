@@ -38,11 +38,13 @@ jobs:
           APP_KEY: ${{ secrets.CHANGE_HARNESS_APP_PRIVATE_KEY }}
           EVIDENCE_KEY: ${{ secrets.CHANGE_HARNESS_EVIDENCE_KEY }}
           PERMIT_KEY: ${{ secrets.CHANGE_HARNESS_PERMIT_KEY }}
+          MERGER_KEY: ${{ secrets.CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY }}
         run: |
           umask 077
           printf '%s' "$APP_KEY" > "$RUNNER_TEMP/app.pem"
           printf '%s' "$EVIDENCE_KEY" > "$RUNNER_TEMP/evidence.key"
           printf '%s' "$PERMIT_KEY" > "$RUNNER_TEMP/permit.key"
+          printf '%s' "$MERGER_KEY" > "$RUNNER_TEMP/merger.pem"
 
       - name: Build evidence
         env:
@@ -54,7 +56,7 @@ jobs:
           PYTHONPATH=src python3 scripts/ci_evidence.py \
             --repo . \
             --slug "${{ github.repository }}" \
-            --pr "${{ github.run_id }}" \
+            --pr "${{ github.event.pull_request.number || github.run_id }}" \
             --base "$BASE_SHA" \
             --head "$HEAD_SHA" \
             --policy policies/change-harness.policy.json \
@@ -137,3 +139,15 @@ jobs:
           HEAD_SHA="${GH_HEAD_SHA:-$GITHUB_SHA}"
           export GH_HEAD_SHA="$HEAD_SHA"
           node scripts/check_run.mjs --report "$RUNNER_TEMP/report.json"
+
+      - name: Merge on success
+        if: github.event_name == 'pull_request'
+        env:
+          GH_MERGER_APP_ID: ${{ secrets.CHANGE_HARNESS_MERGER_APP_ID }}
+          GH_MERGER_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_MERGER_INSTALLATION_ID }}
+          GH_MERGER_APP_KEY: ${{ runner.temp }}/merger.pem
+        run: |
+          if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["conclusion"] == "success" else 1)' "$RUNNER_TEMP/report.json"; then
+            sleep 2
+            node scripts/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ github.event.pull_request.number }}" --report "$RUNNER_TEMP/report.json"
+          fi

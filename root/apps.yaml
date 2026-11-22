@@ -18,3 +18,21 @@ apps:
       Adjudicator identity only. It creates verdict check-runs; it does not merge.
       The private key is stored outside the repository. A separate merger identity
       is required before enabling merge execution.
+  - slug: change-harness-merger
+    app_id: 5875157
+    client_id: Iv23libUsT5Lt077ibZO
+    installation_id: 184683283
+    role: merger
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      metadata: read
+      pull_requests: write
+    repositories:
+      - Agentic-Harness-Stack/change-harness
+      - Agentic-Harness-Stack/Zeren
+      - Agentic-Harness-Stack/doc-harness
+    notes: >
+      Merger identity only. It cannot create verdict checks. It must verify a
+      successful App-owned verdict and a consumed permit report before merging.
