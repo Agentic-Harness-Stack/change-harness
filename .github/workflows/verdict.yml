@@ -125,12 +125,18 @@ jobs:
           GH_APP_KEY: ${{ runner.temp }}/app.pem
           GH_REPO: ${{ github.repository }}
           GH_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: node scripts/check_run.mjs --report "$RUNNER_TEMP/report.json"
+        run: |
+          node scripts/check_run.mjs --report "$RUNNER_TEMP/report.json"
+          EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
+          /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/report-signing-config.json" >/dev/null
+          COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/report.bundle" --signing-config "$RUNNER_TEMP/report-signing-config.json" "$RUNNER_TEMP/report.json"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verdict-report
-          path: ${{ runner.temp }}/report.json
+          path: |
+            ${{ runner.temp }}/report.json
+            ${{ runner.temp }}/report.bundle
           if-no-files-found: error
 
   merge:
