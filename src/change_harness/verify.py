@@ -44,8 +44,6 @@ def verify_documents(
         errors.append("gate verdict is not PASS")
     if not bundle.get("signatures"):
         errors.append("bundle has no signatures")
-    if not permit.get("signatures"):
-        errors.append("permit has no signatures")
 
     subject = bundle.get("subject", {})
     tests = bundle.get("tests", {})

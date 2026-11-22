@@ -84,7 +84,8 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | Non-required PR policy shadow gate | working (GitHub Actions attribution) |
 | App-owned verdict gate | working for policy-only `action_required`; no success path |
 | Signed evidence verification (cosign, A1) | working locally |
-| Permit issuance and signing | not implemented |
+| Permit issuance and signing | working locally |
+| Required verdict check | blocked on production secrets |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | Ledger-backed verify report (read-only lookup) | working |
@@ -114,6 +115,8 @@ tests/       schema and verifier tests
 - [Root key ceremony](docs/design/root-ceremony.md)
 - [Signature stack decision](docs/design/signature-choice.md)
 - [A1 evidence signing](docs/design/a1-evidence.md)
+- [Permit signing](docs/design/permit-signing.md)
+- [Production secrets](docs/design/production-secrets.md)
 - [Review findings and design fixes](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
 - [Machine-checked plan DAG](docs/plan.json)
