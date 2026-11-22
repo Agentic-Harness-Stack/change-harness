@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**R0: Required verdict check**
+**M0: Separate merger identity**
 
-Required check is enabled after the manual success and C0-failure drills.
+R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. M0 needs a separate merger identity with contents write and no verdict authority.
 
 Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. Manual success and C0-failure drills pass; required-check scope/PR trigger remains.
 
@@ -25,13 +25,13 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 
 ## Next
 
-- R0: provision production secrets, then required check
+- M0: create/install the merger App, bind merge to permit consumption, keep adjudicator read-only
 - M0: separate merger identity
 - REL: v0.1 release
 
 ## Blockers
 
-- R0 needs a PR trigger and required-check scope decision; C0 PRs must not be silently bypassed.
+- M0 needs a new App identity, secrets, and merge script; adjudicator must remain without contents write.
 - Do not set `change-harness/verdict` required or fake `signatures_verified`.
 
 ## Decisions
