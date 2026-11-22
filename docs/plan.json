@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
-  "current": "R0",
+  "current": "M0",
   "nodes": [
     {
       "id": "D0",
@@ -146,7 +146,7 @@
     {
       "id": "R0",
       "title": "Required verdict check",
-      "status": "active",
+      "status": "done",
       "depends_on": ["G2b"],
       "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
       "evidence": [
@@ -160,13 +160,15 @@
         "35 tests",
         "docs/design/r0-smoke.md",
         "App-owned success check 137230962266",
-        "App-owned C0 failure check 137231579417"
+        "App-owned C0 failure check 137231579417",
+        "PR #30 docs-only success with required verdict",
+        "required check enabled with root bypass"
       ]
     },
     {
       "id": "M0",
       "title": "Separate merger identity",
-      "status": "planned",
+      "status": "active",
       "depends_on": ["C0", "T0"],
       "exit": ["adjudicator has no contents write", "merger cannot create verdict", "permit consumption bound to merge"],
       "evidence": []
