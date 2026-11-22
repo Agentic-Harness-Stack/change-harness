@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**v0.1 released (experimental red mode)**
+**HOLD: final audit failed (trust boundary)**
 
-R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. M0 is complete: adjudicator writes verdicts, merger owns merge, and a docs-only PR auto-merged. v0.1 release notes are published; remaining items are post-v0.1 hardening.
+R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. The final multi-role audit found P0 trust-boundary failures. Auto-merge and the PR-triggered privileged verdict are disabled; required verdict was removed. v0.1 is a demo, not a usable untrusted-contributor gate.
 
 Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. Manual success and C0-failure drills pass; required-check scope/PR trigger remains.
 
@@ -25,13 +25,13 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 
 ## Next
 
-- Post-v0.1: signed verify report/ledger receipt, C0 root approval workflow, pilot repos, GitLab/Gerrit
+- Rebuild the verifier as a trusted base-code job, then re-enable required verdict
 - M0: separate merger identity
 - REL: v0.1 release
 
 ## Blockers
 
-- No v0.1 blocker remains. Red-mode limits are documented in docs/releases/v0.1.md.
+- P0: PR-head code with keys; head policy/trust; unsigned report; temp ledger. See docs/reviews/2026-11-22-final-audit.md.
 - Do not set `change-harness/verdict` required or fake `signatures_verified`.
 
 ## Decisions

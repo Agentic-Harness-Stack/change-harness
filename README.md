@@ -85,7 +85,7 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | App-owned verdict gate | working for policy-only `action_required`; no success path |
 | Signed evidence verification (cosign, A1) | working locally |
 | Permit issuance and signing | working locally |
-| Required verdict check | v0.1 released; required App-owned verdict + auto-merge |
+| Required verdict check | HOLD: final audit found P0 trust-boundary failures; auto-merge disabled |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | Ledger-backed verify report (read-only lookup) | working |
