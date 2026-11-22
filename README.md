@@ -51,11 +51,11 @@ v0.1 is **GitHub.com only**. GitLab and Gerrit are design notes, not implementat
 
 ## Why it is different
 
-1. **Two-phase, exact-tree binding.** Admission binds the PR head and evidence; consumption binds the merge-queue candidate tree. A head-only approval is never permission to merge a different tree.
+1. **Exact-head binding.** The verifier binds the PR head, base, and evidence. Merge-group candidate-tree re-gating is post-v0.1.
 2. **Verdicts are computed, not asserted.** The gate recomputes digests and verdicts, derives risk from the base-tree policy plus the real diff, rejects test edits as evidence for behavior changes, and treats missing evidence as INCOMPLETE (deny). Agent self-reports are inputs, never authority.
 3. **A constitutional root, not a super-admin.** Humans leave per-PR review but retain offline keys, policy, revocation, budget, and freeze. C0 changes (gate, policy, root, agent permissions, signing keys) are hard-failed by the gate; the solo root uses an audited ruleset bypass. RootApproval automation is post-v0.1.
 4. **Composition over replacement.** Native merge queues, existing agents, CI, Sigstore, and OPA stay. Seats are roles; adapters are vendors; the gate is one lightweight check, not a platform migration.
-5. **Tamper-evident receipts, not "proof".** Single-use permits use compare-and-swap on a protected git ref. The ledger records `issued -> consumed -> merged`. With `contents: write`, it is tamper-evident, not tamper-proof.
+5. **Signed receipts, not "proof".** The verdict report is signed and verified before merge. The ledger is currently per-run (`$RUNNER_TEMP`); a protected CAS/DB ledger is post-v0.1.
 
 ## Why not just rulesets + CODEOWNERS + required checks?
 
@@ -82,7 +82,7 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | Solo 1-of-1 root key and public fingerprint | complete |
 | Verify report to App-owned check-run | working |
 | Shadow on zeren/doc-harness | policy baseline and live open-PR report done |
-| Non-required PR policy shadow gate | working (GitHub Actions attribution) |
+| Non-required PR policy shadow report | advisory artifact only |
 | App-owned verdict gate | working success/failure path |
 | Signed evidence verification (cosign, A1) | working locally |
 | Permit issuance and signing | working locally |

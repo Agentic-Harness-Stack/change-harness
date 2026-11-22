@@ -31,6 +31,7 @@ jobs:
       - name: Verify root trust policy
         run: |
           /tmp/cosign verify-blob --key root/trustees.public.pem --bundle root/trust-policy.bundle --insecure-ignore-tlog=true root/trust-policy.json
+          PYTHONPATH=src python3 scripts/check_trust_policy.py --policy root/trust-policy.json --gates root/gates.lock --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
 
       - name: Materialize verifier secrets
         env:
@@ -79,8 +80,8 @@ jobs:
           done
           TOTAL_FILES=$(jq 'length' "$RUNNER_TEMP/files.json")
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '.changed_files')
-          if [ "$TOTAL_FILES" -ne "$CHANGED_FILES" ]; then
-            echo "PR file list truncated: fetched $TOTAL_FILES of $CHANGED_FILES"
+          if [ "$TOTAL_FILES" -ne "$CHANGED_FILES" ] || [ "$TOTAL_FILES" -ge 3000 ]; then
+            echo "PR file list truncated or at cap: fetched $TOTAL_FILES of $CHANGED_FILES"
             exit 1
           fi
           ARTIFACT_ID=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \

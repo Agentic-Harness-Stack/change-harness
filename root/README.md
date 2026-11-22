@@ -12,6 +12,6 @@
 
 - `trustees.yaml`: root principals and threshold.
 - `authority.yaml`: seats, authority classes, autonomy ceiling, risk classes.
-- `policy/`: OPA/Rego policy and signatures.
-- `gates.lock`: pinned gate/verifier versions and digests.
-- `revocations/`: revocation records and epoch.
+- `trust-policy.json` / `trust-policy.bundle`: root-signed trust policy.
+- `gates.lock`: pinned gate/schema/public-key digests.
+- `trusted-evidence.pub` / `trusted-permit.pub`: verifier keys.

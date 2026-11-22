@@ -86,7 +86,7 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | Solo 1-of-1 root key 与公钥 fingerprint | 完成 |
 | verify report → App-owned check-run | 可用 |
 | zeren/doc-harness shadow | 策略基线和 live open-PR 报告完成 |
-| 非 required 的 PR policy shadow gate | 可用（GitHub Actions 身份） |
+| 非 required 的 PR policy shadow report | 仅 advisory artifact |
 | App-owned verdict gate | 成功/失败路径可用 |
 | 签名证据验证（cosign，A1） | 本地可用 |
 | Permit 签发与签名 | 本地可用 |

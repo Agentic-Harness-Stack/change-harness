@@ -33,9 +33,8 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 
 ## Next
 
-- Post-v0.1: signed verify report, persistent ledger, merge_group, RootApproval, pilot rollout
-- M0: separate merger identity
-- REL: v0.1 release
+- Post-v0.1: persistent ledger, merge_group, RootApproval, pilot rollout
+- zeren/doc-harness pilot integration
 
 ## Blockers
 
