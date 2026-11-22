@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**M0: Separate merger identity**
+**v0.1 released (experimental red mode)**
 
-R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. M0 now has a separate merger identity; a docs-only auto-merge smoke is in progress.
+R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. M0 is complete: adjudicator writes verdicts, merger owns merge, and a docs-only PR auto-merged. v0.1 release notes are published; remaining items are post-v0.1 hardening.
 
 Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. Manual success and C0-failure drills pass; required-check scope/PR trigger remains.
 
@@ -25,13 +25,13 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 
 ## Next
 
-- M0: create/install the merger App, bind merge to permit consumption, keep adjudicator read-only
+- Post-v0.1: signed verify report/ledger receipt, C0 root approval workflow, pilot repos, GitLab/Gerrit
 - M0: separate merger identity
 - REL: v0.1 release
 
 ## Blockers
 
-- M0 needs a new App identity, secrets, and merge script; adjudicator must remain without contents write.
+- No v0.1 blocker remains. Red-mode limits are documented in docs/releases/v0.1.md.
 - Do not set `change-harness/verdict` required or fake `signatures_verified`.
 
 ## Decisions

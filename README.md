@@ -85,7 +85,7 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | App-owned verdict gate | working for policy-only `action_required`; no success path |
 | Signed evidence verification (cosign, A1) | working locally |
 | Permit issuance and signing | working locally |
-| Required verdict check | required App-owned verdict active; C0 fail-closed |
+| Required verdict check | v0.1 released; required App-owned verdict + auto-merge |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | Ledger-backed verify report (read-only lookup) | working |
@@ -120,6 +120,7 @@ tests/       schema and verifier tests
 - [Review findings and design fixes](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
 - [Machine-checked plan DAG](docs/plan.json)
+- [v0.1 release notes](docs/releases/v0.1.md)
 - [Project status](docs/status.md)
 - [Shadow baseline 2026-11-22](docs/shadow/2026-11-22-baseline.md)
 - [Live shadow 2026-11-22](docs/shadow/2026-11-22-live.md)
