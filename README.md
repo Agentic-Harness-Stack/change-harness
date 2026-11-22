@@ -79,7 +79,8 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | Schema and verifier tests, CI | working |
 | GitHub App installation and check-run write | verified with the adjudicator app |
 | Gate, required check, adapter | not implemented |
-| Permit ledger, append-only receipts | not implemented |
+| Local single-use ledger (experimental, single-host) | working |
+| GitHub-ref permit ledger, append-only receipts | not implemented |
 | zeren / doc-harness pilot, auto-merge | not started |
 
 **v0.1 target:** GitHub.com, L5 all-risk auto-merge (R0-R3), C0 root-only, no deploy/release automation, experimental red mode, no blocking launch gate.
