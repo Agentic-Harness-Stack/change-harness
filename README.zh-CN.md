@@ -109,6 +109,7 @@ tests/       schema/verifier 测试
 
 - [RFC 0001: Change Harness v0.1](docs/rfc/0001-change-harness.md)
 - [C0、嵌入式 root、trusted gate](docs/design/c0-and-root.md)
+- [Root key ceremony](docs/design/root-ceremony.md)
 - [Review findings 与设计修正](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
 - [可机检的 plan DAG](docs/plan.json)
