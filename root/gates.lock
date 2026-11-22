@@ -1,0 +1,25 @@
+schema: change-harness/gates-lock/v0.1
+epoch: 1
+created_at: "2026-11-22T11:55:51Z"
+root:
+  trustees: root/trustees.yaml
+  public_key: root/trustees.public.pem
+  fingerprint: "c6:6f:23:29:34:d0:b9:a9:d7:45:0e:e7:0e:90:95:14:94:18:44:f9:b0:fc:b7:48:57:49:c3:50:7d:60:a3:75"
+app:
+  slug: change-harness-bot
+  app_id: 5871655
+  installation_id: 184585264
+gate:
+  version: 0.1.0.dev0
+  status: design-stage
+  commit: 56110655227a4848bf9eb1435245e36fe4dab660
+  verifier: src/change_harness/verify.py
+  verifier_digest: sha256:ed65efea05c9e2083d41ff86add4ca2c8b525f3e6bf5865c0692c7cce78c7c42
+schemas:
+  change-contract: sha256:0e95400459327d4d1a34526a8c36ae803952f6270dfd57a84e2b9e245b415062
+  evidence-bundle: sha256:51ec973d25a8d29a3a04d7557862bcf8835534e8151aafcd3fc5ebc079a2f811
+  merge-permit: sha256:cb8a60562a66eb7560f7d43ed0108ce4be5d4b0bb90fffa9a701f9dcf40e1953
+  policy-decision: sha256:a5e3e4df127a84e4e059585e3ab6757d5366eedf0f78e15cb0d61b40325803da
+  receipt: sha256:c74c4ed5c3d945b5525a6ab3afe3bc7df16103b0285a3cd7fe2d747da64ca32a
+  root-approval: sha256:ea8ccd578069430242dfb5fa3c92b1f456b9b612eabb21ca87494b7ce49d7693
+  public-key: sha256:65b3f18b865c41f647cb90fe0dbfd948ccc28d0a3732018523db431eaeb244ca

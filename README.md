@@ -78,7 +78,9 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | `ch why`, `ch observe`, cryptographic signature verification | not implemented |
 | Schema, verifier, report, and ledger tests, CI | working |
 | GitHub App installation and check-run write | verified with the adjudicator app |
+| Solo 1-of-1 root key and public fingerprint | complete |
 | Verify report to check-run mapping | dry-run only; live publish not enabled |
+| Shadow on zeren/doc-harness | not started |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | Ledger-backed verify report (read-only lookup) | working |

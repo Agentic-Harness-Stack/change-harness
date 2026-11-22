@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**T0: Root key and trustee ceremony (requires owner)**
+**S0: Shadow on zeren and doc-harness**
 
-The code path is ready for a solo 1-of-1 root, but the offline key, public key, backup, and freeze procedure must be created by the owner. Until T0 is done, shadow/required-check work stays blocked. See [the root key ceremony](design/root-ceremony.md).
+Run the verifier and check-run path in observe-only mode against both pilot repositories. No required check, no merge, no auto-merge. Compare decisions and record differences.
 
 ## Recently completed
 
@@ -14,10 +14,10 @@ The code path is ready for a solo 1-of-1 root, but the offline key, public key, 
 - L0: local single-use ledger with atomic publication
 - C0: verify report to non-passing check-run mapping
 - L1: read-only ledger lookup; `consumed` only when record bindings match
+- T0: solo 1-of-1 root key ceremony; public key and gates lock committed
 
 ## Next
 
-- T0: root key/trustee ceremony (owner)
 - S0: shadow on zeren and doc-harness
 - R0: required check (only after shadow)
 - M0: separate merger identity
@@ -25,8 +25,8 @@ The code path is ready for a solo 1-of-1 root, but the offline key, public key, 
 
 ## Blockers
 
-- T0 requires the owner's offline key ceremony.
-- Live check-run smoke should happen in a disposable test repo/head, not on a product PR.
+- None for shadow setup.
+- Live check-run smoke should use a disposable test head, not a product PR.
 
 ## Decisions
 
