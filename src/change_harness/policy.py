@@ -18,8 +18,8 @@ class PolicyError(RuntimeError):
     pass
 
 
-def load_policy(path: Path) -> dict[str, Any]:
-    policy = json.loads(path.read_text(encoding="utf-8"))
+def load_policy(path: Path | str) -> dict[str, Any]:
+    policy = json.loads(Path(path).read_text(encoding="utf-8"))
     if policy.get("schema") != "change-harness/policy/v0.1":
         raise PolicyError("unexpected policy schema")
     for key in ("c0", "r3", "r2", "r1", "r0", "default_risk"):
