@@ -4,6 +4,7 @@ apps:
     app_id: 5871655
     client_id: Iv23lioczPF7LMey3bhJ
     installation_id: 184585264
+    key_rotated_at: "2026-11-22"
     role: adjudicator
     permissions:
       checks: write
@@ -22,6 +23,7 @@ apps:
     app_id: 5875157
     client_id: Iv23libUsT5Lt077ibZO
     installation_id: 184683283
+    key_rotated_at: "2026-11-22"
     role: merger
     permissions:
       actions: read
