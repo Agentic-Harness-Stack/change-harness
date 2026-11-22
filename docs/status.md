@@ -4,6 +4,8 @@
 
 **R0: Required verdict check**
 
+Required check is enabled after the manual success and C0-failure drills.
+
 Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. Manual success and C0-failure drills pass; required-check scope/PR trigger remains.
 
 ## Recently completed
