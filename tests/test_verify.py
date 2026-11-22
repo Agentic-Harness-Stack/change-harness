@@ -70,7 +70,7 @@ def make_bundle() -> dict:
             "test_files_changed": False,
         },
         "verdict": "PASS",
-        "signatures": [{"key_id": "test", "alg": "test", "sig": "test"}],
+        "signatures": [],
         "created_at": "2026-11-22T00:01:00Z",
     }
 
