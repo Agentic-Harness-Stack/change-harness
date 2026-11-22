@@ -1,0 +1,45 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from change_harness.policy import classify, load_policy
+
+POLICY = Path(__file__).resolve().parents[1] / "policies" / "zeren.policy.json"
+
+
+class PolicyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.policy = load_policy(POLICY)
+
+    def test_c0_wins(self) -> None:
+        result = classify([".github/workflows/ci.yml", "docs/readme.md"], self.policy)
+        self.assertEqual(result["risk"], "C0")
+        self.assertEqual(result["decision"], "ESCALATE")
+
+    def test_docs_are_r0(self) -> None:
+        result = classify(["docs/readme.md"], self.policy)
+        self.assertEqual(result["risk"], "R0")
+        self.assertEqual(result["decision"], "ALLOW_POLICY_ONLY")
+
+    def test_tests_are_r1(self) -> None:
+        result = classify(["tests/test_foo.py"], self.policy)
+        self.assertEqual(result["risk"], "R1")
+
+    def test_core_is_r2(self) -> None:
+        result = classify(["zeren/kernel/permit.py"], self.policy)
+        self.assertEqual(result["risk"], "R2")
+
+    def test_deploy_is_r3(self) -> None:
+        result = classify(["deploy/helm/values.yaml"], self.policy)
+        self.assertEqual(result["risk"], "R3")
+
+    def test_unknown_default_is_r2(self) -> None:
+        result = classify(["new_area/file.xyz"], self.policy)
+        self.assertEqual(result["risk"], "R2")
+
+
+if __name__ == "__main__":
+    unittest.main()

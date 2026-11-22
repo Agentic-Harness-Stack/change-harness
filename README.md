@@ -80,7 +80,7 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | GitHub App installation and check-run write | verified with the adjudicator app |
 | Solo 1-of-1 root key and public fingerprint | complete |
 | Verify report to check-run mapping | dry-run only; live publish not enabled |
-| Shadow on zeren/doc-harness | not started |
+| Shadow on zeren/doc-harness | policy baseline done; live PR shadow not started |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | Ledger-backed verify report (read-only lookup) | working |
@@ -112,6 +112,7 @@ tests/       schema and verifier tests
 - [Roadmap](docs/roadmap.md)
 - [Machine-checked plan DAG](docs/plan.json)
 - [Project status](docs/status.md)
+- [Shadow baseline 2026-11-22](docs/shadow/2026-11-22-baseline.md)
 - [v0.1 roadmap issue](https://github.com/Agentic-Harness-Stack/change-harness/issues/1)
 
 ## Evaluate and contribute
