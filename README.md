@@ -85,7 +85,7 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | App-owned verdict gate | working for policy-only `action_required`; no success path |
 | Signed evidence verification (cosign, A1) | working locally |
 | Permit issuance and signing | working locally |
-| Required verdict check | HOLD: final audit found P0 trust-boundary failures; auto-merge disabled |
+| Required verdict check | v0.1 trusted verifier preview; required verdict + auto-merge enabled |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | Ledger-backed verify report (read-only lookup) | working |
@@ -113,6 +113,7 @@ tests/       schema and verifier tests
 - [RFC 0001: Change Harness v0.1](docs/rfc/0001-change-harness.md)
 - [C0, embedded root, and trusted gate](docs/design/c0-and-root.md)
 - [Root key ceremony](docs/design/root-ceremony.md)
+- [Trusted verifier](docs/design/trusted-verifier.md)
 - [Signature stack decision](docs/design/signature-choice.md)
 - [A1 evidence signing](docs/design/a1-evidence.md)
 - [Permit signing](docs/design/permit-signing.md)
