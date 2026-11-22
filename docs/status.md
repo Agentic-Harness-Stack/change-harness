@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**L1: Ledger-backed verify report**
+**T0: Root key and trustee ceremony (requires owner)**
 
-`ch verify` must read the local ledger in read-only mode and only set `consumed: true` when the permit's record matches repo, head, tree, permit digest, and request id. No merge, no required check.
+The code path is ready for a solo 1-of-1 root, but the offline key, public key, backup, and freeze procedure must be created by the owner. Until T0 is done, shadow/required-check work stays blocked.
 
 ## Recently completed
 
@@ -13,14 +13,15 @@
 - V0: structural verifier with deep negative tests
 - L0: local single-use ledger with atomic publication
 - C0: verify report to non-passing check-run mapping
+- L1: read-only ledger lookup; `consumed` only when record bindings match
 
 ## Next
 
-- L1: read-only ledger lookup and verify report integration
-- T0: root key/trustee ceremony (requires owner)
+- T0: root key/trustee ceremony (owner)
 - S0: shadow on zeren and doc-harness
 - R0: required check (only after shadow)
 - M0: separate merger identity
+- REL: v0.1 release
 
 ## Blockers
 

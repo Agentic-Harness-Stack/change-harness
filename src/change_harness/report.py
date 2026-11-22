@@ -53,10 +53,19 @@ def build_report(
     errors: list[str],
     *,
     consumed: bool = False,
+    consumption: dict[str, Any] | None = None,
     signatures_verified: bool = False,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     current = now or datetime.now(UTC)
+    if consumption is None:
+        consumption = {
+            "checked": False,
+            "state": "CONSUMED" if consumed else "NOT_CHECKED",
+            "consumed": consumed,
+        }
+    else:
+        consumed = bool(consumption.get("consumed", consumed))
     inputs = {
         "repo": permit.get("repo"),
         "change_id": permit.get("change_id"),
@@ -95,11 +104,7 @@ def build_report(
             "signatures_verified": signatures_verified,
             "errors": errors,
         },
-        "consumption": {
-            "checked": False,
-            "state": "CONSUMED" if consumed else "NOT_CHECKED",
-            "consumed": consumed,
-        },
+        "consumption": consumption,
         "verdict": verdict,
         "conclusion": conclusion,
         "exit_code": exit_code,

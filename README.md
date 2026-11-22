@@ -81,6 +81,7 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | Verify report to check-run mapping | dry-run only; live publish not enabled |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
+| Ledger-backed verify report (read-only lookup) | working |
 | GitHub-ref permit ledger, append-only receipts | not implemented |
 | zeren / doc-harness pilot, auto-merge | not started |
 

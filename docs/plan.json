@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
-  "current": "L1",
+  "current": "T0",
   "nodes": [
     {
       "id": "D0",
@@ -14,7 +14,7 @@
     {
       "id": "T0",
       "title": "Root key and trustee ceremony",
-      "status": "planned",
+      "status": "active",
       "depends_on": ["D0"],
       "exit": ["offline key created", "public key committed", "backup and freeze procedure tested"],
       "evidence": []
@@ -54,7 +54,7 @@
     {
       "id": "L1",
       "title": "Ledger-backed verify report",
-      "status": "active",
+      "status": "done",
       "depends_on": ["L0", "C0"],
       "exit": [
         "read-only ledger lookup",
@@ -62,7 +62,13 @@
         "replay/expired/corrupt states fail closed",
         "tests pass"
       ],
-      "evidence": []
+      "evidence": [
+        "src/change_harness/ledger.py",
+        "src/change_harness/report.py",
+        "src/change_harness/cli.py",
+        "tests/test_ledger.py",
+        "tests/test_report.py"
+      ]
     },
     {
       "id": "S0",
