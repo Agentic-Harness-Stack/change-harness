@@ -48,3 +48,5 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 2. Run `python scripts/check_plan.py`.
 3. Update this page when the current goal changes.
 4. Every PR states `Plan: <node-id>`.
+
+P0 hardening smoke: full file pagination, rename classification, PR head/base/fork checks, and isolated unittest are enabled.
