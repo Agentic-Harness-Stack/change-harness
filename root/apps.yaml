@@ -1,0 +1,20 @@
+schema: change-harness/apps/v0.1
+apps:
+  - slug: change-harness-bot
+    app_id: 5871655
+    client_id: Iv23lioczPF7LMey3bhJ
+    installation_id: 184585264
+    role: adjudicator
+    permissions:
+      checks: write
+      contents: read
+      metadata: read
+      pull_requests: read
+    repositories:
+      - Agentic-Harness-Stack/change-harness
+      - Agentic-Harness-Stack/Zeren
+      - Agentic-Harness-Stack/doc-harness
+    notes: >
+      Adjudicator identity only. It creates verdict check-runs; it does not merge.
+      The private key is stored outside the repository. A separate merger identity
+      is required before enabling merge execution.

@@ -81,7 +81,8 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | `ch verify` 结构校验（head/tree/digest/tests） | 可用 |
 | `ch why`、`ch observe`、密码学签名验证 | 未实现 |
 | Schema/verifier 测试、CI | 可用 |
-| GitHub App、required check、gate、adapter | 未实现 |
+| GitHub App 安装与 check-run 写入 | 已用 adjudicator app 验证 |
+| Gate、required check、adapter | 未实现 |
 | Permit ledger、append-only receipts | 未实现 |
 | zeren / doc-harness 试点、自动合并 | 未开始 |
 
