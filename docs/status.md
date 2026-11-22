@@ -4,7 +4,7 @@
 
 **HOLD: final audit failed (trust boundary)**
 
-R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. The final multi-role audit found P0 trust-boundary failures. Auto-merge and the PR-triggered privileged verdict are disabled; required verdict was removed. Production evidence/permit and App keys were rotated and the root trust policy was re-signed. v0.1 remains HOLD until the trusted verifier is rebuilt.
+R0 is complete: the App-owned verdict is required, docs-only success passed, C0 failure was verified, and the root user has break-glass bypass. The final multi-role audit found P0 trust-boundary failures. Auto-merge and the PR-triggered privileged verdict are disabled; required verdict was removed. Production evidence/permit and App keys were rotated and the root trust policy was re-signed. Trusted verifier smoke passed; required verdict is re-enabled and auto-merge is under final verification.
 
 Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. Manual success and C0-failure drills pass; required-check scope/PR trigger remains.
 
