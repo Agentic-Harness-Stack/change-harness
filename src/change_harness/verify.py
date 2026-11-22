@@ -61,6 +61,14 @@ def verify_documents(
         errors.append("bundle contract_digest does not match permit")
     if bundle.get("policy", {}).get("bundle_digest") != permit.get("policy_digest"):
         errors.append("bundle policy digest does not match permit")
+    if bundle.get("policy", {}).get("risk_class") != permit.get("risk_class"):
+        errors.append("bundle risk_class does not match permit")
+    if bundle.get("ci_oidc") != permit.get("ci_oidc"):
+        errors.append("bundle CI OIDC does not match permit")
+    if bundle.get("test_set_digest") and bundle.get("test_set_digest") != permit.get("test_set_digest"):
+        errors.append("bundle test_set_digest does not match permit")
+    if permit.get("phase") != "consumption":
+        errors.append("permit phase is not consumption")
     if permit.get("evidence_bundle_digest") != digest(bundle):
         errors.append("permit evidence_bundle_digest does not match bundle")
     ci_oidc = bundle.get("ci_oidc", {})
@@ -73,6 +81,11 @@ def verify_documents(
         errors.append("tests are not from a trusted test set")
     if tests.get("failed") != 0:
         errors.append("tests report failures")
+    if not tests.get("collected"):
+        errors.append("tests collected zero cases")
+    total = tests.get("passed", 0) + tests.get("failed", 0) + tests.get("skipped", 0)
+    if total != tests.get("collected"):
+        errors.append("test counts are inconsistent")
     if tests.get("test_files_changed") is True:
         errors.append("test files changed in a behavior-bearing change")
 
