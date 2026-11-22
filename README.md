@@ -2,13 +2,11 @@
 
 **Merge agent-authored changes without handing agents the keys.**
 
-**给 Agent 写的代码补上授权链：谁批准的、凭什么批、合进去的是不是被审过的那一版。**
-
-English | [简体中文](#中文)
+English | [简体中文](README.zh-CN.md)
 
 > **Status: design-stage, experimental red mode. Not production-safe.**
 >
-> v0.1 targets **GitHub.com only**. The repository currently contains the design, JSON schemas, a CLI skeleton, and schema tests. The gate, GitHub adapter, permit ledger, and auto-merge path are **not implemented yet**.
+> v0.1 targets **GitHub.com only**. The repository currently contains the design, JSON schemas, a structural verifier, a CLI skeleton, and schema tests. The gate, GitHub adapter, permit ledger, and auto-merge path are **not implemented yet**.
 >
 > Red mode means: L5 autonomy, no per-PR human approval, no blocking launch gate, and a solo 1-of-1 offline root. Use it only on repositories you can restore from scratch. Key loss may be unrecoverable. The App may hold `contents: write` and can push; protection depends on rulesets and audit. LLM reviewers remain prompt-injectable; machine checks must carry the verdict.
 
@@ -94,8 +92,8 @@ root/        constitutional trust anchors, authority, policy, gate pins (C0)
 spec/v0.1/   JSON schemas
 docs/        RFC, C0/root design, review findings, roadmap
 upstream/    upstream pins and compatibility notes
-src/         CLI skeleton
-tests/       schema tests
+src/         CLI skeleton and structural verifier
+tests/       schema and verifier tests
 .github/     CI and CODEOWNERS
 ```
 
@@ -120,52 +118,6 @@ Good issues:
 - a cost blowup path in merge queues.
 
 Security issues: do not open a public issue. See [SECURITY.md](SECURITY.md). The project currently has one maintainer (solo root); responses may be slow. That is a known trade-off, not a disappearance.
-
-## 中文
-
-### 一句话
-
-**Change Harness 是面向智能体提交变更的准入控制器。**
-
-它在合并前验证签名证据、执行确定性策略，并签发一枚绑定到实际落地代码树的单次许可证；合并后记录真实结果。它不写代码、不做代码审查、不替代 CI 或合并队列。
-
-### 为什么需要它
-
-Agent 已经能写完一个 PR，卡住的只剩“合并”这一步。可选的路只有两条，都不好走：人继续逐 PR 点 approve，成为瓶颈；或者把合并权限直接交给 Agent 和 CI。
-
-现有工具能跑测试、能写评论、能排队合并，却没有一个能回答三个问题：
-
-> 这次合并是谁授权的？依据哪份证据？落地的是不是被审过的那棵树？
-
-标签、评论、机器人点赞、PR 描述里的“已自查”，都不算证据。
-
-### 它给你什么（目标能力）
-
-- **授权绑死代码树**：换一个 commit、改一版策略，许可立刻失效。
-- **一次性许可**：短时过期，用掉即作废，并发只有一个能成功。
-- **证据自己算**：门禁重算摘要和结论，不信 Agent 的“我通过了”。
-- **落地留痕**：只追加账本记录真正合入的树，可回放、可审计。
-- **人退到根上**：日常不再逐 PR 审批，但密钥、策略、撤销、预算熔断、紧急停止仍由人掌握。
-
-### 它是什么 / 不是什么
-
-**是**：源码变更的准入控制层。它不写代码、不评审、不跑测试、不排队，只做三件事——验证据、判策略、发许可，然后交给原生合并队列去合。
-
-**不是**：不是 coding agent，不是 LLM reviewer，不是 CI runner，不是 merge queue，不是策略语言，不是签名库，也不是仪表盘产品。v0.1 只支持 GitHub.com；GitLab、Gerrit 只有设计稿；Gitee 不支持。
-
-### 当前状态：实验性 red mode
-
-v0.1 目前是**设计阶段**：有 RFC、schema、CLI skeleton、CI；**还没有可工作的 gate、GitHub App、permit ledger 和自动合并**。
-
-red mode 的含义是：L5 自治、无逐 PR 人工审批、无阻塞式上线门禁、solo 1-of-1 离线根密钥。请只在随时能从零重建的仓库上使用；密钥丢失可能不可恢复；App 可能持有 `contents: write` 并能 push；LLM reviewer 仍可能被 prompt injection；只有机器检查能承载最终 verdict。
-
-### 如何参与
-
-- 先读 [RFC 0001](docs/rfc/0001-change-harness.md) 和 [review findings](docs/review/0001-findings.md)。
-- 报具体问题：门禁绕过、C0 误分类、跨 forge 语义缺口、prompt injection、merge queue 成本放大。
-- 想接 GitLab/Gerrit 或替换席位适配器（Hermes / Codex / Claude Code / 内部 Agent），先开 issue 对齐 `AgentPort` 接口。
-- 安全问题不要开公开 issue。
-- 目前维护者只有一人（solo root），响应可能慢。
 
 ## License
 
