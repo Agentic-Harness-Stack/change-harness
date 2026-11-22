@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
-  "current": "G2",
+  "current": "G2b",
   "nodes": [
     {
       "id": "D0",
@@ -116,17 +116,30 @@
     },
     {
       "id": "G2",
-      "title": "Evidence and permit success path",
-      "status": "blocked",
+      "title": "Signed evidence verification",
+      "status": "done",
       "depends_on": ["G1", "L1", "T0"],
-      "exit": ["signed evidence verification", "permit issuance", "success only for PASS+consumed", "negative tests"],
-      "evidence": ["docs/design/signature-choice.md"]
+      "exit": ["cosign verification", "success only for PASS+consumed", "tamper and wrong-key rejection"],
+      "evidence": [
+        "docs/design/signature-choice.md",
+        "docs/design/a1-evidence.md",
+        "src/change_harness/signature.py",
+        "ch verify --signature-bundle end-to-end success"
+      ]
+    },
+    {
+      "id": "G2b",
+      "title": "Permit issuance and signing",
+      "status": "active",
+      "depends_on": ["G2", "T0"],
+      "exit": ["issue permit", "sign permit", "single-use binding", "negative tests"],
+      "evidence": []
     },
     {
       "id": "R0",
       "title": "Required verdict check",
       "status": "planned",
-      "depends_on": ["G2"],
+      "depends_on": ["G2b"],
       "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
       "evidence": []
     },
