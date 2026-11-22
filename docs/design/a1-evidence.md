@@ -50,7 +50,7 @@ Negative paths:
 - expired permit -> failure;
 - replay/different request id -> replay rejection.
 
-The disposable test key is not committed. The production evidence key is not generated yet.
+The disposable test key is not committed. Production evidence/permit keys were generated, rotated, and stored in Actions secrets.
 
 ## Gate integration
 
