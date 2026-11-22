@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**G0: Minimal non-required PR policy gate**
+**G1: App-owned verdict gate**
 
-Publish a non-required `change-harness/verdict` check from the PR diff and the policy classifier. It must be `action_required` for policy-only decisions and must never merge, mutate rulesets, or become required.
+Make `change-harness-bot` publish the non-required `change-harness/verdict` check from a verify report and the policy decision. No merge, no required check, no auto-merge.
 
 ## Recently completed
 
@@ -16,18 +16,18 @@ Publish a non-required `change-harness/verdict` check from the PR diff and the p
 - L1: read-only ledger lookup; `consumed` only when record bindings match
 - T0: solo 1-of-1 root key ceremony; public key and gates lock committed
 - S0: policy shadow baseline and live open-PR report for both pilot repos
+- G0: non-required policy shadow check (`change-harness/shadow`) runs on PRs and publishes `action_required`
 
 ## Next
 
-- G0: non-required PR policy gate
-- R0: required check (only after G0)
+- G1: App-owned verdict gate
+- R0: required check (only after G1)
 - M0: separate merger identity
 - REL: v0.1 release
 
 ## Blockers
 
-- None for G0.
-- Live check-run smoke should use a disposable test head, not a product PR.
+- G1 needs the adjudicator App private key available to the gate runtime. It must not enter agent context or the repository.
 
 ## Decisions
 
