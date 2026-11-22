@@ -98,9 +98,6 @@ const matching = (list.check_runs || []).filter(
   (run) => run.name === checkName && run.app?.id === appId && run.head_sha === headSha,
 );
 if (matching.length > 1) fail("multiple matching check-runs; refusing to create another", 5);
-if (matching.length === 1 && matching[0].external_id !== report.external_id) {
-  fail("conflicting check-run exists for this head; refusing to overwrite", 5);
-}
 
 let method = "POST";
 let requestPath = `/repos/${repo}/check-runs`;
@@ -115,10 +112,12 @@ if (matching.length === 1) {
     process.exit(0);
   }
 }
+const requestBody = { ...body };
+if (method === "PATCH") delete requestBody.head_sha;
 response = await fetch(`${apiBase}${requestPath}`, {
   method,
   headers: { ...authHeaders, "Content-Type": "application/json" },
-  body: JSON.stringify(body),
+  body: JSON.stringify(requestBody),
 });
 if (!response.ok) fail(`check-run ${method} failed: ${response.status}`, 4);
 const check = await response.json();
