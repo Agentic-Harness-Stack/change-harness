@@ -9,7 +9,17 @@ This is a solo 1-of-1 ceremony. The private key never enters the repository, CI,
 - Have an encrypted offline backup location ready.
 - The public key and fingerprint are safe to commit; the private key is not.
 
-## Generate
+## Generate (Windows, recommended)
+
+Open PowerShell and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File E:\source_code\change-harness\scripts\root_ceremony.ps1
+```
+
+The script prompts for the passphrase twice, passes it to Node over stdin, and never writes it to the environment or command history. It refuses to write the private key inside the repository and refuses to overwrite existing files. It prints only paths and the public-key fingerprint.
+
+## Generate (manual)
 
 From the repository root:
 
@@ -19,8 +29,6 @@ node scripts/root_keygen.mjs \
   --key-out /secure/offline/change-harness-root-2026.pem \
   --public-out root/trustees.public.pem
 ```
-
-The script refuses to write the private key inside the repository and refuses to overwrite existing files. It prints only paths and the public-key fingerprint.
 
 ## Commit only the public part
 

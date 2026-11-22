@@ -9,7 +9,9 @@ const value = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : nu
 const keyOut = value("--key-out");
 const publicOut = value("--public-out") || path.join(rootDir, "root", "trustees.public.pem");
 const bits = Number(value("--bits") || 4096);
-const passphrase = process.env.ROOT_KEY_PASSPHRASE;
+const passphrase = args.includes("--passphrase-stdin")
+  ? fs.readFileSync(0, "utf8").trim()
+  : process.env.ROOT_KEY_PASSPHRASE;
 
 function fail(message) {
   console.error(message);
