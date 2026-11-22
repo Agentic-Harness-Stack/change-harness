@@ -82,7 +82,8 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | Verify report to check-run mapping | dry-run only; live publish not enabled |
 | Shadow on zeren/doc-harness | policy baseline and live open-PR report done |
 | Non-required PR policy shadow gate | working (GitHub Actions attribution) |
-| App-owned verdict gate | not implemented |
+| App-owned verdict gate | working for policy-only `action_required`; no success path |
+| Signed evidence + permit success path | not implemented |
 | Gate, required check, adapter | not implemented |
 | Local single-use ledger (experimental, single-host) | working |
 | Ledger-backed verify report (read-only lookup) | working |

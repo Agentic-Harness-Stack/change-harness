@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**G1: App-owned verdict gate**
+**G2: Evidence and permit success path**
 
-Make `change-harness-bot` publish the non-required `change-harness/verdict` check from a verify report and the policy decision. No merge, no required check, no auto-merge.
+Implement a real success path: signed evidence verification, permit issuance, and `PASS + consumed` as the only route to a `success` conclusion. Until G2 is done, `change-harness/verdict` remains non-required and publishes `action_required`.
 
 ## Recently completed
 
@@ -16,18 +16,19 @@ Make `change-harness-bot` publish the non-required `change-harness/verdict` chec
 - L1: read-only ledger lookup; `consumed` only when record bindings match
 - T0: solo 1-of-1 root key ceremony; public key and gates lock committed
 - S0: policy shadow baseline and live open-PR report for both pilot repos
-- G0: non-required policy shadow check (`change-harness/shadow`) runs on PRs and publishes `action_required`
+- G0: non-required policy shadow check (`change-harness/shadow`)
+- G1: App-owned `change-harness/verdict` policy check published by `change-harness-bot`; non-required, `action_required`
 
 ## Next
 
-- G1: App-owned verdict gate
-- R0: required check (only after G1)
+- G2: evidence + permit success path
+- R0: required check (only after G2)
 - M0: separate merger identity
 - REL: v0.1 release
 
 ## Blockers
 
-- G1 needs the adjudicator App private key available to the gate runtime. It must not enter agent context or the repository.
+- G2 needs a workable signature/evidence verification path. Do not fake `success`; keep `action_required` until real evidence and permit consumption exist.
 
 ## Decisions
 

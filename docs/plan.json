@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
-  "current": "G1",
+  "current": "G2",
   "nodes": [
     {
       "id": "D0",
@@ -103,16 +103,30 @@
     {
       "id": "G1",
       "title": "App-owned verdict gate",
-      "status": "active",
+      "status": "done",
       "depends_on": ["G0", "C0", "T0"],
       "exit": ["App-owned check-run", "verify report + policy input", "non-required", "no merge"],
+      "evidence": [
+        "scripts/policy_verify_report.py",
+        "scripts/check_run.mjs",
+        "check-run 137214970285",
+        "app slug change-harness-bot",
+        "conclusion action_required"
+      ]
+    },
+    {
+      "id": "G2",
+      "title": "Evidence and permit success path",
+      "status": "active",
+      "depends_on": ["G1", "L1", "T0"],
+      "exit": ["signed evidence verification", "permit issuance", "success only for PASS+consumed", "negative tests"],
       "evidence": []
     },
     {
       "id": "R0",
       "title": "Required verdict check",
       "status": "planned",
-      "depends_on": ["G1"],
+      "depends_on": ["G2"],
       "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
       "evidence": []
     },
