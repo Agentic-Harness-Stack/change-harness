@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 from collections.abc import Sequence
+from pathlib import Path
 
 from . import __version__
+from .verify import verify_files
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -14,9 +17,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     verify = sub.add_parser("verify", help="verify an evidence bundle and permit")
-    verify.add_argument("--bundle", required=True)
-    verify.add_argument("--permit", required=True)
-    verify.add_argument("--repo")
+    verify.add_argument("--bundle", required=True, type=Path)
+    verify.add_argument("--permit", required=True, type=Path)
 
     why = sub.add_parser("why", help="explain a decision")
     why.add_argument("change")
@@ -31,7 +33,19 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command in {"verify", "why", "observe"}:
+
+    if args.command == "verify":
+        errors = verify_files(args.bundle, args.permit)
+        report = {
+            "ok": not errors,
+            "scope": "structural-only; signatures are not cryptographically verified yet",
+            "errors": errors,
+        }
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0 if not errors else 1
+
+    if args.command in {"why", "observe"}:
         parser.error(f"{args.command} is not implemented in the design-stage skeleton")
+
     print(__version__)
     return 0

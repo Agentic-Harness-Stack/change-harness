@@ -76,8 +76,9 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 |---|---|
 | RFC, threat model, C0/root design, review findings | written |
 | JSON schemas for contract, evidence, permit, decision, receipt, root approval | written |
-| CLI skeleton (`ch verify`, `ch why`, `ch observe`) | stub only |
-| Schema tests and CI | working |
+| `ch verify` structural checks (head/tree/digest/tests) | working |
+| `ch why`, `ch observe`, cryptographic signature verification | not implemented |
+| Schema and verifier tests, CI | working |
 | GitHub App, required check, gate, adapter | not implemented |
 | Permit ledger, append-only receipts | not implemented |
 | zeren / doc-harness pilot, auto-merge | not started |

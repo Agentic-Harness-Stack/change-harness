@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from change_harness.verify import digest, verify_documents, verify_files
+
+NOW = datetime(2026, 11, 22, tzinfo=UTC)
+
+
+def make_bundle() -> dict:
+    return {
+        "schema": "change-harness/evidence-bundle/v0.1",
+        "bundle_id": "bundle-1",
+        "repo": "Agentic-Harness-Stack/change-harness",
+        "change_id": "1",
+        "contract_digest": "sha256:" + "1" * 64,
+        "nonce": "n" * 16,
+        "subject": {
+            "base_sha": "a" * 40,
+            "head_sha": "b" * 40,
+            "tree_sha": "c" * 40,
+            "patch_digest": "sha256:" + "2" * 64,
+        },
+        "policy": {
+            "bundle_digest": "sha256:" + "3" * 64,
+            "engine_version": "test",
+            "risk_class": "R1",
+        },
+        "producer": {
+            "seat": "primary_reviewer",
+            "principal": "agent:kilo",
+            "vendor": "kilo",
+            "model": "test",
+            "framework": "kilo",
+        },
+        "verifier": {
+            "id": "ci",
+            "version": "1",
+            "kind": "ci",
+            "independence": "test",
+        },
+        "execution": {
+            "runner_id": "runner-1",
+            "started_at": "2026-11-22T00:00:00Z",
+            "ended_at": "2026-11-22T00:01:00Z",
+            "commands": [{"argv": ["test"], "exit_code": 0}],
+        },
+        "ci_oidc": {
+            "issuer": "https://token.actions.githubusercontent.com",
+            "subject": "repo:test",
+            "repo_id": "1",
+            "run_id": "1",
+            "attempt": 1,
+            "workflow_ref": "test.yml",
+            "ref": "refs/heads/main",
+            "sha": "b" * 40,
+        },
+        "gate_verdict": {"verdict": "PASS", "computed_at": "2026-11-22T00:01:00Z"},
+        "tests": {
+            "ran_on_head": True,
+            "trusted_test_set": True,
+            "collected": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0,
+            "test_files_changed": False,
+        },
+        "verdict": "PASS",
+        "signatures": [{"key_id": "test", "alg": "test", "sig": "test"}],
+        "created_at": "2026-11-22T00:01:00Z",
+    }
+
+
+def make_permit(bundle: dict) -> dict:
+    return {
+        "schema": "change-harness/merge-permit/v0.1",
+        "permit_id": "permit-1",
+        "phase": "consumption",
+        "nonce": "p" * 16,
+        "repo": bundle["repo"],
+        "change_id": bundle["change_id"],
+        "contract_digest": bundle["contract_digest"],
+        "base_sha": bundle["subject"]["base_sha"],
+        "head_sha": bundle["subject"]["head_sha"],
+        "head_tree_sha": bundle["subject"]["tree_sha"],
+        "result_tree_sha": bundle["subject"]["tree_sha"],
+        "merge_group_ref": "refs/heads/gh-readonly-queue/main/pr-1",
+        "policy_digest": bundle["policy"]["bundle_digest"],
+        "gate_digest": "sha256:" + "4" * 64,
+        "evidence_bundle_digest": digest(bundle),
+        "authority_set_hash": "sha256:" + "5" * 64,
+        "risk_class": "R1",
+        "epoch": 1,
+        "revocation_digest": "sha256:" + "6" * 64,
+        "ledger_seq": 1,
+        "issued_at": "2026-11-22T00:02:00Z",
+        "expires_at": "2026-11-22T00:12:00Z",
+        "consumption_slot": "slot-1",
+        "app_id": 1,
+        "installation_id": 1,
+        "check_run_id": 1,
+        "ci_oidc": bundle["ci_oidc"],
+        "signatures": [{"key_id": "test", "alg": "test", "sig": "test"}],
+    }
+
+
+class VerifyTests(unittest.TestCase):
+    def test_valid_bundle_and_permit(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+
+    def test_stale_head_is_rejected(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        permit["head_sha"] = "d" * 40
+        self.assertIn("bundle head_sha does not match permit", verify_documents(bundle, permit, now=NOW))
+
+    def test_expired_permit_is_rejected(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        permit["expires_at"] = "2026-11-21T23:59:00Z"
+        self.assertIn("permit is expired", verify_documents(bundle, permit, now=NOW))
+
+    def test_test_change_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["tests"]["test_files_changed"] = True
+        permit = make_permit(bundle)
+        self.assertIn("test files changed in a behavior-bearing change", verify_documents(bundle, permit, now=NOW))
+
+    def test_permit_bundle_digest_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        permit["evidence_bundle_digest"] = "sha256:" + "0" * 64
+        self.assertIn("permit evidence_bundle_digest does not match bundle", verify_documents(bundle, permit, now=NOW))
+
+    def test_verify_files(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle_path = root / "bundle.json"
+            permit_path = root / "permit.json"
+            bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+            permit_path.write_text(json.dumps(permit), encoding="utf-8")
+            self.assertEqual(verify_files(bundle_path, permit_path, now=NOW), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
