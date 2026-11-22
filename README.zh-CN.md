@@ -83,7 +83,8 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | Schema/verifier 测试、CI | 可用 |
 | GitHub App 安装与 check-run 写入 | 已用 adjudicator app 验证 |
 | Gate、required check、adapter | 未实现 |
-| Permit ledger、append-only receipts | 未实现 |
+| 本地单次消费 ledger（实验性、单机） | 可用 |
+| GitHub ref permit ledger、append-only receipts | 未实现 |
 | zeren / doc-harness 试点、自动合并 | 未开始 |
 
 **v0.1 目标**：GitHub.com、L5 全风险自动合并（R0-R3）、C0 仅 root、无自动 deploy/release、实验性 red mode、无阻塞式上线门禁。

@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import tempfile
+import threading
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from change_harness.ledger import LocalLedger
+
+NOW = datetime(2026, 11, 22, tzinfo=UTC)
+
+
+def make_permit(expires_at: datetime | None = None) -> dict:
+    expiry = expires_at or (NOW + timedelta(minutes=10))
+    return {
+        "schema": "change-harness/merge-permit/v0.1",
+        "permit_id": "permit-1",
+        "phase": "consumption",
+        "nonce": "n" * 16,
+        "repo": "Agentic-Harness-Stack/change-harness",
+        "change_id": "1",
+        "contract_digest": "sha256:" + "1" * 64,
+        "base_sha": "a" * 40,
+        "head_sha": "b" * 40,
+        "head_tree_sha": "c" * 40,
+        "result_tree_sha": "d" * 40,
+        "merge_group_ref": "refs/heads/gh-readonly-queue/main/pr-1",
+        "policy_digest": "sha256:" + "2" * 64,
+        "gate_digest": "sha256:" + "3" * 64,
+        "evidence_bundle_digest": "sha256:" + "4" * 64,
+        "authority_set_hash": "sha256:" + "5" * 64,
+        "risk_class": "R1",
+        "epoch": 1,
+        "revocation_digest": "sha256:" + "6" * 64,
+        "ledger_seq": 1,
+        "issued_at": "2026-11-22T00:00:00Z",
+        "expires_at": expiry.isoformat().replace("+00:00", "Z"),
+        "consumption_slot": "slot-1",
+        "app_id": 5871655,
+        "installation_id": 184585264,
+        "check_run_id": 1,
+        "ci_oidc": {
+            "issuer": "https://token.actions.githubusercontent.com",
+            "subject": "repo:test",
+            "repo_id": "1",
+            "run_id": "1",
+            "attempt": 1,
+            "workflow_ref": "test.yml",
+            "ref": "refs/heads/main",
+            "sha": "b" * 40,
+        },
+        "signatures": [{"key_id": "test", "alg": "test", "sig": "test"}],
+    }
+
+
+class LocalLedgerTests(unittest.TestCase):
+    def test_consume_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_permit()
+            first = ledger.consume(permit, "request-1", now=NOW)
+            self.assertTrue(first.ok)
+            self.assertEqual(first.state, "CONSUMED")
+            second = ledger.consume(permit, "request-1", now=NOW)
+            self.assertTrue(second.ok)
+            self.assertEqual(second.state, "ALREADY_CONSUMED")
+            third = ledger.consume(permit, "request-2", now=NOW)
+            self.assertFalse(third.ok)
+            self.assertEqual(third.state, "REPLAY")
+
+    def test_expired_permit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            result = ledger.consume(
+                make_permit(expires_at=NOW - timedelta(seconds=1)),
+                "request-1",
+                now=NOW,
+            )
+            self.assertFalse(result.ok)
+            self.assertEqual(result.state, "EXPIRED")
+
+    def test_concurrent_consume_has_one_winner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_permit()
+            barrier = threading.Barrier(8)
+            results = []
+
+            def worker(index: int) -> None:
+                barrier.wait()
+                results.append(ledger.consume(permit, f"request-{index}", now=NOW))
+
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+            self.assertEqual(sum(1 for result in results if result.state == "CONSUMED"), 1)
+            self.assertEqual(sum(1 for result in results if result.state == "REPLAY"), 7)
+
+
+if __name__ == "__main__":
+    unittest.main()
