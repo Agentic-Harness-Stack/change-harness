@@ -106,6 +106,8 @@ tests/       schema and verifier tests
 - [C0, embedded root, and trusted gate](docs/design/c0-and-root.md)
 - [Review findings and design fixes](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
+- [Machine-checked plan DAG](docs/plan.json)
+- [Project status](docs/status.md)
 - [v0.1 roadmap issue](https://github.com/Agentic-Harness-Stack/change-harness/issues/1)
 
 ## Evaluate and contribute

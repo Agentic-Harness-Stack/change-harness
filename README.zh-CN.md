@@ -110,6 +110,8 @@ tests/       schema/verifier 测试
 - [C0、嵌入式 root、trusted gate](docs/design/c0-and-root.md)
 - [Review findings 与设计修正](docs/review/0001-findings.md)
 - [Roadmap](docs/roadmap.md)
+- [可机检的 plan DAG](docs/plan.json)
+- [项目状态](docs/status.md)
 - [v0.1 roadmap issue](https://github.com/Agentic-Harness-Stack/change-harness/issues/1)
 
 ## 参与方式
