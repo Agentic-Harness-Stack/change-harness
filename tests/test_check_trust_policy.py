@@ -38,6 +38,21 @@ def copy_repo(destination: Path) -> None:
         shutil.copy2(REPO / relative, target)
 
 
+GIT = ("git", "-c", "core.autocrlf=false")
+
+
+def git_init(root: Path) -> None:
+    subprocess.run([*GIT, "init", "-q"], cwd=root, check=True)
+
+
+def git_add(root: Path, *relative: str) -> None:
+    subprocess.run([*GIT, "-C", str(root), "add", "--", *relative], check=True)
+
+
+def git_add_all(root: Path) -> None:
+    subprocess.run([*GIT, "-C", str(root), "add", "-A"], check=True)
+
+
 def run_check(root: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
@@ -70,7 +85,17 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn(token, result.stderr)
 
+    def track_fixture_tree(self) -> None:
+        git_init(self.root)
+        git_add_all(self.root)
+
     def test_unmodified_copy_passes(self) -> None:
+        result = run_check(self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('"ok": true', result.stdout)
+
+    def test_unmodified_tracked_copy_passes(self) -> None:
+        self.track_fixture_tree()
         result = run_check(self.root)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('"ok": true', result.stdout)
@@ -99,6 +124,22 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
 
     def test_extra_unpinned_workflow_fails(self) -> None:
         (self.root / ".github/workflows/unpinned.yml").write_text("name: unpinned\n", encoding="utf-8")
+        self.assert_failed_with(run_check(self.root), "gate-workflows-extra")
+
+    def test_nested_unpinned_script_in_tracked_tree_fails(self) -> None:
+        self.track_fixture_tree()
+        target = self.root / "scripts/ci/deploy.py"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("print('nested')\n", encoding="utf-8")
+        git_add(self.root, "scripts/ci/deploy.py")
+        self.assert_failed_with(run_check(self.root), "gate-scripts-extra")
+
+    def test_nested_unpinned_workflow_in_tracked_tree_fails(self) -> None:
+        self.track_fixture_tree()
+        target = self.root / ".github/workflows/reusable/nested.yml"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("name: nested\n", encoding="utf-8")
+        git_add(self.root, ".github/workflows/reusable/nested.yml")
         self.assert_failed_with(run_check(self.root), "gate-workflows-extra")
 
 
@@ -158,18 +199,111 @@ class DirectoryDigestTests(unittest.TestCase):
         )
 
     def test_extra_gate_files_ignores_untracked_files_in_git_checkout(self) -> None:
-        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        git_init(self.root)
         self.write("scripts/pinned.py", b"x\n")
-        subprocess.run(["git", "-C", str(self.root), "add", "scripts/pinned.py"], check=True)
+        git_add(self.root, "scripts/pinned.py")
         self.write("scripts/scratch.py", b"y\n")
         self.assertEqual(
             self.module.extra_gate_files(self.root, ("scripts/*.py",), ("scripts/pinned.py",)),
             [],
         )
-        subprocess.run(["git", "-C", str(self.root), "add", "scripts/scratch.py"], check=True)
+        git_add(self.root, "scripts/scratch.py")
         self.assertEqual(
             self.module.extra_gate_files(self.root, ("scripts/*.py",), ("scripts/pinned.py",)),
             ["scripts/scratch.py"],
+        )
+
+    def test_extra_gate_files_fallback_detects_nested_files_without_git(self) -> None:
+        self.write("scripts/top.py", b"x\n")
+        self.write("scripts/ci/build.py", b"x\n")
+        self.write("scripts/dev/tool.mjs", b"x\n")
+        self.write("src/change_harness/domain/model.py", b"x\n")
+        self.write(".github/workflows/top.yml", b"y\n")
+        self.write(".github/workflows/reusable/nested.yml", b"y\n")
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, ()),
+            [
+                "scripts/ci/build.py",
+                "scripts/dev/tool.mjs",
+                "scripts/top.py",
+                "src/change_harness/domain/model.py",
+            ],
+        )
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_WORKFLOW_PATTERNS, ()),
+            [".github/workflows/reusable/nested.yml", ".github/workflows/top.yml"],
+        )
+
+
+class RecursiveGateDiscoveryTests(unittest.TestCase):
+    """Fail-closed discovery for the nested ADR 0001 layout, using tracked files."""
+
+    def setUp(self) -> None:
+        self.module = load_module()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        git_init(self.root)
+
+    def track(self, relative: str, payload: bytes = b"x\n") -> None:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+        git_add(self.root, relative)
+
+    def test_detects_nested_tracked_gate_files_from_future_layout(self) -> None:
+        future = (
+            "scripts/ci/build.py",
+            "scripts/dev/tool.mjs",
+            "src/change_harness/domain/model.py",
+            "src/change_harness/ports/api.py",
+            "src/change_harness/application/use_case.py",
+            "src/change_harness/adapters/github.py",
+            "src/change_harness/cli/main.py",
+            "gate/github/check.mjs",
+            "gate/github/package.json",
+            "gate/github/tests/check.test.mjs",
+        )
+        for relative in future:
+            self.track(relative)
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, ()),
+            sorted(future),
+        )
+
+    def test_nested_tracked_allowlisted_file_is_accepted(self) -> None:
+        relative = "src/change_harness/domain/model.py"
+        self.track(relative)
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, (relative,)),
+            [],
+        )
+
+    def test_recursive_workflow_pattern_detects_nested_tracked_workflow(self) -> None:
+        self.track(".github/workflows/reusable/nested.yml")
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_WORKFLOW_PATTERNS, ()),
+            [".github/workflows/reusable/nested.yml"],
+        )
+
+    def test_flat_tracked_workflow_is_still_detected(self) -> None:
+        self.track(".github/workflows/top.yml")
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_WORKFLOW_PATTERNS, ()),
+            [".github/workflows/top.yml"],
+        )
+
+    def test_non_gate_trees_are_not_flagged(self) -> None:
+        for relative in (
+            "tests/unit/test_model.py",
+            "docs/adr/0001-layout.md",
+            "profiles/local.yaml",
+            "examples/local/run.py",
+        ):
+            self.track(relative)
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, ()),
+            [],
         )
 
 
