@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from change_harness.cli import main
-from change_harness.runtime import run_runtime
+from change_harness.runtime import _clean_env, run_runtime
 
 
 class RuntimeGuardTests(unittest.TestCase):
@@ -23,6 +23,36 @@ class RuntimeGuardTests(unittest.TestCase):
     def test_cli_runtime_subcommand(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(main(["runtime", "--command", "echo ok", "--out", str(Path(tmp) / "r.json")]), 0)
+
+    def test_env_scrubs_ci_and_secret_variables(self) -> None:
+        import os
+
+        old = dict(os.environ)
+        try:
+            os.environ["GITHUB_ENV"] = "x"
+            os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"] = "x"
+            os.environ["RUNNER_TEMP"] = "x"
+            os.environ["CI"] = "true"
+            os.environ["MY_TOKEN"] = "x"
+            env = _clean_env()
+            self.assertNotIn("GITHUB_ENV", env)
+            self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_URL", env)
+            self.assertNotIn("RUNNER_TEMP", env)
+            self.assertNotIn("CI", env)
+            self.assertNotIn("MY_TOKEN", env)
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+
+    def test_all_skipped_junit_is_not_passed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            junit = Path(tmp) / "junit.xml"
+            junit.write_text(
+                "<testsuite tests=\"2\" failures=\"0\" errors=\"0\" skipped=\"2\"/>",
+                encoding="utf-8",
+            )
+            result = run_runtime("echo ok", out=Path(tmp) / "runtime.json", cwd=tmp, junit=junit)
+            self.assertFalse(result["passed"])
 
     def test_failure_is_not_passed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
