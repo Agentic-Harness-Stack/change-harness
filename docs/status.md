@@ -83,3 +83,5 @@ Result-tree guard: merge requires PR base == main head and result_tree_sha == he
 Result-tree/ledger smoke: base==main and head tree match before merge.
 
 C0 standing-grant/agent-quorum design added; root signs grants, not every C0 PR.
+
+Standing-grant parser/tests and root signing script added; activation waits for agent-quorum enforcement and a signed grant.
