@@ -55,10 +55,11 @@ def make_bundle() -> dict:
             "repo_id": "1",
             "run_id": "1",
             "attempt": 1,
-            "workflow_ref": "test.yml",
+            "workflow_ref": "Agentic-Harness-Stack/change-harness/.github/workflows/verdict.yml@refs/heads/main",
             "ref": "refs/heads/main",
             "sha": "d" * 40,
             "repository": "Agentic-Harness-Stack/change-harness",
+            "event_name": "workflow_run",
             "verified": True,
         },
         "gate_verdict": {"verdict": "PASS", "computed_at": "2026-11-22T00:01:00Z"},
@@ -183,6 +184,18 @@ class VerifyTests(unittest.TestCase):
         )
         permit = make_permit(bundle)
         self.assertIn("CI OIDC ref is not the protected main ref", verify_documents(bundle, permit, now=NOW))
+
+    def test_ci_oidc_wrong_event_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["ci_oidc"]["event_name"] = "pull_request"
+        permit = make_permit(bundle)
+        self.assertIn("CI OIDC event is not workflow_run", verify_documents(bundle, permit, now=NOW))
+
+    def test_ci_oidc_wrong_workflow_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["ci_oidc"]["workflow_ref"] = "Agentic-Harness-Stack/change-harness/.github/workflows/evidence.yml@refs/heads/main"
+        permit = make_permit(bundle)
+        self.assertIn("CI OIDC workflow is not the main verdict workflow", verify_documents(bundle, permit, now=NOW))
 
     def test_ci_oidc_wrong_ref_is_rejected(self) -> None:
         bundle = make_bundle()

@@ -32,17 +32,17 @@ v0.1 uses a signing config without Fulcio/Rekor and `--insecure-ignore-tlog=true
 
 ## OIDC provenance (live)
 
-The evidence workflow requests a GitHub Actions OIDC token with audience `change-harness` and records it in the raw bundle. The unprivileged `inspect` job verifies the token against GitHub's JWKS and replaces the token with the verified claims before verifier keys are materialized.
+The evidence workflow is tokenless. The main-run `verdict` inspect job requests a GitHub Actions OIDC token with audience `change-harness`, injects it into the downloaded raw artifact, verifies it against GitHub's JWKS, and replaces it with verified claims before verifier keys are materialized.
 
 Checks enforced before sanitized evidence is passed to the trusted verifier:
 
 - RS256 signature and GitHub issuer;
 - audience `change-harness`;
 - `repository` equals the workflow repository;
-- `event_name` is `pull_request` and `ref` equals `refs/pull/<N>/merge`;
-- PR head/base still match the trusted `verify` step and `trusted_evidence.py`.
+- `event_name` is `workflow_run`, `ref` is `refs/heads/main`, and `workflow_ref` is `verdict.yml@refs/heads/main`;
+- the token `run_id` equals the current verdict run; PR head/base still match the trusted verify step and `trusted_evidence.py`.
 
-`pull_request` tokens name the PR merge commit in `sha`, not the PR head. Binding on `refs/pull/<N>/merge` is intentional: the head remains bound by the trusted verifier's PR event lookup, while OIDC proves the job ran in that PR workflow. PR #87 auto-merged with ledger seq 11 `CONSUMED` and seq 12 `MERGED`, landed tree `00af2ddedc66717f0b83d5e7f424f1afa11da84f`.
+OIDC now proves the gate ran from the protected main workflow, not from PR-controlled workflow code. The PR head/base remain bound by the trusted verifier's API lookup and tree recomputation. PR #109 auto-merged with ledger seq 31/32 after the main-run binding.
 
 ## Local end-to-end evidence
 

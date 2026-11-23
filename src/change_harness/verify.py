@@ -75,10 +75,17 @@ def verify_documents(
     if ci_oidc.get("verified") is not True:
         errors.append("CI OIDC is not verified")
     else:
+        if ci_oidc.get("issuer") != "https://token.actions.githubusercontent.com":
+            errors.append("CI OIDC issuer is not GitHub Actions")
         if ci_oidc.get("repository") != bundle.get("repo"):
             errors.append("CI OIDC repository does not match bundle repo")
+        if ci_oidc.get("event_name") != "workflow_run":
+            errors.append("CI OIDC event is not workflow_run")
         if ci_oidc.get("ref") != "refs/heads/main":
             errors.append("CI OIDC ref is not the protected main ref")
+        expected_workflow = f"{bundle.get('repo')}/.github/workflows/verdict.yml@refs/heads/main"
+        if ci_oidc.get("workflow_ref") != expected_workflow:
+            errors.append("CI OIDC workflow is not the main verdict workflow")
 
     if tests.get("ran_on_head") is not True:
         errors.append("tests did not run on the exact head")
