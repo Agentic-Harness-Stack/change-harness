@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/Agentic-Harness-Stack/change-harness/security/advisories/new
+    about: Report gate bypasses, key exposure, forged evidence, or merge-authority flaws privately. Do not open a public issue.
+  - name: Contributing and contribution process
+    url: https://github.com/Agentic-Harness-Stack/change-harness/blob/main/CONTRIBUTING.md
+    about: Read the contribution rules, DCO requirement, and C0 path rules before proposing a change.
+  - name: Code of Conduct incident
+    url: https://github.com/Agentic-Harness-Stack/change-harness/blob/main/CODE_OF_CONDUCT.md
+    about: How to report a conduct incident privately.

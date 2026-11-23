@@ -1,0 +1,83 @@
+name: Feature request
+description: Propose a capability or process improvement. Do not include secrets or vulnerability details.
+title: "[feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!WARNING]
+        > **Do not report security vulnerabilities in this issue.** Gate bypasses,
+        > key exposure, forged evidence, and merge-authority flaws must be reported
+        > privately as described in [SECURITY.md](https://github.com/Agentic-Harness-Stack/change-harness/blob/main/SECURITY.md).
+        >
+        > Remove secrets, tokens, private keys, and personal data from examples.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What problem does this solve? Describe the current limitation, not only the proposed code.
+      placeholder: The verifier cannot bind evidence to a merge-group candidate tree, so ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should change? Include the expected behavior and any interface or schema impact.
+      placeholder: Add an adapter that ...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the project does this affect?
+      options:
+        - Gate and verifier
+        - Policy (OPA/Rego)
+        - Evidence, permit, and signing
+        - Forge adapters (GitHub, GitLab, Gerrit)
+        - CLI and runtime
+        - Documentation and community
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. Existing tools, workarounds, or designs you rejected and why.
+    validations:
+      required: false
+
+  - type: markdown
+    attributes:
+      value: |
+        C0 paths (gate code, workflows, policy, schemas, root material, and agent
+        permissions) require the root principal. Filing this request does not
+        authorize implementation, and a maintainer will say whether a design note
+        or ADR is required before code changes.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Links to prior art, related issues, or a sketch. Do not include secrets or personal data.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and the design docs for prior discussion.
+          required: true
+        - label: I removed secrets, credentials, private keys, and personal data from this request.
+          required: true
+        - label: I understand that security vulnerabilities must be reported privately as described in SECURITY.md, not in this issue.
+          required: true
