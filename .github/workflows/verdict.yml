@@ -28,6 +28,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: main
+          persist-credentials: false
       - name: Download and inspect raw artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,6 +94,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       pr: ${{ steps.pr.outputs.pr }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+      checks: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -213,6 +219,26 @@ jobs:
           COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/report.bundle" --signing-config "$RUNNER_TEMP/report-signing-config.json" "$RUNNER_TEMP/report.json"
           node scripts/check_run.mjs --report "$RUNNER_TEMP/report.json"
 
+      - name: Notify author when blocked
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f "$RUNNER_TEMP/report.json" ] || exit 0
+          CONCLUSION=$(jq -r '.conclusion' "$RUNNER_TEMP/report.json")
+          [ "$CONCLUSION" = "success" ] && exit 0
+          MARKER="<!-- change-harness:needs-author -->"
+          if gh pr view "$PR" --json comments --jq '.comments[].body' | grep -qF "$MARKER"; then exit 0; fi
+          ERRORS=$(jq -r '.verification.errors[]?' "$RUNNER_TEMP/report.json" | head -20)
+          [ -n "$ERRORS" ] || ERRORS="blocked by change-harness verdict"
+          {
+            printf '%s\n\n' "$MARKER"
+            printf 'Change Harness could not admit this change yet (head `%s`).\n\n' "$PR_HEAD_SHA"
+            printf 'Please update the PR or provide the missing evidence.\n\n'
+            printf 'Reasons:\n```\n%s\n```\n' "$ERRORS"
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: verdict-report
@@ -233,7 +259,6 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
-      id-token: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
