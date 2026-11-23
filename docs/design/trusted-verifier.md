@@ -3,15 +3,16 @@
 ## Architecture
 
 ```text
-evidence.yml (pull_request, no secrets)
+evidence.yml (pull_request, no secrets, no id-token)
   -> checkout PR head
-  -> run tests and generate raw evidence
+  -> generate raw evidence
   -> upload evidence-raw artifact
 
 verdict.yml (workflow_run, runs from main)
-  -> checkout main only
-  -> download raw artifact via API
-  -> trusted_evidence.py:
+  -> inspect: download artifact, mint and verify main-run OIDC
+  -> test: run base tests against head src in a keyless job
+  -> verify: checkout main only
+  -> trusted_evidence.py consumes trusted test evidence:
        - validate raw repo/base/head
        - load policy/C0/gates from main
        - reject C0 and test-file changes
@@ -42,7 +43,7 @@ merge job (separate)
 
 ## Remaining limits (post-v0.1)
 
-- Raw tests run in the unprivileged PR job; test results are not independently attested beyond run/artifact binding.
+- Tests run in a keyless job, but results are still stdout-count based and not a hidden-test oracle.
 - Verify report is signed; ledger is per-run, not persistent.
 - No `merge_group` candidate-tree re-gating.
 - Root bypass remains a manual admin bypass; no RootApproval automation.

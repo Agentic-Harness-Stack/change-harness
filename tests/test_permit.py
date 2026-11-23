@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import unittest
 from datetime import UTC, datetime
+from pathlib import Path
 
 from change_harness.permit import build_permit
 from change_harness.verify import digest
@@ -22,6 +24,12 @@ class PermitTests(unittest.TestCase):
         self.assertEqual(permit["expires_at"], "2026-11-22T00:10:00Z")
         self.assertEqual(permit["signatures"], [])
         self.assertIn("gh-readonly-queue/main/pr-1", permit["merge_group_ref"])
+
+    def test_ci_oidc_matches_permit_schema(self) -> None:
+        schema = json.loads((Path(__file__).resolve().parents[1] / "spec" / "v0.1" / "merge-permit.schema.json").read_text(encoding="utf-8"))
+        allowed = set(schema["properties"]["ci_oidc"]["properties"])
+        permit = build_permit(make_bundle(), now=NOW)
+        self.assertLessEqual(set(permit["ci_oidc"]), allowed)
 
     def test_custom_ttl_and_ref(self) -> None:
         permit = build_permit(make_bundle(), now=NOW, ttl_seconds=30, merge_group_ref="refs/heads/queue/x")
