@@ -7,8 +7,9 @@ const tokenPath = value("--token");
 const repo = value("--repo");
 const ref = value("--ref");
 const runId = value("--run-id");
-if (!tokenPath || !repo || !ref || !runId) {
-  console.error("--token, --repo, --ref, --run-id are required");
+const workflow = value("--workflow");
+if (!tokenPath || !repo || !ref || !runId || !workflow) {
+  console.error("--token, --repo, --ref, --run-id, --workflow are required");
   process.exit(2);
 }
 const token = fs.readFileSync(tokenPath, "utf8").trim();
@@ -32,7 +33,7 @@ if (!audience.includes("change-harness")) {
   console.error("unexpected audience");
   process.exit(1);
 }
-if (payload.repository !== repo || payload.ref !== ref || payload.event_name !== "pull_request") {
+if (payload.repository !== repo || payload.ref !== ref || payload.event_name !== "workflow_run") {
   console.error("OIDC repository/ref mismatch");
   process.exit(1);
 }
@@ -40,7 +41,7 @@ if (payload.run_id !== runId) {
   console.error("OIDC run mismatch");
   process.exit(1);
 }
-const expectedWorkflow = `${repo}/.github/workflows/evidence.yml@${ref}`;
+const expectedWorkflow = `${repo}/.github/workflows/${workflow}@${ref}`;
 if (payload.workflow_ref !== expectedWorkflow) {
   console.error("OIDC workflow mismatch");
   process.exit(1);
