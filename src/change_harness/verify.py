@@ -93,6 +93,8 @@ def verify_documents(
         errors.append("tests are not from a trusted test set")
     if tests.get("failed") != 0:
         errors.append("tests report failures")
+    if tests.get("skipped", 0) != 0:
+        errors.append("tests report skipped cases")
     if not tests.get("collected"):
         errors.append("tests collected zero cases")
     total = tests.get("passed", 0) + tests.get("failed", 0) + tests.get("skipped", 0)

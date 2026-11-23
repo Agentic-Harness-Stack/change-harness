@@ -16,6 +16,12 @@ class TrustedEvidenceTests(unittest.TestCase):
             {"collected": 12, "passed": 12, "failed": 0, "skipped": 0},
         )
 
+    def test_parse_all_skipped_is_failure(self) -> None:
+        parsed = parse_tests("Ran 3 tests in 0.1s\n\nOK (skipped=3)\n", 0)
+        self.assertEqual(parsed["collected"], 3)
+        self.assertEqual(parsed["skipped"], 3)
+        self.assertEqual(parsed["failed"], 1)
+
     def test_parse_failure(self) -> None:
         self.assertEqual(
             parse_tests("Ran 12 tests in 0.1s\n\nFAILED (failures=1)\n", 1),

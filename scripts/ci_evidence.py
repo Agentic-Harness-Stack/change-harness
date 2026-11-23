@@ -30,9 +30,16 @@ def parse_tests(output: str, returncode: int) -> dict:
                 collected = int(line.split()[1])
             except (IndexError, ValueError):
                 collected = 0
-    if returncode == 0 and collected > 0:
-        return {"collected": collected, "passed": collected, "failed": 0, "skipped": 0}
-    return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": 0}
+    skipped = 0
+    for line in output.splitlines():
+        if line.startswith("OK (skipped="):
+            try:
+                skipped = int(line.split("skipped=")[1].split(")")[0])
+            except (IndexError, ValueError):
+                skipped = 0
+    if returncode == 0 and collected > 0 and skipped < collected:
+        return {"collected": collected, "passed": collected - skipped, "failed": 0, "skipped": skipped}
+    return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": skipped}
 
 
 def main() -> int:

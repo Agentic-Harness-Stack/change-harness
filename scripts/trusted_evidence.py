@@ -26,9 +26,16 @@ def parse_tests(output: str, returncode: int) -> dict:
                 collected = int(line.split()[1])
             except (IndexError, ValueError):
                 collected = 0
-    if returncode == 0 and collected > 0:
-        return {"collected": collected, "passed": collected, "failed": 0, "skipped": 0}
-    return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": 0}
+    skipped = 0
+    for line in output.splitlines():
+        if line.startswith("OK (skipped="):
+            try:
+                skipped = int(line.split("skipped=")[1].split(")")[0])
+            except (IndexError, ValueError):
+                skipped = 0
+    if returncode == 0 and collected > 0 and skipped < collected:
+        return {"collected": collected, "passed": collected - skipped, "failed": 0, "skipped": skipped}
+    return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": skipped}
 
 
 def run_trusted_tests(base: str, head: str, command: str) -> tuple[dict, str]:
@@ -172,6 +179,8 @@ def main() -> int:
             errors.append("trusted test evidence is not bound to head")
         if tests.get("failed") or tests.get("collected", 0) == 0:
             errors.append("trusted tests failed")
+        if tests.get("skipped", 0):
+            errors.append("trusted tests skipped cases")
     except (OSError, ValueError) as exc:
         tests, command = {"collected": 0, "passed": 0, "failed": 1, "skipped": 0}, ""
         errors.append(f"trusted test evidence invalid: {exc}")
