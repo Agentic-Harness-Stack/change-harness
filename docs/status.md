@@ -131,3 +131,5 @@ Key isolation fix: trusted tests moved to a keyless job; verify consumes trusted
 OIDC main binding: evidence is tokenless; main-run verdict inspect mints and verifies the main workflow token before sanitization.
 
 Role contract recorded in docs/design/role-contract.md: processor routing, not submitter quality; reviewer/merger separation; R0-R3 routing and current gaps.
+
+Runtime guard: CI and keyless tests execute CLI boot + unsigned verify/consume smoke, asserting no merge authority on unsigned paths.

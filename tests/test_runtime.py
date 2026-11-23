@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from change_harness.permit import build_permit
+from test_verify import make_bundle
+
+
+def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    return subprocess.run(
+        [sys.executable, "-m", "change_harness.cli", *args],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=60,
+    )
+
+
+class RuntimeSmokeTests(unittest.TestCase):
+    def test_cli_boots(self) -> None:
+        result = run_cli("version")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.strip())
+
+    def test_unsigned_verify_is_incomplete_without_merge_authority(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = make_bundle()
+            permit = build_permit(bundle, now=datetime.now(UTC), ttl_seconds=600)
+            bundle_path = Path(tmp) / "bundle.json"
+            permit_path = Path(tmp) / "permit.json"
+            report_path = Path(tmp) / "report.json"
+            bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+            permit_path.write_text(json.dumps(permit), encoding="utf-8")
+            result = run_cli(
+                "verify",
+                "--bundle",
+                str(bundle_path),
+                "--permit",
+                str(permit_path),
+                "--report-out",
+                str(report_path),
+            )
+            self.assertEqual(result.returncode, 3, result.stderr)
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["conclusion"], "action_required")
+            self.assertFalse(report["authorizes_merge"])
+
+    def test_unsigned_consume_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = make_bundle()
+            permit = build_permit(bundle, now=datetime.now(UTC), ttl_seconds=600)
+            bundle_path = Path(tmp) / "bundle.json"
+            permit_path = Path(tmp) / "permit.json"
+            bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+            permit_path.write_text(json.dumps(permit), encoding="utf-8")
+            dummy = Path(tmp) / "dummy"
+            dummy.write_text("", encoding="utf-8")
+            result = run_cli(
+                "consume",
+                "--bundle",
+                str(bundle_path),
+                "--permit",
+                str(permit_path),
+                "--request-id",
+                "runtime-smoke",
+                "--ledger-dir",
+                str(Path(tmp) / "ledger"),
+                "--signature-bundle",
+                str(dummy),
+                "--public-key",
+                str(dummy),
+                "--public-key-digest",
+                "0" * 64,
+                "--permit-signature-bundle",
+                str(dummy),
+                "--permit-public-key",
+                str(dummy),
+                "--permit-public-key-digest",
+                "0" * 64,
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn("REFUSED", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
