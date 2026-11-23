@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -68,6 +69,25 @@ def main() -> int:
         errors.append("raw evidence base/head mismatch")
     if raw.get("verdict") != "PASS":
         errors.append("raw evidence verdict is not PASS")
+    if raw.get("change_id") != args.pr:
+        errors.append("raw evidence change_id mismatch")
+    oidc = raw.get("ci_oidc", {})
+    if oidc.get("verified") is not True:
+        errors.append("raw evidence lacks verified OIDC provenance")
+    elif oidc.get("repository") != args.repo:
+        errors.append("raw evidence OIDC repository mismatch")
+    try:
+        actual_tree = subprocess.run(
+            ["git", "rev-parse", f"{args.head}^{{tree}}"],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        actual_tree = ""
+    if actual_tree and subject.get("tree_sha") != actual_tree:
+        errors.append("raw evidence tree_sha mismatch")
     policy = load_policy(args.policy)
     decision = classify(paths, policy)
     if decision["risk"] == "C0":

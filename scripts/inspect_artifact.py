@@ -20,7 +20,7 @@ def safe_name(name: str) -> bool:
     return not normalized.startswith("/") and ".." not in normalized.split("/")
 
 
-def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None = None, ref: str | None = None) -> dict:
+def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None = None, ref: str | None = None, run_id: str | None = None) -> dict:
     with zipfile.ZipFile(zip_path) as archive:
         infos = archive.infolist()
         if not infos or len(infos) > MAX_ENTRIES:
@@ -51,27 +51,40 @@ def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None 
         if evidence.get("schema") != "change-harness/evidence-bundle/v0.1":
             fail("unexpected evidence schema")
         token = evidence.get("ci_oidc", {}).get("token")
-        if token:
-            if not oidc_verifier or not repo or not ref:
-                fail("OIDC token present without verifier context")
-            with tempfile.NamedTemporaryFile(delete=False, suffix=".jwt", mode="w", encoding="utf-8") as handle:
-                handle.write(token)
-                token_path = Path(handle.name)
-            try:
-                result = subprocess.run(
-                    ["node", str(oidc_verifier), "--token", str(token_path), "--repo", repo, "--ref", ref],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                )
-            finally:
-                token_path.unlink(missing_ok=True)
-            if result.returncode != 0:
-                fail(f"OIDC verification failed: {(result.stderr or result.stdout).strip()[:500]}")
-            claims = json.loads(result.stdout)
-            claims.pop("token", None)
-            evidence["ci_oidc"] = {**claims, "verified": True}
+        if not token:
+            fail("OIDC token is missing")
+        if not oidc_verifier or not repo or not ref or not run_id:
+            fail("OIDC token present without verifier context")
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".jwt", mode="w", encoding="utf-8") as handle:
+            handle.write(token)
+            token_path = Path(handle.name)
+        try:
+            result = subprocess.run(
+                ["node", str(oidc_verifier), "--token", str(token_path), "--repo", repo, "--ref", ref, "--run-id", run_id],
+                check=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=30,
+            )
+        finally:
+            token_path.unlink(missing_ok=True)
+        if result.returncode != 0:
+            fail(f"OIDC verification failed: {(result.stderr or result.stdout).strip()[:500]}")
+        claims = json.loads(result.stdout)
+        evidence["ci_oidc"] = {
+            "issuer": claims["iss"],
+            "subject": claims["sub"],
+            "repo_id": str(claims["repository_id"]),
+            "run_id": str(claims["run_id"]),
+            "attempt": int(claims["run_attempt"]),
+            "workflow_ref": claims["workflow_ref"],
+            "ref": claims["ref"],
+            "sha": claims["sha"],
+            "repository": claims["repository"],
+            "event_name": claims["event_name"],
+            "verified": True,
+        }
         return evidence
 
 
@@ -82,8 +95,9 @@ def main() -> int:
     parser.add_argument("--oidc-verifier", type=Path)
     parser.add_argument("--repo")
     parser.add_argument("--ref")
+    parser.add_argument("--run-id")
     args = parser.parse_args()
-    evidence = inspect(args.zip, args.oidc_verifier, args.repo, args.ref)
+    evidence = inspect(args.zip, args.oidc_verifier, args.repo, args.ref, args.run_id)
     args.out.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": True, "out": str(args.out)}, indent=2))
     return 0

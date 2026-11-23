@@ -32,6 +32,7 @@ const head = report.inputs?.head_sha;
 if (!head) fail("report has no head_sha");
 if (permit.permit_id !== report.inputs?.permit_id) fail("permit id does not match report");
 if (permit.repo !== repo) fail("permit repo does not match");
+if (String(permit.change_id) !== String(pr)) fail("permit change id does not match PR");
 if (permit.head_sha !== head) fail("permit head does not match");
 if (permit.base_sha !== report.inputs?.base_sha) fail("permit base does not match");
 if (permit.result_tree_sha !== report.inputs?.result_tree_sha) fail("permit result tree does not match");

@@ -116,6 +116,8 @@
         "ref": {"type": "string"},
         "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
         "token": {"type": "string"},
+        "repository": {"type": "string"},
+        "event_name": {"type": "string"},
         "verified": {"type": "boolean"}
       }
     },
