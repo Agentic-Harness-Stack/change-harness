@@ -62,13 +62,86 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(result["risk"], "R0")
 
     def test_change_truth_docs_are_r3(self) -> None:
-        for path in ("README.md", "docs/status.md", "docs/plan.json", "docs/reviews/x.md"):
+        for path in ("README.md", "docs/status.md", "docs/plan.json", "docs/roadmap.md", "docs/design/x.md", "docs/reviews/x.md"):
             with self.subTest(path=path):
                 self.assertEqual(classify([path], load_policy(CHANGE_POLICY))["risk"], "R3")
 
     def test_globstar_conftest(self) -> None:
         result = classify(["a/b/conftest.py"], load_policy(CHANGE_POLICY))
         self.assertEqual(result["risk"], "C0")
+
+    def test_change_gate_critical_src_is_c0(self) -> None:
+        policy = load_policy(CHANGE_POLICY)
+        modules = (
+            "verify",
+            "permit",
+            "signature",
+            "policy",
+            "admission",
+            "attestation",
+            "runtime",
+            "verification",
+            "roles",
+            "grants",
+            "artifact",
+            "ledger",
+            "verify_profile",
+            "intoto",
+            "dsse",
+            "identity",
+        )
+        for module in modules:
+            with self.subTest(module=module):
+                result = classify([f"src/change_harness/{module}.py"], policy)
+                self.assertEqual(result["risk"], "C0")
+                self.assertTrue(result["c0"])
+
+    def test_change_ordinary_src_is_r2(self) -> None:
+        policy = load_policy(CHANGE_POLICY)
+        for module in (
+            "forge",
+            "github_forge",
+            "gitlab_forge",
+            "cli",
+            "report",
+            "merge_queue",
+        ):
+            with self.subTest(module=module):
+                result = classify([f"src/change_harness/{module}.py"], policy)
+                self.assertEqual(result["risk"], "R2")
+                self.assertFalse(result["c0"])
+
+    def test_change_c0_critical_paths_are_c0(self) -> None:
+        policy = load_policy(CHANGE_POLICY)
+        paths = (
+            ".github/workflows/ci.yml",
+            "root/authority.yaml",
+            "scripts/policy_parity.py",
+            "spec/schemas/v1/policy.json",
+            "policies/change-harness.policy.json",
+            "profiles/change-harness.json",
+            "Makefile",
+            "pyproject.toml",
+            "AGENTS.md",
+            "SECURITY.md",
+            ".kilo/claims/task.yaml",
+            "kilo.json",
+            "uv.lock",
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "requirements-dev.txt",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                result = classify([path], policy)
+                self.assertEqual(result["risk"], "C0")
+                self.assertEqual(result["matched_paths"], [path])
+
+    def test_change_keeps_r0_only_ceiling(self) -> None:
+        policy = load_policy(CHANGE_POLICY)
+        self.assertEqual(policy["default_risk"], "C0")
+        self.assertEqual(policy["risk_ceiling"], "R0")
 
 
 if __name__ == "__main__":

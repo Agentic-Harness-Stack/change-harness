@@ -8,17 +8,22 @@ C0 is not a risk class. It is a constitutional class.
 
 ## C0 set
 
+C0 is narrower than "all source". It covers what can change the decision boundary.
+
 Paths:
 
-- `root/**`
-- `.github/workflows/**`, `.github/actions/**`
-- `.github/CODEOWNERS`, ruleset/automation config
-- `core/gate/**`, verifier code, permit/evidence code
-- `spec/**` for permit/evidence/policy schemas
-- `upstream/pins.yaml`, `root/gates.lock`
-- agent definitions and permission manifests
-- build/test config that can execute code (`pyproject.toml`, lockfiles, `conftest.py`, pytest plugins)
-- signing/verification code and key references
+- `root/**`, `policies/**`, `profiles/**`, `spec/**`
+- `.github/**` (workflows, actions, ruleset and automation config)
+- `scripts/**` gate and trust entrypoints
+- gate-critical `src/change_harness/*.py`: `verify`, `permit`, `signature`, `policy`, `admission`, `attestation`, `runtime`, `verification`, `roles`, `grants`, `artifact`, `ledger`, `verify_profile`, `intoto`, `dsse`, `identity`
+- `upstream/**`, `root/gates.lock`
+- agent definitions and permission manifests (`.kilo/**`, `kilo.json`)
+- build/test config that can execute code (`pyproject.toml`, `Makefile`, lockfiles, `conftest.py`, pytest plugins, `.pth`, customizers)
+- `AGENTS.md`, `SECURITY.md`
+
+Ordinary product modules under `src/change_harness/` (`forge.py`, `github_forge.py`, `gitlab_forge.py`, `cli.py`, `report.py`, `merge_queue.py`, and similar) classify as R2, not C0. A module is promoted to C0 only when it gains gate, policy, signing, verification, admission, identity, or evidence authority. See ADR 0004.
+
+Default behavior stays fail-closed: `default_risk` is C0, so an unmatched path (including `Dockerfile` and new areas) is C0.
 
 Actions/objects:
 
@@ -28,7 +33,11 @@ Actions/objects:
 - changing the autonomy ceiling, C0 list, risk classes, evidence retention
 - changing the root trustee set or keys
 
-All `policy/**` is C0. A policy packet that can expand auto-merge scope cannot be R2.
+All `policies/**` is C0. A policy packet that can expand auto-merge scope cannot be R2.
+
+## Migration rule
+
+Do not lower protection until admission, agent quorum, deterministic verification, merge-queue/candidate-tree recheck, and the secret/environment boundary are wired and independently tested. Until then the current R0-only ceiling stands: R1, R2, and R3 remain blocked for agents. C0-minimization changes classification visibility, not merge authority. Moving a module between R2 and C0 is a policy change: update the policy, parity corpus, tests, and ADR together.
 
 ## Embedded root
 
