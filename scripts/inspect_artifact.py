@@ -20,7 +20,7 @@ def safe_name(name: str) -> bool:
     return not normalized.startswith("/") and ".." not in normalized.split("/")
 
 
-def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None = None, ref: str | None = None, run_id: str | None = None) -> dict:
+def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None = None, ref: str | None = None, run_id: str | None = None, oidc_token_file: Path | None = None, workflow: str = "verdict.yml") -> dict:
     with zipfile.ZipFile(zip_path) as archive:
         infos = archive.infolist()
         if not infos or len(infos) > MAX_ENTRIES:
@@ -50,6 +50,8 @@ def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None 
         evidence = json.loads(data.decode("utf-8-sig"))
         if evidence.get("schema") != "change-harness/evidence-bundle/v0.1":
             fail("unexpected evidence schema")
+        if oidc_token_file:
+            evidence.setdefault("ci_oidc", {})["token"] = oidc_token_file.read_text(encoding="utf-8").strip()
         token = evidence.get("ci_oidc", {}).get("token")
         if not token:
             fail("OIDC token is missing")
@@ -60,7 +62,7 @@ def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None 
             token_path = Path(handle.name)
         try:
             result = subprocess.run(
-                ["node", str(oidc_verifier), "--token", str(token_path), "--repo", repo, "--ref", ref, "--run-id", run_id],
+                ["node", str(oidc_verifier), "--token", str(token_path), "--repo", repo, "--ref", ref, "--run-id", run_id, "--workflow", workflow],
                 check=False,
                 capture_output=True,
                 text=True,
@@ -96,8 +98,10 @@ def main() -> int:
     parser.add_argument("--repo")
     parser.add_argument("--ref")
     parser.add_argument("--run-id")
+    parser.add_argument("--workflow", default="verdict.yml")
+    parser.add_argument("--oidc-token-file", type=Path)
     args = parser.parse_args()
-    evidence = inspect(args.zip, args.oidc_verifier, args.repo, args.ref, args.run_id)
+    evidence = inspect(args.zip, args.oidc_verifier, args.repo, args.ref, args.run_id, args.oidc_token_file, args.workflow)
     args.out.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": True, "out": str(args.out)}, indent=2))
     return 0

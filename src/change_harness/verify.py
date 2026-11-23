@@ -77,8 +77,8 @@ def verify_documents(
     else:
         if ci_oidc.get("repository") != bundle.get("repo"):
             errors.append("CI OIDC repository does not match bundle repo")
-        if ci_oidc.get("ref") != f"refs/pull/{bundle.get('change_id')}/merge":
-            errors.append("CI OIDC ref does not match pull request merge ref")
+        if ci_oidc.get("ref") != "refs/heads/main":
+            errors.append("CI OIDC ref is not the protected main ref")
 
     if tests.get("ran_on_head") is not True:
         errors.append("tests did not run on the exact head")

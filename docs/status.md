@@ -127,3 +127,5 @@ Attest-job smoke: evidence tests run without id-token; main attest job injects t
 Truth-doc protection: README/SECURITY/status/plan/roadmap/reviews are R3 after the R0-only change; review and status text now matches enforced behavior.
 
 Key isolation fix: trusted tests moved to a keyless job; verify consumes trusted-test JSON and no longer executes PR head code with keys present.
+
+OIDC main binding: evidence is tokenless; main-run verdict inspect mints and verifies the main workflow token before sanitization.

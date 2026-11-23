@@ -56,7 +56,7 @@ def make_bundle() -> dict:
             "run_id": "1",
             "attempt": 1,
             "workflow_ref": "test.yml",
-            "ref": "refs/pull/1/merge",
+            "ref": "refs/heads/main",
             "sha": "d" * 40,
             "repository": "Agentic-Harness-Stack/change-harness",
             "verified": True,
@@ -164,7 +164,7 @@ class VerifyTests(unittest.TestCase):
             {
                 "verified": True,
                 "repository": bundle["repo"],
-                "ref": "refs/pull/1/merge",
+                "ref": "refs/heads/main",
                 "sha": "d" * 40,
             }
         )
@@ -182,13 +182,13 @@ class VerifyTests(unittest.TestCase):
             }
         )
         permit = make_permit(bundle)
-        self.assertIn("CI OIDC ref does not match pull request merge ref", verify_documents(bundle, permit, now=NOW))
+        self.assertIn("CI OIDC ref is not the protected main ref", verify_documents(bundle, permit, now=NOW))
 
-    def test_ci_oidc_wrong_merge_ref_is_rejected(self) -> None:
+    def test_ci_oidc_wrong_ref_is_rejected(self) -> None:
         bundle = make_bundle()
         bundle["ci_oidc"]["ref"] = "refs/pull/2/merge"
         permit = make_permit(bundle)
-        self.assertIn("CI OIDC ref does not match pull request merge ref", verify_documents(bundle, permit, now=NOW))
+        self.assertIn("CI OIDC ref is not the protected main ref", verify_documents(bundle, permit, now=NOW))
 
     def test_admission_phase_is_rejected(self) -> None:
         bundle = make_bundle()
