@@ -89,3 +89,5 @@ Standing-grant parser/tests and root signing script added; activation waits for 
 P0-04 fix: merge failure exits nonzero, actual landed tree is verified and recorded; matcher/schema drift fixed.
 
 Trust-pin CI smoke: schema/verifier pins and root trust checks are enforced before verdict.
+
+P0-01 fix: unprivileged inspect job safe-parses the artifact before verifier keys are materialized.
