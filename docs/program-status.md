@@ -1,6 +1,6 @@
 # Program Status
 
-Last updated against `ef728be` with 242 tests.
+Last updated against `513a573` with 258 tests.
 
 ## North star
 
@@ -12,26 +12,28 @@ Percentages are weighted against the target architecture, not the preview.
 
 | Workstream | Weight | Complete | Notes |
 |---|---:|---:|---|
-| Trusted admission core | 25% | 65% | main OIDC, keyless tests, R0 gate, evidence/permit binding, provenance rebuild |
-| Agent collaboration | 20% | 45% | routing/quorum/registry/admission primitives; gate wiring open |
+| Trusted admission core | 25% | 68% | main OIDC, keyless tests, R0 gate, evidence/permit binding, provenance rebuild |
+| Agent collaboration | 20% | 50% | routing/quorum/registry/admission primitives; gate wiring open |
 | Verification framework | 15% | 60% | cadence/profile/execution/artifact digest; no merge queue/scheduler |
-| Provider neutrality | 15% | 35% | ForgePort + GitHub/GitLab adapters; no Gerrit/integration |
-| Secrets/root governance | 15% | 20% | repo secrets blocking; grants primitive only |
+| Provider neutrality | 15% | 40% | ForgePort + GitHub/GitLab adapters; no Gerrit/integration |
+| Secrets/root governance | 15% | 25% | repo secrets blocking; grants primitive only |
 | Pilot/adoption | 5% | 10% | zeren/doc-harness profiles are examples |
 | Operations/observability | 5% | 10% | no scheduler, why/observe, cost/budget |
 
-**Weighted target completion: ~40%.**  
+**Weighted target completion: ~47%.**  
 **R0-only preview completeness: ~75%.**  
 **L5 target: not achieved.**
+
+Branch state: only `main` and protected `ledger`; `delete_branch_on_merge` enabled.
 
 ## Active review accounting (2026-11-23)
 
 From `docs/reviews/README.md`, after this pass:
 
-- Resolved/closed: D-01 design choice (ADR 0002), I-01 rename-safe paths, I-02 ledger binding, I-04 JUnit skipped/HEAD verification, I-06 gate pins.
-- Partial: D-02 registry (not mandatory), D-03 attestation bindings (policy/evidence/tree/grant bound; seat uniqueness/gate wiring open), D-05 runtime POSIX path not exercised, I-03 env/process-tree hardening.
-- Open: D-04 gate wiring, D-06 merge queue, D-07 permit fields, D-08 secrets/root, D-09 upstream, D-10 doc lifecycle, D-11 observability, I-05 negative tests.
-- Count: **8 open, 4 partial, 5 resolved/closed** (reviewer confirmation pending for the newly closed items).
+- Resolved/closed: D-01 design choice (ADR 0002), I-01 rename-safe paths, I-02 ledger binding, I-06 gate script/workflow pins.
+- Partial: D-02 registry mandatory/gate wiring, D-03 attestation binding/gate wiring, D-05 runtime POSIX escape and env-value leakage, D-07 permit fields (real inputs now supported, defaults remain placeholders), I-03 env/process-tree hardening, I-04 JUnit skipped/HEAD verification breadth.
+- Open: D-04 gate wiring, D-06 merge queue, D-08 secrets/root, D-09 upstream, D-10 doc lifecycle, D-11 observability, I-05 negative tests.
+- Count: **7 open, 6 partial, 4 resolved/closed** (reviewer confirmation pending for some).
 
 ## What already works
 
