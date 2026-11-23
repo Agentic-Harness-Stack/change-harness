@@ -109,3 +109,5 @@ Base-tree test smoke: base tests run against head src; permit consume/merge rema
 P0-02 OIDC complete: evidence requests GitHub OIDC, inspect verifies JWKS/aud/repo/pull-merge ref and strips the token, trusted verifier binds head from the PR event, and a docs-only PR auto-merged (PR #87; ledger seq 11/12; tree 00af2dde).
 
 P0 OIDC hardening: evidence without a verified GitHub OIDC token now fails closed; token is run-bound, expired tokens are rejected, PR change_id/tree are rechecked, and merge binds permit change_id.
+
+OIDC fail-closed smoke: no unverified evidence may reach verdict; expected auto-merge.
