@@ -1,14 +1,81 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import json
+import os
+import shlex
 import subprocess
+import sys
+import tarfile
+import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
 from change_harness.policy import classify, load_policy
 from change_harness.verify import digest
+
+
+def parse_tests(output: str, returncode: int) -> dict:
+    collected = 0
+    for line in output.splitlines():
+        if line.startswith("Ran ") and " test" in line:
+            try:
+                collected = int(line.split()[1])
+            except (IndexError, ValueError):
+                collected = 0
+    if returncode == 0 and collected > 0:
+        return {"collected": collected, "passed": collected, "failed": 0, "skipped": 0}
+    return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": 0}
+
+
+def run_trusted_tests(base: str, head: str, command: str) -> tuple[dict, str]:
+    root = Path.cwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        worktree = Path(tmp) / "base-tests"
+        subprocess.run(
+            ["git", "-C", str(root), "worktree", "add", "--detach", str(worktree), base],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        try:
+            archive = subprocess.run(
+                ["git", "-C", str(root), "archive", head, "src"],
+                check=True,
+                capture_output=True,
+            ).stdout
+            src_dir = worktree / "src"
+            if src_dir.exists():
+                import shutil
+
+                shutil.rmtree(src_dir)
+            with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+                tar.extractall(worktree)
+            result = subprocess.run(
+                shlex.split(command, posix=os.name != "nt"),
+                cwd=worktree,
+                check=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+                env={**os.environ, "PYTHONPATH": str(src_dir)},
+            )
+            output = result.stdout + result.stderr
+            counts = parse_tests(output, result.returncode)
+            counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()
+            return counts, " ".join(shlex.split(command, posix=os.name != "nt"))
+        finally:
+            subprocess.run(
+                ["git", "-C", str(root), "worktree", "remove", "--force", str(worktree)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
 
 
 def failure_report(repo: str, head: str, base: str, errors: list[str]) -> dict:
@@ -49,6 +116,7 @@ def main() -> int:
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
     parser.add_argument("--policy", required=True, type=Path)
+    parser.add_argument("--test-command", default=f"{sys.executable} -P -m unittest discover -s tests")
     parser.add_argument("--out-evidence", required=True, type=Path)
     parser.add_argument("--out-report", required=True, type=Path)
     args = parser.parse_args()
@@ -94,6 +162,13 @@ def main() -> int:
         errors.append(f"{decision['risk']} change requires review")
     if any(path.startswith("tests/") for path in paths):
         errors.append("test files changed in a behavior-bearing change")
+    try:
+        tests, command = run_trusted_tests(args.base, args.head, args.test_command)
+    except (OSError, subprocess.SubprocessError, tarfile.TarError) as exc:
+        tests, command = {"collected": 0, "passed": 0, "failed": 1, "skipped": 0}, args.test_command
+        errors.append(f"trusted tests could not run: {exc}")
+    if tests["failed"] or tests["collected"] == 0:
+        errors.append("trusted tests failed")
     if errors:
         report = failure_report(args.repo, args.head, args.base, errors)
         args.out_report.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
@@ -109,6 +184,16 @@ def main() -> int:
         "risk_class": decision["risk"],
     }
     evidence["contract_digest"] = digest({"intent": f"CI evidence for {args.pr}", "risk_class": decision["risk"], "paths": paths})
+    evidence["tests"] = {
+        "ran_on_head": True,
+        "trusted_test_set": True,
+        "test_files_changed": False,
+        **tests,
+    }
+    evidence["execution"] = {
+        **evidence.get("execution", {}),
+        "commands": [{"argv": shlex.split(command, posix=os.name != "nt"), "exit_code": 0 if tests["failed"] == 0 else 1}],
+    }
     evidence["verdict"] = "PASS"
     evidence["signatures"] = []
     args.out_evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
