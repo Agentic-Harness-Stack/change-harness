@@ -1,0 +1,30 @@
+# Runtime Contract
+
+## Purpose
+
+A change is not admissible merely because its unit tests pass. Adopters declare a runtime command; the harness executes it in a scrubbed, keyless environment and records structured evidence.
+
+```bash
+python -m change_harness.cli runtime \
+  --command "docker compose up --wait && curl -fsS localhost:8080/health" \
+  --cwd . --timeout 600 --head "$PR_HEAD" \
+  --junit reports/junit.xml --out runtime.json
+```
+
+`runtime.json` binds `head_sha`, command, exit code, timeout, stdout/stderr digests, optional JUnit counts, and `authorizes_merge: false`. A failed command, timeout, missing JUnit, zero tests, or JUnit failures/errors fail closed.
+
+## Adopter requirements
+
+1. The command must be self-contained and runnable from a clean checkout.
+2. The runtime job must be keyless; the runner strips environment names containing key/token/secret/password/credential.
+3. The test result must include expected test IDs or JUnit fields; the current collector records digests and counts, not a hidden oracle.
+4. The command must not depend on GitHub-specific variables; provider values are passed by the adapter.
+5. Evidence must be generated from the PR head tree by a main-controlled runner, never trusted from the PR job.
+
+## Not yet implemented
+
+- YAML contract loading and `ch init/ch doctor` generation.
+- Container/image digest binding.
+- Provider adapters for GitLab/Gerrit.
+- Hidden tests and expected test-ID checks.
+- Runtime evidence integration into the signed evidence bundle and permit.
