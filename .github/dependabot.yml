@@ -17,6 +17,16 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # Group every action update into a single PR per run: one branch instead of
+    # one branch per action, which cuts C0 churn and branch proliferation.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
+          - "minor"
+          - "patch"
     commit-message:
       prefix: "ci"
       include: "scope"
