@@ -3,7 +3,7 @@
   "profile": "change-harness",
   "autonomy": "L5",
   "risk_ceiling": "R3",
-  "default_risk": "R2",
+  "default_risk": "C0",
   "c0": [
     "root/**",
     ".github/**",
@@ -54,7 +54,9 @@
     "docs/**",
     "**/*.md"
   ],
-  "test_paths": ["tests/**"],
+  "test_paths": [
+    "tests/**"
+  ],
   "dependency_paths": [
     "uv.lock",
     "package-lock.json",

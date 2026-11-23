@@ -49,6 +49,18 @@ class PolicyTests(unittest.TestCase):
         result = classify(["foo/bar.pth"], load_policy(CHANGE_POLICY))
         self.assertEqual(result["risk"], "C0")
 
+    def test_change_unknown_is_c0(self) -> None:
+        result = classify(["new_area/file.xyz"], load_policy(CHANGE_POLICY))
+        self.assertEqual(result["risk"], "C0")
+
+    def test_change_dockerfile_is_c0(self) -> None:
+        result = classify(["Dockerfile"], load_policy(CHANGE_POLICY))
+        self.assertEqual(result["risk"], "C0")
+
+    def test_change_docs_are_r0(self) -> None:
+        result = classify(["docs/status.md"], load_policy(CHANGE_POLICY))
+        self.assertEqual(result["risk"], "R0")
+
     def test_globstar_conftest(self) -> None:
         result = classify(["a/b/conftest.py"], load_policy(CHANGE_POLICY))
         self.assertEqual(result["risk"], "C0")

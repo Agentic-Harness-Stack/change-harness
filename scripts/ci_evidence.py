@@ -51,11 +51,14 @@ def main() -> int:
 
     base = args.base
     head = args.head
-    paths = [
-        line.decode("utf-8", errors="replace")
-        for line in git(args.repo, "diff", "--name-only", base, head).splitlines()
-        if line.strip()
-    ]
+    try:
+        paths = [
+            raw.decode("utf-8")
+            for raw in git(args.repo, "diff", "--name-only", "-z", "--no-renames", base, head).split(b"\0")
+            if raw
+        ]
+    except UnicodeDecodeError as exc:
+        raise SystemExit(f"non-UTF-8 path: {exc}") from exc
     tree_sha = git(args.repo, "rev-parse", f"{head}^{{tree}}").decode().strip()
     patch = git(args.repo, "diff", base, head)
     policy = load_policy(args.policy)
