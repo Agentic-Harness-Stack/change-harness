@@ -19,6 +19,7 @@ Percentages are weighted against the target architecture, not the preview.
 | Secrets/root governance | 15% | 25% | repo secrets blocking; grants primitive only |
 | Pilot/adoption | 5% | 10% | zeren/doc-harness profiles are examples |
 | Operations/observability | 5% | 10% | no scheduler, why/observe, cost/budget |
+| Prior art / standards adoption | 5% | 10% | matrix recorded; no integrations yet |
 
 **Weighted target completion: ~47%.**  
 **R0-only preview completeness: ~75%.**  
@@ -54,6 +55,7 @@ From `docs/reviews/README.md`, after this pass:
 5. Make permit audit fields real (epoch/revocation/authority/check-run/ledger).
 6. Adopt profiles in zeren/doc-harness; add daily/weekly schedulers.
 7. Close I-01/I-05/I-06 and upstream/adoption gaps.
+8. Execute the prior-art matrix: SLSA/in-toto, OPA/Conftest, SPIFFE, TUF, SBOM/CVE, merge-queue comparison.
 
 ## Evidence
 
