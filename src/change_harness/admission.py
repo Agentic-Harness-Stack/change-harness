@@ -259,6 +259,9 @@ def _verification_outcome(
             passed = False
 
     required = report.get("required")
+    if request.risk != "R0" and required is None:
+        failures.append("verification report is missing required phases")
+        passed = False
     if required is not None:
         if isinstance(required, (str, bytes)) or not isinstance(required, Iterable):
             failures.append("verification required phases are malformed")
@@ -385,6 +388,14 @@ def admit(
         now,
     )
     failures.extend(quorum_failures)
+    if quorum_result is not None and quorum_result.ok and role_plan.required_reviewers > 0:
+        selected = {reviewer.principal for reviewer in role_plan.selected_reviewers}
+        outside = sorted(set(quorum_result.accepted_principals) - selected)
+        if outside:
+            failures.append(
+                "quorum accepted principals outside the routed role plan: "
+                + ", ".join(outside)
+            )
 
     verification_passed, artifact_digest, verification_failures = (
         _verification_outcome(

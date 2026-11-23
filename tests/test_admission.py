@@ -133,6 +133,7 @@ def make_verification(**overrides: object) -> dict[str, object]:
         "head_sha": HEAD,
         "tree_sha": TREE,
         "artifact_digest": ARTIFACT,
+        "required": ["static", "build", "unit"],
     }
     values.update(overrides)
     return values
@@ -443,6 +444,19 @@ class AdmissionVerificationTests(unittest.TestCase):
         self.assertTrue(
             any("required phases" in reason for reason in decision.reasons)
         )
+
+    def test_quorum_principal_must_be_routed(self) -> None:
+        attestation = make_attestation()
+        decision = decide(
+            make_request(),
+            available_reviewers=(make_reviewer("agent-other"),),
+            attestations=(attestation,),
+            quorum_policy=make_policy(1),
+            registry=make_registry(attestation),
+        )
+
+        self.assertFalse(decision.ok)
+        self.assertTrue(any("routed" in reason for reason in decision.reasons))
 
     def test_artifact_digest_mismatch_blocks(self) -> None:
         attestation = make_attestation()
