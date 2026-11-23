@@ -129,3 +129,5 @@ Truth-doc protection: README/SECURITY/status/plan/roadmap/reviews are R3 after t
 Key isolation fix: trusted tests moved to a keyless job; verify consumes trusted-test JSON and no longer executes PR head code with keys present.
 
 OIDC main binding: evidence is tokenless; main-run verdict inspect mints and verifies the main workflow token before sanitization.
+
+Role contract recorded in docs/design/role-contract.md: processor routing, not submitter quality; reviewer/merger separation; R0-R3 routing and current gaps.
