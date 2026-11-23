@@ -1,0 +1,87 @@
+# ADR 0005: Human-minimal operating policy
+
+## Status
+
+Proposed; requires root approval. It is the recommended operating policy for reaching agent-native admission without per-PR human involvement.
+
+## Principles
+
+- Humans retain root/constitutional authority, not daily PR review.
+- R0-R3 are agent-admitted with independent evidence and signed quorum.
+- C0-critical changes remain root-only.
+- Provider neutrality and exact-tree evidence are mandatory.
+- Missing, stale, unsigned, or ambiguous evidence fails closed.
+
+## Decisions
+
+### Secrets
+
+- Use a protected GitHub Environment (proposed name: `admission`) with deployment restricted to `main`.
+- Move App/evidence/permit/merger secrets into the environment; delete repository-scoped copies.
+- Do not require per-PR environment reviewers, because that reintroduces human gating.
+- Long-term: replace static keys with an external signer/KMS over OIDC federation.
+
+### Root and grants
+
+- Root stays offline and threshold-capable (start 1-of-1, model 2-of-3).
+- C0-critical: root per change (root, trust policy, signing keys, gate/verifier, agent permissions, required checks).
+- C0-scoped/R3: root-signed standing grant + independent agent quorum.
+- Grants carry paths, risk, seats, TTL, revocation epoch, and policy/evidence bindings.
+- Root signs the seat registry; agents cannot self-register.
+
+### Risk and quorum
+
+| Risk | Admission |
+|---|---|
+| R0 docs | deterministic evidence; no reviewers |
+| R1 tests-only | 1 independent signed agent + hidden tests |
+| R2 ordinary src | 2 independent signed agents + hidden tests + runtime evidence |
+| R3 sensitive | 2 independent signed agents + root-signed standing grant |
+| C0-scoped | grant + quorum; no per-PR human |
+| C0-critical | root only |
+
+First target is R1 tests-only. R2/R3 remain closed until their prerequisites are proven in a live canary.
+
+### Identity and attestation
+
+- One key/identity per agent or service; no shared agent secret.
+- Use DSSE + cosign key-based attestations for v0.1; keyless Fulcio/Rekor is deferred for offline/private deployments.
+- Root-signed seat registry binds principal, vendor, model family, framework, context, and public key.
+- Attestations bind tree, base/head, policy digest, evidence digest, grant, verdict, and expiry.
+- Author and fixer cannot review their own change; distinct vendor/model/framework/context are enforced.
+
+### Verification
+
+- Public tests plus main-only hidden tests and expected IDs.
+- Hidden tests and expected-ID changes are C0.
+- Trusted tests run keyless; results are rejected on missing/unexpected IDs, skipped tests, timeout, or count mismatch.
+- Verification report is a required verdict input before R1 is enabled.
+
+### Merge
+
+- Provider-neutral candidate-tree queue first; GitHub merge queue and GitLab merge trains are adapters.
+- Permit binds candidate tree, queue entry/epoch/batch, authority set, verification, and artifact.
+- Base advance, head change, queue reorder, freeze, or epoch bump invalidate the permit.
+- Landed tree must equal the tested candidate tree.
+
+### Failure and cost
+
+- Verification failure returns actionable feedback to the author/fixer agent.
+- Daily failure freezes new auto-merge; weekly failure blocks release promotion.
+- A budget breaker freezes automation before cost overrun.
+- Emergency root break-glass is recorded in the ledger.
+
+## One-time human actions
+
+1. Approve this ADR.
+2. Create the protected environment and re-provision secrets.
+3. Perform root signing for policy and grants.
+4. Approve the C0-critical path list and seat registry.
+5. Approve hidden-test ownership and the initial R1 tests-only scope.
+6. Enable required checks/rulesets and the merge queue adapter.
+
+After these, no human per-PR review or merge is part of the target path.
+
+## Consequences
+
+The R0 preview remains active until the one-time actions and R1 canary complete. Opening R1/R2 without these controls would violate the trust model and must not be treated as progress.
