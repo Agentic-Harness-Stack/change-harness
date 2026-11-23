@@ -2,9 +2,9 @@
 
 ## Current goal
 
-**v0.1 Trusted Verifier Preview**
+**H1: Stable v0.1 hardening**
 
-The first multi-role audit found P0 trust-boundary failures. The verifier is now split: PR tests run without secrets; the privileged verifier runs from main, loads policy/gates from main, rejects C0/test changes, signs evidence/permit, publishes the App verdict, and merges in a separate merger-key job. Required verdict and auto-merge were re-enabled and verified on docs-only PRs. Evidence/permit/App keys were rotated and the root trust policy was re-signed.
+Preview `v0.1.0-preview.1` is tagged. Stable v0.1 now needs persistent ledger, merge_group, RootApproval, independent test evidence, and pilot rollout. The first multi-role audit found P0 trust-boundary failures. The verifier is now split: PR tests run without secrets; the privileged verifier runs from main, loads policy/gates from main, rejects C0/test changes, signs evidence/permit, publishes the App verdict, and merges in a separate merger-key job. Required verdict and auto-merge were re-enabled and verified on docs-only PRs. Evidence/permit/App keys were rotated and the root trust policy was re-signed.
 
 Evidence/permit keys and the App secret are provisioned in Actions. The root-signed trust policy is committed and verified. The App-owned verdict workflow and CI evidence generator are implemented. P0 hardening is complete: file pagination, rename classification, PR head/base/fork checks, isolated tests, signed report, and external_id-bound merge are enabled.
 
