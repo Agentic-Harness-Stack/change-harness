@@ -1,0 +1,412 @@
+from __future__ import annotations
+
+import unittest
+from collections.abc import Callable
+from dataclasses import FrozenInstanceError
+from datetime import UTC, datetime
+
+from change_harness.attestation import (
+    APPROVE,
+    REJECT,
+    REASON_AUTHOR_SELF_ATTESTATION,
+    REASON_DUPLICATE_CONTEXT,
+    REASON_DUPLICATE_FRAMEWORK,
+    REASON_DUPLICATE_MODEL_FAMILY,
+    REASON_DUPLICATE_PRINCIPAL,
+    REASON_DUPLICATE_PRINCIPAL_SEAT,
+    REASON_DUPLICATE_VENDOR,
+    REASON_EXPIRED,
+    REASON_FIXER_SELF_ATTESTATION,
+    REASON_INVALID_SIGNATURE,
+    REASON_NOT_APPROVE,
+    REASON_NOT_YET_VALID,
+    REASON_SUBJECT_MISMATCH,
+    Attestation,
+    QuorumPolicy,
+    verify_quorum,
+)
+
+BASE = "a" * 40
+HEAD = "b" * 40
+WRONG = "c" * 40
+NOW = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
+ISSUED = "2026-11-23T06:00:00Z"
+EXPIRES = "2026-11-23T18:00:00Z"
+VALID_SIGNATURE = "sig:valid"
+
+SECOND = {
+    "attestation_id": "att-2",
+    "seat": "reviewer-2",
+    "principal": "agent-beta",
+    "vendor": "vendor-b",
+    "model_family": "model-b",
+    "framework": "framework-b",
+    "context": "ctx-b",
+}
+
+
+def make_attestation(**overrides: object) -> Attestation:
+    values: dict[str, object] = {
+        "attestation_id": "att-1",
+        "change_id": "42",
+        "repo": "github:example/change-harness",
+        "base_sha": BASE,
+        "head_sha": HEAD,
+        "seat": "reviewer-1",
+        "principal": "agent-alpha",
+        "vendor": "vendor-a",
+        "model_family": "model-a",
+        "framework": "framework-a",
+        "context": "ctx-a",
+        "verdict": APPROVE,
+        "issued_at": ISSUED,
+        "expires_at": EXPIRES,
+        "signature": VALID_SIGNATURE,
+    }
+    values.update(overrides)
+    return Attestation(**values)
+
+
+def make_policy(**overrides: object) -> QuorumPolicy:
+    values: dict[str, object] = {
+        "required_seats": 2,
+        "require_distinct_vendor": True,
+        "require_distinct_model_family": True,
+        "require_distinct_framework": True,
+        "require_distinct_context": True,
+        "author_principal": "author",
+        "fixer_principals": ("fixer",),
+    }
+    values.update(overrides)
+    return QuorumPolicy(**values)
+
+
+def valid_signature(attestation: Attestation) -> bool:
+    return attestation.signature == VALID_SIGNATURE
+
+
+SUBJECT: dict[str, str] = {
+    "change_id": "42",
+    "repo": "github:example/change-harness",
+    "base_sha": BASE,
+    "head_sha": HEAD,
+}
+
+
+def verify(
+    attestations: list[Attestation],
+    policy: QuorumPolicy,
+    *,
+    verifier: Callable[[Attestation], bool] = valid_signature,
+    now: datetime = NOW,
+    **subject: str,
+):
+    expected = dict(SUBJECT)
+    expected.update(subject)
+    return verify_quorum(
+        attestations,
+        policy,
+        signature_verifier=verifier,
+        now=now,
+        **expected,
+    )
+
+
+class AttestationValidationTests(unittest.TestCase):
+    def test_rejects_empty_required_text(self) -> None:
+        fields = (
+            "attestation_id",
+            "change_id",
+            "repo",
+            "seat",
+            "principal",
+            "vendor",
+            "model_family",
+            "framework",
+            "context",
+            "signature",
+        )
+        for field in fields:
+            for value in ("", "   "):
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(ValueError):
+                        make_attestation(**{field: value})
+
+    def test_rejects_invalid_shas(self) -> None:
+        for field in ("base_sha", "head_sha"):
+            for value in ("abc", "g" * 40, "a" * 39, "a" * 41):
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(ValueError):
+                        make_attestation(**{field: value})
+
+    def test_rejects_non_utc_or_unparseable_timestamps(self) -> None:
+        for field in ("issued_at", "expires_at"):
+            for value in ("", "not-a-time", "2026-11-23T06:00:00"):
+                with self.subTest(field=field, value=value):
+                    with self.assertRaises(ValueError):
+                        make_attestation(**{field: value})
+
+    def test_accepts_offset_timestamps(self) -> None:
+        attestation = make_attestation(
+            issued_at="2026-11-23T14:00:00+08:00",
+            expires_at="2026-11-24T02:00:00+08:00",
+        )
+        self.assertEqual(attestation.issued_at, "2026-11-23T14:00:00+08:00")
+
+    def test_rejects_unknown_verdict(self) -> None:
+        with self.assertRaises(ValueError):
+            make_attestation(verdict="MAYBE")
+        self.assertEqual(make_attestation(verdict=REJECT).verdict, REJECT)
+
+    def test_is_frozen(self) -> None:
+        attestation = make_attestation()
+        with self.assertRaises(FrozenInstanceError):
+            attestation.seat = "reviewer-2"  # type: ignore[misc]
+
+
+class QuorumPolicyValidationTests(unittest.TestCase):
+    def test_requires_positive_integer_seats(self) -> None:
+        for value in (0, -1, "2", True):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    make_policy(required_seats=value)
+
+    def test_requires_author_and_boolean_flags(self) -> None:
+        with self.assertRaises(ValueError):
+            make_policy(author_principal="  ")
+        with self.assertRaises(ValueError):
+            make_policy(require_distinct_vendor="true")
+
+    def test_normalizes_and_validates_fixers(self) -> None:
+        policy = make_policy(fixer_principals=["fixer", "helper"])
+        self.assertEqual(policy.fixer_principals, ("fixer", "helper"))
+        with self.assertRaises(ValueError):
+            make_policy(fixer_principals=("fixer", "fixer"))
+        with self.assertRaises(ValueError):
+            make_policy(fixer_principals="fixer")
+
+
+class VerifyQuorumTests(unittest.TestCase):
+    def test_accepts_valid_quorum(self) -> None:
+        first = make_attestation()
+        second = make_attestation(**SECOND)
+        result = verify([first, second], make_policy())
+        self.assertTrue(result.ok)
+        self.assertEqual(result.accepted_principals, ("agent-alpha", "agent-beta"))
+        self.assertEqual(result.required_seats, 2)
+        self.assertEqual(result.missing_seats, 0)
+        self.assertEqual(result.rejections, ())
+        self.assertEqual(len(result.accepted_attestations), 2)
+        self.assertRegex(result.authority_set_hash, r"^sha256:[0-9a-f]{64}$")
+
+    def test_result_is_deterministic_across_input_order(self) -> None:
+        first = make_attestation()
+        second = make_attestation(**SECOND)
+        forward = verify([first, second], make_policy())
+        reverse = verify([second, first], make_policy())
+        self.assertEqual(forward.accepted_principals, reverse.accepted_principals)
+        self.assertEqual(forward.authority_set_hash, reverse.authority_set_hash)
+        self.assertEqual(
+            [item.attestation_id for item in forward.accepted_attestations],
+            [item.attestation_id for item in reverse.accepted_attestations],
+        )
+
+    def test_rejects_shortfall(self) -> None:
+        result = verify([make_attestation()], make_policy())
+        self.assertFalse(result.ok)
+        self.assertEqual(result.accepted_principals, ("agent-alpha",))
+        self.assertEqual(result.missing_seats, 1)
+        self.assertEqual(result.rejections, ())
+
+    def test_requires_distinct_vendor_model_family_framework_context(self) -> None:
+        cases = (
+            ("vendor", "vendor-a", REASON_DUPLICATE_VENDOR),
+            ("model_family", "model-a", REASON_DUPLICATE_MODEL_FAMILY),
+            ("framework", "framework-a", REASON_DUPLICATE_FRAMEWORK),
+            ("context", "ctx-a", REASON_DUPLICATE_CONTEXT),
+        )
+        for field, duplicate_value, code in cases:
+            with self.subTest(field=field):
+                second = make_attestation(**{**SECOND, field: duplicate_value})
+                result = verify([make_attestation(), second], make_policy())
+                self.assertFalse(result.ok)
+                self.assertEqual(result.accepted_principals, ("agent-alpha",))
+                self.assertEqual(result.missing_seats, 1)
+                self.assertEqual([item.code for item in result.rejections], [code])
+
+    def test_ignores_distinctness_when_policy_does_not_require_it(self) -> None:
+        first = make_attestation()
+        second = make_attestation(
+            attestation_id="att-2",
+            seat="reviewer-2",
+            principal="agent-beta",
+        )
+        policy = make_policy(
+            require_distinct_vendor=False,
+            require_distinct_model_family=False,
+            require_distinct_framework=False,
+            require_distinct_context=False,
+        )
+        result = verify([first, second], policy)
+        self.assertTrue(result.ok)
+        self.assertEqual(result.rejections, ())
+
+    def test_rejects_author_self_attestation(self) -> None:
+        result = verify(
+            [make_attestation(principal="author")],
+            make_policy(required_seats=1),
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual(result.accepted_principals, ())
+        self.assertEqual([item.code for item in result.rejections], [REASON_AUTHOR_SELF_ATTESTATION])
+
+    def test_rejects_fixer_self_attestation(self) -> None:
+        result = verify(
+            [make_attestation(principal="fixer")],
+            make_policy(required_seats=1),
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual(result.accepted_principals, ())
+        self.assertEqual([item.code for item in result.rejections], [REASON_FIXER_SELF_ATTESTATION])
+
+    def test_rejects_expired_attestation(self) -> None:
+        result = verify(
+            [make_attestation(expires_at="2026-11-23T11:59:59Z")],
+            make_policy(required_seats=1),
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual([item.code for item in result.rejections], [REASON_EXPIRED])
+
+    def test_rejects_not_yet_valid_attestation(self) -> None:
+        result = verify(
+            [make_attestation(issued_at="2026-11-23T12:00:01Z")],
+            make_policy(required_seats=1),
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual([item.code for item in result.rejections], [REASON_NOT_YET_VALID])
+
+    def test_rejects_subject_mismatch(self) -> None:
+        cases = (
+            {"change_id": "43"},
+            {"repo": "github:other/change-harness"},
+            {"base_sha": WRONG},
+            {"head_sha": WRONG},
+        )
+        for subject in cases:
+            with self.subTest(subject=subject):
+                result = verify(
+                    [make_attestation()],
+                    make_policy(required_seats=1),
+                    **subject,
+                )
+                self.assertFalse(result.ok)
+                self.assertEqual(
+                    [item.code for item in result.rejections],
+                    [REASON_SUBJECT_MISMATCH],
+                )
+
+    def test_rejects_forged_signature(self) -> None:
+        result = verify(
+            [make_attestation(signature="sig:forged")],
+            make_policy(required_seats=1),
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual(result.accepted_principals, ())
+        self.assertEqual([item.code for item in result.rejections], [REASON_INVALID_SIGNATURE])
+
+    def test_rejects_verifier_false_and_exceptions(self) -> None:
+        def reject_all(_: Attestation) -> bool:
+            return False
+
+        def explode(_: Attestation) -> bool:
+            raise RuntimeError("verifier unavailable")
+
+        for verifier in (reject_all, explode):
+            with self.subTest(verifier=verifier.__name__):
+                result = verify(
+                    [make_attestation()],
+                    make_policy(required_seats=1),
+                    verifier=verifier,
+                )
+                self.assertFalse(result.ok)
+                self.assertEqual(
+                    [item.code for item in result.rejections],
+                    [REASON_INVALID_SIGNATURE],
+                )
+
+    def test_calls_signature_verifier_for_every_candidate(self) -> None:
+        seen: list[str] = []
+
+        def recording(attestation: Attestation) -> bool:
+            seen.append(attestation.attestation_id)
+            return True
+
+        valid = make_attestation(attestation_id="att-valid")
+        expired = make_attestation(
+            attestation_id="att-expired",
+            expires_at="2026-11-23T11:00:00Z",
+        )
+        result = verify(
+            [expired, valid],
+            make_policy(required_seats=1),
+            verifier=recording,
+        )
+        self.assertEqual(seen, ["att-expired", "att-valid"])
+        self.assertTrue(result.ok)
+        self.assertEqual(result.accepted_principals, ("agent-alpha",))
+
+    def test_rejects_duplicate_principal(self) -> None:
+        first = make_attestation()
+        second = make_attestation(
+            attestation_id="att-2",
+            seat="reviewer-2",
+            vendor="vendor-b",
+            model_family="model-b",
+            framework="framework-b",
+            context="ctx-b",
+        )
+        result = verify([first, second], make_policy())
+        self.assertFalse(result.ok)
+        self.assertEqual(result.accepted_principals, ("agent-alpha",))
+        self.assertEqual(result.missing_seats, 1)
+        self.assertEqual(
+            [item.code for item in result.rejections],
+            [REASON_DUPLICATE_PRINCIPAL],
+        )
+
+    def test_rejects_duplicate_principal_seat(self) -> None:
+        first = make_attestation()
+        duplicate = make_attestation(attestation_id="att-2")
+        result = verify([first, duplicate], make_policy())
+        self.assertFalse(result.ok)
+        self.assertEqual(result.accepted_principals, ("agent-alpha",))
+        self.assertEqual(
+            [item.code for item in result.rejections],
+            [REASON_DUPLICATE_PRINCIPAL_SEAT],
+        )
+
+    def test_rejects_non_approve_verdict(self) -> None:
+        result = verify(
+            [make_attestation(verdict=REJECT)],
+            make_policy(required_seats=1),
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual(result.accepted_principals, ())
+        self.assertEqual([item.code for item in result.rejections], [REASON_NOT_APPROVE])
+
+    def test_rejects_naive_now(self) -> None:
+        with self.assertRaises(ValueError):
+            verify_quorum(
+                [make_attestation()],
+                make_policy(required_seats=1),
+                change_id="42",
+                repo="github:example/change-harness",
+                base_sha=BASE,
+                head_sha=HEAD,
+                signature_verifier=valid_signature,
+                now=datetime(2026, 11, 23, 12, 0, 0),
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
