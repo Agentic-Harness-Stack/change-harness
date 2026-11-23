@@ -73,3 +73,5 @@ H1: required `test` pinned to GitHub Actions app 15368; verdict concurrency enab
 Exact-diff bootstrap incident documented; PR #63 C0 drill failed closed. Preview.2 supersedes preview.1.
 
 Persistent ledger: merger App appends MERGED receipts to ledger/events.jsonl on the ledger branch; branch protection remains.
+
+Persistent ledger smoke: verify merger appends a MERGED receipt to ledger/events.jsonl.
