@@ -65,3 +65,5 @@ Final P0 smoke: file-count fail-closed, root policy verification, signed report 
 Final trust-anchor smoke: root policy digests, gates.lock, 3000-file cap, signed report, and required verdict are all verified before merge.
 
 Exact-diff smoke: file paths are derived from fetched base/head commits; all trust pins are enforced.
+
+H1 resume check: verifying GitHub Actions billing availability before continuing stable hardening.
