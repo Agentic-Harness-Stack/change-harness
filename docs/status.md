@@ -147,3 +147,5 @@ Verification binding: optional verification report digest and artifact digest ar
 Review follow-up: trusted seat registry binding, stricter runtime env scrub/JUnit-skipped handling, and ledger replay binding added; quorum/gate wiring remains open.
 
 Authority target: ADR 0002 chooses R0-R3 agent-native admission via signed quorum/standing grants; C0-critical per-change root. R0-only remains current containment.
+
+Trusted provenance: signed evidence now rebuilds producer/verifier/execution/subject from main-controlled allowlisted values and recomputes the patch digest.
