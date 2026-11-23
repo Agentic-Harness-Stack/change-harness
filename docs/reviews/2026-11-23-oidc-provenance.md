@@ -21,5 +21,5 @@ Independent adversarial review of PRs #84-#88 on `main` at `c12093f`, followed b
 ## Evidence
 
 - PR #89: fail-closed fix; C0 bypass; tests 51 passed.
-- PR #90: live `pull_request` run; inspect/verify/merge all succeeded; ledger seq 15/16; landed tree `3f0c2b15e7f8b1e6d0a7d9d7a86b2a4b3f3a0c1f` (merge commit tree checked by merge job).
+- PR #90: live `pull_request` run; inspect/verify/merge all succeeded; ledger seq 15/16; landed tree `b3110b34cfea4f439befea00824a525d1ca5dff3`; merge commit `474aa229304a75e84e0ce2f117ffee0b425dacf2`
 - The previous OIDC ref-only smoke (#87) and docs auto-merge (#88) established that `refs/pull/<N>/merge` works while `sha == head` does not.
