@@ -16,7 +16,37 @@ permissions:
   checks: write
 
 jobs:
+  inspect:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+      - name: Download and inspect raw artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence-sanitized"
+          ARTIFACT_ID=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" | jq -r '.artifacts[] | select(.name=="evidence-raw") | .id' | head -1)
+          if [ -z "$ARTIFACT_ID" ]; then echo "raw evidence artifact missing"; exit 1; fi
+          curl -fsSL -L -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" -o "$RUNNER_TEMP/evidence.zip"
+          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: evidence-sanitized
+          path: ${{ runner.temp }}/evidence-sanitized/evidence-raw.json
+          if-no-files-found: error
+
   verify:
+    needs: inspect
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     outputs:
@@ -37,22 +67,10 @@ jobs:
           /tmp/cosign verify-blob --key root/trustees.public.pem --bundle root/trust-policy.bundle --insecure-ignore-tlog=true root/trust-policy.json
           PYTHONPATH=src python3 scripts/check_trust_policy.py --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
 
-      - name: Materialize verifier secrets
-        env:
-          APP_KEY: ${{ secrets.CHANGE_HARNESS_APP_PRIVATE_KEY }}
-          EVIDENCE_KEY: ${{ secrets.CHANGE_HARNESS_EVIDENCE_KEY }}
-          PERMIT_KEY: ${{ secrets.CHANGE_HARNESS_PERMIT_KEY }}
-        run: |
-          umask 077
-          printf '%s' "$APP_KEY" > "$RUNNER_TEMP/app.pem"
-          printf '%s' "$EVIDENCE_KEY" > "$RUNNER_TEMP/evidence.key"
-          printf '%s' "$PERMIT_KEY" > "$RUNNER_TEMP/permit.key"
-
-      - name: Resolve PR and download raw evidence
+      - name: Resolve PR and exact diff
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           PR=$(jq -r '.workflow_run.pull_requests[0].number // empty' "$GITHUB_EVENT_PATH")
@@ -81,17 +99,27 @@ jobs:
             echo "PR file list truncated or at cap: fetched $TOTAL_FILES of $CHANGED_FILES"
             exit 1
           fi
-          ARTIFACT_ID=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" | jq -r '.artifacts[] | select(.name=="evidence-raw") | .id' | head -1)
-          if [ -z "$ARTIFACT_ID" ]; then echo "raw evidence artifact missing"; exit 1; fi
-          curl -fsSL -L -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" -o "$RUNNER_TEMP/evidence.zip"
-          unzip -o "$RUNNER_TEMP/evidence.zip" -d "$RUNNER_TEMP/evidence-raw"
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: evidence-sanitized
+          path: ${{ runner.temp }}/evidence-sanitized
+
+      - name: Materialize verifier secrets
+        env:
+          APP_KEY: ${{ secrets.CHANGE_HARNESS_APP_PRIVATE_KEY }}
+          EVIDENCE_KEY: ${{ secrets.CHANGE_HARNESS_EVIDENCE_KEY }}
+          PERMIT_KEY: ${{ secrets.CHANGE_HARNESS_PERMIT_KEY }}
+        run: |
+          umask 077
+          printf '%s' "$APP_KEY" > "$RUNNER_TEMP/app.pem"
+          printf '%s' "$EVIDENCE_KEY" > "$RUNNER_TEMP/evidence.key"
+          printf '%s' "$PERMIT_KEY" > "$RUNNER_TEMP/permit.key"
 
       - name: Recompute trusted evidence
         run: |
           PYTHONPATH=src python3 scripts/trusted_evidence.py \
-            --raw "$RUNNER_TEMP/evidence-raw/evidence-raw.json" \
+            --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
             --files "$RUNNER_TEMP/files.json" \
             --repo "${{ github.repository }}" \
             --pr "$PR" \
@@ -150,6 +178,10 @@ jobs:
     needs: verify
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -181,6 +213,5 @@ jobs:
         run: |
           REPORT="$RUNNER_TEMP/verdict-report/report.json"
           if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["conclusion"] == "success" else 1)' "$REPORT"; then
-            sleep 2
             node scripts/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT"
           fi
