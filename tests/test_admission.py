@@ -4,7 +4,12 @@ import unittest
 from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime
 
-from change_harness.admission import AdmissionDecision, AdmissionRequest, admit
+from change_harness.admission import (
+    AdmissionDecision,
+    AdmissionRequest,
+    admit,
+    admit_with_policy,
+)
 from change_harness.attestation import (
     APPROVE,
     REASON_AUTHOR_SELF_ATTESTATION,
@@ -16,6 +21,7 @@ from change_harness.attestation import (
 )
 from change_harness.roles import Reviewer
 from change_harness.verification import Phase, VerificationProfile
+from change_harness.verify import digest
 
 BASE = "a" * 40
 HEAD = "b" * 40
@@ -395,6 +401,25 @@ class AdmissionVerificationTests(unittest.TestCase):
         self.assertFalse(decision.verification_passed)
         self.assertTrue(any("verification" in reason for reason in decision.reasons))
 
+    def test_verification_requires_head_tree_and_artifact(self) -> None:
+        for field in ("base_sha", "head_sha", "tree_sha", "artifact_digest"):
+            with self.subTest(field=field):
+                attestation = make_attestation()
+                report = make_verification()
+                del report[field]
+                decision = decide(
+                    make_request(
+                        verification=report,
+                        artifact_digest=None if field == "artifact_digest" else ARTIFACT,
+                    ),
+                    available_reviewers=(make_reviewer("agent-alpha"),),
+                    attestations=(attestation,),
+                    quorum_policy=make_policy(1),
+                    registry=make_registry(attestation),
+                )
+                self.assertFalse(decision.ok)
+                self.assertTrue(any(field in reason or "artifact" in reason for reason in decision.reasons))
+
     def test_verification_binds_head_and_tree(self) -> None:
         for field, value in (
             ("head_sha", "e" * 40),
@@ -574,6 +599,147 @@ class AdmissionContractTests(unittest.TestCase):
         self.assertTrue(decision.ok)
         with self.assertRaises(ValueError):
             replace(decision, authorizes_merge=True)
+
+
+
+POLICY_DICT: dict[str, object] = {
+    "schema": "change-harness/policy/v0.1",
+    "profile": "demo",
+    "autonomy": "supervised",
+    "c0": [".github/workflows/**", "**/conftest.py", "Dockerfile"],
+    "r3": ["deploy/**"],
+    "r2": ["src/**"],
+    "r1": ["tests/**"],
+    "r0": ["docs/**"],
+    "default_risk": "R2",
+}
+
+
+def make_admission_policy(**overrides: object) -> dict[str, object]:
+    values = dict(POLICY_DICT)
+    values.update(overrides)
+    return values
+
+
+def advise(
+    request: AdmissionRequest,
+    *,
+    paths: tuple[str, ...],
+    policy: dict[str, object],
+    profile: VerificationProfile | None = None,
+    available_reviewers: tuple[Reviewer, ...] = (),
+    attestations: tuple[object, ...] = (),
+    quorum_policy: QuorumPolicy | None = None,
+    registry: SeatRegistry | None = None,
+    grant_verifier=None,
+    now: datetime = NOW,
+) -> AdmissionDecision:
+    return admit_with_policy(
+        request,
+        paths=paths,
+        policy=policy,
+        profile=profile if profile is not None else make_profile(),
+        available_reviewers=available_reviewers,
+        attestations=attestations,
+        quorum_policy=quorum_policy,
+        registry=registry,
+        signature_verifier=valid_signature,
+        grant_verifier=grant_verifier,
+        now=now,
+    )
+
+
+class AdmissionPolicyTests(unittest.TestCase):
+    def test_r0_document_path_is_admitted(self) -> None:
+        policy = make_admission_policy()
+        request = make_request(
+            risk="R0",
+            grant_id=None,
+            verification=None,
+            artifact_digest=None,
+            policy_digest=digest(policy),
+        )
+        decision = advise(
+            request,
+            paths=("docs/readme.md",),
+            policy=policy,
+        )
+
+        self.assertTrue(decision.ok)
+        self.assertFalse(decision.authorizes_merge)
+        self.assertEqual(decision.reasons, ())
+        self.assertEqual(decision.role_plan.risk, "R0")
+
+    def test_c0_path_with_caller_r0_is_rejected(self) -> None:
+        policy = make_admission_policy()
+        request = make_request(risk="R0", policy_digest=digest(policy))
+        decision = advise(
+            request,
+            paths=(".github/workflows/ci.yml",),
+            policy=policy,
+        )
+
+        self.assertFalse(decision.ok)
+        self.assertFalse(decision.authorizes_merge)
+        self.assertTrue(any("risk" in reason for reason in decision.reasons))
+
+    def test_r1_path_with_caller_r1_is_admitted(self) -> None:
+        policy = make_admission_policy()
+        attestation = make_attestation(policy_digest=digest(policy))
+        decision = advise(
+            make_request(policy_digest=digest(policy)),
+            paths=("tests/test_foo.py",),
+            policy=policy,
+            available_reviewers=(make_reviewer("agent-alpha"),),
+            attestations=(attestation,),
+            quorum_policy=make_policy(1),
+            registry=make_registry(attestation),
+        )
+
+        self.assertTrue(decision.ok)
+        self.assertTrue(decision.quorum is not None and decision.quorum.ok)
+        self.assertFalse(decision.authorizes_merge)
+        self.assertEqual(decision.role_plan.risk, "R1")
+
+    def test_policy_digest_mismatch_is_rejected(self) -> None:
+        policy = make_admission_policy()
+        request = make_request(
+            risk="R0",
+            policy_digest="sha256:" + "9" * 64,
+        )
+        decision = advise(
+            request,
+            paths=("docs/readme.md",),
+            policy=policy,
+        )
+
+        self.assertFalse(decision.ok)
+        self.assertFalse(decision.authorizes_merge)
+        self.assertTrue(
+            any("policy digest" in reason for reason in decision.reasons)
+        )
+
+    def test_empty_paths_are_rejected(self) -> None:
+        policy = make_admission_policy()
+        request = make_request(risk="R0", policy_digest=digest(policy))
+        decision = advise(request, paths=(), policy=policy)
+
+        self.assertFalse(decision.ok)
+        self.assertFalse(decision.authorizes_merge)
+        self.assertTrue(any("paths" in reason for reason in decision.reasons))
+
+    def test_unknown_derived_risk_is_rejected(self) -> None:
+        policy = make_admission_policy(default_risk="R9")
+        request = make_request(risk="R0", policy_digest=digest(policy))
+        decision = advise(
+            request,
+            paths=("misc/notes.xyz",),
+            policy=policy,
+        )
+
+        self.assertFalse(decision.ok)
+        self.assertFalse(decision.authorizes_merge)
+        self.assertTrue(any("unknown risk" in reason for reason in decision.reasons))
 
 
 if __name__ == "__main__":

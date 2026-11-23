@@ -15,8 +15,10 @@ from .attestation import (
     SeatRegistry,
     verify_quorum,
 )
+from .policy import classify
 from .roles import Reviewer, RolePlan, route_change
 from .verification import RISKS, VerificationProfile
+from .verify import digest
 
 _MISSING = object()
 _FALLBACK_REPO = "change-harness"
@@ -254,7 +256,10 @@ def _verification_outcome(
         ("head_sha", request.head_sha),
         ("tree_sha", request.tree_sha),
     ):
-        if name in report and report[name] != expected:
+        if name not in report:
+            failures.append(f"verification report is missing {name}")
+            passed = False
+        elif report[name] != expected:
             failures.append(f"verification {name} does not match the request")
             passed = False
 
@@ -315,6 +320,9 @@ def _verification_outcome(
                 failures.append(f"artifact manifest {name} does not match the request")
                 passed = False
 
+    if request.risk != "R0" and reported_artifact is None and artifact_digest is None:
+        failures.append("verification requires an artifact_digest")
+        passed = False
     if reported_artifact is not None:
         if not isinstance(reported_artifact, str) or not reported_artifact.strip():
             failures.append("verification artifact_digest is invalid")
@@ -418,4 +426,133 @@ def admit(
     )
 
 
-__all__ = ["AdmissionDecision", "AdmissionRequest", "admit"]
+def _fail_closed(
+    request: AdmissionRequest,
+    available_reviewers: tuple[Reviewer, ...],
+    reasons: Iterable[str],
+    *,
+    risk: str | None = None,
+) -> AdmissionDecision:
+    routing_risk = risk if risk in RISKS else request.risk
+    role_plan = route_change(
+        routing_risk,
+        author=request.author,
+        fixers=request.fixers,
+        available_reviewers=available_reviewers,
+    )
+    return AdmissionDecision(
+        ok=False,
+        reasons=tuple(reasons),
+        role_plan=role_plan,
+    )
+
+
+def _policy_paths(paths: object) -> tuple[str, ...]:
+    if isinstance(paths, (str, bytes)) or not isinstance(paths, Iterable):
+        raise ValueError("paths must be an iterable of strings")
+    items = tuple(paths)
+    if not items:
+        raise ValueError("paths must not be empty")
+    for item in items:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("paths must contain non-empty strings")
+    return items
+
+
+def admit_with_policy(
+    request: AdmissionRequest,
+    *,
+    paths: Iterable[str],
+    policy: Mapping[str, Any],
+    available_reviewers: Iterable[Reviewer],
+    attestations: Iterable[Attestation | object],
+    quorum_policy: QuorumPolicy | None,
+    registry: SeatRegistry | None,
+    signature_verifier: Callable[[Attestation], bool] | None,
+    grant_verifier: Callable[[str], bool] | None,
+    now: datetime | str,
+    profile: VerificationProfile | None = None,
+) -> AdmissionDecision:
+    """Derive risk from policy before admitting a caller-supplied request.
+
+    The request's ``risk`` and ``policy_digest`` are treated as untrusted
+    claims. Risk is re-derived with :func:`change_harness.policy.classify`
+    from the changed ``paths`` and the canonical policy digest is recomputed
+    locally. Any mismatch fails closed instead of trusting the caller.
+    """
+    if not isinstance(request, AdmissionRequest):
+        raise TypeError("request must be an AdmissionRequest")
+
+    reviewer_items = tuple(available_reviewers)
+
+    if not isinstance(policy, Mapping):
+        return _fail_closed(request, reviewer_items, ["policy must be a mapping"])
+    try:
+        policy_view = dict(policy)
+        expected_digest = digest(policy_view)
+    except (TypeError, ValueError) as exc:
+        return _fail_closed(
+            request,
+            reviewer_items,
+            [f"policy digest could not be computed: {exc}"],
+        )
+
+    try:
+        path_items = _policy_paths(paths)
+    except ValueError as exc:
+        return _fail_closed(request, reviewer_items, [str(exc)])
+
+    if expected_digest != request.policy_digest:
+        return _fail_closed(
+            request,
+            reviewer_items,
+            ["policy digest does not match the canonical policy digest"],
+        )
+
+    try:
+        report = classify(list(path_items), policy_view)
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        return _fail_closed(
+            request,
+            reviewer_items,
+            [f"policy classification failed: {exc}"],
+        )
+
+    derived_risk = report.get("risk")
+    if derived_risk not in RISKS:
+        return _fail_closed(
+            request,
+            reviewer_items,
+            [f"unknown risk derived from policy: {derived_risk!r}"],
+        )
+
+    if derived_risk != request.risk:
+        return _fail_closed(
+            request,
+            reviewer_items,
+            [
+                "policy-derived risk "
+                f"{derived_risk} does not match caller risk {request.risk}"
+            ],
+            risk=derived_risk,
+        )
+
+    return admit(
+        request,
+        profile=profile,
+        available_reviewers=reviewer_items,
+        attestations=attestations,
+        quorum_policy=quorum_policy,
+        registry=registry,
+        signature_verifier=signature_verifier,
+        grant_verifier=grant_verifier,
+        now=now,
+    )
+
+
+__all__ = [
+    "AdmissionDecision",
+    "AdmissionRequest",
+    "admit",
+    "admit_with_policy",
+]

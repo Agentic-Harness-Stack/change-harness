@@ -67,6 +67,10 @@ def verify_documents(
         errors.append("bundle test_set_digest does not match permit")
     if bundle.get("verification"):
         verification = bundle["verification"]
+        if not permit.get("verification_digest"):
+            errors.append("permit has no verification_digest")
+        if not permit.get("artifact_digest"):
+            errors.append("permit has no artifact_digest")
         if verification.get("report_digest") != permit.get("verification_digest"):
             errors.append("bundle verification digest does not match permit")
         if verification.get("artifact_digest") != permit.get("artifact_digest"):

@@ -255,6 +255,38 @@ class VerifyTests(unittest.TestCase):
             permit_path.write_text(json.dumps(permit), encoding="utf-8")
             self.assertEqual(verify_files(bundle_path, permit_path, now=NOW), [])
 
+    def test_verification_report_digest_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "7" * 64,
+            "cadence": "verify",
+            "risk": "R1",
+            "passed": True,
+            "artifact_digest": "sha256:" + "8" * 64,
+        }
+        permit = make_permit(bundle)
+        permit["verification_digest"] = "sha256:" + "9" * 64
+        self.assertIn(
+            "bundle verification digest does not match permit",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_missing_verification_binding_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "7" * 64,
+            "cadence": "verify",
+            "risk": "R1",
+            "passed": True,
+            "artifact_digest": "sha256:" + "8" * 64,
+        }
+        permit = make_permit(bundle)
+        permit["verification_digest"] = ""
+        permit["artifact_digest"] = ""
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn("permit has no verification_digest", errors)
+        self.assertIn("permit has no artifact_digest", errors)
+
 
 if __name__ == "__main__":
     unittest.main()
