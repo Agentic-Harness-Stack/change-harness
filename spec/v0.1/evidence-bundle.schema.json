@@ -114,7 +114,9 @@
         "attempt": {"type": "integer"},
         "workflow_ref": {"type": "string"},
         "ref": {"type": "string"},
-        "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+        "sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "token": {"type": "string"},
+        "verified": {"type": "boolean"}
       }
     },
     "test_set_digest": {"type": "string"},

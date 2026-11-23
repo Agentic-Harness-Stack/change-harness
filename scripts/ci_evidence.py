@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -45,6 +46,7 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--test-command", default="python -m unittest discover -s tests")
     parser.add_argument("--test-cwd", type=Path)
+    parser.add_argument("--oidc-token-file", type=Path)
     args = parser.parse_args()
 
     base = args.base
@@ -69,6 +71,31 @@ def main() -> int:
         "risk_class": decision["risk"],
         "paths": paths,
     }
+    ci_oidc = {
+        "issuer": "https://token.actions.githubusercontent.com",
+        "subject": f"repo:{args.slug}:ref:{os.environ.get('GITHUB_REF', 'refs/heads/main')}",
+        "repo_id": os.environ.get("GITHUB_REPOSITORY_ID", "0"),
+        "run_id": os.environ.get("GITHUB_RUN_ID", "0"),
+        "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
+        "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF", "local"),
+        "ref": os.environ.get("GITHUB_REF", "refs/heads/main"),
+        "sha": head,
+    }
+    if args.oidc_token_file:
+        token = args.oidc_token_file.read_text(encoding="utf-8").strip()
+        part = token.split(".")[1]
+        payload = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        ci_oidc = {
+            "issuer": payload["iss"],
+            "subject": payload["sub"],
+            "repo_id": str(payload.get("repository_id", "0")),
+            "run_id": str(payload.get("run_id", "0")),
+            "attempt": int(payload.get("run_attempt", 1)),
+            "workflow_ref": payload.get("workflow_ref", "local"),
+            "ref": payload.get("ref", "refs/heads/main"),
+            "sha": payload.get("sha", head),
+            "token": token,
+        }
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     evidence = {
         "schema": "change-harness/evidence-bundle/v0.1",
@@ -108,16 +135,7 @@ def main() -> int:
             "ended_at": now,
             "commands": [{"argv": command, "exit_code": test.returncode}],
         },
-        "ci_oidc": {
-            "issuer": "https://token.actions.githubusercontent.com",
-            "subject": f"repo:{args.slug}:ref:{os.environ.get('GITHUB_REF', 'refs/heads/main')}",
-            "repo_id": os.environ.get("GITHUB_REPOSITORY_ID", "0"),
-            "run_id": os.environ.get("GITHUB_RUN_ID", "0"),
-            "attempt": int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")),
-            "workflow_ref": os.environ.get("GITHUB_WORKFLOW_REF", "local"),
-            "ref": os.environ.get("GITHUB_REF", "refs/heads/main"),
-            "sha": head,
-        },
+        "ci_oidc": ci_oidc,
         "test_set_digest": test_set_digest,
         "gate_verdict": {
             "verdict": "PASS" if tests_ok else "FAIL",

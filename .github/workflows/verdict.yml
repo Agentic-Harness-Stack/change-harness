@@ -38,7 +38,7 @@ jobs:
           if [ -z "$ARTIFACT_ID" ]; then echo "raw evidence artifact missing"; exit 1; fi
           curl -fsSL -L -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$ARTIFACT_ID/zip" -o "$RUNNER_TEMP/evidence.zip"
-          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json"
+          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier scripts/verify_oidc.mjs --repo "${{ github.repository }}" --head "${{ github.event.workflow_run.head_sha }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: evidence-sanitized
