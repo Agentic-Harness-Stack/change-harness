@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 """End-to-end composition proof for admission, quorum, verification, and permits.
 
@@ -291,31 +291,6 @@ def valid_r1_inputs() -> tuple[
     attestation = make_attestation()
     return profile, report, attestation, make_registry(attestation)
 
-
-def r1_decision(
-    *,
-    request_verification: dict[str, object] | None,
-    registry: SeatRegistry | None,
-):
-    profile, report, attestation, default_registry = valid_r1_inputs()
-    request = make_request(
-        risk="R1",
-        verification=request_verification,
-        artifact_digest=ARTIFACT_DIGEST,
-    )
-    return admit_with_policy(
-        request,
-        paths=("tests/test_example.py",),
-        policy=POLICY,
-        profile=profile,
-        available_reviewers=(make_reviewer(),),
-        attestations=(attestation,),
-        quorum_policy=make_quorum_policy(1),
-        registry=registry if registry is not None else default_registry,
-        signature_verifier=test_only_signature_verifier,
-        grant_verifier=None,
-        now=NOW,
-    )
 
 
 class R0DocumentPathEndToEndTests(unittest.TestCase):
