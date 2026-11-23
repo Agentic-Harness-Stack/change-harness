@@ -1,0 +1,245 @@
+﻿from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "src"))
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+from change_harness.test_manifest import ManifestError, manifest_digest
+from trusted_tests import (
+    TestOutputError,
+    build_expected_manifest,
+    ensure_verbose,
+    parse_actual_test_ids,
+    parse_verbose_test_ids,
+    run_trusted_tests,
+)
+
+
+class VerboseOutputParsingTests(unittest.TestCase):
+    def test_parses_ids_from_verbose_unittest_output(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_alpha (test_sample.SampleTests.test_alpha) ... ok
+            test_doc (test_sample.SampleTests.test_doc)
+            A short docstring. ... ok
+            test_skip (test_sample.SampleTests.test_skip) ... skipped 'reason'
+            test_failure (test_sample.SampleTests.test_failure) ... FAIL
+            ----------------------------------------------------------------------
+            Ran 4 tests in 0.123s
+
+            FAILED (failures=1, skipped=1)
+            """
+        )
+
+        self.assertEqual(
+            parse_verbose_test_ids(output),
+            [
+                "test_sample.SampleTests.test_alpha",
+                "test_sample.SampleTests.test_doc",
+                "test_sample.SampleTests.test_failure",
+                "test_sample.SampleTests.test_skip",
+            ],
+        )
+        self.assertEqual(parse_actual_test_ids(output), parse_verbose_test_ids(output))
+
+    def test_empty_output_fails_closed(self) -> None:
+        with self.assertRaises(TestOutputError):
+            parse_verbose_test_ids("Ran 0 tests in 0.000s\n\nOK\n")
+
+    def test_duplicate_ids_fail_closed(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_alpha (test_sample.SampleTests.test_alpha) ... ok
+            test_alpha (test_sample.SampleTests.test_alpha) ... ok
+            Ran 2 tests in 0.123s
+
+            OK
+            """
+        )
+
+        with self.assertRaises(TestOutputError):
+            parse_verbose_test_ids(output)
+
+    def test_count_mismatch_fails_closed(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_alpha (test_sample.SampleTests.test_alpha) ... ok
+            Ran 2 tests in 0.123s
+
+            OK
+            """
+        )
+
+        with self.assertRaises(TestOutputError):
+            parse_actual_test_ids(output)
+
+    def test_malformed_id_fails_closed(self) -> None:
+        output = "test_alpha (test_sample..SampleTests.test_alpha) ... ok\nRan 1 test in 0.1s\n"
+
+        with self.assertRaises(TestOutputError):
+            parse_verbose_test_ids(output)
+
+    def test_ambiguous_result_line_fails_closed(self) -> None:
+        output = (
+            "test_alpha (test_sample.SampleTests.test_alpha) "
+            "(test_sample.SampleTests.test_beta) ... ok\nRan 1 test in 0.1s\n"
+        )
+
+        with self.assertRaises(TestOutputError):
+            parse_verbose_test_ids(output)
+
+
+class EnsureVerboseTests(unittest.TestCase):
+    def test_adds_verbose_flag_for_unittest(self) -> None:
+        command = ensure_verbose(f"{sys.executable} -m unittest discover -s tests")
+
+        self.assertIn("-v", command.split())
+        self.assertIn("unittest", command)
+
+    def test_keeps_existing_verbose_flag(self) -> None:
+        command = ensure_verbose(f"{sys.executable} -m unittest discover -s tests -v")
+
+        self.assertEqual(command.count("-v"), 1)
+
+    def test_rejects_non_unittest_command(self) -> None:
+        with self.assertRaises(Exception):
+            ensure_verbose(f"{sys.executable} -m pytest tests")
+
+    def test_rejects_empty_command(self) -> None:
+        with self.assertRaises(Exception):
+            ensure_verbose("")
+
+
+class ExpectedManifestTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.tests = self.root / "tests"
+        self.tests.mkdir()
+
+    def write(self, relative: str, text: str) -> Path:
+        path = self.tests / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(textwrap.dedent(text), encoding="utf-8")
+        return path
+
+    def test_expected_manifest_keeps_unittest_discoverable_ids(self) -> None:
+        self.write(
+            "test_sample.py",
+            """\
+            import unittest
+
+
+            class SampleTests(unittest.TestCase):
+                def test_alpha(self) -> None:
+                    pass
+
+
+            def test_module_level_helper() -> None:
+                pass
+            """,
+        )
+
+        manifest = build_expected_manifest(self.tests, root=self.root)
+
+        self.assertEqual(manifest.ids, ("test_sample.SampleTests.test_alpha",))
+        self.assertEqual(manifest.digest, manifest_digest(manifest))
+        self.assertEqual(manifest.file_count, 1)
+
+    def test_malformed_test_source_is_rejected(self) -> None:
+        self.write("test_broken.py", "def test_broken(:\n    pass\n")
+
+        with self.assertRaises(ManifestError):
+            build_expected_manifest(self.tests, root=self.root)
+
+    def test_path_escape_is_rejected(self) -> None:
+        repo = self.root / "repo"
+        tests = repo / "tests"
+        tests.mkdir(parents=True)
+        (tests / "test_ok.py").write_text(
+            "import unittest\n\n\nclass OkTests(unittest.TestCase):\n"
+            "    def test_ok(self) -> None:\n        pass\n",
+            encoding="utf-8",
+        )
+
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "test_escape.py").write_text(
+            "import unittest\n\n\nclass EscapedTests(unittest.TestCase):\n"
+            "    def test_escape(self) -> None:\n        pass\n",
+            encoding="utf-8",
+        )
+
+        with self.assertRaises(ManifestError) as raised:
+            build_expected_manifest(outside, root=repo)
+
+        self.assertIn("escapes root", str(raised.exception))
+
+
+class TrustedTestsRunTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_run_reports_matching_expected_and_actual_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "src").mkdir()
+            (repo / "src" / "placeholder.py").write_text("VALUE = 1\n", encoding="utf-8")
+            tests_dir = repo / "tests"
+            tests_dir.mkdir()
+            (tests_dir / "test_ok.py").write_text(
+                textwrap.dedent(
+                    """\
+                    import unittest
+
+
+                    class OkTests(unittest.TestCase):
+                        def test_ok(self) -> None:
+                            pass
+                    """
+                ),
+                encoding="utf-8",
+            )
+            self.git(repo, "init", "-q")
+            self.git(repo, "config", "user.email", "test@example.invalid")
+            self.git(repo, "config", "user.name", "Trusted Test")
+            self.git(repo, "add", ".")
+            self.git(repo, "commit", "-q", "-m", "fixture")
+            sha = self.git(repo, "rev-parse", "HEAD").stdout.strip()
+
+            result, command = run_trusted_tests(
+                sha,
+                sha,
+                f"{sys.executable} -m unittest discover -s tests",
+                repo_root=repo,
+            )
+
+            expected = ["test_ok.OkTests.test_ok"]
+            self.assertEqual(result["failed"], 0)
+            self.assertEqual(result["expected_ids"], expected)
+            self.assertEqual(result["actual_ids"], expected)
+            self.assertEqual(result["missing_ids"], [])
+            self.assertEqual(result["unexpected_ids"], [])
+            self.assertTrue(result["expected_digest"].startswith("sha256:"))
+            self.assertIn("-v", command.split())
+
+    @staticmethod
+    def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

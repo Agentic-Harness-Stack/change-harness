@@ -149,5 +149,49 @@ class VerificationProfileTests(unittest.TestCase):
             plan(profile, "verify", "R9")
 
 
+REPO_PROFILE = Path(__file__).resolve().parents[1] / "profiles" / "change-harness.json"
+
+
+class RepositoryProfileR1Tests(unittest.TestCase):
+    """VS-1 groundwork: R1 exists in the profile but the R0 ceiling blocks it."""
+
+    def setUp(self) -> None:
+        self.profile = load_profile(REPO_PROFILE)
+
+    def test_r1_tests_only_profile_is_defined(self) -> None:
+        self.assertIn("R1", self.profile.risks)
+        self.assertEqual(self.profile.risks["R1"], ("static", "docs", "tests"))
+        self.assertIn("tests", self.profile.phases)
+        self.assertIn("tests", self.profile.cadences["verify"])
+
+    def test_r1_is_plannable_but_ceiling_blocks_execution(self) -> None:
+        planned = plan(self.profile, "verify", "R1")
+
+        self.assertEqual(planned.required, ("static", "docs", "tests"))
+        self.assertEqual(planned.missing, ())
+        self.assertTrue(planned.blocked)
+        self.assertIn("autonomy ceiling", planned.reason)
+        self.assertFalse(planned.ok)
+
+    def test_r1_evaluation_cannot_open_the_gate(self) -> None:
+        planned = plan(self.profile, "verify", "R1")
+        results = {name: PhaseResult(name, True) for name in planned.selected}
+
+        report = evaluate(self.profile, planned, results)
+
+        self.assertFalse(report["passed"])
+        self.assertTrue(report["blocked"])
+        self.assertFalse(report["authorizes_merge"])
+        self.assertEqual(report["missing"], [])
+        self.assertEqual(report["failed"], [])
+
+    def test_r0_ceiling_is_unchanged(self) -> None:
+        self.assertEqual(self.profile.autonomy_ceiling, "R0")
+        r0 = plan(self.profile, "verify", "R0")
+        self.assertFalse(r0.blocked)
+        self.assertTrue(r0.ok)
+        self.assertEqual(r0.required, ("docs",))
+
+
 if __name__ == "__main__":
     unittest.main()

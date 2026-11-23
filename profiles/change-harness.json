@@ -9,16 +9,22 @@
     "docs": {
       "command": "make validate",
       "timeout": 300
+    },
+    "tests": {
+      "command": "make test",
+      "timeout": 900
     }
   },
   "cadences": {
     "verify": [
       "static",
-      "docs"
+      "docs",
+      "tests"
     ],
     "merge": [
       "static",
-      "docs"
+      "docs",
+      "tests"
     ],
     "daily": [
       "merge"
@@ -30,6 +36,11 @@
   "risks": {
     "R0": [
       "docs"
+    ],
+    "R1": [
+      "static",
+      "docs",
+      "tests"
     ]
   },
   "capability": {},
