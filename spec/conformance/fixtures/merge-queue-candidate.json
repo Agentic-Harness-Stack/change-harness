@@ -1,0 +1,24 @@
+{
+  "fixture": "merge-queue-candidate",
+  "fixture_version": "v0.1",
+  "test_only": true,
+  "note": "Recorded conformance fixture with synthetic SHAs. It models one candidate entry; it is not a merge permit.",
+  "entry": {
+    "entry_id": "fixture-entry-1",
+    "repo": "example/change-harness",
+    "base_sha": "1111111111111111111111111111111111111111",
+    "head_sha": "2222222222222222222222222222222222222222",
+    "candidate_tree_sha": "3333333333333333333333333333333333333333",
+    "queue_epoch": 0,
+    "batch_id": "fixture-batch-1",
+    "enqueued_at": "2026-11-23T12:00:00Z"
+  },
+  "expected": {
+    "enqueue_reason": "enqueued",
+    "plan_reason": "next entry",
+    "merge_reason": "merged",
+    "post_merge_plan_reason": "base advance required",
+    "queue_epoch": 0,
+    "base_sha": "1111111111111111111111111111111111111111"
+  }
+}

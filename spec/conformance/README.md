@@ -44,19 +44,19 @@ must never be the only evidence for a conformance claim.
 
 | Family | Required fixtures | Current coverage |
 |---|---|---|
-| DSSE | Canonical payload bytes; `payloadType` `application/vnd.in-toto+json`; valid and invalid base64; one and multiple signatures; every signature verified; digest binds payload and signatures; malformed, empty, and extra-field rejection. | Inline unittest fixtures in `tests/test_dsse.py`; no external recorded fixture corpus yet. |
-| in-toto Statement v1 | `_type`; subject name and digest selection order (artifact digest, then patch digest, then bundle digest); predicate shape; deterministic canonical form; CI token, signatures, and attestations excluded; malformed schema and non-object rejection. | Inline unittest fixtures in `tests/test_intoto.py`; no external recorded fixture corpus yet. |
+| DSSE | Canonical payload bytes; `payloadType` `application/vnd.in-toto+json`; valid and invalid base64; one and multiple signatures; every signature verified; digest binds payload and signatures; malformed, empty, and extra-field rejection. | Inline unittest fixtures plus `fixtures/dsse-envelope.json`; provider transcripts remain absent. |
+| in-toto Statement v1 | `_type`; subject name and digest selection order (artifact digest, then patch digest, then bundle digest); predicate shape; deterministic canonical form; CI token, signatures, and attestations excluded; malformed schema and non-object rejection. | Inline unittest fixtures plus `fixtures/intoto-statement.json`; provider transcripts remain absent. |
 | OPA | Signed policy bundle plus manifest revision and OPA version; input document per case; expected `ALLOW`, `DENY`, or `ESCALATE`; policy digest; local shadow-classifier parity for every case; fail-closed result when the bundle, binary, or expected decision is missing. | Local classifier corpus in `policies/parity/cases.json` with `scripts/policy_parity.py` and `tests/test_policy_parity.py`. No recorded OPA evaluation fixture yet. |
 | GitHub | Pull request payload; `workflow_run` and `merge_group` refs; OIDC claims; merge and result-tree responses; expected normalized change reference, permit fields, and fail-closed cases. | Adapter-level inline fixtures in `tests/test_github_forge.py`; no recorded HTTP transcripts yet. |
 | GitLab | Merge request payload with `diff_refs`; merge-train or branch refs; OIDC claims with an audience list; merge and commit responses; expected normalized change reference and fail-closed cases. | Adapter-level inline fixtures in `tests/test_gitlab_forge.py`; no recorded API transcripts yet. |
 | OPA and identity normalization (GitHub and GitLab) | The same normalized policy input evaluated for a GitHub principal and a GitLab principal, showing that policy decisions depend on normalized identity (issuer, subject, principal kind, seat) and not on raw provider-specific claims. Wrong-issuer and wrong-audience cases must deny. | Identity normalization is tested in `tests/test_identity.py`; policy and identity are not yet combined in a recorded OPA fixture. |
-| Identity | GitHub OIDC claims; GitLab OIDC claims; SPIFFE subject; missing or non-string required claims; empty or mixed-type audience; token not retained in principal claims; static port rejects unknown tokens. | Inline unittest fixtures in `tests/test_identity.py`; no external recorded fixture corpus yet. |
-| Merge queue | Exact queued entry and candidate tree; queue epoch; stale head; base advance invalidates pending entries; out-of-order merge; duplicate enqueue; replay; concurrent one-winner; queue decision is not a permit; unknown and tampered entry rejection. | Inline unittest fixtures in `tests/test_merge_queue.py`; provider transcripts and a recorded candidate-tree corpus do not exist yet. |
+| Identity | GitHub OIDC claims; GitLab OIDC claims; SPIFFE subject; missing or non-string required claims; empty or mixed-type audience; token not retained in principal claims; static port rejects unknown tokens. | Inline unittest fixtures plus `fixtures/identity-claims.json`; provider transcripts remain absent. |
+| Merge queue | Exact queued entry and candidate tree; queue epoch; stale head; base advance invalidates pending entries; out-of-order merge; duplicate enqueue; replay; concurrent one-winner; queue decision is not a permit; unknown and tampered entry rejection. | Inline unittest fixtures plus `fixtures/merge-queue-candidate.json`; provider transcripts remain absent. |
 
 ## Planned fixture layout
 
-The following layout is the target. No fixture corpus is committed at this path
-yet; today the cases above live as inline unittest fixtures.
+The following layout is the target. A minimal corpus is committed at
+`spec/conformance/fixtures/README.md`; OPA and provider transcripts remain absent.
 
 ```text
 spec/conformance/
@@ -119,6 +119,7 @@ An adapter or format is conformance-ready only when:
 
 The repository has inline unittest coverage for DSSE, in-toto, identity, GitHub
 and GitLab forge adapters, local policy parity, and the merge-queue primitive.
-It does not yet have a recorded `spec/conformance/fixtures/` corpus, OPA
-evaluation fixtures, or provider-specific OPA and identity fixtures. Until those
-exist, do not claim provider-neutral or upstream-certified conformance.
+It has a minimal recorded corpus for DSSE, in-toto, identity, and merge queue.
+OPA evaluation fixtures and provider-specific OPA/identity transcripts remain
+absent. Until those exist, do not claim provider-neutral or upstream-certified
+conformance.
