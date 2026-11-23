@@ -1,6 +1,6 @@
 # Program Status
 
-Last updated against `513a573` with 258 tests.
+Last updated against `eda5932` with 356 tests.
 
 ## North star
 
@@ -12,16 +12,16 @@ Percentages are weighted against the target architecture, not the preview.
 
 | Workstream | Weight | Complete | Notes |
 |---|---:|---:|---|
-| Trusted admission core | 25% | 68% | main OIDC, keyless tests, R0 gate, evidence/permit binding, provenance rebuild |
-| Agent collaboration | 20% | 50% | routing/quorum/registry/admission primitives; gate wiring open |
-| Verification framework | 15% | 60% | cadence/profile/execution/artifact digest; no merge queue/scheduler |
-| Provider neutrality | 15% | 40% | ForgePort + GitHub/GitLab adapters; no Gerrit/integration |
+| Trusted admission core | 25% | 70% | main OIDC, keyless tests, R0 gate, evidence/permit binding, provenance rebuild |
+| Agent collaboration | 20% | 55% | routing/quorum/registry/admission primitives; gate wiring open |
+| Verification framework | 15% | 65% | cadence/profile/execution/artifact digest; no merge queue/scheduler |
+| Provider neutrality | 15% | 50% | ForgePort + GitHub/GitLab adapters; no Gerrit/integration |
 | Secrets/root governance | 15% | 25% | repo secrets blocking; grants primitive only |
 | Pilot/adoption | 5% | 10% | zeren/doc-harness profiles are examples |
 | Operations/observability | 5% | 10% | no scheduler, why/observe, cost/budget |
-| Prior art / standards adoption | 5% | 10% | matrix recorded; no integrations yet |
+| Prior art / standards adoption | 5% | 35% | ADR + in-toto/DSSE/identity/merge-queue/parity primitives |
 
-**Weighted target completion: ~47%.**  
+**Weighted target completion: ~52%.**  
 **R0-only preview completeness: ~75%.**  
 **L5 target: not achieved.**
 
@@ -44,7 +44,7 @@ From `docs/reviews/README.md`, after this pass:
 - R0-only auto-merge; default C0; NUL + rename-safe path classification.
 - Verification profile cadences (verify/merge/daily/weekly), execution, artifact manifest/digest.
 - Verification report/artifact digest can be bound into evidence/permit (optional path).
-- Role routing, attestation/quorum, seat registry, standing-grant checks, admission composition, GitHub/GitLab ForgePort adapters, gate script/workflow pins.
+- Role routing, attestation/quorum, seat registry, standing-grant checks, admission composition, GitHub/GitLab ForgePort adapters, in-toto Statement, DSSE envelope, identity normalization, merge-queue primitive, OPA parity corpus, gate pins.
 
 ## Remaining order
 
@@ -64,3 +64,5 @@ From `docs/reviews/README.md`, after this pass:
 - No L5 claim; R0-only is containment.
 
 Prior-art execution: in-toto Statement wrapper implemented; OPA/SPIFFE/TUF/merge-queue decisions recorded in ADR 0003 and prior-art.md.
+
+Latest integration: prior-art primitives (in-toto, DSSE, IdentityPort, MergeQueuePort, policy parity) merged; gate still R0-only.
