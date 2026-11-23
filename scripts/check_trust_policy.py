@@ -43,6 +43,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/cli.py",
     "src/change_harness/forge.py",
     "src/change_harness/github_forge.py",
+    "src/change_harness/intoto.py",
     "src/change_harness/gitlab_forge.py",
     "src/change_harness/grants.py",
     "src/change_harness/ledger.py",
