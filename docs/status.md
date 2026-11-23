@@ -137,3 +137,5 @@ Runtime guard: CI and keyless tests execute CLI boot + unsigned verify/consume s
 Runtime contract: adopter-defined commands produce keyless runtime evidence with timeout/JUnit/digest checks; HTML schema and adapter integration remain open.
 
 Verification profile model added: verify/merge/daily/weekly cadences, risk-required phases, fail-closed missing phases; zeren/doc-harness starter profiles recorded.
+
+Profile execution: verify-profile runs selected phases, records per-phase runtime evidence, and blocks on missing/failed phases.
