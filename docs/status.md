@@ -141,3 +141,5 @@ Verification profile model added: verify/merge/daily/weekly cadences, risk-requi
 Profile execution: verify-profile runs selected phases, records per-phase runtime evidence, and blocks on missing/failed phases.
 
 Artifact-first: verify-profile now records a deterministic artifact manifest/digest and fails on missing or duplicate artifacts.
+
+Verification binding: optional verification report digest and artifact digest are carried into evidence and permit, with mismatch rejection.

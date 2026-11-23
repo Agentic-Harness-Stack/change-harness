@@ -124,6 +124,7 @@ def main() -> int:
     parser.add_argument("--head", required=True)
     parser.add_argument("--policy", required=True, type=Path)
     parser.add_argument("--test-evidence", required=True, type=Path)
+    parser.add_argument("--verification-report", type=Path)
     parser.add_argument("--out-evidence", required=True, type=Path)
     parser.add_argument("--out-report", required=True, type=Path)
     args = parser.parse_args()
@@ -169,6 +170,27 @@ def main() -> int:
         errors.append(f"{decision['risk']} change requires review")
     if any(path.startswith("tests/") for path in paths):
         errors.append("test files changed in a behavior-bearing change")
+    verification = None
+    if args.verification_report:
+        try:
+            report = json.loads(args.verification_report.read_text(encoding="utf-8-sig"))
+            if report.get("schema") != "change-harness/verification-report/v0.1":
+                errors.append("verification report schema mismatch")
+            if report.get("risk") != decision["risk"]:
+                errors.append("verification report risk mismatch")
+            if report.get("passed") is not True:
+                errors.append("verification report is not passing")
+            if report.get("authorizes_merge") is not False:
+                errors.append("verification report must not authorize merge")
+            verification = {
+                "report_digest": digest(report),
+                "cadence": report.get("cadence"),
+                "risk": report.get("risk"),
+                "passed": report.get("passed"),
+                "artifact_digest": report.get("artifact_digest", ""),
+            }
+        except (OSError, ValueError) as exc:
+            errors.append(f"verification report invalid: {exc}")
     try:
         test_evidence = json.loads(args.test_evidence.read_text(encoding="utf-8-sig"))
         if test_evidence.get("base_sha") != args.base or test_evidence.get("head_sha") != args.head:
@@ -209,6 +231,8 @@ def main() -> int:
         **evidence.get("execution", {}),
         "commands": [{"argv": shlex.split(command, posix=os.name != "nt"), "exit_code": 0 if tests["failed"] == 0 else 1}],
     }
+    if verification is not None:
+        evidence["verification"] = verification
     evidence["verdict"] = "PASS"
     evidence["signatures"] = []
     args.out_evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")

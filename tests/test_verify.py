@@ -107,6 +107,8 @@ def make_permit(bundle: dict) -> dict:
         "installation_id": 1,
         "check_run_id": 1,
         "ci_oidc": bundle["ci_oidc"],
+        "verification_digest": bundle.get("verification", {}).get("report_digest", ""),
+        "artifact_digest": bundle.get("verification", {}).get("artifact_digest", ""),
         "signatures": [{"key_id": "test", "alg": "test", "sig": "test"}],
     }
 
@@ -116,6 +118,20 @@ class VerifyTests(unittest.TestCase):
         bundle = make_bundle()
         permit = make_permit(bundle)
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+
+    def test_verification_digest_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "7" * 64,
+            "cadence": "verify",
+            "risk": "R1",
+            "passed": True,
+            "artifact_digest": "sha256:" + "8" * 64,
+        }
+        permit = make_permit(bundle)
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+        permit["artifact_digest"] = "sha256:" + "9" * 64
+        self.assertIn("bundle artifact digest does not match permit", verify_documents(bundle, permit, now=NOW))
 
     def test_stale_head_is_rejected(self) -> None:
         bundle = make_bundle()

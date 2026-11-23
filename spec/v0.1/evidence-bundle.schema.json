@@ -102,6 +102,18 @@
         }
       }
     },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["report_digest", "cadence", "risk", "passed", "artifact_digest"],
+      "properties": {
+        "report_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "cadence": {"type": "string"},
+        "risk": {"type": "string"},
+        "passed": {"type": "boolean"},
+        "artifact_digest": {"type": "string"}
+      }
+    },
     "ci_oidc": {
       "type": "object",
       "additionalProperties": false,
