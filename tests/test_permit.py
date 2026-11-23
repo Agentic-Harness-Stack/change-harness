@@ -49,6 +49,115 @@ class PermitTests(unittest.TestCase):
         self.assertEqual(permit["expires_at"], "2026-11-22T00:00:30Z")
         self.assertEqual(permit["merge_group_ref"], "refs/heads/queue/x")
 
+    def test_optional_values_propagate(self) -> None:
+        authority = "sha256:" + "a" * 64
+        verification = "sha256:" + "b" * 64
+        artifact = "sha256:" + "c" * 64
+        revocation = "sha256:" + "d" * 64
+        gate = "sha256:" + "e" * 64
+        permit = build_permit(
+            make_bundle(),
+            now=NOW,
+            authority_set_hash=authority,
+            verification_digest=verification,
+            artifact_digest=artifact,
+            epoch=4,
+            revocation_digest=revocation,
+            ledger_seq=9,
+            gate_digest=gate,
+            app_id=11,
+            installation_id=22,
+            check_run_id=33,
+        )
+        self.assertEqual(permit["authority_set_hash"], authority)
+        self.assertEqual(permit["verification_digest"], verification)
+        self.assertEqual(permit["artifact_digest"], artifact)
+        self.assertEqual(permit["epoch"], 4)
+        self.assertEqual(permit["revocation_digest"], revocation)
+        self.assertEqual(permit["ledger_seq"], 9)
+        self.assertEqual(permit["gate_digest"], gate)
+        self.assertEqual(permit["app_id"], 11)
+        self.assertEqual(permit["installation_id"], 22)
+        self.assertEqual(permit["check_run_id"], 33)
+
+    def test_defaults_preserved_without_optional_values(self) -> None:
+        permit = build_permit(make_bundle(), now=NOW)
+        self.assertEqual(
+            permit["authority_set_hash"],
+            digest({"seats": ["author", "reviewer", "verifier"]}),
+        )
+        self.assertEqual(permit["epoch"], 1)
+        self.assertEqual(permit["revocation_digest"], digest({"revoked": []}))
+        self.assertEqual(permit["ledger_seq"], 1)
+        self.assertEqual(
+            permit["gate_digest"],
+            digest({"gate": "change-harness", "version": "0.1.0.dev0"}),
+        )
+        self.assertEqual(permit["verification_digest"], "")
+        self.assertEqual(permit["artifact_digest"], "")
+
+    def test_invalid_authority_set_hash_is_rejected(self) -> None:
+        invalid = (
+            "",
+            "sha256:" + "a" * 63,
+            "sha256:" + "A" * 64,
+            "a" * 64,
+            "sha256:zz",
+            "md5:" + "a" * 64,
+        )
+        for value in invalid:
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    build_permit(make_bundle(), now=NOW, authority_set_hash=value)
+
+    def test_invalid_epoch_and_ledger_seq_are_rejected(self) -> None:
+        cases = (
+            {"epoch": -1},
+            {"epoch": True},
+            {"epoch": "1"},
+            {"epoch": 1.5},
+            {"ledger_seq": -1},
+            {"ledger_seq": True},
+            {"ledger_seq": "1"},
+            {"ledger_seq": 1.5},
+        )
+        for kwargs in cases:
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(ValueError):
+                    build_permit(make_bundle(), now=NOW, **kwargs)
+
+    def test_verification_mismatch_with_bundle_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "7" * 64,
+            "cadence": "verify",
+            "risk": "R1",
+            "passed": True,
+            "artifact_digest": "sha256:" + "8" * 64,
+        }
+        with self.assertRaises(ValueError):
+            build_permit(bundle, now=NOW, verification_digest="sha256:" + "9" * 64)
+        with self.assertRaises(ValueError):
+            build_permit(bundle, now=NOW, artifact_digest="sha256:" + "9" * 64)
+
+    def test_matching_verification_values_are_accepted(self) -> None:
+        bundle = make_bundle()
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "7" * 64,
+            "cadence": "verify",
+            "risk": "R1",
+            "passed": True,
+            "artifact_digest": "sha256:" + "8" * 64,
+        }
+        permit = build_permit(
+            bundle,
+            now=NOW,
+            verification_digest="sha256:" + "7" * 64,
+            artifact_digest="sha256:" + "8" * 64,
+        )
+        self.assertEqual(permit["verification_digest"], "sha256:" + "7" * 64)
+        self.assertEqual(permit["artifact_digest"], "sha256:" + "8" * 64)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,11 +2,26 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from .verify import digest
+
+_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def _sha256(value: str, name: str) -> str:
+    if not isinstance(value, str) or _SHA256_RE.fullmatch(value) is None:
+        raise ValueError(f"{name} must be sha256:<64 lowercase hex>")
+    return value
+
+
+def _non_negative_int(value: int, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return value
 
 
 def build_permit(
@@ -18,12 +33,73 @@ def build_permit(
     app_id: int = 5871655,
     installation_id: int = 184585264,
     check_run_id: int = 0,
+    authority_set_hash: str | None = None,
+    verification_digest: str | None = None,
+    artifact_digest: str | None = None,
+    epoch: int | None = None,
+    revocation_digest: str | None = None,
+    ledger_seq: int | None = None,
+    gate_digest: str | None = None,
 ) -> dict[str, Any]:
     current = now or datetime.now(UTC)
     subject = bundle["subject"]
     policy = bundle["policy"]
     change_id = str(bundle["change_id"])
     expires = current + timedelta(seconds=ttl_seconds)
+
+    bundle_verification = bundle.get("verification") or {}
+    if not isinstance(bundle_verification, dict):
+        raise ValueError("bundle verification must be an object")
+
+    if verification_digest is not None:
+        bundle_verification_digest = bundle_verification.get("report_digest")
+        if (
+            bundle_verification_digest is not None
+            and bundle_verification_digest != verification_digest
+        ):
+            raise ValueError(
+                "verification_digest does not match bundle verification report_digest"
+            )
+        effective_verification_digest = verification_digest
+    else:
+        effective_verification_digest = bundle_verification.get("report_digest", "")
+
+    if artifact_digest is not None:
+        bundle_artifact_digest = bundle_verification.get("artifact_digest")
+        if bundle_artifact_digest is not None and bundle_artifact_digest != artifact_digest:
+            raise ValueError(
+                "artifact_digest does not match bundle verification artifact_digest"
+            )
+        effective_artifact_digest = artifact_digest
+    else:
+        effective_artifact_digest = bundle_verification.get("artifact_digest", "")
+
+    if authority_set_hash is not None:
+        effective_authority_set_hash = _sha256(authority_set_hash, "authority_set_hash")
+    else:
+        effective_authority_set_hash = digest(
+            {"seats": ["author", "reviewer", "verifier"]}
+        )
+
+    if epoch is not None:
+        effective_epoch = _non_negative_int(epoch, "epoch")
+    else:
+        effective_epoch = 1
+
+    if ledger_seq is not None:
+        effective_ledger_seq = _non_negative_int(ledger_seq, "ledger_seq")
+    else:
+        effective_ledger_seq = 1
+
+    effective_revocation_digest = (
+        revocation_digest if revocation_digest is not None else digest({"revoked": []})
+    )
+    effective_gate_digest = (
+        gate_digest
+        if gate_digest is not None
+        else digest({"gate": "change-harness", "version": "0.1.0.dev0"})
+    )
+
     return {
         "schema": "change-harness/merge-permit/v0.1",
         "permit_id": str(uuid.uuid4()),
@@ -38,13 +114,13 @@ def build_permit(
         "result_tree_sha": subject["tree_sha"],
         "merge_group_ref": merge_group_ref or f"refs/heads/gh-readonly-queue/main/pr-{change_id}",
         "policy_digest": policy["bundle_digest"],
-        "gate_digest": digest({"gate": "change-harness", "version": "0.1.0.dev0"}),
+        "gate_digest": effective_gate_digest,
         "evidence_bundle_digest": digest(bundle),
-        "authority_set_hash": digest({"seats": ["author", "reviewer", "verifier"]}),
+        "authority_set_hash": effective_authority_set_hash,
         "risk_class": policy["risk_class"],
-        "epoch": 1,
-        "revocation_digest": digest({"revoked": []}),
-        "ledger_seq": 1,
+        "epoch": effective_epoch,
+        "revocation_digest": effective_revocation_digest,
+        "ledger_seq": effective_ledger_seq,
         "issued_at": current.isoformat().replace("+00:00", "Z"),
         "expires_at": expires.isoformat().replace("+00:00", "Z"),
         "consumption_slot": uuid.uuid4().hex,
@@ -52,8 +128,8 @@ def build_permit(
         "installation_id": installation_id,
         "check_run_id": check_run_id,
         "ci_oidc": bundle["ci_oidc"],
-        "verification_digest": bundle.get("verification", {}).get("report_digest", ""),
-        "artifact_digest": bundle.get("verification", {}).get("artifact_digest", ""),
+        "verification_digest": effective_verification_digest,
+        "artifact_digest": effective_artifact_digest,
         "test_set_digest": bundle.get("test_set_digest", ""),
         "signatures": [],
     }
