@@ -259,6 +259,43 @@ class VerifyQuorumTests(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(result.rejections, ())
 
+    def test_attestation_binds_policy_evidence_tree_and_grant(self) -> None:
+        extra = {
+            "tree_sha": "c" * 40,
+            "policy_digest": "sha256:" + "1" * 64,
+            "evidence_bundle_digest": "sha256:" + "2" * 64,
+            "grant_id": "grant-1",
+        }
+        first = make_attestation(**extra)
+        second = make_attestation(**{**SECOND, **extra})
+        result = verify_quorum(
+            [first, second],
+            make_policy(),
+            change_id="42",
+            repo="github:example/change-harness",
+            base_sha=BASE,
+            head_sha=HEAD,
+            signature_verifier=valid_signature,
+            now=NOW,
+            **extra,
+        )
+        self.assertTrue(result.ok)
+        bad = dict(extra)
+        bad["grant_id"] = "other"
+        rejected = verify_quorum(
+            [first, second],
+            make_policy(),
+            change_id="42",
+            repo="github:example/change-harness",
+            base_sha=BASE,
+            head_sha=HEAD,
+            signature_verifier=valid_signature,
+            now=NOW,
+            **bad,
+        )
+        self.assertFalse(rejected.ok)
+        self.assertIn("BINDING_MISMATCH", [item.code for item in rejected.rejections])
+
     def test_registry_binds_seat_identity(self) -> None:
         first = make_attestation()
         second = make_attestation(**SECOND)
