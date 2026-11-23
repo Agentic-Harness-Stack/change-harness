@@ -1,8 +1,10 @@
 # Roadmap
 
-## v0.1: GitHub experimental L5
+> Current enforcement is **R0-only preview**. The L5 agent-native R0-R3 target is below; R1-R3 remain blocked until admission/quorum/verification and secret boundaries are wired. See `docs/program-status.md` and ADR 0002.
 
-Goal: make zeren and doc-harness use one change-governance control plane with embedded root, L5 all-risk auto-merge, and exact-tree evidence.
+## v0.1: GitHub experimental preview -> agent-native target
+
+Goal: make zeren and doc-harness use one change-governance control plane with embedded root, R0-only containment now, and a gated R0-R3 agent-native target with exact-tree evidence.
 
 ### Milestone 0: Design and trust root
 
@@ -36,7 +38,7 @@ Goal: make zeren and doc-harness use one change-governance control plane with em
 - Add `change-policy.yml` to both repos.
 - Shadow mode on open PRs.
 - Replace duplicate gate scripts.
-- Enable L5 all-risk (experimental red mode).
+- Target: enable agent-native R0-R3 after quorum/verification/secret gates; current L5 all-risk is not enabled.
 - Auto-freeze, auto-revert, budget circuit breaker.
 - Cost ledger and routing.
 

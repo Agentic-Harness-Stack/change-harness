@@ -1,8 +1,8 @@
 {
   "schema": "change-harness/policy/v0.1",
   "profile": "change-harness",
-  "autonomy": "L5",
-  "risk_ceiling": "R3",
+  "autonomy": "R0-only-preview",
+  "risk_ceiling": "R0",
   "default_risk": "C0",
   "c0": [
     "root/**",
@@ -68,5 +68,7 @@
     "pnpm-lock.yaml",
     "yarn.lock",
     "requirements.txt"
-  ]
+  ],
+  "autonomy_target": "L5-agent-native",
+  "target_risk_ceiling": "R3"
 }

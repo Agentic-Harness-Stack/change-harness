@@ -1,0 +1,14 @@
+# Active Design Contracts
+
+- [A1 evidence](a1-evidence.md)
+- [Trusted verifier](trusted-verifier.md)
+- [Role contract](role-contract.md)
+- [Verification profile](verification-profile.md)
+- [Runtime contract](runtime-contract.md)
+- [C0 and root](c0-and-root.md)
+- [C0 standing grants](c0-standing-grants.md)
+- [Branch hygiene](branch-hygiene.md)
+- [Prior art and standards adoption](prior-art.md)
+- [Upstream adoption](upstream-adoption.md)
+
+Historical reviews and smoke reports belong in `docs/reviews/` or `docs/shadow/`, not here.

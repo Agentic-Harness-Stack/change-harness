@@ -1,0 +1,7 @@
+# Architecture Decision Records
+
+- [ADR 0001: Target layout and C0 migration](0001-layout.md)
+- [ADR 0002: Agent-native authority for R0-R3](0002-agent-native-authority.md)
+- [ADR 0003: Reuse proven primitives and standards](0003-reuse-proven-primitives.md)
+
+ADR status is authoritative only when the implementation and truth documents agree with it.

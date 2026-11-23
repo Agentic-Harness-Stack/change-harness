@@ -3,7 +3,7 @@
 `root/` is the constitutional layer of Change Harness.
 
 - It is C0: changes require the root principal.
-- It contains public keys, signed policy bundles, gate pins, and revocations.
+- It contains public keys, signed policy bundles, gate pins, and revocations when present; `revocations/` is not present in the current tree.
 - Private keys are never committed; the solo trustee key is offline.
 - The v0.1 model is 1-of-1 (solo).
 - The schema supports a later upgrade to 2-of-3 without changing the model.
@@ -15,3 +15,4 @@
 - `trust-policy.json` / `trust-policy.bundle`: root-signed trust policy.
 - `gates.lock`: pinned gate/schema/public-key digests.
 - `trusted-evidence.pub` / `trusted-permit.pub`: verifier keys.
+- `standing-grants.example.json`: example C0-scoped grant, not a live root artifact.

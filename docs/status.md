@@ -1,3 +1,5 @@
+> Canonical current status: `docs/program-status.md`. This file preserves H1 history and should not override current enforcement.
+
 # Project Status
 
 ## Current goal
