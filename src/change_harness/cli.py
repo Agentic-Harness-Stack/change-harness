@@ -13,6 +13,7 @@ from .report import build_report, write_report
 from .runtime import run_runtime
 from .signature import CosignVerifier
 from .verification import load_profile, plan as plan_verification
+from .verify_profile import run_profile
 from .verify import verify_documents
 
 
@@ -78,6 +79,14 @@ def build_parser() -> argparse.ArgumentParser:
     profile.add_argument("--file", required=True, type=Path)
     profile.add_argument("--cadence", required=True)
     profile.add_argument("--risk", required=True)
+
+    execute = sub.add_parser("verify-profile", help="execute a verification profile")
+    execute.add_argument("--file", required=True, type=Path)
+    execute.add_argument("--cadence", required=True)
+    execute.add_argument("--risk", required=True)
+    execute.add_argument("--workdir", default=".")
+    execute.add_argument("--head")
+    execute.add_argument("--out", required=True, type=Path)
 
     consume = sub.add_parser("consume", help="verify and consume a permit")
     consume.add_argument("--bundle", required=True, type=Path)
@@ -197,6 +206,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             "missing": list(planned.missing),
         }, indent=2))
         return 0 if planned.ok else 1
+
+    if args.command == "verify-profile":
+        try:
+            report = run_profile(
+                load_profile(args.file),
+                cadence=args.cadence,
+                risk=args.risk,
+                workdir=args.workdir,
+                head_sha=args.head,
+                out=args.out,
+            )
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 2
+        print(json.dumps({"ok": report["passed"], "out": str(args.out)}, indent=2))
+        return 0 if report["passed"] else 1
 
     if args.command == "runtime":
         try:

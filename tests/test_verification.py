@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from change_harness.verification import PhaseResult, evaluate, load_profile, plan
+from change_harness.verify_profile import run_profile
 
 PROFILE = {
     "schema": "change-harness/verification-profile/v0.1",
@@ -79,6 +80,33 @@ class VerificationProfileTests(unittest.TestCase):
         result = evaluate(profile, planned, {"static": PhaseResult("static", True)})
         self.assertFalse(result["passed"])
         self.assertIn("build", result["missing"])
+
+    def test_run_profile_success(self) -> None:
+        profile = load()
+        from change_harness.verification import Phase
+
+        for name in profile.phases:
+            profile.phases[name] = Phase(name, "echo ok", 30)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "verification.json"
+            report = run_profile(profile, cadence="verify", risk="R1", workdir=tmp, out=out)
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["failed"], [])
+            self.assertFalse(report["authorizes_merge"])
+            self.assertTrue(out.is_file())
+
+    def test_run_profile_failure_is_blocked(self) -> None:
+        profile = load()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "verification.json"
+            original = profile.phases["unit"]
+            from change_harness.verification import Phase
+
+            profile.phases["unit"] = Phase("unit", "exit 1", 30)
+            report = run_profile(profile, cadence="verify", risk="R1", workdir=tmp, out=out)
+            self.assertFalse(report["passed"])
+            self.assertIn("unit", report["failed"])
+            profile.phases["unit"] = original
 
     def test_unknown_phase_is_rejected(self) -> None:
         profile = load()
