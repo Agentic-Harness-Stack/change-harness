@@ -1,0 +1,413 @@
+{
+  "schema": "change-harness/policy-parity-cases/v0.1",
+  "policy": "policies/change-harness.policy.json",
+  "cases": [
+    {
+      "id": "r0-docs-markdown",
+      "description": "Ordinary documentation Markdown classifies as R0.",
+      "paths": ["docs/guide/intro.md"],
+      "expected": {
+        "risk": "R0",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["docs/guide/intro.md"]
+      }
+    },
+    {
+      "id": "r0-windows-docs",
+      "description": "Windows separators and a lead .\\ normalize before matching.",
+      "paths": [".\\docs\\sub\\note.md"],
+      "expected": {
+        "risk": "R0",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["docs/sub/note.md"]
+      }
+    },
+    {
+      "id": "r0-root-markdown-globstar",
+      "description": "Top-level Markdown under an arbitrary directory matches **/*.md.",
+      "paths": ["assets/notes/deep.md"],
+      "expected": {
+        "risk": "R0",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["assets/notes/deep.md"]
+      }
+    },
+    {
+      "id": "r0-readme-zh",
+      "description": "The non-English README is R0 rather than R3.",
+      "paths": ["README.zh-CN.md"],
+      "expected": {
+        "risk": "R0",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["README.zh-CN.md"]
+      }
+    },
+    {
+      "id": "r1-tests",
+      "description": "Root test files are R1.",
+      "paths": ["tests/test_policy.py"],
+      "expected": {
+        "risk": "R1",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["tests/test_policy.py"]
+      }
+    },
+    {
+      "id": "r1-nested-tests",
+      "description": "Nested test files match tests/**.",
+      "paths": ["tests/unit/deep/test_x.py"],
+      "expected": {
+        "risk": "R1",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["tests/unit/deep/test_x.py"]
+      }
+    },
+    {
+      "id": "r1-windows-tests",
+      "description": "Windows-separated test paths normalize before R1 matching.",
+      "paths": ["tests\\unit\\test_y.py"],
+      "expected": {
+        "risk": "R1",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["tests/unit/test_y.py"]
+      }
+    },
+    {
+      "id": "r2-rfc-markdown",
+      "description": "RFC Markdown is R2, taking precedence over R0 docs Markdown.",
+      "paths": ["docs/rfc/0001-change.md"],
+      "expected": {
+        "risk": "R2",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["docs/rfc/0001-change.md"]
+      }
+    },
+    {
+      "id": "r2-rfc-nested",
+      "description": "Nested RFC paths match docs/rfc/**.",
+      "paths": ["docs/rfc/archive/0002.md"],
+      "expected": {
+        "risk": "R2",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["docs/rfc/archive/0002.md"]
+      }
+    },
+    {
+      "id": "r3-readme",
+      "description": "README.md is R3, taking precedence over R0.",
+      "paths": ["README.md"],
+      "expected": {
+        "risk": "R3",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["README.md"]
+      }
+    },
+    {
+      "id": "r3-status",
+      "description": "The status document is R3.",
+      "paths": ["docs/status.md"],
+      "expected": {
+        "risk": "R3",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["docs/status.md"]
+      }
+    },
+    {
+      "id": "r3-design-markdown",
+      "description": "Design Markdown under docs/design is R3.",
+      "paths": ["docs/design/architecture.md"],
+      "expected": {
+        "risk": "R3",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["docs/design/architecture.md"]
+      }
+    },
+    {
+      "id": "r3-reviews",
+      "description": "Review Markdown under docs/reviews is R3.",
+      "paths": ["docs/reviews/2026-11-23-external-review.md"],
+      "expected": {
+        "risk": "R3",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["docs/reviews/2026-11-23-external-review.md"]
+      }
+    },
+    {
+      "id": "c0-src",
+      "description": "Source files are C0.",
+      "paths": ["src/change_harness/policy.py"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["src/change_harness/policy.py"]
+      }
+    },
+    {
+      "id": "c0-windows-src",
+      "description": "Windows-separated source paths normalize and remain C0.",
+      "paths": [".\\src\\change_harness\\policy.py"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["src/change_harness/policy.py"]
+      }
+    },
+    {
+      "id": "c0-policy-file",
+      "description": "Policy files are C0.",
+      "paths": ["policies/change-harness.policy.json"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["policies/change-harness.policy.json"]
+      }
+    },
+    {
+      "id": "c0-root-dir",
+      "description": "Root trust material is C0 via root/**.",
+      "paths": ["root/trust-policy.json"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["root/trust-policy.json"]
+      }
+    },
+    {
+      "id": "c0-spec",
+      "description": "Spec paths are C0.",
+      "paths": ["spec/schemas/v1/policy.json"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["spec/schemas/v1/policy.json"]
+      }
+    },
+    {
+      "id": "c0-scripts",
+      "description": "Script paths are C0.",
+      "paths": ["scripts/policy_parity.py"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["scripts/policy_parity.py"]
+      }
+    },
+    {
+      "id": "c0-workflow",
+      "description": "GitHub workflow paths are C0.",
+      "paths": [".github/workflows/ci.yml"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [".github/workflows/ci.yml"]
+      }
+    },
+    {
+      "id": "c0-precedence-mixed",
+      "description": "A C0 path wins over an R0 docs path and only C0 matches are reported.",
+      "paths": ["docs/guide/intro.md", "src/change_harness/policy.py"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["src/change_harness/policy.py"]
+      }
+    },
+    {
+      "id": "c0-precedence-readme-makefile",
+      "description": "A C0 Makefile wins over an R3 README.",
+      "paths": ["README.md", "Makefile"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["Makefile"]
+      }
+    },
+    {
+      "id": "c0-pth-globstar",
+      "description": "Nested .pth files match the globstar C0 rule.",
+      "paths": ["pkg/vendor/x.pth"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["pkg/vendor/x.pth"]
+      }
+    },
+    {
+      "id": "c0-conftest-root",
+      "description": "A root conftest.py is C0.",
+      "paths": ["conftest.py"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["conftest.py"]
+      }
+    },
+    {
+      "id": "c0-conftest-nested",
+      "description": "A nested conftest.py matches **/conftest.py and is C0.",
+      "paths": ["a/b/conftest.py"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["a/b/conftest.py"]
+      }
+    },
+    {
+      "id": "c0-pytest-config",
+      "description": "pytest.ini, tox.ini, and setup.cfg are all C0.",
+      "paths": ["pytest.ini", "tox.ini", "setup.cfg"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["pytest.ini", "tox.ini", "setup.cfg"]
+      }
+    },
+    {
+      "id": "c0-pyproject",
+      "description": "pyproject.toml is C0.",
+      "paths": ["pyproject.toml"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["pyproject.toml"]
+      }
+    },
+    {
+      "id": "c0-requirements-glob",
+      "description": "requirements*.txt files are C0.",
+      "paths": ["requirements-dev.txt"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["requirements-dev.txt"]
+      }
+    },
+    {
+      "id": "c0-root-glob",
+      "description": "Any file under root/ is C0 via the directory globstar.",
+      "paths": ["root/anything.txt"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["root/anything.txt"]
+      }
+    },
+    {
+      "id": "default-unknown",
+      "description": "An unmatched path falls through to the C0 default with no matched rule.",
+      "paths": ["unknown/area/file.xyz"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": false,
+        "matched_paths": []
+      }
+    },
+    {
+      "id": "default-dockerfile",
+      "description": "Dockerfile is unmatched and therefore C0 by default.",
+      "paths": ["Dockerfile"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": false,
+        "matched_paths": []
+      }
+    },
+    {
+      "id": "empty-paths",
+      "description": "An empty change set falls through to the C0 default.",
+      "paths": [],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": false,
+        "matched_paths": []
+      }
+    },
+    {
+      "id": "rename-old-src",
+      "description": "With --no-renames the explicit old src path still forces C0.",
+      "paths": ["src/change_harness/policy.py", "lib/policy.py"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["src/change_harness/policy.py"]
+      }
+    },
+    {
+      "id": "rename-old-truth-doc",
+      "description": "The explicit old docs/status.md path still forces R3 after a move.",
+      "paths": ["docs/status.md", "docs/notes/status.md"],
+      "expected": {
+        "risk": "R3",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["docs/status.md"]
+      }
+    },
+    {
+      "id": "rename-old-design-doc",
+      "description": "The explicit old docs/design path still forces R3 after a move.",
+      "paths": ["docs/design/old.md", "docs/archive/old.md"],
+      "expected": {
+        "risk": "R3",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["docs/design/old.md"]
+      }
+    },
+    {
+      "id": "rename-old-test",
+      "description": "Both explicit paths of a moved test file remain R1.",
+      "paths": ["tests/legacy_test.py", "tests/new_test.py"],
+      "expected": {
+        "risk": "R1",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["tests/legacy_test.py", "tests/new_test.py"]
+      }
+    },
+    {
+      "id": "markdown-globstar-nested",
+      "description": "Deeply nested Markdown matches **/*.md and is R0.",
+      "paths": ["deep/nested/README-notes.md"],
+      "expected": {
+        "risk": "R0",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["deep/nested/README-notes.md"]
+      }
+    }
+  ]
+}
