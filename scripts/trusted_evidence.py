@@ -162,8 +162,19 @@ def main() -> int:
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         actual_tree = ""
-    if actual_tree and subject.get("tree_sha") != actual_tree:
-        errors.append("raw evidence tree_sha mismatch")
+    if not actual_tree:
+        errors.append("trusted verifier could not resolve the head tree")
+    try:
+        actual_patch = "sha256:" + hashlib.sha256(
+            subprocess.run(
+                ["git", "diff", "--binary", args.base, args.head],
+                check=True,
+                capture_output=True,
+            ).stdout
+        ).hexdigest()
+    except (OSError, subprocess.CalledProcessError):
+        actual_patch = ""
+        errors.append("trusted verifier could not compute the patch digest")
     policy = load_policy(args.policy)
     decision = classify(paths, policy)
     if decision["risk"] != "R0":
@@ -212,29 +223,78 @@ def main() -> int:
         print(json.dumps({"ok": False, "errors": errors}, indent=2))
         return 1
 
-    evidence = dict(raw)
-    evidence["bundle_id"] = str(uuid.uuid4())
-    evidence["nonce"] = uuid.uuid4().hex
-    evidence["policy"] = {
-        "bundle_digest": digest(policy),
-        "engine_version": "trusted-policy-v0.1",
-        "risk_class": decision["risk"],
-    }
-    evidence["contract_digest"] = digest({"intent": f"CI evidence for {args.pr}", "risk_class": decision["risk"], "paths": paths})
-    evidence["tests"] = {
-        "ran_on_head": True,
-        "trusted_test_set": True,
-        "test_files_changed": False,
-        **tests,
-    }
-    evidence["execution"] = {
-        **evidence.get("execution", {}),
-        "commands": [{"argv": shlex.split(command, posix=os.name != "nt"), "exit_code": 0 if tests["failed"] == 0 else 1}],
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    evidence = {
+        "schema": "change-harness/evidence-bundle/v0.1",
+        "bundle_id": str(uuid.uuid4()),
+        "nonce": uuid.uuid4().hex,
+        "repo": args.repo,
+        "change_id": args.pr,
+        "contract_digest": digest({"intent": f"CI evidence for {args.pr}", "risk_class": decision["risk"], "paths": paths}),
+        "subject": {
+            "base_sha": args.base,
+            "head_sha": args.head,
+            "tree_sha": actual_tree,
+            "patch_digest": actual_patch,
+        },
+        "policy": {
+            "bundle_digest": digest(policy),
+            "engine_version": "trusted-policy-v0.1",
+            "risk_class": decision["risk"],
+        },
+        "producer": {
+            "seat": "verifier",
+            "principal": "service:change-harness",
+            "vendor": "change-harness",
+            "model": "trusted-evidence",
+            "framework": "change-harness",
+        },
+        "verifier": {
+            "id": "trusted-evidence",
+            "version": "0.1",
+            "kind": "ci",
+            "independence": "main-controlled",
+        },
+        "execution": {
+            "runner_id": "main-verifier",
+            "started_at": now,
+            "ended_at": now,
+            "commands": [
+                {
+                    "argv": shlex.split(command, posix=os.name != "nt"),
+                    "exit_code": 0 if tests["failed"] == 0 else 1,
+                }
+            ],
+        },
+        "ci_oidc": {
+            key: oidc.get(key)
+            for key in (
+                "issuer",
+                "subject",
+                "repo_id",
+                "run_id",
+                "attempt",
+                "workflow_ref",
+                "ref",
+                "sha",
+                "repository",
+                "event_name",
+                "verified",
+            )
+        },
+        "gate_verdict": {"verdict": "PASS", "computed_at": now},
+        "tests": {
+            "ran_on_head": True,
+            "trusted_test_set": True,
+            "test_files_changed": False,
+            **tests,
+        },
+        "verdict": "PASS",
+        "signatures": [],
+        "created_at": now,
     }
     if verification is not None:
         evidence["verification"] = verification
-    evidence["verdict"] = "PASS"
-    evidence["signatures"] = []
     args.out_evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": True, "risk": decision["risk"], "out": str(args.out_evidence)}, indent=2))
     return 0
