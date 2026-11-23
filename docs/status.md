@@ -38,12 +38,12 @@ Evidence/permit keys and the App secret are provisioned in Actions. The root-sig
 
 ## Blockers
 
-- P1 limits: per-run ledger, no merge_group, no RootApproval automation, raw tests not independently attested. See docs/reviews/2026-11-22-trusted-verifier-p0.md.
+- P1 limits: merge-group revalidation, RootApproval automation, independent hidden tests, and agent quorum are not implemented. Trusted tests now rerun in the no-key phase; the merge-event ledger is persistent, permit consumption remains per-run.
 - Required verdict and auto-merge are active. The report is signed; remaining limits are per-run ledger, no merge_group, no RootApproval automation, and raw test evidence.
 
 ## Decisions
 
-- L5 all-risk auto-merge in red mode, no blocking launch gate.
+- Preview: R0-only auto-merge; R1-R3 rejected pending agent quorum and independent attestation; no blocking launch gate.
 - One repository; embedded `root/`; solo 1-of-1 root.
 - Repository is private until the M3/M4 baseline is ready.
 - A1: cosign key-based evidence signatures; root certifies evidence/permit public keys.
@@ -123,3 +123,5 @@ Trusted-test smoke: verdict reruns tests and replaces raw counts; expected auto-
 OIDC job separation: tests run without id-token; attest job on main injects the run-bound token.
 
 Attest-job smoke: evidence tests run without id-token; main attest job injects token; expected auto-merge.
+
+Truth-doc protection: README/SECURITY/status/plan/roadmap/reviews are R3 after the R0-only change; review and status text now matches enforced behavior.

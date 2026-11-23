@@ -58,8 +58,13 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(result["risk"], "C0")
 
     def test_change_docs_are_r0(self) -> None:
-        result = classify(["docs/status.md"], load_policy(CHANGE_POLICY))
+        result = classify(["docs/ordinary.md"], load_policy(CHANGE_POLICY))
         self.assertEqual(result["risk"], "R0")
+
+    def test_change_truth_docs_are_r3(self) -> None:
+        for path in ("README.md", "docs/status.md", "docs/plan.json", "docs/reviews/x.md"):
+            with self.subTest(path=path):
+                self.assertEqual(classify([path], load_policy(CHANGE_POLICY))["risk"], "R3")
 
     def test_globstar_conftest(self) -> None:
         result = classify(["a/b/conftest.py"], load_policy(CHANGE_POLICY))

@@ -40,7 +40,12 @@
   ],
   "r3": [
     "docs/design/**",
-    "docs/review/**"
+    "docs/review/**",
+    "docs/reviews/**",
+    "docs/status.md",
+    "docs/plan.json",
+    "docs/roadmap.md",
+    "README.md"
   ],
   "r2": [
     "docs/rfc/**"
