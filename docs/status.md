@@ -153,3 +153,4 @@ Authority target: ADR 0002 chooses R0-R3 agent-native admission via signed quoru
 Trusted provenance: signed evidence now rebuilds producer/verifier/execution/subject from main-controlled allowlisted values and recomputes the patch digest.
 
 Admission shadow binding: when evidence carries an admission shadow, the signed permit carries its canonical digest and ok flag; verify requires a matching digest and a passing admission. Admission remains non-authorizing and never permits a merge.
+Expected test IDs wired into trusted tests; admission authority bound into permit; R1 profile defined but ceiling remains R0.

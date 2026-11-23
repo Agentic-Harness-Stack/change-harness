@@ -68,3 +68,5 @@ Prior-art execution: in-toto Statement wrapper implemented; OPA/SPIFFE/TUF/merge
 Latest integration: prior-art primitives (in-toto, DSSE, IdentityPort, MergeQueuePort, policy parity) merged; gate still R0-only.
 
 Recent integration: community/spec/docs baselines; recursive gate pins; end-to-end admission composition test (test-only trust port, no merge authority).
+
+VS-1 prerequisites landed: expected/actual test IDs, admission authority bound into permit, and an R1 tests-only profile defined while ceiling stays R0.
