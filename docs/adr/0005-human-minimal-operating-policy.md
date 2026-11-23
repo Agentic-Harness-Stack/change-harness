@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed; requires root approval. It is the recommended operating policy for reaching agent-native admission without per-PR human involvement.
+Accepted by owner delegation on 2026-11-23 as the default operating policy. Root-key and environment provisioning remain one-time root/admin actions.
 
 ## Principles
 
@@ -16,10 +16,11 @@ Proposed; requires root approval. It is the recommended operating policy for rea
 
 ### Secrets
 
-- Use a protected GitHub Environment (proposed name: `admission`) with deployment restricted to `main`.
+- Use a protected GitHub Environment named `admission` with deployment restricted to `main`.
 - Move App/evidence/permit/merger secrets into the environment; delete repository-scoped copies.
 - Do not require per-PR environment reviewers, because that reintroduces human gating.
 - Long-term: replace static keys with an external signer/KMS over OIDC federation.
+- No required environment reviewers; human approval must not be reintroduced per PR.
 
 ### Root and grants
 
@@ -70,6 +71,14 @@ First target is R1 tests-only. R2/R3 remain closed until their prerequisites are
 - Daily failure freezes new auto-merge; weekly failure blocks release promotion.
 - A budget breaker freezes automation before cost overrun.
 - Emergency root break-glass is recorded in the ledger.
+
+## Decided defaults
+
+- R1 scope: tests-only, one independent signed agent.
+- Hidden tests: main-controlled hidden test directory/runner, not PR-writable; hidden-test changes are C0.
+- Agent roster: Kilo, Workbuddy, Qwen, Doubao, OpenClaw; one cosign key per agent; root-signed registry.
+- Merge queue: provider-neutral serial candidate first; GitHub/GitLab are adapters.
+- C0-critical: root, trust policy, keys, gate/verifier, agent permissions, workflows; C0-scoped: root-signed grant + quorum.
 
 ## One-time human actions
 
