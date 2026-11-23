@@ -96,6 +96,8 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 
 **v0.1 preview:** GitHub.com, R0-only auto-merge containment, C0 root-only, no deploy/release automation, experimental red mode, no blocking launch gate. R1-R3 auto-merge is not enabled until agent quorum and independent attestation land.
 
+**Target architecture:** R0-R3 agent-native admission with signed agent quorum and standing grants; C0-critical remains per-change root. See `docs/adr/0002-agent-native-authority.md`. R0-only is temporary containment, not the target.
+
 **Not in v0.1:** GitLab/Gerrit implementation, auto-deploy/release, dashboard, multi-tenant SaaS, custom crypto/signing, custom merge queue.
 
 ## Repository layout

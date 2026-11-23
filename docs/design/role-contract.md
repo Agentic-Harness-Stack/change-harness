@@ -23,7 +23,7 @@ Change Harness governs **which roles process a change and what evidence they mus
 | R0 | 0 | verifier + adjudicator + merger |
 | R1 | 1 independent reviewer | verifier + adjudicator + merger |
 | R2 | 2 independent reviewers | verifier + adjudicator + merger |
-| R3 | 2 independent reviewers | root approval before merge |
+| R3 | 2 independent reviewers | root authority via signed standing grant; per-change root only for C0-critical |
 | C0 | 0 | root approval; never auto-merge |
 
 Reviewers must be distinct from the author and fixer, and must differ in vendor, model family, framework, and context. Attestations bind repository, change id, base/head, policy, and expiry. The authority set is hashed into the permit.

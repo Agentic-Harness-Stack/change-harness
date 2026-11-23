@@ -4,7 +4,7 @@ Goal: minimize human involvement. Root signs the constitution and scoped grants;
 
 ## Layers
 
-- **R0-R3**: existing L5 path, no human per PR.
+- **R0-R3**: agent-native path; no human per PR. R3 uses a root-signed standing grant plus independent agent attestations.
 - **C0-scoped**: allowed only inside a root-signed standing grant, with two independent agent seats and deterministic evidence.
 - **C0-critical**: gate/verifier/root/signing keys/agent permissions/required checks. Per-change root signature or explicit root bypass. Never self-authorized by an agent.
 
@@ -51,5 +51,6 @@ forbidden_paths:
 3. Add agent review checks for qianwen/workbuddy; store attestations in evidence.
 4. Extend false-result drills: no grant, expired grant, wrong path, same-vendor seats, self-approval.
 5. Keep C0-critical root-only.
+6. Target decision: `docs/adr/0002-agent-native-authority.md`.
 
 This is the minimal-human path; it does not remove root.

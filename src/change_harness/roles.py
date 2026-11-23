@@ -144,7 +144,7 @@ _RISK_PROFILES = {
         (
             "R3 requires 2 independent reviewers.",
             "verifier, adjudicator, and merger are required.",
-            "root approval is required before merge.",
+            "root authority or a signed standing grant is required before merge.",
         ),
     ),
     "C0": _RiskProfile(
