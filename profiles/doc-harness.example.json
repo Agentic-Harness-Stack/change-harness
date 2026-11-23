@@ -1,0 +1,108 @@
+{
+  "schema": "change-harness/verification-profile/v0.1",
+  "project": "doc-harness",
+  "phases": {
+    "static": {
+      "command": "make lint && make type && make imports",
+      "timeout": 600
+    },
+    "build": {
+      "command": "uv build --all-packages",
+      "timeout": 600
+    },
+    "unit": {
+      "command": "make test",
+      "timeout": 600
+    },
+    "contract": {
+      "command": "uv run python scripts/export_schema.py && git diff --exit-code schema/",
+      "timeout": 600
+    },
+    "runtime": {
+      "command": "make demo",
+      "timeout": 600
+    },
+    "supply_chain": {
+      "command": "make privacy && make licenses && make check-rules",
+      "timeout": 600
+    },
+    "benchmark": {
+      "command": "make bench",
+      "timeout": 1800
+    },
+    "docs": {
+      "command": "make check-ci",
+      "timeout": 900
+    }
+  },
+  "cadences": {
+    "verify": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime",
+      "supply_chain",
+      "docs"
+    ],
+    "merge": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime",
+      "supply_chain",
+      "benchmark",
+      "docs"
+    ],
+    "daily": [
+      "merge"
+    ],
+    "weekly": [
+      "daily"
+    ]
+  },
+  "risks": {
+    "R0": [
+      "docs"
+    ],
+    "R1": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime",
+      "supply_chain"
+    ],
+    "R2": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime",
+      "supply_chain",
+      "benchmark"
+    ],
+    "R3": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime",
+      "supply_chain",
+      "benchmark",
+      "docs"
+    ],
+    "C0": [
+      "supply_chain"
+    ]
+  },
+  "capability": {
+    "build": true,
+    "unit": true,
+    "runtime": true,
+    "e2e": false,
+    "nonfunctional": true
+  },
+  "autonomy_ceiling": "R1"
+}

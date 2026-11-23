@@ -1,0 +1,124 @@
+{
+  "schema": "change-harness/verification-profile/v0.1",
+  "project": "zeren",
+  "phases": {
+    "static": {
+      "command": "make lint && make validate && make design-check",
+      "timeout": 600
+    },
+    "build": {
+      "command": "uv build",
+      "timeout": 600
+    },
+    "unit": {
+      "command": "make test",
+      "timeout": 600
+    },
+    "contract": {
+      "command": "make validate && uvx --from openapi-spec-validator openapi-spec-validator spec/openapi/v1/control-plane.yaml",
+      "timeout": 600
+    },
+    "runtime": {
+      "command": "make smoke-api",
+      "timeout": 900,
+      "junit": "reports/smoke-api.xml"
+    },
+    "integration": {
+      "command": "make integration",
+      "timeout": 1200
+    },
+    "e2e": {
+      "command": "make e2e && make demo && make vertical-slice",
+      "timeout": 1800
+    },
+    "attack": {
+      "command": "make attack-lab",
+      "timeout": 1200
+    },
+    "benchmark": {
+      "command": "make benchmark",
+      "timeout": 1800
+    },
+    "supply_chain": {
+      "command": "make license-check && make release-check",
+      "timeout": 600
+    },
+    "docs": {
+      "command": "make docs-check",
+      "timeout": 600
+    }
+  },
+  "cadences": {
+    "verify": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime",
+      "docs"
+    ],
+    "merge": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime",
+      "integration",
+      "e2e",
+      "attack",
+      "supply_chain",
+      "docs"
+    ],
+    "daily": [
+      "merge",
+      "benchmark"
+    ],
+    "weekly": [
+      "daily"
+    ]
+  },
+  "risks": {
+    "R0": [
+      "docs"
+    ],
+    "R1": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime"
+    ],
+    "R2": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime",
+      "integration",
+      "attack"
+    ],
+    "R3": [
+      "static",
+      "build",
+      "unit",
+      "contract",
+      "runtime",
+      "integration",
+      "e2e",
+      "attack",
+      "benchmark",
+      "supply_chain"
+    ],
+    "C0": [
+      "supply_chain"
+    ]
+  },
+  "capability": {
+    "build": true,
+    "unit": true,
+    "runtime": true,
+    "e2e": true,
+    "nonfunctional": true
+  },
+  "autonomy_ceiling": "R2"
+}
