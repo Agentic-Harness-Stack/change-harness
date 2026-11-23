@@ -104,12 +104,15 @@ class PolicyTests(unittest.TestCase):
             "gitlab_forge",
             "cli",
             "report",
-            "merge_queue",
         ):
             with self.subTest(module=module):
                 result = classify([f"src/change_harness/{module}.py"], policy)
                 self.assertEqual(result["risk"], "R2")
                 self.assertFalse(result["c0"])
+
+    def test_change_merge_queue_is_c0(self) -> None:
+        result = classify(["src/change_harness/merge_queue.py"], load_policy(CHANGE_POLICY))
+        self.assertEqual(result["risk"], "C0")
 
     def test_change_c0_critical_paths_are_c0(self) -> None:
         policy = load_policy(CHANGE_POLICY)
