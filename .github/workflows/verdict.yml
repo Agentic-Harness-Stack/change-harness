@@ -69,9 +69,18 @@ jobs:
           echo "pr=$PR" >> "$GITHUB_OUTPUT"
           echo "PR=$PR" >> "$GITHUB_ENV"
           echo "BASE=$BASE" >> "$GITHUB_ENV"
-          echo "HEAD=$HEAD_SHA" >> "$GITHUB_ENV"
-          git fetch --no-tags --force origin "$BASE" "$HEAD"
-          git diff --name-only --no-renames "$BASE" "$HEAD" | jq -R -s 'split("\n") | map(select(length>0)) | map({filename:.})' > "$RUNNER_TEMP/files.json"
+          echo "PR_HEAD_SHA=$PR_HEAD" >> "$GITHUB_ENV"
+          git fetch --no-tags --force origin "$BASE" "$PR_HEAD"
+          git cat-file -e "$BASE^{commit}"
+          git cat-file -e "$PR_HEAD^{commit}"
+          git diff --name-only --no-renames "$BASE" "$PR_HEAD" > "$RUNNER_TEMP/files.txt"
+          jq -R -s 'split("\n") | map(select(length>0)) | map({filename:.})' < "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/files.json"
+          TOTAL_FILES=$(jq 'length' "$RUNNER_TEMP/files.json")
+          CHANGED_FILES=$(echo "$PR_JSON" | jq -r '.changed_files')
+          if [ "$TOTAL_FILES" -ne "$CHANGED_FILES" ] || [ "$TOTAL_FILES" -ge 3000 ]; then
+            echo "PR file list truncated or at cap: fetched $TOTAL_FILES of $CHANGED_FILES"
+            exit 1
+          fi
           ARTIFACT_ID=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" | jq -r '.artifacts[] | select(.name=="evidence-raw") | .id' | head -1)
           if [ -z "$ARTIFACT_ID" ]; then echo "raw evidence artifact missing"; exit 1; fi
@@ -87,7 +96,7 @@ jobs:
             --repo "${{ github.repository }}" \
             --pr "$PR" \
             --base "$BASE" \
-            --head "$HEAD" \
+            --head "$PR_HEAD_SHA" \
             --policy policies/change-harness.policy.json \
             --out-evidence "$RUNNER_TEMP/evidence.json" \
             --out-report "$RUNNER_TEMP/report.json" || true
