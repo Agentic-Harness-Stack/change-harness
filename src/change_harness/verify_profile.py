@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
+from .artifact import collect_artifacts
 from .runtime import run_runtime
 from .verification import PhaseResult, VerificationProfile, evaluate, plan
 
@@ -19,6 +20,7 @@ def run_profile(
     head_sha: str | None = None,
     out: Path,
     phase_dir: Path | None = None,
+    artifacts: Iterable[Path | str] = (),
 ) -> dict[str, Any]:
     planned = plan(profile, cadence, risk)
     if not planned.ok:
@@ -47,7 +49,22 @@ def run_profile(
         results[name] = PhaseResult(name, passed, detail)
         raw[name] = result
 
+    artifact_error = ""
+    try:
+        artifact_manifest = collect_artifacts(
+            artifacts,
+            head_sha=head_sha,
+        )
+    except ValueError as exc:
+        artifact_manifest = None
+        artifact_error = str(exc)
     report = evaluate(profile, planned, results)
+    if artifact_manifest is not None:
+        report["artifact_manifest"] = artifact_manifest.to_dict()
+        report["artifact_digest"] = artifact_manifest.digest
+    else:
+        report["artifact_error"] = artifact_error
+        report["passed"] = False
     report["phase_results"] = {
         name: {"passed": result.passed, "detail": result.detail} for name, result in results.items()
     }

@@ -14,3 +14,7 @@ Profiles are JSON in this MVP because the repository is dependency-free. YAML lo
 ## Execution
 
 `python -m change_harness.cli verify-profile --file <profile.json> --cadence verify --risk R1 --workdir . --head <sha> --out verification.json` runs the selected phases, writes per-phase runtime evidence, and emits a unified report with `passed`, `missing`, `failed`, and `authorizes_merge: false`. Artifact digest binding and merge-queue wiring remain follow-up work.
+
+## Artifacts
+
+`verify-profile --artifact <path>` records a deterministic artifact manifest and `artifact_digest` in the verification report. The digest is over name/kind/path/digest/size and head binding; missing or duplicate artifacts fail closed.
