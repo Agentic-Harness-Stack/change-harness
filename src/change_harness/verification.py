@@ -193,6 +193,7 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
     missing = sorted(set(missing))
     failed = sorted(set(failed))
     return {
+        "schema": "change-harness/verification-report/v0.1",
         "project": profile.project,
         "cadence": plan_value.cadence,
         "risk": plan_value.risk,

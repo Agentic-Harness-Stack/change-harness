@@ -52,6 +52,8 @@ def build_permit(
         "installation_id": installation_id,
         "check_run_id": check_run_id,
         "ci_oidc": bundle["ci_oidc"],
+        "verification_digest": bundle.get("verification", {}).get("report_digest", ""),
+        "artifact_digest": bundle.get("verification", {}).get("artifact_digest", ""),
         "test_set_digest": bundle.get("test_set_digest", ""),
         "signatures": [],
     }

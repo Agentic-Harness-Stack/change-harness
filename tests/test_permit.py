@@ -31,6 +31,19 @@ class PermitTests(unittest.TestCase):
         permit = build_permit(make_bundle(), now=NOW)
         self.assertLessEqual(set(permit["ci_oidc"]), allowed)
 
+    def test_verification_binding(self) -> None:
+        bundle = make_bundle()
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "7" * 64,
+            "cadence": "verify",
+            "risk": "R1",
+            "passed": True,
+            "artifact_digest": "sha256:" + "8" * 64,
+        }
+        permit = build_permit(bundle, now=NOW)
+        self.assertEqual(permit["verification_digest"], bundle["verification"]["report_digest"])
+        self.assertEqual(permit["artifact_digest"], bundle["verification"]["artifact_digest"])
+
     def test_custom_ttl_and_ref(self) -> None:
         permit = build_permit(make_bundle(), now=NOW, ttl_seconds=30, merge_group_ref="refs/heads/queue/x")
         self.assertEqual(permit["expires_at"], "2026-11-22T00:00:30Z")

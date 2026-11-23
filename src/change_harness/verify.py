@@ -65,6 +65,12 @@ def verify_documents(
         errors.append("bundle CI OIDC does not match permit")
     if bundle.get("test_set_digest") and bundle.get("test_set_digest") != permit.get("test_set_digest"):
         errors.append("bundle test_set_digest does not match permit")
+    if bundle.get("verification"):
+        verification = bundle["verification"]
+        if verification.get("report_digest") != permit.get("verification_digest"):
+            errors.append("bundle verification digest does not match permit")
+        if verification.get("artifact_digest") != permit.get("artifact_digest"):
+            errors.append("bundle artifact digest does not match permit")
     if permit.get("phase") != "consumption":
         errors.append("permit phase is not consumption")
     if permit.get("risk_class") == "C0":

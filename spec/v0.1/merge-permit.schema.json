@@ -51,6 +51,8 @@
       }
     },
     "test_set_digest": {"type": "string"},
+    "verification_digest": {"type": "string"},
+    "artifact_digest": {"type": "string"},
     "integrator": {"type": "string"},
     "upstreams": {"type": "object", "additionalProperties": {"type": "string"}},
     "signatures": {
