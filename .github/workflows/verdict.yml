@@ -139,12 +139,12 @@ jobs:
           git fetch --no-tags --force origin "$BASE" "$PR_HEAD"
           git cat-file -e "$BASE^{commit}"
           git cat-file -e "$PR_HEAD^{commit}"
-          git diff --name-only -z --no-renames "$BASE" "$PR_HEAD" > "$RUNNER_TEMP/files.z"
-          python3 scripts/diff_paths.py "$RUNNER_TEMP/files.z" "$RUNNER_TEMP/files.json"
-          TOTAL_FILES=$(jq 'length' "$RUNNER_TEMP/files.json")
+          git diff --name-status -z --find-renames "$BASE" "$PR_HEAD" > "$RUNNER_TEMP/files.z"
+          python3 scripts/diff_paths.py --name-status "$RUNNER_TEMP/files.z" "$RUNNER_TEMP/files.json"
+          LOGICAL_FILES=$(jq 'length' "$RUNNER_TEMP/files.json")
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '.changed_files')
-          if [ "$TOTAL_FILES" -ne "$CHANGED_FILES" ] || [ "$TOTAL_FILES" -ge 3000 ]; then
-            echo "PR file list truncated or at cap: fetched $TOTAL_FILES of $CHANGED_FILES"
+          if [ "$LOGICAL_FILES" -ne "$CHANGED_FILES" ] || [ "$LOGICAL_FILES" -ge 3000 ]; then
+            echo "PR file count mismatch or at cap: logical $LOGICAL_FILES vs API $CHANGED_FILES"
             exit 1
           fi
 
