@@ -54,6 +54,10 @@ _AUTHORITY_FIELDS = (
     "issued_at",
     "expires_at",
     "signature",
+    "tree_sha",
+    "policy_digest",
+    "evidence_bundle_digest",
+    "grant_id",
 )
 
 
@@ -107,6 +111,10 @@ class Attestation:
     issued_at: str
     expires_at: str
     signature: str
+    tree_sha: str | None = None
+    policy_digest: str | None = None
+    evidence_bundle_digest: str | None = None
+    grant_id: str | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -128,6 +136,14 @@ class Attestation:
             raise ValueError("verdict must be APPROVE or REJECT")
         _parse_utc(self.issued_at, "issued_at")
         _parse_utc(self.expires_at, "expires_at")
+        if self.tree_sha is not None:
+            _require_sha(self.tree_sha, "tree_sha")
+        for name in ("policy_digest", "evidence_bundle_digest"):
+            value = getattr(self, name)
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"{name} must be a string")
+        if self.grant_id is not None:
+            _require_text(self.grant_id, "grant_id")
 
 
 @dataclass(frozen=True)
@@ -301,6 +317,10 @@ def verify_quorum(
     now: datetime | str,
     registry: SeatRegistry | None = None,
     require_registry: bool = False,
+    tree_sha: str | None = None,
+    policy_digest: str | None = None,
+    evidence_bundle_digest: str | None = None,
+    grant_id: str | None = None,
 ) -> QuorumResult:
     """Verify that attestations form an independent approving quorum.
 
@@ -391,6 +411,27 @@ def verify_quorum(
                     attestation.attestation_id,
                     REASON_EXPIRED,
                     "attestation is expired",
+                )
+            )
+            continue
+
+        bindings = (
+            ("tree_sha", attestation.tree_sha, tree_sha),
+            ("policy_digest", attestation.policy_digest, policy_digest),
+            ("evidence_bundle_digest", attestation.evidence_bundle_digest, evidence_bundle_digest),
+            ("grant_id", attestation.grant_id, grant_id),
+        )
+        binding_errors = [
+            name
+            for name, actual, expected in bindings
+            if expected is not None and actual != expected
+        ]
+        if binding_errors:
+            rejections.append(
+                Rejection(
+                    attestation.attestation_id,
+                    "BINDING_MISMATCH",
+                    "attestation binding mismatch: " + ", ".join(binding_errors),
                 )
             )
             continue
