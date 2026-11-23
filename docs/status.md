@@ -103,3 +103,5 @@ P0-02 partial: evidence tests run from base-tree tests against head src, not PR-
 Base-tree test smoke: base tests run against head src; permit consume/merge remains active.
 
 P0-02 OIDC: PR job requests GitHub OIDC; inspect job verifies JWKS/aud/repo/head before sanitized evidence.
+
+OIDC smoke: live evidence token must verify via GitHub JWKS before verdict.
