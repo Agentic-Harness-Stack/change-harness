@@ -87,3 +87,5 @@ C0 standing-grant/agent-quorum design added; root signs grants, not every C0 PR.
 Standing-grant parser/tests and root signing script added; activation waits for agent-quorum enforcement and a signed grant.
 
 P0-04 fix: merge failure exits nonzero, actual landed tree is verified and recorded; matcher/schema drift fixed.
+
+Landed-tree ledger smoke: actual merge commit tree is verified and recorded.
