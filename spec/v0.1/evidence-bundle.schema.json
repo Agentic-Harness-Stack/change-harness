@@ -102,6 +102,23 @@
         }
       }
     },
+    "admission": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "ok", "risk", "selected", "required", "missing", "reasons", "authorizes_merge", "authority_set_hash", "verification_passed"],
+      "properties": {
+        "schema": {"const": "change-harness/admission-shadow/v0.1"},
+        "ok": {"type": "boolean"},
+        "risk": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+        "selected": {"type": "array", "items": {"type": "string"}},
+        "required": {"type": "array", "items": {"type": "string"}},
+        "missing": {"type": "array", "items": {"type": "string"}},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "authorizes_merge": {"const": false},
+        "authority_set_hash": {"type": "string"},
+        "verification_passed": {"type": "boolean"}
+      }
+    },
     "verification": {
       "type": "object",
       "additionalProperties": false,
