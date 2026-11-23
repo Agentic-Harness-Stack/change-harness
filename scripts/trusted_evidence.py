@@ -14,8 +14,16 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from change_harness.admission import AdmissionRequest, admit_with_policy
 from change_harness.policy import classify, load_policy
+from change_harness.verification import VerificationProfile, load_profile, plan
 from change_harness.verify import digest
+
+ADMISSION_SCHEMA = "change-harness/admission-shadow/v0.1"
+DEFAULT_ADMISSION_PROFILE = (
+    Path(__file__).resolve().parents[1] / "profiles" / "change-harness.json"
+)
+SHADOW_AUTHOR = "service:change-harness"
 
 
 def parse_tests(output: str, returncode: int) -> dict:
@@ -114,6 +122,115 @@ def failure_report(repo: str, head: str, base: str, errors: list[str]) -> dict:
     return report
 
 
+def _shadow_error(risk: str, exc: BaseException) -> dict:
+    return {
+        "schema": ADMISSION_SCHEMA,
+        "ok": False,
+        "risk": str(risk).upper(),
+        "selected": [],
+        "required": [],
+        "missing": [],
+        "reasons": [f"admission shadow could not be computed: {exc}"],
+        "authorizes_merge": False,
+        "authority_set_hash": "",
+        "verification_passed": False,
+    }
+
+
+def _unique(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(values))
+
+
+def admission_shadow(
+    *,
+    profile_path: Path | str,
+    risk: str,
+    repo: str,
+    change_id: str,
+    base: str,
+    head: str,
+    tree: str,
+    paths: list[str],
+    policy: dict,
+    now: datetime | str,
+) -> dict:
+    """Record the policy-derived admission decision as a non-authorizing shadow.
+
+    The shadow is fail-closed: a profile load, admission, or verification-plan
+    error becomes an explicit ``ok: false`` record. It never authorizes a merge
+    and never grants authority, so callers must treat it as evidence only.
+    """
+    try:
+        profile: VerificationProfile = load_profile(profile_path)
+        request = AdmissionRequest(
+            risk=risk,
+            author=SHADOW_AUTHOR,
+            base_sha=base,
+            head_sha=head,
+            tree_sha=tree,
+            policy_digest=digest(policy),
+            evidence_bundle_digest=digest(
+                {
+                    "repo": repo,
+                    "change_id": change_id,
+                    "base_sha": base,
+                    "head_sha": head,
+                    "tree_sha": tree,
+                    "paths": list(paths),
+                }
+            ),
+        )
+        decision = admit_with_policy(
+            request,
+            paths=paths,
+            policy=policy,
+            available_reviewers=(),
+            attestations=(),
+            quorum_policy=None,
+            registry=None,
+            signature_verifier=None,
+            grant_verifier=None,
+            now=now,
+            profile=profile,
+        )
+    except Exception as exc:  # fail closed on any shadow computation error
+        return _shadow_error(risk, exc)
+
+    selected: list[str] = []
+    required: list[str] = []
+    missing: list[str] = []
+    plan_ok = False
+    plan_reasons: list[str] = []
+    try:
+        planned = plan(profile, "verify", risk)
+    except ValueError as exc:
+        plan_reasons.append(f"verification plan could not be computed: {exc}")
+    else:
+        selected = list(planned.selected)
+        required = list(planned.required)
+        missing = list(planned.missing)
+        plan_ok = planned.ok
+        if planned.reason:
+            plan_reasons.append(planned.reason)
+        plan_reasons.extend(
+            f"verify cadence is missing required phase: {name}" for name in planned.missing
+        )
+
+    reasons = _unique([*decision.reasons, *plan_reasons])
+    return {
+        "schema": ADMISSION_SCHEMA,
+        "ok": decision.ok and plan_ok,
+        "risk": decision.role_plan.risk,
+        "selected": selected,
+        "required": required,
+        "missing": missing,
+        "reasons": reasons,
+        "authorizes_merge": False,
+        "authority_set_hash": decision.authority_set_hash,
+        "verification_passed": decision.verification_passed,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="trusted-evidence")
     parser.add_argument("--raw", required=True, type=Path)
@@ -125,6 +242,7 @@ def main() -> int:
     parser.add_argument("--policy", required=True, type=Path)
     parser.add_argument("--test-evidence", required=True, type=Path)
     parser.add_argument("--verification-report", type=Path)
+    parser.add_argument("--admission-profile", type=Path)
     parser.add_argument("--out-evidence", required=True, type=Path)
     parser.add_argument("--out-report", required=True, type=Path)
     args = parser.parse_args()
@@ -217,13 +335,32 @@ def main() -> int:
     except (OSError, ValueError) as exc:
         tests, command = {"collected": 0, "passed": 0, "failed": 1, "skipped": 0}, ""
         errors.append(f"trusted test evidence invalid: {exc}")
+
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    admission = None
+    if not errors:
+        admission = admission_shadow(
+            profile_path=args.admission_profile or DEFAULT_ADMISSION_PROFILE,
+            risk=decision["risk"],
+            repo=args.repo,
+            change_id=args.pr,
+            base=args.base,
+            head=args.head,
+            tree=actual_tree,
+            paths=paths,
+            policy=policy,
+            now=now,
+        )
+        if admission["ok"] is not True:
+            detail = "; ".join(admission["reasons"]) or "no reasons recorded"
+            errors.append(f"admission shadow did not pass: {detail}")
+
     if errors:
         report = failure_report(args.repo, args.head, args.base, errors)
         args.out_report.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
         print(json.dumps({"ok": False, "errors": errors}, indent=2))
         return 1
 
-    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     evidence = {
         "schema": "change-harness/evidence-bundle/v0.1",
         "bundle_id": str(uuid.uuid4()),
@@ -283,6 +420,7 @@ def main() -> int:
             )
         },
         "gate_verdict": {"verdict": "PASS", "computed_at": now},
+        "admission": admission,
         "tests": {
             "ran_on_head": True,
             "trusted_test_set": True,

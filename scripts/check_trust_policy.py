@@ -60,6 +60,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
     "src/change_harness/verify_profile.py",
+    "profiles/change-harness.json",
 )
 
 GATE_WORKFLOW_FILES = (
