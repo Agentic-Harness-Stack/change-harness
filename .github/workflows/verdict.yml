@@ -135,6 +135,10 @@ jobs:
         with:
           name: evidence-sanitized
           path: ${{ runner.temp }}/evidence-sanitized
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: trusted-tests
+          path: ${{ runner.temp }}/trusted-tests
 
       - name: Materialize verifier secrets
         env:
