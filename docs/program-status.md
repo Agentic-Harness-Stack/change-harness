@@ -27,9 +27,9 @@ Percentages are weighted against the target architecture, not the preview.
 From `docs/reviews/README.md`, after this pass:
 
 - Resolved/closed: D-01 design choice (ADR 0002), I-02 ledger binding.
-- Partial: D-02 registry (not mandatory), D-05 runtime env/JUnit, I-03 env scrub, I-04 JUnit skipped.
-- Open: D-03 attestation bindings, D-04 gate wiring, D-06 merge queue, D-07 permit fields, D-08 secrets/root, D-09 upstream, D-10 doc lifecycle, D-11 observability, I-01 rename, I-05 negative tests, I-06 pins.
-- Count: **11 open, 4 partial, 2 closed** (D-01 treated as design-closed; R3 gate wiring remains part of D-04).
+- Partial: D-02 registry (not mandatory), D-03 attestation bindings (policy/evidence/tree/grant now bound; seat uniqueness/gate wiring open), D-05 runtime env/JUnit, I-03 env scrub, I-04 JUnit skipped.
+- Open: D-04 gate wiring, D-06 merge queue, D-07 permit fields, D-08 secrets/root, D-09 upstream, D-10 doc lifecycle, D-11 observability, I-01 rename, I-05 negative tests, I-06 pins.
+- Count: **10 open, 5 partial, 2 closed** (D-01 treated as design-closed; R3 gate wiring remains part of D-04).
 
 ## What already works
 
