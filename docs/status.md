@@ -69,3 +69,5 @@ Exact-diff smoke: file paths are derived from fetched base/head commits; all tru
 H1 resume check: verifying GitHub Actions billing availability before continuing stable hardening.
 
 H1: required `test` pinned to GitHub Actions app 15368; verdict concurrency enabled.
+
+Exact-diff bootstrap incident documented; PR #63 C0 drill failed closed. Preview.2 supersedes preview.1.
