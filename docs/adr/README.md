@@ -6,3 +6,5 @@
 - [ADR 0004: C0 minimization to gate, root, and security boundaries](0004-c0-minimization.md)
 
 ADR status is authoritative only when the implementation and truth documents agree with it.
+
+- [ADR 0005: Human-minimal operating policy](0005-human-minimal-operating-policy.md) (Proposed)
