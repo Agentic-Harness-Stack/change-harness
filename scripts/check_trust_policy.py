@@ -73,8 +73,26 @@ GATE_WORKFLOW_FILES = (
 # to the explicit allowlist above (and the lock regenerated); otherwise the
 # check fails. Untracked local files are ignored because they are not part of
 # the committed tree that CI checks out.
-GATE_SCRIPT_PATTERNS = ("scripts/*.py", "scripts/*.mjs", "src/change_harness/*.py")
-GATE_WORKFLOW_PATTERNS = (".github/workflows/*.yml",)
+# Patterns list both flat and recursive forms. git pathspec `*` already spans
+# `/` but `**` then requires at least one nested directory, while
+# `pathlib.Path.glob` `*` stops at `/` and `**` covers zero or more
+# directories. Listing both keeps tracked-file discovery (CI) and the non-git
+# fallback fail-closed as ADR 0001 introduces scripts/{ci,dev,ops/root},
+# layered src/change_harness packages, and gate/github.
+GATE_SCRIPT_PATTERNS = (
+    "scripts/*.py",
+    "scripts/**/*.py",
+    "scripts/*.mjs",
+    "scripts/**/*.mjs",
+    "src/change_harness/*.py",
+    "src/change_harness/**/*.py",
+    "gate/*",
+    "gate/**/*",
+)
+GATE_WORKFLOW_PATTERNS = (
+    ".github/workflows/*.yml",
+    ".github/workflows/**/*.yml",
+)
 
 
 def file_digest(path: Path) -> str:
