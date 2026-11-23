@@ -71,6 +71,9 @@ class VerificationProfile:
             raise ValueError("autonomy_ceiling must be R0-R3")
 
 
+_RISK_RANK = {"R0": 0, "R1": 1, "R2": 2, "R3": 3, "C0": 4}
+
+
 @dataclass(frozen=True)
 class Plan:
     cadence: str
@@ -78,10 +81,12 @@ class Plan:
     selected: tuple[str, ...]
     required: tuple[str, ...]
     missing: tuple[str, ...]
+    blocked: bool = False
+    reason: str = ""
 
     @property
     def ok(self) -> bool:
-        return not self.missing
+        return not self.missing and not self.blocked
 
 
 @dataclass(frozen=True)
@@ -161,6 +166,18 @@ def plan(profile: VerificationProfile, cadence: str, risk: str) -> Plan:
     selected = profile.cadences[cadence]
     required = profile.risks[risk]
     missing = tuple(name for name in required if name not in selected)
+    if risk == "C0":
+        return Plan(cadence, risk, selected, required, missing, True, "C0 requires root approval")
+    if _RISK_RANK[risk] > _RISK_RANK[profile.autonomy_ceiling]:
+        return Plan(
+            cadence,
+            risk,
+            selected,
+            required,
+            missing,
+            True,
+            f"risk {risk} exceeds autonomy ceiling {profile.autonomy_ceiling}",
+        )
     return Plan(cadence=cadence, risk=risk, selected=selected, required=required, missing=missing)
 
 
@@ -183,7 +200,9 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
         "selected": list(plan_value.selected),
         "missing": missing,
         "failed": failed,
-        "passed": not missing and not failed,
+        "blocked": plan_value.blocked,
+        "reason": plan_value.reason,
+        "passed": not missing and not failed and not plan_value.blocked,
         "autonomy_ceiling": profile.autonomy_ceiling,
         "authorizes_merge": False,
     }
