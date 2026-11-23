@@ -121,3 +121,5 @@ Trusted test evidence: verify job reruns base tests against head src before sign
 Trusted-test smoke: verdict reruns tests and replaces raw counts; expected auto-merge.
 
 OIDC job separation: tests run without id-token; attest job on main injects the run-bound token.
+
+Attest-job smoke: evidence tests run without id-token; main attest job injects token; expected auto-merge.
