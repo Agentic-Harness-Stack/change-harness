@@ -44,12 +44,16 @@ def authorize_c0(
     signature_verified: bool | None = None,
     quorum_ok: bool | None = None,
 ) -> tuple[bool, str]:
-    if grants.get("signature") and signature_verified is not True:
+    if not grants.get("signature"):
+        return False, "standing grant signature is missing"
+    if signature_verified is not True:
         return False, "standing grant signature is not verified"
     required_seats = grants.get("required_seats", [])
     for scope in grants.get("scopes", []):
         required_seats = required_seats or scope.get("required_seats", [])
-    if required_seats and quorum_ok is not True:
+    if not required_seats:
+        return False, "standing grant has no agent quorum requirement"
+    if quorum_ok is not True:
         return False, "standing grant requires an agent quorum"
     current = now or datetime.now(UTC)
     try:
@@ -78,6 +82,8 @@ def verify_grant(
     paths: list[str],
     signature_verifier,
     now: datetime | None = None,
+    *,
+    quorum_ok: bool | None = None,
 ) -> tuple[bool, str]:
     try:
         verified = signature_verifier(grants) is True
@@ -85,4 +91,4 @@ def verify_grant(
         verified = False
     if not verified:
         return False, "standing grant signature failed"
-    return authorize_c0(grants, paths, now=now, signature_verified=True)
+    return authorize_c0(grants, paths, now=now, signature_verified=True, quorum_ok=quorum_ok)
