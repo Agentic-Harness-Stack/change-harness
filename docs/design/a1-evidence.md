@@ -30,6 +30,20 @@ cosign verify-blob --key evidence.pub --bundle evidence.bundle --insecure-ignore
 
 v0.1 uses a signing config without Fulcio/Rekor and `--insecure-ignore-tlog=true`. This is a key-based signature without transparency-log audit. The limitation is explicit; A2 keyless can be added later.
 
+## OIDC provenance (live)
+
+The evidence workflow requests a GitHub Actions OIDC token with audience `change-harness` and records it in the raw bundle. The unprivileged `inspect` job verifies the token against GitHub's JWKS and replaces the token with the verified claims before verifier keys are materialized.
+
+Checks enforced before sanitized evidence is passed to the trusted verifier:
+
+- RS256 signature and GitHub issuer;
+- audience `change-harness`;
+- `repository` equals the workflow repository;
+- `event_name` is `pull_request` and `ref` equals `refs/pull/<N>/merge`;
+- PR head/base still match the trusted `verify` step and `trusted_evidence.py`.
+
+`pull_request` tokens name the PR merge commit in `sha`, not the PR head. Binding on `refs/pull/<N>/merge` is intentional: the head remains bound by the trusted verifier's PR event lookup, while OIDC proves the job ran in that PR workflow. PR #87 auto-merged with ledger seq 11 `CONSUMED` and seq 12 `MERGED`, landed tree `00af2ddedc66717f0b83d5e7f424f1afa11da84f`.
+
 ## Local end-to-end evidence
 
 A disposable key was generated outside the repository.
@@ -66,9 +80,12 @@ The disposable test key is not committed. Production evidence/permit keys were g
 
 Only when all structural checks pass, the signature verifies, and the ledger lookup returns `CONSUMED` does the report map to `success`.
 
+## Status
+
+Production evidence/permit keys are generated, rotated, and stored in Actions secrets; the evidence public key is certified by the root-signed trust policy; signed permit issuance and pinned cosign are live in the `verify`/`merge` jobs. OIDC provenance is live as of PR #87.
+
 ## Remaining
 
-- Generate the production evidence key and store it in a CI secret/HSM.
-- Certify the evidence public key with a root-signed policy.
-- Implement signed permit issuance.
-- Add cosign to CI with a pinned installer.
+- Independent signature over the verify report (currently the report is signed by the same evidence key that signs the bundle).
+- JUnit/log digests and hidden-test oracle.
+- Candidate-tree revalidation in a merge queue.
