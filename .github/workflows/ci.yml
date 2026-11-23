@@ -23,3 +23,4 @@ jobs:
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Plan check
         run: python3 scripts/check_plan.py
+# post-fix c0 drill
