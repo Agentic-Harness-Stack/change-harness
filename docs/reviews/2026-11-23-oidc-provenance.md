@@ -12,7 +12,7 @@ Independent adversarial review of PRs #84-#88 on `main` at `c12093f`, followed b
 
 ## Open
 
-- **P1 content binding (partially resolved):** `trusted_evidence.py` now runs the base test suite against the PR head `src` in a temporary worktree without evidence/permit keys, records output digest and counts, and replaces raw `tests`/`execution` in the signed bundle. JUnit/hidden-test oracle and independent reviewers remain open.
+- **P1 content binding / key isolation:** trusted tests now run in a separate keyless `test` job; `trusted_evidence.py` consumes the resulting JSON and never executes PR head code after keys are materialized. The result is still stdout-count based; JUnit/expected-test IDs/hidden-test oracle remain open.
 - **Resolved (P1 same-job token):** `evidence.yml` now has a no-`id-token` evidence job that runs PR tests, and a separate `attest` job that checks out `main`, downloads the test artifact, mints the OIDC token, and injects it. PR code never runs in the token-bearing job.
 - **Resolved (P1 C0 default):** `policies/change-harness.policy.json` now defaults to `C0`; unclassified paths and `Dockerfile` cannot auto-merge. `trusted_evidence.py` rejects every risk class other than `R0`, so R1/R2/R3 require review. Docs/review artifacts remain R0 only where the R0 pattern matches.
 - **Resolved (P1 quoted paths):** `ci_evidence.py`, `policy.evaluate_git`, and `verdict.yml` use NUL-delimited `git diff -z --no-renames`; `scripts/diff_paths.py` rejects non-UTF-8 paths. Tests cover non-ASCII/newline paths and invalid bytes.

@@ -125,3 +125,5 @@ OIDC job separation: tests run without id-token; attest job on main injects the 
 Attest-job smoke: evidence tests run without id-token; main attest job injects token; expected auto-merge.
 
 Truth-doc protection: README/SECURITY/status/plan/roadmap/reviews are R3 after the R0-only change; review and status text now matches enforced behavior.
+
+Key isolation fix: trusted tests moved to a keyless job; verify consumes trusted-test JSON and no longer executes PR head code with keys present.
