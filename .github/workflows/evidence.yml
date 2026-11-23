@@ -9,7 +9,6 @@ concurrency:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   evidence:
@@ -19,12 +18,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-      - name: Get OIDC token
-        run: |
-          TOKEN=$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=change-harness" | jq -r .value)
-          umask 077
-          printf '%s' "$TOKEN" > "$RUNNER_TEMP/oidc.jwt"
-
       - name: Prepare base-tree tests
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -47,9 +40,37 @@ jobs:
             --head "$HEAD" \
             --policy policies/change-harness.policy.json \
             --out "$RUNNER_TEMP/evidence-raw.json" \
-            --oidc-token-file "$RUNNER_TEMP/oidc.jwt" \
             --test-cwd "$RUNNER_TEMP/base-tests" \
             --test-command "python3 -P -m unittest discover -s tests" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: evidence-test
+          path: ${{ runner.temp }}/evidence-raw.json
+          if-no-files-found: error
+
+  attest:
+    needs: evidence
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: evidence-test
+          path: ${{ runner.temp }}/evidence-test
+      - name: Get OIDC token
+        run: |
+          TOKEN=$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=change-harness" | jq -r .value)
+          umask 077
+          printf '%s' "$TOKEN" > "$RUNNER_TEMP/oidc.jwt"
+      - name: Attach OIDC token
+        run: |
+          python3 scripts/attach_oidc.py --in "$RUNNER_TEMP/evidence-test/evidence-raw.json" --out "$RUNNER_TEMP/evidence-raw.json" --token-file "$RUNNER_TEMP/oidc.jwt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: evidence-raw
