@@ -181,7 +181,7 @@
       "status": "active",
       "depends_on": ["REL"],
       "exit": ["persistent ledger", "merge_group re-gating", "RootApproval automation", "independent test evidence", "pilot rollout"],
-      "evidence": ["v0.1.0-preview.2 tag", "docs/reviews/2026-11-22-trusted-verifier-p0.md", "docs/design/ledger.md"]
+      "evidence": ["v0.1.0-preview.2 tag", "docs/reviews/2026-11-22-trusted-verifier-p0.md", "docs/design/ledger.md", "docs/design/c0-standing-grants.md"]
     },
     {
       "id": "REL",
