@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import shutil
 import subprocess
 import sys
@@ -27,12 +28,12 @@ def load_module():
 
 
 def copy_repo(destination: Path) -> None:
-    """Copy exactly the pinned files plus their fixtures into a temp root."""
+    """Copy the pinned files, the R2 allowlist, and their fixtures into a temp root."""
     module = load_module()
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
     for relative in FIXTURE_DIRS:
         shutil.copytree(REPO / relative, destination / relative, ignore=ignore)
-    for relative in module.GATE_SCRIPT_FILES + module.GATE_WORKFLOW_FILES:
+    for relative in module.GATE_SCRIPT_FILES + module.GATE_R2_ALLOWLIST + module.GATE_WORKFLOW_FILES:
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO / relative, target)
@@ -72,6 +73,19 @@ def run_check(root: Path) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
     )
+
+
+def change_policy(*c0: str) -> dict:
+    """Minimal change policy mirroring `policies/change-harness.policy.json`."""
+    return {
+        "schema": "change-harness/policy/v0.1",
+        "default_risk": "C0",
+        "c0": list(c0),
+        "r3": [],
+        "r2": ["src/**"],
+        "r1": [],
+        "r0": [],
+    }
 
 
 class TrustPolicyGatePinningTests(unittest.TestCase):
@@ -141,6 +155,41 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
         target.write_text("name: nested\n", encoding="utf-8")
         git_add(self.root, ".github/workflows/reusable/nested.yml")
         self.assert_failed_with(run_check(self.root), "gate-workflows-extra")
+
+    def test_modified_r2_allowlisted_file_does_not_change_gate_pin(self) -> None:
+        self.track_fixture_tree()
+        before = run_check(self.root)
+        self.assertEqual(before.returncode, 0, before.stderr)
+        before_digest = json.loads(before.stdout)["gate_scripts"]
+
+        target = self.root / "src/change_harness/forge.py"
+        target.write_bytes(target.read_bytes() + b"\n# r2 change\n")
+        git_add(self.root, "src/change_harness/forge.py")
+
+        after = run_check(self.root)
+        self.assertEqual(after.returncode, 0, after.stderr)
+        self.assertEqual(json.loads(after.stdout)["gate_scripts"], before_digest)
+
+        # Also prove the file is not part of the pinned set at all.
+        module = load_module()
+        self.assertNotIn("src/change_harness/forge.py", module.GATE_SCRIPT_FILES)
+
+    def test_modified_gate_critical_file_changes_gate_pin(self) -> None:
+        self.track_fixture_tree()
+        before = run_check(self.root)
+        self.assertEqual(before.returncode, 0, before.stderr)
+        before_digest = json.loads(before.stdout)["gate_scripts"]
+
+        target = self.root / "src/change_harness/verify.py"
+        target.write_bytes(target.read_bytes() + b"\n# gate change\n")
+        git_add(self.root, "src/change_harness/verify.py")
+
+        module = load_module()
+        self.assertNotEqual(
+            module.directory_digest(self.root, module.GATE_SCRIPT_FILES),
+            before_digest,
+        )
+        self.assert_failed_with(run_check(self.root), "gate-scripts")
 
 
 class DirectoryDigestTests(unittest.TestCase):
@@ -234,6 +283,34 @@ class DirectoryDigestTests(unittest.TestCase):
             [".github/workflows/reusable/nested.yml", ".github/workflows/top.yml"],
         )
 
+    def test_r2_allowlist_is_disjoint_from_pinned_files(self) -> None:
+        self.assertEqual(
+            set(self.module.GATE_R2_ALLOWLIST) & set(self.module.GATE_SCRIPT_FILES),
+            set(),
+        )
+
+    def test_r2_allowlist_entries_are_tracked_source_not_scripts(self) -> None:
+        for relative in self.module.GATE_R2_ALLOWLIST:
+            with self.subTest(relative=relative):
+                self.assertTrue(relative.startswith("src/change_harness/"), relative)
+                self.assertTrue(relative.endswith(".py"), relative)
+
+    def test_real_policy_matches_allowlist_split(self) -> None:
+        policy = json.loads(
+            (REPO / "policies/change-harness.policy.json").read_text(encoding="utf-8-sig")
+        )
+        for relative in self.module.GATE_R2_ALLOWLIST:
+            with self.subTest(allowlisted=relative):
+                self.assertFalse(self.module.policy_is_c0(relative, policy), relative)
+        for relative in (
+            "src/change_harness/verify.py",
+            "src/change_harness/permit.py",
+            "src/change_harness/test_manifest.py",
+            "scripts/check_plan.py",
+        ):
+            with self.subTest(pinned=relative):
+                self.assertTrue(self.module.policy_is_c0(relative, policy), relative)
+
 
 class RecursiveGateDiscoveryTests(unittest.TestCase):
     """Fail-closed discovery for the nested ADR 0001 layout, using tracked files."""
@@ -304,6 +381,51 @@ class RecursiveGateDiscoveryTests(unittest.TestCase):
         self.assertEqual(
             self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, ()),
             [],
+        )
+
+    def test_new_untracked_scratch_is_ignored_tracked_c0_src_fails_until_listed(self) -> None:
+        policy = change_policy("src/change_harness/new_gate.py")
+        scratch = self.root / "src/change_harness/scratch.py"
+        scratch.parent.mkdir(parents=True, exist_ok=True)
+        scratch.write_text("x\n", encoding="utf-8")
+
+        # A scratch file that is never added to the tree is not gate-relevant,
+        # even when its path would classify as C0.
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, (), policy),
+            [],
+        )
+
+        # Once tracked, a policy-classified C0 src file fails until it is
+        # explicitly listed (in the pinned set or an allowlist).
+        self.track("src/change_harness/new_gate.py")
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, (), policy),
+            ["src/change_harness/new_gate.py"],
+        )
+        self.assertEqual(
+            self.module.extra_gate_files(
+                self.root,
+                self.module.GATE_SCRIPT_PATTERNS,
+                ("src/change_harness/new_gate.py",),
+                policy,
+            ),
+            [],
+        )
+
+    def test_new_tracked_r2_src_file_is_allowed_by_policy(self) -> None:
+        policy = change_policy()
+        self.track("src/change_harness/new_feature.py")
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, (), policy),
+            [],
+        )
+
+    def test_new_tracked_file_fails_closed_without_policy(self) -> None:
+        self.track("src/change_harness/new_feature.py")
+        self.assertEqual(
+            self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, ()),
+            ["src/change_harness/new_feature.py"],
         )
 
 

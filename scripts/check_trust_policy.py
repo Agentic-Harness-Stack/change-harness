@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import re
@@ -8,11 +9,16 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 
-# Gate-relevant files pinned by `root/gates.lock`. Keep this allowlist explicit
-# and in one place: adding a new gate script or workflow must be a deliberate
-# update here plus a regenerated lock value.
+# Gate-critical files pinned by `root/gates.lock`. Keep this list explicit and
+# in one place: adding a new gate script, workflow, or gate-critical module must
+# be a deliberate update here plus a regenerated lock value.
+#
+# Ordinary product modules under `src/change_harness/` are NOT pinned here; they
+# live in `GATE_R2_ALLOWLIST` so routine R2 work does not force a root/pin
+# regeneration. See `docs/adr/0004-c0-minimization.md`.
 GATE_SCRIPT_FILES = (
     "scripts/attach_oidc.py",
     "scripts/check_plan.py",
@@ -31,37 +37,47 @@ GATE_SCRIPT_FILES = (
     "scripts/shadow_compare.py",
     "scripts/shadow_github.py",
     "scripts/trusted_evidence.py",
+    "scripts/verification_report.py",
     "scripts/trusted_tests.py",
     "scripts/check_run.mjs",
     "scripts/merge_pr.mjs",
     "scripts/root_decrypt_key.mjs",
     "scripts/root_keygen.mjs",
     "scripts/verify_oidc.mjs",
-    "src/change_harness/__init__.py",
     "src/change_harness/admission.py",
     "src/change_harness/artifact.py",
     "src/change_harness/attestation.py",
-    "src/change_harness/cli.py",
-    "src/change_harness/forge.py",
     "src/change_harness/dsse.py",
-    "src/change_harness/github_forge.py",
-    "src/change_harness/intoto.py",
-    "src/change_harness/gitlab_forge.py",
     "src/change_harness/grants.py",
     "src/change_harness/identity.py",
+    "src/change_harness/intoto.py",
     "src/change_harness/ledger.py",
     "src/change_harness/merge_queue.py",
     "src/change_harness/permit.py",
     "src/change_harness/policy.py",
-    "src/change_harness/report.py",
     "src/change_harness/roles.py",
     "src/change_harness/runtime.py",
     "src/change_harness/signature.py",
+    "src/change_harness/test_manifest.py",
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
-    "src/change_harness/test_manifest.py",
     "src/change_harness/verify_profile.py",
     "profiles/change-harness.json",
+)
+
+# Ordinary product modules under `src/change_harness/` that are tracked source
+# but not gate-critical: `policies/change-harness.policy.json` classifies them as
+# R2. They are accepted as discovered files without joining
+# `gate_scripts_digest`, so editing them does not need a root/pin update. The
+# `gate-r2-allowlist-safe` check rejects an entry here if the policy later
+# promotes it to C0.
+GATE_R2_ALLOWLIST = (
+    "src/change_harness/__init__.py",
+    "src/change_harness/cli.py",
+    "src/change_harness/forge.py",
+    "src/change_harness/github_forge.py",
+    "src/change_harness/gitlab_forge.py",
+    "src/change_harness/report.py",
 )
 
 GATE_WORKFLOW_FILES = (
@@ -71,10 +87,12 @@ GATE_WORKFLOW_FILES = (
     ".github/workflows/verdict.yml",
 )
 
-# A new tracked file matching these patterns is gate-relevant and must be added
-# to the explicit allowlist above (and the lock regenerated); otherwise the
-# check fails. Untracked local files are ignored because they are not part of
-# the committed tree that CI checks out.
+# A new tracked file matching these patterns is gate-relevant. It is accepted
+# only when it is already in `GATE_SCRIPT_FILES` or `GATE_R2_ALLOWLIST`, or when
+# `policies/change-harness.policy.json` classifies it as ordinary (non-C0)
+# source. A new C0 path must be added to `GATE_SCRIPT_FILES` and the lock
+# regenerated; otherwise the check fails closed. Untracked local files are
+# ignored because they are not part of the committed tree that CI checks out.
 # Patterns list both flat and recursive forms. git pathspec `*` already spans
 # `/` but `**` then requires at least one nested directory, while
 # `pathlib.Path.glob` `*` stops at `/` and `**` covers zero or more
@@ -133,12 +151,58 @@ def _tracked_files(repo: Path, patterns: tuple[str, ...]) -> set[str] | None:
     return {item for item in result.stdout.decode("utf-8", "surrogateescape").split("\0") if item}
 
 
-def extra_gate_files(repo: Path, patterns: tuple[str, ...], allowlist: tuple[str, ...]) -> list[str]:
-    """Return gate-relevant tracked files that are missing from the allowlist.
+def _policy_under(path: str, prefix: str) -> bool:
+    return path == prefix or path.startswith(prefix.rstrip("/") + "/")
+
+
+def _policy_match(path: str, pattern: str) -> bool:
+    """Mirror `change_harness.policy._match` for one repo-relative path.
+
+    Kept local so this script still runs in CI without `PYTHONPATH=src`.
+    """
+    if pattern.endswith("/**"):
+        return _policy_under(path, pattern[:-3])
+    if pattern.startswith("**/"):
+        rest = pattern[3:]
+        if "/" not in rest:
+            return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], rest)
+        return fnmatch.fnmatchcase(path, rest) or path.endswith("/" + rest)
+    if "/" not in pattern:
+        return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pattern)
+    return fnmatch.fnmatchcase(path, pattern)
+
+
+def policy_is_c0(path: str, policy: dict[str, Any]) -> bool:
+    """Return True when the change policy classifies `path` as C0.
+
+    Mirrors `change_harness.policy.classify`: explicit C0 rules win, otherwise
+    the first matching lower-risk tier applies, and unmatched paths fall back to
+    `default_risk` (C0 in this policy, so unknown paths still fail closed).
+    """
+    if any(_policy_match(path, str(pattern)) for pattern in policy.get("c0") or ()):
+        return True
+    for tier in ("r3", "r2", "r1", "r0"):
+        if any(_policy_match(path, str(pattern)) for pattern in policy.get(tier) or ()):
+            return False
+    return policy.get("default_risk") == "C0"
+
+
+def extra_gate_files(
+    repo: Path,
+    patterns: tuple[str, ...],
+    allowlist: tuple[str, ...],
+    policy: dict[str, Any] | None = None,
+) -> list[str]:
+    """Return tracked gate files that are neither allowed nor safely classified.
 
     Inside a git worktree only tracked files can be merged and executed by CI,
     so untracked scratch files from a shared checkout are not gate-relevant.
     Outside git (for example a copied test fixture) every matching file counts.
+
+    Files in `allowlist` are accepted outright. Any other match is accepted only
+    when `policy` classifies it as ordinary (non-C0) source. Without a policy the
+    check fails closed on every unexpected file, which keeps new C0/gate-critical
+    paths pinned.
     """
     allowed = set(allowlist)
     tracked = _tracked_files(repo, patterns)
@@ -149,7 +213,10 @@ def extra_gate_files(repo: Path, patterns: tuple[str, ...], allowlist: tuple[str
             for path in repo.glob(pattern)
             if path.is_file()
         }
-    return sorted(tracked - allowed)
+    extras = tracked - allowed
+    if policy is None:
+        return sorted(extras)
+    return sorted(path for path in extras if policy_is_c0(path, policy))
 
 
 def parse_time(value: str) -> datetime:
@@ -175,6 +242,12 @@ def main() -> int:
     repo = args.gates.resolve().parent.parent
     policy = json.loads(args.policy.read_text(encoding="utf-8"))
     gates = args.gates.read_text(encoding="utf-8")
+    change_policy_path = repo / "policies/change-harness.policy.json"
+    change_policy = (
+        json.loads(change_policy_path.read_text(encoding="utf-8-sig"))
+        if change_policy_path.is_file()
+        else None
+    )
     now = datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(UTC)
     valid_from = parse_time(str(policy["valid_from"]))
     valid_until = parse_time(str(policy["valid_until"]))
@@ -191,8 +264,18 @@ def main() -> int:
 
     scripts_missing = missing_files(repo, GATE_SCRIPT_FILES)
     workflows_missing = missing_files(repo, GATE_WORKFLOW_FILES)
-    scripts_extra = extra_gate_files(repo, GATE_SCRIPT_PATTERNS, GATE_SCRIPT_FILES)
+    scripts_extra = extra_gate_files(
+        repo,
+        GATE_SCRIPT_PATTERNS,
+        GATE_SCRIPT_FILES + GATE_R2_ALLOWLIST,
+        change_policy,
+    )
     workflows_extra = extra_gate_files(repo, GATE_WORKFLOW_PATTERNS, GATE_WORKFLOW_FILES)
+    r2_allowlist_c0 = (
+        sorted(path for path in GATE_R2_ALLOWLIST if policy_is_c0(path, change_policy))
+        if change_policy is not None
+        else []
+    )
 
     schema_pins = {
         "change-contract": repo / "spec/v0.1/change-contract.schema.json",
@@ -213,6 +296,7 @@ def main() -> int:
         "gate-workflows-present": not workflows_missing,
         "gate-scripts-extra": not scripts_extra,
         "gate-workflows-extra": not workflows_extra,
+        "gate-r2-allowlist-safe": not r2_allowlist_c0,
         "gate-scripts": not scripts_missing
         and gate_digest(gates, "gate_scripts_digest") == directory_digest(repo, GATE_SCRIPT_FILES),
         "gate-workflows": not workflows_missing
@@ -229,6 +313,7 @@ def main() -> int:
                     "failed": failed,
                     "missing": scripts_missing + workflows_missing,
                     "extra": scripts_extra + workflows_extra,
+                    "r2_allowlist_c0": r2_allowlist_c0,
                 },
                 indent=2,
             ),
