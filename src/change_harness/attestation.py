@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -33,6 +33,8 @@ REASON_DUPLICATE_VENDOR = "DUPLICATE_VENDOR"
 REASON_DUPLICATE_MODEL_FAMILY = "DUPLICATE_MODEL_FAMILY"
 REASON_DUPLICATE_FRAMEWORK = "DUPLICATE_FRAMEWORK"
 REASON_DUPLICATE_CONTEXT = "DUPLICATE_CONTEXT"
+REASON_UNTRUSTED_SEAT = "UNTRUSTED_SEAT"
+REASON_SEAT_BINDING_MISMATCH = "SEAT_BINDING_MISMATCH"
 
 _SHA_PATTERN = re.compile(r"[0-9a-fA-F]{40}")
 
@@ -126,6 +128,55 @@ class Attestation:
             raise ValueError("verdict must be APPROVE or REJECT")
         _parse_utc(self.issued_at, "issued_at")
         _parse_utc(self.expires_at, "expires_at")
+
+
+@dataclass(frozen=True)
+class SeatBinding:
+    seat: str
+    principal: str
+    vendor: str
+    model_family: str
+    framework: str
+    context: str
+
+    def __post_init__(self) -> None:
+        for name in ("seat", "principal", "vendor", "model_family", "framework", "context"):
+            _require_text(getattr(self, name), name)
+
+
+@dataclass(frozen=True)
+class SeatRegistry:
+    bindings: Mapping[tuple[str, str], SeatBinding]
+
+    def __post_init__(self) -> None:
+        for key, binding in self.bindings.items():
+            if key != (binding.seat, binding.principal):
+                raise ValueError("registry key does not match binding")
+
+    @classmethod
+    def from_dict(cls, data: object) -> "SeatRegistry":
+        if not isinstance(data, dict) or not isinstance(data.get("bindings"), list):
+            raise ValueError("seat registry requires a bindings list")
+        bindings: dict[tuple[str, str], SeatBinding] = {}
+        for raw in data["bindings"]:
+            if not isinstance(raw, dict):
+                raise ValueError("seat binding must be an object")
+            binding = SeatBinding(
+                seat=raw.get("seat", ""),
+                principal=raw.get("principal", ""),
+                vendor=raw.get("vendor", ""),
+                model_family=raw.get("model_family", ""),
+                framework=raw.get("framework", ""),
+                context=raw.get("context", ""),
+            )
+            key = (binding.seat, binding.principal)
+            if key in bindings:
+                raise ValueError("duplicate seat/principal binding")
+            bindings[key] = binding
+        return cls(bindings)
+
+    def binding_for(self, seat: str, principal: str) -> SeatBinding | None:
+        return self.bindings.get((seat, principal))
 
 
 @dataclass(frozen=True)
@@ -248,6 +299,8 @@ def verify_quorum(
     head_sha: str,
     signature_verifier: Callable[[Attestation], bool],
     now: datetime | str,
+    registry: SeatRegistry | None = None,
+    require_registry: bool = False,
 ) -> QuorumResult:
     """Verify that attestations form an independent approving quorum.
 
@@ -264,6 +317,8 @@ def verify_quorum(
     _require_sha(base_sha, "base_sha")
     _require_sha(head_sha, "head_sha")
     current = _coerce_now(now)
+    if require_registry and not isinstance(registry, SeatRegistry):
+        raise ValueError("registry is required")
 
     rejections: list[Rejection] = []
     candidates: list[Attestation] = []
@@ -339,6 +394,32 @@ def verify_quorum(
                 )
             )
             continue
+
+        if registry is not None:
+            binding = registry.binding_for(attestation.seat, attestation.principal)
+            if binding is None:
+                rejections.append(
+                    Rejection(
+                        attestation.attestation_id,
+                        REASON_UNTRUSTED_SEAT,
+                        "seat/principal is not in the trusted registry",
+                    )
+                )
+                continue
+            mismatched = [
+                name
+                for name in ("vendor", "model_family", "framework", "context")
+                if getattr(attestation, name) != getattr(binding, name)
+            ]
+            if mismatched:
+                rejections.append(
+                    Rejection(
+                        attestation.attestation_id,
+                        REASON_SEAT_BINDING_MISMATCH,
+                        "registry mismatch: " + ", ".join(mismatched),
+                    )
+                )
+                continue
 
         if attestation.principal == policy.author_principal:
             rejections.append(

@@ -80,7 +80,7 @@ class LocalLedger:
         try:
             os.link(temp_path, path)
         except FileExistsError:
-            return self._existing(path, request_id)
+            return self._existing(path, permit, request_id)
         finally:
             temp_path.unlink(missing_ok=True)
         return LedgerResult(True, "CONSUMED", "permit consumed", record)
@@ -105,11 +105,16 @@ class LocalLedger:
             return LedgerResult(False, "REQUEST_MISMATCH", "ledger record request id mismatch")
         return LedgerResult(True, "CONSUMED", "permit already consumed", record)
 
-    def _existing(self, path: Path, request_id: str) -> LedgerResult:
+    def _existing(self, path: Path, permit: dict[str, Any], request_id: str) -> LedgerResult:
         try:
             existing = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return LedgerResult(False, "CORRUPT", "existing record is unreadable")
+        if existing.get("permit_digest") != digest(permit):
+            return LedgerResult(False, "BINDING_MISMATCH", "existing permit digest mismatch", existing)
+        for field in ("repo", "head_sha", "head_tree_sha", "result_tree_sha"):
+            if existing.get(field) != permit.get(field):
+                return LedgerResult(False, "BINDING_MISMATCH", f"existing {field} mismatch", existing)
         if existing.get("request_id") == request_id:
             return LedgerResult(True, "ALREADY_CONSUMED", "idempotent retry", existing)
         return LedgerResult(False, "REPLAY", "permit was already consumed", existing)

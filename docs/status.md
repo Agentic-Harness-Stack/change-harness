@@ -143,3 +143,5 @@ Profile execution: verify-profile runs selected phases, records per-phase runtim
 Artifact-first: verify-profile now records a deterministic artifact manifest/digest and fails on missing or duplicate artifacts.
 
 Verification binding: optional verification report digest and artifact digest are carried into evidence and permit, with mismatch rejection.
+
+Review follow-up: trusted seat registry binding, stricter runtime env scrub/JUnit-skipped handling, and ledger replay binding added; quorum/gate wiring remains open.

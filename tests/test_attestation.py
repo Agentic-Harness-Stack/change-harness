@@ -20,9 +20,13 @@ from change_harness.attestation import (
     REASON_INVALID_SIGNATURE,
     REASON_NOT_APPROVE,
     REASON_NOT_YET_VALID,
+    REASON_SEAT_BINDING_MISMATCH,
     REASON_SUBJECT_MISMATCH,
+    REASON_UNTRUSTED_SEAT,
     Attestation,
     QuorumPolicy,
+    SeatBinding,
+    SeatRegistry,
     verify_quorum,
 )
 
@@ -99,6 +103,8 @@ def verify(
     *,
     verifier: Callable[[Attestation], bool] = valid_signature,
     now: datetime = NOW,
+    registry: SeatRegistry | None = None,
+    require_registry: bool = False,
     **subject: str,
 ):
     expected = dict(SUBJECT)
@@ -108,6 +114,8 @@ def verify(
         policy,
         signature_verifier=verifier,
         now=now,
+        registry=registry,
+        require_registry=require_registry,
         **expected,
     )
 
@@ -250,6 +258,57 @@ class VerifyQuorumTests(unittest.TestCase):
         result = verify([first, second], policy)
         self.assertTrue(result.ok)
         self.assertEqual(result.rejections, ())
+
+    def test_registry_binds_seat_identity(self) -> None:
+        first = make_attestation()
+        second = make_attestation(**SECOND)
+        registry = SeatRegistry(
+            {
+                ("reviewer-1", "agent-alpha"): SeatBinding(
+                    "reviewer-1", "agent-alpha", "vendor-a", "model-a", "framework-a", "ctx-a"
+                ),
+                ("reviewer-2", "agent-beta"): SeatBinding(
+                    "reviewer-2", "agent-beta", "vendor-b", "model-b", "framework-b", "ctx-b"
+                ),
+            }
+        )
+        result = verify([first, second], make_policy(), registry=registry, require_registry=True)
+        self.assertTrue(result.ok)
+
+    def test_registry_rejects_spoofed_independence(self) -> None:
+        first = make_attestation()
+        spoofed = make_attestation(**{**SECOND, "vendor": "vendor-a"})
+        registry = SeatRegistry(
+            {
+                ("reviewer-1", "agent-alpha"): SeatBinding(
+                    "reviewer-1", "agent-alpha", "vendor-a", "model-a", "framework-a", "ctx-a"
+                ),
+                ("reviewer-2", "agent-beta"): SeatBinding(
+                    "reviewer-2", "agent-beta", "vendor-b", "model-b", "framework-b", "ctx-b"
+                ),
+            }
+        )
+        result = verify([first, spoofed], make_policy(), registry=registry, require_registry=True)
+        self.assertFalse(result.ok)
+        self.assertIn(REASON_SEAT_BINDING_MISMATCH, [item.code for item in result.rejections])
+
+    def test_registry_rejects_unknown_principal(self) -> None:
+        first = make_attestation()
+        second = make_attestation(**SECOND)
+        registry = SeatRegistry(
+            {
+                ("reviewer-1", "agent-alpha"): SeatBinding(
+                    "reviewer-1", "agent-alpha", "vendor-a", "model-a", "framework-a", "ctx-a"
+                )
+            }
+        )
+        result = verify([first, second], make_policy(), registry=registry, require_registry=True)
+        self.assertFalse(result.ok)
+        self.assertIn(REASON_UNTRUSTED_SEAT, [item.code for item in result.rejections])
+
+    def test_registry_is_required_when_requested(self) -> None:
+        with self.assertRaises(ValueError):
+            verify([make_attestation()], make_policy(), require_registry=True)
 
     def test_rejects_author_self_attestation(self) -> None:
         result = verify(

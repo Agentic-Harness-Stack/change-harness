@@ -108,6 +108,17 @@ class LocalLedgerTests(unittest.TestCase):
             self.assertFalse(result.ok)
             self.assertEqual(result.state, "EXPIRED")
 
+    def test_replay_with_modified_permit_is_binding_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_permit()
+            self.assertTrue(ledger.consume(permit, "request-1", now=NOW).ok)
+            changed = make_permit()
+            changed["repo"] = "Agentic-Harness-Stack/other"
+            result = ledger.consume(changed, "request-1", now=NOW)
+            self.assertFalse(result.ok)
+            self.assertEqual(result.state, "BINDING_MISMATCH")
+
     def test_concurrent_consume_has_one_winner(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             ledger = LocalLedger(Path(tmp))

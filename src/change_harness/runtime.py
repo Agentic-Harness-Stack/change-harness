@@ -22,7 +22,14 @@ def _digest(data: bytes) -> str:
 
 
 def _clean_env() -> dict[str, str]:
-    return {name: value for name, value in os.environ.items() if not _SENSITIVE.search(name)}
+    blocked_prefixes = ("GITHUB_", "ACTIONS_", "RUNNER_")
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name != "CI"
+        and not name.startswith(blocked_prefixes)
+        and not _SENSITIVE.search(name)
+    }
 
 
 def _junit(path: Path) -> dict[str, Any]:
@@ -104,6 +111,7 @@ def run_runtime(
         "error" not in junit_result
         and junit_result.get("failures", 0) == 0
         and junit_result.get("errors", 0) == 0
+        and junit_result.get("skipped", 0) == 0
         and junit_result.get("tests", 0) > 0
     )
     passed = exit_code == 0 and not timed_out and junit_ok
