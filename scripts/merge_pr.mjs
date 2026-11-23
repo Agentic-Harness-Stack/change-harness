@@ -94,7 +94,7 @@ const mergeResponse = await fetch(`${apiBase}/repos/${repo}/pulls/${pr}/merge`, 
 });
 if (!mergeResponse.ok) fail(`merge failed: ${mergeResponse.status} ${await mergeResponse.text()}`);
 
-async function appendLedger(token, repo, report, head, mergeSha) {
+async function appendLedger(token, repo, report, head, mergeSha, landedTree) {
   const branch = process.env.GH_LEDGER_BRANCH || "ledger";
   const path = "ledger/events.jsonl";
   const headers = { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" };
@@ -134,7 +134,7 @@ async function appendLedger(token, repo, report, head, mergeSha) {
       permit_id: report.inputs?.permit_id,
       base_sha: report.inputs?.base_sha,
       head_sha: head,
-      result_tree_sha: report.inputs?.result_tree_sha,
+      result_tree_sha: landedTree,
       merge_commit_sha: mergeSha,
       report_digest: report.report_digest,
       evidence_bundle_digest: report.inputs?.evidence_bundle_digest,
@@ -155,5 +155,10 @@ async function appendLedger(token, repo, report, head, mergeSha) {
 }
 
 const merged = await mergeResponse.json();
-if (merged.merged === true) await appendLedger(token, repo, report, head, merged.sha);
+if (merged.merged !== true) fail(`merge not performed: ${merged.message}`);
+const mergeCommitResponse = await fetch(`${apiBase}/repos/${repo}/git/commits/${merged.sha}`, { headers });
+if (!mergeCommitResponse.ok) fail(`merge commit fetch failed: ${mergeCommitResponse.status}`);
+const mergeCommit = await mergeCommitResponse.json();
+if (mergeCommit.tree.sha !== report.inputs?.result_tree_sha) fail("landed tree mismatch");
+await appendLedger(token, repo, report, head, merged.sha, mergeCommit.tree.sha);
 console.log(JSON.stringify({ ok: merged.merged === true, sha: merged.sha, message: merged.message }, null, 2));

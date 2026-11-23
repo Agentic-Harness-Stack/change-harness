@@ -36,7 +36,12 @@ def _match(path: str, pattern: str) -> bool:
     if pattern.endswith("/**"):
         return _under(path, pattern[:-3])
     if pattern.startswith("**/"):
-        return path == pattern[3:] or path.endswith("/" + pattern[3:])
+        rest = pattern[3:]
+        if "/" not in rest:
+            return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], rest)
+        return fnmatch.fnmatchcase(path, rest) or path.endswith("/" + rest)
+    if "/" not in pattern:
+        return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pattern)
     return fnmatch.fnmatchcase(path, pattern)
 
 
