@@ -6,7 +6,7 @@ v0.1 is an experimental preview. It currently auto-merges only R0 docs without a
 
 ## Reporting
 
-Report vulnerabilities privately to the maintainers. Do not open a public issue for a suspected gate bypass, key exposure, or merge-authority flaw.
+Report vulnerabilities privately through GitHub's private vulnerability reporting when that channel is enabled: <https://github.com/Agentic-Harness-Stack/change-harness/security/advisories/new>. Do not open a public issue for a suspected gate bypass, key exposure, or merge-authority flaw, and do not include secrets, private keys, tokens, or personal data in a public channel. If the advisory form returns 404, private vulnerability reporting is not enabled; maintainers must enable "Private vulnerability reporting" in the repository security settings. There is no response-time commitment.
 
 ## Trust boundary
 
