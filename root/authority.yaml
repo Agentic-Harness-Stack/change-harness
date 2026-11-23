@@ -25,7 +25,7 @@ risk:
       auto_merge: false
       blocked_reason: agent quorum not wired
     R2:
-      description: contracts, schema, migrations, deploy configuration
+      description: ordinary product code, contracts, schema, migrations, deploy configuration
       auto_merge: false
       blocked_reason: agent quorum/verification not wired
     R3:

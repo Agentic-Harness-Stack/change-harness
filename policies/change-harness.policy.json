@@ -5,12 +5,29 @@
   "risk_ceiling": "R0",
   "default_risk": "C0",
   "c0": [
+    "src/change_harness/merge_queue.py",
     "root/**",
     ".github/**",
-    "src/**",
     "scripts/**",
     "spec/**",
     "policies/**",
+    "profiles/**",
+    "src/change_harness/verify.py",
+    "src/change_harness/permit.py",
+    "src/change_harness/signature.py",
+    "src/change_harness/policy.py",
+    "src/change_harness/admission.py",
+    "src/change_harness/attestation.py",
+    "src/change_harness/runtime.py",
+    "src/change_harness/verification.py",
+    "src/change_harness/roles.py",
+    "src/change_harness/grants.py",
+    "src/change_harness/artifact.py",
+    "src/change_harness/ledger.py",
+    "src/change_harness/verify_profile.py",
+    "src/change_harness/intoto.py",
+    "src/change_harness/dsse.py",
+    "src/change_harness/identity.py",
     "upstream/**",
     "pyproject.toml",
     "Makefile",
@@ -48,6 +65,7 @@
     "README.md"
   ],
   "r2": [
+    "src/**",
     "docs/rfc/**"
   ],
   "r1": [
