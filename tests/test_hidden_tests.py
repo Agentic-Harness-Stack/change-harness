@@ -1,0 +1,393 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "src"))
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+from hidden_tests import (  # noqa: E402
+    OutputParseError,
+    parse_actual_ids,
+    run_hidden_tests,
+)
+
+PASSING_HEAD_TEST = """\
+import unittest
+
+import headmark
+
+
+class HeadTests(unittest.TestCase):
+    def test_reads_head(self) -> None:
+        self.assertEqual(headmark.VALUE, 1)
+"""
+
+MISSING_ID_TEST = """\
+import unittest
+
+
+class PresentTests(unittest.TestCase):
+    def test_present(self) -> None:
+        pass
+
+
+def test_module_level() -> None:
+    pass
+"""
+
+UNEXPECTED_ID_TEST = """\
+import unittest
+
+
+class StaticTests(unittest.TestCase):
+    def test_static(self) -> None:
+        pass
+
+
+def load_tests(loader, tests, pattern):
+    class DynamicTests(unittest.TestCase):
+        def test_dynamic(self) -> None:
+            pass
+
+    DynamicTests.__module__ = __name__
+    DynamicTests.__qualname__ = "DynamicTests"
+    suite = unittest.TestSuite()
+    suite.addTests(tests)
+    suite.addTests(loader.loadTestsFromTestCase(DynamicTests))
+    return suite
+"""
+
+FAILING_TEST = """\
+import unittest
+
+
+class FailingTests(unittest.TestCase):
+    def test_fails(self) -> None:
+        self.assertTrue(False)
+"""
+
+SLOW_TEST = """\
+import time
+import unittest
+
+
+class SlowTests(unittest.TestCase):
+    def test_slow(self) -> None:
+        time.sleep(5)
+"""
+
+TWO_PASSING_TESTS = """\
+import unittest
+
+
+class FirstTests(unittest.TestCase):
+    def test_first(self) -> None:
+        pass
+
+
+class SecondTests(unittest.TestCase):
+    def test_second(self) -> None:
+        pass
+"""
+
+
+class OutputParsingTests(unittest.TestCase):
+    def test_parses_sorted_verbose_ids(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_beta (test_sample.SampleTests.test_beta) ... ok
+            test_alpha (test_sample.SampleTests.test_alpha) ... skipped 'reason'
+            ----------------------------------------------------------------------
+            Ran 2 tests in 0.123s
+
+            OK (skipped=1)
+            """
+        )
+
+        self.assertEqual(
+            parse_actual_ids(output),
+            [
+                "test_sample.SampleTests.test_alpha",
+                "test_sample.SampleTests.test_beta",
+            ],
+        )
+
+    def test_empty_output_fails_closed(self) -> None:
+        with self.assertRaises(OutputParseError):
+            parse_actual_ids("Ran 0 tests in 0.000s\n\nOK\n")
+
+    def test_ambiguous_result_line_fails_closed(self) -> None:
+        output = (
+            "test_alpha (test_sample.SampleTests.test_alpha) "
+            "(test_sample.SampleTests.test_beta) ... ok\nRan 1 test in 0.1s\n"
+        )
+
+        with self.assertRaises(OutputParseError):
+            parse_actual_ids(output)
+
+    def test_duplicate_ids_fail_closed(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_alpha (test_sample.SampleTests.test_alpha) ... ok
+            test_alpha (test_sample.SampleTests.test_alpha) ... ok
+            Ran 2 tests in 0.123s
+
+            OK
+            """
+        )
+
+        with self.assertRaises(OutputParseError):
+            parse_actual_ids(output)
+
+    def test_count_mismatch_fails_closed(self) -> None:
+        output = "test_alpha (test_sample.SampleTests.test_alpha) ... ok\nRan 2 tests in 0.1s\n"
+
+        with self.assertRaises(OutputParseError):
+            parse_actual_ids(output)
+
+    def test_malformed_id_fails_closed(self) -> None:
+        output = "test_alpha (test_sample..SampleTests.test_alpha) ... ok\nRan 1 test in 0.1s\n"
+
+        with self.assertRaises(OutputParseError):
+            parse_actual_ids(output)
+
+
+class HiddenTestsRunTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.write("src/headmark/__init__.py", "VALUE = 1\n")
+        self.write("hidden_tests/.keep", "")
+        self.sha = ""
+
+    def write(self, relative: str, text: str) -> Path:
+        path = self.repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def commit(self) -> str:
+        self.git("init", "-q")
+        self.git("config", "user.email", "tests@example.invalid")
+        self.git("config", "user.name", "Hidden Tests")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "fixture")
+        self.sha = self.git("rev-parse", "HEAD").stdout.strip()
+        return self.sha
+
+    def git(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(self.repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+
+    def run_hidden(self, **overrides: object) -> dict:
+        out = self.root / "report.json"
+        options: dict[str, object] = {
+            "repo": self.repo,
+            "head": self.sha,
+            "out": out,
+            "tests_dir": "hidden_tests",
+            "python": sys.executable,
+            "timeout": 30.0,
+        }
+        options.update(overrides)
+        report = run_hidden_tests(**options)  # type: ignore[arg-type]
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8")), report)
+        return report
+
+    def test_passing_head_uses_hidden_tests_and_leaves_checkout_unchanged(self) -> None:
+        self.write("hidden_tests/test_head.py", PASSING_HEAD_TEST)
+        sha = self.commit()
+        head_file = self.repo / "src" / "headmark" / "__init__.py"
+        head_file.write_text("VALUE = 2\n", encoding="utf-8")
+        status_before = self.git("status", "--porcelain").stdout
+
+        report = self.run_hidden(head=sha)
+
+        self.assertTrue(report["ok"], report["reasons"])
+        self.assertEqual(report["head"], sha)
+        self.assertEqual(report["tests_dir"], "hidden_tests")
+        expected = ["test_head.HeadTests.test_reads_head"]
+        self.assertEqual(report["expected_ids"], expected)
+        self.assertEqual(report["actual_ids"], expected)
+        self.assertEqual(report["expected_digest"], report["actual_digest"])
+        self.assertTrue(report["expected_digest"].startswith("sha256:"))
+        self.assertEqual(report["collected"], 1)
+        self.assertEqual(report["passed"], 1)
+        self.assertEqual(report["failed"], 0)
+        self.assertEqual(report["skipped"], 0)
+        self.assertEqual(report["returncode"], 0)
+        self.assertFalse(report["authorizes_merge"])
+        self.assertTrue(report["log_digest"].startswith("sha256:"))
+        self.assertEqual(head_file.read_text(encoding="utf-8"), "VALUE = 2\n")
+        self.assertEqual(self.git("status", "--porcelain").stdout, status_before)
+        self.assertFalse((self.repo / "hidden_tests" / "__pycache__").exists())
+
+    def test_missing_expected_id_fails_closed(self) -> None:
+        self.write("hidden_tests/test_missing.py", MISSING_ID_TEST)
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(
+            report["expected_ids"],
+            [
+                "test_missing.PresentTests.test_present",
+                "test_missing.test_module_level",
+            ],
+        )
+        self.assertEqual(
+            report["actual_ids"],
+            ["test_missing.PresentTests.test_present"],
+        )
+        self.assertEqual(
+            report["missing_ids"],
+            ["test_missing.test_module_level"],
+        )
+        self.assertEqual(report["unexpected_ids"], [])
+        self.assertEqual(report["returncode"], 0)
+        self.assertEqual(report["passed"], 0)
+        self.assertEqual(report["failed"], 1)
+        self.assertIn("missing hidden test ids", " ".join(report["reasons"]))
+
+    def test_unexpected_actual_id_fails_closed(self) -> None:
+        self.write("hidden_tests/test_unexpected.py", UNEXPECTED_ID_TEST)
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(
+            report["expected_ids"],
+            ["test_unexpected.StaticTests.test_static"],
+        )
+        self.assertIn(
+            "test_unexpected.DynamicTests.test_dynamic",
+            report["actual_ids"],
+        )
+        self.assertEqual(report["missing_ids"], [])
+        self.assertEqual(
+            report["unexpected_ids"],
+            ["test_unexpected.DynamicTests.test_dynamic"],
+        )
+        self.assertEqual(report["returncode"], 0)
+        self.assertEqual(report["passed"], 0)
+        self.assertEqual(report["failed"], 1)
+        self.assertIn("unexpected hidden test ids", " ".join(report["reasons"]))
+
+    def test_empty_hidden_tests_fail_closed(self) -> None:
+        self.write("hidden_tests/test_empty.py", "VALUE = 1\n")
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertFalse(report["ok"])
+        self.assertIn("test manifest is empty", report["error"])
+        self.assertEqual(report["expected_ids"], [])
+        self.assertEqual(report["actual_ids"], [])
+        self.assertEqual(report["failed"], 1)
+
+    def test_refuses_hidden_tests_inside_pr_tests_tree(self) -> None:
+        self.write("tests/test_pr.py", PASSING_HEAD_TEST)
+        sha = self.commit()
+
+        report = self.run_hidden(head=sha, tests_dir="tests")
+
+        self.assertFalse(report["ok"])
+        self.assertIn("tests/", report["error"])
+        self.assertEqual(report["actual_ids"], [])
+        self.assertEqual(report["failed"], 1)
+
+    def test_refuses_hidden_tests_outside_root(self) -> None:
+        self.commit()
+        outside = self.root / "outside-tests"
+        outside.mkdir()
+        (outside / "test_outside.py").write_text(PASSING_HEAD_TEST, encoding="utf-8")
+
+        report = self.run_hidden(tests_dir=outside)
+
+        self.assertFalse(report["ok"])
+        self.assertIn("outside the provided root", report["error"])
+        self.assertEqual(report["actual_ids"], [])
+        self.assertEqual(report["failed"], 1)
+
+    def test_timeout_fails_closed(self) -> None:
+        self.write("hidden_tests/test_slow.py", SLOW_TEST)
+        self.commit()
+
+        report = self.run_hidden(timeout=0.5)
+
+        self.assertFalse(report["ok"])
+        self.assertIn("timed out", report["error"])
+        self.assertEqual(report["passed"], 0)
+        self.assertEqual(report["failed"], 1)
+        self.assertEqual(report["actual_ids"], [])
+
+    def test_failing_hidden_test_fails_closed(self) -> None:
+        self.write("hidden_tests/test_failing.py", FAILING_TEST)
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["returncode"], 1)
+        self.assertEqual(report["passed"], 0)
+        self.assertEqual(report["failed"], 1)
+        self.assertEqual(
+            report["actual_ids"],
+            ["test_failing.FailingTests.test_fails"],
+        )
+        self.assertEqual(report["expected_ids"], report["actual_ids"])
+        self.assertIn("exited with code 1", " ".join(report["reasons"]))
+
+    def test_unusable_python_executable_fails_closed(self) -> None:
+        self.write("hidden_tests/test_head.py", PASSING_HEAD_TEST)
+        self.commit()
+        missing = self.root / "missing-python"
+
+        report = self.run_hidden(python=str(missing))
+
+        self.assertFalse(report["ok"])
+        self.assertTrue(report["error"])
+        self.assertIsNone(report["returncode"])
+        self.assertEqual(report["passed"], 0)
+        self.assertEqual(report["failed"], 1)
+        self.assertEqual(report["actual_ids"], [])
+
+    def test_output_is_deterministic_for_same_tree(self) -> None:
+        self.write("hidden_tests/test_two.py", TWO_PASSING_TESTS)
+        sha = self.commit()
+
+        first = self.run_hidden(head=sha)
+        second = self.run_hidden(head=sha)
+        first.pop("log_digest")
+        second.pop("log_digest")
+
+        self.assertEqual(first, second)
+        self.assertEqual(
+            first["expected_ids"],
+            [
+                "test_two.FirstTests.test_first",
+                "test_two.SecondTests.test_second",
+            ],
+        )
+        self.assertEqual(first["expected_ids"], first["actual_ids"])
+
+
+if __name__ == "__main__":
+    unittest.main()
