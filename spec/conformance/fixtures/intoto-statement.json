@@ -1,0 +1,22 @@
+{
+  "_type": "https://in-toto.io/Statement/v1",
+  "subject": [
+    {
+      "name": "conformance/fixture-change",
+      "digest": {
+        "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      }
+    }
+  ],
+  "predicateType": "https://changeharness.dev/conformance/fixture/v0.1",
+  "predicate": {
+    "fixture": "intoto-statement",
+    "fixture_version": "v0.1",
+    "test_only": true,
+    "note": "Recorded conformance fixture; not a live attestation.",
+    "repo": "example/change-harness",
+    "change_id": "fixture-change-1",
+    "risk_class": "R1",
+    "authorizes_merge": false
+  }
+}

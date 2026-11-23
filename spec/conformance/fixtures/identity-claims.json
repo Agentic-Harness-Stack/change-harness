@@ -1,0 +1,54 @@
+{
+  "fixture": "identity-claims",
+  "fixture_version": "v0.1",
+  "test_only": true,
+  "note": "Recorded conformance fixture with synthetic OIDC claims. It contains no bearer token, private key, or real identity data.",
+  "providers": {
+    "github": {
+      "claims": {
+        "iss": "https://token.actions.githubusercontent.com",
+        "aud": "https://github.com/example/change-harness",
+        "sub": "repo:example/change-harness:ref:refs/heads/main",
+        "repository": "example/change-harness",
+        "repository_id": "1000",
+        "ref": "refs/heads/main",
+        "sha": "dddddddddddddddddddddddddddddddddddddddd",
+        "event_name": "workflow_run",
+        "workflow_ref": "example/change-harness/.github/workflows/verdict.yml@refs/heads/main"
+      },
+      "expected": {
+        "issuer": "https://token.actions.githubusercontent.com",
+        "audience": "https://github.com/example/change-harness",
+        "subject": "repo:example/change-harness:ref:refs/heads/main",
+        "kind": "service",
+        "seat": null,
+        "spiffe_id": null
+      }
+    },
+    "gitlab": {
+      "claims": {
+        "iss": "https://gitlab.example.com",
+        "aud": [
+          "https://gitlab.example.com",
+          "change-harness"
+        ],
+        "sub": "project_path:example/change-harness:ref_type:branch:ref:main",
+        "namespace_id": "42",
+        "project_path": "example/change-harness",
+        "ref": "main",
+        "ref_type": "branch",
+        "pipeline_id": "7000",
+        "principal_kind": "agent",
+        "agent_seat": "reviewer-1"
+      },
+      "expected": {
+        "issuer": "https://gitlab.example.com",
+        "audience": "change-harness",
+        "subject": "project_path:example/change-harness:ref_type:branch:ref:main",
+        "kind": "agent",
+        "seat": "reviewer-1",
+        "spiffe_id": null
+      }
+    }
+  }
+}
