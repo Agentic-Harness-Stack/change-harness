@@ -119,3 +119,5 @@ Default-C0 smoke: only R0 docs auto-merge; expected success.
 Trusted test evidence: verify job reruns base tests against head src before signing; raw evidence test counts are replaced.
 
 Trusted-test smoke: verdict reruns tests and replaces raw counts; expected auto-merge.
+
+OIDC job separation: tests run without id-token; attest job on main injects the run-bound token.
