@@ -23,3 +23,5 @@ jobs:
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Plan check
         run: python3 scripts/check_plan.py
+      - name: Trust policy check
+        run: python3 scripts/check_trust_policy.py --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
