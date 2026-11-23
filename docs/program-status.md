@@ -62,3 +62,5 @@ From `docs/reviews/README.md`, after this pass:
 - Main: `09e1b9b` plus this change.
 - Tests: 156.
 - No L5 claim; R0-only is containment.
+
+Prior-art execution: in-toto Statement wrapper implemented; OPA/SPIFFE/TUF/merge-queue decisions recorded in ADR 0003 and prior-art.md.

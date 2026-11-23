@@ -36,6 +36,50 @@ Change Harness must not rebuild proven primitives. This workstream decides what 
 7. Compare candidate-tree behavior with Bors/Zuul/Prow before implementing merge queue.
 8. Record each adopt/adapt/build decision in an ADR with license and security evidence.
 
+## Official references and detailed decisions
+
+### Policy
+
+- OPA bundles: https://www.openpolicyagent.org/docs/latest/management-bundles/
+- OPA policy testing: https://www.openpolicyagent.org/docs/latest/policy-testing/
+- Conftest: https://www.conftest.dev/
+- Gatekeeper: https://open-policy-agent.github.io/gatekeeper/website/docs/
+- Kyverno: https://kyverno.io/docs/
+
+Decision: **OPA is the only policy authority; Conftest is the policy test/lint harness.** Gatekeeper/Kyverno are Kubernetes admission controllers and are not source-change authorities. Keep the local classifier as a shadow oracle only during migration. Signed OPA bundle digest, manifest revision, and OPA version must be bound into decisions/permits. `opa eval` does not verify bundle signatures; verify separately or use OPA signing configuration. Never use `conftest --update` or mutable `:latest` in the gate.
+
+### Identity
+
+- SPIFFE concepts: https://spiffe.io/docs/latest/spiffe-about/spiffe-concepts/
+- SPIRE OIDC federation: https://spiffe.io/docs/latest/keyless/oidc-federation-aws/
+- GitLab OIDC: https://docs.gitlab.com/ci/secrets/id_token_authentication/
+
+Decision: **adopt SPIFFE IDs and short-lived SVIDs; adapt the OIDC verifier into an IdentityPort.** GitHub/GitLab OIDC is a bootstrap/normalization path, not the universal identity model. No static PR secrets or App keys in agent-visible jobs. Cache/pin JWKS for air-gapped environments; fail closed when identity is unavailable.
+
+### Root trust
+
+- TUF spec: https://theupdateframework.github.io/specification/latest/
+- python-tuf: https://github.com/theupdateframework/python-tuf
+
+Decision: **adopt TUF-shaped root/targets/snapshot/timestamp metadata** for gates, policies, and revocations. Root stays offline with a threshold; timestamp is online and short-lived. Bind root/targets/snapshot/timestamp versions and revocation epoch into permits. Do not invent a signature format or rely on a single mutable trust-policy bundle. OPA bundle signatures are defense in depth, not a substitute for TUF freshness/rollback protection.
+
+### Merge queue
+
+- Bors-ng: https://github.com/bors-ng/bors-ng (archived; adapt semantics only)
+- Zuul gating: https://zuul-ci.org/docs/zuul/latest/gating.html
+- Prow Tide: https://docs.prow.k8s.io/docs/components/core/tide/
+- GitHub merge queue: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
+- GitLab merge trains: https://docs.gitlab.com/ci/pipelines/merge_trains/
+
+Decision: **build a provider-neutral MergeQueuePort; adapt proven semantics.** Test the exact candidate tree; invalidate on base/head/epoch/reorder changes; rebuild the suffix after failure; bisect only when attribution is unclear; bind permit to candidate tree, queue entry/epoch, batch, and merge method; verify landed tree equals tested candidate. GitHub/GitLab queue features are adapters, never the trust root.
+
+## Adoption order
+
+1. Policy parity (OPA/Conftest) with signed bundle and shadow classifier.
+2. Identity normalization and offline JWKS; then SPIFFE/SPIRE workload identity.
+3. TUF-shaped root metadata and version/revocation binding.
+4. MergeQueuePort with serial candidate fallback, then speculative/batch behavior.
+
 ## Current status
 
-This is a backlog workstream, not implemented. It is required before claiming provider-neutral or production-grade supply-chain guarantees.
+In-toto Statement v1 wrapper is implemented. OPA/SPIFFE/TUF/merge-queue decisions are recorded in ADR 0003; integrations remain backlog, not implemented. This workstream is required before claiming provider-neutral or production-grade supply-chain guarantees.
