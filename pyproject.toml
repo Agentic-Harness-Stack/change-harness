@@ -12,6 +12,9 @@ license = {text = "Apache-2.0"}
 authors = [{name = "ralf003"}]
 dependencies = []
 
+[project.optional-dependencies]
+bootstrap = ["PyNaCl>=1.5"]
+
 [project.scripts]
 ch = "change_harness.cli:main"
 

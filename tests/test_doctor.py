@@ -1,0 +1,453 @@
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "scripts" / "doctor.py"
+REPO = "owner/repo"
+ENVIRONMENT = "admission"
+ENV_URL = f"https://api.github.com/repos/{REPO}/environments/{ENVIRONMENT}"
+BRANCH_URL = f"{ENV_URL}/deployment-branch-policies"
+ENV_SECRETS_URL = f"{ENV_URL}/secrets"
+REPO_SECRETS_URL = f"https://api.github.com/repos/{REPO}/actions/secrets"
+TOKEN = "test-token-value"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("doctor_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def json_response(payload: dict, status: int = 200) -> tuple[int, str]:
+    return status, json.dumps(payload)
+
+
+def profile_data() -> dict:
+    return {
+        "schema": "change-harness/verification-profile/v0.1",
+        "project": "change-harness",
+        "phases": {
+            name: {"command": "true", "timeout": 60}
+            for name in ("static", "docs", "tests")
+        },
+        "cadences": {
+            "verify": ["static", "docs", "tests"],
+            "merge": ["static", "docs", "tests"],
+        },
+        "risks": {"R0": ["docs"], "R1": ["static", "docs", "tests"]},
+        "autonomy_ceiling": "R0",
+    }
+
+
+class FakeTransport:
+    def __init__(self, responses: dict[str, tuple[int, str]], error: Exception | None = None):
+        self.responses = dict(responses)
+        self.error = error
+        self.calls: list[tuple[str, str, dict[str, str]]] = []
+
+    def __call__(self, method: str, url: str, headers: dict[str, str]) -> tuple[int, str]:
+        self.calls.append((method, url, dict(headers)))
+        if self.error is not None:
+            raise self.error
+        try:
+            return self.responses[url]
+        except KeyError as exc:
+            raise AssertionError(f"unexpected request: {method} {url}") from exc
+
+
+class DoctorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_module()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.profile = self.root / "profile.json"
+        self.profile.write_text(json.dumps(profile_data()), encoding="utf-8")
+
+    def base_responses(self) -> dict[str, tuple[int, str]]:
+        names = list(self.module.REQUIRED_ENVIRONMENT_SECRETS)
+        return {
+            ENV_URL: json_response(
+                {
+                    "name": ENVIRONMENT,
+                    "deployment_branch_policy": {
+                        "protected_branches": False,
+                        "custom_branch_policies": True,
+                    },
+                }
+            ),
+            BRANCH_URL: json_response(
+                {
+                    "total_count": 1,
+                    "branch_policies": [{"id": 1, "name": "main", "type": "branch"}],
+                }
+            ),
+            ENV_SECRETS_URL: json_response(
+                {
+                    "total_count": len(names),
+                    "secrets": [{"name": name} for name in names],
+                }
+            ),
+            REPO_SECRETS_URL: json_response({"total_count": 0, "secrets": []}),
+        }
+
+    def run_doctor(
+        self,
+        *,
+        responses: dict[str, tuple[int, str]] | None = None,
+        token: str | None = TOKEN,
+        profile: Path | None = None,
+        error: Exception | None = None,
+    ):
+        transport = FakeTransport(responses or self.base_responses(), error=error)
+        result = self.module.run_doctor(
+            REPO,
+            ENVIRONMENT,
+            profile or self.profile,
+            token=token,
+            token_env="GITHUB_TOKEN",
+            transport=transport,
+        )
+        return result, transport
+
+    def check(self, result: dict, name: str) -> dict:
+        return next(item for item in result["checks"] if item["name"] == name)
+
+    def test_all_checks_pass(self) -> None:
+        result, transport = self.run_doctor()
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["schema"], "change-harness/doctor/v0.1")
+        self.assertEqual(result["counts"], {"pass": 7, "warn": 0, "fail": 0})
+        self.assertEqual(
+            [item["name"] for item in result["checks"]],
+            [
+                "profile",
+                "repository",
+                "token",
+                "environment",
+                "branch-policy",
+                "environment-secrets",
+                "repository-secrets",
+            ],
+        )
+        self.assertTrue(all(item["status"] == "PASS" for item in result["checks"]))
+        self.assertEqual(
+            [url for _, url, _ in transport.calls],
+            [ENV_URL, BRANCH_URL, ENV_SECRETS_URL, REPO_SECRETS_URL],
+        )
+        self.assertTrue(all(method == "GET" for method, _, _ in transport.calls))
+        self.assertTrue(all("Authorization" in headers for _, _, headers in transport.calls))
+        self.assertNotIn(TOKEN, json.dumps(result))
+        for _, url, _ in transport.calls:
+            self.assertIsNone(re.search(r"/secrets/[^/]+$", url), url)
+
+    def test_missing_environment_fails(self) -> None:
+        responses = self.base_responses()
+        responses[ENV_URL] = json_response({"message": "Not Found"}, status=404)
+
+        result, transport = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(self.check(result, "environment")["status"], "FAIL")
+        self.assertIn("does not exist", self.check(result, "environment")["reason"])
+        self.assertEqual([url for _, url, _ in transport.calls], [ENV_URL])
+
+    def test_wrong_branch_policy_fails(self) -> None:
+        responses = self.base_responses()
+        responses[BRANCH_URL] = json_response(
+            {
+                "total_count": 1,
+                "branch_policies": [{"id": 1, "name": "release", "type": "branch"}],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
+        self.assertIn("does not include 'main'", self.check(result, "branch-policy")["reason"])
+        self.assertIn("release", self.check(result, "branch-policy")["reason"])
+
+    def test_wildcard_branch_policy_fails(self) -> None:
+        responses = self.base_responses()
+        responses[BRANCH_URL] = json_response(
+            {
+                "total_count": 1,
+                "branch_policies": [{"id": 1, "name": "*", "type": "branch"}],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
+
+    def test_branch_policy_extra_branch_warns_but_passes(self) -> None:
+        responses = self.base_responses()
+        responses[BRANCH_URL] = json_response(
+            {
+                "total_count": 2,
+                "branch_policies": [
+                    {"id": 1, "name": "main", "type": "branch"},
+                    {"id": 2, "name": "release", "type": "branch"},
+                ],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "WARN")
+        self.assertEqual(self.check(result, "branch-policy")["status"], "WARN")
+
+    def test_protected_branches_policy_warns_without_claiming_main(self) -> None:
+        responses = self.base_responses()
+        responses[ENV_URL] = json_response(
+            {
+                "name": ENVIRONMENT,
+                "deployment_branch_policy": {
+                    "protected_branches": True,
+                    "custom_branch_policies": False,
+                },
+            }
+        )
+        responses.pop(BRANCH_URL)
+
+        result, transport = self.run_doctor(responses=responses)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "WARN")
+        self.assertEqual(self.check(result, "branch-policy")["status"], "WARN")
+        self.assertIn("unverified", self.check(result, "branch-policy")["reason"])
+        self.assertNotIn(BRANCH_URL, [url for _, url, _ in transport.calls])
+
+    def test_missing_environment_secret_name_fails(self) -> None:
+        responses = self.base_responses()
+        names = list(self.module.REQUIRED_ENVIRONMENT_SECRETS)[:-1]
+        responses[ENV_SECRETS_URL] = json_response(
+            {"total_count": len(names), "secrets": [{"name": name} for name in names]}
+        )
+        missing = self.module.REQUIRED_ENVIRONMENT_SECRETS[-1]
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "environment-secrets")["status"], "FAIL")
+        self.assertIn(missing, self.check(result, "environment-secrets")["reason"])
+
+    def test_repository_secret_warning_exits_zero(self) -> None:
+        responses = self.base_responses()
+        name = self.module.REQUIRED_ENVIRONMENT_SECRETS[0]
+        responses[REPO_SECRETS_URL] = json_response(
+            {"total_count": 1, "secrets": [{"name": name}]}
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "WARN")
+        self.assertEqual(result["counts"], {"pass": 6, "warn": 1, "fail": 0})
+        self.assertEqual(self.check(result, "repository-secrets")["status"], "WARN")
+        self.assertIn(name, self.check(result, "repository-secrets")["reason"])
+
+    def test_secret_values_in_payload_are_not_printed(self) -> None:
+        responses = self.base_responses()
+        names = list(self.module.REQUIRED_ENVIRONMENT_SECRETS)
+        responses[ENV_SECRETS_URL] = json_response(
+            {
+                "total_count": len(names),
+                "secrets": [{"name": name, "value": "leak-env"} for name in names],
+            }
+        )
+        responses[REPO_SECRETS_URL] = json_response(
+            {"total_count": 1, "secrets": [{"name": names[0], "value": "leak-repo"}]}
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+        text = json.dumps(result)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "WARN")
+        self.assertNotIn("leak-env", text)
+        self.assertNotIn("leak-repo", text)
+
+    def test_missing_profile_fails(self) -> None:
+        result, _ = self.run_doctor(profile=self.root / "missing.json")
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "profile")["status"], "FAIL")
+        self.assertIn("profile not found", self.check(result, "profile")["reason"])
+
+    def test_profile_missing_r1_risk_fails(self) -> None:
+        data = profile_data()
+        del data["risks"]["R1"]
+        self.profile.write_text(json.dumps(data), encoding="utf-8")
+
+        result, _ = self.run_doctor()
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "profile")["status"], "FAIL")
+        self.assertIn("R1", self.check(result, "profile")["reason"])
+
+    def test_profile_r1_without_tests_fails(self) -> None:
+        data = profile_data()
+        data["risks"]["R1"] = ["static", "docs"]
+        self.profile.write_text(json.dumps(data), encoding="utf-8")
+
+        result, _ = self.run_doctor()
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "profile")["status"], "FAIL")
+        self.assertIn("does not require the 'tests' phase", self.check(result, "profile")["reason"])
+
+    def test_missing_required_phase_fails(self) -> None:
+        data = profile_data()
+        del data["phases"]["tests"]
+        data["cadences"] = {
+            "verify": ["static", "docs"],
+            "merge": ["static", "docs"],
+        }
+        data["risks"]["R1"] = ["static", "docs"]
+        self.profile.write_text(json.dumps(data), encoding="utf-8")
+
+        result, _ = self.run_doctor()
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "profile")["status"], "FAIL")
+        self.assertIn("missing phase 'tests'", self.check(result, "profile")["reason"])
+
+    def test_missing_token_fails_without_network(self) -> None:
+        result, transport = self.run_doctor(token=None)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "token")["status"], "FAIL")
+        self.assertIn("GITHUB_TOKEN", self.check(result, "token")["reason"])
+        self.assertEqual(transport.calls, [])
+
+    def test_invalid_repository_fails_without_network(self) -> None:
+        transport = FakeTransport(self.base_responses())
+        result = self.module.run_doctor(
+            "not-a-repository",
+            ENVIRONMENT,
+            self.profile,
+            token=TOKEN,
+            token_env="GITHUB_TOKEN",
+            transport=transport,
+        )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "repository")["status"], "FAIL")
+        self.assertEqual(transport.calls, [])
+
+    def test_transport_error_fails(self) -> None:
+        result, transport = self.run_doctor(error=self.module.TransportError("connection refused"))
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(self.check(result, "transport")["status"], "FAIL")
+        self.assertIn("connection refused", self.check(result, "transport")["reason"])
+        self.assertEqual(len(transport.calls), 1)
+
+    def test_environment_http_error_fails(self) -> None:
+        responses = self.base_responses()
+        responses[ENV_URL] = json_response({"message": "Forbidden"}, status=403)
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "environment")["status"], "FAIL")
+        self.assertIn("403", self.check(result, "environment")["reason"])
+
+    def run_cli(self, token: str = "cli-secret-token") -> tuple[int, str]:
+        transport = FakeTransport(self.base_responses())
+        stdout = io.StringIO()
+        with mock.patch.object(self.module, "urllib_transport", transport):
+            with mock.patch.dict(os.environ, {"DOCTOR_TOKEN": token}, clear=False):
+                with contextlib.redirect_stdout(stdout):
+                    code = self.module.main(
+                        [
+                            "--repo",
+                            REPO,
+                            "--environment",
+                            ENVIRONMENT,
+                            "--profile",
+                            str(self.profile),
+                            "--token-env",
+                            "DOCTOR_TOKEN",
+                            "--json",
+                        ]
+                    )
+        return code, stdout.getvalue()
+
+    def test_json_output_is_deterministic_and_hides_token(self) -> None:
+        code_one, output_one = self.run_cli()
+        code_two, output_two = self.run_cli()
+
+        self.assertEqual(code_one, 0)
+        self.assertEqual(code_two, 0)
+        self.assertEqual(output_one, output_two)
+        self.assertNotIn("cli-secret-token", output_one)
+        data = json.loads(output_one)
+        self.assertEqual(data["schema"], "change-harness/doctor/v0.1")
+        self.assertEqual(data["status"], "PASS")
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["counts"], {"pass": 7, "warn": 0, "fail": 0})
+
+    def test_cli_returns_nonzero_on_fail(self) -> None:
+        responses = self.base_responses()
+        responses[ENV_URL] = json_response({"message": "Not Found"}, status=404)
+        transport = FakeTransport(responses)
+        stdout = io.StringIO()
+        with mock.patch.object(self.module, "urllib_transport", transport):
+            with mock.patch.dict(os.environ, {"DOCTOR_TOKEN": TOKEN}, clear=False):
+                with contextlib.redirect_stdout(stdout):
+                    code = self.module.main(
+                        [
+                            "--repo",
+                            REPO,
+                            "--environment",
+                            ENVIRONMENT,
+                            "--profile",
+                            str(self.profile),
+                            "--token-env",
+                            "DOCTOR_TOKEN",
+                            "--json",
+                        ]
+                    )
+
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(stdout.getvalue())["status"], "FAIL")
+
+    def test_human_output_lists_statuses_and_result(self) -> None:
+        result, _ = self.run_doctor()
+        text = self.module.render_human(result)
+
+        self.assertIn("PASS profile:", text)
+        self.assertIn("PASS environment:", text)
+        self.assertIn("RESULT: PASS", text)
+        self.assertNotIn(TOKEN, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

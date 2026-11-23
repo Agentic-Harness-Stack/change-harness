@@ -21,10 +21,12 @@ from typing import Any
 # regeneration. See `docs/adr/0004-c0-minimization.md`.
 GATE_SCRIPT_FILES = (
     "scripts/attach_oidc.py",
+    "scripts/bootstrap.py",
     "scripts/check_plan.py",
     "scripts/check_trust_policy.py",
     "scripts/ci_evidence.py",
     "scripts/diff_paths.py",
+    "scripts/doctor.py",
     "scripts/hidden_tests.py",
     "scripts/inspect_artifact.py",
     "scripts/permit_issue.py",
@@ -43,6 +45,7 @@ GATE_SCRIPT_FILES = (
     "scripts/check_run.mjs",
     "scripts/merge_pr.mjs",
     "scripts/root_decrypt_key.mjs",
+    "scripts/root_registry.py",
     "scripts/root_keygen.mjs",
     "scripts/verify_oidc.mjs",
     "src/change_harness/admission.py",
