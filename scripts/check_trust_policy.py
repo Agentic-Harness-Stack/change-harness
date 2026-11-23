@@ -59,6 +59,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/signature.py",
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
+    "src/change_harness/test_manifest.py",
     "src/change_harness/verify_profile.py",
     "profiles/change-harness.json",
 )
