@@ -95,3 +95,5 @@ P0-01 fix: unprivileged inspect job safe-parses the artifact before verifier key
 Artifact-isolation smoke: inspect job sanitizes evidence before verifier keys.
 
 MergePermit is now a first-class merge input; merge verifies permit signatures, TTL, persistent CONSUMED before merge.
+
+Permit-merge smoke: merge verifies permit signatures/TTL and writes CONSUMED before MERGED.
