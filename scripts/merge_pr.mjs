@@ -83,5 +83,67 @@ const mergeResponse = await fetch(`${apiBase}/repos/${repo}/pulls/${pr}/merge`, 
   body: JSON.stringify({ merge_method: "squash", sha: head }),
 });
 if (!mergeResponse.ok) fail(`merge failed: ${mergeResponse.status} ${await mergeResponse.text()}`);
+
+async function appendLedger(token, repo, report, head, mergeSha) {
+  const branch = process.env.GH_LEDGER_BRANCH || "ledger";
+  const path = "ledger/events.jsonl";
+  const headers = { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" };
+  let ref = await fetch(`${apiBase}/repos/${repo}/git/ref/heads/${branch}`, { headers });
+  if (ref.status === 404) {
+    const mainRef = await fetch(`${apiBase}/repos/${repo}/git/ref/heads/main`, { headers });
+    if (!mainRef.ok) fail(`ledger main ref failed: ${mainRef.status}`);
+    const main = await mainRef.json();
+    const created = await fetch(`${apiBase}/repos/${repo}/git/refs`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: main.object.sha }),
+    });
+    if (!created.ok && created.status !== 422) fail(`ledger branch create failed: ${created.status}`);
+  } else if (!ref.ok) {
+    fail(`ledger ref failed: ${ref.status}`);
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const existing = await fetch(`${apiBase}/repos/${repo}/contents/${path}?ref=${branch}`, { headers });
+    let text = "";
+    let sha;
+    if (existing.ok) {
+      const data = await existing.json();
+      text = Buffer.from(data.content, "base64").toString("utf8");
+      sha = data.sha;
+    } else if (existing.status !== 404) {
+      fail(`ledger read failed: ${existing.status}`);
+    }
+    const seq = text.trim() ? text.trim().split("\n").length + 1 : 1;
+    const event = {
+      schema: "change-harness/ledger-event/v0.1",
+      seq,
+      prev: "sha256:" + crypto.createHash("sha256").update(text).digest("hex"),
+      type: "MERGED",
+      repo,
+      pr,
+      permit_id: report.inputs?.permit_id,
+      base_sha: report.inputs?.base_sha,
+      head_sha: head,
+      result_tree_sha: report.inputs?.result_tree_sha,
+      merge_commit_sha: mergeSha,
+      report_digest: report.report_digest,
+      evidence_bundle_digest: report.inputs?.evidence_bundle_digest,
+      at: new Date().toISOString(),
+    };
+    const content = text + JSON.stringify(event) + "\n";
+    const body = { message: `ledger: merge ${repo}#${pr} ${mergeSha}`, content: Buffer.from(content).toString("base64"), branch };
+    if (sha) body.sha = sha;
+    const put = await fetch(`${apiBase}/repos/${repo}/contents/${path}`, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (put.ok) return event;
+    if (put.status !== 409 && put.status !== 422) fail(`ledger append failed: ${put.status}`);
+  }
+  fail("ledger append conflict after retries");
+}
+
 const merged = await mergeResponse.json();
+if (merged.merged === true) await appendLedger(token, repo, report, head, merged.sha);
 console.log(JSON.stringify({ ok: merged.merged === true, sha: merged.sha, message: merged.message }, null, 2));
