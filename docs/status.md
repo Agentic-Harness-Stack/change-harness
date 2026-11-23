@@ -81,3 +81,5 @@ Ledger branch protection smoke: merger app bypass must still append after protec
 Result-tree guard: merge requires PR base == main head and result_tree_sha == head tree.
 
 Result-tree/ledger smoke: base==main and head tree match before merge.
+
+C0 standing-grant/agent-quorum design added; root signs grants, not every C0 PR.
