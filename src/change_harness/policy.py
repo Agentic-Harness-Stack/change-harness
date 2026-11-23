@@ -89,7 +89,7 @@ def classify(paths: list[str], policy: dict[str, Any]) -> dict[str, Any]:
 
 def evaluate_git(repo: Path, base: str, head: str, policy: dict[str, Any]) -> dict[str, Any]:
     result = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-only", base, head],
+        ["git", "-C", str(repo), "diff", "--name-only", "-z", "--no-renames", base, head],
         check=False,
         capture_output=True,
         text=True,
@@ -97,7 +97,7 @@ def evaluate_git(repo: Path, base: str, head: str, policy: dict[str, Any]) -> di
     )
     if result.returncode != 0:
         raise PolicyError(result.stderr.strip() or "git diff failed")
-    paths = [line for line in result.stdout.splitlines() if line.strip()]
+    paths = [line for line in result.stdout.split("\0") if line]
     report = classify(paths, policy)
     report.update({"repo": str(repo), "base": base, "head": head})
     return report

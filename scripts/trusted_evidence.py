@@ -90,8 +90,8 @@ def main() -> int:
         errors.append("raw evidence tree_sha mismatch")
     policy = load_policy(args.policy)
     decision = classify(paths, policy)
-    if decision["risk"] == "C0":
-        errors.append("C0 change requires root approval")
+    if decision["risk"] != "R0":
+        errors.append(f"{decision['risk']} change requires review")
     if any(path.startswith("tests/") for path in paths):
         errors.append("test files changed in a behavior-bearing change")
     if errors:

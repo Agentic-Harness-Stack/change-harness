@@ -91,8 +91,8 @@ jobs:
           git fetch --no-tags --force origin "$BASE" "$PR_HEAD"
           git cat-file -e "$BASE^{commit}"
           git cat-file -e "$PR_HEAD^{commit}"
-          git diff --name-only --no-renames "$BASE" "$PR_HEAD" > "$RUNNER_TEMP/files.txt"
-          jq -R -s 'split("\n") | map(select(length>0)) | map({filename:.})' < "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/files.json"
+          git diff --name-only -z --no-renames "$BASE" "$PR_HEAD" > "$RUNNER_TEMP/files.z"
+          python3 scripts/diff_paths.py "$RUNNER_TEMP/files.z" "$RUNNER_TEMP/files.json"
           TOTAL_FILES=$(jq 'length' "$RUNNER_TEMP/files.json")
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '.changed_files')
           if [ "$TOTAL_FILES" -ne "$CHANGED_FILES" ] || [ "$TOTAL_FILES" -ge 3000 ]; then

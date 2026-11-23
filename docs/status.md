@@ -111,3 +111,5 @@ P0-02 OIDC complete: evidence requests GitHub OIDC, inspect verifies JWKS/aud/re
 P0 OIDC hardening: evidence without a verified GitHub OIDC token now fails closed; token is run-bound, expired tokens are rejected, PR change_id/tree are rechecked, and merge binds permit change_id.
 
 OIDC fail-closed smoke: no unverified evidence may reach verdict; expected auto-merge.
+
+Policy hardening: change-harness defaults to C0; only R0 auto-merges; NUL-delimited paths prevent quoted-name classifier bypass.
