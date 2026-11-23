@@ -139,3 +139,5 @@ Runtime contract: adopter-defined commands produce keyless runtime evidence with
 Verification profile model added: verify/merge/daily/weekly cadences, risk-required phases, fail-closed missing phases; zeren/doc-harness starter profiles recorded.
 
 Profile execution: verify-profile runs selected phases, records per-phase runtime evidence, and blocks on missing/failed phases.
+
+Artifact-first: verify-profile now records a deterministic artifact manifest/digest and fails on missing or duplicate artifacts.

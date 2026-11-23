@@ -87,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     execute.add_argument("--workdir", default=".")
     execute.add_argument("--head")
     execute.add_argument("--out", required=True, type=Path)
+    execute.add_argument("--artifact", action="append", default=[], type=Path)
 
     consume = sub.add_parser("consume", help="verify and consume a permit")
     consume.add_argument("--bundle", required=True, type=Path)
@@ -218,6 +219,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 workdir=args.workdir,
                 head_sha=args.head,
                 out=args.out,
+                artifacts=args.artifact,
             )
         except (OSError, ValueError) as exc:
             print(json.dumps({"ok": False, "error": str(exc)}))

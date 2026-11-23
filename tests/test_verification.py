@@ -95,6 +95,25 @@ class VerificationProfileTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertIn("build", result["missing"])
 
+    def test_run_profile_with_artifact(self) -> None:
+        profile = load()
+        from change_harness.verification import Phase
+
+        for name in profile.phases:
+            profile.phases[name] = Phase(name, "echo ok > artifact.txt", 30)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "verification.json"
+            report = run_profile(
+                profile,
+                cadence="verify",
+                risk="R1",
+                workdir=tmp,
+                out=out,
+                artifacts=[Path(tmp) / "artifact.txt"],
+            )
+            self.assertTrue(report["passed"])
+            self.assertRegex(report["artifact_digest"], r"^sha256:[0-9a-f]{64}$")
+
     def test_run_profile_success(self) -> None:
         profile = load()
         from change_harness.verification import Phase
