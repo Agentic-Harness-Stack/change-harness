@@ -75,6 +75,19 @@ def verify_documents(
             errors.append("bundle verification digest does not match permit")
         if verification.get("artifact_digest") != permit.get("artifact_digest"):
             errors.append("bundle artifact digest does not match permit")
+    bundle_admission = bundle.get("admission")
+    if bundle_admission is not None:
+        if not isinstance(bundle_admission, dict):
+            errors.append("bundle admission is not an object")
+        else:
+            if bundle_admission.get("ok") is not True:
+                errors.append("bundle admission did not pass")
+            if not permit.get("admission_digest"):
+                errors.append("permit has no admission_digest")
+            elif permit.get("admission_digest") != digest(bundle_admission):
+                errors.append("bundle admission digest does not match permit")
+            if permit.get("admission_ok") is not True:
+                errors.append("permit admission_ok is not true")
     if permit.get("phase") != "consumption":
         errors.append("permit phase is not consumption")
     if permit.get("risk_class") == "C0":

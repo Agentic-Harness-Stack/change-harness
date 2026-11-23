@@ -78,8 +78,23 @@ def make_bundle() -> dict:
     }
 
 
-def make_permit(bundle: dict) -> dict:
+def make_admission(ok: bool = True) -> dict:
     return {
+        "schema": "change-harness/admission-shadow/v0.1",
+        "ok": ok,
+        "risk": "R0",
+        "selected": ["docs"],
+        "required": ["docs"],
+        "missing": [],
+        "reasons": [] if ok else ["verification report did not pass"],
+        "authorizes_merge": False,
+        "authority_set_hash": "",
+        "verification_passed": ok,
+    }
+
+
+def make_permit(bundle: dict) -> dict:
+    permit = {
         "schema": "change-harness/merge-permit/v0.1",
         "permit_id": "permit-1",
         "phase": "consumption",
@@ -111,12 +126,72 @@ def make_permit(bundle: dict) -> dict:
         "artifact_digest": bundle.get("verification", {}).get("artifact_digest", ""),
         "signatures": [{"key_id": "test", "alg": "test", "sig": "test"}],
     }
+    admission = bundle.get("admission")
+    if admission is not None:
+        permit["admission_digest"] = digest(admission)
+        permit["admission_ok"] = admission.get("ok") is True
+    return permit
 
 
 class VerifyTests(unittest.TestCase):
     def test_valid_bundle_and_permit(self) -> None:
         bundle = make_bundle()
         permit = make_permit(bundle)
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+
+    def test_admission_binding_passes(self) -> None:
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "R0"
+        bundle["admission"] = make_admission()
+        permit = make_permit(bundle)
+        permit["risk_class"] = "R0"
+        self.assertEqual(permit["admission_digest"], digest(bundle["admission"]))
+        self.assertIs(permit["admission_ok"], True)
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+
+    def test_admission_digest_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        permit = make_permit(bundle)
+        permit["admission_digest"] = "sha256:" + "0" * 64
+        self.assertIn(
+            "bundle admission digest does not match permit",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_failed_admission_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(ok=False)
+        permit = make_permit(bundle)
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn("bundle admission did not pass", errors)
+        self.assertIn("permit admission_ok is not true", errors)
+
+    def test_permit_cannot_launder_failed_admission(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(ok=False)
+        permit = make_permit(bundle)
+        permit["admission_ok"] = True
+        self.assertIn(
+            "bundle admission did not pass",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_missing_admission_binding_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        permit = make_permit(bundle)
+        permit.pop("admission_digest")
+        permit.pop("admission_ok")
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn("permit has no admission_digest", errors)
+        self.assertIn("permit admission_ok is not true", errors)
+
+    def test_legacy_bundle_without_admission_passes(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        self.assertNotIn("admission_digest", permit)
+        self.assertNotIn("admission_ok", permit)
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
 
     def test_verification_digest_mismatch_is_rejected(self) -> None:

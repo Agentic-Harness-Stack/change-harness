@@ -7,7 +7,7 @@ from pathlib import Path
 
 from change_harness.permit import build_permit
 from change_harness.verify import digest
-from test_verify import make_bundle
+from test_verify import make_admission, make_bundle
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 
@@ -31,6 +31,15 @@ class PermitTests(unittest.TestCase):
         permit = build_permit(make_bundle(), now=NOW)
         self.assertLessEqual(set(permit["ci_oidc"]), allowed)
 
+    def test_admission_fields_match_permit_schema(self) -> None:
+        schema = json.loads((Path(__file__).resolve().parents[1] / "spec" / "v0.1" / "merge-permit.schema.json").read_text(encoding="utf-8"))
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        permit = build_permit(bundle, now=NOW)
+        self.assertLessEqual(set(permit), set(schema["properties"]))
+        self.assertIn("admission_digest", permit)
+        self.assertIn("admission_ok", permit)
+
     def test_verification_binding(self) -> None:
         bundle = make_bundle()
         bundle["verification"] = {
@@ -43,6 +52,25 @@ class PermitTests(unittest.TestCase):
         permit = build_permit(bundle, now=NOW)
         self.assertEqual(permit["verification_digest"], bundle["verification"]["report_digest"])
         self.assertEqual(permit["artifact_digest"], bundle["verification"]["artifact_digest"])
+
+    def test_admission_binding_records_digest_and_ok(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        permit = build_permit(bundle, now=NOW)
+        self.assertEqual(permit["admission_digest"], digest(bundle["admission"]))
+        self.assertIs(permit["admission_ok"], True)
+
+    def test_admission_binding_records_failed_shadow(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(ok=False)
+        permit = build_permit(bundle, now=NOW)
+        self.assertEqual(permit["admission_digest"], digest(bundle["admission"]))
+        self.assertIs(permit["admission_ok"], False)
+
+    def test_no_admission_keeps_legacy_permit_shape(self) -> None:
+        permit = build_permit(make_bundle(), now=NOW)
+        self.assertNotIn("admission_digest", permit)
+        self.assertNotIn("admission_ok", permit)
 
     def test_custom_ttl_and_ref(self) -> None:
         permit = build_permit(make_bundle(), now=NOW, ttl_seconds=30, merge_group_ref="refs/heads/queue/x")
