@@ -36,7 +36,21 @@ def load_grants(path: Path | str) -> dict[str, Any]:
     return data
 
 
-def authorize_c0(grants: dict[str, Any], paths: list[str], now: datetime | None = None) -> tuple[bool, str]:
+def authorize_c0(
+    grants: dict[str, Any],
+    paths: list[str],
+    now: datetime | None = None,
+    *,
+    signature_verified: bool | None = None,
+    quorum_ok: bool | None = None,
+) -> tuple[bool, str]:
+    if grants.get("signature") and signature_verified is not True:
+        return False, "standing grant signature is not verified"
+    required_seats = grants.get("required_seats", [])
+    for scope in grants.get("scopes", []):
+        required_seats = required_seats or scope.get("required_seats", [])
+    if required_seats and quorum_ok is not True:
+        return False, "standing grant requires an agent quorum"
     current = now or datetime.now(UTC)
     try:
         valid_until = datetime.fromisoformat(str(grants["valid_until"]).replace("Z", "+00:00"))
@@ -57,3 +71,18 @@ def authorize_c0(grants: dict[str, Any], paths: list[str], now: datetime | None 
         ):
             return False, f"path is not covered by a standing grant: {path}"
     return True, "authorized by standing grant"
+
+
+def verify_grant(
+    grants: dict[str, Any],
+    paths: list[str],
+    signature_verifier,
+    now: datetime | None = None,
+) -> tuple[bool, str]:
+    try:
+        verified = signature_verifier(grants) is True
+    except Exception:
+        verified = False
+    if not verified:
+        return False, "standing grant signature failed"
+    return authorize_c0(grants, paths, now=now, signature_verified=True)

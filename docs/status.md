@@ -145,3 +145,5 @@ Artifact-first: verify-profile now records a deterministic artifact manifest/dig
 Verification binding: optional verification report digest and artifact digest are carried into evidence and permit, with mismatch rejection.
 
 Review follow-up: trusted seat registry binding, stricter runtime env scrub/JUnit-skipped handling, and ledger replay binding added; quorum/gate wiring remains open.
+
+Authority target: ADR 0002 chooses R0-R3 agent-native admission via signed quorum/standing grants; C0-critical per-change root. R0-only remains current containment.
