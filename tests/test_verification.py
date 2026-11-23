@@ -57,6 +57,20 @@ class VerificationProfileTests(unittest.TestCase):
         self.assertFalse(planned.ok)
         self.assertEqual(planned.missing, ("e2e",))
 
+    def test_ceiling_blocks_higher_risk(self) -> None:
+        profile = load()
+        planned = plan(profile, "merge", "R3")
+        self.assertFalse(planned.ok)
+        self.assertTrue(planned.blocked)
+        self.assertIn("autonomy ceiling", planned.reason)
+
+    def test_c0_is_root_blocked(self) -> None:
+        profile = load()
+        planned = plan(profile, "verify", "C0")
+        self.assertFalse(planned.ok)
+        self.assertTrue(planned.blocked)
+        self.assertIn("root approval", planned.reason)
+
     def test_evaluate_pass_and_fail(self) -> None:
         profile = load()
         planned = plan(profile, "verify", "R1")

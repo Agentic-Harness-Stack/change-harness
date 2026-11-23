@@ -204,6 +204,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "selected": list(planned.selected),
             "required": list(planned.required),
             "missing": list(planned.missing),
+            "blocked": planned.blocked,
+            "reason": planned.reason,
         }, indent=2))
         return 0 if planned.ok else 1
 
