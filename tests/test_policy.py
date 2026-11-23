@@ -8,6 +8,7 @@ from pathlib import Path
 from change_harness.policy import classify, load_policy
 
 POLICY = Path(__file__).resolve().parents[1] / "policies" / "zeren.policy.json"
+CHANGE_POLICY = Path(__file__).resolve().parents[1] / "policies" / "change-harness.policy.json"
 
 
 class PolicyTests(unittest.TestCase):
@@ -39,6 +40,18 @@ class PolicyTests(unittest.TestCase):
     def test_unknown_default_is_r2(self) -> None:
         result = classify(["new_area/file.xyz"], self.policy)
         self.assertEqual(result["risk"], "R2")
+
+    def test_globstar_matches_nested_markdown(self) -> None:
+        result = classify(["docs/a.md"], self.policy)
+        self.assertEqual(result["risk"], "R0")
+
+    def test_globstar_matches_nested_pth(self) -> None:
+        result = classify(["foo/bar.pth"], load_policy(CHANGE_POLICY))
+        self.assertEqual(result["risk"], "C0")
+
+    def test_globstar_conftest(self) -> None:
+        result = classify(["a/b/conftest.py"], load_policy(CHANGE_POLICY))
+        self.assertEqual(result["risk"], "C0")
 
 
 if __name__ == "__main__":

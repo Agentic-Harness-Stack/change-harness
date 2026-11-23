@@ -184,7 +184,7 @@
     "created_at": {"type": "string", "format": "date-time"},
     "signatures": {
       "type": "array",
-      "minItems": 1,
+      "minItems": 0,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -199,6 +199,7 @@
     "upstreams": {
       "type": "object",
       "additionalProperties": {"type": "string"}
-    }
+    },
+    "limitations": {"type": "string"}
   }
 }
