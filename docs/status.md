@@ -75,3 +75,5 @@ Exact-diff bootstrap incident documented; PR #63 C0 drill failed closed. Preview
 Persistent ledger: merger App appends MERGED receipts to ledger/events.jsonl on the ledger branch; branch protection remains.
 
 Persistent ledger smoke: verify merger appends a MERGED receipt to ledger/events.jsonl.
+
+Ledger branch protection smoke: merger app bypass must still append after protection.
