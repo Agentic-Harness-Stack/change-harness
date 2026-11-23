@@ -51,6 +51,10 @@ def build_permit(
     if not isinstance(bundle_verification, dict):
         raise ValueError("bundle verification must be an object")
 
+    bundle_admission = bundle.get("admission")
+    if bundle_admission is not None and not isinstance(bundle_admission, dict):
+        raise ValueError("bundle admission must be an object")
+
     if verification_digest is not None:
         bundle_verification_digest = bundle_verification.get("report_digest")
         if (
@@ -100,7 +104,7 @@ def build_permit(
         else digest({"gate": "change-harness", "version": "0.1.0.dev0"})
     )
 
-    return {
+    permit = {
         "schema": "change-harness/merge-permit/v0.1",
         "permit_id": str(uuid.uuid4()),
         "phase": "consumption",
@@ -133,3 +137,7 @@ def build_permit(
         "test_set_digest": bundle.get("test_set_digest", ""),
         "signatures": [],
     }
+    if bundle_admission is not None:
+        permit["admission_digest"] = digest(bundle_admission)
+        permit["admission_ok"] = bundle_admission.get("ok") is True
+    return permit
