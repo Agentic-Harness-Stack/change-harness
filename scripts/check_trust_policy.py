@@ -25,6 +25,7 @@ GATE_SCRIPT_FILES = (
     "scripts/check_trust_policy.py",
     "scripts/ci_evidence.py",
     "scripts/diff_paths.py",
+    "scripts/hidden_tests.py",
     "scripts/inspect_artifact.py",
     "scripts/permit_issue.py",
     "scripts/permit_sign.py",
