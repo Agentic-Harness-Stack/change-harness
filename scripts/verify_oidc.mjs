@@ -5,9 +5,9 @@ const args = process.argv.slice(2);
 const value = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null);
 const tokenPath = value("--token");
 const repo = value("--repo");
-const head = value("--head");
-if (!tokenPath || !repo || !head) {
-  console.error("--token, --repo, --head are required");
+const ref = value("--ref");
+if (!tokenPath || !repo || !ref) {
+  console.error("--token, --repo, --ref are required");
   process.exit(2);
 }
 const token = fs.readFileSync(tokenPath, "utf8").trim();
@@ -31,8 +31,8 @@ if (!audience.includes("change-harness")) {
   console.error("unexpected audience");
   process.exit(1);
 }
-if (payload.repository !== repo || payload.sha !== head) {
-  console.error("OIDC repository/head mismatch");
+if (payload.repository !== repo || payload.ref !== ref || payload.event_name !== "pull_request") {
+  console.error("OIDC repository/ref mismatch");
   process.exit(1);
 }
 const jwksResponse = await fetch(`${payload.iss}/.well-known/jwks`);
