@@ -113,3 +113,5 @@ P0 OIDC hardening: evidence without a verified GitHub OIDC token now fails close
 OIDC fail-closed smoke: no unverified evidence may reach verdict; expected auto-merge.
 
 Policy hardening: change-harness defaults to C0; only R0 auto-merges; NUL-delimited paths prevent quoted-name classifier bypass.
+
+Default-C0 smoke: only R0 docs auto-merge; expected success.
