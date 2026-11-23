@@ -24,3 +24,4 @@ Independent adversarial review of PRs #84-#88 on `main` at `c12093f`, followed b
 - PR #90: live `pull_request` run; inspect/verify/merge all succeeded; ledger seq 15/16; landed tree `b3110b34cfea4f439befea00824a525d1ca5dff3`; merge commit `474aa229304a75e84e0ce2f117ffee0b425dacf2`
 - The previous OIDC ref-only smoke (#87) and docs auto-merge (#88) established that `refs/pull/<N>/merge` works while `sha == head` does not.
 - PR #95: trusted verifier reran 56 tests against PR head `src` inside the no-key phase; ledger seq 21/22; landed tree `57858f56899e82fb3204c6d73eab633ca8e0aa61`; merge commit `0f71985894b9bf2098c7d01aec308267d8c94613`.
+- PR #98: test job without `id-token`, main-only `attest` job injects token; all jobs succeeded; ledger seq 25/26; landed tree `fb8843138e8732bbe94c0a6c785f494d5c13b3f0`; merge commit `1cbd9c728b8a3f75ad4fd862504d79d9319bd19e`.
