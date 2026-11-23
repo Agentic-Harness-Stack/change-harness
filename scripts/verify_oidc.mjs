@@ -6,8 +6,9 @@ const value = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : nu
 const tokenPath = value("--token");
 const repo = value("--repo");
 const ref = value("--ref");
-if (!tokenPath || !repo || !ref) {
-  console.error("--token, --repo, --ref are required");
+const runId = value("--run-id");
+if (!tokenPath || !repo || !ref || !runId) {
+  console.error("--token, --repo, --ref, --run-id are required");
   process.exit(2);
 }
 const token = fs.readFileSync(tokenPath, "utf8").trim();
@@ -33,6 +34,24 @@ if (!audience.includes("change-harness")) {
 }
 if (payload.repository !== repo || payload.ref !== ref || payload.event_name !== "pull_request") {
   console.error("OIDC repository/ref mismatch");
+  process.exit(1);
+}
+if (payload.run_id !== runId) {
+  console.error("OIDC run mismatch");
+  process.exit(1);
+}
+const expectedWorkflow = `${repo}/.github/workflows/evidence.yml@${ref}`;
+if (payload.workflow_ref !== expectedWorkflow) {
+  console.error("OIDC workflow mismatch");
+  process.exit(1);
+}
+const now = Math.floor(Date.now() / 1000);
+if (!Number.isFinite(payload.exp) || payload.exp <= now) {
+  console.error("OIDC token expired");
+  process.exit(1);
+}
+if (Number.isFinite(payload.nbf) && payload.nbf > now + 60) {
+  console.error("OIDC token not yet valid");
   process.exit(1);
 }
 const jwksResponse = await fetch(`${payload.iss}/.well-known/jwks`);

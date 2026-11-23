@@ -13,7 +13,11 @@ from inspect_artifact import inspect
 
 
 def evidence() -> dict:
-    return {"schema": "change-harness/evidence-bundle/v0.1", "repo": "x/y"}
+    return {
+        "schema": "change-harness/evidence-bundle/v0.1",
+        "repo": "x/y",
+        "ci_oidc": {"token": "header.payload.signature"},
+    }
 
 
 class InspectTests(unittest.TestCase):
@@ -27,8 +31,27 @@ class InspectTests(unittest.TestCase):
 
     def test_valid(self) -> None:
         tmp, path = self._zip([("evidence-raw.json", json.dumps(evidence()))])
+        verifier = Path(tmp.name) / "verifier.js"
+        verifier.write_text(
+            "console.log(JSON.stringify({iss:'https://token.actions.githubusercontent.com',"
+            "sub:'repo:x/y',repository_id:'1',run_id:'1',run_attempt:'1',"
+            "workflow_ref:'x/y/.github/workflows/evidence.yml@refs/pull/1/merge',"
+            "ref:'refs/pull/1/merge',sha:'a'.repeat(40),repository:'x/y',event_name:'pull_request'}))",
+            encoding="utf-8",
+        )
         try:
-            self.assertEqual(inspect(path)["repo"], "x/y")
+            result = inspect(path, verifier, "x/y", "refs/pull/1/merge", "1")
+            self.assertEqual(result["repo"], "x/y")
+            self.assertTrue(result["ci_oidc"]["verified"])
+            self.assertNotIn("token", result["ci_oidc"])
+        finally:
+            tmp.cleanup()
+
+    def test_missing_token_is_rejected(self) -> None:
+        tmp, path = self._zip([("evidence-raw.json", json.dumps({"schema": "change-harness/evidence-bundle/v0.1", "repo": "x/y"}))])
+        try:
+            with self.assertRaises(SystemExit):
+                inspect(path)
         finally:
             tmp.cleanup()
 

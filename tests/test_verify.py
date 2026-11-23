@@ -56,8 +56,10 @@ def make_bundle() -> dict:
             "run_id": "1",
             "attempt": 1,
             "workflow_ref": "test.yml",
-            "ref": "refs/heads/main",
-            "sha": "b" * 40,
+            "ref": "refs/pull/1/merge",
+            "sha": "d" * 40,
+            "repository": "Agentic-Harness-Stack/change-harness",
+            "verified": True,
         },
         "gate_verdict": {"verdict": "PASS", "computed_at": "2026-11-22T00:01:00Z"},
         "tests": {
@@ -150,11 +152,11 @@ class VerifyTests(unittest.TestCase):
         permit["base_sha"] = "d" * 40
         self.assertIn("bundle base_sha does not match permit", verify_documents(bundle, permit, now=NOW))
 
-    def test_ci_oidc_head_mismatch_is_rejected(self) -> None:
+    def test_ci_oidc_unverified_is_rejected(self) -> None:
         bundle = make_bundle()
-        bundle["ci_oidc"]["sha"] = "d" * 40
+        bundle["ci_oidc"]["verified"] = False
         permit = make_permit(bundle)
-        self.assertIn("CI OIDC sha does not match bundle head", verify_documents(bundle, permit, now=NOW))
+        self.assertIn("CI OIDC is not verified", verify_documents(bundle, permit, now=NOW))
 
     def test_ci_oidc_verified_merge_ref_is_accepted(self) -> None:
         bundle = make_bundle()
@@ -179,6 +181,12 @@ class VerifyTests(unittest.TestCase):
                 "sha": "d" * 40,
             }
         )
+        permit = make_permit(bundle)
+        self.assertIn("CI OIDC ref does not match pull request merge ref", verify_documents(bundle, permit, now=NOW))
+
+    def test_ci_oidc_wrong_merge_ref_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["ci_oidc"]["ref"] = "refs/pull/2/merge"
         permit = make_permit(bundle)
         self.assertIn("CI OIDC ref does not match pull request merge ref", verify_documents(bundle, permit, now=NOW))
 
