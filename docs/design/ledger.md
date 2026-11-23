@@ -18,4 +18,5 @@
 
 - Apply a ruleset to `ledger`: no deletion, no force-push, merger App bypass only.
 - Persist the pre-merge `CONSUMED` receipt, not only post-merge `MERGED`.
+- `merge_pr.mjs` now requires PR base == current main head and head/result tree match before merge.
 - Move from a growing JSONL file to Tessera/Postgres when volume grows.
