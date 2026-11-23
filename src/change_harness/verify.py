@@ -72,7 +72,12 @@ def verify_documents(
     if permit.get("evidence_bundle_digest") != digest(bundle):
         errors.append("permit evidence_bundle_digest does not match bundle")
     ci_oidc = bundle.get("ci_oidc", {})
-    if ci_oidc.get("sha") != subject.get("head_sha"):
+    if ci_oidc.get("verified") is True:
+        if ci_oidc.get("repository") != bundle.get("repo"):
+            errors.append("CI OIDC repository does not match bundle repo")
+        if ci_oidc.get("ref") != f"refs/pull/{bundle.get('change_id')}/merge":
+            errors.append("CI OIDC ref does not match pull request merge ref")
+    elif ci_oidc.get("sha") != subject.get("head_sha"):
         errors.append("CI OIDC sha does not match bundle head")
 
     if tests.get("ran_on_head") is not True:

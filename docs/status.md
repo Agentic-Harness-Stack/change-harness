@@ -105,3 +105,5 @@ Base-tree test smoke: base tests run against head src; permit consume/merge rema
 P0-02 OIDC: PR job requests GitHub OIDC; inspect job verifies JWKS/aud/repo/head before sanitized evidence.
 
 OIDC smoke: live evidence token must verify via GitHub JWKS before verdict.
+
+OIDC second smoke: ref `refs/pull/<N>/merge` binds evidence to PR run; expected auto-merge.

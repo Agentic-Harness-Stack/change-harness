@@ -156,6 +156,32 @@ class VerifyTests(unittest.TestCase):
         permit = make_permit(bundle)
         self.assertIn("CI OIDC sha does not match bundle head", verify_documents(bundle, permit, now=NOW))
 
+    def test_ci_oidc_verified_merge_ref_is_accepted(self) -> None:
+        bundle = make_bundle()
+        bundle["ci_oidc"].update(
+            {
+                "verified": True,
+                "repository": bundle["repo"],
+                "ref": "refs/pull/1/merge",
+                "sha": "d" * 40,
+            }
+        )
+        permit = make_permit(bundle)
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+
+    def test_ci_oidc_verified_wrong_ref_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["ci_oidc"].update(
+            {
+                "verified": True,
+                "repository": bundle["repo"],
+                "ref": "refs/pull/2/merge",
+                "sha": "d" * 40,
+            }
+        )
+        permit = make_permit(bundle)
+        self.assertIn("CI OIDC ref does not match pull request merge ref", verify_documents(bundle, permit, now=NOW))
+
     def test_admission_phase_is_rejected(self) -> None:
         bundle = make_bundle()
         permit = make_permit(bundle)
