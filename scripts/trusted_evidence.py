@@ -116,7 +116,7 @@ def main() -> int:
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
     parser.add_argument("--policy", required=True, type=Path)
-    parser.add_argument("--test-command", default=f"{sys.executable} -P -m unittest discover -s tests")
+    parser.add_argument("--test-evidence", required=True, type=Path)
     parser.add_argument("--out-evidence", required=True, type=Path)
     parser.add_argument("--out-report", required=True, type=Path)
     args = parser.parse_args()
@@ -163,12 +163,18 @@ def main() -> int:
     if any(path.startswith("tests/") for path in paths):
         errors.append("test files changed in a behavior-bearing change")
     try:
-        tests, command = run_trusted_tests(args.base, args.head, args.test_command)
-    except (OSError, subprocess.SubprocessError, tarfile.TarError) as exc:
-        tests, command = {"collected": 0, "passed": 0, "failed": 1, "skipped": 0}, args.test_command
-        errors.append(f"trusted tests could not run: {exc}")
-    if tests["failed"] or tests["collected"] == 0:
-        errors.append("trusted tests failed")
+        test_evidence = json.loads(args.test_evidence.read_text(encoding="utf-8-sig"))
+        if test_evidence.get("base_sha") != args.base or test_evidence.get("head_sha") != args.head:
+            errors.append("trusted test evidence base/head mismatch")
+        tests = test_evidence.get("tests", {})
+        command = test_evidence.get("command", "")
+        if tests.get("ran_on_head") is not True or tests.get("trusted_test_set") is not True:
+            errors.append("trusted test evidence is not bound to head")
+        if tests.get("failed") or tests.get("collected", 0) == 0:
+            errors.append("trusted tests failed")
+    except (OSError, ValueError) as exc:
+        tests, command = {"collected": 0, "passed": 0, "failed": 1, "skipped": 0}, ""
+        errors.append(f"trusted test evidence invalid: {exc}")
     if errors:
         report = failure_report(args.repo, args.head, args.base, errors)
         args.out_report.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
