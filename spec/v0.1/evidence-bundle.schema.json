@@ -145,6 +145,7 @@
         "failed": {"type": "integer", "minimum": 0},
         "skipped": {"type": "integer", "minimum": 0},
         "junit_digest": {"type": "string"},
+        "log_digest": {"type": "string"},
         "test_files_changed": {"type": "boolean"}
       }
     },

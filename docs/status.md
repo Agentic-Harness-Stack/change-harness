@@ -115,3 +115,5 @@ OIDC fail-closed smoke: no unverified evidence may reach verdict; expected auto-
 Policy hardening: change-harness defaults to C0; only R0 auto-merges; NUL-delimited paths prevent quoted-name classifier bypass.
 
 Default-C0 smoke: only R0 docs auto-merge; expected success.
+
+Trusted test evidence: verify job reruns base tests against head src before signing; raw evidence test counts are replaced.
