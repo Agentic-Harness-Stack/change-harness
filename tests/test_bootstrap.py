@@ -1,0 +1,503 @@
+from __future__ import annotations
+
+import base64
+import contextlib
+import importlib.util
+import io
+import sys
+import tempfile
+import unittest
+from collections.abc import Mapping
+from unittest import mock
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = REPO_ROOT / "scripts" / "bootstrap.py"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("bootstrap_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+bootstrap = load_module()
+
+REPO = "Agentic-Harness-Stack/change-harness"
+ENV = "admission"
+API = bootstrap.DEFAULT_API_BASE
+TOKEN = "test-token"
+ENVIRON = {"GITHUB_TOKEN": TOKEN}
+ENV_URL = f"{API}/repos/{REPO}/environments/{ENV}"
+POLICIES_URL = f"{ENV_URL}/deployment-branch-policies"
+PUBLIC_KEY = "cHVibGljLWtleQ=="
+EXPECTED_ENVIRONMENT_PAYLOAD = {
+    "wait_timer": 0,
+    "prevent_self_review": False,
+    "reviewers": [],
+    "deployment_branch_policy": {
+        "protected_branches": False,
+        "custom_branch_policies": True,
+    },
+}
+
+
+class FakeTransport:
+    def __init__(self, overrides: Mapping[tuple[str, str], Any] | None = None) -> None:
+        self.overrides = dict(overrides or {})
+        self.calls: list[tuple[str, str, str | None, Mapping[str, Any] | None]] = []
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        token: str | None,
+        payload: Mapping[str, Any] | None = None,
+    ) -> Any:
+        self.calls.append((method, url, token, payload))
+        key = (method, url)
+        if key in self.overrides:
+            return self.overrides[key]
+        if method == "GET" and url == f"{ENV_URL}/secrets/public-key":
+            return bootstrap.HttpResponse(200, {"key_id": "key-id", "key": PUBLIC_KEY})
+        if method == "GET" and url == POLICIES_URL:
+            return bootstrap.HttpResponse(200, {"branch_policies": []})
+        if method == "PUT" and url == ENV_URL:
+            return bootstrap.HttpResponse(200, {})
+        if method == "POST" and url == POLICIES_URL:
+            return bootstrap.HttpResponse(201, {})
+        if method == "PUT" and url.startswith(f"{ENV_URL}/secrets/"):
+            return bootstrap.HttpResponse(201, {})
+        if method == "DELETE":
+            return bootstrap.HttpResponse(204, None)
+        raise AssertionError(f"unexpected request {method} {url}")
+
+
+class FakeSealer:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def seal(self, public_key: str, value: str) -> str:
+        self.calls.append((public_key, value))
+        return base64.b64encode(f"sealed:{value}".encode("utf-8")).decode("ascii")
+
+
+class MissingSealer:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+
+    def seal(self, public_key: str, value: str) -> str:
+        self.calls.append((public_key, value))
+        raise bootstrap.BootstrapError(bootstrap.NACL_INSTALL_GUIDANCE)
+
+
+class LeakingSealer:
+    def seal(self, public_key: str, value: str) -> str:
+        raise RuntimeError(f"sealer exploded with {value}")
+
+
+def write_all_secrets(
+    source: Path,
+    values: Mapping[str, str] | None = None,
+    missing: tuple[str, ...] = (),
+) -> None:
+    for name in bootstrap.SECRET_NAMES:
+        if name in missing:
+            continue
+        value = (values or {}).get(name, f"value-{name}")
+        (source / name).write_text(value, encoding="utf-8")
+
+
+class BootstrapTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.source = Path(self._tmp.name)
+        write_all_secrets(self.source)
+
+    def options(self, **overrides: Any) -> Any:
+        values: dict[str, Any] = {
+            "repository": REPO,
+            "environment": ENV,
+            "secret_source": self.source,
+        }
+        values.update(overrides)
+        return bootstrap.BootstrapOptions(**values)
+
+    def run_ok(
+        self,
+        *,
+        options: Any | None = None,
+        transport: FakeTransport | None = None,
+        sealer: Any | None = None,
+        prompter: Any | None = None,
+        environ: Mapping[str, str] | None = None,
+    ) -> tuple[FakeTransport, Any, list[str]]:
+        transport = transport or FakeTransport()
+        sealer = sealer if sealer is not None else FakeSealer()
+        output: list[str] = []
+        bootstrap.run_bootstrap(
+            options or self.options(),
+            transport,
+            sealer=sealer,
+            prompter=prompter,
+            output=output.append,
+            environ=ENVIRON if environ is None else environ,
+        )
+        return transport, sealer, output
+
+    def test_environment_payload_restricts_main_without_reviewers(self) -> None:
+        transport, _, _ = self.run_ok()
+
+        environment_calls = [
+            call for call in transport.calls if call[0] == "PUT" and call[1] == ENV_URL
+        ]
+
+        self.assertEqual(len(environment_calls), 1)
+        self.assertEqual(environment_calls[0][2], TOKEN)
+        self.assertEqual(environment_calls[0][3], EXPECTED_ENVIRONMENT_PAYLOAD)
+
+    def test_branch_policy_adds_main_when_absent(self) -> None:
+        transport, _, _ = self.run_ok()
+
+        policy_calls = [call for call in transport.calls if call[1] == POLICIES_URL]
+
+        self.assertEqual(
+            [(call[0], call[3]) for call in policy_calls],
+            [("GET", None), ("POST", {"name": "main", "type": "branch"})],
+        )
+
+    def test_branch_policy_restricts_to_main(self) -> None:
+        transport = FakeTransport(
+            {
+                ("GET", POLICIES_URL): bootstrap.HttpResponse(
+                    200,
+                    {
+                        "branch_policies": [
+                            {"id": 11, "name": "main", "type": "branch"},
+                            {"id": 12, "name": "dev", "type": "branch"},
+                        ]
+                    },
+                )
+            }
+        )
+
+        transport, _, _ = self.run_ok(transport=transport)
+
+        policy_calls = [call for call in transport.calls if call[1].startswith(POLICIES_URL)]
+        self.assertEqual(
+            [(call[0], call[1]) for call in policy_calls],
+            [("GET", POLICIES_URL), ("DELETE", f"{POLICIES_URL}/12")],
+        )
+
+    def test_branch_policy_adds_main_before_removing_others(self) -> None:
+        transport = FakeTransport(
+            {
+                ("GET", POLICIES_URL): bootstrap.HttpResponse(
+                    200,
+                    {"branch_policies": [{"id": 12, "name": "dev", "type": "branch"}]},
+                )
+            }
+        )
+
+        transport, _, _ = self.run_ok(transport=transport)
+
+        methods = [call[0] for call in transport.calls if call[1].startswith(POLICIES_URL)]
+        self.assertEqual(methods, ["GET", "POST", "DELETE"])
+
+    def test_uploads_only_explicitly_allowlisted_names(self) -> None:
+        transport, sealer, _ = self.run_ok()
+
+        upload_calls = [
+            call
+            for call in transport.calls
+            if call[0] == "PUT"
+            and call[1].startswith(f"{ENV_URL}/secrets/")
+            and not call[1].endswith("/public-key")
+        ]
+        uploaded_names = [call[1].rsplit("/", 1)[1] for call in upload_calls]
+
+        self.assertEqual(uploaded_names, list(bootstrap.SECRET_NAMES))
+        self.assertEqual(len(sealer.calls), len(bootstrap.SECRET_NAMES))
+        self.assertEqual({call[3]["key_id"] for call in upload_calls}, {"key-id"})
+        self.assertEqual(
+            {frozenset(call[3]) for call in upload_calls},
+            {frozenset({"encrypted_value", "key_id"})},
+        )
+
+    def test_unknown_secret_file_is_rejected_before_network(self) -> None:
+        (self.source / "CHANGE_HARNESS_EXTRA").write_text("not allowed", encoding="utf-8")
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(transport=transport)
+
+        self.assertIn("unknown secret source entry", str(raised.exception))
+        self.assertEqual(transport.calls, [])
+
+    def test_empty_secret_file_is_rejected_before_network(self) -> None:
+        name = "CHANGE_HARNESS_EVIDENCE_PASSWORD"
+        (self.source / name).write_text("\n", encoding="utf-8")
+        transport = FakeTransport()
+        sealer = FakeSealer()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(transport=transport, sealer=sealer)
+
+        self.assertIn(f"empty value for secret: {name}", str(raised.exception))
+        self.assertEqual(transport.calls, [])
+        self.assertEqual(sealer.calls, [])
+
+    def test_missing_secret_file_prompts_without_leaking_or_echoing(self) -> None:
+        missing = "CHANGE_HARNESS_PERMIT_KEY"
+        (self.source / missing).unlink()
+        prompts: list[str] = []
+
+        def prompter(message: str) -> str:
+            prompts.append(message)
+            return "prompted-secret-value"
+
+        transport, sealer, output = self.run_ok(prompter=prompter)
+
+        self.assertEqual(prompts, [f"Enter {missing} (input hidden): "])
+        self.assertIn((PUBLIC_KEY, "prompted-secret-value"), sealer.calls)
+        self.assertNotIn("prompted-secret-value", "\n".join(output))
+        upload_url = f"{ENV_URL}/secrets/{missing}"
+        upload = next(call for call in transport.calls if call[0] == "PUT" and call[1] == upload_url)
+        self.assertEqual(upload[3]["key_id"], "key-id")
+        self.assertTrue(upload[3]["encrypted_value"])
+
+    def test_missing_secret_file_defaults_to_getpass(self) -> None:
+        missing = "CHANGE_HARNESS_PERMIT_KEY"
+        (self.source / missing).unlink()
+
+        with mock.patch.object(
+            bootstrap.getpass, "getpass", return_value="from-getpass"
+        ) as getpass_mock:
+            transport, sealer, output = self.run_ok(prompter=None)
+
+        getpass_mock.assert_called_once_with(f"Enter {missing} (input hidden): ")
+        self.assertIn((PUBLIC_KEY, "from-getpass"), sealer.calls)
+        self.assertNotIn("from-getpass", "\n".join(output))
+        upload_url = f"{ENV_URL}/secrets/{missing}"
+        upload = next(call for call in transport.calls if call[0] == "PUT" and call[1] == upload_url)
+        self.assertTrue(upload[3]["encrypted_value"])
+
+    def test_empty_prompt_value_fails_closed(self) -> None:
+        missing = "CHANGE_HARNESS_PERMIT_KEY"
+        (self.source / missing).unlink()
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(transport=transport, prompter=lambda _message: "")
+
+        self.assertIn(f"empty value for secret: {missing}", str(raised.exception))
+        self.assertEqual(transport.calls, [])
+
+    def test_dry_run_prints_names_only_and_performs_no_network(self) -> None:
+        missing = "CHANGE_HARNESS_EVIDENCE_KEY"
+        (self.source / missing).unlink()
+        transport = FakeTransport()
+        output: list[str] = []
+
+        bootstrap.run_bootstrap(
+            self.options(dry_run=True, delete_repo_secrets=True),
+            transport,
+            sealer=None,
+            prompter=lambda _message: (_ for _ in ()).throw(
+                AssertionError("dry-run must not prompt")
+            ),
+            output=output.append,
+            environ={},
+        )
+
+        joined = "\n".join(output)
+        self.assertEqual(transport.calls, [])
+        self.assertIn(
+            f"would upload environment secret {bootstrap.SECRET_NAMES[0]}", joined
+        )
+        self.assertIn(f"would prompt for environment secret {missing}", joined)
+        self.assertIn(f"would delete repository secret {bootstrap.SECRET_NAMES[0]}", joined)
+        self.assertIn("no network writes performed", joined)
+        self.assertNotIn("value-", joined)
+
+    def test_dry_run_rejects_empty_file_without_network(self) -> None:
+        name = "CHANGE_HARNESS_EVIDENCE_PASSWORD"
+        (self.source / name).write_text("\n", encoding="utf-8")
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            bootstrap.run_bootstrap(
+                self.options(dry_run=True),
+                transport,
+                sealer=None,
+                output=lambda _message: None,
+                environ={},
+            )
+
+        self.assertIn(f"empty value for secret: {name}", str(raised.exception))
+        self.assertEqual(transport.calls, [])
+
+    def test_delete_repo_secrets_runs_after_all_environment_uploads(self) -> None:
+        transport, _, _ = self.run_ok(options=self.options(delete_repo_secrets=True))
+
+        upload_indexes = [
+            index
+            for index, call in enumerate(transport.calls)
+            if call[0] == "PUT"
+            and call[1].startswith(f"{ENV_URL}/secrets/")
+            and not call[1].endswith("/public-key")
+        ]
+        delete_indexes = [
+            index
+            for index, call in enumerate(transport.calls)
+            if call[0] == "DELETE" and "/actions/secrets/" in call[1]
+        ]
+
+        self.assertEqual(len(upload_indexes), len(bootstrap.SECRET_NAMES))
+        self.assertEqual(len(delete_indexes), len(bootstrap.SECRET_NAMES))
+        self.assertLess(max(upload_indexes), min(delete_indexes))
+        self.assertEqual(
+            [transport.calls[index][1].rsplit("/", 1)[1] for index in delete_indexes],
+            list(bootstrap.SECRET_NAMES),
+        )
+
+    def test_delete_repo_secrets_requires_explicit_flag(self) -> None:
+        transport, _, _ = self.run_ok()
+
+        self.assertFalse(
+            any(
+                call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                for call in transport.calls
+            )
+        )
+
+    def test_delete_repo_secrets_is_skipped_when_upload_fails(self) -> None:
+        name = bootstrap.SECRET_NAMES[3]
+        transport = FakeTransport(
+            {("PUT", f"{ENV_URL}/secrets/{name}"): bootstrap.HttpResponse(500, {})}
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError):
+            self.run_ok(
+                transport=transport,
+                options=self.options(delete_repo_secrets=True),
+            )
+
+        self.assertFalse(
+            any(
+                call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                for call in transport.calls
+            )
+        )
+
+    def test_repo_secret_delete_of_missing_name_is_idempotent(self) -> None:
+        name = bootstrap.SECRET_NAMES[0]
+        delete_url = f"{API}/repos/{REPO}/actions/secrets/{name}"
+        transport = FakeTransport(
+            {("DELETE", delete_url): bootstrap.HttpResponse(404, None)}
+        )
+
+        _, _, output = self.run_ok(
+            transport=transport, options=self.options(delete_repo_secrets=True)
+        )
+
+        self.assertIn(f"deleted repository secret {name}", output)
+
+    def test_secret_values_never_appear_in_output_or_errors(self) -> None:
+        sentinel = {name: f"SENTINEL-{name}-VALUE" for name in bootstrap.SECRET_NAMES}
+        write_all_secrets(self.source, sentinel)
+
+        _, _, output = self.run_ok()
+        joined = "\n".join(output)
+        for value in sentinel.values():
+            self.assertNotIn(value, joined)
+
+        transport = FakeTransport()
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(transport=transport, sealer=LeakingSealer())
+        message = str(raised.exception)
+        for value in sentinel.values():
+            self.assertNotIn(value, message)
+
+    def test_missing_pynacl_guidance_via_injected_sealer(self) -> None:
+        transport = FakeTransport()
+        sealer = MissingSealer()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(transport=transport, sealer=sealer)
+
+        self.assertIn("pip install pynacl", str(raised.exception))
+        self.assertFalse(
+            any(
+                call[0] == "PUT" and call[1].startswith(f"{ENV_URL}/secrets/")
+                for call in transport.calls
+            )
+        )
+        self.assertFalse(
+            any(
+                call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                for call in transport.calls
+            )
+        )
+
+    def test_cli_dry_run_needs_no_token_and_never_writes(self) -> None:
+        transport = FakeTransport()
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = bootstrap.main(
+                [
+                    "--repo",
+                    REPO,
+                    "--environment",
+                    ENV,
+                    "--secret-source",
+                    str(self.source),
+                    "--dry-run",
+                    "--delete-repo-secrets",
+                ],
+                transport=transport,
+                environ={},
+            )
+
+        self.assertEqual(code, 0, stderr.getvalue())
+        self.assertEqual(transport.calls, [])
+        self.assertIn("would delete repository secret", stdout.getvalue())
+
+    def test_cli_missing_token_fails_closed_without_network(self) -> None:
+        transport = FakeTransport()
+        stderr = io.StringIO()
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            code = bootstrap.main(
+                [
+                    "--repo",
+                    REPO,
+                    "--environment",
+                    ENV,
+                    "--secret-source",
+                    str(self.source),
+                ],
+                transport=transport,
+                sealer=FakeSealer(),
+                environ={},
+            )
+
+        self.assertEqual(code, 1)
+        self.assertIn("GITHUB_TOKEN", stderr.getvalue())
+        self.assertEqual(transport.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

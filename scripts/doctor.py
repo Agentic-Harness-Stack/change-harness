@@ -1,0 +1,469 @@
+"""Read-only readiness doctor for the privileged environment and R1 prerequisites.
+
+The doctor only issues GET requests against the GitHub REST API and only reads a
+local verification profile. It never requests secret values and never writes to
+the repository or the environment.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = REPO_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+API_BASE = "https://api.github.com"
+SCHEMA = "change-harness/doctor/v0.1"
+DEFAULT_ENVIRONMENT = "admission"
+DEFAULT_TOKEN_ENV = "GITHUB_TOKEN"
+DEFAULT_PROFILE = REPO_ROOT / "profiles" / "change-harness.json"
+
+REQUIRED_ENVIRONMENT_SECRETS = (
+    "CHANGE_HARNESS_APP_ID",
+    "CHANGE_HARNESS_INSTALLATION_ID",
+    "CHANGE_HARNESS_APP_PRIVATE_KEY",
+    "CHANGE_HARNESS_EVIDENCE_KEY",
+    "CHANGE_HARNESS_EVIDENCE_PASSWORD",
+    "CHANGE_HARNESS_PERMIT_KEY",
+    "CHANGE_HARNESS_PERMIT_PASSWORD",
+    "CHANGE_HARNESS_MERGER_APP_ID",
+    "CHANGE_HARNESS_MERGER_INSTALLATION_ID",
+    "CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY",
+)
+REQUIRED_PHASES = ("static", "docs", "tests")
+REQUIRED_CADENCES = ("verify", "merge")
+REQUIRED_RISKS = ("R0", "R1")
+
+PASS = "PASS"
+WARN = "WARN"
+FAIL = "FAIL"
+
+Transport = Callable[[str, str, dict[str, str]], tuple[int, str]]
+
+
+class TransportError(RuntimeError):
+    """Raised when an API request cannot be completed or decoded."""
+
+
+def urllib_transport(method: str, url: str, headers: dict[str, str]) -> tuple[int, str]:
+    """Production transport: a single urllib request with a bounded timeout."""
+    request = urllib.request.Request(url, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read().decode("utf-8", "replace")
+    except urllib.error.URLError as exc:
+        raise TransportError(f"request failed: {exc.reason}") from exc
+    except TimeoutError as exc:
+        raise TransportError("request timed out") from exc
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "User-Agent": "change-harness-doctor",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def _api_url(*parts: str) -> str:
+    encoded = "/".join(urllib.parse.quote(part, safe="") for part in parts)
+    return f"{API_BASE}/{encoded}"
+
+
+def _repo_url(repo: str, *parts: str) -> str:
+    owner, name = repo.split("/", 1)
+    return _api_url("repos", owner, name, *parts)
+
+
+def _fetch(transport: Transport, url: str, token: str) -> tuple[int, dict[str, Any]]:
+    try:
+        status, text = transport("GET", url, _headers(token))
+    except TransportError:
+        raise
+    except OSError as exc:
+        raise TransportError(str(exc)) from exc
+    try:
+        body = json.loads(text) if text.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise TransportError(f"invalid JSON response from {url}") from exc
+    return status, body if isinstance(body, dict) else {}
+
+
+def _message(body: dict[str, Any]) -> str:
+    text = body.get("message")
+    return text[:160] if isinstance(text, str) else ""
+
+
+def _http_reason(status: int, body: dict[str, Any]) -> str:
+    detail = _message(body)
+    return f"HTTP {status}: {detail}" if detail else f"HTTP {status}"
+
+
+def _names(body: dict[str, Any], key: str) -> set[str]:
+    entries = body.get(key)
+    if not isinstance(entries, list):
+        return set()
+    return {
+        entry["name"]
+        for entry in entries
+        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+    }
+
+
+def _add(checks: list[dict[str, str]], name: str, status: str, reason: str) -> None:
+    checks.append({"name": name, "status": status, "reason": reason})
+
+
+def _profile_display(path: Path) -> str:
+    try:
+        return path.resolve().relative_to(REPO_ROOT).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def check_profile(path: Path) -> tuple[str, str]:
+    try:
+        from change_harness.verification import load_profile
+    except Exception as exc:  # pragma: no cover - only when src is missing
+        return FAIL, f"cannot import the verification profile loader: {exc}"
+
+    try:
+        profile = load_profile(path)
+    except FileNotFoundError:
+        return FAIL, f"profile not found: {path}"
+    except Exception as exc:
+        return FAIL, f"profile does not load: {exc}"
+
+    issues: list[str] = []
+    for name in REQUIRED_PHASES:
+        if name not in profile.phases:
+            issues.append(f"missing phase {name!r}")
+    for cadence in REQUIRED_CADENCES:
+        if cadence not in profile.cadences:
+            issues.append(f"missing cadence {cadence!r}")
+    for risk in REQUIRED_RISKS:
+        if risk not in profile.risks:
+            issues.append(f"missing risk {risk!r}")
+    if "tests" in profile.phases and "tests" not in profile.risks.get("R1", ()):
+        issues.append("risk 'R1' does not require the 'tests' phase")
+    if issues:
+        return FAIL, "profile is incomplete: " + "; ".join(issues)
+    return PASS, "profile loads and defines static/docs/tests phases, verify/merge cadences, and R0/R1 risks"
+
+
+def _check_branch_policy(
+    checks: list[dict[str, str]],
+    transport: Transport,
+    repo: str,
+    environment: str,
+    environment_body: dict[str, Any],
+    token: str,
+) -> None:
+    policy = environment_body.get("deployment_branch_policy")
+    if not isinstance(policy, dict):
+        _add(
+            checks,
+            "branch-policy",
+            FAIL,
+            "environment has no deployment branch policy; any branch can deploy. Restrict it to 'main'.",
+        )
+        return
+
+    if policy.get("custom_branch_policies") is True:
+        url = _repo_url(repo, "environments", environment, "deployment-branch-policies")
+        status, body = _fetch(transport, url, token)
+        if status != 200:
+            _add(
+                checks,
+                "branch-policy",
+                FAIL,
+                f"could not list deployment branch policies ({_http_reason(status, body)}); grant environment read access",
+            )
+            return
+        policies = body.get("branch_policies")
+        branch_names = sorted(
+            {
+                item["name"]
+                for item in policies
+                if isinstance(item, dict)
+                and item.get("type", "branch") == "branch"
+                and isinstance(item.get("name"), str)
+            }
+            if isinstance(policies, list)
+            else set()
+        )
+        if "main" not in branch_names:
+            allowed = ", ".join(branch_names) if branch_names else "none"
+            _add(
+                checks,
+                "branch-policy",
+                FAIL,
+                f"deployment branch policy does not include 'main' (allowed: {allowed}); add 'main' and remove other branches",
+            )
+            return
+        extras = [name for name in branch_names if name != "main"]
+        if extras:
+            _add(
+                checks,
+                "branch-policy",
+                WARN,
+                f"'main' is allowed but the policy also allows: {', '.join(extras)}; restrict it to 'main' only",
+            )
+            return
+        _add(checks, "branch-policy", PASS, "deployment branch policy allows only 'main'")
+        return
+
+    if policy.get("protected_branches") is True:
+        _add(
+            checks,
+            "branch-policy",
+            WARN,
+            "deployment uses protected branches, but 'main' inclusion is unverified; enable main branch protection or add an explicit custom policy for 'main'",
+        )
+        return
+
+    _add(
+        checks,
+        "branch-policy",
+        FAIL,
+        "deployment branch policy does not restrict deployments to 'main'",
+    )
+
+
+def _check_environment_secrets(
+    checks: list[dict[str, str]],
+    transport: Transport,
+    repo: str,
+    environment: str,
+    token: str,
+) -> None:
+    url = _repo_url(repo, "environments", environment, "secrets")
+    status, body = _fetch(transport, url, token)
+    if status != 200:
+        _add(
+            checks,
+            "environment-secrets",
+            FAIL,
+            f"could not list environment secret names ({_http_reason(status, body)}); grant environment/secrets read access",
+        )
+        return
+    present = _names(body, "secrets")
+    missing = [name for name in REQUIRED_ENVIRONMENT_SECRETS if name not in present]
+    if missing:
+        _add(
+            checks,
+            "environment-secrets",
+            FAIL,
+            "missing environment secret name(s): " + ", ".join(missing),
+        )
+        return
+    _add(
+        checks,
+        "environment-secrets",
+        PASS,
+        f"all {len(REQUIRED_ENVIRONMENT_SECRETS)} required environment secret names are present (values were not read)",
+    )
+
+
+def _check_repository_secrets(
+    checks: list[dict[str, str]],
+    transport: Transport,
+    repo: str,
+    token: str,
+) -> None:
+    url = _repo_url(repo, "actions", "secrets")
+    status, body = _fetch(transport, url, token)
+    if status != 200:
+        _add(
+            checks,
+            "repository-secrets",
+            FAIL,
+            f"could not list repository-level secret names ({_http_reason(status, body)}); cannot confirm no privileged repository-scoped copies",
+        )
+        return
+    present = _names(body, "secrets")
+    overlap = [name for name in REQUIRED_ENVIRONMENT_SECRETS if name in present]
+    if overlap:
+        _add(
+            checks,
+            "repository-secrets",
+            WARN,
+            "repository-level secrets with the same names still exist; delete them after the environment copies work: "
+            + ", ".join(overlap),
+        )
+        return
+    _add(
+        checks,
+        "repository-secrets",
+        PASS,
+        "no repository-level copies of the required environment secret names were found",
+    )
+
+
+def run_doctor(
+    repo: str,
+    environment: str,
+    profile_path: Path | str,
+    *,
+    token: str | None,
+    token_env: str = DEFAULT_TOKEN_ENV,
+    transport: Transport | None = None,
+) -> dict[str, Any]:
+    checks: list[dict[str, str]] = []
+    profile = Path(profile_path)
+
+    status, reason = check_profile(profile)
+    _add(checks, "profile", status, reason)
+
+    owner, separator, name = repo.partition("/")
+    repository_ok = bool(separator and owner and name and "/" not in name)
+    if repository_ok:
+        _add(checks, "repository", PASS, f"repository is {repo}")
+    else:
+        _add(
+            checks,
+            "repository",
+            FAIL,
+            f"repository must be owner/name, got {repo!r}",
+        )
+
+    if not token:
+        _add(
+            checks,
+            "token",
+            FAIL,
+            f"environment variable {token_env} is not set; export a read-only GitHub token in that variable",
+        )
+
+    def finish() -> dict[str, Any]:
+        failed = [check for check in checks if check["status"] == FAIL]
+        warned = [check for check in checks if check["status"] == WARN]
+        overall = FAIL if failed else WARN if warned else PASS
+        return {
+            "schema": SCHEMA,
+            "repository": repo,
+            "environment": environment,
+            "profile": _profile_display(profile),
+            "status": overall,
+            "ok": not failed,
+            "counts": {"pass": len(checks) - len(failed) - len(warned), "warn": len(warned), "fail": len(failed)},
+            "checks": checks,
+        }
+
+    if not repository_ok or not token:
+        return finish()
+
+    _add(checks, "token", PASS, f"read-only token loaded from {token_env} (value not printed)")
+
+    transport = transport or urllib_transport
+    environment_url = _repo_url(repo, "environments", environment)
+    try:
+        status, environment_body = _fetch(transport, environment_url, token)
+    except TransportError as exc:
+        _add(checks, "transport", FAIL, f"GitHub API request failed: {exc}")
+        return finish()
+
+    if status == 404:
+        _add(
+            checks,
+            "environment",
+            FAIL,
+            f"environment {environment!r} does not exist in {repo}; create it and restrict deployment to 'main'",
+        )
+        return finish()
+    if status != 200:
+        _add(
+            checks,
+            "environment",
+            FAIL,
+            f"could not read environment {environment!r} ({_http_reason(status, environment_body)}); the token needs environment read access",
+        )
+        return finish()
+    _add(checks, "environment", PASS, f"environment {environment!r} exists")
+
+    try:
+        _check_branch_policy(checks, transport, repo, environment, environment_body, token)
+        _check_environment_secrets(checks, transport, repo, environment, token)
+        _check_repository_secrets(checks, transport, repo, token)
+    except TransportError as exc:
+        _add(checks, "transport", FAIL, f"GitHub API request failed: {exc}")
+    return finish()
+
+
+def render_human(result: dict[str, Any]) -> str:
+    lines = [
+        f"change-harness doctor: repository={result['repository']} environment={result['environment']}",
+    ]
+    for check in result["checks"]:
+        lines.append(f"{check['status']:<4} {check['name']}: {check['reason']}")
+    counts = result["counts"]
+    lines.append(
+        f"RESULT: {result['status']} (pass={counts['pass']} warn={counts['warn']} fail={counts['fail']})"
+    )
+    return "\n".join(lines)
+
+
+def _resolve_profile(value: str | None) -> Path:
+    if value is None:
+        return DEFAULT_PROFILE
+    path = Path(value)
+    if not path.is_absolute() and not path.exists():
+        candidate = REPO_ROOT / path
+        if candidate.exists():
+            return candidate
+    return path
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="change-harness-doctor",
+        description="Read-only readiness check for the privileged environment and R1 prerequisites.",
+    )
+    parser.add_argument("--repo", required=True, help="GitHub repository as owner/name")
+    parser.add_argument(
+        "--environment",
+        default=DEFAULT_ENVIRONMENT,
+        help=f"protected environment name (default: {DEFAULT_ENVIRONMENT})",
+    )
+    parser.add_argument(
+        "--profile",
+        help=f"verification profile path (default: {DEFAULT_PROFILE.relative_to(REPO_ROOT).as_posix()})",
+    )
+    parser.add_argument(
+        "--token-env",
+        default=DEFAULT_TOKEN_ENV,
+        help=f"environment variable holding a read-only GitHub token (default: {DEFAULT_TOKEN_ENV})",
+    )
+    parser.add_argument("--json", action="store_true", dest="json_output", help="emit deterministic JSON")
+    args = parser.parse_args(argv)
+
+    token = os.environ.get(args.token_env)
+    result = run_doctor(
+        args.repo,
+        args.environment,
+        _resolve_profile(args.profile),
+        token=token,
+        token_env=args.token_env,
+    )
+    if args.json_output:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(render_human(result))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
