@@ -18,6 +18,15 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+      - name: Prepare base-tree tests
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --force origin "$BASE"
+          git worktree add --detach "$RUNNER_TEMP/base-tests" "$BASE"
+          rm -rf "$RUNNER_TEMP/base-tests/src"
+          cp -R src "$RUNNER_TEMP/base-tests/src"
+
       - name: Generate raw evidence (no secrets)
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -31,6 +40,7 @@ jobs:
             --head "$HEAD" \
             --policy policies/change-harness.policy.json \
             --out "$RUNNER_TEMP/evidence-raw.json" \
+            --test-cwd "$RUNNER_TEMP/base-tests" \
             --test-command "python3 -P -m unittest discover -s tests" || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

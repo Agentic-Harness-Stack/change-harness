@@ -97,3 +97,5 @@ Artifact-isolation smoke: inspect job sanitizes evidence before verifier keys.
 MergePermit is now a first-class merge input; merge verifies permit signatures, TTL, persistent CONSUMED before merge.
 
 Permit-merge smoke: merge verifies permit signatures/TTL and writes CONSUMED before MERGED.
+
+P0-02 partial: evidence tests run from base-tree tests against head src, not PR-defined tests.

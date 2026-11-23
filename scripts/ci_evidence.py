@@ -44,6 +44,7 @@ def main() -> int:
     parser.add_argument("--policy", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--test-command", default="python -m unittest discover -s tests")
+    parser.add_argument("--test-cwd", type=Path)
     args = parser.parse_args()
 
     base = args.base
@@ -59,7 +60,7 @@ def main() -> int:
     decision = classify(paths, policy)
     test_files = [path for path in paths if path.startswith("tests/")]
     command = shlex.split(args.test_command)
-    test = subprocess.run(command, cwd=args.repo, check=False, capture_output=True, text=True, encoding="utf-8")
+    test = subprocess.run(command, cwd=args.test_cwd or args.repo, check=False, capture_output=True, text=True, encoding="utf-8")
     counts = parse_tests(test.stdout + test.stderr, test.returncode)
     tests_ok = test.returncode == 0 and counts["failed"] == 0 and counts["collected"] > 0
     test_set_digest = digest({"tests": sorted(test_files)}) if test_files else ""
