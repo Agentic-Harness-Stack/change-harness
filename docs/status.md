@@ -107,3 +107,5 @@ P0-02 OIDC: PR job requests GitHub OIDC; inspect job verifies JWKS/aud/repo/head
 OIDC smoke: live evidence token must verify via GitHub JWKS before verdict.
 
 OIDC second smoke: ref `refs/pull/<N>/merge` binds evidence to PR run; expected auto-merge.
+
+OIDC third smoke: verified merge-ref evidence should produce PASS and auto-merge.
