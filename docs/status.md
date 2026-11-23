@@ -2,7 +2,7 @@
 
 ## Current goal
 
-**v0.1 Trusted Verifier Preview**
+**H1: Stable v0.1 hardening**
 
 The first multi-role audit found P0 trust-boundary failures. The verifier is now split: PR tests run without secrets; the privileged verifier runs from main, loads policy/gates from main, rejects C0/test changes, signs evidence/permit, publishes the App verdict, and merges in a separate merger-key job. Required verdict and auto-merge were re-enabled and verified on docs-only PRs. Evidence/permit/App keys were rotated and the root trust policy was re-signed.
 
@@ -67,3 +67,5 @@ Final trust-anchor smoke: root policy digests, gates.lock, 3000-file cap, signed
 Exact-diff smoke: file paths are derived from fetched base/head commits; all trust pins are enforced.
 
 H1 resume check: verifying GitHub Actions billing availability before continuing stable hardening.
+
+H1: required `test` pinned to GitHub Actions app 15368; verdict concurrency enabled.
