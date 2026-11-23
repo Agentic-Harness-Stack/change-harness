@@ -62,6 +62,16 @@ if (pull.base.sha !== report.inputs?.base_sha) fail("report base does not match 
 if (pull.base.ref !== "main") fail("PR base is not main");
 if (pull.head.repo?.full_name !== repo) fail("fork PR cannot auto-merge");
 
+const mainRef = await fetch(`${apiBase}/repos/${repo}/git/ref/heads/main`, { headers });
+if (!mainRef.ok) fail(`main ref fetch failed: ${mainRef.status}`);
+const main = await mainRef.json();
+if (pull.base.sha !== main.object.sha) fail("base moved; re-run verdict");
+const headCommit = await fetch(`${apiBase}/repos/${repo}/git/commits/${head}`, { headers });
+if (!headCommit.ok) fail(`head commit fetch failed: ${headCommit.status}`);
+const headCommitData = await headCommit.json();
+if (report.inputs?.head_tree_sha && report.inputs.head_tree_sha !== headCommitData.tree.sha) fail("report head tree mismatch");
+if (report.inputs?.result_tree_sha !== headCommitData.tree.sha) fail("report result tree mismatch");
+
 const checksResponse = await fetch(
   `${apiBase}/repos/${repo}/commits/${head}/check-runs?check_name=change-harness/verdict&per_page=100`,
   { headers },

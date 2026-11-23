@@ -77,3 +77,5 @@ Persistent ledger: merger App appends MERGED receipts to ledger/events.jsonl on 
 Persistent ledger smoke: verify merger appends a MERGED receipt to ledger/events.jsonl.
 
 Ledger branch protection smoke: merger app bypass must still append after protection.
+
+Result-tree guard: merge requires PR base == main head and result_tree_sha == head tree.
