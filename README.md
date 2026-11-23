@@ -8,7 +8,7 @@ English | [简体中文](README.zh-CN.md)
 >
 > v0.1 targets **GitHub.com only**. It implements a split trusted verifier, an App-owned required verdict, cosign-signed evidence and permit, a signed verdict report, and auto-merge with a separate merger identity. The permit ledger is per-run; GitLab/Gerrit adapters and `merge_group` are post-v0.1.
 >
-> Red mode means: L5 autonomy, no per-PR human approval, no blocking launch gate, and a solo 1-of-1 offline root. Use it only on repositories you can restore from scratch. Key loss may be unrecoverable. The App may hold `contents: write` and can push; protection depends on rulesets and audit. LLM reviewers remain prompt-injectable; machine checks must carry the verdict.
+> Preview mode means: R0-only auto-merge containment, no per-PR human approval for those R0 docs, no blocking launch gate, and a solo 1-of-1 offline root. R1-R3 auto-merge remains a target gated on agent quorum and independent attestation. Use it only on repositories you can restore from scratch. Key loss may be unrecoverable. The App may hold `contents: write` and can push; protection depends on rulesets and audit. LLM reviewers remain prompt-injectable; machine checks must carry the verdict.
 
 ## The problem
 
@@ -94,7 +94,7 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | GitHub-ref permit ledger, append-only receipts | not implemented; per-run local ledger |
 | zeren / doc-harness pilot | shadow reports only |
 
-**v0.1 target:** GitHub.com, L5 all-risk auto-merge (R0-R3), C0 root-only, no deploy/release automation, experimental red mode, no blocking launch gate.
+**v0.1 preview:** GitHub.com, R0-only auto-merge containment, C0 root-only, no deploy/release automation, experimental red mode, no blocking launch gate. R1-R3 auto-merge is not enabled until agent quorum and independent attestation land.
 
 **Not in v0.1:** GitLab/Gerrit implementation, auto-deploy/release, dashboard, multi-tenant SaaS, custom crypto/signing, custom merge queue.
 

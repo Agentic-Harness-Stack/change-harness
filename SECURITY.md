@@ -2,7 +2,7 @@
 
 ## Red mode
 
-v0.1 is an experimental L5 system. It auto-merges R0-R3 changes without a human per-PR approval. It is **not production-safe**. Use it only on repositories you can restore from scratch.
+v0.1 is an experimental preview. It currently auto-merges only R0 docs without a human per-PR approval; R1-R3 are rejected until agent quorum and independent attestation are implemented. It is **not production-safe**. Use it only on repositories you can restore from scratch.
 
 ## Reporting
 
