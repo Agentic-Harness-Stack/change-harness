@@ -144,6 +144,8 @@ Good issues:
 - a reviewer prompt-injection scenario;
 - a cost blowup path in merge queues.
 
+Project and community files: [Contributing](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md), [Governance](GOVERNANCE.md), [Maintainers](MAINTAINERS.md), [Changelog](CHANGELOG.md).
+
 Security issues: do not open a public issue. See [SECURITY.md](SECURITY.md). The project currently has one maintainer (solo root); responses may be slow. That is a known trade-off, not a disappearance.
 
 ## License
