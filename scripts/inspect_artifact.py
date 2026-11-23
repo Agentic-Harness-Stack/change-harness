@@ -20,7 +20,7 @@ def safe_name(name: str) -> bool:
     return not normalized.startswith("/") and ".." not in normalized.split("/")
 
 
-def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None = None, head: str | None = None) -> dict:
+def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None = None, ref: str | None = None) -> dict:
     with zipfile.ZipFile(zip_path) as archive:
         infos = archive.infolist()
         if not infos or len(infos) > MAX_ENTRIES:
@@ -52,14 +52,14 @@ def inspect(zip_path: Path, oidc_verifier: Path | None = None, repo: str | None 
             fail("unexpected evidence schema")
         token = evidence.get("ci_oidc", {}).get("token")
         if token:
-            if not oidc_verifier or not repo or not head:
+            if not oidc_verifier or not repo or not ref:
                 fail("OIDC token present without verifier context")
             with tempfile.NamedTemporaryFile(delete=False, suffix=".jwt", mode="w", encoding="utf-8") as handle:
                 handle.write(token)
                 token_path = Path(handle.name)
             try:
                 result = subprocess.run(
-                    ["node", str(oidc_verifier), "--token", str(token_path), "--repo", repo, "--head", head],
+                    ["node", str(oidc_verifier), "--token", str(token_path), "--repo", repo, "--ref", ref],
                     check=False,
                     capture_output=True,
                     text=True,
@@ -81,9 +81,9 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--oidc-verifier", type=Path)
     parser.add_argument("--repo")
-    parser.add_argument("--head")
+    parser.add_argument("--ref")
     args = parser.parse_args()
-    evidence = inspect(args.zip, args.oidc_verifier, args.repo, args.head)
+    evidence = inspect(args.zip, args.oidc_verifier, args.repo, args.ref)
     args.out.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": True, "out": str(args.out)}, indent=2))
     return 0
