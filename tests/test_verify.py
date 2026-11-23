@@ -187,6 +187,60 @@ class VerifyTests(unittest.TestCase):
         self.assertIn("permit has no admission_digest", errors)
         self.assertIn("permit admission_ok is not true", errors)
 
+    def test_admission_empty_authority_does_not_require_placeholder_equality(self) -> None:
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "R0"
+        bundle["admission"] = make_admission()
+        permit = make_permit(bundle)
+        permit["risk_class"] = "R0"
+        self.assertEqual(bundle["admission"]["authority_set_hash"], "")
+        permit["authority_set_hash"] = digest(
+            {"seats": ["author", "reviewer", "verifier"]}
+        )
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+
+    def test_admission_authority_hash_binds_permit(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = authority
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+
+    def test_admission_authority_hash_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = "sha256:" + "a" * 64
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = "sha256:" + "b" * 64
+        self.assertIn(
+            "bundle admission authority_set_hash does not match permit",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_malformed_admission_authority_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = "sha256:zz"
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = "sha256:zz"
+        self.assertIn(
+            "bundle admission authority_set_hash is not sha256:<64 lowercase hex>",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_missing_admission_authority_permit_binding_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = "sha256:" + "a" * 64
+        permit = make_permit(bundle)
+        permit.pop("authority_set_hash")
+        self.assertIn(
+            "permit has no authority_set_hash",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
     def test_legacy_bundle_without_admission_passes(self) -> None:
         bundle = make_bundle()
         permit = make_permit(bundle)

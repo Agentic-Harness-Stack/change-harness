@@ -55,6 +55,18 @@ def build_permit(
     if bundle_admission is not None and not isinstance(bundle_admission, dict):
         raise ValueError("bundle admission must be an object")
 
+    admission_authority_set_hash = ""
+    if bundle_admission is not None:
+        admission_authority = bundle_admission.get("authority_set_hash", "")
+        if not isinstance(admission_authority, str):
+            raise ValueError("bundle admission authority_set_hash must be a string")
+        if admission_authority:
+            # A non-empty admission authority is the only admission-derived
+            # authority the permit may carry; validate it before reuse.
+            admission_authority_set_hash = _sha256(
+                admission_authority, "bundle admission authority_set_hash"
+            )
+
     if verification_digest is not None:
         bundle_verification_digest = bundle_verification.get("report_digest")
         if (
@@ -78,9 +90,20 @@ def build_permit(
     else:
         effective_artifact_digest = bundle_verification.get("artifact_digest", "")
 
-    if authority_set_hash is not None:
+    if admission_authority_set_hash:
+        if authority_set_hash is not None:
+            provided_authority = _sha256(authority_set_hash, "authority_set_hash")
+            if provided_authority != admission_authority_set_hash:
+                raise ValueError(
+                    "authority_set_hash does not match bundle admission "
+                    "authority_set_hash"
+                )
+        effective_authority_set_hash = admission_authority_set_hash
+    elif authority_set_hash is not None:
         effective_authority_set_hash = _sha256(authority_set_hash, "authority_set_hash")
     else:
+        # R0 shadow admission carries no authority; keep the legacy placeholder
+        # but never treat it as admission-derived authority.
         effective_authority_set_hash = digest(
             {"seats": ["author", "reviewer", "verifier"]}
         )

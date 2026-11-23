@@ -2,19 +2,22 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import io
 import json
 import os
 import shlex
 import subprocess
 import sys
-import tarfile
-import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
 from change_harness.admission import AdmissionRequest, admit_with_policy
+from change_harness.test_manifest import (
+    TestManifest,
+    manifest_digest,
+    missing_expected,
+    unexpected_ids,
+)
 from change_harness.policy import classify, load_policy
 from change_harness.verification import VerificationProfile, load_profile, plan
 from change_harness.verify import digest
@@ -46,51 +49,117 @@ def parse_tests(output: str, returncode: int) -> dict:
     return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": skipped}
 
 
-def run_trusted_tests(base: str, head: str, command: str) -> tuple[dict, str]:
-    root = Path.cwd()
-    with tempfile.TemporaryDirectory() as tmp:
-        worktree = Path(tmp) / "base-tests"
-        subprocess.run(
-            ["git", "-C", str(root), "worktree", "add", "--detach", str(worktree), base],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        try:
-            archive = subprocess.run(
-                ["git", "-C", str(root), "archive", head, "src"],
-                check=True,
-                capture_output=True,
-            ).stdout
-            src_dir = worktree / "src"
-            if src_dir.exists():
-                import shutil
+_TEST_EVIDENCE_FIELDS = (
+    "ran_on_head",
+    "trusted_test_set",
+    "collected",
+    "passed",
+    "failed",
+    "skipped",
+    "junit_digest",
+    "log_digest",
+    "test_files_changed",
+)
 
-                shutil.rmtree(src_dir)
-            with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-                tar.extractall(worktree)
-            result = subprocess.run(
-                shlex.split(command, posix=os.name != "nt"),
-                cwd=worktree,
-                check=False,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=300,
-                env={**os.environ, "PYTHONPATH": str(src_dir)},
-            )
-            output = result.stdout + result.stderr
-            counts = parse_tests(output, result.returncode)
-            counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()
-            return counts, " ".join(shlex.split(command, posix=os.name != "nt"))
-        finally:
-            subprocess.run(
-                ["git", "-C", str(root), "worktree", "remove", "--force", str(worktree)],
-                check=False,
-                capture_output=True,
-                text=True,
-            )
+
+def evidence_tests_payload(tests: dict) -> dict:
+    """Copy only the test fields allowed by the evidence-bundle schema."""
+
+    payload = {
+        "ran_on_head": True,
+        "trusted_test_set": True,
+        "test_files_changed": False,
+    }
+    for key in _TEST_EVIDENCE_FIELDS:
+        if key in tests:
+            payload[key] = tests[key]
+    return payload
+
+
+def _id_list(tests: dict, key: str, errors: list[str]) -> list[str] | None:
+    if key not in tests:
+        errors.append(f"trusted test evidence is missing {key}")
+        return None
+    value = tests[key]
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        errors.append(f"trusted test evidence {key} must be a list of strings")
+        return None
+    return list(value)
+
+
+def _expected_manifest(ids: list[str]) -> TestManifest:
+    return TestManifest(
+        ids=tuple(ids),
+        digest="sha256:" + "0" * 64,
+        file_count=0,
+        files=(),
+    )
+
+
+def validate_test_evidence(test_evidence: dict, *, base: str, head: str) -> list[str]:
+    """Reject test evidence whose expected and actual test IDs do not match."""
+
+    errors: list[str] = []
+    if not isinstance(test_evidence, dict):
+        return ["trusted test evidence is not a JSON object"]
+    if test_evidence.get("base_sha") != base or test_evidence.get("head_sha") != head:
+        errors.append("trusted test evidence base/head mismatch")
+    tests = test_evidence.get("tests")
+    if not isinstance(tests, dict):
+        errors.append("trusted test evidence tests block is missing")
+        return errors
+    if tests.get("ran_on_head") is not True or tests.get("trusted_test_set") is not True:
+        errors.append("trusted test evidence is not bound to head")
+    if tests.get("failed") or tests.get("collected", 0) == 0:
+        errors.append("trusted tests failed")
+    if tests.get("skipped", 0):
+        errors.append("trusted tests skipped cases")
+
+    expected_ids = _id_list(tests, "expected_ids", errors)
+    actual_ids = _id_list(tests, "actual_ids", errors)
+    reported_missing = _id_list(tests, "missing_ids", errors)
+    reported_unexpected = _id_list(tests, "unexpected_ids", errors)
+    expected_digest = tests.get("expected_digest")
+    if not isinstance(expected_digest, str) or not expected_digest:
+        errors.append("trusted test evidence is missing expected_digest")
+        expected_digest = None
+
+    if expected_ids is None or actual_ids is None:
+        return errors
+    if not expected_ids:
+        errors.append("trusted test evidence has no expected ids")
+        return errors
+    if not actual_ids:
+        errors.append("trusted test evidence has no actual ids")
+        return errors
+
+    expected_canonical = expected_ids == sorted(set(expected_ids))
+    if not expected_canonical:
+        errors.append("trusted test expected_ids must be sorted and unique")
+    if actual_ids != sorted(set(actual_ids)):
+        errors.append("trusted test actual_ids must be sorted and unique")
+    if not expected_canonical:
+        return errors
+
+    manifest = _expected_manifest(expected_ids)
+    if expected_digest is not None:
+        computed = manifest_digest(manifest)
+        if expected_digest != computed:
+            errors.append("trusted test expected_digest does not match expected_ids")
+
+    missing = list(missing_expected(actual_ids, manifest))
+    unexpected = list(unexpected_ids(actual_ids, manifest))
+    if missing:
+        errors.append("trusted tests missing expected ids: " + ", ".join(missing))
+    if unexpected:
+        errors.append("trusted tests reported unexpected ids: " + ", ".join(unexpected))
+    if reported_missing is not None and reported_missing != missing:
+        errors.append("trusted test evidence missing_ids mismatch")
+    if reported_unexpected is not None and reported_unexpected != unexpected:
+        errors.append("trusted test evidence unexpected_ids mismatch")
+    if tests.get("collected") != len(expected_ids):
+        errors.append("trusted test evidence collected count does not match expected ids")
+    return errors
 
 
 def failure_report(repo: str, head: str, base: str, errors: list[str]) -> dict:
@@ -322,16 +391,15 @@ def main() -> int:
             errors.append(f"verification report invalid: {exc}")
     try:
         test_evidence = json.loads(args.test_evidence.read_text(encoding="utf-8-sig"))
-        if test_evidence.get("base_sha") != args.base or test_evidence.get("head_sha") != args.head:
-            errors.append("trusted test evidence base/head mismatch")
+        if not isinstance(test_evidence, dict):
+            raise ValueError("trusted test evidence must be a JSON object")
         tests = test_evidence.get("tests", {})
+        if not isinstance(tests, dict):
+            tests = {}
         command = test_evidence.get("command", "")
-        if tests.get("ran_on_head") is not True or tests.get("trusted_test_set") is not True:
-            errors.append("trusted test evidence is not bound to head")
-        if tests.get("failed") or tests.get("collected", 0) == 0:
-            errors.append("trusted tests failed")
-        if tests.get("skipped", 0):
-            errors.append("trusted tests skipped cases")
+        if not isinstance(command, str):
+            command = ""
+        errors.extend(validate_test_evidence(test_evidence, base=args.base, head=args.head))
     except (OSError, ValueError) as exc:
         tests, command = {"collected": 0, "passed": 0, "failed": 1, "skipped": 0}, ""
         errors.append(f"trusted test evidence invalid: {exc}")
@@ -399,7 +467,7 @@ def main() -> int:
             "commands": [
                 {
                     "argv": shlex.split(command, posix=os.name != "nt"),
-                    "exit_code": 0 if tests["failed"] == 0 else 1,
+                    "exit_code": 0 if tests.get("failed", 1) == 0 else 1,
                 }
             ],
         },
@@ -421,12 +489,8 @@ def main() -> int:
         },
         "gate_verdict": {"verdict": "PASS", "computed_at": now},
         "admission": admission,
-        "tests": {
-            "ran_on_head": True,
-            "trusted_test_set": True,
-            "test_files_changed": False,
-            **tests,
-        },
+        "test_set_digest": tests.get("expected_digest", ""),
+        "tests": evidence_tests_payload(tests),
         "verdict": "PASS",
         "signatures": [],
         "created_at": now,

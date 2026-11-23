@@ -67,6 +67,57 @@ class PermitTests(unittest.TestCase):
         self.assertEqual(permit["admission_digest"], digest(bundle["admission"]))
         self.assertIs(permit["admission_ok"], False)
 
+    def test_admission_empty_authority_keeps_legacy_default(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        self.assertEqual(bundle["admission"]["authority_set_hash"], "")
+        permit = build_permit(bundle, now=NOW)
+        self.assertEqual(
+            permit["authority_set_hash"],
+            digest({"seats": ["author", "reviewer", "verifier"]}),
+        )
+
+    def test_admission_authority_hash_propagates_to_permit(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["risk"] = "R1"
+        bundle["admission"]["authority_set_hash"] = authority
+        permit = build_permit(bundle, now=NOW)
+        self.assertEqual(permit["authority_set_hash"], authority)
+
+    def test_matching_explicit_authority_for_admission_is_accepted(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = authority
+        permit = build_permit(bundle, now=NOW, authority_set_hash=authority)
+        self.assertEqual(permit["authority_set_hash"], authority)
+
+    def test_admission_authority_mismatch_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission()
+        bundle["admission"]["authority_set_hash"] = "sha256:" + "a" * 64
+        with self.assertRaises(ValueError):
+            build_permit(bundle, now=NOW, authority_set_hash="sha256:" + "b" * 64)
+
+    def test_malformed_admission_authority_is_rejected(self) -> None:
+        invalid = (
+            "sha256:" + "a" * 63,
+            "sha256:" + "A" * 64,
+            "a" * 64,
+            "sha256:zz",
+            "md5:" + "a" * 64,
+            123,
+        )
+        for value in invalid:
+            with self.subTest(value=value):
+                bundle = make_bundle()
+                bundle["admission"] = make_admission()
+                bundle["admission"]["authority_set_hash"] = value
+                with self.assertRaises(ValueError):
+                    build_permit(bundle, now=NOW)
+
     def test_no_admission_keeps_legacy_permit_shape(self) -> None:
         permit = build_permit(make_bundle(), now=NOW)
         self.assertNotIn("admission_digest", permit)

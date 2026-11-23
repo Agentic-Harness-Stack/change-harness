@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 
 def canonical_bytes(value: Any) -> bytes:
@@ -88,6 +91,24 @@ def verify_documents(
                 errors.append("bundle admission digest does not match permit")
             if permit.get("admission_ok") is not True:
                 errors.append("permit admission_ok is not true")
+            admission_authority = bundle_admission.get("authority_set_hash", "")
+            if not isinstance(admission_authority, str):
+                errors.append("bundle admission authority_set_hash is not a string")
+            elif admission_authority:
+                if _SHA256_RE.fullmatch(admission_authority) is None:
+                    errors.append(
+                        "bundle admission authority_set_hash is not "
+                        "sha256:<64 lowercase hex>"
+                    )
+                else:
+                    permit_authority = permit.get("authority_set_hash")
+                    if not permit_authority:
+                        errors.append("permit has no authority_set_hash")
+                    elif permit_authority != admission_authority:
+                        errors.append(
+                            "bundle admission authority_set_hash does not "
+                            "match permit"
+                        )
     if permit.get("phase") != "consumption":
         errors.append("permit phase is not consumption")
     if permit.get("risk_class") == "C0":
