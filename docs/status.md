@@ -99,3 +99,5 @@ MergePermit is now a first-class merge input; merge verifies permit signatures, 
 Permit-merge smoke: merge verifies permit signatures/TTL and writes CONSUMED before MERGED.
 
 P0-02 partial: evidence tests run from base-tree tests against head src, not PR-defined tests.
+
+Base-tree test smoke: base tests run against head src; permit consume/merge remains active.
