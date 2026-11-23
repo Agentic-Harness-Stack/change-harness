@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__
 from .ledger import LocalLedger
 from .report import build_report, write_report
+from .runtime import run_runtime
 from .signature import CosignVerifier
 from .verify import verify_documents
 
@@ -63,6 +64,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     observe = sub.add_parser("observe", help="run in observe-only mode")
     observe.add_argument("--repo", required=True)
+
+    runtime = sub.add_parser("runtime", help="collect adopter runtime evidence")
+    runtime.add_argument("--command", dest="runtime_command", required=True)
+    runtime.add_argument("--out", required=True, type=Path)
+    runtime.add_argument("--cwd", default=".")
+    runtime.add_argument("--timeout", type=int, default=600)
+    runtime.add_argument("--head")
+    runtime.add_argument("--junit", type=Path)
 
     consume = sub.add_parser("consume", help="verify and consume a permit")
     consume.add_argument("--bundle", required=True, type=Path)
@@ -166,6 +175,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
         return 0 if result.ok else 1
+
+    if args.command == "runtime":
+        try:
+            result = run_runtime(
+                args.runtime_command,
+                out=args.out,
+                cwd=args.cwd,
+                timeout=args.timeout,
+                head_sha=args.head,
+                junit=args.junit,
+            )
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 2
+        print(json.dumps({"ok": True, "passed": result["passed"], "out": str(args.out)}, indent=2))
+        return 0 if result["passed"] else 1
 
     if args.command in {"why", "observe"}:
         parser.error(f"{args.command} is not implemented in the design-stage skeleton")

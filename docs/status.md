@@ -133,3 +133,5 @@ OIDC main binding: evidence is tokenless; main-run verdict inspect mints and ver
 Role contract recorded in docs/design/role-contract.md: processor routing, not submitter quality; reviewer/merger separation; R0-R3 routing and current gaps.
 
 Runtime guard: CI and keyless tests execute CLI boot + unsigned verify/consume smoke, asserting no merge authority on unsigned paths.
+
+Runtime contract: adopter-defined commands produce keyless runtime evidence with timeout/JUnit/digest checks; HTML schema and adapter integration remain open.
