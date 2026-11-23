@@ -148,3 +148,14 @@
 - Closed: I-02 ledger replay binding now compares permit digest/bindings; evidence in `src/change_harness/ledger.py` and `tests/test_ledger.py`.
 - Partial only: D-02 seat registry added but not mandatory; I-03 env scrub widened but process-tree kill open; I-04 JUnit skipped rejected but actual HEAD check open.
 - Active remains: D-01/D-03/D-04/D-05/D-06/D-07/D-08, I-01, I-05, I-06.
+
+
+## 6. Snapshot review files
+
+The following date-stamped files are snapshots, not active findings. Active status remains in this registry.
+
+- `2026-11-23-architecture-layout-consensus.md`
+- `2026-11-23-external-architecture-review.md`
+- `2026-11-23-external-review-recheck.md`
+- `2026-11-23-new-commits-review.md`
+- `2026-11-23-design-docs-revision-guidance.md`

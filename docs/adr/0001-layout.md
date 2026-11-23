@@ -1,0 +1,49 @@
+# ADR 0001: Target layout and C0 migration
+
+## Status
+
+Accepted as the target layout; implementation is phased. The current tree remains in place until truth reconciliation and the C0 migration plan are satisfied.
+
+## Context
+
+The repository is a prototype-grade modular monolith. The top-level split (`src`, `tests`, `spec`, `docs`, `root`, `upstream`) is correct, but `src` is flat, `scripts` mixes production gates with development utilities, docs have duplicate status/review surfaces, and tests are mostly unit-level. Moving directories changes C0 pins (`src/**`, `scripts/**`, `.github/**`, `policies/**`, `root/gates.lock`) and breaks gate/trust verification if treated as cleanup.
+
+## Decision
+
+Target layout:
+
+```text
+src/change_harness/{domain,ports,application,adapters,cli}
+gate/github/              # pinned production Node gate, package.json + tests
+scripts/{ci,ops/root,dev} # thin entrypoints only
+tests/{unit,contract,integration,workflows,package,e2e,fixtures,js}
+spec/{README.md,v0.1,conformance}
+docs/{README.md,rfc,adr,design,operations,reviews,reports,releases}
+policies/                 # canonical/self policy
+profiles/                 # canonical examples
+examples/{local,adopters,root}
+upstream/{README.md,pins.yaml,compatibility.json,sbom,decisions}
+root/                     # real anchors and root-owned config only
+```
+
+Rules:
+
+1. Truth reconciliation precedes any directory move.
+2. Extract behavior into `src` before moving files; keep compatibility facades.
+3. Directory moves are C0/root migrations, not cleanup.
+4. Make gate pin patterns recursive and fail on unpinned new gate files; regenerate `gates.lock` and re-sign the trust policy.
+5. Keep `root/authority.yaml` and `root/apps.yaml` as root-owned config; only `*.example.*` moves to `examples/root`.
+6. Node production gates live in `gate/github` (or `scripts/github`), never in a dev-only `tools/` tree.
+7. Do not create empty test directories; add the test target and fixtures first.
+8. No microservices or multi-repository split for v0.1.
+
+## Phases
+
+- Phase 0: truth/status/ADR/review registry; no file moves.
+- Phase 1: docs/tests/scripts boundaries; extract scripts into `src`; move Node gates with package/tests/pins.
+- Phase 2: `src` layering and root/examples separation; compatibility shims; regenerate pins and root signature.
+- Phase 3: packaging/community/CI hardening; install/demo/examples; only then claim community-ready.
+
+## Consequences
+
+The target is an auditable layered modular monolith. Until the migration completes, the current tree remains authoritative and C0 changes must not leave unresolved gate-pin or truth-doc drift.
