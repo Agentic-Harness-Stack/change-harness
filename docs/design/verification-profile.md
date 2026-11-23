@@ -1,0 +1,12 @@
+# Verification Profiles
+
+A profile is the adopter-owned verification contract. It names phases, cadences, risk requirements, and the autonomy ceiling.
+
+- `verify`: fast PR feedback.
+- `merge`: candidate-tree / merge-queue verification.
+- `daily`: drift, matrix, and trend checks.
+- `weekly`: soak, non-functional, supply-chain, and recovery checks.
+
+`ch profile --file <profile.json> --cadence verify --risk R1` plans the phase set and blocks when a required phase is missing from the cadence. `evaluate()` consumes phase results and reports missing/failed phases; it never authorizes merge itself.
+
+Profiles are JSON in this MVP because the repository is dependency-free. YAML loading and `ch init/ch doctor` are follow-up work. The `profiles/*.example.json` files are starter mappings for zeren and doc-harness; they do not yet run inside those repositories.

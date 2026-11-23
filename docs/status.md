@@ -135,3 +135,5 @@ Role contract recorded in docs/design/role-contract.md: processor routing, not s
 Runtime guard: CI and keyless tests execute CLI boot + unsigned verify/consume smoke, asserting no merge authority on unsigned paths.
 
 Runtime contract: adopter-defined commands produce keyless runtime evidence with timeout/JUnit/digest checks; HTML schema and adapter integration remain open.
+
+Verification profile model added: verify/merge/daily/weekly cadences, risk-required phases, fail-closed missing phases; zeren/doc-harness starter profiles recorded.

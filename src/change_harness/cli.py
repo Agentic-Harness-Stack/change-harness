@@ -12,6 +12,7 @@ from .ledger import LocalLedger
 from .report import build_report, write_report
 from .runtime import run_runtime
 from .signature import CosignVerifier
+from .verification import load_profile, plan as plan_verification
 from .verify import verify_documents
 
 
@@ -72,6 +73,11 @@ def build_parser() -> argparse.ArgumentParser:
     runtime.add_argument("--timeout", type=int, default=600)
     runtime.add_argument("--head")
     runtime.add_argument("--junit", type=Path)
+
+    profile = sub.add_parser("profile", help="plan a verification profile")
+    profile.add_argument("--file", required=True, type=Path)
+    profile.add_argument("--cadence", required=True)
+    profile.add_argument("--risk", required=True)
 
     consume = sub.add_parser("consume", help="verify and consume a permit")
     consume.add_argument("--bundle", required=True, type=Path)
@@ -175,6 +181,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         )
         return 0 if result.ok else 1
+
+    if args.command == "profile":
+        try:
+            planned = plan_verification(load_profile(args.file), args.cadence, args.risk)
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 2
+        print(json.dumps({
+            "ok": planned.ok,
+            "cadence": planned.cadence,
+            "risk": planned.risk,
+            "selected": list(planned.selected),
+            "required": list(planned.required),
+            "missing": list(planned.missing),
+        }, indent=2))
+        return 0 if planned.ok else 1
 
     if args.command == "runtime":
         try:
