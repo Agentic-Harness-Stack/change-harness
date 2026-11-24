@@ -138,11 +138,14 @@ class DoctorTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(result["schema"], "change-harness/doctor/v0.1")
-        self.assertEqual(result["counts"], {"pass": 7, "warn": 0, "fail": 0})
+        self.assertEqual(result["counts"], {"pass": 10, "warn": 0, "fail": 0})
         self.assertEqual(
             [item["name"] for item in result["checks"]],
             [
                 "profile",
+                "root-instance",
+                "template-identity",
+                "live-root-identity",
                 "repository",
                 "token",
                 "environment",
@@ -434,7 +437,7 @@ class DoctorTests(unittest.TestCase):
 
         self.assertFalse(result["ok"])
         self.assertEqual(result["status"], "FAIL")
-        self.assertEqual(result["counts"], {"pass": 6, "warn": 0, "fail": 1})
+        self.assertEqual(result["counts"], {"pass": 9, "warn": 0, "fail": 1})
         self.assertEqual(self.check(result, "repository-secrets")["status"], "FAIL")
         self.assertIn(name, self.check(result, "repository-secrets")["reason"])
 
@@ -579,7 +582,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(data["schema"], "change-harness/doctor/v0.1")
         self.assertEqual(data["status"], "PASS")
         self.assertTrue(data["ok"])
-        self.assertEqual(data["counts"], {"pass": 7, "warn": 0, "fail": 0})
+        self.assertEqual(data["counts"], {"pass": 10, "warn": 0, "fail": 0})
 
     def test_cli_returns_nonzero_on_fail(self) -> None:
         responses = self.base_responses()
@@ -614,6 +617,105 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("PASS environment:", text)
         self.assertIn("RESULT: PASS", text)
         self.assertNotIn(TOKEN, text)
+
+
+class RootDeploymentChecksTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_module()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        (self.root / "root").mkdir()
+
+    def write(self, relative: str, payload: str) -> None:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(payload, encoding="utf-8")
+
+    def marker(self, **overrides: object) -> None:
+        payload = {
+            "schema": "change-harness/self-hosted-root/v0.1",
+            "kind": "self-hosting",
+            "decision": "docs/adr/0007-root-is-per-deployment.md",
+            "onboarding": "docs/operations/consumer-root.md",
+        }
+        payload.update(overrides)
+        self.write("root/self-hosted.json", json.dumps(payload))
+        self.write("docs/adr/0007-root-is-per-deployment.md", "x\n")
+        self.write("docs/operations/consumer-root.md", "x\n")
+
+    def test_unmarked_tree_is_a_consumer_deployment(self) -> None:
+        status, reason = self.module.check_root_instance(self.root)
+        self.assertEqual(status, "PASS", reason)
+        self.assertIn("consumer", reason)
+
+    def test_valid_marker_passes(self) -> None:
+        self.marker()
+        status, reason = self.module.check_root_instance(self.root)
+        self.assertEqual(status, "PASS", reason)
+
+    def test_marker_with_wrong_schema_fails(self) -> None:
+        self.marker(schema="change-harness/self-hosted-root/v9")
+        status, reason = self.module.check_root_instance(self.root)
+        self.assertEqual(status, "FAIL", reason)
+
+    def test_marker_with_wrong_kind_fails(self) -> None:
+        self.marker(kind="consumer")
+        status, reason = self.module.check_root_instance(self.root)
+        self.assertEqual(status, "FAIL", reason)
+
+    def test_marker_referencing_missing_file_fails(self) -> None:
+        self.marker(decision="docs/adr/missing.md")
+        status, reason = self.module.check_root_instance(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("decision", reason)
+
+    def test_unreadable_marker_fails(self) -> None:
+        self.write("root/self-hosted.json", "not json\n")
+        status, reason = self.module.check_root_instance(self.root)
+        self.assertEqual(status, "FAIL", reason)
+
+    def test_templates_with_factory_identity_fail(self) -> None:
+        self.write("root/apps.example.yaml", "app_id: 5871655\n")
+        status, reason = self.module.check_template_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("5871655", reason)
+
+    def test_templates_with_placeholders_pass(self) -> None:
+        self.write("root/trustees.example.yaml", "id: REPLACE_WITH_YOUR_TRUSTEE_ID\n")
+        status, reason = self.module.check_template_identity(self.root)
+        self.assertEqual(status, "PASS", reason)
+
+    def test_absent_templates_warn(self) -> None:
+        status, reason = self.module.check_template_identity(self.root)
+        self.assertEqual(status, "WARN", reason)
+
+    def test_consumer_live_root_inheriting_factory_identity_fails(self) -> None:
+        self.write("root/apps.yaml", "id: ralf003\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("ralf003", reason)
+
+    def test_consumer_live_root_with_own_identity_passes(self) -> None:
+        self.write("root/apps.yaml", "app_id: 123456\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "PASS", reason)
+
+    def test_self_hosted_tree_may_keep_its_live_identity(self) -> None:
+        self.marker()
+        self.write("root/apps.yaml", "app_id: 5871655\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "PASS", reason)
+
+    def test_this_repository_passes_the_local_root_checks(self) -> None:
+        for check in (
+            self.module.check_root_instance,
+            self.module.check_template_identity,
+            self.module.check_live_root_identity,
+        ):
+            with self.subTest(check=check.__name__):
+                status, reason = check(REPO_ROOT)
+                self.assertEqual(status, "PASS", reason)
 
 
 if __name__ == "__main__":
