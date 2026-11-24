@@ -98,6 +98,7 @@ jobs:
     needs: [inspect, test]
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    environment: admission
     outputs:
       pr: ${{ steps.pr.outputs.pr }}
     permissions:
@@ -261,6 +262,7 @@ jobs:
     needs: verify
     if: github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    environment: admission
     permissions:
       contents: read
       actions: read

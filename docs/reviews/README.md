@@ -1,7 +1,7 @@
 # Change Harness Active Review Findings
 
 - 状态：Active；仅保留后续必须修改的走查意见
-- 最后确认：2026-11-23；观察 HEAD `6d7543b`（`feat/vs1-prerequisites`），测试 460 OK；HEAD 仍在移动，执行前重新核对
+- 最后确认：2026-11-24；观察 HEAD `122ac05`（`main`），测试 638 OK；HEAD 仍在移动，执行前重新核对
 - 本文件是 `docs/reviews/` 唯一保留的评审文档；历史快照、已修复项、已由 ADR 解决的设计选择、长文综述均已删除
 
 ## 初心与判断标准
