@@ -8,10 +8,12 @@ key material, never calls GitHub, and never changes repository settings.
 
 Run it from the consumer repository root::
 
-    python3 scripts/consumer_init.py --repo owner/name --author agent \
-        --mode shadow --autonomy R0 --reviewers reviewer-a,reviewer-b
+    python3 scripts/consumer_init.py --dry-run
+    python3 scripts/consumer_init.py
 
-Use ``--dry-run`` to print the plan without writing.
+``--repo`` is inferred from the git remote when omitted. ``--author`` is
+optional; when omitted the PR principal is the author at runtime. Use
+``--dry-run`` to print the plan without writing.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -100,6 +103,90 @@ class Detection:
             "source_paths": list(self.source_paths),
             "test_paths": list(self.test_paths),
         }
+
+
+GITHUB_REMOTE_RE = re.compile(
+    r"^(?:https?://(?:[^@/]+@)?github\.com/"
+    r"|ssh://(?:[^@/]+@)?github\.com/"
+    r"|git@github\.com:)"
+    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$"
+)
+
+
+def parse_github_remote(url: str) -> str | None:
+    """Return owner/name for a github.com HTTPS, ssh://, or scp-like URL."""
+    value = url.strip().rstrip("/")
+    if value.endswith(".git"):
+        value = value[:-4]
+    match = GITHUB_REMOTE_RE.fullmatch(value)
+    if match is None:
+        return None
+    owner, name = match.groups()
+    return f"{owner}/{name}"
+
+
+def _redact_url(url: str) -> str:
+    return re.sub(r"^(https?://)[^/@]+@", r"\1<redacted>@", url)
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise BootstrapError(
+            "cannot infer --repo: git is not available; pass --repo owner/name"
+        ) from exc
+
+
+def _git_remotes(root: Path) -> list[str]:
+    result = _git(root, "remote")
+    if result.returncode != 0:
+        raise BootstrapError(
+            "cannot infer --repo: not a git repository; pass --repo owner/name"
+        )
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def _git_remote_url(root: Path, name: str) -> str:
+    result = _git(root, "remote", "get-url", name)
+    if result.returncode != 0 or not result.stdout.strip():
+        raise BootstrapError(f"cannot infer --repo: could not read git remote {name!r}")
+    return result.stdout.strip()
+
+
+def infer_repo(root: Path) -> str:
+    """Infer owner/name from git remotes without touching the network."""
+    remotes = _git_remotes(root)
+    if not remotes:
+        raise BootstrapError("cannot infer --repo: no git remote; pass --repo owner/name")
+    if "origin" in remotes:
+        url = _git_remote_url(root, "origin")
+        repo = parse_github_remote(url)
+        if repo is None:
+            raise BootstrapError(
+                "cannot infer --repo: origin is not a GitHub URL "
+                f"({_redact_url(url)}); pass --repo owner/name"
+            )
+        return repo
+    if len(remotes) == 1:
+        name = remotes[0]
+        url = _git_remote_url(root, name)
+        repo = parse_github_remote(url)
+        if repo is None:
+            raise BootstrapError(
+                f"cannot infer --repo: remote {name!r} is not a GitHub URL "
+                f"({_redact_url(url)}); pass --repo owner/name"
+            )
+        return repo
+    raise BootstrapError(
+        "cannot infer --repo: multiple git remotes and no origin; pass --repo owner/name"
+    )
 
 
 def _read_text(path: Path) -> str:
@@ -204,7 +291,7 @@ def _github_has_custom_content(root: Path) -> bool:
         if not path.is_file():
             continue
         relative = path.relative_to(root).as_posix()
-        if relative in GENERATED_WORKFLOWS:
+        if path.name in GENERATED_WORKFLOWS:
             continue
         if relative == CODEOWNERS_CANDIDATE and _read_text(path).startswith(
             GENERATED_CODEOWNERS_MARKER
@@ -477,14 +564,22 @@ def _ownership_candidates(
             continue
         seen.add(path)
         candidates.append(
-            {"path": path, "reason": "detected source path", "owners": [args.author]}
+            {
+                "path": path,
+                "reason": "detected source path",
+                "owners": [args.author or "REPLACE_WITH_AUTHOR_AGENT"],
+            }
         )
     for path in detection.test_paths:
         if path in seen:
             continue
         seen.add(path)
         candidates.append(
-            {"path": path, "reason": "detected test path", "owners": [args.author]}
+            {
+                "path": path,
+                "reason": "detected test path",
+                "owners": [args.author or "REPLACE_WITH_AUTHOR_AGENT"],
+            }
         )
     return candidates
 
@@ -508,11 +603,12 @@ def _ownership_reason(path: str) -> str:
 
 
 def _owners_for(path: str, args: argparse.Namespace) -> list[str]:
+    fallback = args.author or "REPLACE_WITH_AUTHOR_AGENT"
     if path in ROOT_OWNED_PATHS:
         return ["REPLACE_WITH_ROOT_PRINCIPAL"]
     if path.startswith("docs/"):
-        return list(args.reviewers) or [args.author]
-    return [args.author]
+        return list(args.reviewers) or [fallback]
+    return [fallback]
 
 
 def render_config(
@@ -522,31 +618,38 @@ def render_config(
     root_mode: str,
     app_mode: str,
 ) -> str:
-    data = {
+    data: dict[str, Any] = {
         "schema": SCHEMA_CONFIG,
         "repo": args.repo,
         "mode": args.mode,
         "autonomy": args.autonomy,
-        "author": args.author,
-        "reviewers": list(args.reviewers),
-        "runner": args.runner,
-        "root": root_mode,
-        "app": app_mode,
-        "profile": profile_rel,
-        "reuse": {"repo": UPSTREAM_REPO, "ref": PIN_PLACEHOLDER},
-        "detected": detection.as_dict(),
-        "ownership": {
-            "candidates": OWNERSHIP_FILE,
-            "codeowners": detection.codeowners or CODEOWNERS_CANDIDATE,
-        },
     }
-    return _yaml_dump(
-        data,
-        comments=(
-            "Generated by scripts/consumer_init.py.",
-            "This records onboarding intent only: no secrets, no GitHub settings, no network.",
-        ),
+    if args.author:
+        data["author"] = args.author
+    data.update(
+        {
+            "reviewers": list(args.reviewers),
+            "runner": args.runner,
+            "root": root_mode,
+            "app": app_mode,
+            "profile": profile_rel,
+            "reuse": {"repo": UPSTREAM_REPO, "ref": PIN_PLACEHOLDER},
+            "detected": detection.as_dict(),
+            "ownership": {
+                "candidates": OWNERSHIP_FILE,
+                "codeowners": detection.codeowners or CODEOWNERS_CANDIDATE,
+            },
+        }
     )
+    comments = [
+        "Generated by scripts/consumer_init.py.",
+        "This records onboarding intent only: no secrets, no GitHub settings, no network.",
+    ]
+    if not args.author:
+        comments.append(
+            "Author is omitted; the PR principal becomes the author at runtime."
+        )
+    return _yaml_dump(data, comments=comments)
 
 
 def render_ownership(args: argparse.Namespace, detection: Detection, root: Path) -> str:
@@ -723,13 +826,22 @@ def _apply(root: Path, contents: dict[str, str], plans: Sequence[dict[str, Any]]
         target.write_text(contents[plan["path"]], encoding="utf-8", newline="\n")
 
 
-def _validate_args(args: argparse.Namespace) -> tuple[str, str, tuple[str, ...], str]:
-    repo = args.repo.strip()
+def _validate_args(
+    args: argparse.Namespace, root: Path
+) -> tuple[str, str, str | None, tuple[str, ...], str]:
+    raw_repo = (args.repo or "").strip()
+    if raw_repo:
+        repo = raw_repo
+        repo_source = "flag"
+    else:
+        repo = infer_repo(root)
+        repo_source = "git"
     if not REPO_RE.fullmatch(repo):
         raise BootstrapError("--repo must be owner/name")
-    author = args.author.strip()
-    if not author or "\n" in author or "\r" in author:
-        raise BootstrapError("--author must be a non-empty single-line agent name")
+    raw_author = (args.author or "").strip()
+    if "\n" in raw_author or "\r" in raw_author:
+        raise BootstrapError("--author must not contain newlines")
+    author = raw_author or None
     raw_reviewers = args.reviewers
     if isinstance(raw_reviewers, str):
         raw_reviewers = raw_reviewers.split(",")
@@ -738,10 +850,14 @@ def _validate_args(args: argparse.Namespace) -> tuple[str, str, tuple[str, ...],
     )
     if any("\n" in item or "\r" in item for item in reviewers):
         raise BootstrapError("--reviewers must not contain newlines")
-    runner = args.runner.strip()
+    if (args.mode == "enforce" or args.autonomy == "R1") and not reviewers:
+        raise BootstrapError(
+            "--reviewers is required when --mode enforce or --autonomy R1"
+        )
+    runner = (args.runner or "").strip()
     if runner != "github-hosted" and not SELF_HOSTED_RE.fullmatch(runner):
         raise BootstrapError("--runner must be github-hosted or self-hosted:LABEL")
-    return repo, author, reviewers, runner
+    return repo, repo_source, author, reviewers, runner
 
 
 def _warnings(
@@ -799,6 +915,10 @@ def _next_commands(
     steps = [
         f"Replace {PIN_PLACEHOLDER} in {PR_WORKFLOW} and {VERDICT_WORKFLOW} with the audited change-harness commit SHA.",
     ]
+    if args.author is None:
+        steps.append(
+            "Author is omitted from change-harness.yaml; the PR principal becomes the author at runtime, or set author explicitly."
+        )
     if detection.codeowners:
         steps.append(
             f"Review {OWNERSHIP_FILE} and merge the accepted candidates into the existing {detection.codeowners}."
@@ -840,8 +960,9 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     root = Path.cwd().resolve()
     if not root.is_dir():
         raise BootstrapError(f"working directory is not a directory: {root}")
-    repo, author, reviewers, runner = _validate_args(args)
+    repo, repo_source, author, reviewers, runner = _validate_args(args, root)
     args.repo = repo
+    args.repo_source = repo_source
     args.author = author
     args.reviewers = reviewers
     args.runner = runner
@@ -907,6 +1028,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         "dry_run": bool(args.dry_run),
         "root": str(root),
         "repo": repo,
+        "repo_source": repo_source,
         "mode": args.mode,
         "autonomy": args.autonomy,
         "author": author,
@@ -930,7 +1052,11 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="consumer-init", description=__doc__)
-    parser.add_argument("--repo", required=True, help="GitHub repository, owner/name")
+    parser.add_argument(
+        "--repo",
+        default=None,
+        help="GitHub repository, owner/name (default: infer from git remote)",
+    )
     parser.add_argument(
         "--mode",
         choices=("shadow", "enforce"),
@@ -943,11 +1069,15 @@ def build_parser() -> argparse.ArgumentParser:
         default="R0",
         help="autonomy ceiling to record (default: R0)",
     )
-    parser.add_argument("--author", required=True, help="author agent identity")
+    parser.add_argument(
+        "--author",
+        default=None,
+        help="author agent identity (default: omit and use the PR principal)",
+    )
     parser.add_argument(
         "--reviewers",
         default="",
-        help="comma-separated reviewer identities (optional)",
+        help="comma-separated reviewer identities (required for enforce/R1)",
     )
     parser.add_argument(
         "--profile",

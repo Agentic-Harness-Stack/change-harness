@@ -92,6 +92,20 @@ def build_fixture(
         write(root / profile, json.dumps(valid_profile("fixture"), indent=2) + "\n")
 
 
+def init_git(root: Path, remotes: dict[str, str]) -> None:
+    subprocess.run(
+        ["git", "init", "-q"], cwd=root, check=True, capture_output=True, text=True
+    )
+    for name, url in remotes.items():
+        subprocess.run(
+            ["git", "remote", "add", name, url],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+
 def run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args],
@@ -109,7 +123,9 @@ def snapshot(root: Path) -> dict[str, bytes]:
     return {
         path.relative_to(root).as_posix(): path.read_bytes()
         for path in root.rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and ".git" not in path.parts
     }
 
 
@@ -345,7 +361,6 @@ class ConsumerInitTests(unittest.TestCase):
     def test_invalid_arguments_are_rejected(self) -> None:
         cases = (
             ("--repo", "owner", "--author", "agent-a"),
-            ("--repo", "owner/name", "--author", ""),
             ("--repo", "owner/name", "--author", "agent-a", "--runner", "self-hosted:"),
             ("--repo", "owner/name", "--author", "agent-a", "--mode", "bad"),
             ("--repo", "owner/name", "--author", "agent-a", "--autonomy", "R2"),
@@ -385,9 +400,113 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertIn("go test ./...", go_commands)
         self.assertIn("go vet ./...", go_commands)
 
+    def test_infers_repo_from_origin_and_defaults_without_flags(self) -> None:
+        init_git(self.root, {"origin": "https://github.com/owner/doc-harness.git"})
+        before = snapshot(self.root)
+        dry = run(self.root, "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        data = payload(dry)
+        self.assertEqual(data["repo"], "owner/doc-harness")
+        self.assertEqual(data["repo_source"], "git")
+        self.assertIsNone(data["author"])
+        self.assertEqual(data["mode"], "shadow")
+        self.assertEqual(data["autonomy"], "R0")
+        self.assertEqual(data["reviewers"], [])
+        self.assertEqual(snapshot(self.root), before)
+
+        real = run(self.root)
+        self.assertEqual(real.returncode, 0, real.stderr)
+        config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertIn("repo: owner/doc-harness", config)
+        self.assertNotIn("\nauthor:", config)
+        self.assertIn("mode: shadow", config)
+        self.assertIn("autonomy: R0", config)
+        self.assertIn("reviewers: []", config)
+        ownership = (self.root / consumer_init.OWNERSHIP_FILE).read_text(encoding="utf-8")
+        self.assertIn("REPLACE_WITH_AUTHOR_AGENT", ownership)
+        self.assertTrue((self.root / consumer_init.PR_WORKFLOW).is_file())
+
+    def test_infers_repo_from_ssh_origin(self) -> None:
+        init_git(self.root, {"origin": "git@github.com:owner/doc-harness.git"})
+        result = run(self.root, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(payload(result)["repo"], "owner/doc-harness")
+
+    def test_infers_repo_from_single_non_origin_remote(self) -> None:
+        init_git(
+            self.root,
+            {"upstream": "ssh://git@github.com/owner/doc-harness.git"},
+        )
+        result = run(self.root, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(payload(result)["repo"], "owner/doc-harness")
+
+    def test_no_remote_fails_with_clear_message(self) -> None:
+        init_git(self.root, {})
+        result = run(self.root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot infer --repo", result.stderr)
+        self.assertIn("remote", result.stderr)
+
+    def test_multiple_remotes_without_origin_fails_with_clear_message(self) -> None:
+        init_git(
+            self.root,
+            {
+                "one": "https://github.com/owner/one.git",
+                "two": "https://github.com/owner/two.git",
+            },
+        )
+        result = run(self.root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("multiple git remotes", result.stderr)
+
+    def test_explicit_repo_works_without_git_and_omits_author(self) -> None:
+        result = run(self.root, "--repo", "owner/doc-harness")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertEqual(data["repo_source"], "flag")
+        self.assertIsNone(data["author"])
+        config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("\nauthor:", config)
+        self.assertIn("repo: owner/doc-harness", config)
+
+    def test_enforce_and_r1_require_reviewers(self) -> None:
+        for extra in (("--mode", "enforce"), ("--autonomy", "R1")):
+            with self.subTest(extra=extra):
+                result = run(self.root, "--repo", "owner/doc-harness", *extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reviewers is required", result.stderr)
+        ok = run(
+            self.root,
+            "--repo",
+            "owner/doc-harness",
+            "--mode",
+            "enforce",
+            "--reviewers",
+            "A,B",
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("reviewers:", (self.root / "change-harness.yaml").read_text(encoding="utf-8"))
+
+    def test_parse_github_remote_forms(self) -> None:
+        cases = {
+            "https://github.com/owner/name.git": "owner/name",
+            "https://github.com/owner/name": "owner/name",
+            "https://token@github.com/owner/name.git": "owner/name",
+            "git@github.com:owner/name.git": "owner/name",
+            "ssh://git@github.com/owner/name.git": "owner/name",
+            "ssh://github.com/owner/name": "owner/name",
+            "https://github.com/owner/name.git/": "owner/name",
+        }
+        for url, expected in cases.items():
+            with self.subTest(url=url):
+                self.assertEqual(consumer_init.parse_github_remote(url), expected)
+        self.assertIsNone(consumer_init.parse_github_remote("https://gitlab.com/owner/name.git"))
+        self.assertIsNone(consumer_init.parse_github_remote("not a url"))
+
     def test_script_does_not_call_the_network(self) -> None:
         source = SCRIPT.read_text(encoding="utf-8")
-        for token in ("import urllib", "import requests", "import socket", "api.github.com", "import subprocess"):
+        for token in ("import urllib", "import requests", "import socket", "api.github.com"):
             with self.subTest(token=token):
                 self.assertNotIn(token, source)
 
