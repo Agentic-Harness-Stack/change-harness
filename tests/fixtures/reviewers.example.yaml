@@ -1,0 +1,25 @@
+# Example reviewer seats for a consumer repository's change-harness.yaml.
+# Copy this block into change-harness.yaml and replace the commands with local
+# reviewer adapters. No API keys belong in this file.
+schema: change-harness/config/v0.1
+
+reviewers:
+  - seat: primary_reviewer
+    principal: agent:kilo
+    adapter: kilo
+    command:
+      - python
+      - scripts/fake_reviewer.py
+    vendor: kilo
+    model_family: kilo-flash
+    framework: kilo
+    context: review-primary
+
+  - seat: docs_reviewer
+    principal: agent:doubao
+    adapter: doubao
+    command: ["python", "scripts/fake_reviewer.py"]
+    vendor: doubao
+    model_family: doubao-pro
+    framework: doubao
+    context: review-docs
