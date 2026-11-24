@@ -39,6 +39,9 @@ from change_harness.test_manifest import (
 )
 
 REPORT_SCHEMA = "change-harness/hidden-tests/v0.1"
+RESULTS_SCHEMA = "change-harness/hidden-test-results/v0.1"
+_RUNNER_NAME = "_hidden_runner.py"
+_RESULTS_NAME = "_hidden_results.json"
 _ZERO_DIGEST = "sha256:" + "0" * 64
 _RUN_DIR_NAME = ".hidden_tests"
 _FORBIDDEN_TEST_ROOTS = frozenset({"tests", ".git"})
@@ -337,19 +340,20 @@ def _execute(
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
 
+        runner = worktree / _RUNNER_NAME
+        shutil.copyfile(Path(__file__).with_name("hidden_test_runner.py"), runner)
+        results_path = worktree / _RESULTS_NAME
         argv = [
             python,
             "-S",
             "-B",
+            "-E",
             "-P",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
+            _RUNNER_NAME,
+            "--tests-dir",
             _RUN_DIR_NAME,
-            "-t",
-            _RUN_DIR_NAME,
-            "-v",
+            "--out",
+            _RESULTS_NAME,
         ]
         report["command"] = argv
         try:
@@ -376,7 +380,100 @@ def _execute(
         output = completed.stdout + completed.stderr
         report["log_digest"] = _digest_text(output)
         report["returncode"] = completed.returncode
-        _record_output(report, output, completed.returncode, manifest)
+        try:
+            results = json.loads(results_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            report["passed"] = 0
+            report["failed"] = 1
+            report["error"] = f"hidden test results are missing or unreadable: {exc}"
+            report["reasons"].append(report["error"])
+            return
+        _record_results(report, results, completed.returncode, manifest)
+
+
+def _record_results(
+    report: dict,
+    results: object,
+    returncode: int,
+    manifest: TestManifest,
+) -> None:
+    """Judge the run from the runner's JSON, never from the child's stdout."""
+
+    def fail(reason: str) -> None:
+        report.update(
+            {
+                "actual_ids": [],
+                "actual_digest": "",
+                "collected": 0,
+                "passed": 0,
+                "failed": 1,
+                "skipped": 0,
+                "missing_ids": list(manifest.ids),
+                "unexpected_ids": [],
+                "error": reason,
+            }
+        )
+        report["reasons"].append(reason)
+
+    if not isinstance(results, dict):
+        fail("hidden test results must be a JSON object")
+        return
+    if results.get("schema") != RESULTS_SCHEMA:
+        fail("hidden test results schema mismatch")
+        return
+    if results.get("error"):
+        fail(f"hidden test runner failed: {results['error']}")
+        return
+    ids = results.get("ids")
+    if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
+        fail("hidden test results carry no test ids")
+        return
+
+    tampered = results.get("tampered") or []
+    if not isinstance(tampered, list):
+        fail("hidden test results tamper report is malformed")
+        return
+    failures = sorted(str(item) for item in results.get("failures") or [])
+    errors = sorted(str(item) for item in results.get("errors") or [])
+    skipped_ids = sorted(str(item) for item in results.get("skipped") or [])
+    actual = sorted(ids)
+    missing = list(missing_expected(actual, manifest))
+    unexpected = list(unexpected_ids(actual, manifest))
+    failed = len(failures) + len(errors)
+    if returncode != 0:
+        failed = max(failed, 1)
+    if tampered:
+        failed = max(failed, 1)
+    if skipped_ids:
+        failed = max(failed, 1)
+    if missing or unexpected:
+        failed = max(failed, 1)
+        passed = 0
+    else:
+        passed = max(len(actual) - len(skipped_ids) - failed, 0)
+    report.update(
+        {
+            "actual_ids": actual,
+            "actual_digest": _ids_digest(actual),
+            "collected": len(actual),
+            "passed": passed,
+            "failed": failed,
+            "skipped": len(skipped_ids),
+            "missing_ids": missing,
+            "unexpected_ids": unexpected,
+            "tampered": [str(item) for item in tampered],
+        }
+    )
+    if missing:
+        report["reasons"].append("missing hidden test ids: " + ", ".join(missing))
+    if unexpected:
+        report["reasons"].append("unexpected hidden test ids: " + ", ".join(unexpected))
+    if returncode != 0:
+        report["reasons"].append(f"unittest exited with code {returncode}")
+    if skipped_ids:
+        report["reasons"].append("hidden tests skipped: " + ", ".join(skipped_ids))
+    if tampered:
+        report["reasons"].append("unittest machinery was modified: " + ", ".join(map(str, tampered)))
 
 
 def _finalize(report: dict) -> None:

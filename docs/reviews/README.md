@@ -25,7 +25,7 @@
 | D-08 | P0 | C0/root 仍未闭环：`admission.grant_verifier` 只接收 grant id，无法验证 grant scope/path/risk；C0-critical 与 C0-scoped 未区分；RootApproval/revocation/freeze/key history 未执行。Environment/secrets 已完成，C0 grant/approval 仍开放。 | `src/change_harness/admission.py`；`docs/design/c0-standing-grants.md`；`docs/operations/r1-readiness.md` |
 | D-12 | P2 | 工程目录/模块组织仍非 community-grade：src 平铺、scripts 混合生产/运维/研究、tests 平铺、packaging（无 install path/Dockerfile）与 community 文件不足；ADR 0001 layout 未执行；README Repository layout/Documentation 仍过期。spec schema 部分已补齐（attestation/ledger-event/policy-profile/runtime-evidence/standing-grant/verification-profile）。 | docs/adr/0001-layout.md；README.md；src/；scripts/；	ests/；pyproject.toml；Makefile |
 | D-13 | P0 | 本地 root/App/merger/evidence/permit 私钥仍与本地 agent 同一 Windows Administrator 用户共处；`D:\secure` 不是安全边界。ADR 0006 已声明，但 bootstrap/root scripts 仍从 agent-writable checkout 读取/解密密钥。 | `docs/adr/0006-local-agent-trust-boundary.md`；`scripts/bootstrap.py`；`scripts/root_sign_policy.ps1`；`scripts/root_decrypt_key.mjs` |
-| D-15 | P0 | Hidden tests 已 main-controlled，但不是独立 oracle：actual IDs/counts 来自 head 代码进程 stdout；hidden tests 与 PR head `src` 同 Python 进程，head 代码可改 `unittest`/`sys.modules`/退出并伪造输出。 | `scripts/hidden_tests.py`；`scripts/trusted_evidence.py`；`hidden_tests/`；`.github/workflows/verdict.yml` |
+| D-15 | P1 | Hidden tests 已 main-controlled 且不再依赖 stdout：main-controlled runner 在 `-S -B -E -P` 子进程中运行，写结构化 JSON，并对比 `unittest` 关键方法是否被替换；parent 只信 JSON，tamper 即 fail。剩余：head 与 hidden tests 仍在同一 Python 进程（可影响导入期副作用），真正的独立 oracle 需要独立进程/容器或不同主机。 | `scripts/hidden_tests.py`；`scripts/hidden_test_runner.py`；`hidden_tests/`；`.github/workflows/verdict.yml` |
 
 ## ECS smoke（2026-11-24）
 
@@ -42,14 +42,14 @@
 
 1. **D-07 余项**：revocation 列表来源（可做）；report 签名 key、ledger event 签名需新密钥。
 2. **D-12 余项**：src/scripts/tests 分层搬迁、packaging/install path、README layout 修正。
-3. **D-15**：hidden-test oracle 硬化（子进程隔离/容器/反伪造自检）。
+3. **D-15 余项**：把 hidden tests 放到独立进程/容器（或不同主机），消除导入期副作用窗口。
 
 ### 需要 operator 或离线 root 才能完成
 
 - **D-02**：live root-signed seat registry（签名需要离线 root key）。
 - **D-08**：C0 grant/approval/revocation/freeze 闭环。
 - **D-13**：本地 custody 迁到独立账户、硬件或外部 signer。
-- **D-15**：独立 hidden-test oracle（独立进程/容器与独立 runner）。
+- **D-15**：把 hidden tests 移入独立进程/容器或不同主机，消除导入期副作用窗口。
 
 ### 说明
 
