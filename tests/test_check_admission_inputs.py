@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import json
@@ -17,6 +18,7 @@ if str(SRC) not in sys.path:
 
 from change_harness import registry as seat_registry  # noqa: E402
 from change_harness.attestation import Attestation  # noqa: E402
+from change_harness.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
 
 BASE = "a" * 40
 HEAD = "b" * 40
@@ -341,6 +343,70 @@ class AgentKeyResolutionTests(unittest.TestCase):
             "bindings": list(bindings),
         }
         return seat_registry.sign_registry(document, key_id="root-key", signer=lambda payload: SIGNATURE)
+
+
+class DsseAttestationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_module()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.path = self.root / "attestations.json"
+
+    def envelope(self, item: Attestation, **overrides: object) -> dict:
+        payload = base64.b64encode(
+            self.module.canonical_attestation_bytes(item)
+        ).decode("ascii")
+        envelope = {
+            "payloadType": DSSE_PAYLOAD_TYPE,
+            "payload": payload,
+            "signatures": [{"keyid": "key-alpha", "sig": item.signature}],
+        }
+        envelope.update(overrides)
+        return envelope
+
+    def write(self, payload: object) -> None:
+        self.path.write_text(json.dumps(payload), encoding="utf-8")
+
+    def test_loads_an_envelope_and_keeps_the_signature(self) -> None:
+        self.write([self.envelope(attestation())])
+        items = self.module.load_attestations(self.path)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].signature, SIGNATURE)
+        self.assertEqual(items[0].key_id, "key-alpha")
+
+    def test_loads_a_bare_envelope_document(self) -> None:
+        self.write(self.envelope(attestation()))
+        items = self.module.load_attestations(self.path)
+        self.assertEqual(len(items), 1)
+
+    def test_rejects_an_envelope_with_two_signatures(self) -> None:
+        envelope = self.envelope(attestation())
+        envelope["signatures"] = envelope["signatures"] * 2
+        self.write([envelope])
+        with self.assertRaises(self.module.InputError):
+            self.module.load_attestations(self.path)
+
+    def test_rejects_an_unsupported_payload_type(self) -> None:
+        self.write([self.envelope(attestation(), payloadType="application/json")])
+        with self.assertRaises(self.module.InputError):
+            self.module.load_attestations(self.path)
+
+    def test_rejects_a_wrong_schema_discriminator(self) -> None:
+        payload = dict(attestation().__dict__) | {"schema": "change-harness/attestation/v9"}
+        self.write([payload])
+        with self.assertRaises(self.module.InputError):
+            self.module.load_attestations(self.path)
+
+    def test_accepts_the_declared_schema(self) -> None:
+        payload = dict(attestation().__dict__) | {"schema": "change-harness/attestation/v0.1"}
+        self.write([payload])
+        items = self.module.load_attestations(self.path)
+        self.assertEqual(len(items), 1)
+
+    def test_signed_bytes_are_dsse_pae(self) -> None:
+        signed = self.module.signed_attestation_bytes(attestation())
+        self.assertTrue(signed.startswith(b"DSSEv1 "))
 
 
 if __name__ == "__main__":

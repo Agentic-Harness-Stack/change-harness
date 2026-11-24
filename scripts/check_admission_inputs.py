@@ -32,8 +32,11 @@ from change_harness.attestation import (  # noqa: E402
     QuorumPolicy,
     verify_quorum,
 )
+from change_harness.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
+from change_harness.dsse import pae  # noqa: E402
 
 SCHEMA = "change-harness/admission-inputs/v0.1"
+ATTESTATION_SCHEMA = "change-harness/attestation/v0.1"
 
 PAYLOAD_FIELDS = (
     "attestation_id",
@@ -81,6 +84,49 @@ def attestation_set_digest(attestations: Iterable[Attestation]) -> str:
     return "sha256:" + hasher.hexdigest()
 
 
+def signed_attestation_bytes(attestation: Attestation) -> bytes:
+    """The exact bytes an agent signs: DSSE PAE over the canonical payload."""
+
+    return pae(DSSE_PAYLOAD_TYPE, canonical_attestation_bytes(attestation))
+
+
+def _envelope_signature(raw: dict, index: int) -> dict[str, str]:
+    signatures = raw.get("signatures")
+    if not isinstance(signatures, list) or len(signatures) != 1:
+        raise InputError(f"attestation {index} envelope must carry exactly one signature")
+    signature = signatures[0]
+    if not isinstance(signature, dict):
+        raise InputError(f"attestation {index} envelope signature must be an object")
+    sig = signature.get("sig")
+    if not isinstance(sig, str) or not sig:
+        raise InputError(f"attestation {index} envelope signature is empty")
+    keyid = signature.get("keyid")
+    return {"sig": sig, "keyid": keyid if isinstance(keyid, str) else ""}
+
+
+def _attestation_document(raw: dict, index: int) -> dict:
+    if "payloadType" in raw or "payload" in raw:
+        if raw.get("payloadType") != DSSE_PAYLOAD_TYPE:
+            raise InputError(f"attestation {index} envelope payloadType is not supported")
+        payload = raw.get("payload")
+        if not isinstance(payload, str):
+            raise InputError(f"attestation {index} envelope payload is missing")
+        try:
+            decoded = base64.b64decode(payload, validate=True)
+            document = json.loads(decoded)
+        except ValueError as exc:
+            raise InputError(f"attestation {index} envelope payload is invalid: {exc}") from exc
+        if not isinstance(document, dict):
+            raise InputError(f"attestation {index} envelope payload must be an object")
+        signature = _envelope_signature(raw, index)
+        document = dict(document)
+        document["signature"] = signature["sig"]
+        if signature["keyid"]:
+            document["key_id"] = signature["keyid"]
+        return document
+    return raw
+
+
 def load_attestations(path: Path | str) -> tuple[Attestation, ...]:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -88,7 +134,9 @@ def load_attestations(path: Path | str) -> tuple[Attestation, ...]:
         raise InputError(f"cannot read attestations: {path}") from exc
     except json.JSONDecodeError as exc:
         raise InputError(f"attestations are not valid JSON: {path}") from exc
-    if isinstance(data, dict):
+    if isinstance(data, dict) and "payloadType" in data:
+        data = [data]
+    elif isinstance(data, dict):
         data = data.get("attestations")
     if not isinstance(data, list) or not data:
         raise InputError("attestations must be a non-empty JSON array")
@@ -97,7 +145,18 @@ def load_attestations(path: Path | str) -> tuple[Attestation, ...]:
         if not isinstance(raw, dict):
             raise InputError(f"attestation {index} must be a JSON object")
         try:
-            items.append(Attestation(**raw))
+            document = _attestation_document(raw, index)
+        except (TypeError, ValueError) as exc:
+            raise InputError(f"attestation {index} is invalid: {exc}") from exc
+        schema = document.get("schema")
+        if schema is not None and schema != ATTESTATION_SCHEMA:
+            raise InputError(
+                f"attestation {index} schema must be {ATTESTATION_SCHEMA}"
+            )
+        if "schema" in document:
+            document = {key: value for key, value in document.items() if key != "schema"}
+        try:
+            items.append(Attestation(**document))
         except TypeError as exc:
             raise InputError(f"attestation {index} has unexpected fields: {exc}") from exc
         except ValueError as exc:
@@ -153,7 +212,7 @@ def cosign_verifier(cosign: str, public_key: Path | str) -> SignatureVerifier:
 
 def attestation_verifier(verify_raw: SignatureVerifier) -> Callable[[Attestation], bool]:
     def verify(attestation: Attestation) -> bool:
-        return verify_raw(canonical_attestation_bytes(attestation), attestation.signature)
+        return verify_raw(signed_attestation_bytes(attestation), attestation.signature)
 
     return verify
 
@@ -194,7 +253,7 @@ def per_seat_attestation_verifier(
         if path is None:
             return False
         return verifier_for_key(path)(
-            canonical_attestation_bytes(attestation),
+            signed_attestation_bytes(attestation),
             attestation.signature,
         )
 
