@@ -10,6 +10,7 @@ from typing import Any
 from .verify import digest
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
 
 def _sha256(value: str, name: str) -> str:
@@ -45,6 +46,7 @@ def build_permit(
     subject = bundle["subject"]
     policy = bundle["policy"]
     change_id = str(bundle["change_id"])
+    risk_class = str(policy.get("risk_class", "")).strip().upper()
     expires = current + timedelta(seconds=ttl_seconds)
 
     bundle_verification = bundle.get("verification") or {}
@@ -162,5 +164,15 @@ def build_permit(
     }
     if bundle_admission is not None:
         permit["admission_digest"] = digest(bundle_admission)
-        permit["admission_ok"] = bundle_admission.get("ok") is True
+        admission_ok = bundle_admission.get("ok") is True
+        if risk_class != "R0":
+            # A shadow admission never carries quorum authority or a passed
+            # verification, so it can never be recorded as gate success.
+            gate_authority = bool(
+                admission_authority_set_hash
+                and admission_authority_set_hash != _LEGACY_AUTHORITY_SET_HASH
+                and bundle_admission.get("verification_passed") is True
+            )
+            admission_ok = admission_ok and gate_authority
+        permit["admission_ok"] = admission_ok
     return permit

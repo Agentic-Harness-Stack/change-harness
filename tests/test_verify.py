@@ -521,6 +521,43 @@ class VerifyTests(unittest.TestCase):
             verify_documents(bundle, permit, now=NOW),
         )
 
+    def test_r1_shadow_admission_is_rejected(self) -> None:
+        bundle = make_bundle()
+        admission = make_admission(ok=True, risk="R1", authority="")
+        admission["verification_passed"] = True
+        bundle["admission"] = admission
+        permit = make_permit(bundle)
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn(
+            "R1 change requires a non-empty admission authority_set_hash", errors
+        )
+        self.assertIn(
+            "R1 change requires a gate admission, not a shadow admission", errors
+        )
+
+    def test_r1_gate_admission_binds_verification_and_artifact(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "7" * 64,
+            "cadence": "verify",
+            "risk": "R1",
+            "passed": True,
+            "artifact_digest": "sha256:" + "8" * 64,
+        }
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority=authority
+        )
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+        self.assertEqual(
+            permit["verification_digest"], bundle["verification"]["report_digest"]
+        )
+        self.assertEqual(
+            permit["artifact_digest"], bundle["verification"]["artifact_digest"]
+        )
+
     def test_missing_verification_binding_is_rejected(self) -> None:
         bundle = make_bundle()
         bundle["verification"] = {
