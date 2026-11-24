@@ -38,6 +38,7 @@ GATE_SCRIPT_FILES = (
     "scripts/permit_issue.py",
     "scripts/permit_sign.py",
     "scripts/permit_verify.py",
+    "scripts/pilot_preflight.py",
     "scripts/policy_parity.py",
     "scripts/policy_report.py",
     "scripts/policy_verify_report.py",
