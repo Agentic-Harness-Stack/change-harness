@@ -70,6 +70,7 @@ class AdmissionRequest:
     policy_digest: str = _MISSING
     evidence_bundle_digest: str = _MISSING
     grant_id: str | None = None
+    paths: tuple[str, ...] = ()
     verification: dict[str, Any] | None = None
     artifact_digest: str | None = None
 
@@ -102,6 +103,9 @@ class AdmissionRequest:
         )
         if self.grant_id is not None:
             object.__setattr__(self, "grant_id", _text(self.grant_id, "grant_id"))
+        object.__setattr__(
+            self, "paths", tuple(_text(path, "paths") for path in self.paths)
+        )
         if self.verification is not None:
             if not isinstance(self.verification, Mapping):
                 raise ValueError("verification must be a mapping or None")
@@ -395,12 +399,6 @@ def admit(
             f"selected {len(role_plan.selected_reviewers)}"
         )
 
-    if request.risk in _ROOT_RISKS:
-        if not request.grant_id:
-            failures.append(f"{request.risk} requires a grant_id for root authority")
-        elif not callable(grant_verifier) or grant_verifier(request.grant_id) is not True:
-            failures.append(f"{request.risk} grant authority could not be verified")
-
     quorum_result, quorum_failures = _run_quorum(
         request,
         role_plan,
@@ -419,6 +417,31 @@ def admit(
                 "quorum accepted principals outside the routed role plan: "
                 + ", ".join(outside)
             )
+
+    quorum_ok = bool(quorum_result is not None and quorum_result.ok)
+    if request.risk in _ROOT_RISKS:
+        if not request.grant_id:
+            failures.append(f"{request.risk} requires a grant_id for root authority")
+        elif not callable(grant_verifier):
+            failures.append(f"{request.risk} grant authority could not be verified")
+        else:
+            context = {
+                "grant_id": request.grant_id,
+                "risk": request.risk,
+                "paths": tuple(request.paths),
+                "base_sha": request.base_sha,
+                "head_sha": request.head_sha,
+                "tree_sha": request.tree_sha,
+                "policy_digest": request.policy_digest,
+                "now": now,
+                "quorum_ok": quorum_ok,
+            }
+            try:
+                granted = grant_verifier(request.grant_id, context)
+            except TypeError:
+                granted = grant_verifier(request.grant_id)
+            if granted is not True:
+                failures.append(f"{request.risk} grant authority could not be verified")
 
     verification_passed, artifact_digest, verification_failures = (
         _verification_outcome(
@@ -557,7 +580,7 @@ def admit_with_policy(
         )
 
     return admit(
-        request,
+        replace(request, paths=tuple(path_items)),
         profile=profile,
         available_reviewers=reviewer_items,
         attestations=attestations,
