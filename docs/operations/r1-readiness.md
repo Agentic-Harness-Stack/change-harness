@@ -27,6 +27,7 @@
 | Verification report as required CI | builder exists; not wired | engineering |
 | R1 tests-only gate | not wired | engineering |
 | Merge queue candidate tree | pre-merge prediction: `scripts/merge_tree_check.py` recomputes the merge result tree from current main and the authorized head, and refuses the merge when it differs from the permit; post-merge check remains | engineering |
+| Required CI checks | ruleset `main protection` requires `test`, `change-harness/verdict`, and `test-311` (full suite on Python 3.11); strict up-to-date branches; linear history; force-push and deletion blocked | done |
 
 ## One-time root/admin actions
 
