@@ -1,0 +1,199 @@
+# Consumer root onboarding
+
+Status: manual runbook. The decision is [ADR 0007](../adr/0007-root-is-per-deployment.md).
+
+This runbook creates the root of trust for **your** repository. Change Harness ships
+the templates, schemas, ceremony scripts, and validators; it does not ship a root you
+can inherit. Copying this project's live `root/**` gives you a trust anchor whose
+private key you do not hold.
+
+Two capabilities referenced below are **target, not implemented at this HEAD**:
+
+- `scripts/init_consumer_root.py` (one-command scaffold);
+- `--root-dir` on `scripts/check_trust_policy.py` and in the workflows.
+
+Until they land, follow the manual steps and keep the repository layout
+
+```text
+<your-repo>/root/gates.lock
+```
+
+because `scripts/check_trust_policy.py:251` still derives the repository root as two
+levels above `gates.lock`.
+
+## What you are creating
+
+| Artifact | Owner | Committed | Contains |
+|---|---|---|---|
+| `root/trustees.public.pem` + `root/trustees.yaml` | your root principal | yes (public part only) | your public key, fingerprint, custody notes |
+| `root/authority.yaml` | your root principal | yes | your seats, autonomy ceiling, risk classes |
+| `root/apps.yaml` | your root principal | yes | your adjudicator/merger App ids |
+| `root/gates.lock` | your root principal | yes | pins over your gate scripts, workflows, schemas, keys |
+| `root/trusted-evidence.pub`, `root/trusted-permit.pub` | your CI | yes (public only) | verifier keys; private halves in the `admission` environment |
+| `root/trust-policy.json` + `root/trust-policy.bundle` | your root principal | yes | root-signed trust policy |
+| `root/self-hosted.json` | nobody | **no** | factory marker; must be absent from your tree |
+
+## Prerequisites
+
+- Write access and rule-set bypass on your repository, as the root principal.
+- An offline machine for the ceremony; the private key and passphrase never touch the
+  repository, CI, logs, or an agent context.
+- A GitHub App creation path (org owner or personal account).
+- `cosign` 3.x for the evidence and permit key pairs.
+
+## Step 1: start from templates
+
+Create `root/` in your repository from the `*.example.*` files:
+
+- `root/trustees.example.yaml` → `root/trustees.yaml`
+- `root/standing-grants.example.json` → later, when you issue grants
+- `root/seat-registry.example.json` → later, when you bind agent seats
+
+Do **not** copy any of these from Change Harness:
+
+```text
+root/trustees.public.pem   root/trust-policy.json    root/trust-policy.bundle
+root/trusted-evidence.pub  root/trusted-permit.pub   root/gates.lock
+root/apps.yaml             root/authority.yaml       root/self-hosted.json
+```
+
+`root/authority.example.yaml` and `root/gates.example.yaml` do not exist yet. Until they
+do, copy `root/authority.yaml` as a reference and replace **every** principal, seat, and
+App name with your own; never commit it unchanged.
+
+## Step 2: run the root ceremony (offline)
+
+On the offline machine, in a checkout of your repository:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/root_ceremony.ps1
+```
+
+The script refuses to write the private key inside the repository and prints only paths
+and the fingerprint. Commit `root/trustees.public.pem`, then set in `root/trustees.yaml`:
+
+- `trustees[].id`: your trustee id;
+- `trustees[].key_id`: your key id;
+- `trustees[].fingerprint`: the printed fingerprint;
+- `key_custody` and `backup`: how you actually store them.
+
+Keep the encrypted private key and passphrase offline and separate.
+
+## Step 3: create your own Apps
+
+Adjudicator (writes verdict checks, never merges):
+
+| Permission | Access |
+|---|---|
+| Checks | write |
+| Contents | read |
+| Metadata | read |
+| Pull requests | read |
+
+Merger (merges only, cannot write verdict checks):
+
+| Permission | Access |
+|---|---|
+| Actions | read |
+| Checks | read |
+| Contents | write |
+| Metadata | read |
+| Pull requests | write |
+
+Install both on your repository only. Record `slug`, `app_id`, `client_id`, and
+`installation_id` in `root/apps.yaml`, and replace the `repositories` list with yours.
+Private App keys belong in the protected environment, never in the repository.
+
+## Step 4: set authority
+
+Start conservative and let the wiring raise the ceiling, not the other way around:
+
+- `authority.autonomy.current_risk_ceiling: R0`
+- `authority.risk.classes.C0.requires_root: true`
+- `authority.seats.root.principals`: your trustee id, not someone else's
+- `authority.seats.*`: your own agents, or leave the seats unused
+
+`default_risk` stays `C0` so an unrouted path fails closed.
+
+## Step 5: generate verifier keys
+
+```bash
+cosign generate-key-pair --output-key-prefix /secure/ci/evidence
+cosign generate-key-pair --output-key-prefix /secure/ci/permit
+```
+
+Copy only the `.pub` files into `root/trusted-evidence.pub` and
+`root/trusted-permit.pub`. Upload the private keys and their passwords as secrets in the
+`admission` environment (branch policy `main`, `can_admins_bypass: false`). Provision
+them with your own operator session; `scripts/bootstrap.py` expects the documented
+`CHANGE_HARNESS_*` names and fails on unknown entries.
+
+## Step 6: recompute gate pins
+
+`root/gates.lock` must describe **your** tree. Run the check and read the computed
+values from its output:
+
+```bash
+python3 scripts/check_trust_policy.py \
+  --policy root/trust-policy.json \
+  --gates root/gates.lock \
+  --trustees root/trustees.yaml \
+  --evidence-pub root/trusted-evidence.pub \
+  --permit-pub root/trusted-permit.pub
+```
+
+Copy the reported `gate_scripts`, `gate_workflows`, `verifier_digest`, and schema
+digests into `root/gates.lock`, together with your evidence and permit public key
+digests. It fails until every value matches; that failure is the check working.
+
+## Step 7: sign the trust policy
+
+`root/trust-policy.json` must carry your root fingerprint and your verifier key digests.
+Sign it with your offline root key:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/root_sign_policy.ps1
+```
+
+Verify before pushing:
+
+```bash
+cosign verify-blob --key root/trustees.public.pem \
+  --bundle root/trust-policy.bundle --insecure-ignore-tlog=true root/trust-policy.json
+```
+
+## Step 8: rulesets and environment
+
+- Required checks: `test` and `<your-adjudicator-slug>/verdict`.
+- Required linear history; block force-push and branch deletion.
+- Bypass actor: your root principal only.
+- `delete_branch_on_merge: true`.
+- Environment `admission`: branch policy `main` only, admin bypass disabled, and the ten
+  `CHANGE_HARNESS_*` secrets.
+- Repository-scoped copies of those secrets: none.
+
+## Acceptance checklist
+
+- [ ] `python3 scripts/check_trust_policy.py ...` exits 0.
+- [ ] `python3 scripts/doctor.py` reports `PASS` with no failures.
+- [ ] A canary R0 documentation pull request merges through the gate.
+- [ ] The ledger records `CONSUMED` then `MERGED` for that request.
+- [ ] `git grep -n "c6:6f:23:29"` finds nothing (no factory fingerprint).
+- [ ] `git grep -n "5871655\|5875157\|ralf003"` finds nothing (no factory App or trustee).
+- [ ] `root/self-hosted.json` is absent.
+
+## Common failures
+
+| Symptom | Cause |
+|---|---|
+| `root-fingerprint` check fails | `trust-policy.json` and `trustees.yaml` disagree; re-sign after editing |
+| `evidence-policy` / `permit-policy` fails | trust policy digest does not match the committed `.pub` files |
+| `gate-scripts` / `gate-workflows` fails | pins were copied from another tree; recompute (step 6) |
+| `unknown secret source entry` | stray key files in the secret directory; only the ten documented names are accepted |
+| verdict check `action_required` | signatures verified but the permit was not consumed |
+
+## Related
+
+- [ADR 0007: The root of trust belongs to each deployment](../adr/0007-root-is-per-deployment.md)
+- [Root key ceremony (T0)](../design/root-ceremony.md)
+- [Operations runbooks](README.md)

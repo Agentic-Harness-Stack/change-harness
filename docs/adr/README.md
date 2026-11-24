@@ -10,3 +10,5 @@ ADR status is authoritative only when the implementation and truth documents agr
 - [ADR 0005: Human-minimal operating policy](0005-human-minimal-operating-policy.md) (Proposed)
 
 - [ADR 0006: Local agent trust boundary](0006-local-agent-trust-boundary.md)
+
+- [ADR 0007: The root of trust belongs to each deployment](0007-root-is-per-deployment.md)

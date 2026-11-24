@@ -13,6 +13,7 @@ be read as available automation.
 | Area | Current document | Current state | Target (not implemented unless noted) |
 |---|---|---|---|
 | Root key ceremony | [Root key ceremony (T0)](../design/root-ceremony.md); [root_ceremony.ps1](../../scripts/root_ceremony.ps1); public trust in [root/trustees.yaml](../../root/trustees.yaml) | Manual solo 1-of-1 offline ceremony. The script generates the encrypted private key and public key; backup/recovery, rotation, and freeze remain prose. | Pre-published successor key, scheduled restore drill, and revocation publication remain manual processes. |
+| Consumer root onboarding | [Consumer root onboarding](consumer-root.md); templates in [root/README.md](../../root/README.md); decision in [ADR 0007](../adr/0007-root-is-per-deployment.md) | Manual, template-based. The root of trust is per deployment; this repository's `root/` is its own self-hosting instance. Copying it to another project inherits a key that project does not hold. | One-command scaffold (`scripts/init_consumer_root.py`) and `--root-dir` everywhere; both are target, not implemented at this HEAD. |
 | Secret and environment policy | [SECURITY.md](../../SECURITY.md); [Trusted verifier](../design/trusted-verifier.md); [Production secrets for R0](../design/production-secrets.md) (historical pre-R0 checklist) | PR jobs are keyless; App/evidence/permit keys are provisioned as repo-scoped Actions secrets. `production-secrets.md` records the historical R0 checklist, not a new policy. | Protected environment or external signer; secret scanning/rotation automation. Tracked as D-08 in the [active findings registry](../reviews/README.md). |
 | Branch hygiene | [Branch hygiene](../design/branch-hygiene.md) | Manual rules. `delete_branch_on_merge` is enabled, but there is no CI enforcement or stale-branch reclamation job. | Automated stale-branch detection and same-session cleanup verification. |
 | Release | [Change Harness v0.1 release notes](../releases/v0.1.md) | Manual preview notes. No release workflow, tagging automation, or auto-deploy exists in this repository. | Evidence-bound tagged release pipeline. |
@@ -28,7 +29,8 @@ The repository does not currently provide:
 - a scheduled ruleset/App drift job or automatic freeze;
 - automatic secret rotation or a protected-environment secret broker;
 - alerting, on-call, or cost/budget circuit breaking;
-- branch-hygiene automation beyond the forge's delete-on-merge setting.
+- branch-hygiene automation beyond the forge's delete-on-merge setting;
+- a preconfigured root that a consuming project can inherit (the root is per deployment, ADR 0007).
 
 Do not describe these as operational until a runbook and executable evidence exist.
 

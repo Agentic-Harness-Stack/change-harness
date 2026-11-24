@@ -2,6 +2,16 @@
 
 `root/` is the constitutional layer of Change Harness.
 
+**This directory is one deployment instance.** It is the self-hosting root of the
+Change Harness repository itself, marked by `self-hosted.json`. It is not a template
+and must not be copied into another project: the private key behind `trusted-*.pub`
+and `trust-policy.bundle` is not yours, `gates.lock` pins this repository's files, and
+`apps.yaml` names Apps installed on `Agentic-Harness-Stack` repositories. Each
+consuming project runs its own ceremony — see [ADR 0007](../docs/adr/0007-root-is-per-deployment.md)
+and [Consumer root onboarding](../docs/operations/consumer-root.md).
+
+Only `*.example.*` files are shippable templates.
+
 - It is C0: changes require the root principal.
 - It contains public keys, signed policy bundles, gate pins, and revocations when present; `revocations/` is not present in the current tree.
 - Private keys are never committed; the solo trustee key is offline.
