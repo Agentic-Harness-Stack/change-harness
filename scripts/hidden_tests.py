@@ -345,10 +345,8 @@ def _execute(
         results_path = worktree / _RESULTS_NAME
         argv = [
             python,
-            "-S",
+            "-I",
             "-B",
-            "-E",
-            "-P",
             _RUNNER_NAME,
             "--tests-dir",
             _RUN_DIR_NAME,
@@ -432,6 +430,17 @@ def _record_results(
     tampered = results.get("tampered") or []
     if not isinstance(tampered, list):
         fail("hidden test results tamper report is malformed")
+        return
+    if results.get("isolated") is not True:
+        fail("hidden tests did not run in an isolated interpreter")
+        return
+    path_additions = results.get("path_additions") or []
+    foreign_modules = results.get("foreign_modules") or []
+    if path_additions or foreign_modules:
+        fail(
+            "hidden test environment changed: "
+            + ", ".join(map(str, list(path_additions) + list(foreign_modules)))
+        )
         return
     failures = sorted(str(item) for item in results.get("failures") or [])
     errors = sorted(str(item) for item in results.get("errors") or [])

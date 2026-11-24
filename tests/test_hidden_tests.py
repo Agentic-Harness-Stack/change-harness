@@ -20,6 +20,20 @@ from hidden_tests import (  # noqa: E402
     run_hidden_tests,
 )
 
+PATH_TAMPER_TEST = """\
+import sys
+import unittest
+
+
+def setUpModule() -> None:
+    sys.path.insert(0, "/tmp/forged")
+
+
+class PathTests(unittest.TestCase):
+    def test_ok(self) -> None:
+        pass
+"""
+
 TAMPERING_TEST = """\
 import unittest
 
@@ -274,6 +288,15 @@ class HiddenTestsRunTests(unittest.TestCase):
         self.assertEqual(json.loads(out.read_text(encoding="utf-8")), report)
         return report
 
+    def test_path_addition_fails_closed(self) -> None:
+        self.write("hidden_tests/test_path.py", PATH_TAMPER_TEST)
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertFalse(report["ok"])
+        self.assertIn("hidden test environment changed", " ".join(report["reasons"]))
+
     def test_patched_unittest_machinery_fails_closed(self) -> None:
         self.write("hidden_tests/test_tamper.py", TAMPERING_TEST)
         self.commit()
@@ -488,8 +511,7 @@ class HiddenTestsRunTests(unittest.TestCase):
             report["actual_ids"], ["test_head.HeadTests.test_reads_head"]
         )
         self.assertFalse(marker.exists(), "head sitecustomize was imported")
-        self.assertIn("-S", report["command"])
-        self.assertIn("-P", report["command"])
+        self.assertIn("-I", report["command"])
 
     def test_head_sitecustomize_package_cannot_forge_hidden_results(self) -> None:
         self.write("hidden_tests/test_head.py", PASSING_HEAD_TEST)
