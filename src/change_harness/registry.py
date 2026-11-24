@@ -47,7 +47,15 @@ class LoadedSeatRegistry(SeatRegistry):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        object.__setattr__(self, "key_ids", MappingProxyType(dict(self.key_ids)))
+        derived = {
+            key: binding.key_id
+            for key, binding in self.bindings.items()
+            if binding.key_id is not None
+        }
+        supplied = dict(self.key_ids)
+        if supplied and supplied != derived:
+            raise ValueError("key_ids do not match bindings")
+        object.__setattr__(self, "key_ids", MappingProxyType(derived))
 
 
 def _binding(raw: object, index: int) -> tuple[SeatBinding, str | None]:
@@ -65,6 +73,7 @@ def _binding(raw: object, index: int) -> tuple[SeatBinding, str | None]:
     key_id = None
     if "key_id" in raw:
         key_id = _text(raw["key_id"], f"binding {index} key_id")
+    values["key_id"] = key_id
     return SeatBinding(**values), key_id
 
 
@@ -90,6 +99,7 @@ def _parse(data: object) -> tuple[list[SeatBinding], dict[tuple[str, str], str]]
     bindings: list[SeatBinding] = []
     key_ids: dict[tuple[str, str], str] = {}
     seen: set[tuple[str, str]] = set()
+    seen_key_ids: set[str] = set()
     for index, raw in enumerate(raw_bindings):
         binding, key_id = _binding(raw, index)
         key = (binding.seat, binding.principal)
@@ -98,6 +108,9 @@ def _parse(data: object) -> tuple[list[SeatBinding], dict[tuple[str, str], str]]
         seen.add(key)
         bindings.append(binding)
         if key_id is not None:
+            if key_id in seen_key_ids:
+                raise SeatRegistryError(f"duplicate key_id: {key_id}")
+            seen_key_ids.add(key_id)
             key_ids[key] = key_id
     return bindings, key_ids
 

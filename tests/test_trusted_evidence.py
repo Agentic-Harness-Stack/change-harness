@@ -5,12 +5,14 @@ import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+import trusted_evidence
 from change_harness.policy import load_policy
 from change_harness.test_manifest import TestManifest, manifest_digest
 from trusted_evidence import (
@@ -24,6 +26,10 @@ from trusted_evidence import (
     parse_tests,
     validate_hidden_tests,
     validate_test_evidence,
+    validate_subject_evidence,
+    load_subject_evidence,
+    subject_paths,
+    validate_raw_subject,
 )
 
 BASE = "a" * 40
@@ -458,6 +464,317 @@ class HiddenTestsEvidenceValidationTests(unittest.TestCase):
         )
 
 
+
+SUBJECT_SCHEMA = "change-harness/subject-evidence/v0.1"
+SUBJECT_PATCH = "sha256:" + "e" * 64
+
+
+def _subject_evidence(**overrides: object) -> dict:
+    data = {
+        "schema": SUBJECT_SCHEMA,
+        "base_sha": BASE,
+        "head_sha": HEAD,
+        "tree_sha": TREE,
+        "patch_digest": SUBJECT_PATCH,
+        "files": [
+            {"path": "docs/a.md", "status": "M"},
+            {
+                "path": "docs/new.md",
+                "status": "R100",
+                "previous_filename": "docs/old.md",
+            },
+        ],
+        "command": {"tool": "subject-evidence", "version": "0.1"},
+    }
+    data.update(overrides)
+    return data
+
+
+class SubjectEvidenceValidationTests(unittest.TestCase):
+    def test_valid_subject_evidence_is_accepted(self) -> None:
+        self.assertEqual(
+            validate_subject_evidence(_subject_evidence(), base=BASE, head=HEAD),
+            [],
+        )
+
+    def test_wrong_head_is_rejected(self) -> None:
+        errors = validate_subject_evidence(
+            _subject_evidence(head_sha="f" * 40), base=BASE, head=HEAD
+        )
+
+        self.assertTrue(any("head" in error for error in errors), errors)
+
+    def test_wrong_base_is_rejected(self) -> None:
+        errors = validate_subject_evidence(
+            _subject_evidence(base_sha="f" * 40), base=BASE, head=HEAD
+        )
+
+        self.assertTrue(any("base" in error for error in errors), errors)
+
+    def test_malformed_tree_and_patch_are_rejected(self) -> None:
+        errors = validate_subject_evidence(
+            _subject_evidence(tree_sha="not-a-tree", patch_digest="not-a-digest"),
+            base=BASE,
+            head=HEAD,
+        )
+
+        self.assertTrue(any("tree" in error for error in errors), errors)
+        self.assertTrue(any("patch" in error for error in errors), errors)
+
+    def test_files_must_be_valid_entries(self) -> None:
+        errors = validate_subject_evidence(
+            _subject_evidence(files=[{"path": "", "status": "W"}]),
+            base=BASE,
+            head=HEAD,
+        )
+
+        self.assertTrue(errors)
+        self.assertTrue(any("files" in error for error in errors), errors)
+
+    def test_subject_paths_include_previous_filename(self) -> None:
+        self.assertEqual(
+            subject_paths(_subject_evidence()["files"]),
+            ["docs/a.md", "docs/new.md", "docs/old.md"],
+        )
+
+    def test_missing_subject_file_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            errors, loaded = load_subject_evidence(
+                Path(tmp) / "subject.json", base=BASE, head=HEAD
+            )
+
+        self.assertIsNone(loaded)
+        self.assertTrue(errors)
+
+    def test_load_accepts_valid_subject_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "subject.json"
+            path.write_text(json.dumps(_subject_evidence()), encoding="utf-8")
+            errors, loaded = load_subject_evidence(path, base=BASE, head=HEAD)
+
+        self.assertEqual(errors, [])
+        self.assertIsNotNone(loaded)
+
+    def test_raw_tree_mismatch_is_rejected(self) -> None:
+        subject = _subject_evidence()
+
+        errors = validate_raw_subject(
+            {"tree_sha": "f" * 40, "patch_digest": SUBJECT_PATCH}, subject
+        )
+
+        self.assertTrue(any("tree" in error for error in errors), errors)
+
+    def test_raw_patch_mismatch_is_rejected(self) -> None:
+        subject = _subject_evidence()
+
+        errors = validate_raw_subject(
+            {"tree_sha": TREE, "patch_digest": "sha256:" + "f" * 64}, subject
+        )
+
+        self.assertTrue(any("patch" in error for error in errors), errors)
+
+    def test_matching_raw_subject_is_accepted(self) -> None:
+        subject = _subject_evidence()
+
+        self.assertEqual(
+            validate_raw_subject(
+                {"tree_sha": TREE, "patch_digest": SUBJECT_PATCH}, subject
+            ),
+            [],
+        )
+
+
+class TrustedEvidenceArtifactTests(unittest.TestCase):
+    def test_main_uses_subject_artifact_without_running_git(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = {
+                "repo": REPO,
+                "change_id": CHANGE,
+                "verdict": "PASS",
+                "subject": {
+                    "base_sha": BASE,
+                    "head_sha": HEAD,
+                    "tree_sha": TREE,
+                    "patch_digest": SUBJECT_PATCH,
+                },
+                "ci_oidc": {"verified": True, "repository": REPO},
+            }
+            raw_path = root / "raw.json"
+            subject_path = root / "subject.json"
+            test_path = root / "tests.json"
+            evidence_path = root / "evidence.json"
+            report_path = root / "report.json"
+            raw_path.write_text(json.dumps(raw), encoding="utf-8")
+            subject_path.write_text(json.dumps(_subject_evidence()), encoding="utf-8")
+            test_path.write_text(
+                json.dumps(_test_evidence(["test_a.A.test_one"], ["test_a.A.test_one"])),
+                encoding="utf-8",
+            )
+            argv = [
+                "trusted-evidence",
+                "--raw",
+                str(raw_path),
+                "--subject-evidence",
+                str(subject_path),
+                "--repo",
+                REPO,
+                "--pr",
+                CHANGE,
+                "--base",
+                BASE,
+                "--head",
+                HEAD,
+                "--policy",
+                str(REPO_ROOT / "policies" / "change-harness.policy.json"),
+                "--test-evidence",
+                str(test_path),
+                "--out-evidence",
+                str(evidence_path),
+                "--out-report",
+                str(report_path),
+            ]
+
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.dict(
+                    "os.environ",
+                    {
+                        "GITHUB_ACTIONS": "",
+                        "CI": "",
+                        "CHANGE_HARNESS_REQUIRE_HIDDEN_TESTS": "",
+                    },
+                    clear=False,
+                ),
+                mock.patch.object(
+                    trusted_evidence.subprocess,
+                    "run",
+                    side_effect=AssertionError("git must not run in the CI path"),
+                ),
+            ):
+                self.assertEqual(trusted_evidence.main(), 0)
+
+            evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+            self.assertEqual(evidence["subject"]["base_sha"], BASE)
+            self.assertEqual(evidence["subject"]["head_sha"], HEAD)
+            self.assertEqual(evidence["subject"]["tree_sha"], TREE)
+            self.assertEqual(evidence["subject"]["patch_digest"], SUBJECT_PATCH)
+            self.assertFalse(report_path.exists())
+
+    def test_main_without_subject_evidence_requires_it_in_ci(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = {
+                "repo": REPO,
+                "change_id": CHANGE,
+                "verdict": "PASS",
+                "subject": {
+                    "base_sha": BASE,
+                    "head_sha": HEAD,
+                    "tree_sha": TREE,
+                    "patch_digest": SUBJECT_PATCH,
+                },
+                "ci_oidc": {"verified": True, "repository": REPO},
+            }
+            raw_path = root / "raw.json"
+            files_path = root / "files.json"
+            test_path = root / "tests.json"
+            raw_path.write_text(json.dumps(raw), encoding="utf-8")
+            files_path.write_text(
+                json.dumps([{"filename": "docs/a.md", "status": "M"}]),
+                encoding="utf-8",
+            )
+            test_path.write_text(
+                json.dumps(_test_evidence(["test_a.A.test_one"], ["test_a.A.test_one"])),
+                encoding="utf-8",
+            )
+            argv = [
+                "trusted-evidence",
+                "--raw",
+                str(raw_path),
+                "--files",
+                str(files_path),
+                "--repo",
+                REPO,
+                "--pr",
+                CHANGE,
+                "--base",
+                BASE,
+                "--head",
+                HEAD,
+                "--policy",
+                str(REPO_ROOT / "policies" / "change-harness.policy.json"),
+                "--test-evidence",
+                str(test_path),
+                "--out-evidence",
+                str(root / "evidence.json"),
+                "--out-report",
+                str(root / "report.json"),
+            ]
+
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "true"}, clear=False),
+                mock.patch.object(
+                    trusted_evidence.subprocess,
+                    "run",
+                    side_effect=AssertionError("git must not run in the CI path"),
+                ),
+            ):
+                self.assertEqual(trusted_evidence.main(), 1)
+
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "verdict.yml"
+
+
+def _job_block(text: str, job: str) -> str:
+    lines = text.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line == f"  {job}:":
+            start = index
+            break
+    if start is None:
+        raise AssertionError(f"job {job!r} not found")
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        line = lines[index]
+        if line.startswith("  ") and not line.startswith("    ") and line.strip().endswith(":"):
+            end = index
+            break
+    return "\n".join(lines[start:end])
+
+
+class VerdictWorkflowBoundaryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = WORKFLOW.read_text(encoding="utf-8")
+
+    def test_verify_job_has_no_pr_refs_or_diff_work(self) -> None:
+        block = _job_block(self.text, "verify")
+
+        for token in (
+            "git fetch",
+            "git diff",
+            "git cat-file",
+            "refs/pull",
+            "pull_request.head",
+            "head.sha",
+            "files.json",
+            "diff_paths.py",
+            "--files",
+        ):
+            self.assertNotIn(token, block, token)
+
+        self.assertIn("name: subject-evidence", block)
+        self.assertIn("--subject-evidence", block)
+
+    def test_test_job_computes_and_uploads_subject_evidence(self) -> None:
+        block = _job_block(self.text, "test")
+
+        self.assertNotIn("environment:", block)
+        self.assertIn("scripts/subject_evidence.py", block)
+        self.assertIn("name: subject-evidence", block)
+        self.assertIn("--base", block)
+        self.assertIn("--head", block)
 
 if __name__ == "__main__":
     unittest.main()
