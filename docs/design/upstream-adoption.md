@@ -1,6 +1,6 @@
 # Change Harness 开源第三方组件引入设计
 
-- 状态：Draft，待 architecture/root 评审
+- 状态：Machine-validated；`upstream/upstream_check.py` 在 CI 中校验 pins（schema、status 字段、digest、license、owner、expiry、fallback），`spec/upstream.schema.json` 是契约
 - 版本：0.2（在读完既有 design docs 后修订）
 - 日期：2026-11-23
 - 基线：`main` `b0df281`；工作区 `0523cc3`
