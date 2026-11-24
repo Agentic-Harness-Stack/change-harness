@@ -1,0 +1,6 @@
+{
+  "schema": "change-harness/revocations/v0.1",
+  "epoch": 0,
+  "description": "Keys, grants, and seats revoked in this deployment. permit_issue digests this document into every permit; an entry here does not by itself block anything until the gate checks it.",
+  "revoked": []
+}

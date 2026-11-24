@@ -10,6 +10,7 @@ from change_harness.permit import build_permit
 from change_harness.verify import digest
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+REVOCATIONS_SCHEMA = "change-harness/revocations/v0.1"
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
 
@@ -76,6 +77,42 @@ def _gates_epoch(path: Path) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def load_revocations(path: Path, *, required: bool) -> tuple[list[str], str | None]:
+    """Validate the revocation list and return its digest.
+
+    An absent list is refused for a non-R0 permit: a permit must state which
+    revocations it was issued against, and "no file" is not "no revocations".
+    """
+
+    if not path.is_file():
+        if required:
+            return [f"revocation list is required but missing: {path}"], None
+        return [], None
+    try:
+        document = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return [f"revocation list is unreadable: {exc}"], None
+    if not isinstance(document, dict):
+        return ["revocation list must be a JSON object"], None
+    if document.get("schema") != REVOCATIONS_SCHEMA:
+        return [f"revocation list schema must be {REVOCATIONS_SCHEMA}"], None
+    revoked = document.get("revoked")
+    if not isinstance(revoked, list):
+        return ["revocation list must carry a revoked array"], None
+    errors: list[str] = []
+    for index, entry in enumerate(revoked):
+        if not isinstance(entry, dict):
+            errors.append(f"revocation {index} must be an object")
+            continue
+        for key in ("key_id", "reason", "revoked_at"):
+            value = entry.get(key)
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f"revocation {index} is missing {key}")
+    if errors:
+        return errors, None
+    return [], digest(document)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="permit-issue")
     parser.add_argument("--bundle", required=True, type=Path)
@@ -86,6 +123,7 @@ def main() -> int:
     parser.add_argument("--installation-id", type=int)
     parser.add_argument("--check-run-id", type=int, default=0)
     parser.add_argument("--gates", type=Path, default=Path("root/gates.lock"))
+    parser.add_argument("--revocations", type=Path, default=Path("root/revocations.json"))
     parser.add_argument("--epoch", type=int)
     parser.add_argument("--gate-digest")
     parser.add_argument("--revocation-digest")
@@ -101,13 +139,20 @@ def main() -> int:
     risk = _risk_class(bundle)
     gate_digest = args.gate_digest or _gates_digest(args.gates)
     epoch = args.epoch if args.epoch is not None else _gates_epoch(args.gates)
+    revocation_errors, revocation_digest = load_revocations(
+        args.revocations,
+        required=risk != "R0" and args.revocation_digest is None,
+    )
+    if revocation_errors:
+        print(json.dumps({"ok": False, "errors": revocation_errors}, indent=2))
+        return 1
     kwargs: dict[str, object] = {
         "app_id": args.app_id,
         "installation_id": args.installation_id,
         "check_run_id": args.check_run_id,
         "gate_digest": gate_digest,
         "epoch": epoch,
-        "revocation_digest": args.revocation_digest,
+        "revocation_digest": args.revocation_digest or revocation_digest,
         "ledger_seq": args.ledger_seq,
     }
     if risk != "R0":
