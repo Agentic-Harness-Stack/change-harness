@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "scripts" / "permit_issue.py"
+
+sys.path.insert(0, str(REPO / "tests"))
+from test_verify import make_bundle  # noqa: E402
+
+GATES = """schema: change-harness/gates-lock/v0.1
+epoch: 5
+created_at: "2026-11-24T00:00:00Z"
+pins:
+  gate_scripts_digest: sha256:REPLACE
+"""
+
+
+class PermitIssueAuditTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.gates = self.root / "gates.lock"
+        self.gates.write_text(GATES, encoding="utf-8")
+        self.bundle_path = self.root / "evidence.json"
+        self.out = self.root / "permit.json"
+
+    def write_bundle(self, bundle: dict) -> None:
+        self.bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
+
+    def issue(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--bundle",
+                str(self.bundle_path),
+                "--out",
+                str(self.out),
+                "--gates",
+                str(self.gates),
+                *extra,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def r0_bundle(self) -> dict:
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "R0"
+        return bundle
+
+    def r1_bundle(self) -> dict:
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "R1"
+        bundle["admission"] = {
+            "ok": True,
+            "verification_passed": True,
+            "authority_set_hash": "sha256:" + "a" * 64,
+        }
+        bundle["verification"] = {
+            "report_digest": "sha256:" + "b" * 64,
+            "artifact_digest": "sha256:" + "c" * 64,
+        }
+        return bundle
+
+    def gates_digest(self) -> str:
+        return "sha256:" + hashlib.sha256(self.gates.read_bytes()).hexdigest()
+
+    def read_permit(self) -> dict:
+        return json.loads(self.out.read_text(encoding="utf-8"))
+
+    def test_gate_digest_and_epoch_come_from_the_gates_lock(self) -> None:
+        self.write_bundle(self.r0_bundle())
+        result = self.issue()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        permit = self.read_permit()
+        self.assertEqual(permit["gate_digest"], self.gates_digest())
+        self.assertEqual(permit["epoch"], 5)
+
+    def test_non_r0_without_app_ids_is_refused(self) -> None:
+        self.write_bundle(self.r1_bundle())
+        result = self.issue()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("app_id", result.stdout)
+
+    def test_non_r0_records_app_and_installation(self) -> None:
+        self.write_bundle(self.r1_bundle())
+        result = self.issue("--app-id", "321", "--installation-id", "654")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        permit = self.read_permit()
+        self.assertEqual(permit["app_id"], 321)
+        self.assertEqual(permit["installation_id"], 654)
+        self.assertEqual(permit["epoch"], 5)
+        self.assertEqual(permit["gate_digest"], self.gates_digest())
+
+    def test_explicit_flags_override_the_gates_lock(self) -> None:
+        self.write_bundle(self.r0_bundle())
+        result = self.issue("--epoch", "9", "--gate-digest", "sha256:" + "d" * 64)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        permit = self.read_permit()
+        self.assertEqual(permit["epoch"], 9)
+        self.assertEqual(permit["gate_digest"], "sha256:" + "d" * 64)
+
+
+if __name__ == "__main__":
+    unittest.main()

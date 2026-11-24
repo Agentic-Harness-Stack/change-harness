@@ -211,6 +211,33 @@ class PermitTests(unittest.TestCase):
         self.assertEqual(permit["verification_digest"], "")
         self.assertEqual(permit["artifact_digest"], "")
 
+    def test_audit_required_rejects_missing_app_fields(self) -> None:
+        with self.assertRaises(ValueError):
+            build_permit(make_bundle(), now=NOW, audit_required=True)
+
+    def test_audit_fields_are_recorded_when_required(self) -> None:
+        gate = "sha256:" + "f" * 64
+        permit = build_permit(
+            make_bundle(),
+            now=NOW,
+            audit_required=True,
+            app_id=101,
+            installation_id=202,
+            epoch=7,
+            gate_digest=gate,
+        )
+        self.assertEqual(permit["app_id"], 101)
+        self.assertEqual(permit["installation_id"], 202)
+        self.assertEqual(permit["epoch"], 7)
+        self.assertEqual(permit["gate_digest"], gate)
+
+    def test_r0_does_not_require_audit_fields(self) -> None:
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "R0"
+        permit = build_permit(bundle, now=NOW, audit_required=True)
+        self.assertEqual(permit["app_id"], 0)
+        self.assertEqual(permit["installation_id"], 0)
+
     def test_invalid_authority_set_hash_is_rejected(self) -> None:
         invalid = (
             "",

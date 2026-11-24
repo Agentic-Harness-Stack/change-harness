@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -58,12 +59,37 @@ def validate_gate_bundle(bundle: dict) -> list[str]:
     return errors
 
 
+def _gates_digest(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _gates_epoch(path: Path) -> int | None:
+    if not path.is_file():
+        return None
+    match = re.search(
+        r"^epoch:\s*(\d+)\s*$",
+        path.read_text(encoding="utf-8-sig"),
+        re.MULTILINE,
+    )
+    return int(match.group(1)) if match else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="permit-issue")
     parser.add_argument("--bundle", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--ttl-seconds", type=int, default=600)
     parser.add_argument("--merge-group-ref")
+    parser.add_argument("--app-id", type=int)
+    parser.add_argument("--installation-id", type=int)
+    parser.add_argument("--check-run-id", type=int, default=0)
+    parser.add_argument("--gates", type=Path, default=Path("root/gates.lock"))
+    parser.add_argument("--epoch", type=int)
+    parser.add_argument("--gate-digest")
+    parser.add_argument("--revocation-digest")
+    parser.add_argument("--ledger-seq", type=int)
     args = parser.parse_args()
     bundle = json.loads(args.bundle.read_text(encoding="utf-8-sig"))
 
@@ -73,19 +99,34 @@ def main() -> int:
         return 1
 
     risk = _risk_class(bundle)
-    kwargs: dict[str, object] = {}
+    gate_digest = args.gate_digest or _gates_digest(args.gates)
+    epoch = args.epoch if args.epoch is not None else _gates_epoch(args.gates)
+    kwargs: dict[str, object] = {
+        "app_id": args.app_id,
+        "installation_id": args.installation_id,
+        "check_run_id": args.check_run_id,
+        "gate_digest": gate_digest,
+        "epoch": epoch,
+        "revocation_digest": args.revocation_digest,
+        "ledger_seq": args.ledger_seq,
+    }
     if risk != "R0":
         admission = bundle["admission"]
         verification = bundle["verification"]
         kwargs["authority_set_hash"] = admission["authority_set_hash"]
         kwargs["verification_digest"] = verification["report_digest"]
         kwargs["artifact_digest"] = verification["artifact_digest"]
-    permit = build_permit(
-        bundle,
-        ttl_seconds=args.ttl_seconds,
-        merge_group_ref=args.merge_group_ref,
-        **kwargs,
-    )
+    try:
+        permit = build_permit(
+            bundle,
+            ttl_seconds=args.ttl_seconds,
+            merge_group_ref=args.merge_group_ref,
+            audit_required=risk != "R0",
+            **kwargs,
+        )
+    except ValueError as exc:
+        print(json.dumps({"ok": False, "errors": [str(exc)]}, indent=2))
+        return 1
     args.out.write_text(json.dumps(permit, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": True, "permit_id": permit["permit_id"], "out": str(args.out)}, indent=2))
     return 0
