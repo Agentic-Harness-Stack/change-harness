@@ -29,6 +29,13 @@ class PermitIssueAuditTests(unittest.TestCase):
         self.root = Path(self._tmp.name)
         self.gates = self.root / "gates.lock"
         self.gates.write_text(GATES, encoding="utf-8")
+        self.revocations = self.root / "revocations.json"
+        self.revocations.write_text(
+            json.dumps(
+                {"schema": "change-harness/revocations/v0.1", "epoch": 0, "revoked": []}
+            ),
+            encoding="utf-8",
+        )
         self.bundle_path = self.root / "evidence.json"
         self.out = self.root / "permit.json"
 
@@ -46,6 +53,8 @@ class PermitIssueAuditTests(unittest.TestCase):
                 str(self.out),
                 "--gates",
                 str(self.gates),
+                "--revocations",
+                str(self.revocations),
                 *extra,
             ],
             capture_output=True,
@@ -109,6 +118,52 @@ class PermitIssueAuditTests(unittest.TestCase):
         permit = self.read_permit()
         self.assertEqual(permit["epoch"], 9)
         self.assertEqual(permit["gate_digest"], "sha256:" + "d" * 64)
+
+    def test_revocation_digest_comes_from_the_list(self) -> None:
+        from change_harness.verify import digest
+
+        self.write_bundle(self.r0_bundle())
+        result = self.issue()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        document = json.loads(self.revocations.read_text(encoding="utf-8"))
+        self.assertEqual(self.read_permit()["revocation_digest"], digest(document))
+
+    def test_non_r0_without_a_revocation_list_is_refused(self) -> None:
+        self.write_bundle(self.r1_bundle())
+        result = self.issue("--revocations", str(self.root / "missing.json"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("revocation list is required", result.stdout)
+
+    def test_malformed_revocation_entry_is_refused(self) -> None:
+        self.revocations.write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/revocations/v0.1",
+                    "revoked": [{"key_id": "key-1"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.write_bundle(self.r1_bundle())
+        result = self.issue("--app-id", "1", "--installation-id", "2")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing reason", result.stdout)
+
+    def test_explicit_revocation_digest_does_not_require_the_file(self) -> None:
+        self.write_bundle(self.r1_bundle())
+        digest_value = "sha256:" + "e" * 64
+        result = self.issue(
+            "--app-id",
+            "1",
+            "--installation-id",
+            "2",
+            "--revocations",
+            str(self.root / "missing.json"),
+            "--revocation-digest",
+            digest_value,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.read_permit()["revocation_digest"], digest_value)
 
 
 if __name__ == "__main__":
