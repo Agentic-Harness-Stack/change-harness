@@ -22,6 +22,7 @@ from typing import Any
 GATE_SCRIPT_FILES = (
     "scripts/attach_oidc.py",
     "scripts/agent_attest.py",
+    "scripts/agent_key_check.py",
     "scripts/bootstrap.py",
     "scripts/check_plan.py",
     "scripts/check_admission_inputs.py",
