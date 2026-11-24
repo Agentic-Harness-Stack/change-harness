@@ -1,0 +1,11 @@
+# Minimal doc-harness adopter configuration.
+#
+# Only the bootstrap parameters are named here. Gate rules stay in Change
+# Harness; this file does not carry a policy overlay.
+mode: shadow
+autonomy: R1
+author: kilocode
+reviewers:
+  - seat: reviewer-a
+  - seat: reviewer-b
+profile: auto
