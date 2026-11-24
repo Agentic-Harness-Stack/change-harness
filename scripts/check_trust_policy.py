@@ -31,6 +31,7 @@ GATE_SCRIPT_FILES = (
     "scripts/doctor.py",
     "scripts/hidden_tests.py",
     "scripts/inspect_artifact.py",
+    "scripts/init_consumer_root.py",
     "scripts/permit_issue.py",
     "scripts/permit_sign.py",
     "scripts/permit_verify.py",

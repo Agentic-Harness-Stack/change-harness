@@ -10,7 +10,8 @@ and `trust-policy.bundle` is not yours, `gates.lock` pins this repository's file
 consuming project runs its own ceremony — see [ADR 0007](../docs/adr/0007-root-is-per-deployment.md)
 and [Consumer root onboarding](../docs/operations/consumer-root.md).
 
-Only `*.example.*` files are shippable templates.
+Only `*.example.*` files are shippable templates, and
+`scripts/init_consumer_root.py --out <your-repo>` copies just those.
 
 - It is C0: changes require the root principal.
 - It contains public keys, signed policy bundles, gate pins, and revocations when present; `revocations/` is not present in the current tree.
