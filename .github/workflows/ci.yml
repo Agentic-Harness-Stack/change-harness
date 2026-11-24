@@ -31,3 +31,15 @@ jobs:
         run: python3 scripts/check_plan.py
       - name: Trust policy check
         run: python3 scripts/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
+  test-311:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Python version
+        run: python -c "import sys; print(sys.version)"
+      - name: Full test suite on 3.11
+        run: PYTHONPATH=src python -m unittest discover -s tests -q
+
