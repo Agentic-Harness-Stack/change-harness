@@ -21,6 +21,7 @@ from typing import Any
 # regeneration. See `docs/adr/0004-c0-minimization.md`.
 GATE_SCRIPT_FILES = (
     "scripts/attach_oidc.py",
+    "scripts/agent_attest.py",
     "scripts/bootstrap.py",
     "scripts/check_plan.py",
     "scripts/check_trust_policy.py",

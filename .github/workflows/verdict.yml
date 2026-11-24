@@ -82,6 +82,12 @@ jobs:
           PYTHONPATH: src
         run: |
           python3 scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --test-command "python3 -P -m unittest discover -s tests"
+      - name: Run main-controlled hidden tests (no keys)
+        env:
+          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          PYTHONPATH: src
+        run: |
+          python3 scripts/hidden_tests.py --tests-dir hidden_tests --repo . --head "$HEAD" --out "$RUNNER_TEMP/hidden-tests.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: trusted-tests
