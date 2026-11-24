@@ -126,6 +126,7 @@ class AdmissionDecision:
     artifact_digest: str | None = None
     authority_set_hash: str = ""
     authorizes_merge: bool = False
+    mode: str = "gate"
 
     def __post_init__(self) -> None:
         if not isinstance(self.ok, bool):
@@ -146,6 +147,10 @@ class AdmissionDecision:
             raise ValueError("authority_set_hash must be a string")
         if self.authorizes_merge:
             raise ValueError("admission decisions never authorize merge")
+        if self.mode not in {"gate", "shadow"}:
+            raise ValueError("mode must be 'gate' or 'shadow'")
+        if self.mode == "shadow" and self.ok and self.role_plan.risk != "R0":
+            raise ValueError("shadow admission cannot pass a non-R0 change")
         if isinstance(self.reasons, (str, bytes)) or not isinstance(
             self.reasons, Iterable
         ):
@@ -185,12 +190,17 @@ def _run_quorum(
 ) -> tuple[QuorumResult | None, list[str]]:
     if request.risk not in _QUORUM_RISKS:
         return None, []
+    failures: list[str] = []
+    if not attestations:
+        failures.append(f"{request.risk} requires reviewer attestations")
     if not isinstance(registry, SeatRegistry):
-        return None, ["seat registry is required for quorum"]
+        failures.append("seat registry is required for quorum")
     if not isinstance(quorum_policy, QuorumPolicy):
-        return None, ["quorum policy is required"]
+        failures.append("quorum policy is required")
     if not callable(signature_verifier):
-        return None, ["signature verifier is required"]
+        failures.append("signature verifier is required")
+    if failures:
+        return None, failures
 
     required_seats = max(quorum_policy.required_seats, role_plan.required_reviewers)
     policy = replace(
@@ -350,10 +360,13 @@ def admit(
     signature_verifier: Callable[[Attestation], bool] | None,
     grant_verifier: Callable[[str], bool] | None,
     now: datetime | str,
+    mode: str = "gate",
 ) -> AdmissionDecision:
     """Compose role routing, quorum, and verification into a decision."""
     if not isinstance(request, AdmissionRequest):
         raise TypeError("request must be an AdmissionRequest")
+    if mode not in {"gate", "shadow"}:
+        raise ValueError("mode must be 'gate' or 'shadow'")
 
     role_plan = route_change(
         request.risk,
@@ -363,6 +376,8 @@ def admit(
     )
     attestation_items = tuple(attestations)
     failures: list[str] = []
+    if mode == "shadow" and request.risk != "R0":
+        failures.append(f"shadow admission cannot authorize {request.risk} changes")
 
     if not isinstance(profile, VerificationProfile):
         failures.append("verification profile is required")
@@ -423,6 +438,7 @@ def admit(
         authority_set_hash=(
             quorum_result.authority_set_hash if quorum_result is not None else ""
         ),
+        mode=mode,
     )
 
 
@@ -472,6 +488,7 @@ def admit_with_policy(
     grant_verifier: Callable[[str], bool] | None,
     now: datetime | str,
     profile: VerificationProfile | None = None,
+    mode: str = "gate",
 ) -> AdmissionDecision:
     """Derive risk from policy before admitting a caller-supplied request.
 
@@ -482,6 +499,8 @@ def admit_with_policy(
     """
     if not isinstance(request, AdmissionRequest):
         raise TypeError("request must be an AdmissionRequest")
+    if mode not in {"gate", "shadow"}:
+        raise ValueError("mode must be 'gate' or 'shadow'")
 
     reviewer_items = tuple(available_reviewers)
 
@@ -547,6 +566,7 @@ def admit_with_policy(
         signature_verifier=signature_verifier,
         grant_verifier=grant_verifier,
         now=now,
+        mode=mode,
     )
 
 

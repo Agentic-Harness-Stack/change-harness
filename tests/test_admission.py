@@ -13,6 +13,7 @@ from change_harness.admission import (
 from change_harness.attestation import (
     APPROVE,
     REASON_AUTHOR_SELF_ATTESTATION,
+    REASON_DUPLICATE_PRINCIPAL,
     REASON_FIXER_SELF_ATTESTATION,
     Attestation,
     QuorumPolicy,
@@ -177,6 +178,7 @@ def decide(
     registry: SeatRegistry | None = None,
     grant_verifier=None,
     now: datetime = NOW,
+    mode: str = "gate",
 ) -> AdmissionDecision:
     return admit(
         request,
@@ -188,6 +190,7 @@ def decide(
         signature_verifier=valid_signature,
         grant_verifier=grant_verifier,
         now=now,
+        mode=mode,
     )
 
 
@@ -261,6 +264,119 @@ class AdmissionR1Tests(unittest.TestCase):
         self.assertFalse(decision.ok)
         self.assertFalse(decision.verification_passed)
         self.assertTrue(any("verification" in reason for reason in decision.reasons))
+
+
+class AdmissionR1GateInputTests(unittest.TestCase):
+    def test_r1_requires_attestations(self) -> None:
+        decision = decide(
+            make_request(),
+            available_reviewers=(make_reviewer("agent-alpha"),),
+            attestations=(),
+            quorum_policy=make_policy(1),
+            registry=SeatRegistry({}),
+        )
+
+        self.assertFalse(decision.ok)
+        self.assertIsNone(decision.quorum)
+        self.assertTrue(any("attestations" in reason for reason in decision.reasons))
+
+    def test_r1_gate_mode_positive_with_test_registry_and_attestations(self) -> None:
+        attestation = make_attestation()
+        decision = decide(
+            make_request(),
+            available_reviewers=(make_reviewer("agent-alpha"),),
+            attestations=(attestation,),
+            quorum_policy=make_policy(1),
+            registry=make_registry(attestation),
+            mode="gate",
+        )
+
+        self.assertTrue(decision.ok)
+        self.assertEqual(decision.mode, "gate")
+        self.assertFalse(decision.authorizes_merge)
+        self.assertTrue(decision.authority_set_hash.startswith("sha256:"))
+
+    def test_r1_self_review_is_rejected(self) -> None:
+        author = make_attestation(
+            attestation_id="att-author",
+            seat="reviewer-author",
+            principal="author",
+            vendor="vendor-author",
+            model_family="model-author",
+            framework="framework-author",
+            context="ctx-author",
+        )
+        decision = decide(
+            make_request(),
+            available_reviewers=(make_reviewer("author"),),
+            attestations=(author,),
+            quorum_policy=make_policy(1),
+            registry=make_registry(author),
+        )
+
+        self.assertFalse(decision.ok)
+        self.assertIsNotNone(decision.quorum)
+        codes = [rejection.code for rejection in decision.quorum.rejections]
+        self.assertIn(REASON_AUTHOR_SELF_ATTESTATION, codes)
+        self.assertEqual(decision.quorum.accepted_principals, ())
+
+    def test_duplicate_principal_is_rejected(self) -> None:
+        alpha_one = make_attestation(
+            attestation_id="att-alpha-1", seat="reviewer-1"
+        )
+        alpha_two = make_attestation(
+            attestation_id="att-alpha-2", seat="reviewer-2"
+        )
+        decision = decide(
+            make_request(risk="R2"),
+            available_reviewers=(
+                make_reviewer("agent-alpha"),
+                make_reviewer("agent-beta"),
+            ),
+            attestations=(alpha_one, alpha_two),
+            quorum_policy=make_policy(2),
+            registry=make_registry(alpha_one, alpha_two),
+        )
+
+        self.assertFalse(decision.ok)
+        self.assertIsNotNone(decision.quorum)
+        codes = [rejection.code for rejection in decision.quorum.rejections]
+        self.assertIn(REASON_DUPLICATE_PRINCIPAL, codes)
+        self.assertEqual(decision.quorum.accepted_principals, ("agent-alpha",))
+
+
+class AdmissionShadowModeTests(unittest.TestCase):
+    def test_shadow_mode_cannot_pass_r1(self) -> None:
+        attestation = make_attestation()
+        decision = decide(
+            make_request(),
+            available_reviewers=(make_reviewer("agent-alpha"),),
+            attestations=(attestation,),
+            quorum_policy=make_policy(1),
+            registry=make_registry(attestation),
+            mode="shadow",
+        )
+
+        self.assertFalse(decision.ok)
+        self.assertEqual(decision.mode, "shadow")
+        self.assertTrue(
+            any("shadow admission" in reason for reason in decision.reasons)
+        )
+
+    def test_shadow_mode_r0_is_allowed(self) -> None:
+        decision = decide(
+            make_request(
+                risk="R0",
+                grant_id=None,
+                verification=None,
+                artifact_digest=None,
+            ),
+            mode="shadow",
+        )
+
+        self.assertTrue(decision.ok)
+        self.assertEqual(decision.mode, "shadow")
+        self.assertEqual(decision.authority_set_hash, "")
 
 
 class AdmissionR2Tests(unittest.TestCase):

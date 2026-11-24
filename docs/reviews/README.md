@@ -1,7 +1,7 @@
 # Change Harness Active Review Findings
 
 - 状态：Active；仅保留后续必须修改的走查意见
-- 最后确认：2026-11-24；基于 `7f207cc`（`main`）加本 PR 的 `fix(attestation)` cherry-pick，全量测试见 PR
+- 最后确认：2026-11-24；基于 `6e233d6`（`main`）加本 PR 移植的离线提交 `4f582de`（R1+ gate authority）
 - 本文件是唯一 active findings registry；历史快照、已修复项、已由 ADR 解决的设计选择、长文评审均已删除
 
 ## 初心与判断标准
@@ -20,7 +20,6 @@
 | ID | 严重度 | 当前仍必须修改的事项 | 当前证据 |
 |---|---|---|---|
 | D-02 | P0 | Root seat registry 仍是未签名 candidate，不是 live root artifact；signed registry 校验能力已有，但没有 live root-signed registry；model_family 仍是自报字符串，第三方框架隐藏 model 时没有 `unknown`/provenance 路径。 | `docs/operations/root-registry.md`（candidate, not signed/live）；`src/change_harness/registry.py`；`src/change_harness/attestation.py` |
-| D-04 | P0 | Admission 仍不是 gate：`trusted_evidence` 继续用 `admission_shadow` 生成 `admission.ok`；新 `admission_quorum`（signed registry + attestations + quorum verdict）只是写入 evidence，`verify_documents`/permit 没有消费它；shadow admission 仍被 permit 记为 `admission_ok=true`。 | `scripts/trusted_evidence.py`；`src/change_harness/verify.py`；`src/change_harness/permit.py`；离线提交 `4f582de` |
 | D-06 | P1 | Exact-tree 仍无事前阻止：`merge_pr.mjs` 直接 GitHub merge；`merge_queue.py` 只是 primitive；没有 `merge_group`；actual tree 是 post-merge 校验 + FAILED，无 auto-revert；receipt/ledger 未签名。 | `scripts/merge_pr.mjs`；`src/change_harness/merge_queue.py`；`docs/operations/r1-readiness.md` |
 | D-07 | P1 | Permit/ledger 审计字段仍未落地：`permit_issue` 只传 bundle/ttl/merge-ref；`build_permit` 仍默认 App/installation、`check_run_id=0`、`epoch=1`、空 revocation、常量 gate digest；report 仍用 evidence key 签名；ledger event 未签名/链验证。 | `src/change_harness/permit.py`；`scripts/permit_issue.py`；`src/change_harness/report.py`；`scripts/merge_pr.mjs` |
 | D-08 | P0 | C0/root 仍未闭环：`admission.grant_verifier` 只接收 grant id，无法验证 grant scope/path/risk；C0-critical 与 C0-scoped 未区分；RootApproval/revocation/freeze/key history 未执行。Environment/secrets 已完成，C0 grant/approval 仍开放。 | `src/change_harness/admission.py`；`docs/design/c0-standing-grants.md`；`docs/operations/r1-readiness.md` |
@@ -30,7 +29,6 @@
 | D-13 | P0 | 本地 root/App/merger/evidence/permit 私钥仍与本地 agent 同一 Windows Administrator 用户共处；`D:\secure` 不是安全边界。ADR 0006 已声明，但 bootstrap/root scripts 仍从 agent-writable checkout 读取/解密密钥。 | `docs/adr/0006-local-agent-trust-boundary.md`；`scripts/bootstrap.py`；`scripts/root_sign_policy.ps1`；`scripts/root_decrypt_key.mjs` |
 | D-15 | P0 | Hidden tests 已 main-controlled，但不是独立 oracle：actual IDs/counts 来自 head 代码进程 stdout；hidden tests 与 PR head `src` 同 Python 进程，head 代码可改 `unittest`/`sys.modules`/退出并伪造输出。 | `scripts/hidden_tests.py`；`scripts/trusted_evidence.py`；`hidden_tests/`；`.github/workflows/verdict.yml` |
 | D-16 | P1 | Attestation producer/consumer drift：`Attestation` 已有 `key_id` 字段（`attestation.py:119`），但 attestation 文档没有 schema discriminator；`agent_attest.py` 产出 DSSE envelope，而 `check_admission_inputs.py` 只接受 plain attestation JSON，两者之间没有直连路径。 | `scripts/agent_attest.py`；`src/change_harness/attestation.py`；`scripts/check_admission_inputs.py`；离线提交 `f5a663f` |
-| D-17 | P1 | `verify_documents` 仍接受 R1+ gate admission 而没有 bundle `verification` block；`permit_issue` 在 issuing path 强制 verification/artifact 绑定，但直接调用 verify 的消费者可绕过。 | `src/change_harness/verify.py`；T2 branch `4f582de` residual |
 | D-18 | P2 | Linux/ECS 测试可移植性不足：`Makefile` 和 `test_timeout_is_not_passed` 使用 `python`，ECS 只有 `python3.11`，无 shim 时该测试 fail；`pyproject` 要求 Python >=3.12，而 ECS 默认 3.11；没有 install path。 | `Makefile:1-8`；`tests/test_runtime_guard.py:207`；ECS smoke（Anolis 8.8，Python 3.11.13） |
 
 ## ECS smoke（2026-11-24）
@@ -46,14 +44,12 @@
 
 ### 现在可做（不依赖离线 root 或新密钥）
 
-1. **D-04**：让 `admission_quorum` 成为 permit/verify 的 gate authority——`verify_documents` 对 R1+ 要求 `admission_quorum`，并拒绝 shadow authority。离线提交 `4f582de` 已含实现，需 rebase。
-2. **D-17**：`verify_documents` 对 R1+ 要求 bundle `verification` block；同属 `4f582de`。
-3. **D-16**：给 attestation 文档加 schema discriminator，并让 `agent_attest.py` 能输出 plain attestation（或让 `check_admission_inputs` 接受 DSSE envelope）。
-4. **D-06**：merge queue 接 candidate-tree 预检（`merge_group` 或 merge 前 tree 复算）。
-5. **D-07**：permit 审计字段落地（app/installation/check_run/epoch/revocation/gate digest/ledger seq）。
-6. **D-11**：`ch why` / `ch observe`；离线提交 `5a49746` 可复用。
-7. **D-09**：upstream pins 机器校验；离线提交 `09c2d61` 可复用，注意 `gates.lock`/`ci.yml` 冲突。
-8. **D-12**：layout/community 收敛；离线提交 `f5a663f` 提供 spec schema 部分。
+1. **D-16**：给 attestation 文档加 schema discriminator，并让 `agent_attest.py` 能输出 plain attestation（或让 `check_admission_inputs` 接受 DSSE envelope）。
+2. **D-06**：merge queue 接 candidate-tree 预检（`merge_group` 或 merge 前 tree 复算）。
+3. **D-07**：permit 审计字段落地（app/installation/check_run/epoch/revocation/gate digest/ledger seq）。
+4. **D-11**：`ch why` / `ch observe`；离线提交 `5a49746` 可复用。
+5. **D-09**：upstream pins 机器校验；离线提交 `09c2d61` 可复用，注意 `gates.lock`/`ci.yml` 冲突。
+6. **D-12**：layout/community 收敛；离线提交 `f5a663f` 提供 spec schema 部分。
 
 ### 需要 operator 或离线 root 才能完成
 
@@ -71,7 +67,7 @@
 
 - 当前 gate 仍必须表述为 **R0-only preview + executable primitives**；不能宣称 L5 或 R1-R3 已完成。
 - R1 仍 blocked：root-signed seat registry、per-agent keys/attestations、hidden oracle、verification-report required CI、R1 tests-only gate、merge queue candidate tree（见 `docs/operations/r1-readiness.md`）。
-- D-04 的新重点：`admission_quorum` 已验证并写入 evidence，但还没有成为 permit/verify 的 gate authority；需要把 quorum verdict 接到 admission/permit，而不是继续用 shadow admission。
+- D-04/D-17 已通过采用离线提交 `4f582de` 修复：R1+ 走真实 gate（signed registry + attestations + quorum + verification），shadow admission 不能通过非 R0，permit/verify 拒绝 shadow authority 与缺失 verification block。R1 仍未 live，因为缺少 root-signed registry 与真实 agent attestations。
 - D-11/D-09/D-12 的离线修复提交（`5a49746`/`09c2d61`/`f5a663f`）尚未合入当前 HEAD；不能把提交内容当成 main 已修。对应远程分支已删除，按提交复用。
-- 已删除：D-01、D-03（unique seat 已修）、D-05、D-10、D-14、I-01..I-06，以及全部历史快照/长文/incident 记录。
+- 已删除：D-01、D-03（unique seat 已修）、D-04/D-17（gate authority 已接入）、D-05、D-10、D-14、I-01..I-06，以及全部历史快照/长文/incident 记录。
 - D-13 需要 operator/root 的独立账户/硬件/外部 signer；不能由本地 agent 自签解决。

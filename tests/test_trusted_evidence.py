@@ -12,18 +12,30 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+import permit_issue
 import trusted_evidence
+from change_harness.attestation import (
+    APPROVE,
+    Attestation,
+    QuorumPolicy,
+    SeatBinding,
+    SeatRegistry,
+)
 from change_harness.policy import load_policy
 from change_harness.test_manifest import TestManifest, manifest_digest
+from change_harness.verify import digest
 from trusted_evidence import (
     ADMISSION_SCHEMA,
     DEFAULT_ADMISSION_PROFILE,
+    admission_gate,
     admission_shadow,
     evidence_tests_payload,
     hidden_tests_payload,
     hidden_tests_required,
+    load_attestations,
     load_hidden_tests,
     load_admission_inputs,
+    load_quorum_policy,
     parse_tests,
     validate_hidden_tests,
     validate_test_evidence,
@@ -723,6 +735,423 @@ class TrustedEvidenceArtifactTests(unittest.TestCase):
                 ),
             ):
                 self.assertEqual(trusted_evidence.main(), 1)
+
+ATTESTATION_SIGNATURE = "sig:test-only"
+ARTIFACT = "sha256:" + "3" * 64
+ISSUED = "2026-11-23T06:00:00Z"
+EXPIRES = "2026-11-23T18:00:00Z"
+
+
+def _test_policy() -> dict:
+    return load_policy(REPO_ROOT / "policies" / "change-harness.policy.json")
+
+
+def _evidence_digest(policy: dict, paths: list[str]) -> str:
+    return digest(
+        {
+            "repo": REPO,
+            "change_id": CHANGE,
+            "base_sha": BASE,
+            "head_sha": HEAD,
+            "tree_sha": TREE,
+            "paths": paths,
+        }
+    )
+
+
+def _test_attestation(
+    policy: dict,
+    *,
+    paths: list[str],
+    principal: str = "agent-alpha",
+    seat: str = "reviewer-1",
+    attestation_id: str = "att-alpha",
+    **overrides: object,
+) -> Attestation:
+    values: dict[str, object] = {
+        "attestation_id": attestation_id,
+        "change_id": CHANGE,
+        "repo": REPO,
+        "base_sha": BASE,
+        "head_sha": HEAD,
+        "seat": seat,
+        "principal": principal,
+        "vendor": f"vendor-{principal}",
+        "model_family": f"model-{principal}",
+        "framework": f"framework-{principal}",
+        "context": f"context-{principal}",
+        "verdict": APPROVE,
+        "issued_at": ISSUED,
+        "expires_at": EXPIRES,
+        "signature": ATTESTATION_SIGNATURE,
+        "tree_sha": TREE,
+        "policy_digest": digest(policy),
+        "evidence_bundle_digest": _evidence_digest(policy, paths),
+    }
+    values.update(overrides)
+    return Attestation(**values)
+
+
+def _test_registry(*attestations: Attestation) -> SeatRegistry:
+    return SeatRegistry(
+        {
+            (attestation.seat, attestation.principal): SeatBinding(
+                attestation.seat,
+                attestation.principal,
+                attestation.vendor,
+                attestation.model_family,
+                attestation.framework,
+                attestation.context,
+            )
+            for attestation in attestations
+        }
+    )
+
+
+def _test_quorum() -> QuorumPolicy:
+    return QuorumPolicy(
+        required_seats=1,
+        require_distinct_vendor=True,
+        require_distinct_model_family=True,
+        require_distinct_framework=True,
+        require_distinct_context=True,
+        author_principal="author",
+        fixer_principals=(),
+    )
+
+
+def _test_verification() -> dict:
+    return {
+        "schema": "change-harness/verification-report/v0.1",
+        "risk": "R1",
+        "cadence": "verify",
+        "passed": True,
+        "base_sha": BASE,
+        "head_sha": HEAD,
+        "tree_sha": TREE,
+        "artifact_digest": ARTIFACT,
+        "required": ["static", "docs", "tests"],
+        "missing": [],
+        "failed": [],
+        "blocked": False,
+        "authorizes_merge": False,
+    }
+
+
+def _test_signature(attestation: Attestation) -> bool:
+    return attestation.signature == ATTESTATION_SIGNATURE
+
+
+class AdmissionGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.policy = _test_policy()
+        self.paths = ["tests/test_foo.py"]
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        data = json.loads(DEFAULT_ADMISSION_PROFILE.read_text(encoding="utf-8"))
+        data["autonomy_ceiling"] = "R1"
+        self.profile_path = self.tmp / "profile-r1.json"
+        self.profile_path.write_text(json.dumps(data), encoding="utf-8")
+
+    def run_gate(
+        self,
+        *,
+        attestations: tuple[Attestation, ...] | None = None,
+        registry: SeatRegistry | None = None,
+        quorum_policy: QuorumPolicy | None = None,
+        verification: dict | None = None,
+        registry_verified: bool = True,
+        author: str = "author",
+        signature_verifier=_test_signature,
+    ) -> dict:
+        if attestations is None:
+            attestations = (_test_attestation(self.policy, paths=self.paths),)
+        if registry is None:
+            registry = _test_registry(*attestations)
+        return admission_gate(
+            profile_path=self.profile_path,
+            risk="R1",
+            repo=REPO,
+            change_id=CHANGE,
+            base=BASE,
+            head=HEAD,
+            tree=TREE,
+            paths=self.paths,
+            policy=self.policy,
+            now=NOW,
+            author=author,
+            attestations=attestations,
+            registry=registry,
+            quorum_policy=quorum_policy or _test_quorum(),
+            signature_verifier=signature_verifier,
+            registry_verified=registry_verified,
+            verification=(
+                verification if verification is not None else _test_verification()
+            ),
+        )
+
+    def test_r1_gate_with_test_registry_and_attestations_passes(self) -> None:
+        record = self.run_gate()
+
+        self.assertTrue(record["ok"], record["reasons"])
+        self.assertEqual(record["schema"], ADMISSION_SCHEMA)
+        self.assertEqual(record["risk"], "R1")
+        self.assertTrue(record["authority_set_hash"].startswith("sha256:"))
+        self.assertTrue(record["verification_passed"])
+        self.assertFalse(record["authorizes_merge"])
+
+    def test_r1_gate_requires_verified_signed_registry(self) -> None:
+        record = self.run_gate(registry_verified=False)
+
+        self.assertFalse(record["ok"])
+        self.assertEqual(record["authority_set_hash"], "")
+        self.assertTrue(
+            any("signed seat registry" in reason for reason in record["reasons"])
+        )
+
+    def test_r1_gate_without_attestations_fails(self) -> None:
+        record = self.run_gate(
+            attestations=(),
+            registry=SeatRegistry({}),
+        )
+
+        self.assertFalse(record["ok"])
+        self.assertTrue(
+            any("attestations" in reason for reason in record["reasons"])
+        )
+
+    def test_r1_gate_without_verification_fails(self) -> None:
+        record = self.run_gate(verification={})
+
+        self.assertFalse(record["ok"])
+        self.assertTrue(
+            any("verification" in reason for reason in record["reasons"])
+        )
+
+    def test_r1_self_review_is_rejected(self) -> None:
+        author = _test_attestation(
+            self.policy,
+            paths=self.paths,
+            principal="author",
+            seat="reviewer-author",
+            attestation_id="att-author",
+        )
+        record = self.run_gate(
+            attestations=(author,),
+            registry=_test_registry(author),
+            author="author",
+        )
+
+        self.assertFalse(record["ok"])
+        self.assertTrue(
+            any(
+                "self" in reason or "shortfall" in reason
+                for reason in record["reasons"]
+            )
+        )
+
+    def test_r1_gate_rejects_unverified_signature(self) -> None:
+        record = self.run_gate(signature_verifier=lambda attestation: False)
+
+        self.assertFalse(record["ok"])
+        self.assertTrue(
+            any("shortfall" in reason or "rejected" in reason for reason in record["reasons"])
+        )
+
+
+class PermitIssueGateTests(unittest.TestCase):
+    def _bundle(
+        self,
+        risk: str,
+        *,
+        admission: dict | None = None,
+        verification: dict | None = None,
+    ) -> dict:
+        return {
+            "policy": {"risk_class": risk},
+            "admission": admission,
+            "verification": verification,
+        }
+
+    def _admission(self, *, authority: str, verification_passed: bool = True) -> dict:
+        return {
+            "ok": True,
+            "verification_passed": verification_passed,
+            "authority_set_hash": authority,
+        }
+
+    def _verification(self) -> dict:
+        return {
+            "report_digest": "sha256:" + "7" * 64,
+            "artifact_digest": "sha256:" + "8" * 64,
+        }
+
+    def test_r1_bundle_without_admission_is_rejected(self) -> None:
+        self.assertTrue(
+            permit_issue.validate_gate_bundle(self._bundle("R1"))
+        )
+
+    def test_r1_shadow_or_empty_authority_is_rejected(self) -> None:
+        errors = permit_issue.validate_gate_bundle(
+            self._bundle(
+                "R1",
+                admission=self._admission(authority=""),
+                verification=self._verification(),
+            )
+        )
+        self.assertTrue(
+            any("authority_set_hash" in error for error in errors), errors
+        )
+
+    def test_r1_complete_bundle_is_accepted(self) -> None:
+        errors = permit_issue.validate_gate_bundle(
+            self._bundle(
+                "R1",
+                admission=self._admission(authority="sha256:" + "a" * 64),
+                verification=self._verification(),
+            )
+        )
+        self.assertEqual(errors, [])
+
+    def test_r0_legacy_bundle_is_accepted(self) -> None:
+        self.assertEqual(
+            permit_issue.validate_gate_bundle(self._bundle("R0")), []
+        )
+
+
+class AdmissionGateInputTests(unittest.TestCase):
+    def test_load_attestations_round_trip(self) -> None:
+        policy = _test_policy()
+        attestation = _test_attestation(policy, paths=["tests/test_foo.py"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "attestations.json"
+            path.write_text(json.dumps([attestation.__dict__]), encoding="utf-8")
+            errors, loaded = load_attestations(path)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0].principal, "agent-alpha")
+
+    def test_load_attestations_rejects_unknown_fields(self) -> None:
+        policy = _test_policy()
+        document = _test_attestation(policy, paths=["tests/test_foo.py"]).__dict__
+        document["unexpected"] = True
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "attestations.json"
+            path.write_text(json.dumps([document]), encoding="utf-8")
+            errors, loaded = load_attestations(path)
+
+        self.assertTrue(errors)
+        self.assertEqual(loaded, ())
+
+    def test_load_quorum_policy_binds_author_and_fixers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "quorum.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "required_seats": 1,
+                        "require_distinct_vendor": True,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            errors, policy = load_quorum_policy(
+                path, author="author", fixers=("fixer",)
+            )
+
+        self.assertEqual(errors, [])
+        self.assertIsNotNone(policy)
+        self.assertEqual(policy.author_principal, "author")
+        self.assertEqual(policy.fixer_principals, ("fixer",))
+
+
+class AdmissionMainGateTests(unittest.TestCase):
+    def test_r1_main_without_signed_registry_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = {
+                "repo": REPO,
+                "change_id": CHANGE,
+                "verdict": "PASS",
+                "subject": {
+                    "base_sha": BASE,
+                    "head_sha": HEAD,
+                    "tree_sha": TREE,
+                    "patch_digest": SUBJECT_PATCH,
+                },
+                "ci_oidc": {"verified": True, "repository": REPO},
+            }
+            raw_path = root / "raw.json"
+            subject_path = root / "subject.json"
+            test_path = root / "tests.json"
+            report_path = root / "report.json"
+            raw_path.write_text(json.dumps(raw), encoding="utf-8")
+            subject_path.write_text(
+                json.dumps(
+                    _subject_evidence(
+                        files=[{"path": "tests/test_foo.py", "status": "M"}]
+                    )
+                ),
+                encoding="utf-8",
+            )
+            test_path.write_text(
+                json.dumps(
+                    _test_evidence(
+                        ["test_foo.Foo.test_one"], ["test_foo.Foo.test_one"]
+                    )
+                ),
+                encoding="utf-8",
+            )
+            argv = [
+                "trusted-evidence",
+                "--raw",
+                str(raw_path),
+                "--subject-evidence",
+                str(subject_path),
+                "--repo",
+                REPO,
+                "--pr",
+                CHANGE,
+                "--base",
+                BASE,
+                "--head",
+                HEAD,
+                "--policy",
+                str(REPO_ROOT / "policies" / "change-harness.policy.json"),
+                "--test-evidence",
+                str(test_path),
+                "--out-evidence",
+                str(root / "evidence.json"),
+                "--out-report",
+                str(report_path),
+            ]
+
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.dict(
+                    "os.environ",
+                    {
+                        "GITHUB_ACTIONS": "",
+                        "CI": "",
+                        "CHANGE_HARNESS_REQUIRE_HIDDEN_TESTS": "",
+                    },
+                    clear=False,
+                ),
+                mock.patch.object(
+                    trusted_evidence.subprocess,
+                    "run",
+                    side_effect=AssertionError("git must not run in the CI path"),
+                ),
+            ):
+                self.assertEqual(trusted_evidence.main(), 1)
+
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertTrue(
+                any("signed seat registry" in error for error in report["verification"]["errors"])
+            )
+
 
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "verdict.yml"
 

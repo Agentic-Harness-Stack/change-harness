@@ -52,6 +52,23 @@ def _admission_records_authority(admission: dict[str, Any]) -> bool:
     )
 
 
+def _admission_gate_authority(admission: dict[str, Any]) -> bool:
+    """Whether an admission record carries real gate authority.
+
+    Shadow records have an empty (or legacy placeholder) authority hash and do
+    not prove a passed verification, so they can never satisfy this predicate
+    for a non-R0 change.
+    """
+
+    authority = admission.get("authority_set_hash", "")
+    return (
+        isinstance(authority, str)
+        and bool(authority)
+        and authority != _LEGACY_AUTHORITY_SET_HASH
+        and admission.get("verification_passed") is True
+    )
+
+
 def _parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
 
@@ -143,6 +160,13 @@ def verify_documents(
         elif isinstance(bundle_admission, dict):
             if bundle_admission.get("verification_passed") is not True:
                 errors.append("bundle admission verification did not pass")
+            if bundle_admission.get("ok") is True and not _admission_gate_authority(
+                bundle_admission
+            ):
+                errors.append(
+                    f"{risk_class} change requires a gate admission, not a "
+                    "shadow admission"
+                )
             if _admission_records_authority(bundle_admission):
                 admission_authority = bundle_admission.get(
                     "authority_set_hash", ""

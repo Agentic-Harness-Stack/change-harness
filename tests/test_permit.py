@@ -54,10 +54,46 @@ class PermitTests(unittest.TestCase):
         self.assertEqual(permit["artifact_digest"], bundle["verification"]["artifact_digest"])
 
     def test_admission_binding_records_digest_and_ok(self) -> None:
+        authority = "sha256:" + "a" * 64
         bundle = make_bundle()
-        bundle["admission"] = make_admission()
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority=authority
+        )
         permit = build_permit(bundle, now=NOW)
         self.assertEqual(permit["admission_digest"], digest(bundle["admission"]))
+        self.assertIs(permit["admission_ok"], True)
+        self.assertEqual(permit["authority_set_hash"], authority)
+
+    def test_r1_shadow_admission_is_not_recorded_ok(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(ok=True, risk="R1", authority="")
+        permit = build_permit(bundle, now=NOW)
+        self.assertEqual(permit["admission_digest"], digest(bundle["admission"]))
+        self.assertIs(permit["admission_ok"], False)
+
+    def test_r1_shadow_admission_without_verification_is_not_ok(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority="sha256:" + "a" * 64
+        )
+        bundle["admission"]["verification_passed"] = False
+        permit = build_permit(bundle, now=NOW)
+        self.assertIs(permit["admission_ok"], False)
+
+    def test_r1_legacy_placeholder_is_not_recorded_ok(self) -> None:
+        placeholder = digest({"seats": ["author", "reviewer", "verifier"]})
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority=placeholder
+        )
+        permit = build_permit(bundle, now=NOW)
+        self.assertIs(permit["admission_ok"], False)
+
+    def test_r0_shadow_admission_stays_ok(self) -> None:
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "R0"
+        bundle["admission"] = make_admission(ok=True, risk="R0", authority="")
+        permit = build_permit(bundle, now=NOW)
         self.assertIs(permit["admission_ok"], True)
 
     def test_admission_binding_records_failed_shadow(self) -> None:

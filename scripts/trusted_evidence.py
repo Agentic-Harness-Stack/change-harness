@@ -8,11 +8,17 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import uuid
+from collections.abc import Callable, Iterable
+from dataclasses import fields
 from datetime import UTC, datetime
 from pathlib import Path
 
 from change_harness.admission import AdmissionRequest, admit_with_policy
+from change_harness.attestation import Attestation, QuorumPolicy, SeatRegistry
+from change_harness.registry import SeatRegistryError, load_seat_registry
+from change_harness.roles import Reviewer
 from change_harness.test_manifest import (
     TestManifest,
     manifest_digest,
@@ -31,6 +37,7 @@ DEFAULT_ADMISSION_PROFILE = (
     Path(__file__).resolve().parents[1] / "profiles" / "change-harness.json"
 )
 SHADOW_AUTHOR = "service:change-harness"
+LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
 
 SUBJECT_EVIDENCE_SCHEMA = "change-harness/subject-evidence/v0.1"
@@ -614,7 +621,7 @@ def failure_report(repo: str, head: str, base: str, errors: list[str]) -> dict:
     return report
 
 
-def _shadow_error(risk: str, exc: BaseException) -> dict:
+def _admission_error(risk: str, reasons: Iterable[str]) -> dict:
     return {
         "schema": ADMISSION_SCHEMA,
         "ok": False,
@@ -622,11 +629,17 @@ def _shadow_error(risk: str, exc: BaseException) -> dict:
         "selected": [],
         "required": [],
         "missing": [],
-        "reasons": [f"admission shadow could not be computed: {exc}"],
+        "reasons": list(reasons),
         "authorizes_merge": False,
         "authority_set_hash": "",
         "verification_passed": False,
     }
+
+
+def _shadow_error(risk: str, exc: BaseException) -> dict:
+    return _admission_error(
+        risk, [f"admission shadow could not be computed: {exc}"]
+    )
 
 
 def _unique(values: list[str]) -> list[str]:
@@ -684,6 +697,7 @@ def admission_shadow(
             grant_verifier=None,
             now=now,
             profile=profile,
+            mode="shadow",
         )
     except Exception as exc:  # fail closed on any shadow computation error
         return _shadow_error(risk, exc)
@@ -723,6 +737,371 @@ def admission_shadow(
     }
 
 
+def _derive_reviewers(attestations: Iterable[Attestation]) -> tuple[Reviewer, ...]:
+    reviewers: dict[str, Reviewer] = {}
+    for attestation in attestations:
+        if not isinstance(attestation, Attestation):
+            continue
+        reviewers.setdefault(
+            attestation.principal,
+            Reviewer(
+                principal=attestation.principal,
+                vendor=attestation.vendor,
+                model_family=attestation.model_family,
+                framework=attestation.framework,
+                context=attestation.context,
+                seats=frozenset({attestation.seat}),
+            ),
+        )
+    return tuple(reviewers.values())
+
+
+def load_attestations(
+    path: Path | str,
+) -> tuple[list[str], tuple[Attestation, ...]]:
+    """Load reviewer attestations from a JSON list or ``{"attestations": [...]}``.
+
+    Every attestation must already be signed; signature trust is checked by the
+    injected verifier during admission, not by this loader.
+    """
+
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return [f"attestations invalid: {exc}"], ()
+    if isinstance(data, dict):
+        items = data.get("attestations")
+    elif isinstance(data, list):
+        items = data
+    else:
+        return ["attestations must be a JSON list or an object with attestations"], ()
+    if not isinstance(items, list) or not items:
+        return ["attestations must be a non-empty list"], ()
+
+    allowed = {field.name for field in fields(Attestation)}
+    attestations: list[Attestation] = []
+    errors: list[str] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            errors.append(f"attestations[{index}] is not an object")
+            continue
+        unknown = sorted(set(item) - allowed)
+        if unknown:
+            errors.append(
+                f"attestations[{index}] has unknown fields: {', '.join(unknown)}"
+            )
+            continue
+        try:
+            attestations.append(Attestation(**item))
+        except (TypeError, ValueError) as exc:
+            errors.append(f"attestations[{index}] is invalid: {exc}")
+    if errors:
+        return errors, ()
+    return [], tuple(attestations)
+
+
+_QUORUM_POLICY_FIELDS = (
+    "required_seats",
+    "require_distinct_vendor",
+    "require_distinct_model_family",
+    "require_distinct_framework",
+    "require_distinct_context",
+)
+
+
+def load_quorum_policy(
+    path: Path | str,
+    *,
+    author: str,
+    fixers: Iterable[str] = (),
+) -> tuple[list[str], QuorumPolicy | None]:
+    """Load a quorum policy, binding the author and fixers from trusted CLI input."""
+
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return [f"quorum policy invalid: {exc}"], None
+    if not isinstance(data, dict):
+        return ["quorum policy must be a JSON object"], None
+    unknown = sorted(set(data) - set(_QUORUM_POLICY_FIELDS) - {
+        "author_principal",
+        "fixer_principals",
+    })
+    if unknown:
+        return [f"quorum policy has unknown fields: {', '.join(unknown)}"], None
+    values: dict[str, object] = {
+        name: False
+        for name in _QUORUM_POLICY_FIELDS
+        if name != "required_seats"
+    }
+    values.update(
+        {name: data[name] for name in _QUORUM_POLICY_FIELDS if name in data}
+    )
+    try:
+        policy = QuorumPolicy(
+            author_principal=author,
+            fixer_principals=tuple(fixers),
+            **values,  # type: ignore[arg-type]
+        )
+    except (TypeError, ValueError) as exc:
+        return [f"quorum policy invalid: {exc}"], None
+    return [], policy
+
+
+def verify_signed_registry(
+    registry_path: Path | str | None,
+    signature_path: Path | str | None,
+    public_key_path: Path | str | None,
+    public_key_digest: str | None,
+    *,
+    cosign: str = "cosign",
+) -> list[str]:
+    """Verify a detached signature over the seat-registry document.
+
+    No registry is considered trusted without a supplied signature bundle, a
+    trusted public key, and that key's expected digest. There is no fallback to
+    an unsigned or locally generated registry.
+    """
+
+    missing = [
+        name
+        for name, value in (
+            ("--seat-registry", registry_path),
+            ("--seat-registry-signature-bundle", signature_path),
+            ("--seat-registry-public-key", public_key_path),
+            ("--seat-registry-public-key-digest", public_key_digest),
+        )
+        if not value
+    ]
+    if missing:
+        return [
+            "signed seat registry requires " + ", ".join(missing)
+        ]
+    from change_harness.signature import CosignVerifier
+
+    result = CosignVerifier(
+        Path(str(public_key_path)), cosign, public_key_digest
+    ).verify(Path(str(registry_path)), Path(str(signature_path)))
+    if not result.ok:
+        return [f"seat registry signature verification failed: {result.detail}"]
+    return []
+
+
+def cosign_attestation_verifier(
+    public_keys_dir: Path | str | None,
+    *,
+    cosign: str = "cosign",
+) -> Callable[[Attestation], bool]:
+    """Return a fail-closed cosign verifier for signed attestations.
+
+    Each attestation is verified against ``<public_keys_dir>/<key_id>.pub``
+    using the canonical payload from :mod:`agent_attest`. Missing keys,
+    missing tooling, or a non-zero cosign result all fail closed.
+    """
+
+    directory = Path(str(public_keys_dir)) if public_keys_dir else None
+
+    def verify(attestation: Attestation) -> bool:
+        if directory is None or not isinstance(attestation, Attestation):
+            return False
+        if not attestation.key_id:
+            return False
+        key_path = directory / f"{attestation.key_id}.pub"
+        if not key_path.is_file():
+            return False
+        try:
+            from agent_attest import canonical_payload
+        except Exception:
+            return False
+        try:
+            payload = canonical_payload(attestation)
+        except Exception:
+            return False
+        try:
+            with tempfile.TemporaryDirectory(
+                prefix="change-harness-attest-verify-"
+            ) as tmp:
+                payload_path = Path(tmp) / "payload.json"
+                signature_path = Path(tmp) / "payload.sig"
+                payload_path.write_bytes(payload)
+                signature_path.write_text(
+                    attestation.signature, encoding="utf-8"
+                )
+                result = subprocess.run(
+                    [
+                        cosign,
+                        "verify-blob",
+                        "--key",
+                        str(key_path),
+                        "--signature",
+                        str(signature_path),
+                        "--insecure-ignore-tlog=true",
+                        str(payload_path),
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                )
+        except OSError:
+            return False
+        return result.returncode == 0
+
+    return verify
+
+
+def admission_gate(
+    *,
+    profile_path: Path | str,
+    risk: str,
+    repo: str,
+    change_id: str,
+    base: str,
+    head: str,
+    tree: str,
+    paths: list[str],
+    policy: dict,
+    now: datetime | str,
+    author: str,
+    fixers: Iterable[str] = (),
+    attestations: Iterable[Attestation] = (),
+    registry: SeatRegistry | None = None,
+    quorum_policy: QuorumPolicy | None = None,
+    signature_verifier: Callable[[Attestation], bool] | None = None,
+    registry_verified: bool = False,
+    verification: dict | None = None,
+    available_reviewers: Iterable[Reviewer] | None = None,
+) -> dict:
+    """Compute a real, non-authorizing gate admission for R1+ changes.
+
+    The gate requires a verified signed seat registry, reviewer attestations, a
+    quorum policy, and an attestation signature verifier. Any missing input
+    fails closed. The returned record still never authorizes a merge; it only
+    carries quorum authority for the permit/verification layers.
+    """
+
+    normalized = str(risk).strip().upper()
+    if normalized == "R0":
+        return _admission_error(
+            normalized, ["gate admission is only defined for R1+ changes"]
+        )
+
+    failures: list[str] = []
+    if not registry_verified:
+        failures.append("signed seat registry was not verified")
+    if not isinstance(registry, SeatRegistry):
+        failures.append("seat registry is required for a gate admission")
+    if not isinstance(quorum_policy, QuorumPolicy):
+        failures.append("quorum policy is required for a gate admission")
+    if not callable(signature_verifier):
+        failures.append("attestation signature verifier is required")
+    attestation_items = tuple(attestations)
+    if not attestation_items:
+        failures.append(f"{normalized} gate admission requires reviewer attestations")
+    if not isinstance(author, str) or not author.strip():
+        failures.append("author is required for a gate admission")
+    if failures:
+        return _admission_error(normalized, failures)
+
+    try:
+        profile: VerificationProfile = load_profile(profile_path)
+        artifact_digest = None
+        if isinstance(verification, dict):
+            value = verification.get("artifact_digest")
+            if isinstance(value, str) and value:
+                artifact_digest = value
+        request = AdmissionRequest(
+            risk=normalized,
+            author=author.strip(),
+            fixers=tuple(fixers),
+            base_sha=base,
+            head_sha=head,
+            tree_sha=tree,
+            policy_digest=digest(policy),
+            evidence_bundle_digest=digest(
+                {
+                    "repo": repo,
+                    "change_id": change_id,
+                    "base_sha": base,
+                    "head_sha": head,
+                    "tree_sha": tree,
+                    "paths": list(paths),
+                }
+            ),
+            verification=verification,
+            artifact_digest=artifact_digest,
+        )
+        reviewers = (
+            tuple(available_reviewers)
+            if available_reviewers is not None
+            else _derive_reviewers(attestation_items)
+        )
+        decision = admit_with_policy(
+            request,
+            paths=paths,
+            policy=policy,
+            available_reviewers=reviewers,
+            attestations=attestation_items,
+            quorum_policy=quorum_policy,
+            registry=registry,
+            signature_verifier=signature_verifier,
+            grant_verifier=None,
+            now=now,
+            profile=profile,
+            mode="gate",
+        )
+    except Exception as exc:  # fail closed on any gate computation error
+        return _admission_error(
+            normalized, [f"gate admission could not be computed: {exc}"]
+        )
+
+    selected: list[str] = []
+    required: list[str] = []
+    missing: list[str] = []
+    plan_ok = False
+    plan_reasons: list[str] = []
+    try:
+        planned = plan(profile, "verify", normalized)
+    except ValueError as exc:
+        plan_reasons.append(f"verification plan could not be computed: {exc}")
+    else:
+        selected = list(planned.selected)
+        required = list(planned.required)
+        missing = list(planned.missing)
+        plan_ok = planned.ok
+        if planned.reason:
+            plan_reasons.append(planned.reason)
+        plan_reasons.extend(
+            f"verify cadence is missing required phase: {name}"
+            for name in planned.missing
+        )
+
+    reasons = _unique([*decision.reasons, *plan_reasons])
+    authority = decision.authority_set_hash
+    if not authority:
+        reasons.append("gate admission requires a non-empty authority_set_hash")
+    elif authority == LEGACY_AUTHORITY_SET_HASH:
+        reasons.append("gate admission authority_set_hash is the legacy placeholder")
+    ok = (
+        decision.ok
+        and plan_ok
+        and bool(authority)
+        and authority != LEGACY_AUTHORITY_SET_HASH
+    )
+    return {
+        "schema": ADMISSION_SCHEMA,
+        "ok": ok,
+        "risk": decision.role_plan.risk,
+        "selected": selected,
+        "required": required,
+        "missing": missing,
+        "reasons": reasons,
+        "authorizes_merge": False,
+        "authority_set_hash": authority,
+        "verification_passed": decision.verification_passed,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="trusted-evidence")
     parser.add_argument("--raw", required=True, type=Path)
@@ -738,6 +1117,16 @@ def main() -> int:
     parser.add_argument("--admission-inputs", type=Path)
     parser.add_argument("--verification-report", type=Path)
     parser.add_argument("--admission-profile", type=Path)
+    parser.add_argument("--seat-registry", type=Path)
+    parser.add_argument("--seat-registry-signature-bundle", type=Path)
+    parser.add_argument("--seat-registry-public-key", type=Path)
+    parser.add_argument("--seat-registry-public-key-digest")
+    parser.add_argument("--attestations", type=Path)
+    parser.add_argument("--quorum-policy", type=Path)
+    parser.add_argument("--attestation-public-keys-dir", type=Path)
+    parser.add_argument("--author")
+    parser.add_argument("--fixer", action="append", default=[])
+    parser.add_argument("--cosign", default="cosign")
     parser.add_argument("--out-evidence", required=True, type=Path)
     parser.add_argument("--out-report", required=True, type=Path)
     args = parser.parse_args()
@@ -799,8 +1188,7 @@ def main() -> int:
         errors.append("raw evidence OIDC repository mismatch")
     policy = load_policy(args.policy)
     decision = classify(paths, policy)
-    if decision["risk"] != "R0":
-        errors.append(f"{decision['risk']} change requires review")
+    risk = decision["risk"]
     quorum_inputs: dict | None = None
     quorum_errors, quorum_inputs = load_admission_inputs(
         args.admission_inputs,
@@ -808,12 +1196,13 @@ def main() -> int:
         change_id=args.pr,
         base=args.base,
         head=args.head,
-        required=decision["risk"] in QUORUM_RISKS,
+        required=False,
     )
     errors.extend(quorum_errors)
-    if any(path.startswith("tests/") for path in paths):
+    if risk == "R0" and any(path.startswith("tests/") for path in paths):
         errors.append("test files changed in a behavior-bearing change")
     verification = None
+    verification_report: dict | None = None
     if args.verification_report:
         try:
             report = json.loads(args.verification_report.read_text(encoding="utf-8-sig"))
@@ -825,6 +1214,7 @@ def main() -> int:
                 errors.append("verification report is not passing")
             if report.get("authorizes_merge") is not False:
                 errors.append("verification report must not authorize merge")
+            verification_report = report
             verification = {
                 "report_digest": digest(report),
                 "cadence": report.get("cadence"),
@@ -860,21 +1250,112 @@ def main() -> int:
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     admission = None
     if not errors:
-        admission = admission_shadow(
-            profile_path=args.admission_profile or DEFAULT_ADMISSION_PROFILE,
-            risk=decision["risk"],
-            repo=args.repo,
-            change_id=args.pr,
-            base=args.base,
-            head=args.head,
-            tree=actual_tree,
-            paths=paths,
-            policy=policy,
-            now=now,
-        )
-        if admission["ok"] is not True:
-            detail = "; ".join(admission["reasons"]) or "no reasons recorded"
-            errors.append(f"admission shadow did not pass: {detail}")
+        profile_path = args.admission_profile or DEFAULT_ADMISSION_PROFILE
+        if risk == "R0":
+            admission = admission_shadow(
+                profile_path=profile_path,
+                risk=risk,
+                repo=args.repo,
+                change_id=args.pr,
+                base=args.base,
+                head=args.head,
+                tree=actual_tree,
+                paths=paths,
+                policy=policy,
+                now=now,
+            )
+            if admission["ok"] is not True:
+                detail = "; ".join(admission["reasons"]) or "no reasons recorded"
+                errors.append(f"admission shadow did not pass: {detail}")
+        else:
+            gate_errors: list[str] = []
+            registry = None
+            attestations: tuple[Attestation, ...] = ()
+            quorum_policy_obj: QuorumPolicy | None = None
+            verifier = None
+            if (
+                args.seat_registry is None
+                or args.attestations is None
+                or args.quorum_policy is None
+            ):
+                gate_errors.append(
+                    f"{risk} change requires a signed seat registry, reviewer "
+                    "attestations, and a quorum policy; live R1+ admission "
+                    "remains blocked until a root-signed registry is supplied"
+                )
+            else:
+                signature_errors = verify_signed_registry(
+                    args.seat_registry,
+                    args.seat_registry_signature_bundle,
+                    args.seat_registry_public_key,
+                    args.seat_registry_public_key_digest,
+                    cosign=args.cosign,
+                )
+                gate_errors.extend(signature_errors)
+                if not signature_errors:
+                    try:
+                        registry = load_seat_registry(args.seat_registry)
+                    except SeatRegistryError as exc:
+                        gate_errors.append(f"seat registry invalid: {exc}")
+                attestation_errors, attestations = load_attestations(
+                    args.attestations
+                )
+                gate_errors.extend(attestation_errors)
+                if args.author:
+                    policy_errors, quorum_policy_obj = load_quorum_policy(
+                        args.quorum_policy,
+                        author=args.author,
+                        fixers=args.fixer,
+                    )
+                    gate_errors.extend(policy_errors)
+                else:
+                    gate_errors.append("--author is required for a non-R0 admission")
+                if args.attestation_public_keys_dir is None:
+                    gate_errors.append(
+                        "--attestation-public-keys-dir is required for "
+                        "attestation signature verification"
+                    )
+                else:
+                    verifier = cosign_attestation_verifier(
+                        args.attestation_public_keys_dir,
+                        cosign=args.cosign,
+                    )
+            if gate_errors:
+                errors.extend(gate_errors)
+            else:
+                admission = admission_gate(
+                    profile_path=profile_path,
+                    risk=risk,
+                    repo=args.repo,
+                    change_id=args.pr,
+                    base=args.base,
+                    head=args.head,
+                    tree=actual_tree,
+                    paths=paths,
+                    policy=policy,
+                    now=now,
+                    author=args.author or "",
+                    fixers=tuple(args.fixer),
+                    attestations=attestations,
+                    registry=registry,
+                    quorum_policy=quorum_policy_obj,
+                    signature_verifier=verifier,
+                    registry_verified=True,
+                    verification=verification_report,
+                )
+                if admission["ok"] is not True:
+                    detail = (
+                        "; ".join(admission["reasons"]) or "no reasons recorded"
+                    )
+                    errors.append(f"admission gate did not pass: {detail}")
+                if quorum_inputs is not None and (
+                    quorum_inputs["authority_set_hash"]
+                    != admission.get("authority_set_hash")
+                ):
+                    errors.append(
+                        "admission inputs authority_set_hash does not match the "
+                        "gate decision"
+                    )
 
     if errors:
         report = failure_report(args.repo, args.head, args.base, errors)

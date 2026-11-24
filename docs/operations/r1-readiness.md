@@ -21,6 +21,7 @@
 | Root-signed seat registry | not created | root |
 | Per-agent cosign keys/attestations | not created | agent/root |
 | Admission-input verdict tool | `scripts/check_admission_inputs.py` implemented and tested; `trusted_evidence --admission-inputs` validates and binds the verdict (authority set hash, registry digest, attestation set digest) into evidence | engineering |
+| R1+ gate authority | implemented: `trusted_evidence` runs `admission_gate` with a signed registry, attestations, quorum policy, per-seat key verification and a verification report; shadow admission cannot pass a non-R0 change; `permit_issue` and `verify_documents` reject shadow authority | engineering |
 | Main-controlled hidden tests | not implemented | root/owner |
 | Verification report as required CI | builder exists; not wired | engineering |
 | R1 tests-only gate | not wired | engineering |
