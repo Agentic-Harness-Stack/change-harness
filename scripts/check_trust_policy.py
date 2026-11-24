@@ -55,6 +55,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/artifact.py",
     "src/change_harness/attestation.py",
     "src/change_harness/dsse.py",
+    "src/change_harness/junit.py",
     "src/change_harness/grants.py",
     "src/change_harness/identity.py",
     "src/change_harness/intoto.py",

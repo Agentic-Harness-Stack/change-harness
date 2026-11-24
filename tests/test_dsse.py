@@ -13,10 +13,14 @@ from change_harness.dsse import (
     create_envelope,
     envelope_digest,
     envelope_statement,
+    pae,
     verify_envelope,
 )
 
 SHA256_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+RAW_SIGNATURE = b"test-only-signature-bytes"
+SIGNATURE_B64 = base64.b64encode(RAW_SIGNATURE).decode("ascii")
 
 STATEMENT: dict[str, Any] = {
     "_type": "https://in-toto.io/Statement/v1",
@@ -35,22 +39,39 @@ def canonical_bytes(statement: dict[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
+def encode(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
 def make_signer(
     keyid: str = "key-1",
-    sig: str = "signature-1",
+    sig: bytes = RAW_SIGNATURE,
     calls: list[bytes] | None = None,
 ):
-    def signer(payload: bytes) -> tuple[str, str]:
+    def signer(authentication: bytes) -> tuple[str, bytes]:
         if calls is not None:
-            calls.append(payload)
+            calls.append(authentication)
         return keyid, sig
 
     return signer
 
 
-def make_verifier(keyid: str = "key-1", sig: str = "signature-1"):
-    def verifier(payload: bytes, actual_keyid: str, actual_sig: str) -> bool:
+def make_verifier(keyid: str = "key-1", sig: bytes = RAW_SIGNATURE):
+    def verifier(authentication: bytes, actual_keyid: str, actual_sig: bytes) -> bool:
         return actual_keyid == keyid and actual_sig == sig
+
+    return verifier
+
+
+def exact_verifier(statement: dict[str, Any] = STATEMENT):
+    expected = pae(PAYLOAD_TYPE, canonical_bytes(statement))
+
+    def verifier(authentication: bytes, keyid: str, sig: bytes) -> bool:
+        return (
+            authentication == expected
+            and keyid == "key-1"
+            and sig == RAW_SIGNATURE
+        )
 
     return verifier
 
@@ -58,9 +79,48 @@ def make_verifier(keyid: str = "key-1", sig: str = "signature-1"):
 def envelope_with_payload(payload: bytes) -> dict[str, Any]:
     return {
         "payloadType": PAYLOAD_TYPE,
-        "payload": base64.b64encode(payload).decode("ascii"),
-        "signatures": [{"keyid": "key-1", "sig": "signature-1"}],
+        "payload": encode(payload),
+        "signatures": [{"keyid": "key-1", "sig": SIGNATURE_B64}],
     }
+
+
+class PaeTests(unittest.TestCase):
+    def test_golden_bytes(self) -> None:
+        payload = b'{"a":1}'
+
+        self.assertEqual(
+            pae(PAYLOAD_TYPE, payload),
+            b'DSSEv1 28 application/vnd.in-toto+json 7 {"a":1}',
+        )
+
+    def test_lengths_are_utf8_byte_lengths(self) -> None:
+        payload = "caf\u00e9".encode("utf-8")
+
+        self.assertEqual(
+            pae(PAYLOAD_TYPE, payload),
+            b'DSSEv1 28 application/vnd.in-toto+json 5 caf\xc3\xa9',
+        )
+
+    def test_empty_payload_is_encoded(self) -> None:
+        self.assertEqual(
+            pae(PAYLOAD_TYPE, b""),
+            b"DSSEv1 28 application/vnd.in-toto+json 0 ",
+        )
+
+    def test_pae_is_not_the_raw_payload(self) -> None:
+        payload = canonical_bytes(STATEMENT)
+        authentication = pae(PAYLOAD_TYPE, payload)
+
+        self.assertNotEqual(authentication, payload)
+        self.assertTrue(authentication.startswith(b"DSSEv1 "))
+
+    def test_rejects_empty_payload_type(self) -> None:
+        with self.assertRaises(ValueError):
+            pae("", b"payload")
+
+    def test_rejects_non_bytes_payload(self) -> None:
+        with self.assertRaises(TypeError):
+            pae(PAYLOAD_TYPE, "payload")  # type: ignore[arg-type]
 
 
 class EnvelopeRoundTripTests(unittest.TestCase):
@@ -71,18 +131,41 @@ class EnvelopeRoundTripTests(unittest.TestCase):
         self.assertEqual(envelope["payloadType"], PAYLOAD_TYPE)
         self.assertEqual(
             envelope["signatures"],
-            [{"keyid": "key-1", "sig": "signature-1"}],
+            [{"keyid": "key-1", "sig": SIGNATURE_B64}],
         )
         self.assertEqual(envelope_statement(envelope), STATEMENT)
 
     def test_payload_is_canonical_statement_bytes(self) -> None:
-        calls: list[bytes] = []
-        envelope = create_envelope(STATEMENT, make_signer(calls=calls))
+        envelope = create_envelope(STATEMENT, make_signer())
         payload = base64.b64decode(envelope["payload"], validate=True)
 
-        self.assertEqual(calls, [payload])
         self.assertEqual(payload, canonical_bytes(STATEMENT))
-        self.assertEqual(payload.decode("utf-8"), canonical_bytes(STATEMENT).decode("utf-8"))
+
+    def test_signature_is_base64_of_raw_signature_bytes(self) -> None:
+        envelope = create_envelope(STATEMENT, make_signer())
+        signature = envelope["signatures"][0]
+
+        self.assertEqual(signature["sig"], SIGNATURE_B64)
+        self.assertEqual(
+            base64.b64decode(signature["sig"], validate=True),
+            RAW_SIGNATURE,
+        )
+
+    def test_signer_receives_exact_pae_bytes(self) -> None:
+        calls: list[bytes] = []
+        create_envelope(STATEMENT, make_signer(calls=calls))
+
+        self.assertEqual(calls, [pae(PAYLOAD_TYPE, canonical_bytes(STATEMENT))])
+        self.assertNotEqual(calls[0], canonical_bytes(STATEMENT))
+
+    def test_signer_may_return_an_already_base64_signature(self) -> None:
+        def signer(authentication: bytes) -> tuple[str, str]:
+            return "key-1", SIGNATURE_B64
+
+        first = create_envelope(STATEMENT, make_signer())
+        second = create_envelope(STATEMENT, signer)
+
+        self.assertEqual(first, second)
 
     def test_envelope_statement_returns_a_new_object(self) -> None:
         envelope = create_envelope(STATEMENT, make_signer())
@@ -125,7 +208,7 @@ class EnvelopeRoundTripTests(unittest.TestCase):
 
         envelope_statement(envelope)
         envelope_digest(envelope)
-        verify_envelope(envelope, make_verifier())
+        verify_envelope(envelope, exact_verifier())
 
         self.assertEqual(envelope, snapshot)
 
@@ -182,14 +265,28 @@ class EnvelopeValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             envelope_statement(malformed)
 
-    def test_rejects_empty_signature_from_signer(self) -> None:
-        for keyid, sig in (("", "signature-1"), ("key-1", ""), (" ", " ")):
+    def test_rejects_empty_keyid_or_sig_from_signer(self) -> None:
+        for keyid, sig in (("", RAW_SIGNATURE), ("key-1", b""), (" ", b" ")):
             with self.subTest(keyid=keyid, sig=sig):
                 with self.assertRaises(ValueError):
                     create_envelope(STATEMENT, make_signer(keyid=keyid, sig=sig))
 
+    def test_rejects_non_base64_signature_from_signer(self) -> None:
+        def signer(authentication: bytes) -> tuple[str, str]:
+            return "key-1", "not base64!"
+
+        with self.assertRaises(ValueError):
+            create_envelope(STATEMENT, signer)
+
+    def test_rejects_non_bytes_or_string_signature(self) -> None:
+        def signer(authentication: bytes) -> tuple[str, int]:
+            return "key-1", 7
+
+        with self.assertRaises(ValueError):
+            create_envelope(STATEMENT, signer)
+
     def test_rejects_malformed_signer_result(self) -> None:
-        for result in (("key-1",), "key-1", ["key-1", "signature-1"]):
+        for result in (("key-1",), "key-1", ["key-1", RAW_SIGNATURE]):
             with self.subTest(result=result):
                 with self.assertRaises(ValueError):
                     create_envelope(
@@ -206,7 +303,7 @@ class EnvelopeValidationTests(unittest.TestCase):
         self.assertFalse(verify_envelope(malformed, make_verifier()))
 
     def test_rejects_empty_keyid_or_sig_in_envelope(self) -> None:
-        for keyid, sig in (("", "signature-1"), ("key-1", ""), (" ", " ")):
+        for keyid, sig in (("", SIGNATURE_B64), ("key-1", ""), (" ", " ")):
             malformed = dict(
                 self.envelope,
                 signatures=[{"keyid": keyid, "sig": sig}],
@@ -216,10 +313,19 @@ class EnvelopeValidationTests(unittest.TestCase):
                     envelope_statement(malformed)
                 self.assertFalse(verify_envelope(malformed, make_verifier()))
 
+    def test_rejects_non_base64_signature_in_envelope(self) -> None:
+        malformed = dict(
+            self.envelope,
+            signatures=[{"keyid": "key-1", "sig": "not base64!"}],
+        )
+        with self.assertRaises(ValueError):
+            envelope_statement(malformed)
+        self.assertFalse(verify_envelope(malformed, make_verifier()))
+
     def test_rejects_signature_with_extra_fields(self) -> None:
         malformed = dict(
             self.envelope,
-            signatures=[{"keyid": "key-1", "sig": "signature-1", "alg": "ed25519"}],
+            signatures=[{"keyid": "key-1", "sig": SIGNATURE_B64, "alg": "ed25519"}],
         )
         with self.assertRaises(ValueError):
             envelope_statement(malformed)
@@ -243,28 +349,66 @@ class EnvelopeVerificationTests(unittest.TestCase):
                 )
 
     def test_verifier_exception_rejects(self) -> None:
-        def verifier(payload: bytes, keyid: str, sig: str) -> bool:
+        def verifier(authentication: bytes, keyid: str, sig: bytes) -> bool:
             raise RuntimeError("verification backend failed")
 
         self.assertFalse(verify_envelope(self.envelope, verifier))
 
-    def test_verifier_receives_decoded_payload_and_signature_fields(self) -> None:
-        seen: list[tuple[bytes, str, str]] = []
+    def test_verifier_receives_pae_and_raw_signature_fields(self) -> None:
+        seen: list[tuple[bytes, str, bytes]] = []
 
-        def verifier(payload: bytes, keyid: str, sig: str) -> bool:
-            seen.append((payload, keyid, sig))
+        def verifier(authentication: bytes, keyid: str, sig: bytes) -> bool:
+            seen.append((authentication, keyid, sig))
             return True
 
         self.assertTrue(verify_envelope(self.envelope, verifier))
         self.assertEqual(
             seen,
-            [(canonical_bytes(STATEMENT), "key-1", "signature-1")],
+            [(pae(PAYLOAD_TYPE, canonical_bytes(STATEMENT)), "key-1", RAW_SIGNATURE)],
         )
+        self.assertNotEqual(seen[0][0], canonical_bytes(STATEMENT))
 
     def test_malformed_envelope_rejects(self) -> None:
         malformed = dict(self.envelope, payloadType="application/json")
         self.assertFalse(verify_envelope(malformed, make_verifier()))
         self.assertFalse(verify_envelope({}, make_verifier()))  # type: ignore[arg-type]
+
+    def test_wrong_payload_type_rejects(self) -> None:
+        wrong = dict(self.envelope, payloadType="application/json")
+
+        self.assertFalse(verify_envelope(wrong, exact_verifier()))
+        with self.assertRaises(ValueError):
+            envelope_statement(wrong)
+        with self.assertRaises(ValueError):
+            envelope_digest(wrong)
+
+    def test_tampered_payload_rejects(self) -> None:
+        tampered_statement = copy.deepcopy(STATEMENT)
+        tampered_statement["predicate"]["z"] = 2
+        tampered = envelope_with_payload(canonical_bytes(tampered_statement))
+
+        self.assertFalse(verify_envelope(tampered, exact_verifier()))
+
+    def test_bad_signature_rejects(self) -> None:
+        bad = dict(
+            self.envelope,
+            signatures=[{"keyid": "key-1", "sig": encode(b"other-signature")}],
+        )
+
+        self.assertFalse(verify_envelope(bad, exact_verifier()))
+        self.assertFalse(verify_envelope(bad, make_verifier()))
+
+    def test_keyid_propagates_to_the_verifier(self) -> None:
+        envelope = create_envelope(STATEMENT, make_signer(keyid="kid-42"))
+        seen: list[str] = []
+
+        def verifier(authentication: bytes, keyid: str, sig: bytes) -> bool:
+            seen.append(keyid)
+            return keyid == "kid-42" and sig == RAW_SIGNATURE
+
+        self.assertEqual(envelope["signatures"][0]["keyid"], "kid-42")
+        self.assertTrue(verify_envelope(envelope, verifier))
+        self.assertEqual(seen, ["kid-42"])
 
     def test_non_callable_verifier_raises(self) -> None:
         with self.assertRaises(TypeError):
@@ -274,18 +418,18 @@ class EnvelopeVerificationTests(unittest.TestCase):
         two_signatures = dict(
             self.envelope,
             signatures=[
-                {"keyid": "key-1", "sig": "signature-1"},
-                {"keyid": "key-2", "sig": "signature-2"},
+                {"keyid": "key-1", "sig": SIGNATURE_B64},
+                {"keyid": "key-2", "sig": encode(b"second-signature")},
             ],
         )
 
-        def accepts_key_one(payload: bytes, keyid: str, sig: str) -> bool:
-            return keyid == "key-1" and sig == "signature-1"
+        def accepts_key_one(authentication: bytes, keyid: str, sig: bytes) -> bool:
+            return keyid == "key-1" and sig == RAW_SIGNATURE
 
-        def accepts_both(payload: bytes, keyid: str, sig: str) -> bool:
+        def accepts_both(authentication: bytes, keyid: str, sig: bytes) -> bool:
             return (keyid, sig) in {
-                ("key-1", "signature-1"),
-                ("key-2", "signature-2"),
+                ("key-1", RAW_SIGNATURE),
+                ("key-2", b"second-signature"),
             }
 
         self.assertFalse(verify_envelope(two_signatures, accepts_key_one))
@@ -318,7 +462,7 @@ class EnvelopeDigestTests(unittest.TestCase):
     def test_digest_binds_payload_and_signatures(self) -> None:
         changed_signature = dict(
             self.envelope,
-            signatures=[{"keyid": "key-1", "sig": "signature-2"}],
+            signatures=[{"keyid": "key-1", "sig": encode(b"other-signature")}],
         )
         changed_payload = envelope_with_payload(b"{}")
 
