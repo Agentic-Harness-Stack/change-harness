@@ -75,6 +75,12 @@ jobs:
           git fetch --no-tags --force origin "$BASE" "$HEAD"
           test "$(git cat-file -t "$BASE")" = commit
           test "$(git cat-file -t "$HEAD")" = commit
+      - name: Compute subject evidence (no keys)
+        env:
+          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+        run: |
+          python3 scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/subject-evidence.json"
       - name: Run trusted tests (no keys)
         env:
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
@@ -98,6 +104,11 @@ jobs:
           name: trusted-tests
           path: ${{ runner.temp }}/trusted-tests.json
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: subject-evidence
+          path: ${{ runner.temp }}/subject-evidence.json
+          if-no-files-found: error
 
   verify:
     needs: [inspect, test]
@@ -115,7 +126,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Install pinned cosign
         run: |
@@ -127,38 +138,46 @@ jobs:
           /tmp/cosign verify-blob --key root/trustees.public.pem --bundle root/trust-policy.bundle --insecure-ignore-tlog=true root/trust-policy.json
           PYTHONPATH=src python3 scripts/check_trust_policy.py --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
 
-      - name: Resolve PR and exact diff
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: subject-evidence
+          path: ${{ runner.temp }}/subject-evidence
+
+      - name: Resolve PR authorization
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
+          SUBJECT="$RUNNER_TEMP/subject-evidence/subject-evidence.json"
+          if [ ! -f "$SUBJECT" ]; then echo "subject evidence artifact missing"; exit 1; fi
+          if ! jq -e '.files | type == "array"' "$SUBJECT" >/dev/null; then echo "subject evidence files are invalid"; exit 1; fi
           PR=$(jq -r '.workflow_run.pull_requests[0].number // empty' "$GITHUB_EVENT_PATH")
           if [ -z "$PR" ]; then echo "no PR associated with run"; exit 1; fi
           PR_JSON=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/pulls/$PR")
           BASE=$(echo "$PR_JSON" | jq -r '.base.sha')
-          PR_HEAD=$(echo "$PR_JSON" | jq -r '.head.sha')
+          PR_HEAD=$(echo "$PR_JSON" | jq -r '.head["sha"]')
           PR_BASE_REF=$(echo "$PR_JSON" | jq -r '.base.ref')
           PR_HEAD_REPO=$(echo "$PR_JSON" | jq -r '.head.repo.full_name')
-          if [ "$PR_HEAD" != "$HEAD_SHA" ]; then echo "PR head moved; refusing stale verdict"; exit 1; fi
           if [ "$PR_BASE_REF" != "main" ]; then echo "PR base is not main; refusing"; exit 1; fi
           if [ "$PR_HEAD_REPO" != "${{ github.repository }}" ]; then echo "fork PR; refusing auto-merge"; exit 1; fi
-          echo "pr=$PR" >> "$GITHUB_OUTPUT"
-          echo "PR=$PR" >> "$GITHUB_ENV"
-          echo "BASE=$BASE" >> "$GITHUB_ENV"
-          echo "PR_HEAD_SHA=$PR_HEAD" >> "$GITHUB_ENV"
-          git fetch --no-tags --force origin "$BASE" "$PR_HEAD"
-          git cat-file -e "$BASE^{commit}"
-          git cat-file -e "$PR_HEAD^{commit}"
-          git diff --name-status -z --find-renames "$BASE" "$PR_HEAD" > "$RUNNER_TEMP/files.z"
-          python3 scripts/diff_paths.py --name-status "$RUNNER_TEMP/files.z" "$RUNNER_TEMP/files.json"
-          LOGICAL_FILES=$(jq 'length' "$RUNNER_TEMP/files.json")
+          SUBJECT_BASE=$(jq -r '.base_sha // empty' "$SUBJECT")
+          SUBJECT_HEAD=$(jq -r '.head_sha // empty' "$SUBJECT")
+          if [ "$SUBJECT_BASE" != "$BASE" ] || [ "$SUBJECT_HEAD" != "$PR_HEAD" ]; then
+            echo "subject evidence base/head mismatch"
+            exit 1
+          fi
+          LOGICAL_FILES=$(jq '.files | length' "$SUBJECT")
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '.changed_files')
           if [ "$LOGICAL_FILES" -ne "$CHANGED_FILES" ] || [ "$LOGICAL_FILES" -ge 3000 ]; then
             echo "PR file count mismatch or at cap: logical $LOGICAL_FILES vs API $CHANGED_FILES"
             exit 1
           fi
+          echo "pr=$PR" >> "$GITHUB_OUTPUT"
+          echo "head=$PR_HEAD" >> "$GITHUB_OUTPUT"
+          echo "PR=$PR" >> "$GITHUB_ENV"
+          echo "BASE=$BASE" >> "$GITHUB_ENV"
+          echo "PR_HEAD_SHA=$PR_HEAD" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -188,7 +207,7 @@ jobs:
         run: |
           PYTHONPATH=src python3 scripts/trusted_evidence.py \
             --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
-            --files "$RUNNER_TEMP/files.json" \
+            --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
             --repo "${{ github.repository }}" \
             --pr "$PR" \
             --base "$BASE" \
@@ -229,7 +248,7 @@ jobs:
           GH_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
           GH_APP_KEY: ${{ runner.temp }}/app.pem
           GH_REPO: ${{ github.repository }}
-          GH_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_HEAD_SHA: ${{ steps.pr.outputs.head }}
         run: |
           EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
           /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/report-signing-config.json" >/dev/null

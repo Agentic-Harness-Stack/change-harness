@@ -171,6 +171,44 @@ class AttestationValidationTests(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             attestation.seat = "reviewer-2"  # type: ignore[misc]
 
+    def test_key_id_is_optional_and_validated(self) -> None:
+        self.assertIsNone(make_attestation().key_id)
+        self.assertEqual(make_attestation(key_id="key-a").key_id, "key-a")
+        for value in ("", "   ", 5, b"key"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    make_attestation(key_id=value)
+
+
+class SeatBindingValidationTests(unittest.TestCase):
+    def test_key_id_is_optional_and_validated(self) -> None:
+        binding = SeatBinding(
+            "reviewer-1", "agent-alpha", "vendor-a", "model-a", "framework-a", "ctx-a"
+        )
+        self.assertIsNone(binding.key_id)
+        keyed = SeatBinding(
+            "reviewer-1",
+            "agent-alpha",
+            "vendor-a",
+            "model-a",
+            "framework-a",
+            "ctx-a",
+            key_id="key-a",
+        )
+        self.assertEqual(keyed.key_id, "key-a")
+        for value in ("", "   ", 5):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    SeatBinding(
+                        "reviewer-1",
+                        "agent-alpha",
+                        "vendor-a",
+                        "model-a",
+                        "framework-a",
+                        "ctx-a",
+                        key_id=value,
+                    )
+
 
 class QuorumPolicyValidationTests(unittest.TestCase):
     def test_requires_positive_integer_seats(self) -> None:
@@ -218,6 +256,30 @@ class VerifyQuorumTests(unittest.TestCase):
             [item.attestation_id for item in forward.accepted_attestations],
             [item.attestation_id for item in reverse.accepted_attestations],
         )
+
+    def test_authority_hash_changes_with_key_id(self) -> None:
+        unkeyed = verify(
+            [make_attestation(), make_attestation(**SECOND)], make_policy()
+        )
+        keyed = verify(
+            [
+                make_attestation(key_id="key-a"),
+                make_attestation(**SECOND, key_id="key-b"),
+            ],
+            make_policy(),
+        )
+        changed = verify(
+            [
+                make_attestation(key_id="key-c"),
+                make_attestation(**SECOND, key_id="key-b"),
+            ],
+            make_policy(),
+        )
+        self.assertTrue(unkeyed.ok)
+        self.assertTrue(keyed.ok)
+        self.assertTrue(changed.ok)
+        self.assertNotEqual(unkeyed.authority_set_hash, keyed.authority_set_hash)
+        self.assertNotEqual(keyed.authority_set_hash, changed.authority_set_hash)
 
     def test_rejects_shortfall(self) -> None:
         result = verify([make_attestation()], make_policy())
@@ -342,6 +404,67 @@ class VerifyQuorumTests(unittest.TestCase):
         result = verify([first, second], make_policy(), registry=registry, require_registry=True)
         self.assertFalse(result.ok)
         self.assertIn(REASON_UNTRUSTED_SEAT, [item.code for item in result.rejections])
+
+    def test_registry_key_id_must_match_attestation(self) -> None:
+        registry = SeatRegistry(
+            {
+                ("reviewer-1", "agent-alpha"): SeatBinding(
+                    "reviewer-1",
+                    "agent-alpha",
+                    "vendor-a",
+                    "model-a",
+                    "framework-a",
+                    "ctx-a",
+                    key_id="key-a",
+                ),
+                ("reviewer-2", "agent-beta"): SeatBinding(
+                    "reviewer-2",
+                    "agent-beta",
+                    "vendor-b",
+                    "model-b",
+                    "framework-b",
+                    "ctx-b",
+                    key_id="key-b",
+                ),
+            }
+        )
+        accepted = verify(
+            [
+                make_attestation(key_id="key-a"),
+                make_attestation(**SECOND, key_id="key-b"),
+            ],
+            make_policy(),
+            registry=registry,
+            require_registry=True,
+        )
+        self.assertTrue(accepted.ok)
+
+        mismatched = verify(
+            [
+                make_attestation(key_id="key-x"),
+                make_attestation(**SECOND, key_id="key-b"),
+            ],
+            make_policy(),
+            registry=registry,
+            require_registry=True,
+        )
+        self.assertFalse(mismatched.ok)
+        self.assertIn(
+            REASON_SEAT_BINDING_MISMATCH,
+            [item.code for item in mismatched.rejections],
+        )
+
+        omitted = verify(
+            [make_attestation(), make_attestation(**SECOND, key_id="key-b")],
+            make_policy(),
+            registry=registry,
+            require_registry=True,
+        )
+        self.assertFalse(omitted.ok)
+        self.assertIn(
+            REASON_SEAT_BINDING_MISMATCH,
+            [item.code for item in omitted.rejections],
+        )
 
     def test_registry_is_required_when_requested(self) -> None:
         with self.assertRaises(ValueError):

@@ -90,10 +90,22 @@ class RegistryLoadingTests(unittest.TestCase):
             dict(registry.bindings),
             {
                 ("reviewer-1", "agent-alpha"): SeatBinding(
-                    "reviewer-1", "agent-alpha", "vendor-a", "model-a", "framework-a", "ctx-a"
+                    "reviewer-1",
+                    "agent-alpha",
+                    "vendor-a",
+                    "model-a",
+                    "framework-a",
+                    "ctx-a",
+                    key_id="key-a",
                 ),
                 ("reviewer-2", "agent-beta"): SeatBinding(
-                    "reviewer-2", "agent-beta", "vendor-b", "model-b", "framework-b", "ctx-b"
+                    "reviewer-2",
+                    "agent-beta",
+                    "vendor-b",
+                    "model-b",
+                    "framework-b",
+                    "ctx-b",
+                    key_id="key-b",
                 ),
             },
         )
@@ -121,6 +133,42 @@ class RegistryLoadingTests(unittest.TestCase):
         self.assertIsInstance(registry.key_ids, MappingProxyType)
         with self.assertRaises(TypeError):
             registry.key_ids[("reviewer-1", "agent-alpha")] = "other"  # type: ignore[index]
+
+    def test_bindings_carry_key_id(self) -> None:
+        path = self.write_json(document(binding(key_id="key-a")))
+        registry = load_seat_registry(path)
+        loaded = registry.binding_for("reviewer-1", "agent-alpha")
+        assert loaded is not None
+        self.assertEqual(loaded.key_id, "key-a")
+
+    def test_missing_key_id_is_allowed(self) -> None:
+        path = self.write_json(document(binding()))
+        registry = load_seat_registry(path)
+        loaded = registry.binding_for("reviewer-1", "agent-alpha")
+        assert loaded is not None
+        self.assertIsNone(loaded.key_id)
+        self.assertEqual(dict(registry.key_ids), {})
+
+    def test_rejects_duplicate_key_id_across_bindings(self) -> None:
+        data = document(
+            binding(key_id="shared-key"),
+            binding(seat="reviewer-2", principal="agent-beta", key_id="shared-key"),
+        )
+        with self.assertRaises(SeatRegistryError):
+            load_seat_registry(self.write_json(data, name="duplicate-key.json"))
+
+    def test_allows_distinct_key_ids(self) -> None:
+        path = self.write_json(
+            document(
+                binding(key_id="key-a"),
+                binding(seat="reviewer-2", principal="agent-beta", key_id="key-b"),
+            )
+        )
+        registry = load_seat_registry(path)
+        self.assertEqual(
+            {item.key_id for item in registry.bindings.values()},
+            {"key-a", "key-b"},
+        )
 
     def test_allows_same_principal_in_different_seats(self) -> None:
         path = self.write_json(
@@ -174,6 +222,8 @@ class RegistryLoadingTests(unittest.TestCase):
             "unknown-binding-field": document({**binding(), "nickname": "x"}),
             "null-key-id": document(binding(key_id=None)),
             "empty-key-id": document(binding(key_id="")),
+            "whitespace-key-id": document(binding(key_id="   ")),
+            "non-string-key-id": document(binding(key_id=5)),
         }
         for name, data in cases.items():
             with self.subTest(case=name):
@@ -192,6 +242,43 @@ class RegistryLoadingTests(unittest.TestCase):
 
     def test_error_is_a_value_error(self) -> None:
         self.assertTrue(issubclass(SeatRegistryError, ValueError))
+
+
+class SeatRegistryFromDictTests(unittest.TestCase):
+    def test_preserves_key_id(self) -> None:
+        registry = SeatRegistry.from_dict(
+            {"bindings": [binding(key_id="key-a")]}
+        )
+        loaded = registry.binding_for("reviewer-1", "agent-alpha")
+        assert loaded is not None
+        self.assertEqual(loaded.key_id, "key-a")
+
+    def test_missing_key_id_is_allowed(self) -> None:
+        registry = SeatRegistry.from_dict({"bindings": [binding()]})
+        loaded = registry.binding_for("reviewer-1", "agent-alpha")
+        assert loaded is not None
+        self.assertIsNone(loaded.key_id)
+
+    def test_rejects_malformed_key_id(self) -> None:
+        for value in (None, "", "   ", 5):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    SeatRegistry.from_dict({"bindings": [binding(key_id=value)]})
+
+    def test_rejects_duplicate_key_id_across_bindings(self) -> None:
+        with self.assertRaises(ValueError):
+            SeatRegistry.from_dict(
+                {
+                    "bindings": [
+                        binding(key_id="shared-key"),
+                        binding(
+                            seat="reviewer-2",
+                            principal="agent-beta",
+                            key_id="shared-key",
+                        ),
+                    ]
+                }
+            )
 
 
 class ExampleRegistryTests(unittest.TestCase):

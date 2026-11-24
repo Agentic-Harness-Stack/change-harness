@@ -73,6 +73,125 @@ jobs:
         run: echo materialize
 '''
 
+PR_HEAD_IN_ENV = '''\
+name: pr-head-env
+on:
+  pull_request:
+jobs:
+  privileged:
+    runs-on: ubuntu-latest
+    environment: admission
+    steps:
+      - name: fetch head
+        env:
+          HEAD: ${{ %s }}
+        run: git fetch origin "$HEAD"
+'''
+
+PR_HEAD_IN_RUN = '''\
+name: pr-head-run
+on:
+  pull_request:
+jobs:
+  privileged:
+    runs-on: ubuntu-latest
+    environment: admission
+    steps:
+      - name: checkout head in shell
+        run: git checkout ${{ %s }}
+'''
+
+PR_HEAD_IN_WITH = '''\
+name: pr-head-with
+on:
+  pull_request:
+jobs:
+  privileged:
+    runs-on: ubuntu-latest
+    environment: admission
+    steps:
+      - uses: some/action@v1
+        with:
+          ref: ${{ %s }}
+'''
+
+PR_HEAD_KEYLESS = '''\
+name: keyless
+on:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: git checkout ${{ github.event.pull_request.head.sha }}
+'''
+
+DYNAMIC_SECRET_FORMAT = '''\
+name: dynamic-secret-format
+on:
+  pull_request:
+jobs:
+  privileged:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ${{ secrets[format('CHANGE_HARNESS_{0}', 'APP_PRIVATE_KEY')] }}
+'''
+
+DYNAMIC_SECRET_INDEX = '''\
+name: dynamic-secret-index
+on:
+  pull_request:
+jobs:
+  privileged:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ${{ secrets[env.SECRET_NAME] }}
+'''
+
+BRACKET_SECRET = '''\
+name: bracket-secret
+on:
+  pull_request:
+jobs:
+  privileged:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ${{ secrets['CHANGE_HARNESS_APP_PRIVATE_KEY'] }}
+'''
+
+WILDCARD_SECRET = '''\
+name: wildcard-secret
+on:
+  pull_request:
+jobs:
+  privileged:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ${{ secrets.foo_CHANGE_HARNESS_bar }}
+'''
+
+UNRELATED_SECRET = '''\
+name: unrelated-secret
+on:
+  pull_request:
+jobs:
+  plain:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ${{ secrets.SOME_OTHER_TOKEN }}
+'''
+
+ADMISSION_DYNAMIC_SECRET = '''\
+name: allowed-dynamic-secret
+on:
+  pull_request:
+jobs:
+  privileged:
+    runs-on: ubuntu-latest
+    environment: admission
+    steps:
+      - run: echo ${{ secrets[format('CHANGE_HARNESS_{0}', 'APP_PRIVATE_KEY')] }}
+'''
 MALFORMED = '''\
 name: broken
 on:
@@ -167,11 +286,15 @@ class WorkflowBoundaryTests(unittest.TestCase):
             self.assertIn('FAIL .github/workflows/target.yml:3:', result.stdout)
             self.assertIn('pull_request_target', result.stdout)
 
-    def test_environment_job_pr_head_checkout_fails(self) -> None:
+    def test_environment_job_pr_head_reference_fails(self) -> None:
         cases = (
             ('github.event.pull_request.head.sha', 'github.event.pull_request.head'),
+            ('github.event.workflow_run.head_sha', 'workflow_run.head_sha'),
+            ('github.event.workflow_run.pull_requests[0].head.sha', 'head.sha'),
             ('head.sha', 'head.sha'),
             ('refs/pull/42/merge', 'refs/pull'),
+            ('pull/42/head', 'pull/<n>/head|merge'),
+            ('pull/42/merge', 'pull/<n>/head|merge'),
         )
         for ref, expected_pattern in cases:
             with self.subTest(ref=ref):
@@ -181,8 +304,69 @@ class WorkflowBoundaryTests(unittest.TestCase):
                     result = run_checker(root)
                     self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                     self.assertIn('FAIL .github/workflows/pr-head.yml:11:', result.stdout)
-                    self.assertIn('checks out PR head/ref', result.stdout)
+                    self.assertIn('checks out or references PR head/ref', result.stdout)
                     self.assertIn(expected_pattern, result.stdout)
+
+    def test_environment_job_pr_head_reference_outside_checkout_fails(self) -> None:
+        cases = (
+            ('env', PR_HEAD_IN_ENV, 'github.event.workflow_run.head_sha', 'workflow_run.head_sha'),
+            ('run', PR_HEAD_IN_RUN, 'github.event.pull_request.head.sha', 'github.event.pull_request.head'),
+            ('with', PR_HEAD_IN_WITH, 'github.event.workflow_run.head_sha', 'workflow_run.head_sha'),
+            ('run-refs', PR_HEAD_IN_RUN, 'refs/pull/42/merge', 'refs/pull'),
+            ('run-pull', PR_HEAD_IN_RUN, 'pull/42/head', 'pull/<n>/head|merge'),
+        )
+        for name, template, ref, expected_pattern in cases:
+            with self.subTest(case=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    write_workflow(root, 'pr-head.yml', template % ref)
+                    result = run_checker(root)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn('FAIL .github/workflows/pr-head.yml:', result.stdout)
+                    self.assertIn('checks out or references PR head/ref', result.stdout)
+                    self.assertIn(expected_pattern, result.stdout)
+
+    def test_keyless_job_pr_head_reference_is_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_workflow(root, 'keyless.yml', PR_HEAD_KEYLESS)
+            result = run_checker(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('PASS .github/workflows/keyless.yml', result.stdout)
+
+    def test_dynamic_secret_access_requires_environment(self) -> None:
+        cases = (
+            ('format', DYNAMIC_SECRET_FORMAT, 'dynamic secrets[...]'),
+            ('index', DYNAMIC_SECRET_INDEX, 'dynamic secrets[...]'),
+            ('bracket', BRACKET_SECRET, 'dynamic secrets[...]'),
+            ('wildcard', WILDCARD_SECRET, 'secrets.CHANGE_HARNESS_*'),
+        )
+        for name, body, expected_label in cases:
+            with self.subTest(case=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    write_workflow(root, 'dynamic.yml', body)
+                    result = run_checker(root)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn('FAIL .github/workflows/dynamic.yml:5:', result.stdout)
+                    self.assertIn('no job-level environment', result.stdout)
+                    self.assertIn(expected_label, result.stdout)
+
+    def test_unrelated_secret_is_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_workflow(root, 'unrelated.yml', UNRELATED_SECRET)
+            result = run_checker(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('PASS .github/workflows/unrelated.yml', result.stdout)
+
+    def test_dynamic_secret_access_is_allowed_in_admission(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_workflow(root, 'allowed-dynamic.yml', ADMISSION_DYNAMIC_SECRET)
+            result = run_checker(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('PASS .github/workflows/allowed-dynamic.yml', result.stdout)
 
     def test_malformed_yaml_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

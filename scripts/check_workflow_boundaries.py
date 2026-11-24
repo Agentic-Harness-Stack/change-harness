@@ -16,8 +16,15 @@ from pathlib import Path
 from typing import Any, Iterator
 
 DEFAULT_ENVIRONMENT = 'admission'
-SECRET_PATTERN = re.compile(r'secrets\s*\.\s*CHANGE_HARNESS_[A-Za-z0-9_]+')
-PR_HEAD_PATTERNS = ('github.event.pull_request.head', 'head.sha', 'refs/pull')
+_SECRET_DOT = re.compile(r'secrets\s*\.\s*([A-Za-z0-9_]*)', re.IGNORECASE)
+_SECRET_SUBSCRIPT = re.compile(r'secrets\s*\[', re.IGNORECASE)
+PR_HEAD_PATTERNS = (
+    'github.event.pull_request.head',
+    'workflow_run.head_sha',
+    'head.sha',
+    'refs/pull',
+)
+PR_HEAD_REF_PATTERN = re.compile(r'pull/\d+/(?:head|merge)\b')
 PYYAML_AVAILABLE = importlib.util.find_spec('yaml') is not None
 _BLOCK_MARKER = re.compile(r'^[|>](?:[+-][1-9]?|[1-9][+-]?)?$')
 _QUOTE_START = ' :- [{,'
@@ -539,6 +546,15 @@ def _parser_guidance() -> str:
     return 'PyYAML is unavailable; install it (pip install PyYAML) for an independent manual cross-check. The guard fails closed and does not guess.'
 
 
+def _secret_reference(value: str) -> str | None:
+    if _SECRET_SUBSCRIPT.search(value):
+        return 'dynamic secrets[...]'
+    for match in _SECRET_DOT.finditer(value):
+        if 'CHANGE_HARNESS' in match.group(1).upper():
+            return 'secrets.CHANGE_HARNESS_*'
+    return None
+
+
 def _environment_name(value: Any) -> str | None:
     if isinstance(value, str):
         return value
@@ -549,36 +565,39 @@ def _environment_name(value: Any) -> str | None:
     return None
 
 
-def _check_environment_checkouts(path: Path, job_name: str, job: _Map) -> list[Finding]:
+def _pr_head_pattern(value: str) -> str | None:
+    for pattern in PR_HEAD_PATTERNS:
+        if pattern in value:
+            return pattern
+    if PR_HEAD_REF_PATTERN.search(value):
+        return 'pull/<n>/head|merge'
+    return None
+
+
+def _check_environment_pr_head(path: Path, job_name: str, job: _Map) -> list[Finding]:
     findings: list[Finding] = []
     steps = job.get('steps')
-    if steps is None:
-        return findings
-    if not isinstance(steps, _List):
+    if steps is not None and not isinstance(steps, _List):
         line = job.key_lines.get('steps', job.line)
         findings.append(Finding(path, line, f'job {job_name!r} has a job-level environment but steps is not a sequence; cannot verify checkout refs'))
-        return findings
-    seen: set[tuple[int, str]] = set()
-    for index, step in enumerate(steps):
-        step_line = steps.item_lines[index] if index < len(steps.item_lines) else steps.line
-        if not isinstance(step, _Map):
-            findings.append(Finding(path, step_line, f'job {job_name!r} has a job-level environment but a step is not a mapping; cannot verify checkout refs'))
-            continue
-        uses = step.get('uses')
-        if not isinstance(uses, str) or not uses.lower().startswith('actions/checkout'):
-            continue
-        for text, line in _walk(step, step.line):
-            if not isinstance(text, str):
+    elif isinstance(steps, _List):
+        for index, step in enumerate(steps):
+            if isinstance(step, _Map):
                 continue
-            for pattern in PR_HEAD_PATTERNS:
-                if pattern not in text:
-                    continue
-                marker = (line, pattern)
-                if marker in seen:
-                    break
-                seen.add(marker)
-                findings.append(Finding(path, line, f'job {job_name!r} has a job-level environment but checks out PR head/ref via {pattern!r}'))
-                break
+            step_line = steps.item_lines[index] if index < len(steps.item_lines) else steps.line
+            findings.append(Finding(path, step_line, f'job {job_name!r} has a job-level environment but a step is not a mapping; cannot verify checkout refs'))
+    seen: set[tuple[int, str]] = set()
+    for value, line in _walk(job, job.line):
+        if not isinstance(value, str):
+            continue
+        pattern = _pr_head_pattern(value)
+        if pattern is None:
+            continue
+        marker = (line, pattern)
+        if marker in seen:
+            continue
+        seen.add(marker)
+        findings.append(Finding(path, line, f'job {job_name!r} has a job-level environment but checks out or references PR head/ref via {pattern!r}'))
     return findings
 
 
@@ -613,21 +632,24 @@ def check_workflow(path: Path, environment: str = DEFAULT_ENVIRONMENT) -> list[F
         if not isinstance(job, _Map):
             findings.append(Finding(path, job_line, f'job {job_name!r} is not a mapping; cannot verify'))
             continue
-        secret_refs = [
-            line
-            for value, line in _walk(job, job_line)
-            if isinstance(value, str) and SECRET_PATTERN.search(value)
-        ]
+        secret_labels: list[str] = []
+        for value, _line in _walk(job, job_line):
+            if not isinstance(value, str):
+                continue
+            label = _secret_reference(value)
+            if label is not None and label not in secret_labels:
+                secret_labels.append(label)
         has_environment = 'environment' in job
         environment_line = job.key_lines.get('environment', job_line)
         actual_environment = _environment_name(job.get('environment')) if has_environment else None
-        if secret_refs:
+        if secret_labels:
+            labels = ' and '.join(secret_labels)
             if not has_environment:
-                findings.append(Finding(path, job_line, f'job {job_name!r} references secrets.CHANGE_HARNESS_* but has no job-level environment (expected {environment!r})'))
+                findings.append(Finding(path, job_line, f'job {job_name!r} references {labels} but has no job-level environment (expected {environment!r})'))
             elif actual_environment != environment:
-                findings.append(Finding(path, environment_line, f'job {job_name!r} references secrets.CHANGE_HARNESS_* but job-level environment is {actual_environment!r}, expected {environment!r}'))
+                findings.append(Finding(path, environment_line, f'job {job_name!r} references {labels} but job-level environment is {actual_environment!r}, expected {environment!r}'))
         if has_environment:
-            findings.extend(_check_environment_checkouts(path, job_name, job))
+            findings.extend(_check_environment_pr_head(path, job_name, job))
     return sorted(findings, key=lambda item: (item.line, item.message))
 
 

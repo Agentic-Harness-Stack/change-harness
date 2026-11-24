@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -27,6 +28,150 @@ DEFAULT_ADMISSION_PROFILE = (
     Path(__file__).resolve().parents[1] / "profiles" / "change-harness.json"
 )
 SHADOW_AUTHOR = "service:change-harness"
+
+
+SUBJECT_EVIDENCE_SCHEMA = "change-harness/subject-evidence/v0.1"
+_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_PATCH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_STATUS_RE = re.compile(r"^[ACDMRTUXB](?:\d+)?$")
+
+
+def subject_evidence_required(environ: dict[str, str] | None = None) -> bool:
+    """Return True when CI must supply a keyless subject-evidence artifact."""
+
+    env = os.environ if environ is None else environ
+    if env.get("CHANGE_HARNESS_REQUIRE_SUBJECT_EVIDENCE", "").lower() in {"1", "true", "yes"}:
+        return True
+    if env.get("GITHUB_ACTIONS", "").lower() == "true":
+        return True
+    return env.get("CI", "").lower() in {"1", "true", "yes"}
+
+
+def subject_paths(files: object) -> list[str]:
+    """Return every logical path named by subject or legacy file records."""
+
+    paths: list[str] = []
+    if not isinstance(files, list):
+        return paths
+    for item in files:
+        if not isinstance(item, dict):
+            continue
+        path = item.get("path") or item.get("filename")
+        previous = item.get("previous_filename")
+        if isinstance(path, str) and path:
+            paths.append(path)
+        if isinstance(previous, str) and previous:
+            paths.append(previous)
+    return paths
+
+
+def validate_subject_evidence(subject: object, *, base: str, head: str) -> list[str]:
+    """Validate keyless subject evidence before it replaces git diff/fetch."""
+
+    errors: list[str] = []
+    if not isinstance(subject, dict):
+        return ["subject evidence is not a JSON object"]
+    if "schema" in subject and subject.get("schema") != SUBJECT_EVIDENCE_SCHEMA:
+        errors.append("subject evidence schema mismatch")
+    if subject.get("base_sha") != base:
+        errors.append("subject evidence base mismatch")
+    if subject.get("head_sha") != head:
+        errors.append("subject evidence head mismatch")
+    tree = subject.get("tree_sha")
+    if not isinstance(tree, str) or not _SHA_RE.fullmatch(tree):
+        errors.append("subject evidence tree_sha is invalid")
+    patch = subject.get("patch_digest")
+    if not isinstance(patch, str) or not _PATCH_RE.fullmatch(patch):
+        errors.append("subject evidence patch_digest is invalid")
+    files = subject.get("files")
+    if not isinstance(files, list):
+        errors.append("subject evidence files must be a list")
+        return errors
+    if not files:
+        errors.append("subject evidence files must not be empty")
+    seen: set[str] = set()
+    for index, item in enumerate(files):
+        if not isinstance(item, dict):
+            errors.append(f"subject evidence files[{index}] is not an object")
+            continue
+        path = item.get("path")
+        status = item.get("status")
+        previous = item.get("previous_filename")
+        if not isinstance(path, str) or not path:
+            errors.append(f"subject evidence files[{index}] path is invalid")
+        elif path in seen:
+            errors.append(f"subject evidence files[{index}] path is duplicated")
+        else:
+            seen.add(path)
+        if not isinstance(status, str) or not _STATUS_RE.fullmatch(status):
+            errors.append(f"subject evidence files[{index}] status is invalid")
+        elif status[:1] in {"R", "C"} and not isinstance(previous, str):
+            errors.append(
+                f"subject evidence files[{index}] previous_filename is required"
+            )
+        if previous is not None and (not isinstance(previous, str) or not previous):
+            errors.append(
+                f"subject evidence files[{index}] previous_filename is invalid"
+            )
+    return errors
+
+
+def load_subject_evidence(
+    path: Path | str, *, base: str, head: str
+) -> tuple[list[str], dict | None]:
+    """Load and validate a keyless subject-evidence artifact."""
+
+    try:
+        subject = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return [f"subject evidence invalid: {exc}"], None
+    errors = validate_subject_evidence(subject, base=base, head=head)
+    if errors:
+        return errors, None
+    return [], subject
+
+
+def validate_raw_subject(raw_subject: object, subject: dict) -> list[str]:
+    """Reject raw evidence whose claimed tree or patch disagrees with the artifact."""
+
+    errors: list[str] = []
+    if not isinstance(raw_subject, dict):
+        return ["raw evidence subject is missing"]
+    raw_tree = raw_subject.get("tree_sha")
+    if not isinstance(raw_tree, str) or raw_tree != subject.get("tree_sha"):
+        errors.append("raw evidence tree does not match subject evidence")
+    raw_patch = raw_subject.get("patch_digest")
+    if not isinstance(raw_patch, str) or raw_patch != subject.get("patch_digest"):
+        errors.append("raw evidence patch does not match subject evidence")
+    return errors
+
+
+def _git_subject(base: str, head: str) -> tuple[str, str]:
+    """Local/test-only fallback; the CI path must not run git diff or fetch."""
+
+    tree = ""
+    patch = ""
+    try:
+        tree = subprocess.run(
+            ["git", "rev-parse", f"{head}^{{tree}}"],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        tree = ""
+    try:
+        patch = "sha256:" + hashlib.sha256(
+            subprocess.run(
+                ["git", "diff", "--binary", "--no-ext-diff", base, head],
+                check=True,
+                capture_output=True,
+            ).stdout
+        ).hexdigest()
+    except (OSError, subprocess.CalledProcessError):
+        patch = ""
+    return tree, patch
 
 
 def parse_tests(output: str, returncode: int) -> dict:
@@ -474,7 +619,8 @@ def admission_shadow(
 def main() -> int:
     parser = argparse.ArgumentParser(prog="trusted-evidence")
     parser.add_argument("--raw", required=True, type=Path)
-    parser.add_argument("--files", required=True, type=Path)
+    parser.add_argument("--files", type=Path)
+    parser.add_argument("--subject-evidence", type=Path)
     parser.add_argument("--repo", required=True)
     parser.add_argument("--pr", required=True)
     parser.add_argument("--base", required=True)
@@ -489,19 +635,51 @@ def main() -> int:
     args = parser.parse_args()
 
     raw = json.loads(args.raw.read_text(encoding="utf-8-sig"))
-    files = json.loads(args.files.read_text(encoding="utf-8-sig"))
-    paths = []
-    for item in files:
-        if item.get("filename"):
-            paths.append(item["filename"])
-        if item.get("previous_filename"):
-            paths.append(item["previous_filename"])
     errors: list[str] = []
+    subject_artifact: dict | None = None
+    files: object = []
+    requires_subject = subject_evidence_required()
+
+    if args.subject_evidence is not None:
+        subject_errors, subject_artifact = load_subject_evidence(
+            args.subject_evidence, base=args.base, head=args.head
+        )
+        errors.extend(subject_errors)
+    elif args.files is not None:
+        if requires_subject:
+            errors.append("subject evidence is required in CI")
+        try:
+            files = json.loads(args.files.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as exc:
+            errors.append(f"file list invalid: {exc}")
+    else:
+        errors.append("either --subject-evidence or --files is required")
+
+    if subject_artifact is not None:
+        files = subject_artifact["files"]
+        actual_tree = subject_artifact["tree_sha"]
+        actual_patch = subject_artifact["patch_digest"]
+    else:
+        actual_tree = ""
+        actual_patch = ""
+        if args.subject_evidence is None and args.files is not None and not requires_subject:
+            actual_tree, actual_patch = _git_subject(args.base, args.head)
+            if not actual_tree:
+                errors.append("trusted verifier could not resolve the head tree")
+            if not actual_patch:
+                errors.append("trusted verifier could not compute the patch digest")
+
+    paths = subject_paths(files)
     subject = raw.get("subject", {})
     if raw.get("repo") != args.repo:
         errors.append("raw evidence repo mismatch")
-    if subject.get("base_sha") != args.base or subject.get("head_sha") != args.head:
-        errors.append("raw evidence base/head mismatch")
+    if not isinstance(subject, dict):
+        errors.append("raw evidence subject is missing")
+    else:
+        if subject.get("base_sha") != args.base or subject.get("head_sha") != args.head:
+            errors.append("raw evidence base/head mismatch")
+        if subject_artifact is not None:
+            errors.extend(validate_raw_subject(subject, subject_artifact))
     if raw.get("verdict") != "PASS":
         errors.append("raw evidence verdict is not PASS")
     if raw.get("change_id") != args.pr:
@@ -511,29 +689,6 @@ def main() -> int:
         errors.append("raw evidence lacks verified OIDC provenance")
     elif oidc.get("repository") != args.repo:
         errors.append("raw evidence OIDC repository mismatch")
-    try:
-        actual_tree = subprocess.run(
-            ["git", "rev-parse", f"{args.head}^{{tree}}"],
-            check=True,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        actual_tree = ""
-    if not actual_tree:
-        errors.append("trusted verifier could not resolve the head tree")
-    try:
-        actual_patch = "sha256:" + hashlib.sha256(
-            subprocess.run(
-                ["git", "diff", "--binary", args.base, args.head],
-                check=True,
-                capture_output=True,
-            ).stdout
-        ).hexdigest()
-    except (OSError, subprocess.CalledProcessError):
-        actual_patch = ""
-        errors.append("trusted verifier could not compute the patch digest")
     policy = load_policy(args.policy)
     decision = classify(paths, policy)
     if decision["risk"] != "R0":
