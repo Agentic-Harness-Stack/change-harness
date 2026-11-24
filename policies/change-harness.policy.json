@@ -11,6 +11,7 @@
     "root/**",
     ".github/**",
     "scripts/**",
+    "hidden_tests/**",
     "spec/**",
     "policies/**",
     "profiles/**",
