@@ -7,19 +7,21 @@ the templates, schemas, ceremony scripts, and validators; it does not ship a roo
 can inherit. Copying this project's live `root/**` gives you a trust anchor whose
 private key you do not hold.
 
-Two capabilities referenced below are **target, not implemented at this HEAD**:
+One capability referenced below is **target, not implemented at this HEAD**:
 
-- `scripts/init_consumer_root.py` (one-command scaffold);
-- `--root-dir` on `scripts/check_trust_policy.py` and in the workflows.
+- `scripts/init_consumer_root.py` (one-command scaffold).
 
-Until they land, follow the manual steps and keep the repository layout
+The validator takes an explicit root directory. It no longer infers the repository
+root from the location of `gates.lock`, and it fails closed when the directory is
+missing or when `gates.lock` sits outside it:
 
-```text
-<your-repo>/root/gates.lock
+```bash
+python3 scripts/check_trust_policy.py --root-dir . ...
 ```
 
-because `scripts/check_trust_policy.py:251` still derives the repository root as two
-levels above `gates.lock`.
+Pass `--root-dir` to the checkout you are validating. A consumer tree therefore keeps
+any layout it likes; nothing depends on `root/gates.lock` being exactly two levels below
+the working directory.
 
 ## What you are creating
 
@@ -135,6 +137,7 @@ values from its output:
 
 ```bash
 python3 scripts/check_trust_policy.py \
+  --root-dir . \
   --policy root/trust-policy.json \
   --gates root/gates.lock \
   --trustees root/trustees.yaml \

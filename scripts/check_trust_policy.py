@@ -241,6 +241,7 @@ def gate_digest(text: str, name: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="check-trust-policy")
+    parser.add_argument("--root-dir", required=True, type=Path)
     parser.add_argument("--policy", required=True, type=Path)
     parser.add_argument("--gates", required=True, type=Path)
     parser.add_argument("--evidence-pub", required=True, type=Path)
@@ -248,7 +249,14 @@ def main() -> int:
     parser.add_argument("--trustees", required=True, type=Path)
     parser.add_argument("--now")
     args = parser.parse_args()
-    repo = args.gates.resolve().parent.parent
+    repo = args.root_dir.resolve()
+    if not repo.is_dir():
+        raise SystemExit(f"root-dir is not a directory: {repo}")
+    gates_path = args.gates.resolve()
+    try:
+        gates_path.relative_to(repo)
+    except ValueError:
+        raise SystemExit(f"gates lock is outside root-dir: {gates_path}") from None
     policy = json.loads(args.policy.read_text(encoding="utf-8"))
     gates = args.gates.read_text(encoding="utf-8")
     change_policy_path = repo / "policies/change-harness.policy.json"

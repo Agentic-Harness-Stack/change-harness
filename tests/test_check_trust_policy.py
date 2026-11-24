@@ -54,24 +54,28 @@ def git_add_all(root: Path) -> None:
     subprocess.run([*GIT, "-C", str(root), "add", "-A"], check=True)
 
 
-def run_check(root: Path) -> subprocess.CompletedProcess[str]:
+def run_check_raw(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [
-            sys.executable,
-            str(SCRIPT),
-            "--policy",
-            str(root / "root/trust-policy.json"),
-            "--gates",
-            str(root / "root/gates.lock"),
-            "--trustees",
-            str(root / "root/trustees.yaml"),
-            "--evidence-pub",
-            str(root / "root/trusted-evidence.pub"),
-            "--permit-pub",
-            str(root / "root/trusted-permit.pub"),
-        ],
+        [sys.executable, str(SCRIPT), *args],
         capture_output=True,
         text=True,
+    )
+
+
+def run_check(root: Path) -> subprocess.CompletedProcess[str]:
+    return run_check_raw(
+        "--root-dir",
+        str(root),
+        "--policy",
+        str(root / "root/trust-policy.json"),
+        "--gates",
+        str(root / "root/gates.lock"),
+        "--trustees",
+        str(root / "root/trustees.yaml"),
+        "--evidence-pub",
+        str(root / "root/trusted-evidence.pub"),
+        "--permit-pub",
+        str(root / "root/trusted-permit.pub"),
     )
 
 
@@ -113,6 +117,39 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
         result = run_check(self.root)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('"ok": true', result.stdout)
+
+    def root_args(self, root_dir: Path) -> tuple[str, ...]:
+        return (
+            "--root-dir",
+            str(root_dir),
+            "--policy",
+            str(self.root / "root/trust-policy.json"),
+            "--gates",
+            str(self.root / "root/gates.lock"),
+            "--trustees",
+            str(self.root / "root/trustees.yaml"),
+            "--evidence-pub",
+            str(self.root / "root/trusted-evidence.pub"),
+            "--permit-pub",
+            str(self.root / "root/trusted-permit.pub"),
+        )
+
+    def test_root_dir_is_required(self) -> None:
+        result = run_check_raw(*self.root_args(self.root)[2:])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--root-dir", result.stderr)
+
+    def test_root_dir_must_exist(self) -> None:
+        result = run_check_raw(*self.root_args(self.root / "missing"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a directory", result.stderr)
+
+    def test_gates_outside_root_dir_is_rejected(self) -> None:
+        elsewhere = self.root / "nested"
+        elsewhere.mkdir()
+        result = run_check_raw(*self.root_args(elsewhere))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("outside root-dir", result.stderr)
 
     def test_modified_script_fails(self) -> None:
         target = self.root / "scripts/check_plan.py"

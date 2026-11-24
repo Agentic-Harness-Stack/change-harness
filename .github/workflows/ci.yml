@@ -28,4 +28,4 @@ jobs:
       - name: Plan check
         run: python3 scripts/check_plan.py
       - name: Trust policy check
-        run: python3 scripts/check_trust_policy.py --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
+        run: python3 scripts/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
