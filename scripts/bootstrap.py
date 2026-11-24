@@ -4,7 +4,8 @@ The script creates the `admission` environment when it is missing, preserves
 existing reviewer and wait-timer settings, reconciles only custom deployment
 branch policies to `main`, uploads the known CHANGE_HARNESS_* environment
 secrets, and optionally removes the matching repository-scoped secrets after
-every environment upload and name verification succeeds.
+every environment upload and name verification succeeds and the workflow
+boundary guard passes.
 
 Secret values are read from one file per secret, an interactive getpass prompt,
 or are sealed for GitHub with PyNaCl. Values are never printed and never added
@@ -23,6 +24,7 @@ import getpass
 import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -315,6 +317,62 @@ def _require_nonempty(secret_name: str, value: str) -> str:
     return value
 
 
+WORKFLOW_GUARD_TIMEOUT_SECONDS = 120
+
+
+def _workflow_guard_detail(returncode: int, stdout: str, stderr: str) -> str:
+    for line in (stdout + "\n" + stderr).splitlines():
+        stripped = line.strip()
+        if stripped.startswith("FAIL"):
+            return stripped[:240]
+    return f"exit status {returncode}"
+
+
+def run_workflow_boundary_guard(environment: str, root: Path | None = None) -> None:
+    """Run the repository workflow-boundary guard and fail closed on non-zero.
+
+    The guard is read-only. A failing, missing, or unrunnable guard refuses
+    repository secret deletion; it never deletes a secret on its own.
+    """
+    repository_root = Path(__file__).resolve().parents[1] if root is None else root
+    script = repository_root / "scripts" / "check_workflow_boundaries.py"
+    if not script.is_file():
+        raise BootstrapError(
+            "workflow boundary guard script is missing; refusing to delete repository secrets"
+        )
+    command = [
+        sys.executable,
+        str(script),
+        "--root",
+        str(repository_root),
+        "--environment",
+        environment,
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=WORKFLOW_GUARD_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise BootstrapError(
+            "workflow boundary guard timed out; refusing to delete repository secrets"
+        ) from None
+    except OSError:
+        raise BootstrapError(
+            "workflow boundary guard could not run; refusing to delete repository secrets"
+        ) from None
+    if completed.returncode != 0:
+        detail = _workflow_guard_detail(
+            completed.returncode, completed.stdout or "", completed.stderr or ""
+        )
+        raise BootstrapError(
+            "workflow boundary guard failed; refusing to delete repository secrets"
+            + (f": {detail}" if detail else "")
+        )
+
+
 def _collect_secret_values(
     files: Mapping[str, Path], prompter: Callable[[str], str]
 ) -> dict[str, str]:
@@ -337,6 +395,7 @@ class Bootstrap:
         *,
         sealer: SecretSealer | None = None,
         prompter: Callable[[str], str] | None = None,
+        workflow_guard: Callable[[], None] | None = None,
         output: Callable[[str], None] | None = None,
         environ: Mapping[str, str] | None = None,
     ) -> None:
@@ -344,6 +403,7 @@ class Bootstrap:
         self._transport = transport
         self._sealer = sealer
         self._prompter = prompter if prompter is not None else _getpass_prompt
+        self._workflow_guard = workflow_guard
         self._output = output if output is not None else print
         self._environ = environ if environ is not None else os.environ
 
@@ -379,6 +439,7 @@ class Bootstrap:
         self._upload_environment_secrets(environment_url, token, values, sealer)
         self._verify_environment_secrets(environment_url, token)
         if self._options.delete_repo_secrets:
+            self._require_workflow_guard(environment)
             self._delete_repository_secrets(api_base, repository, token)
             self._verify_repository_secrets(api_base, repository, token)
 
@@ -419,6 +480,10 @@ class Bootstrap:
                     _require_nonempty(name, "")
                 self._emit(f"dry-run: would upload environment secret {name}")
         if self._options.delete_repo_secrets:
+            self._emit(
+                "dry-run: would run the workflow boundary guard before deleting "
+                "repository secrets"
+            )
             for name in SECRET_NAMES:
                 self._emit(f"dry-run: would delete repository secret {name}")
         self._emit("dry-run: no network writes performed")
@@ -583,6 +648,19 @@ class Bootstrap:
             self._expect(response, "PUT", secret_url, frozenset({200, 201, 204}))
             self._emit(f"uploaded environment secret {name}")
 
+    def _require_workflow_guard(self, environment: str) -> None:
+        if self._workflow_guard is None:
+            run_workflow_boundary_guard(environment)
+            return
+        try:
+            self._workflow_guard()
+        except BootstrapError:
+            raise
+        except Exception:
+            raise BootstrapError(
+                "workflow boundary guard failed; refusing to delete repository secrets"
+            ) from None
+
     def _delete_repository_secrets(
         self, api_base: str, repository: str, token: str
     ) -> None:
@@ -632,6 +710,7 @@ def run_bootstrap(
     *,
     sealer: SecretSealer | None = None,
     prompter: Callable[[str], str] | None = None,
+    workflow_guard: Callable[[], None] | None = None,
     output: Callable[[str], None] | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> None:
@@ -640,6 +719,7 @@ def run_bootstrap(
         transport,
         sealer=sealer,
         prompter=prompter,
+        workflow_guard=workflow_guard,
         output=output,
         environ=environ,
     ).run()
@@ -684,6 +764,7 @@ def main(
     transport: HttpTransport | None = None,
     sealer: SecretSealer | None = None,
     prompter: Callable[[str], str] | None = None,
+    workflow_guard: Callable[[], None] | None = None,
     output: Callable[[str], None] | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> int:
@@ -703,6 +784,7 @@ def main(
             transport if transport is not None else UrllibHttpTransport(),
             sealer=sealer,
             prompter=prompter,
+            workflow_guard=workflow_guard,
             output=output,
             environ=environ,
         )

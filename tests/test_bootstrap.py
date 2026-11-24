@@ -152,6 +152,7 @@ class BootstrapTests(unittest.TestCase):
         transport: FakeTransport | None = None,
         sealer: Any | None = None,
         prompter: Any | None = None,
+        workflow_guard: Any | None = None,
         environ: Mapping[str, str] | None = None,
     ) -> tuple[FakeTransport, Any, list[str]]:
         transport = transport or FakeTransport()
@@ -162,6 +163,7 @@ class BootstrapTests(unittest.TestCase):
             transport,
             sealer=sealer,
             prompter=prompter,
+            workflow_guard=workflow_guard,
             output=output.append,
             environ=ENVIRON if environ is None else environ,
         )
@@ -455,7 +457,8 @@ class BootstrapTests(unittest.TestCase):
         transport, _, _ = self.run_ok(
             options=self.options(
                 delete_repo_secrets=True, confirm_environment_live=True
-            )
+            ),
+            workflow_guard=lambda: None,
         )
 
         upload_indexes = [
@@ -485,6 +488,126 @@ class BootstrapTests(unittest.TestCase):
         ]
         self.assertEqual(len(repo_read_indexes), 1)
         self.assertLess(max(delete_indexes), repo_read_indexes[0])
+
+    def test_delete_repo_secrets_is_refused_when_workflow_guard_fails(self) -> None:
+        transport = FakeTransport()
+
+        def failing_guard() -> None:
+            raise RuntimeError("guard exploded with workflow text")
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.options(
+                    delete_repo_secrets=True, confirm_environment_live=True
+                ),
+                workflow_guard=failing_guard,
+            )
+
+        message = str(raised.exception)
+        self.assertIn("workflow boundary guard failed", message)
+        self.assertIn("refusing to delete repository secrets", message)
+        self.assertNotIn("guard exploded", message)
+        upload_calls = [
+            call
+            for call in transport.calls
+            if call[0] == "PUT"
+            and call[1].startswith(f"{ENV_URL}/secrets/")
+            and not call[1].endswith("/public-key")
+        ]
+        self.assertEqual(len(upload_calls), len(bootstrap.SECRET_NAMES))
+        self.assertFalse(
+            any(
+                call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                for call in transport.calls
+            )
+        )
+        self.assertFalse(
+            any(call[0] == "GET" and call[1] == REPO_SECRETS_URL for call in transport.calls)
+        )
+
+    def test_delete_repo_secrets_proceeds_after_workflow_guard_passes(self) -> None:
+        transport = FakeTransport()
+        observed: list[tuple[str, str, str | None, Mapping[str, Any] | None]] = []
+
+        def passing_guard() -> None:
+            observed.extend(transport.calls)
+
+        _, sealer, output = self.run_ok(
+            transport=transport,
+            options=self.options(
+                delete_repo_secrets=True, confirm_environment_live=True
+            ),
+            workflow_guard=passing_guard,
+        )
+
+        self.assertEqual(len(sealer.calls), len(bootstrap.SECRET_NAMES))
+        self.assertTrue(observed)
+        observed_uploads = [
+            call
+            for call in observed
+            if call[0] == "PUT"
+            and call[1].startswith(f"{ENV_URL}/secrets/")
+            and not call[1].endswith("/public-key")
+        ]
+        self.assertEqual(len(observed_uploads), len(bootstrap.SECRET_NAMES))
+        self.assertTrue(
+            any(call[0] == "GET" and call[1] == ENV_SECRETS_URL for call in observed)
+        )
+        self.assertFalse(
+            any(call[0] == "DELETE" and "/actions/secrets/" in call[1] for call in observed)
+        )
+        self.assertFalse(
+            any(call[0] == "GET" and call[1] == REPO_SECRETS_URL for call in observed)
+        )
+        deletes = [
+            call
+            for call in transport.calls
+            if call[0] == "DELETE" and "/actions/secrets/" in call[1]
+        ]
+        self.assertEqual(len(deletes), len(bootstrap.SECRET_NAMES))
+        self.assertIn("verified no repository secret copies remain", output)
+
+    def test_workflow_guard_is_not_run_without_delete(self) -> None:
+        calls: list[str] = []
+
+        self.run_ok(workflow_guard=lambda: calls.append("guard"))
+
+        self.assertEqual(calls, [])
+
+    def test_workflow_boundary_guard_runner_requires_zero_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "scripts" / "check_workflow_boundaries.py"
+            script.parent.mkdir(parents=True)
+            script.write_text(
+                "import sys\nprint('FAIL fake workflow violation')\nsys.exit(1)\n",
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(bootstrap.BootstrapError) as raised:
+                bootstrap.run_workflow_boundary_guard(ENV, root=root)
+
+        message = str(raised.exception)
+        self.assertIn("workflow boundary guard failed", message)
+        self.assertIn("refusing to delete repository secrets", message)
+        self.assertIn("FAIL fake workflow violation", message)
+
+    def test_workflow_boundary_guard_runner_accepts_zero_exit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "scripts" / "check_workflow_boundaries.py"
+            script.parent.mkdir(parents=True)
+            script.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+
+            bootstrap.run_workflow_boundary_guard(ENV, root=root)
+
+    def test_workflow_boundary_guard_runner_refuses_a_missing_script(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(bootstrap.BootstrapError) as raised:
+                bootstrap.run_workflow_boundary_guard(ENV, root=Path(tmp))
+
+        self.assertIn("refusing to delete repository secrets", str(raised.exception))
 
     def test_delete_repo_secrets_requires_live_confirmation(self) -> None:
         transport = FakeTransport()
@@ -541,6 +664,7 @@ class BootstrapTests(unittest.TestCase):
             options=self.options(
                 delete_repo_secrets=True, confirm_environment_live=True
             ),
+            workflow_guard=lambda: None,
         )
 
         self.assertIn(f"deleted repository secret {name}", output)
@@ -629,6 +753,7 @@ class BootstrapTests(unittest.TestCase):
                 options=self.options(
                     delete_repo_secrets=True, confirm_environment_live=True
                 ),
+                workflow_guard=lambda: None,
             )
 
         message = str(raised.exception)
@@ -656,6 +781,7 @@ class BootstrapTests(unittest.TestCase):
                 options=self.options(
                     delete_repo_secrets=True, confirm_environment_live=True
                 ),
+                workflow_guard=lambda: None,
             )
 
         self.assertIn("403", str(raised.exception))

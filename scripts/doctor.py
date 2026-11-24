@@ -112,15 +112,34 @@ def _http_reason(status: int, body: dict[str, Any]) -> str:
     return f"HTTP {status}: {detail}" if detail else f"HTTP {status}"
 
 
-def _names(body: dict[str, Any], key: str) -> set[str]:
-    entries = body.get(key)
+def _secret_names(body: dict[str, Any]) -> tuple[set[str], str | None]:
+    """Return lower-cased secret names, or a problem for a malformed response.
+
+    GitHub secret names are case-insensitive, so comparisons normalize to lower
+    case. A missing/mismatched total_count or a malformed entry fails closed
+    instead of reading as an empty list.
+    """
+    entries = body.get("secrets")
     if not isinstance(entries, list):
-        return set()
-    return {
-        entry["name"]
-        for entry in entries
-        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
-    }
+        return set(), "unexpected secret list response; expected a JSON array"
+    total = body.get("total_count")
+    if isinstance(total, bool) or not isinstance(total, int):
+        return set(), "unexpected secret list response; total_count is missing or not an integer"
+    if total != len(entries):
+        return set(), (
+            f"unexpected secret list response; total_count {total} does not match "
+            f"{len(entries)} entries"
+        )
+    names: set[str] = set()
+    for entry in entries:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("name"), str)
+            or not entry["name"]
+        ):
+            return set(), "unexpected secret list entry; expected a non-empty name"
+        names.add(entry["name"].lower())
+    return names, None
 
 
 def _add(checks: list[dict[str, str]], name: str, status: str, reason: str) -> None:
@@ -219,6 +238,15 @@ def _check_branch_policy(
             "unexpected deployment branch policy response; cannot verify that only 'main' can deploy",
         )
         return
+    total = body.get("total_count")
+    if isinstance(total, bool) or not isinstance(total, int) or total != len(policies):
+        _add(
+            checks,
+            "branch-policy",
+            FAIL,
+            "unexpected deployment branch policy response; total_count does not match the returned policy list",
+        )
+        return
 
     labels: list[str] = []
     for item in policies:
@@ -269,8 +297,18 @@ def _check_environment_secrets(
             f"could not list environment secret names ({_http_reason(status, body)}); grant environment/secrets read access",
         )
         return
-    present = _names(body, "secrets")
-    missing = [name for name in REQUIRED_ENVIRONMENT_SECRETS if name not in present]
+    present, problem = _secret_names(body)
+    if problem is not None:
+        _add(
+            checks,
+            "environment-secrets",
+            FAIL,
+            "cannot verify environment secret names: " + problem,
+        )
+        return
+    missing = [
+        name for name in REQUIRED_ENVIRONMENT_SECRETS if name.lower() not in present
+    ]
     if missing:
         _add(
             checks,
@@ -303,8 +341,18 @@ def _check_repository_secrets(
             f"could not list repository-level secret names ({_http_reason(status, body)}); cannot confirm no privileged repository-scoped copies",
         )
         return
-    present = _names(body, "secrets")
-    overlap = [name for name in REQUIRED_ENVIRONMENT_SECRETS if name in present]
+    present, problem = _secret_names(body)
+    if problem is not None:
+        _add(
+            checks,
+            "repository-secrets",
+            FAIL,
+            "cannot confirm that repository-scoped copies are absent: " + problem,
+        )
+        return
+    overlap = [
+        name for name in REQUIRED_ENVIRONMENT_SECRETS if name.lower() in present
+    ]
     if overlap:
         _add(
             checks,

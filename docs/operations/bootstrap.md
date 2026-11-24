@@ -1,4 +1,4 @@
-> ADR 0006: the local agent must not run secret uploads. Run this command in a separate trusted terminal/session; D:\\secure is not a security boundary.
+> ADR 0006: the local agent must not run secret uploads or read secret plaintext. The operator runs this command. A separate terminal/session or `D:\\secure` is not a local-agent trust boundary; see `docs/adr/0006-local-agent-trust-boundary.md`.
 
 # Bootstrap the privileged GitHub environment
 
@@ -10,8 +10,9 @@ private keys.
 The script is `scripts/bootstrap.py`. It creates the environment only when it
 is missing, preserves existing reviewer and wait-timer settings, reconciles
 only custom deployment branch policies to `main`, uploads environment secrets,
-re-reads their names, and can delete the matching repository secrets only after
-every environment upload and name verification succeeds.
+re-reads their names, runs the workflow-boundary guard, and can delete the
+matching repository secrets only after every environment upload and name
+verification succeeds and the guard exits 0.
 
 ## Scope and prerequisites
 
@@ -76,15 +77,42 @@ That single command performs these steps in order:
 3. Upload the ten `CHANGE_HARNESS_*` environment secrets.
 4. Re-read environment secret names and fail closed if any required name is
    missing.
-5. Delete the matching repository secrets, only after every environment upload
-   and name verification succeeded.
-6. Re-read repository secret names and fail closed if any required copy remains.
+5. Run `scripts/check_workflow_boundaries.py --root <repository> --environment
+   admission` and require exit 0. The guard proves that every privileged job
+   reads these secrets through `environment: admission`; it does not replace the
+   human workflow review.
+6. Delete the matching repository secrets, only after every environment upload,
+   name verification, and the workflow-boundary guard succeeded.
+7. Re-read repository secret names and fail closed if any required copy remains.
 
 `--delete-repo-secrets` is deliberately explicit and, on a live run, also
-requires `--confirm-environment-live`. Without both flags, the run fails before
-any write. Without `--delete-repo-secrets`, only environment secrets are
-written. If one upload or verification fails, no repository secret is deleted.
-A dry run writes nothing, so it does not require the live confirmation.
+requires `--confirm-environment-live`. The workflow-boundary guard is an
+additional, independent condition that neither flag can waive. Without both
+flags, the run fails before any write. Without `--delete-repo-secrets`, only
+environment secrets are written and the guard does not run. If one upload or
+verification fails, no repository secret is deleted. A dry run writes nothing,
+so it does not require the live confirmation.
+
+## Migration order: wire workflows and canary before deletion
+
+The guard reads the workflows in the current checkout, so deleting repository
+secrets is the last migration step, never the first. Use this order:
+
+1. Run bootstrap **without** `--delete-repo-secrets` to populate the
+   `admission` environment secrets.
+2. Update every privileged workflow to use `environment: admission` and to take
+   the `CHANGE_HARNESS_*` values from that environment, then run a positive and
+   a negative canary through the gate.
+3. Re-run bootstrap **with** `--delete-repo-secrets
+   --confirm-environment-live`; the guard now passes and the repository-scoped
+   copies are removed last.
+4. Re-run the doctor and confirm that no repository-level copies remain.
+
+On the current `main`, step 3 is expected to fail the guard until step 2 wires
+the environment: `scripts/check_workflow_boundaries.py` reports privileged jobs
+that still reference `secrets.CHANGE_HARNESS_*` without a job-level
+`environment: admission`. That refusal is the fail-closed behavior working; do
+not bypass it, and do not delete repository secrets by hand to get past it.
 
 ## Dry run first
 
@@ -93,7 +121,9 @@ not require a token, does not prompt, does not import PyNaCl, and never prints
 or uploads a value. It does **not** open or read secret file contents: it checks
 directory entries, regular-file type, symlink refusal, and file size only. It
 rejects unknown file names, symlinks, and zero-length files, but it cannot
-detect a whitespace-only file because that requires reading the contents.
+detect a whitespace-only file because that requires reading the contents. It
+also does not run the workflow-boundary guard, because it performs no deletion;
+a live delete run runs the guard immediately before deleting.
 Use a real run to catch whitespace-only values:
 
 ```powershell
@@ -124,6 +154,10 @@ secret values.
 - After upload, the script re-reads environment secret names. After deletion, it
   re-reads repository secret names. Missing names or remaining copies are
   failures, not warnings.
+- The workflow-boundary guard runs immediately before repository deletion. A
+  non-zero guard exit, a missing guard script, a timeout, or a guard that cannot
+  start refuses deletion and leaves every repository secret in place. The error
+  reports the first `FAIL` guard line only; it never prints secret values.
 - The script does not retry or rotate credentials. Re-running it is the
   idempotent repair path for an environment that already uses a custom branch
   policy. An environment that does not use one must be repaired manually because
@@ -150,8 +184,9 @@ scope for this migration; root and agent seat private keys are not.
 
 ## After the bootstrap
 
-The environment secrets exist, but the remaining R1 work still applies: point
-privileged jobs at `environment: admission`, create the root-signed seat
-registry, add per-agent attestations, and verify the gate with positive and
-negative canaries. Do not treat a successful bootstrap as proof that R1 is
-enabled.
+A run that only uploads environment secrets is an intermediate state, not the
+finished migration. Point privileged jobs at `environment: admission`, run the
+canaries, and then run the deleting pass last. The remaining R1 work still
+applies: create the root-signed seat registry, add per-agent attestations, and
+verify the gate with positive and negative canaries. Do not treat a successful
+bootstrap as proof that R1 is enabled.
