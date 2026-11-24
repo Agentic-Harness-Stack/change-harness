@@ -7,10 +7,6 @@ the templates, schemas, ceremony scripts, and validators; it does not ship a roo
 can inherit. Copying this project's live `root/**` gives you a trust anchor whose
 private key you do not hold.
 
-One capability referenced below is **target, not implemented at this HEAD**:
-
-- `scripts/init_consumer_root.py` (one-command scaffold).
-
 The validator takes an explicit root directory. It no longer infers the repository
 root from the location of `gates.lock`, and it fails closed when the directory is
 missing or when `gates.lock` sits outside it:
@@ -43,13 +39,29 @@ the working directory.
 - A GitHub App creation path (org owner or personal account).
 - `cosign` 3.x for the evidence and permit key pairs.
 
-## Step 1: start from templates
+## Step 1: scaffold from templates
 
-Create `root/` in your repository from the `*.example.*` files:
+Run the scaffolder against your repository root:
 
-- `root/trustees.example.yaml` → `root/trustees.yaml`
-- `root/standing-grants.example.json` → later, when you issue grants
-- `root/seat-registry.example.json` → later, when you bind agent seats
+```bash
+python3 scripts/init_consumer_root.py --out .
+```
+
+It writes placeholder templates and nothing else:
+
+```text
+root/trustees.example.yaml           → root/trustees.yaml
+root/apps.example.yaml               → root/apps.yaml
+root/authority.example.yaml          → root/authority.yaml
+root/gates.example.yaml              → root/gates.lock
+root/seat-registry.example.json      → root/seat-registry.example.json
+root/standing-grants.example.json    → root/standing-grants.example.json
+```
+
+It never generates, reads, or writes key material, never creates a trust policy, and
+never produces a signed artifact. It refuses to overwrite existing files without
+`--force`, and it refuses any tree that already contains `root/self-hosted.json` — that
+is a deployment instance, including this project's own repository.
 
 Do **not** copy any of these from Change Harness:
 
@@ -59,9 +71,8 @@ root/trusted-evidence.pub  root/trusted-permit.pub   root/gates.lock
 root/apps.yaml             root/authority.yaml       root/self-hosted.json
 ```
 
-`root/authority.example.yaml` and `root/gates.example.yaml` do not exist yet. Until they
-do, copy `root/authority.yaml` as a reference and replace **every** principal, seat, and
-App name with your own; never commit it unchanged.
+Every file the scaffolder writes contains `REPLACE_WITH_…` placeholders. Replace them
+with your own identities before running the ceremony.
 
 ## Step 2: run the root ceremony (offline)
 
