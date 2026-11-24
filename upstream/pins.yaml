@@ -1,66 +1,48 @@
 version: 1
-updated_at: "2026-11-22"
+updated_at: "2026-11-24"
 policy: >
-  A pin is valid only when ref, commit, digest, owner, and last_verified are present.
-  CI must fail on status: pending for any upstream used by v0.1.
+  A pin is executable only when upstream/upstream_check.py can validate it
+  against spec/upstream.schema.json. Production pins fail on pending status,
+  missing commit/digest/license/owner/expiry, placeholder or fake values,
+  expired review dates, or a missing compatibility entry. Canary and
+  experimental channels are explicit non-production states: they are reported
+  but do not claim to satisfy production requirements.
 upstreams:
-  - id: gh-aw
-    repo: github/gh-aw
-    seam: safe-outputs-authorization
-    channel: production
-    ref: pending
-    commit: pending
-    digest: pending
-    owner: ralf003
-    last_verified: null
-    expires: null
-    status: pending
-    notes: Preview. Pin a release/commit before enabling the adapter. Never depend on compiler internals.
   - id: sigstore-cosign
     repo: sigstore/cosign
     seam: dsse-bundle-verification
-    channel: production
-    ref: pending
-    commit: pending
-    digest: pending
+    kind: binary
+    channel: canary
+    status: active
+    version: "3.1.4"
+    ref: "v3.1.4"
+    digest: "sha256:424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa"
+    license: "Apache-2.0"
     owner: ralf003
-    last_verified: null
-    expires: null
-    status: pending
-    notes: Used for evidence and permit signatures.
-  - id: in-toto-attestation
-    repo: in-toto/attestation
-    seam: statement-predicate
-    channel: production
-    ref: pending
-    commit: pending
-    digest: pending
-    owner: ralf003
-    last_verified: null
-    expires: null
-    status: pending
-    notes: EvidenceBundle subject/predicate model.
-  - id: open-policy-agent
-    repo: open-policy-agent/opa
-    seam: rego-bundle-eval
-    channel: production
-    ref: pending
-    commit: pending
-    digest: pending
-    owner: ralf003
-    last_verified: null
-    expires: null
-    status: pending
-    notes: Deterministic policy engine.
-  - id: github-merge-queue
+    last_verified: "2026-11-24"
+    expires: "2026-12-24"
+    compatibility_key: cosign
+    trusted_path: true
+    notes: >
+      Pinned by release tag and the linux-amd64 artifact SHA-256 that
+      .github/workflows/verdict.yml downloads and verifies. The git commit for
+      tag v3.1.4 is not recorded in this repository, so the pin stays on the
+      canary channel until that commit is independently verified. Do not
+      promote it to production with a guessed commit.
+  - id: github-rest-api
     repo: github/docs
     seam: merge-group-expected-head-oid
+    kind: api
     channel: production
-    ref: "2022-11-28"
-    commit: api-version
-    digest: api-version
+    status: active
+    version: "2022-11-28"
+    ref: "X-GitHub-Api-Version: 2022-11-28"
+    license: "GitHub-API-Terms-of-Service"
     owner: ralf003
-    last_verified: null
-    expires: null
-    status: pending
-    notes: Native merge queue; pin X-GitHub-Api-Version and verify behavior in the target repo.
+    last_verified: "2026-11-24"
+    expires: "2026-12-24"
+    compatibility_key: github_api
+    notes: >
+      Date-based REST API version sent by scripts/bootstrap.py. API versions
+      are immutable identifiers, so a commit SHA and artifact digest do not
+      apply; the checker allows that only for kind: api.

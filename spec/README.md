@@ -33,6 +33,20 @@ without adding a row.
   dependency is approved.
 - Every schema file keeps `$schema`, `title`, and `type`.
 
+## Upstream registry schemas
+
+`spec/upstream.schema.json` (JSON Schema draft 2020-12) defines the two
+upstream registry documents, `upstream/pins.yaml` (validated after YAML
+parsing) and `upstream/compatibility.json`. It is intentionally outside the
+`spec/v0.1/` admission table above, so it is not a row in that registry and is
+not part of the admission pipeline.
+
+The schema is executable documentation: `upstream/upstream_check.py` enforces
+the same enums and required-field sets, and
+`tests/test_upstream_check.py::test_schema_contract_matches_checker` fails when
+the schema and checker drift. Because `spec/` is C0, changing this schema needs
+root review.
+
 ## Adding a schema
 
 1. Add the JSON Schema under `spec/v0.1/` with `$schema`, `$id`, `title`, and
