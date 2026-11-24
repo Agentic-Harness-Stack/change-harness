@@ -5,6 +5,7 @@
   "risk_ceiling": "R0",
   "default_risk": "C0",
   "c0": [
+    "src/change_harness/junit.py",
     "src/change_harness/registry.py",
     "src/change_harness/test_manifest.py",
     "src/change_harness/merge_queue.py",

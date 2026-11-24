@@ -1,4 +1,4 @@
-"""Tests for generating a candidate root seat registry from public keys."""
+"""Tests for generating and verifying a root seat registry from public keys."""
 
 from __future__ import annotations
 
@@ -22,12 +22,18 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from change_harness.registry import load_seat_registry  # noqa: E402
 from root_registry import (  # noqa: E402
     BINDING_FIELDS,
+    DEFAULT_EPOCH,
+    DEFAULT_VERSION,
     SCHEMA,
     RootRegistryError,
     build_registry,
+    canonical_registry_bytes,
     load_roster,
     main,
     read_public_key,
+    registry_digest,
+    sign_registry,
+    verify_registry,
 )
 
 PUBLIC_KEY_A = """-----BEGIN PUBLIC KEY-----
@@ -65,6 +71,14 @@ def entry(seat: str, principal: str, **overrides: str) -> dict[str, str]:
     return values
 
 
+def fake_signer(payload: bytes) -> str:
+    return "test-signature:" + hashlib.sha256(payload).hexdigest()
+
+
+def fake_verifier(payload: bytes, signature: str) -> bool:
+    return signature == fake_signer(payload)
+
+
 class RootRegistryTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -84,7 +98,12 @@ class RootRegistryTests(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8", newline="\n")
         return path
 
-    def run_cli(self, roster: Path, out: Path | None = None) -> int:
+    def run_cli(
+        self,
+        roster: Path,
+        out: Path | None = None,
+        extra: list[str] | None = None,
+    ) -> int:
         with contextlib.redirect_stdout(io.StringIO()):
             return main(
                 [
@@ -94,6 +113,7 @@ class RootRegistryTests(unittest.TestCase):
                     str(roster),
                     "--out",
                     str(out or self.out),
+                    *(extra or []),
                 ]
             )
 
@@ -103,6 +123,20 @@ class RootRegistryTests(unittest.TestCase):
             code = self.run_cli(roster, out)
         self.assertEqual(code, 2)
         return stderr.getvalue()
+
+    def two_agent_setup(self) -> Path:
+        self.write_key("kilo", PUBLIC_KEY_A)
+        self.write_key("workbuddy", PUBLIC_KEY_B)
+        return self.write_roster(
+            {
+                "kilo": entry("reviewer-2", "agent:kilo", vendor="vendor-b"),
+                "workbuddy": entry("reviewer-1", "agent:workbuddy"),
+            }
+        )
+
+    def single_agent_setup(self) -> Path:
+        self.write_key("kilo", PUBLIC_KEY_A)
+        return self.write_roster({"kilo": entry("reviewer-1", "agent:kilo")})
 
     def test_generates_sorted_candidate_without_signing(self) -> None:
         self.write_key("kilo", PUBLIC_KEY_A)
@@ -119,6 +153,9 @@ class RootRegistryTests(unittest.TestCase):
         text = self.out.read_text(encoding="utf-8")
         data = json.loads(text)
         self.assertEqual(data["schema"], SCHEMA)
+        self.assertEqual(data["version"], DEFAULT_VERSION)
+        self.assertEqual(data["epoch"], DEFAULT_EPOCH)
+        self.assertNotIn("signature", data)
         self.assertEqual([item["seat"] for item in data["bindings"]], ["reviewer-1", "reviewer-2"])
         for binding in data["bindings"]:
             self.assertEqual(list(binding), [*BINDING_FIELDS, "key_id"])
@@ -143,6 +180,183 @@ class RootRegistryTests(unittest.TestCase):
             set(loaded.key_ids),
             {("reviewer-1", "agent:workbuddy"), ("reviewer-2", "agent:kilo")},
         )
+        self.assertFalse(loaded.signature_verified)
+
+    def test_binds_requested_version_and_epoch(self) -> None:
+        roster = self.single_agent_setup()
+        document = build_registry(self.keys, roster, version=4, epoch=9)
+        self.assertEqual(document["version"], 4)
+        self.assertEqual(document["epoch"], 9)
+        self.assertNotIn("signature", document)
+
+        self.assertEqual(self.run_cli(roster, extra=["--version", "3", "--epoch", "2"]), 0)
+        data = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual((data["version"], data["epoch"]), (3, 2))
+
+    def test_refuses_invalid_version_or_epoch(self) -> None:
+        roster = self.single_agent_setup()
+        cases = {
+            "version-zero": {"version": 0},
+            "version-bool": {"version": True},
+            "version-string": {"version": "1"},
+            "epoch-negative": {"epoch": -1},
+            "epoch-bool": {"epoch": False},
+            "epoch-string": {"epoch": "0"},
+        }
+        for name, kwargs in cases.items():
+            with self.subTest(case=name):
+                with self.assertRaises(RootRegistryError):
+                    build_registry(self.keys, roster, **kwargs)  # type: ignore[arg-type]
+
+    def test_refuses_duplicate_key_id_across_agents(self) -> None:
+        self.write_key("kilo", PUBLIC_KEY_A)
+        self.write_key("workbuddy", PUBLIC_KEY_A)
+        roster = self.write_roster(
+            {
+                "kilo": entry("reviewer-1", "agent:kilo"),
+                "workbuddy": entry("reviewer-2", "agent:workbuddy"),
+            }
+        )
+        with self.assertRaises(RootRegistryError) as raised:
+            build_registry(self.keys, roster)
+        self.assertIn("duplicate key_id", str(raised.exception))
+
+    def test_signed_roundtrip_verifies_version_epoch_and_bindings(self) -> None:
+        roster = self.two_agent_setup()
+        document = build_registry(
+            self.keys,
+            roster,
+            version=2,
+            epoch=5,
+            signer=fake_signer,
+            key_id="root-key-1",
+        )
+
+        signature = document["signature"]
+        self.assertEqual(signature["key_id"], "root-key-1")
+        self.assertEqual(signature["digest"], registry_digest(document))
+        self.assertEqual(
+            base64.b64decode(signature["payload"]), canonical_registry_bytes(document)
+        )
+        self.assertIn("signed", document["description"].lower())
+
+        loaded = verify_registry(
+            document,
+            fake_verifier,
+            known_key_ids={"root-key-1"},
+            expected_version=2,
+            expected_epoch=5,
+        )
+        self.assertTrue(loaded.signature_verified)
+        self.assertEqual(loaded.signature_key_id, "root-key-1")
+        self.assertEqual(loaded.version, 2)
+        self.assertEqual(loaded.epoch, 5)
+        self.assertEqual(len(loaded.bindings), 2)
+        self.assertIsNotNone(loaded.binding_for("reviewer-1", "agent:workbuddy"))
+
+    def test_signature_covers_canonical_bytes_and_excludes_envelope(self) -> None:
+        roster = self.single_agent_setup()
+        unsigned = build_registry(self.keys, roster, version=1, epoch=0)
+        signed = sign_registry(unsigned, key_id="root-key", signer=fake_signer)
+
+        self.assertEqual(canonical_registry_bytes(unsigned), canonical_registry_bytes(signed))
+        self.assertEqual(registry_digest(unsigned), registry_digest(signed))
+        self.assertEqual(
+            signed["signature"]["payload"],
+            base64.b64encode(canonical_registry_bytes(unsigned)).decode("ascii"),
+        )
+        self.assertEqual(signed["signature"]["digest"], registry_digest(unsigned))
+        self.assertEqual(signed["bindings"], unsigned["bindings"])
+
+    def test_tampered_registry_is_refused(self) -> None:
+        roster = self.single_agent_setup()
+        document = build_registry(
+            self.keys, roster, version=2, epoch=4, signer=fake_signer, key_id="root-key"
+        )
+        cases: dict[str, object] = {
+            "binding": lambda data: data["bindings"][0].__setitem__("vendor", "evil"),
+            "version": lambda data: data.__setitem__("version", 3),
+            "epoch": lambda data: data.__setitem__("epoch", 5),
+            "signature-value": lambda data: data["signature"].__setitem__("value", "forged"),
+            "signature-payload": lambda data: data["signature"].__setitem__(
+                "payload", base64.b64encode(b"other").decode("ascii")
+            ),
+            "signature-digest": lambda data: data["signature"].__setitem__(
+                "digest", "sha256:" + "0" * 64
+            ),
+        }
+        for name, mutate in cases.items():
+            with self.subTest(case=name):
+                tampered = json.loads(json.dumps(document))
+                mutate(tampered)  # type: ignore[operator]
+                with self.assertRaises(RootRegistryError):
+                    verify_registry(tampered, fake_verifier, known_key_ids={"root-key"})
+
+    def test_missing_signature_is_refused(self) -> None:
+        roster = self.single_agent_setup()
+        unsigned = build_registry(self.keys, roster)
+        with self.assertRaises(RootRegistryError):
+            verify_registry(unsigned, fake_verifier, known_key_ids={"root-key"})
+
+    def test_wrong_signature_is_refused(self) -> None:
+        roster = self.single_agent_setup()
+        document = build_registry(
+            self.keys, roster, signer=fake_signer, key_id="root-key"
+        )
+        with self.assertRaises(RootRegistryError):
+            verify_registry(document, lambda payload, signature: False)
+        forged = json.loads(json.dumps(document))
+        forged["signature"]["value"] = "not-the-signature"
+        with self.assertRaises(RootRegistryError):
+            verify_registry(forged, fake_verifier)
+
+    def test_unknown_key_id_is_refused(self) -> None:
+        roster = self.single_agent_setup()
+        document = build_registry(
+            self.keys, roster, signer=fake_signer, key_id="root-key"
+        )
+        with self.assertRaises(RootRegistryError) as raised:
+            verify_registry(document, fake_verifier, known_key_ids={"other-key"})
+        self.assertIn("unknown signature key_id", str(raised.exception))
+        with self.assertRaises(RootRegistryError):
+            verify_registry(document, {"other-key": fake_verifier})
+
+    def test_version_and_epoch_mismatch_is_refused(self) -> None:
+        roster = self.single_agent_setup()
+        document = build_registry(
+            self.keys, roster, version=2, epoch=4, signer=fake_signer, key_id="root-key"
+        )
+        verify_registry(document, fake_verifier, expected_version=2, expected_epoch=4)
+        with self.assertRaises(RootRegistryError) as raised:
+            verify_registry(document, fake_verifier, expected_version=3)
+        self.assertIn("version mismatch", str(raised.exception))
+        with self.assertRaises(RootRegistryError) as raised:
+            verify_registry(document, fake_verifier, expected_epoch=5)
+        self.assertIn("epoch mismatch", str(raised.exception))
+
+    def test_sign_registry_rejects_bad_inputs_and_signer_output(self) -> None:
+        roster = self.single_agent_setup()
+        unsigned = build_registry(self.keys, roster)
+        with self.assertRaises(RootRegistryError):
+            sign_registry(unsigned, key_id="", signer=fake_signer)
+        with self.assertRaises(RootRegistryError):
+            sign_registry(unsigned, key_id="PRIVATE KEY", signer=fake_signer)
+        with self.assertRaises(RootRegistryError):
+            sign_registry(unsigned, key_id="root-key", signer=lambda payload: "")
+        with self.assertRaises(RootRegistryError):
+            sign_registry(
+                unsigned, key_id="root-key", signer=lambda payload: "BEGIN PRIVATE KEY"
+            )
+
+    def test_signed_output_contains_no_private_material(self) -> None:
+        roster = self.single_agent_setup()
+        document = build_registry(
+            self.keys, roster, signer=fake_signer, key_id="root-key"
+        )
+        text = json.dumps(document)
+        self.assertNotIn("PRIVATE", text)
+        self.assertNotIn("BEGIN", text)
+        self.assertNotIn("-----", text)
 
     def test_key_id_is_sha256_of_exact_key_bytes_and_stable(self) -> None:
         key_path = self.write_key("kilo", PUBLIC_KEY_A)
