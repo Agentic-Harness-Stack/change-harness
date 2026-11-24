@@ -39,6 +39,8 @@ TOKEN = "test-token"
 ENVIRON = {"GITHUB_TOKEN": TOKEN}
 ENV_URL = f"{API}/repos/{REPO}/environments/{ENV}"
 POLICIES_URL = f"{ENV_URL}/deployment-branch-policies"
+ENV_SECRETS_URL = f"{ENV_URL}/secrets"
+REPO_SECRETS_URL = f"{API}/repos/{REPO}/actions/secrets"
 PUBLIC_KEY = "cHVibGljLWtleQ=="
 EXPECTED_ENVIRONMENT_PAYLOAD = {
     "wait_timer": 0,
@@ -67,8 +69,18 @@ class FakeTransport:
         key = (method, url)
         if key in self.overrides:
             return self.overrides[key]
+        if method == "GET" and url == ENV_URL:
+            return bootstrap.HttpResponse(404, None)
         if method == "GET" and url == f"{ENV_URL}/secrets/public-key":
             return bootstrap.HttpResponse(200, {"key_id": "key-id", "key": PUBLIC_KEY})
+        if method == "GET" and url == ENV_SECRETS_URL:
+            names = list(bootstrap.SECRET_NAMES)
+            return bootstrap.HttpResponse(
+                200,
+                {"total_count": len(names), "secrets": [{"name": name} for name in names]},
+            )
+        if method == "GET" and url == REPO_SECRETS_URL:
+            return bootstrap.HttpResponse(200, {"total_count": 0, "secrets": []})
         if method == "GET" and url == POLICIES_URL:
             return bootstrap.HttpResponse(200, {"branch_policies": []})
         if method == "PUT" and url == ENV_URL:
@@ -155,16 +167,62 @@ class BootstrapTests(unittest.TestCase):
         )
         return transport, sealer, output
 
-    def test_environment_payload_restricts_main_without_reviewers(self) -> None:
+    def existing_environment(self, **policy_overrides: Any) -> dict[str, Any]:
+        policy: dict[str, Any] = {
+            "protected_branches": False,
+            "custom_branch_policies": True,
+        }
+        policy.update(policy_overrides)
+        return {
+            "name": ENV,
+            "wait_timer": 30,
+            "reviewers": [{"type": "User", "id": 7}],
+            "deployment_branch_policy": policy,
+        }
+
+    def test_missing_environment_is_created_with_default_payload(self) -> None:
         transport, _, _ = self.run_ok()
 
-        environment_calls = [
-            call for call in transport.calls if call[0] == "PUT" and call[1] == ENV_URL
-        ]
+        environment_calls = [call for call in transport.calls if call[1] == ENV_URL]
 
-        self.assertEqual(len(environment_calls), 1)
-        self.assertEqual(environment_calls[0][2], TOKEN)
-        self.assertEqual(environment_calls[0][3], EXPECTED_ENVIRONMENT_PAYLOAD)
+        self.assertEqual(
+            [(call[0], call[3]) for call in environment_calls],
+            [("GET", None), ("PUT", EXPECTED_ENVIRONMENT_PAYLOAD)],
+        )
+        self.assertEqual(environment_calls[1][2], TOKEN)
+
+    def test_existing_environment_is_not_overwritten(self) -> None:
+        transport = FakeTransport(
+            {("GET", ENV_URL): bootstrap.HttpResponse(200, self.existing_environment())}
+        )
+
+        transport, _, output = self.run_ok(transport=transport)
+
+        self.assertFalse(
+            any(call[0] == "PUT" and call[1] == ENV_URL for call in transport.calls)
+        )
+        self.assertTrue(any("preserving protection rules" in line for line in output))
+
+    def test_existing_environment_without_custom_policy_fails_before_writes(self) -> None:
+        transport = FakeTransport(
+            {
+                ("GET", ENV_URL): bootstrap.HttpResponse(
+                    200,
+                    self.existing_environment(
+                        protected_branches=True, custom_branch_policies=False
+                    ),
+                )
+            }
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(transport=transport)
+
+        self.assertIn("refusing to overwrite protection rules", str(raised.exception))
+        self.assertEqual(
+            [call for call in transport.calls if call[0] in {"PUT", "POST", "DELETE"}],
+            [],
+        )
 
     def test_branch_policy_adds_main_when_absent(self) -> None:
         transport, _, _ = self.run_ok()
@@ -179,6 +237,9 @@ class BootstrapTests(unittest.TestCase):
     def test_branch_policy_restricts_to_main(self) -> None:
         transport = FakeTransport(
             {
+                ("GET", ENV_URL): bootstrap.HttpResponse(
+                    200, self.existing_environment()
+                ),
                 ("GET", POLICIES_URL): bootstrap.HttpResponse(
                     200,
                     {
@@ -187,7 +248,7 @@ class BootstrapTests(unittest.TestCase):
                             {"id": 12, "name": "dev", "type": "branch"},
                         ]
                     },
-                )
+                ),
             }
         )
 
@@ -198,14 +259,20 @@ class BootstrapTests(unittest.TestCase):
             [(call[0], call[1]) for call in policy_calls],
             [("GET", POLICIES_URL), ("DELETE", f"{POLICIES_URL}/12")],
         )
+        self.assertFalse(
+            any(call[0] == "PUT" and call[1] == ENV_URL for call in transport.calls)
+        )
 
     def test_branch_policy_adds_main_before_removing_others(self) -> None:
         transport = FakeTransport(
             {
+                ("GET", ENV_URL): bootstrap.HttpResponse(
+                    200, self.existing_environment()
+                ),
                 ("GET", POLICIES_URL): bootstrap.HttpResponse(
                     200,
                     {"branch_policies": [{"id": 12, "name": "dev", "type": "branch"}]},
-                )
+                ),
             }
         )
 
@@ -281,6 +348,8 @@ class BootstrapTests(unittest.TestCase):
         (self.source / missing).unlink()
 
         with mock.patch.object(
+            bootstrap, "_stdin_is_tty", return_value=True
+        ), mock.patch.object(
             bootstrap.getpass, "getpass", return_value="from-getpass"
         ) as getpass_mock:
             transport, sealer, output = self.run_ok(prompter=None)
@@ -330,9 +399,9 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("no network writes performed", joined)
         self.assertNotIn("value-", joined)
 
-    def test_dry_run_rejects_empty_file_without_network(self) -> None:
+    def test_dry_run_rejects_zero_length_file_without_network(self) -> None:
         name = "CHANGE_HARNESS_EVIDENCE_PASSWORD"
-        (self.source / name).write_text("\n", encoding="utf-8")
+        (self.source / name).write_bytes(b"")
         transport = FakeTransport()
 
         with self.assertRaises(bootstrap.BootstrapError) as raised:
@@ -347,8 +416,47 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn(f"empty value for secret: {name}", str(raised.exception))
         self.assertEqual(transport.calls, [])
 
+    def test_dry_run_does_not_read_secret_file_contents(self) -> None:
+        transport = FakeTransport()
+        output: list[str] = []
+
+        with mock.patch.object(
+            bootstrap.Path,
+            "read_text",
+            side_effect=AssertionError("dry-run must not read secret file contents"),
+        ):
+            bootstrap.run_bootstrap(
+                self.options(dry_run=True),
+                transport,
+                sealer=None,
+                output=output.append,
+                environ={},
+            )
+
+        self.assertEqual(transport.calls, [])
+        self.assertIn("would upload environment secret", "\n".join(output))
+
+    def test_dry_run_does_not_require_live_confirmation(self) -> None:
+        transport = FakeTransport()
+        output: list[str] = []
+
+        bootstrap.run_bootstrap(
+            self.options(dry_run=True, delete_repo_secrets=True),
+            transport,
+            sealer=None,
+            output=output.append,
+            environ={},
+        )
+
+        self.assertEqual(transport.calls, [])
+        self.assertIn("would delete repository secret", "\n".join(output))
+
     def test_delete_repo_secrets_runs_after_all_environment_uploads(self) -> None:
-        transport, _, _ = self.run_ok(options=self.options(delete_repo_secrets=True))
+        transport, _, _ = self.run_ok(
+            options=self.options(
+                delete_repo_secrets=True, confirm_environment_live=True
+            )
+        )
 
         upload_indexes = [
             index
@@ -370,6 +478,25 @@ class BootstrapTests(unittest.TestCase):
             [transport.calls[index][1].rsplit("/", 1)[1] for index in delete_indexes],
             list(bootstrap.SECRET_NAMES),
         )
+        repo_read_indexes = [
+            index
+            for index, call in enumerate(transport.calls)
+            if call[0] == "GET" and call[1] == REPO_SECRETS_URL
+        ]
+        self.assertEqual(len(repo_read_indexes), 1)
+        self.assertLess(max(delete_indexes), repo_read_indexes[0])
+
+    def test_delete_repo_secrets_requires_live_confirmation(self) -> None:
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.options(delete_repo_secrets=True),
+            )
+
+        self.assertIn("--confirm-environment-live", str(raised.exception))
+        self.assertEqual(transport.calls, [])
 
     def test_delete_repo_secrets_requires_explicit_flag(self) -> None:
         transport, _, _ = self.run_ok()
@@ -390,7 +517,9 @@ class BootstrapTests(unittest.TestCase):
         with self.assertRaises(bootstrap.BootstrapError):
             self.run_ok(
                 transport=transport,
-                options=self.options(delete_repo_secrets=True),
+                options=self.options(
+                    delete_repo_secrets=True, confirm_environment_live=True
+                ),
             )
 
         self.assertFalse(
@@ -408,10 +537,189 @@ class BootstrapTests(unittest.TestCase):
         )
 
         _, _, output = self.run_ok(
-            transport=transport, options=self.options(delete_repo_secrets=True)
+            transport=transport,
+            options=self.options(
+                delete_repo_secrets=True, confirm_environment_live=True
+            ),
         )
 
         self.assertIn(f"deleted repository secret {name}", output)
+        self.assertIn("verified no repository secret copies remain", output)
+
+    def test_missing_environment_secret_after_upload_fails_before_delete(self) -> None:
+        missing = bootstrap.SECRET_NAMES[0]
+        present = [
+            {"name": name}
+            for name in bootstrap.SECRET_NAMES
+            if name != missing
+        ]
+        transport = FakeTransport(
+            {
+                ("GET", ENV_SECRETS_URL): bootstrap.HttpResponse(
+                    200, {"total_count": len(present), "secrets": present}
+                )
+            }
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.options(
+                    delete_repo_secrets=True, confirm_environment_live=True
+                ),
+            )
+
+        message = str(raised.exception)
+        self.assertIn("missing after upload", message)
+        self.assertIn(missing, message)
+        self.assertFalse(
+            any(
+                call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                for call in transport.calls
+            )
+        )
+
+    def test_environment_secret_recheck_requires_read_access(self) -> None:
+        transport = FakeTransport(
+            {
+                ("GET", ENV_SECRETS_URL): bootstrap.HttpResponse(
+                    403, {"message": "Forbidden"}
+                )
+            }
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(transport=transport)
+
+        self.assertIn("403", str(raised.exception))
+
+    def test_paginated_secret_list_fails_closed(self) -> None:
+        names = list(bootstrap.SECRET_NAMES)
+        transport = FakeTransport(
+            {
+                ("GET", ENV_SECRETS_URL): bootstrap.HttpResponse(
+                    200,
+                    {
+                        "total_count": len(names) + 1,
+                        "secrets": [{"name": name} for name in names],
+                    },
+                )
+            }
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(transport=transport)
+
+        self.assertIn("paginated", str(raised.exception))
+
+    def test_repository_secret_copy_after_delete_fails_closed(self) -> None:
+        name = bootstrap.SECRET_NAMES[0]
+        transport = FakeTransport(
+            {
+                ("GET", REPO_SECRETS_URL): bootstrap.HttpResponse(
+                    200,
+                    {"total_count": 1, "secrets": [{"name": name}]},
+                )
+            }
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.options(
+                    delete_repo_secrets=True, confirm_environment_live=True
+                ),
+            )
+
+        message = str(raised.exception)
+        self.assertIn("copies remain", message)
+        self.assertIn(name, message)
+        self.assertTrue(
+            any(
+                call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                for call in transport.calls
+            )
+        )
+
+    def test_repository_secret_recheck_requires_read_access(self) -> None:
+        transport = FakeTransport(
+            {
+                ("GET", REPO_SECRETS_URL): bootstrap.HttpResponse(
+                    403, {"message": "Forbidden"}
+                )
+            }
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.options(
+                    delete_repo_secrets=True, confirm_environment_live=True
+                ),
+            )
+
+        self.assertIn("403", str(raised.exception))
+
+    def test_symlink_secret_file_is_rejected_before_network(self) -> None:
+        name = bootstrap.SECRET_NAMES[0]
+        transport = FakeTransport()
+
+        def fake_is_symlink(candidate: Path) -> bool:
+            return candidate.name == name
+
+        with mock.patch.object(bootstrap.Path, "is_symlink", fake_is_symlink):
+            with self.assertRaises(bootstrap.BootstrapError) as raised:
+                self.run_ok(transport=transport)
+
+        self.assertIn("must not be a symlink", str(raised.exception))
+        self.assertEqual(transport.calls, [])
+
+    def test_non_tty_prompt_is_refused(self) -> None:
+        missing = "CHANGE_HARNESS_PERMIT_KEY"
+        (self.source / missing).unlink()
+        transport = FakeTransport()
+
+        with mock.patch.object(bootstrap, "_stdin_is_tty", return_value=False):
+            with self.assertRaises(bootstrap.BootstrapError) as raised:
+                self.run_ok(transport=transport, prompter=None)
+
+        self.assertIn("require a TTY", str(raised.exception))
+        self.assertEqual(transport.calls, [])
+
+    def test_non_tty_does_not_block_explicit_prompter(self) -> None:
+        missing = "CHANGE_HARNESS_PERMIT_KEY"
+        (self.source / missing).unlink()
+
+        with mock.patch.object(bootstrap, "_stdin_is_tty", return_value=False):
+            transport, sealer, _ = self.run_ok(
+                prompter=lambda _message: "explicit-value"
+            )
+
+        self.assertIn((PUBLIC_KEY, "explicit-value"), sealer.calls)
+
+    def test_http_api_base_is_rejected_before_network(self) -> None:
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.options(api_base="http://api.github.com"),
+            )
+
+        self.assertIn("HTTPS", str(raised.exception))
+        self.assertEqual(transport.calls, [])
+
+    def test_api_base_with_credentials_is_rejected(self) -> None:
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.options(api_base="https://user:pass@example.test"),
+            )
+
+        self.assertIn("credentials", str(raised.exception))
+        self.assertEqual(transport.calls, [])
 
     def test_secret_values_never_appear_in_output_or_errors(self) -> None:
         sentinel = {name: f"SENTINEL-{name}-VALUE" for name in bootstrap.SECRET_NAMES}
@@ -474,6 +782,30 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(code, 0, stderr.getvalue())
         self.assertEqual(transport.calls, [])
         self.assertIn("would delete repository secret", stdout.getvalue())
+
+    def test_cli_live_delete_requires_confirmation(self) -> None:
+        transport = FakeTransport()
+        stderr = io.StringIO()
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            code = bootstrap.main(
+                [
+                    "--repo",
+                    REPO,
+                    "--environment",
+                    ENV,
+                    "--secret-source",
+                    str(self.source),
+                    "--delete-repo-secrets",
+                ],
+                transport=transport,
+                sealer=FakeSealer(),
+                environ=ENVIRON,
+            )
+
+        self.assertEqual(code, 1)
+        self.assertIn("--confirm-environment-live", stderr.getvalue())
+        self.assertEqual(transport.calls, [])
 
     def test_cli_missing_token_fails_closed_without_network(self) -> None:
         transport = FakeTransport()

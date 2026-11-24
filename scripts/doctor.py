@@ -178,68 +178,77 @@ def _check_branch_policy(
             checks,
             "branch-policy",
             FAIL,
-            "environment has no deployment branch policy; any branch can deploy. Restrict it to 'main'.",
+            "environment has no deployment branch policy; any branch can deploy. Restrict it to an explicit custom policy for 'main'.",
         )
-        return
-
-    if policy.get("custom_branch_policies") is True:
-        url = _repo_url(repo, "environments", environment, "deployment-branch-policies")
-        status, body = _fetch(transport, url, token)
-        if status != 200:
-            _add(
-                checks,
-                "branch-policy",
-                FAIL,
-                f"could not list deployment branch policies ({_http_reason(status, body)}); grant environment read access",
-            )
-            return
-        policies = body.get("branch_policies")
-        branch_names = sorted(
-            {
-                item["name"]
-                for item in policies
-                if isinstance(item, dict)
-                and item.get("type", "branch") == "branch"
-                and isinstance(item.get("name"), str)
-            }
-            if isinstance(policies, list)
-            else set()
-        )
-        if "main" not in branch_names:
-            allowed = ", ".join(branch_names) if branch_names else "none"
-            _add(
-                checks,
-                "branch-policy",
-                FAIL,
-                f"deployment branch policy does not include 'main' (allowed: {allowed}); add 'main' and remove other branches",
-            )
-            return
-        extras = [name for name in branch_names if name != "main"]
-        if extras:
-            _add(
-                checks,
-                "branch-policy",
-                WARN,
-                f"'main' is allowed but the policy also allows: {', '.join(extras)}; restrict it to 'main' only",
-            )
-            return
-        _add(checks, "branch-policy", PASS, "deployment branch policy allows only 'main'")
         return
 
     if policy.get("protected_branches") is True:
         _add(
             checks,
             "branch-policy",
-            WARN,
-            "deployment uses protected branches, but 'main' inclusion is unverified; enable main branch protection or add an explicit custom policy for 'main'",
+            FAIL,
+            "deployment uses protected branches, which does not prove that only 'main' can deploy; replace it with an explicit custom branch policy for 'main'.",
         )
         return
 
+    if policy.get("custom_branch_policies") is not True:
+        _add(
+            checks,
+            "branch-policy",
+            FAIL,
+            "deployment branch policy is not an explicit custom policy; restrict deployments to 'main'.",
+        )
+        return
+
+    url = _repo_url(repo, "environments", environment, "deployment-branch-policies")
+    status, body = _fetch(transport, url, token)
+    if status != 200:
+        _add(
+            checks,
+            "branch-policy",
+            FAIL,
+            f"could not list deployment branch policies ({_http_reason(status, body)}); grant environment read access",
+        )
+        return
+    policies = body.get("branch_policies")
+    if not isinstance(policies, list):
+        _add(
+            checks,
+            "branch-policy",
+            FAIL,
+            "unexpected deployment branch policy response; cannot verify that only 'main' can deploy",
+        )
+        return
+
+    labels: list[str] = []
+    for item in policies:
+        if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+            _add(
+                checks,
+                "branch-policy",
+                FAIL,
+                "unexpected deployment branch policy entry; cannot verify that only 'main' can deploy",
+            )
+            return
+        entry_type = item.get("type")
+        type_label = entry_type if isinstance(entry_type, str) and entry_type else "unknown"
+        labels.append(f"{item['name']} ({type_label})")
+
+    exactly_main = (
+        len(policies) == 1
+        and policies[0].get("name") == "main"
+        and policies[0].get("type") == "branch"
+    )
+    if exactly_main:
+        _add(checks, "branch-policy", PASS, "deployment branch policy allows exactly 'main'")
+        return
+
+    allowed = ", ".join(labels) if labels else "none"
     _add(
         checks,
         "branch-policy",
         FAIL,
-        "deployment branch policy does not restrict deployments to 'main'",
+        f"deployment branch policy must allow exactly 'main' (type 'branch'); found: {allowed}",
     )
 
 
@@ -300,8 +309,8 @@ def _check_repository_secrets(
         _add(
             checks,
             "repository-secrets",
-            WARN,
-            "repository-level secrets with the same names still exist; delete them after the environment copies work: "
+            FAIL,
+            "repository-level secrets with the same required names still exist; remove them: "
             + ", ".join(overlap),
         )
         return

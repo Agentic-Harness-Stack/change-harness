@@ -186,7 +186,7 @@ class DoctorTests(unittest.TestCase):
 
         self.assertFalse(result["ok"])
         self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
-        self.assertIn("does not include 'main'", self.check(result, "branch-policy")["reason"])
+        self.assertIn("exactly 'main'", self.check(result, "branch-policy")["reason"])
         self.assertIn("release", self.check(result, "branch-policy")["reason"])
 
     def test_wildcard_branch_policy_fails(self) -> None:
@@ -203,7 +203,7 @@ class DoctorTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
 
-    def test_branch_policy_extra_branch_warns_but_passes(self) -> None:
+    def test_branch_policy_extra_branch_fails(self) -> None:
         responses = self.base_responses()
         responses[BRANCH_URL] = json_response(
             {
@@ -217,11 +217,66 @@ class DoctorTests(unittest.TestCase):
 
         result, _ = self.run_doctor(responses=responses)
 
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["status"], "WARN")
-        self.assertEqual(self.check(result, "branch-policy")["status"], "WARN")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
+        self.assertIn("release", self.check(result, "branch-policy")["reason"])
 
-    def test_protected_branches_policy_warns_without_claiming_main(self) -> None:
+    def test_branch_policy_tag_fails(self) -> None:
+        responses = self.base_responses()
+        responses[BRANCH_URL] = json_response(
+            {
+                "total_count": 2,
+                "branch_policies": [
+                    {"id": 1, "name": "main", "type": "branch"},
+                    {"id": 2, "name": "v1", "type": "tag"},
+                ],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
+        self.assertIn("v1 (tag)", self.check(result, "branch-policy")["reason"])
+
+    def test_branch_policy_pull_merge_ref_fails(self) -> None:
+        responses = self.base_responses()
+        responses[BRANCH_URL] = json_response(
+            {
+                "total_count": 1,
+                "branch_policies": [
+                    {"id": 1, "name": "refs/pull/*/merge", "type": "branch"}
+                ],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
+        self.assertIn(
+            "refs/pull/*/merge", self.check(result, "branch-policy")["reason"]
+        )
+
+    def test_duplicate_main_branch_policy_fails(self) -> None:
+        responses = self.base_responses()
+        responses[BRANCH_URL] = json_response(
+            {
+                "total_count": 2,
+                "branch_policies": [
+                    {"id": 1, "name": "main", "type": "branch"},
+                    {"id": 2, "name": "main", "type": "branch"},
+                ],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
+
+    def test_protected_branches_policy_fails_without_claiming_main(self) -> None:
         responses = self.base_responses()
         responses[ENV_URL] = json_response(
             {
@@ -236,10 +291,10 @@ class DoctorTests(unittest.TestCase):
 
         result, transport = self.run_doctor(responses=responses)
 
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["status"], "WARN")
-        self.assertEqual(self.check(result, "branch-policy")["status"], "WARN")
-        self.assertIn("unverified", self.check(result, "branch-policy")["reason"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
+        self.assertIn("protected", self.check(result, "branch-policy")["reason"])
         self.assertNotIn(BRANCH_URL, [url for _, url, _ in transport.calls])
 
     def test_missing_environment_secret_name_fails(self) -> None:
@@ -256,7 +311,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(self.check(result, "environment-secrets")["status"], "FAIL")
         self.assertIn(missing, self.check(result, "environment-secrets")["reason"])
 
-    def test_repository_secret_warning_exits_zero(self) -> None:
+    def test_repository_secret_overlap_fails(self) -> None:
         responses = self.base_responses()
         name = self.module.REQUIRED_ENVIRONMENT_SECRETS[0]
         responses[REPO_SECRETS_URL] = json_response(
@@ -265,10 +320,10 @@ class DoctorTests(unittest.TestCase):
 
         result, _ = self.run_doctor(responses=responses)
 
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["status"], "WARN")
-        self.assertEqual(result["counts"], {"pass": 6, "warn": 1, "fail": 0})
-        self.assertEqual(self.check(result, "repository-secrets")["status"], "WARN")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["counts"], {"pass": 6, "warn": 0, "fail": 1})
+        self.assertEqual(self.check(result, "repository-secrets")["status"], "FAIL")
         self.assertIn(name, self.check(result, "repository-secrets")["reason"])
 
     def test_secret_values_in_payload_are_not_printed(self) -> None:
@@ -287,8 +342,8 @@ class DoctorTests(unittest.TestCase):
         result, _ = self.run_doctor(responses=responses)
         text = json.dumps(result)
 
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["status"], "WARN")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "FAIL")
         self.assertNotIn("leak-env", text)
         self.assertNotIn("leak-repo", text)
 
