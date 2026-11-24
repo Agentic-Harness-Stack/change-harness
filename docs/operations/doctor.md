@@ -52,6 +52,9 @@ are never requested; the GitHub API returns names and metadata only.
 | Check | PASS | WARN | FAIL |
 |---|---|---|---|
 | `profile` | Profile loads and defines the `static`, `docs`, and `tests` phases, the `verify` and `merge` cadences, and `R0`/`R1` risks. `R1` must require `tests`. | - | File missing, invalid schema, missing phase/cadence/risk, or `R1` does not require `tests`. |
+| `root-instance` | `root/self-hosted.json` is valid and points at existing files, or the tree has no marker and is read as a consumer deployment. | - | The marker is unreadable, not a JSON object, has the wrong schema or kind, or references a missing file. |
+| `template-identity` | Every `root/*.example.*` file is free of factory App ids, trustee ids, and fingerprints. | No template files found. | A template carries `5871655`, `5875157`, `ralf003`, a `c6:6f:23` fingerprint prefix, or an `Agentic-Harness-Stack` name. |
+| `live-root-identity` | A self-hosting tree keeps its own identity, or a consumer's live root files carry no factory identity. | - | A tree without the self-hosted marker has `trustees.yaml`, `apps.yaml`, or `authority.yaml` carrying factory identity. |
 | `repository` | `--repo` is a valid `owner/name` slug. | - | Malformed slug. No API calls are made. |
 | `token` | The named environment variable is set (the value is not printed). | - | The variable is missing or empty. No API calls are made. |
 | `environment` | The named environment exists. | - | Missing (`404`) or unreadable (for example `401`/`403`). |
@@ -68,6 +71,12 @@ length is a `FAIL`, never an empty list or `PASS`. Tags and pull-request merge
 refs (for example `refs/pull/*/merge`) are not accepted as `main`. The
 protected-branches policy is also a failure because it does not prove that only
 `main` can deploy; use an explicit custom policy for `main`.
+
+The three root checks are local and run before any API call, so they work without a
+token. They enforce [ADR 0007](../adr/0007-root-is-per-deployment.md): a tree either
+declares itself a self-hosting deployment instance or is treated as a consumer, and
+neither templates nor a consumer's live root may carry this project's App ids, trustee
+ids, or fingerprints.
 
 Required environment secret names:
 

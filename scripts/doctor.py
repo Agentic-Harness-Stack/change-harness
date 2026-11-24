@@ -43,6 +43,9 @@ REQUIRED_ENVIRONMENT_SECRETS = (
 REQUIRED_PHASES = ("static", "docs", "tests")
 REQUIRED_CADENCES = ("verify", "merge")
 REQUIRED_RISKS = ("R0", "R1")
+SELF_HOSTED_SCHEMA = "change-harness/self-hosted-root/v0.1"
+TEMPLATE_GLOB = "*.example.*"
+FACTORY_IDENTITY_TOKENS = ("5871655", "5875157", "ralf003", "c6:6f:23", "Agentic-Harness-Stack")
 
 PASS = "PASS"
 WARN = "WARN"
@@ -181,6 +184,64 @@ def check_profile(path: Path) -> tuple[str, str]:
     if issues:
         return FAIL, "profile is incomplete: " + "; ".join(issues)
     return PASS, "profile loads and defines static/docs/tests phases, verify/merge cadences, and R0/R1 risks"
+
+
+def check_root_instance(root: Path) -> tuple[str, str]:
+    """A factory tree is marked; an unmarked tree is read as a consumer deployment."""
+    marker_path = root / "root" / "self-hosted.json"
+    if not marker_path.is_file():
+        return PASS, "no self-hosted marker; treating this tree as a consumer deployment"
+    try:
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return FAIL, f"self-hosted marker is unreadable: {exc}"
+    if not isinstance(marker, dict):
+        return FAIL, "self-hosted marker must be a JSON object"
+    if marker.get("schema") != SELF_HOSTED_SCHEMA:
+        return FAIL, f"self-hosted marker schema must be {SELF_HOSTED_SCHEMA}"
+    if marker.get("kind") != "self-hosting":
+        return FAIL, "self-hosted marker kind must be 'self-hosting'"
+    broken = [
+        key
+        for key in ("decision", "onboarding")
+        if not isinstance(marker.get(key), str) or not (root / str(marker[key])).is_file()
+    ]
+    if broken:
+        return FAIL, "self-hosted marker references missing file(s): " + ", ".join(broken)
+    return PASS, "this tree is marked as a self-hosting deployment instance"
+
+
+def check_template_identity(root: Path) -> tuple[str, str]:
+    root_dir = root / "root"
+    templates = sorted(root_dir.glob(TEMPLATE_GLOB)) if root_dir.is_dir() else []
+    if not templates:
+        return WARN, "no root/*.example.* templates found to check"
+    offenders = []
+    for path in templates:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        offenders.extend(f"{path.name}: {token}" for token in FACTORY_IDENTITY_TOKENS if token in text)
+    if offenders:
+        return FAIL, "templates carry deployment identity; use placeholders: " + "; ".join(offenders)
+    return PASS, f"{len(templates)} template(s) carry no factory App ids, trustee ids, or fingerprints"
+
+
+def check_live_root_identity(root: Path) -> tuple[str, str]:
+    if (root / "root" / "self-hosted.json").is_file():
+        return PASS, "self-hosting instance; live root identity is expected here"
+    live = [
+        path
+        for path in (root / "root" / name for name in ("trustees.yaml", "apps.yaml", "authority.yaml"))
+        if path.is_file()
+    ]
+    if not live:
+        return PASS, "no live root artifacts to check"
+    offenders = []
+    for path in live:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        offenders.extend(f"{path.name}: {token}" for token in FACTORY_IDENTITY_TOKENS if token in text)
+    if offenders:
+        return FAIL, "live root inherits another deployment's identity: " + "; ".join(offenders)
+    return PASS, f"{len(live)} live root file(s) carry no factory App ids, trustee ids, or fingerprints"
 
 
 def _check_branch_policy(
@@ -384,6 +445,14 @@ def run_doctor(
 
     status, reason = check_profile(profile)
     _add(checks, "profile", status, reason)
+
+    for name, check in (
+        ("root-instance", check_root_instance),
+        ("template-identity", check_template_identity),
+        ("live-root-identity", check_live_root_identity),
+    ):
+        status, reason = check(REPO_ROOT)
+        _add(checks, name, status, reason)
 
     owner, separator, name = repo.partition("/")
     repository_ok = bool(separator and owner and name and "/" not in name)
