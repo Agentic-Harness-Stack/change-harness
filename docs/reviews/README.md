@@ -2,7 +2,7 @@
 
 - 状态：Active；仅保留后续必须修改的走查意见
 - 最后确认：2026-11-24；观察 HEAD `a78e0ad`（`main`），638 tests OK；HEAD 仍在移动，执行前重新核对
-- 本文件是 `docs/reviews/` 唯一保留的评审文档；历史快照、已修复项、已由 ADR 解决的设计选择、长文综述均已删除
+- 本文件是 active findings registry；同目录的日期快照属于历史记录，不是 active findings；已修复项和已由 ADR 解决的设计选择只在下方注明
 
 ## 初心与判断标准
 
@@ -26,15 +26,19 @@
 | D-04 | P0 | Admission 仍是 shadow，不是 gate：`trusted_evidence` 用 `service:change-harness`、空 reviewers/attestations/quorum/registry 生成 `admission.ok`；`permit_issue` 不传真实 authority/verification；`verify_documents` 对 R1+ 仍不要求 admission 存在；shadow admission 会被 permit 记为 `admission_ok=true`。 | `scripts/trusted_evidence.py:213-300,408-425,490-497`；`scripts/permit_issue.py:18-22`；`src/change_harness/permit.py:54-68,163-165`；`src/change_harness/verify.py:81-111` |
 | D-06 | P1 | Exact-tree 仍无事前阻止：`merge_pr.mjs` 直接 GitHub merge；`merge_queue.py` 只是 primitive；没有 `merge_group`；actual tree 是 post-merge 校验 + FAILED，无 auto-revert；receipt/ledger 未签名。 | `scripts/merge_pr.mjs:134-187`；`src/change_harness/merge_queue.py`；`docs/operations/r1-readiness.md`（Merge queue candidate tree: primitive only） |
 | D-07 | P1 | Permit/ledger 审计字段仍未落地：`permit_issue` 只传 bundle/ttl/merge-ref；`build_permit` 仍默认 App/installation、`check_run_id=0`、`epoch=1`、`revocation_digest=empty`、`gate_digest` 常量；report 仍用 evidence key 签名；ledger event 未签名/链验证。 | `src/change_harness/permit.py:33-42,111-128,142`；`scripts/permit_issue.py:18-22`；`src/change_harness/report.py`；`scripts/merge_pr.mjs:96-132` |
-| D-08 | P0 | C0/root 仍未闭环：`admission.grant_verifier` 只接收 grant id，无法验证 grant scope/path/risk；C0-critical 与 C0-scoped 在 admission 中没有区分；RootApproval/revocation/freeze/key history 未执行。Environment `admission` 已接线，但 env secrets 仍为空、repo-scoped secrets 仍作为 fallback，`check_workflow_boundaries` 尚未接入 CI。 | `src/change_harness/admission.py:383-387`；`docs/design/c0-standing-grants.md:7-9`；`docs/operations/r1-readiness.md`；`docs/operations/workflow-boundaries.md`；`.github/workflows/verdict.yml:101,265` |
+| D-08 | P0 | C0/root 仍未闭环：`admission.grant_verifier` 只接收 grant id，无法验证 grant scope/path/risk；C0-critical 与 C0-scoped 在 admission 中没有区分；RootApproval/revocation/freeze/key history 未执行。Environment `admission` 已创建并接线到 `verify`/`merge`，但 environment secrets 仍为空，repo-scoped secrets 仍作为 fallback；`check_workflow_boundaries` 只用于 bootstrap preflight，尚未接入 CI。 | `src/change_harness/admission.py:383-387`；`docs/design/c0-standing-grants.md:7-9`；`docs/operations/r1-readiness.md`；`docs/operations/workflow-boundaries.md`；`.github/workflows/verdict.yml:101,265` |
 | D-09 | P1 | Upstream 仍不可执行：`upstream/pins.yaml` 全部 `status: pending`；没有 compatibility/conformance/SBOM 的 CI 强制；`upstream-adoption.md` 仍是 Draft。 | `upstream/pins.yaml`；`docs/design/upstream-adoption.md`；`ci.yml` |
 | D-11 | P1 | 决策可解释性/审计导出仍缺：`ch why`/`ch observe` 仍是 `not implemented in the design-stage skeleton`；没有结构化 decision export。 | `src/change_harness/cli.py:246-247` |
+| D-13 | P0 | 本地 root/App/merger/evidence/permit 私钥仍与运行本地 agent 的同一 Windows Administrator 用户共处；`D:\\secure` 不是安全边界。ADR 0006 已声明本地 agent 不在签名边界内，但 bootstrap/root scripts 仍从 agent-writable checkout 读取/解密密钥，且没有脚本 digest/独立 principal 强制。 | `docs/adr/0006-local-agent-trust-boundary.md`；`scripts/bootstrap.py:271-329`；`scripts/root_sign_policy.ps1:9-12,34,37`；`scripts/root_decrypt_key.mjs:21`；`docs/design/root-ceremony.md` |
+| D-14 | P0 | `bootstrap --delete-repo-secrets` 仍可能在 environment secrets 正确性/live canary 之前删除 repo fallback；`--confirm-environment-live` 是自证 flag，只检查名字，不证明 environment secrets 可用；当前 environments secrets 为空。 | `scripts/bootstrap.py:326-327,596-607`；`docs/operations/bootstrap.md`；`docs/operations/r1-readiness.md`；repo secrets 与 environment 现状 |
+| D-15 | P0 | R1 test evidence 仍不是独立 oracle：hidden tests 是 main-controlled 但只有 5 个 invariant seed；trusted tests 仍运行 PR head `src` 并解析 stdout/IDs，恶意代码可伪造输出或提前退出；hidden result 未进入签名 evidence/permit。 | `hidden_tests/test_invariants.py`；`scripts/trusted_tests.py`；`scripts/trusted_evidence.py`；`scripts/hidden_tests.py`；`tests/test_hidden_tests.py` |
 | D-12 | P2 | 工程目录/模块组织仍非 community-grade：`src` 平铺、`scripts` 混合生产/运维/研究、tests 平铺、spec 仍只有 6 个旧 schema、packaging/CI/community 不足；ADR 0001 layout 已接受但迁移未执行，README Repository layout/Documentation 仍过期（含指向已删除 review 的链接）。 | `docs/adr/0001-layout.md`；`README.md` Repository layout/Documentation；`src/`；`scripts/`；`tests/`；`spec/v0.1/`；`pyproject.toml`；`Makefile`；`.github/CODEOWNERS` |
 
 ## 当前边界
 
 - 当前 gate 仍必须表述为 **R0-only preview + executable primitives**；不能宣称 L5 或 R1-R3 已完成。
-- 恢复 R1-R3 的顺序：D-02/D-03 的 signed/live registry + unique seat；D-04 的 admission/permit 绑定；D-06 的 exact-tree 阻止；D-08 的 C0/grant/secrets。
+- 恢复 R1-R3 的顺序：D-02/D-03 的 signed/live registry + unique seat；D-04 的 admission/permit 绑定；D-06 的 exact-tree 阻止；D-08/D-13/D-14 的 C0/grant/secrets/本地 custody；D-15 的独立 hidden-test oracle。
+- 当前 environment 已创建并接线；env secrets 为空、repo secrets 仍 fallback；在 environment secrets 值与 live canary 证实前，禁止 `--delete-repo-secrets`。
 - D-09/D-11/D-12 是后续必须项，不阻塞 R0-only containment；D-12 是 community-readiness，不是 R1 的 gate blocker。
 - 已删除：D-01（ADR 0002 已解决设计选择）、D-05（runtime env/process/head/JUnit 已修）、D-10（docs/ADR/design index 已补）、I-01..I-06（已修/已递归 pin/已由新测试覆盖），以及全部历史快照/长文/incident 记录。
 - 如果上述已删除项重新出现，开新 ID；不要恢复旧文档。
