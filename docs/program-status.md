@@ -1,6 +1,6 @@
 # Program Status
 
-Last updated against `0ff46f3` with 376 tests.
+Last updated against `018aa9d` with 1013 tests.
 
 ## North star
 
@@ -12,61 +12,59 @@ Percentages are weighted against the target architecture, not the preview.
 
 | Workstream | Weight | Complete | Notes |
 |---|---:|---:|---|
-| Trusted admission core | 25% | 72% | main OIDC, keyless tests, R0 gate, evidence/permit binding, provenance rebuild |
-| Agent collaboration | 20% | 58% | routing/quorum/registry/admission primitives; gate wiring open |
-| Verification framework | 15% | 68% | cadence/profile/execution/artifact digest; no merge queue/scheduler |
+| Trusted admission core | 25% | 85% | main OIDC, keyless tests, R0 gate, real R1+ gate path, evidence/permit binding, pre-merge tree prediction, hidden-result hardening |
+| Agent collaboration | 20% | 72% | routing/quorum/registry/attestation primitives, DSSE PAE verification, per-seat keys, quorum verdict bound into evidence; live registry open |
+| Verification framework | 15% | 78% | cadence/profile/execution/artifact digest, merge-tree prediction, structured hidden-test results; no merge_group scheduler |
 | Provider neutrality | 15% | 50% | ForgePort + GitHub/GitLab adapters; no Gerrit/integration |
-| Secrets/root governance | 15% | 25% | repo secrets blocking; grants primitive only |
-| Pilot/adoption | 5% | 10% | zeren/doc-harness profiles are examples |
-| Operations/observability | 5% | 10% | no scheduler, why/observe, cost/budget |
-| Prior art / standards adoption | 5% | 45% | ADR + in-toto/DSSE/identity/merge-queue/parity primitives |
+| Secrets/root governance | 15% | 40% | environment secrets done; ADR 0007 root-per-deployment, consumer scaffold, doctor identity checks; live signed registry open |
+| Pilot/adoption | 5% | 10% | zeren/doc-harness profiles are examples; no live adoption |
+| Operations/observability | 5% | 25% | `ch why` / `ch observe` read-only audit; no dashboard/cost |
+| Prior art / standards adoption | 5% | 60% | ADR + in-toto/DSSE/identity/merge-queue/parity, artifact schemas, machine-validated upstream pins |
 
-**Weighted target completion: ~54%.**  
-**R0-only preview completeness: ~75%.**  
+**Weighted target completion: ~58%.**
+**R0-only preview completeness: ~90%.**
 **L5 target: not achieved.**
 
 Branch state: only `main` and protected `ledger`; `delete_branch_on_merge` enabled.
 
-## Active review accounting (2026-11-23)
+## Active review accounting (2026-11-24)
 
-From `docs/reviews/README.md`, after this pass:
+`docs/reviews/README.md` is the only active registry. Seven findings remain:
 
-- Resolved/closed: D-01 design choice (ADR 0002), I-01 rename-safe paths, I-02 ledger binding, I-06 gate script/workflow pins.
-- Partial: D-02 registry mandatory/gate wiring, D-03 attestation binding/gate wiring, D-05 runtime POSIX escape and env-value leakage, D-07 permit fields (real inputs now supported, defaults remain placeholders), I-03 env/process-tree hardening, I-04 JUnit skipped/HEAD verification breadth.
-- Open: D-04 gate wiring, D-06 merge queue, D-08 secrets/root, D-09 upstream, D-10 doc lifecycle, D-11 observability, I-05 negative tests.
-- Count: **7 open, 6 partial, 4 resolved/closed** (reviewer confirmation pending for some).
+- **P0**: D-02 (live root-signed seat registry), D-08 (C0 grant/approval/revocation/freeze closure).
+- **P1**: D-07 (issued-time `ledger_seq`, report signing key, ledger event signatures), D-12 (layer/packaging/README layout), D-13 (custody outside the agent's account), D-15 (hidden tests still share the head Python process).
+- **P2**: D-06 (no `merge_group` queue, no auto-revert, unsigned ledger receipts).
+
+Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 
 ## What already works
 
-- PR code never runs with signing keys after key materialization.
+- PR code never runs with signing keys; evidence is produced by a main-controlled job.
 - Main-run OIDC binds verdict workflow, repository, ref, run id, workflow ref, expiry.
-- Trusted tests run keyless against head src; skipped/zero tests fail.
-- R0-only auto-merge; default C0; NUL + rename-safe path classification.
-- Verification profile cadences (verify/merge/daily/weekly), execution, artifact manifest/digest.
-- Verification report/artifact digest can be bound into evidence/permit (optional path).
-- Role routing, attestation/quorum, seat registry, standing-grant checks, admission composition, GitHub/GitLab ForgePort adapters, in-toto Statement, DSSE envelope, identity normalization, merge-queue primitive, OPA parity corpus, recursive gate pins, end-to-end admission composition test.
+- Shadow admission cannot authorize a non-R0 change; R1+ requires a signature-verified seat registry, reviewer attestations, quorum, and a verification report.
+- `check_admission_inputs.py` verifies registry and attestation signatures (DSSE PAE), resolves per-seat keys by `key_id`, and emits a deterministic verdict; `trusted_evidence --admission-inputs` cross-checks its authority hash against the gate.
+- Merge is refused before the merger key is used when the predicted merge tree differs from the permit; the landed tree is still checked afterwards.
+- Hidden tests run from a main-controlled copy in an isolated subprocess and report through JSON; a replaced `unittest` method fails the gate.
+- Permits carry deployment-derived app id, installation id, epoch, gate digest, and a validated revocation-list digest; a non-R0 permit missing any of them is refused.
+- `ch why` and `ch observe` explain decisions read-only; explanations never authorize a merge.
+- Root ownership is per deployment (ADR 0007): templates, scaffold, and doctor checks keep this repository's own root from being inherited.
+- Upstream pins are machine-validated in CI; six emitted artifacts have JSON Schema contracts.
 
 ## Remaining order
 
-1. Mandatory seat registry + attestation policy/evidence/tree/grant bindings.
-2. Wire quorum/role plan/verification report into admission and permit.
-3. Move secrets to protected environment/external signer.
-4. Add merge queue (`merge_group`) candidate-tree recheck.
-5. Make permit audit fields real (epoch/revocation/authority/check-run/ledger).
-6. Adopt profiles in zeren/doc-harness; add daily/weekly schedulers.
-7. Close I-01/I-05/I-06 and upstream/adoption gaps.
-8. Execute the prior-art matrix: SLSA/in-toto, OPA/Conftest, SPIFFE, TUF, SBOM/CVE, merge-queue comparison.
+1. Live root-signed seat registry and per-agent keys (operator; D-02).
+2. C0 grant scope verification, RootApproval, revocation and freeze execution (D-08).
+3. Report signing key and signed ledger events (needs new key material; D-07).
+4. Independent hidden-test oracle outside the head process (D-15).
+5. `merge_group` candidate queue, auto-revert path, signed receipts (D-06).
+6. Layer/packaging/README restructure (D-12); custody outside this account (D-13).
+7. Adopt profiles in zeren/doc-harness with their own roots and run a real R0 merge.
 
 ## Evidence
 
-- Main: `09e1b9b` plus this change.
-- Tests: 156.
-- No L5 claim; R0-only is containment.
+- Main: `018aa9d` plus this change.
+- Tests: 1013 (`python -m unittest discover -s tests`).
+- Gate self-check: `check_trust_policy.py --root-dir .` reports `ok: true`.
+- No L5 claim; the ceiling is still R0-only containment with executable R1+ primitives.
 
-Prior-art execution: in-toto Statement wrapper implemented; OPA/SPIFFE/TUF/merge-queue decisions recorded in ADR 0003 and prior-art.md.
-
-Latest integration: prior-art primitives (in-toto, DSSE, IdentityPort, MergeQueuePort, policy parity) merged; gate still R0-only.
-
-Recent integration: community/spec/docs baselines; recursive gate pins; end-to-end admission composition test (test-only trust port, no merge authority).
-
-VS-1 prerequisites landed: expected/actual test IDs, admission authority bound into permit, and an R1 tests-only profile defined while ceiling stays R0.
+Prior-art execution: in-toto Statement, DSSE envelope with PAE verification, identity port, merge-queue primitive, OPA parity corpus, and machine-validated upstream pins are implemented; SPIFFE/TUF remain design decisions in ADR 0003 and `docs/design/prior-art.md`.
