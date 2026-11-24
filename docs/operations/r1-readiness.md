@@ -12,7 +12,7 @@
 
 | Item | Status | Owner |
 |---|---|---|
-| Protected environment `admission` and secret migration | not configured | root/admin |
+| Protected environment `admission` and secret migration | not configured; operator-run only | root/admin |
 | Root-signed seat registry | not created | root |
 | Per-agent cosign keys/attestations | not created | agent/root |
 | Main-controlled hidden tests | not implemented | root/owner |
@@ -46,3 +46,5 @@
 - Stale permit/replay refused.
 - No repository-scoped privileged secrets.
 - `check_trust_policy` passes.
+
+ADR 0006: local agent is outside the root/CI signing boundary. Do not run secret bootstrap or root signing from the agent session.

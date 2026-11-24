@@ -1,3 +1,5 @@
+> Doctor is a readiness check, not a security boundary. It does not prove the local agent cannot read keys.
+
 # Environment and R1 Readiness Doctor
 
 Status: active (2026-11-23). Scope: one-command, read-only readiness check for

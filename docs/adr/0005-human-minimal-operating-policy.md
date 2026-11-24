@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted by owner delegation on 2026-11-23 as the default operating policy. Root-key and environment provisioning remain one-time root/admin actions.
+Accepted by owner delegation on 2026-11-23 as the default operating policy. Root-key and environment provisioning remain one-time root/admin actions. Secret handling is constrained by ADR 0006: the local agent is outside the root/CI signing boundary.
 
 ## Principles
 
@@ -16,7 +16,7 @@ Accepted by owner delegation on 2026-11-23 as the default operating policy. Root
 
 ### Secrets
 
-- Use a protected GitHub Environment named `admission` with deployment restricted to `main`.
+- Use a protected GitHub Environment named `admission` with deployment restricted to `main`; the operator, not the local agent, performs secret upload.
 - Move App/evidence/permit/merger secrets into the environment; delete repository-scoped copies.
 - Do not require per-PR environment reviewers, because that reintroduces human gating.
 - Long-term: replace static keys with an external signer/KMS over OIDC federation.

@@ -1,3 +1,5 @@
+> ADR 0006: the local agent must not run secret uploads. Run this command in a separate trusted terminal/session; D:\\secure is not a security boundary.
+
 # Bootstrap the privileged GitHub environment
 
 Status: current script, manually operated (2026-11-23). This runbook covers the
