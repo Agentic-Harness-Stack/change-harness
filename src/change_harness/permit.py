@@ -31,8 +31,8 @@ def build_permit(
     now: datetime | None = None,
     ttl_seconds: int = 600,
     merge_group_ref: str | None = None,
-    app_id: int = 5871655,
-    installation_id: int = 184585264,
+    app_id: int | None = None,
+    installation_id: int | None = None,
     check_run_id: int = 0,
     authority_set_hash: str | None = None,
     verification_digest: str | None = None,
@@ -41,6 +41,7 @@ def build_permit(
     revocation_digest: str | None = None,
     ledger_seq: int | None = None,
     gate_digest: str | None = None,
+    audit_required: bool = False,
 ) -> dict[str, Any]:
     current = now or datetime.now(UTC)
     subject = bundle["subject"]
@@ -48,6 +49,27 @@ def build_permit(
     change_id = str(bundle["change_id"])
     risk_class = str(policy.get("risk_class", "")).strip().upper()
     expires = current + timedelta(seconds=ttl_seconds)
+    if audit_required and risk_class != "R0":
+        missing = [
+            name
+            for name, value in (
+                ("app_id", app_id),
+                ("installation_id", installation_id),
+                ("gate_digest", gate_digest),
+                ("epoch", epoch),
+            )
+            if value is None
+        ]
+        if missing:
+            raise ValueError(
+                "non-R0 permits require explicit " + ", ".join(missing)
+            )
+    effective_app_id = 0 if app_id is None else _non_negative_int(app_id, "app_id")
+    effective_installation_id = (
+        0
+        if installation_id is None
+        else _non_negative_int(installation_id, "installation_id")
+    )
 
     bundle_verification = bundle.get("verification") or {}
     if not isinstance(bundle_verification, dict):
@@ -153,8 +175,8 @@ def build_permit(
         "issued_at": current.isoformat().replace("+00:00", "Z"),
         "expires_at": expires.isoformat().replace("+00:00", "Z"),
         "consumption_slot": uuid.uuid4().hex,
-        "app_id": app_id,
-        "installation_id": installation_id,
+        "app_id": effective_app_id,
+        "installation_id": effective_installation_id,
         "check_run_id": check_run_id,
         "ci_oidc": bundle["ci_oidc"],
         "verification_digest": effective_verification_digest,

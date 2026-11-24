@@ -22,7 +22,8 @@
 | Per-agent cosign keys/attestations | not created | agent/root |
 | Admission-input verdict tool | `scripts/check_admission_inputs.py` implemented and tested; `trusted_evidence --admission-inputs` validates and binds the verdict (authority set hash, registry digest, attestation set digest) into evidence | engineering |
 | R1+ gate authority | implemented: `trusted_evidence` runs `admission_gate` with a signed registry, attestations, quorum policy, per-seat key verification and a verification report; shadow admission cannot pass a non-R0 change; `permit_issue` and `verify_documents` reject shadow authority | engineering |
-| Main-controlled hidden tests | not implemented | root/owner |
+| Permit audit fields | app id, installation id, epoch, and gate digest are derived from `root/gates.lock` at issue time; a non-R0 permit missing them is refused; `check_run_id`, issued-time `ledger_seq`, and a revocation-list source remain open (D-07) | engineering |
+| Main-controlled hidden tests | implemented and wired; results are main-computed but not yet an independent oracle (see D-15) | engineering |
 | Verification report as required CI | builder exists; not wired | engineering |
 | R1 tests-only gate | not wired | engineering |
 | Merge queue candidate tree | pre-merge prediction: `scripts/merge_tree_check.py` recomputes the merge result tree from current main and the authorized head, and refuses the merge when it differs from the permit; post-merge check remains | engineering |
