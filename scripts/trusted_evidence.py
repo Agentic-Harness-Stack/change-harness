@@ -24,6 +24,9 @@ from change_harness.verification import VerificationProfile, load_profile, plan
 from change_harness.verify import digest
 
 ADMISSION_SCHEMA = "change-harness/admission-shadow/v0.1"
+ADMISSION_INPUTS_SCHEMA = "change-harness/admission-inputs/v0.1"
+QUORUM_RISKS = frozenset({"R1", "R2", "R3", "C0"})
+_SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 DEFAULT_ADMISSION_PROFILE = (
     Path(__file__).resolve().parents[1] / "profiles" / "change-harness.json"
 )
@@ -412,6 +415,110 @@ def load_hidden_tests(
     return [], hidden
 
 
+def validate_admission_inputs(
+    document: object,
+    *,
+    repo: str,
+    change_id: str,
+    base: str,
+    head: str,
+) -> list[str]:
+    """Validate a quorum verdict produced by ``scripts/check_admission_inputs.py``."""
+
+    if not isinstance(document, dict):
+        return ["admission inputs must be a JSON object"]
+    errors: list[str] = []
+    if document.get("schema") != ADMISSION_INPUTS_SCHEMA:
+        errors.append("admission inputs schema mismatch")
+    subject = document.get("subject")
+    if not isinstance(subject, dict):
+        errors.append("admission inputs subject is missing")
+    else:
+        if subject.get("repo") != repo:
+            errors.append("admission inputs repo mismatch")
+        if str(subject.get("change_id")) != change_id:
+            errors.append("admission inputs change_id mismatch")
+        if subject.get("base_sha") != base or subject.get("head_sha") != head:
+            errors.append("admission inputs base/head mismatch")
+    if document.get("ok") is not True:
+        errors.append("admission inputs did not pass")
+    if document.get("missing_seats") != 0:
+        errors.append("admission inputs report missing seats")
+    required_seats = document.get("required_seats")
+    if isinstance(required_seats, bool) or not isinstance(required_seats, int) or required_seats < 1:
+        errors.append("admission inputs require a positive required_seats")
+    accepted = document.get("accepted_principals")
+    if (
+        not isinstance(accepted, list)
+        or not accepted
+        or not all(isinstance(item, str) and item for item in accepted)
+    ):
+        errors.append("admission inputs lack accepted principals")
+    registry = document.get("registry")
+    if not isinstance(registry, dict):
+        errors.append("admission inputs registry metadata is missing")
+    else:
+        if registry.get("signature_verified") is not True:
+            errors.append("admission inputs registry signature is not verified")
+        if not _is_sha256(registry.get("digest")):
+            errors.append("admission inputs registry digest is invalid")
+    if not _is_sha256(document.get("attestation_set_digest")):
+        errors.append("admission inputs attestation set digest is invalid")
+    if not _is_sha256(document.get("authority_set_hash")):
+        errors.append("admission inputs authority set hash is invalid")
+    return errors
+
+
+def _is_sha256(value: object) -> bool:
+    return isinstance(value, str) and bool(_SHA256.fullmatch(value))
+
+
+def admission_inputs_payload(document: dict) -> dict:
+    registry = document["registry"]
+    return {
+        "verdict_digest": digest(document),
+        "authority_set_hash": document["authority_set_hash"],
+        "attestation_set_digest": document["attestation_set_digest"],
+        "registry_digest": registry["digest"],
+        "registry_version": registry.get("version"),
+        "registry_epoch": registry.get("epoch"),
+        "registry_signature_key_id": registry.get("signature_key_id"),
+        "accepted_principals": list(document["accepted_principals"]),
+        "required_seats": document["required_seats"],
+    }
+
+
+def load_admission_inputs(
+    path: Path | str | None,
+    *,
+    repo: str,
+    change_id: str,
+    base: str,
+    head: str,
+    required: bool = False,
+) -> tuple[list[str], dict | None]:
+    """Load the quorum verdict and fail closed when a quorum-bearing risk needs it."""
+
+    if path is None:
+        if required:
+            return ["admission quorum inputs are required for this risk class"], None
+        return [], None
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return [f"admission inputs invalid: {exc}"], None
+    errors = validate_admission_inputs(
+        document,
+        repo=repo,
+        change_id=change_id,
+        base=base,
+        head=head,
+    )
+    if errors:
+        return errors, None
+    return [], admission_inputs_payload(document)
+
+
 def validate_test_evidence(test_evidence: dict, *, base: str, head: str) -> list[str]:
     """Reject test evidence whose expected and actual test IDs do not match."""
 
@@ -628,6 +735,7 @@ def main() -> int:
     parser.add_argument("--policy", required=True, type=Path)
     parser.add_argument("--test-evidence", required=True, type=Path)
     parser.add_argument("--hidden-tests", type=Path)
+    parser.add_argument("--admission-inputs", type=Path)
     parser.add_argument("--verification-report", type=Path)
     parser.add_argument("--admission-profile", type=Path)
     parser.add_argument("--out-evidence", required=True, type=Path)
@@ -693,6 +801,16 @@ def main() -> int:
     decision = classify(paths, policy)
     if decision["risk"] != "R0":
         errors.append(f"{decision['risk']} change requires review")
+    quorum_inputs: dict | None = None
+    quorum_errors, quorum_inputs = load_admission_inputs(
+        args.admission_inputs,
+        repo=args.repo,
+        change_id=args.pr,
+        base=args.base,
+        head=args.head,
+        required=decision["risk"] in QUORUM_RISKS,
+    )
+    errors.extend(quorum_errors)
     if any(path.startswith("tests/") for path in paths):
         errors.append("test files changed in a behavior-bearing change")
     verification = None
@@ -834,6 +952,8 @@ def main() -> int:
         evidence["verification"] = verification
     if hidden is not None:
         evidence["hidden_tests"] = hidden_tests_payload(hidden, head=args.head)
+    if quorum_inputs is not None:
+        evidence["admission_quorum"] = quorum_inputs
     args.out_evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": True, "risk": decision["risk"], "out": str(args.out_evidence)}, indent=2))
     return 0

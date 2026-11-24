@@ -203,6 +203,12 @@ def evaluate(
     )
     return {
         "schema": SCHEMA,
+        "subject": {
+            "repo": repo,
+            "change_id": change_id,
+            "base_sha": base_sha,
+            "head_sha": head_sha,
+        },
         "ok": result.ok,
         "required_seats": result.required_seats,
         "missing_seats": result.missing_seats,
