@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/v0.1/standing-grant.schema.json",
+  "title": "Standing Grant v0.1",
+  "description": "Root-authorized standing grant for delegated C0 execution. Loaded by change_harness.grants.load_grants and signed outside this document.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "grant_id", "valid_until", "scopes"],
+  "properties": {
+    "schema": {"const": "change-harness/standing-grant/v0.1"},
+    "grant_id": {"type": "string", "minLength": 1},
+    "issued_by": {"type": "string", "minLength": 1},
+    "valid_from": {"type": "string", "format": "date-time"},
+    "valid_until": {"type": "string", "format": "date-time"},
+    "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["paths"],
+        "properties": {
+          "paths": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "risk": {"type": "string", "minLength": 1},
+          "required_seats": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    },
+    "forbidden_paths": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "required_seats": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "signature": {"type": "string", "minLength": 1}
+  }
+}

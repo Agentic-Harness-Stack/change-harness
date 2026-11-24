@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/v0.1/ledger-event.schema.json",
+  "title": "Ledger Event v0.1",
+  "description": "One hash-chained event appended to ledger/events.jsonl by scripts/merge_pr.mjs. The type-specific fields are required by the allOf rules below.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "seq",
+    "prev",
+    "type",
+    "repo",
+    "pr",
+    "permit_id",
+    "base_sha",
+    "head_sha",
+    "result_tree_sha",
+    "report_digest",
+    "evidence_bundle_digest",
+    "at",
+    "state"
+  ],
+  "properties": {
+    "schema": {"const": "change-harness/ledger-event/v0.1"},
+    "seq": {"type": "integer", "minimum": 1},
+    "prev": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "type": {"enum": ["CONSUMED", "MERGED", "FAILED"]},
+    "state": {"enum": ["CONSUMED", "MERGED", "FAILED"]},
+    "repo": {"type": "string", "minLength": 1},
+    "pr": {"type": "integer", "minimum": 1},
+    "permit_id": {"type": "string", "minLength": 1},
+    "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "result_tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "report_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "evidence_bundle_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "at": {"type": "string", "format": "date-time"},
+    "consumed_seq": {"type": "integer", "minimum": 1},
+    "merge_commit_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "reason": {"type": "string", "minLength": 1}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"type": {"const": "MERGED"}}, "required": ["type"]},
+      "then": {"required": ["consumed_seq", "merge_commit_sha"]}
+    },
+    {
+      "if": {"properties": {"type": {"const": "FAILED"}}, "required": ["type"]},
+      "then": {"required": ["consumed_seq", "reason"]}
+    }
+  ]
+}

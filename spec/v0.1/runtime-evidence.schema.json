@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/v0.1/runtime-evidence.schema.json",
+  "title": "Runtime Evidence v0.1",
+  "description": "Result of one adopter command executed in a scrubbed environment by change_harness.runtime.run_runtime. It records a command result and never authorizes a merge.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "head_sha",
+    "head_sha_verified",
+    "command",
+    "cwd",
+    "exit_code",
+    "timed_out",
+    "killed_tree",
+    "duration_ms",
+    "stdout_digest",
+    "stderr_digest",
+    "junit",
+    "passed",
+    "authorizes_merge"
+  ],
+  "properties": {
+    "schema": {"const": "change-harness/runtime-evidence/v0.1"},
+    "head_sha": {"type": ["string", "null"], "pattern": "^[0-9a-fA-F]{40}$"},
+    "head_sha_verified": {"type": "boolean"},
+    "command": {"type": "string", "minLength": 1},
+    "cwd": {"type": "string", "minLength": 1},
+    "exit_code": {"type": "integer"},
+    "timed_out": {"type": "boolean"},
+    "killed_tree": {"type": "boolean"},
+    "duration_ms": {"type": "integer", "minimum": 0},
+    "stdout_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "stderr_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "junit": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["digest", "tests", "failures", "errors", "skipped"],
+          "properties": {
+            "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+            "tests": {"type": "integer", "minimum": 0},
+            "failures": {"type": "integer", "minimum": 0},
+            "errors": {"type": "integer", "minimum": 0},
+            "skipped": {"type": "integer", "minimum": 0}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["error"],
+          "properties": {
+            "error": {"type": "string", "minLength": 1}
+          }
+        }
+      ]
+    },
+    "passed": {"type": "boolean"},
+    "authorizes_merge": {"const": false}
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://changeharness.dev/spec/v0.1/policy-profile.schema.json",
+  "title": "Policy Profile v0.1",
+  "description": "Policy profile document loaded by change_harness.policy.load_policy and signed by root. It maps path patterns to risk classes; it is not a policy decision.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "c0", "r3", "r2", "r1", "r0", "default_risk"],
+  "properties": {
+    "schema": {"const": "change-harness/policy/v0.1"},
+    "profile": {"type": "string", "minLength": 1},
+    "autonomy": {"type": "string", "minLength": 1},
+    "risk_ceiling": {"enum": ["R0", "R1", "R2", "R3"]},
+    "autonomy_target": {"type": "string", "minLength": 1},
+    "target_risk_ceiling": {"enum": ["R0", "R1", "R2", "R3"]},
+    "default_risk": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+    "c0": {"$ref": "#/$defs/pathList"},
+    "r3": {"$ref": "#/$defs/pathList"},
+    "r2": {"$ref": "#/$defs/pathList"},
+    "r1": {"$ref": "#/$defs/pathList"},
+    "r0": {"$ref": "#/$defs/pathList"},
+    "test_paths": {"$ref": "#/$defs/pathList"},
+    "dependency_paths": {"$ref": "#/$defs/pathList"}
+  },
+  "$defs": {
+    "pathList": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    }
+  }
+}
