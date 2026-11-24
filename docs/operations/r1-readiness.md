@@ -3,6 +3,7 @@
 ## Current state
 
 - R0 docs gate: ready.
+- Environment wiring canary: passed (PR #175); repository secrets still used as fallback.
 - Expected/actual test IDs: wired, but actual IDs still come from the tested process; hidden oracle remains required.
 - Admission authority -> permit: wired.
 - R1 profile: defined; autonomy ceiling is still R0.
@@ -12,7 +13,9 @@
 
 | Item | Status | Owner |
 |---|---|---|
-| Protected environment `admission` and secret migration | not configured; operator-run only | root/admin |
+| Protected environment `admission` | created; deployment branch policy `main`; no reviewers | root/admin |
+| Environment secrets | **empty**; operator must upload in a trusted terminal | root/admin |
+| Repository-scoped secrets | **still present**; workflow canary uses them as fallback until migration | root/admin |
 | Root-signed seat registry | not created | root |
 | Per-agent cosign keys/attestations | not created | agent/root |
 | Main-controlled hidden tests | not implemented | root/owner |
