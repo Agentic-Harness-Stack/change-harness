@@ -98,6 +98,34 @@ def make_admission(
     }
 
 
+def make_verification(**overrides: object) -> dict:
+    values: dict[str, object] = {
+        "report_digest": "sha256:" + "7" * 64,
+        "cadence": "verify",
+        "risk": "R1",
+        "passed": True,
+        "artifact_digest": "sha256:" + "8" * 64,
+    }
+    values.update(overrides)
+    return values
+
+
+def make_quorum(authority: str | None = None, **overrides: object) -> dict:
+    values: dict[str, object] = {
+        "verdict_digest": "sha256:" + "b" * 64,
+        "authority_set_hash": authority or ("sha256:" + "a" * 64),
+        "attestation_set_digest": "sha256:" + "c" * 64,
+        "registry_digest": "sha256:" + "d" * 64,
+        "registry_version": 1,
+        "registry_epoch": 1,
+        "registry_signature_key_id": "root-key",
+        "accepted_principals": ["agent:alpha"],
+        "required_seats": 1,
+    }
+    values.update(overrides)
+    return values
+
+
 def add_complete_admission(bundle: dict) -> str:
     authority = "sha256:" + "a" * 64
     bundle["admission"] = make_admission(
@@ -105,6 +133,11 @@ def add_complete_admission(bundle: dict) -> str:
         risk=bundle["policy"]["risk_class"],
         authority=authority,
     )
+    if not isinstance(bundle.get("verification"), dict):
+        bundle["verification"] = make_verification(
+            risk=bundle["policy"]["risk_class"]
+        )
+    bundle["admission_quorum"] = make_quorum(authority)
     return authority
 
 
@@ -145,6 +178,9 @@ def make_permit(bundle: dict) -> dict:
     if admission is not None:
         permit["admission_digest"] = digest(admission)
         permit["admission_ok"] = admission.get("ok") is True
+    quorum = bundle.get("admission_quorum")
+    if quorum is not None:
+        permit["admission_quorum_digest"] = digest(quorum)
     return permit
 
 
@@ -286,6 +322,8 @@ class VerifyTests(unittest.TestCase):
             risk="R1",
             authority=authority,
         )
+        bundle["verification"] = make_verification()
+        bundle["admission_quorum"] = make_quorum(authority)
         permit = make_permit(bundle)
         permit["authority_set_hash"] = authority
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
@@ -317,6 +355,8 @@ class VerifyTests(unittest.TestCase):
         bundle = make_bundle()
         bundle["admission"] = make_admission()
         bundle["admission"]["authority_set_hash"] = authority
+        bundle["verification"] = make_verification()
+        bundle["admission_quorum"] = make_quorum(authority)
         permit = make_permit(bundle)
         permit["authority_set_hash"] = authority
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
@@ -548,6 +588,7 @@ class VerifyTests(unittest.TestCase):
         bundle["admission"] = make_admission(
             ok=True, risk="R1", authority=authority
         )
+        bundle["admission_quorum"] = make_quorum(authority)
         permit = make_permit(bundle)
         permit["authority_set_hash"] = authority
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
@@ -573,6 +614,100 @@ class VerifyTests(unittest.TestCase):
         errors = verify_documents(bundle, permit, now=NOW)
         self.assertIn("permit has no verification_digest", errors)
         self.assertIn("permit has no artifact_digest", errors)
+
+    def test_r1_without_verification_block_is_rejected(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority=authority
+        )
+        bundle["admission_quorum"] = make_quorum(authority)
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn("R1 change requires a verification block", errors)
+
+    def test_r1_without_quorum_evidence_is_rejected(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority=authority
+        )
+        bundle["verification"] = make_verification()
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn(
+            "R1 change requires admission_quorum or an equivalent gate admission",
+            errors,
+        )
+
+    def test_r1_admission_quorum_authority_mismatch_is_rejected(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority=authority
+        )
+        bundle["verification"] = make_verification()
+        bundle["admission_quorum"] = make_quorum("sha256:" + "b" * 64)
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn(
+            "R1 change admission_quorum authority_set_hash does not match admission",
+            errors,
+        )
+        self.assertIn(
+            "R1 change admission_quorum authority_set_hash does not match permit",
+            errors,
+        )
+
+    def test_r1_admission_quorum_duplicate_principals_is_rejected(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority=authority
+        )
+        bundle["verification"] = make_verification()
+        bundle["admission_quorum"] = make_quorum(
+            authority, accepted_principals=["agent:alpha", "agent:alpha"]
+        )
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn(
+            "R1 change admission_quorum has duplicate accepted principals", errors
+        )
+
+    def test_r1_admission_quorum_seat_shortfall_is_rejected(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority=authority
+        )
+        bundle["verification"] = make_verification()
+        bundle["admission_quorum"] = make_quorum(authority, required_seats=2)
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn(
+            "R1 change admission_quorum accepted 1 principals for 2 required seats",
+            errors,
+        )
+
+    def test_r1_admission_quorum_digest_mismatch_is_rejected(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True, risk="R1", authority=authority
+        )
+        bundle["verification"] = make_verification()
+        bundle["admission_quorum"] = make_quorum(authority)
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        permit["admission_quorum_digest"] = "sha256:" + "0" * 64
+        errors = verify_documents(bundle, permit, now=NOW)
+        self.assertIn("bundle admission_quorum digest does not match permit", errors)
 
 
 if __name__ == "__main__":
