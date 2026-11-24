@@ -202,7 +202,8 @@ class RuntimeGuardTests(unittest.TestCase):
 
     def test_timeout_is_not_passed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            result = run_runtime("python -c \"import time; time.sleep(2)\"", out=Path(tmp) / "runtime.json", cwd=tmp, timeout=1)
+            command = f'"{sys.executable}" -c "import time; time.sleep(2)"'
+            result = run_runtime(command, out=Path(tmp) / "runtime.json", cwd=tmp, timeout=1)
             self.assertFalse(result["passed"])
             self.assertTrue(result["timed_out"])
             self.assertTrue(result["killed_tree"])

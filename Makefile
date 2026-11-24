@@ -1,13 +1,15 @@
-.PHONY: test validate upstream-check
+PYTHON ?= $(shell command -v python3 >/dev/null 2>&1 && echo python3 || echo python)
+
+.PHONY: test validate runtime upstream-check
 
 test:
-	PYTHONPATH=src python -m unittest discover -s tests -v
+	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v
 
 runtime:
-	PYTHONPATH=src python -m unittest tests.test_runtime -v
+	PYTHONPATH=src $(PYTHON) -m unittest tests.test_runtime -v
 
 validate:
-	PYTHONPATH=src python -m unittest tests.test_schemas -v
+	PYTHONPATH=src $(PYTHON) -m unittest tests.test_schemas -v
 
 upstream-check:
-	python upstream/upstream_check.py
+	$(PYTHON) upstream/upstream_check.py

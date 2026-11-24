@@ -7,10 +7,16 @@ name = "change-harness"
 version = "0.1.0.dev0"
 description = "Authorization provenance for agent-authored changes"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 authors = [{name = "ralf003"}]
 dependencies = []
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Operating System :: OS Independent",
+]
 
 [project.optional-dependencies]
 bootstrap = ["PyNaCl>=1.5"]
