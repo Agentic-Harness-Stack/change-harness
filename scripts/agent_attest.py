@@ -1,16 +1,11 @@
 """Local agent attestation producer.
 
-This script builds the canonical payload for one agent attestation, signs the
-exact payload bytes through an injected signer, and writes a JSON document that
-is compatible with ``change_harness.attestation.Attestation`` plus ``key_id``.
-
-Canonical payload
------------------
-The payload is the JSON object containing every ``Attestation`` field except
-``signature`` (and the extra ``key_id``), serialized with
+This script builds one agent attestation as an in-toto DSSE envelope. The DSSE
+payload is the canonical JSON object containing every ``Attestation`` field
+except ``signature`` (and the extra ``key_id``), serialized with
 ``sort_keys=True``, ``separators=(",", ":")``, ``ensure_ascii=False``, and
-UTF-8 encoded. Verifiers must reconstruct the same bytes and verify the
-signature with the trusted public key identified by ``key_id``.
+UTF-8 encoded. The envelope ``payload`` is the base64 encoding of those exact
+bytes.
 
 Signing
 -------
@@ -19,22 +14,35 @@ Signing is an injected port. The production signer invokes::
     cosign sign-blob --key <key> --yes \
         --output-signature <signature-file> <payload-file>
 
-The signature is read from ``--output-signature``. ``key_id`` is the lowercase
-hex SHA-256 of the raw public-key bytes (``--public-key``, ``--key-id``, or a
-sibling ``<key>.pub`` file), matching the seat-registry convention in
-``docs/operations/root-registry.md``. The private key is only passed to
-cosign; this tool never reads it and never writes it to the attestation,
-stdout, stderr, or logs.
+The file written by cosign contains a base64 signature. The producer decodes it
+to raw signature bytes, signs the exact DSSE PAE bytes
+``PAE(PAYLOAD_TYPE, payload)``, and stores the canonical base64 signature in the
+envelope together with ``keyid``. Verifiers must reconstruct the same PAE bytes
+and verify the envelope signature; they must not verify the raw payload.
+
+``key_id`` is the lowercase hex SHA-256 of the raw public-key bytes
+(``--public-key``, ``--key-id``, or a sibling ``<key>.pub`` file), matching the
+seat-registry convention in ``docs/operations/root-registry.md``. The private
+key is only passed to cosign; this tool never reads it and never writes it to
+the attestation, stdout, stderr, or logs.
+
+Output
+------
+The output document contains the DSSE ``envelope`` and a ``compatibility``
+summary with ``key_id``, ``signature``, and ``payload_digest``. The summary is a
+convenience view for consumers of the previous flat fields; it is not a second
+signature and is never evidence in place of the verified envelope.
 
 Scope
 -----
-This is an attestation *producer* only. It does not verify signatures, does not
-verify quorum, and its output is not evidence of independent approval.
+This is an attestation *producer* only. It does not verify quorum, and its
+output is not evidence of independent approval.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -50,6 +58,13 @@ from pathlib import Path
 from typing import Any
 
 from change_harness.attestation import VERDICTS, Attestation
+from change_harness.dsse import (
+    PAYLOAD_TYPE,
+    create_envelope,
+    envelope_digest,
+    envelope_statement,
+    verify_envelope,
+)
 
 UNSIGNED = "unsigned"
 
@@ -83,7 +98,7 @@ class AttestationError(ValueError):
 
 @dataclass(frozen=True)
 class Signature:
-    """One signature and the key identifier that verifiers must trust."""
+    """One base64-encoded signature and the key identifier verifiers must trust."""
 
     signature: str
     key_id: str
@@ -96,7 +111,18 @@ class Signature:
 
 
 Signer = Callable[[bytes], Signature]
+Verifier = Callable[[bytes, str, bytes], bool]
 Runner = Callable[..., Any]
+
+
+def _decode_signature(value: str) -> bytes:
+    try:
+        raw = base64.b64decode(value, validate=True)
+    except ValueError as exc:
+        raise AttestationError("signature must be base64") from exc
+    if not raw:
+        raise AttestationError("signature must not be empty")
+    return raw
 
 
 def canonical_payload(attestation: Attestation | Mapping[str, object]) -> bytes:
@@ -158,11 +184,14 @@ def build_attestation(
     policy_digest: str | None = None,
     evidence_bundle_digest: str | None = None,
     grant_id: str | None = None,
+    verifier: Verifier | None = None,
 ) -> dict[str, object]:
-    """Validate, canonicalize, sign, and return the attestation document."""
+    """Validate, canonicalize, sign, and return the DSSE attestation document."""
 
     if not callable(signer):
         raise AttestationError("signer must be callable")
+    if verifier is not None and not callable(verifier):
+        raise AttestationError("verifier must be callable")
     _require_digest(policy_digest, "policy_digest")
     _require_digest(evidence_bundle_digest, "evidence_bundle_digest")
 
@@ -193,23 +222,49 @@ def build_attestation(
     _validate_times(unsigned.issued_at, unsigned.expires_at)
 
     payload = canonical_payload(unsigned)
+    statement = {name: getattr(unsigned, name) for name in PAYLOAD_FIELDS}
+
+    def dsse_signer(authentication: bytes) -> tuple[str, bytes]:
+        try:
+            result = signer(authentication)
+        except AttestationError:
+            raise
+        except Exception as exc:
+            raise AttestationError("signing failed") from exc
+        if not isinstance(result, Signature):
+            raise AttestationError("signer must return a Signature")
+        return result.key_id, _decode_signature(result.signature)
+
     try:
-        result = signer(payload)
+        envelope = create_envelope(statement, dsse_signer)
     except AttestationError:
         raise
-    except Exception as exc:
-        raise AttestationError("signing failed") from exc
-    if not isinstance(result, Signature):
-        raise AttestationError("signer must return a Signature")
+    except (TypeError, ValueError) as exc:
+        raise AttestationError(f"could not build DSSE envelope: {exc}") from exc
 
-    signed = replace(unsigned, signature=result.signature)
-    document = {field.name: getattr(signed, field.name) for field in fields(signed)}
-    document["key_id"] = result.key_id
-    return document
+    try:
+        round_trip = envelope_statement(envelope)
+    except ValueError as exc:
+        raise AttestationError("envelope payload did not round-trip") from exc
+    if canonical_payload(round_trip) != payload:
+        raise AttestationError("envelope payload did not round-trip")
+
+    if verifier is not None and not verify_envelope(envelope, verifier):
+        raise AttestationError("envelope verification failed")
+
+    signature = envelope["signatures"][0]
+    return {
+        "envelope": envelope,
+        "compatibility": {
+            "key_id": signature["keyid"],
+            "signature": signature["sig"],
+            "payload_digest": "sha256:" + hashlib.sha256(payload).hexdigest(),
+        },
+    }
 
 
 class CosignSigner:
-    """Sign canonical bytes with a cosign private key.
+    """Sign PAE bytes with a cosign private key.
 
     ``runner`` is injectable for tests. It must accept ``subprocess.run`` keyword
     arguments and return an object with ``returncode``, ``stdout``, and
@@ -252,7 +307,7 @@ class CosignSigner:
             raise AttestationError("COSIGN_PASSWORD is required for cosign key signing")
         key_id = self._resolve_key_id()
         with tempfile.TemporaryDirectory(prefix="change-harness-attest-") as tmp:
-            payload_path = Path(tmp) / "payload.json"
+            payload_path = Path(tmp) / "pae.bin"
             signature_path = Path(tmp) / "payload.sig"
             payload_path.write_bytes(payload)
             command = [
@@ -294,8 +349,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agent-attest",
         description=(
-            "Build and sign one local agent attestation. This producer does not "
-            "verify quorum and does not claim independent approval."
+            "Build and sign one local agent attestation as a DSSE envelope. This "
+            "producer does not verify quorum and does not claim independent approval."
         ),
     )
     parser.add_argument(
@@ -385,19 +440,32 @@ def main(argv: Sequence[str] | None = None, *, signer: Signer | None = None) -> 
         print(json.dumps({"ok": False, "error": str(exc)}), file=sys.stderr)
         return 1
 
+    envelope = document["envelope"]
+    compatibility = document["compatibility"]
+    if not isinstance(envelope, dict) or not isinstance(compatibility, dict):
+        print(
+            json.dumps({"ok": False, "error": "invalid attestation document"}),
+            file=sys.stderr,
+        )
+        return 1
+
     text = json.dumps(document, indent=2, sort_keys=True) + "\n"
     try:
         args.out.write_text(text, encoding="utf-8")
-    except OSError as exc:
+    except OSError:
         print(json.dumps({"ok": False, "error": "could not write --out"}), file=sys.stderr)
         return 1
+    statement = envelope_statement(envelope)
     print(
         json.dumps(
             {
                 "ok": True,
                 "out": str(args.out),
-                "attestation_id": document["attestation_id"],
-                "key_id": document["key_id"],
+                "attestation_id": statement["attestation_id"],
+                "key_id": compatibility["key_id"],
+                "signature": compatibility["signature"],
+                "payload_digest": compatibility["payload_digest"],
+                "envelope_digest": envelope_digest(envelope),
             },
             indent=2,
         )

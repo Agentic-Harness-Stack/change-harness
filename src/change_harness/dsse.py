@@ -1,7 +1,13 @@
 """In-toto DSSE envelope primitives with injected signature ports.
 
-The module models the DSSE envelope shape and its canonical serialization.
-It performs no cryptography: signing and verification are supplied by callers.
+The module models the DSSE envelope shape, its canonical serialization, and the
+DSSE pre-authentication encoding (PAE). It performs no cryptography: signing and
+verification are supplied by callers.
+
+The bytes that are signed and verified are always
+``PAE(payloadType, payload)``. The envelope ``payload`` is the base64 encoding of
+the canonical payload bytes, and each envelope ``sig`` is the base64 encoding of
+the raw signature bytes returned by the injected signer.
 """
 
 from __future__ import annotations
@@ -13,6 +19,7 @@ from collections.abc import Callable
 from typing import Any, Final
 
 PAYLOAD_TYPE: Final = "application/vnd.in-toto+json"
+_DSSE_PREFIX: Final = b"DSSEv1"
 
 _ENVELOPE_FIELDS: Final = frozenset({"payloadType", "payload", "signatures"})
 _SIGNATURE_FIELDS: Final = frozenset({"keyid", "sig"})
@@ -43,21 +50,58 @@ def _no_duplicate_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _decode_payload(payload: str) -> bytes:
+def _decode_base64(value: str, name: str) -> bytes:
     try:
-        return base64.b64decode(payload, validate=True)
+        return base64.b64decode(value, validate=True)
     except ValueError as exc:
-        raise ValueError("payload must be valid base64") from exc
+        raise ValueError(f"{name} must be valid base64") from exc
+
+
+def _decode_payload(payload: str) -> bytes:
+    return _decode_base64(payload, "payload")
+
+
+def pae(payload_type: str, payload: bytes) -> bytes:
+    """Return the DSSE pre-authentication encoding of ``payload``.
+
+    The format is exactly::
+
+        "DSSEv1 " + len(payloadType) + " " + payloadType + " " +
+        len(payload) + " " + payload
+
+    Both lengths are decimal ASCII byte counts, and ``payloadType`` is UTF-8
+    encoded. A verifier must reconstruct these exact bytes before checking a
+    signature; it must never verify the raw payload alone.
+    """
+    if not isinstance(payload_type, str) or not payload_type:
+        raise ValueError("payload_type must be a non-empty string")
+    if not isinstance(payload, (bytes, bytearray, memoryview)):
+        raise TypeError("payload must be bytes")
+    payload_bytes = bytes(payload)
+    payload_type_bytes = payload_type.encode("utf-8")
+    return b"".join(
+        (
+            _DSSE_PREFIX,
+            b" ",
+            str(len(payload_type_bytes)).encode("ascii"),
+            b" ",
+            payload_type_bytes,
+            b" ",
+            str(len(payload_bytes)).encode("ascii"),
+            b" ",
+            payload_bytes,
+        )
+    )
 
 
 def _signature(value: object, index: int) -> dict[str, str]:
     mapping = _mapping(value, f"signatures[{index}]")
     if set(mapping) != _SIGNATURE_FIELDS:
         raise ValueError(f"signatures[{index}] must contain keyid and sig")
-    return {
-        "keyid": _text(mapping["keyid"], f"signatures[{index}].keyid"),
-        "sig": _text(mapping["sig"], f"signatures[{index}].sig"),
-    }
+    keyid = _text(mapping["keyid"], f"signatures[{index}].keyid")
+    sig = _text(mapping["sig"], f"signatures[{index}].sig")
+    _decode_base64(sig, f"signatures[{index}].sig")
+    return {"keyid": keyid, "sig": sig}
 
 
 def _validate_envelope(envelope: object) -> tuple[dict[str, Any], bytes]:
@@ -81,9 +125,15 @@ def _validate_envelope(envelope: object) -> tuple[dict[str, Any], bytes]:
 
 def create_envelope(
     statement: dict[str, Any],
-    signer: Callable[[bytes], tuple[str, str]],
+    signer: Callable[[bytes], tuple[str, bytes | bytearray | memoryview | str]],
 ) -> dict[str, Any]:
-    """Build a DSSE envelope over the canonical JSON bytes of a statement."""
+    """Build a DSSE envelope over the canonical JSON bytes of a statement.
+
+    The injected ``signer`` receives the exact PAE bytes and returns
+    ``(keyid, signature)``. ``signature`` may be raw signature bytes or an
+    already base64-encoded string; the envelope always stores the canonical
+    base64 form.
+    """
     _mapping(statement, "statement")
     if not callable(signer):
         raise TypeError("signer must be callable")
@@ -91,15 +141,28 @@ def create_envelope(
         payload_bytes = _canonical_json(statement).encode("utf-8")
     except (TypeError, ValueError) as exc:
         raise ValueError("statement must be canonical JSON") from exc
-    signed = signer(payload_bytes)
+    signed = signer(pae(PAYLOAD_TYPE, payload_bytes))
     if not isinstance(signed, tuple) or len(signed) != 2:
         raise ValueError("signer must return a (keyid, sig) tuple")
     keyid = _text(signed[0], "keyid")
-    sig = _text(signed[1], "sig")
+    raw_sig = signed[1]
+    if isinstance(raw_sig, str):
+        signature_bytes = _decode_base64(raw_sig, "sig")
+    elif isinstance(raw_sig, (bytes, bytearray, memoryview)):
+        signature_bytes = bytes(raw_sig)
+    else:
+        raise ValueError("signature must be bytes or a base64 string")
+    if not signature_bytes:
+        raise ValueError("signature must not be empty")
     return {
         "payloadType": PAYLOAD_TYPE,
         "payload": base64.b64encode(payload_bytes).decode("ascii"),
-        "signatures": [{"keyid": keyid, "sig": sig}],
+        "signatures": [
+            {
+                "keyid": keyid,
+                "sig": base64.b64encode(signature_bytes).decode("ascii"),
+            }
+        ],
     }
 
 
@@ -120,22 +183,25 @@ def envelope_statement(envelope: dict[str, Any]) -> dict[str, Any]:
 
 def verify_envelope(
     envelope: dict[str, Any],
-    verifier: Callable[[bytes, str, str], bool],
+    verifier: Callable[[bytes, str, bytes], bool],
 ) -> bool:
-    """Return True only when every signature is verified by the injected port.
+    """Return True only when every signature verifies over the exact PAE bytes.
 
-    Malformed envelopes, verifier exceptions, and any result other than the
-    singleton True reject the envelope.
+    ``verifier`` receives ``(pae_bytes, keyid, raw_signature_bytes)``. Malformed
+    envelopes, verifier exceptions, and any result other than the singleton True
+    reject the envelope.
     """
     if not callable(verifier):
         raise TypeError("verifier must be callable")
     try:
         normalized, payload_bytes = _validate_envelope(envelope)
+        authentication = pae(normalized["payloadType"], payload_bytes)
     except ValueError:
         return False
     for signature in normalized["signatures"]:
         try:
-            if verifier(payload_bytes, signature["keyid"], signature["sig"]) is not True:
+            raw_sig = _decode_base64(signature["sig"], "sig")
+            if verifier(authentication, signature["keyid"], raw_sig) is not True:
                 return False
         except Exception:
             return False
