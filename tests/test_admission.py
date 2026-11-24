@@ -448,6 +448,81 @@ class AdmissionRootTests(unittest.TestCase):
         self.assertFalse(decision.ok)
         self.assertTrue(any("grant" in reason for reason in decision.reasons))
 
+    def test_grant_verifier_receives_the_scope_context(self) -> None:
+        alpha = make_attestation(attestation_id="att-alpha")
+        beta = make_attestation(
+            attestation_id="att-beta",
+            seat="reviewer-2",
+            principal="agent-beta",
+            vendor="vendor-b",
+            model_family="model-b",
+            framework="framework-b",
+            context="ctx-b",
+        )
+        seen: dict = {}
+
+        def verifier(grant_id: str, context: dict) -> bool:
+            seen["grant_id"] = grant_id
+            seen.update(context)
+            return True
+
+        decision = decide(
+            make_request(risk="R3", paths=("src/app.py", "docs/guide.md")),
+            available_reviewers=(make_reviewer("agent-alpha"), make_reviewer("agent-beta")),
+            attestations=(alpha, beta),
+            quorum_policy=make_policy(2),
+            registry=make_registry(alpha, beta),
+            grant_verifier=verifier,
+        )
+
+        self.assertTrue(decision.ok, decision.reasons)
+        self.assertEqual(seen["grant_id"], "grant-1")
+        self.assertEqual(seen["risk"], "R3")
+        self.assertEqual(seen["paths"], ("src/app.py", "docs/guide.md"))
+        self.assertIs(seen["quorum_ok"], True)
+
+    def test_grant_verifier_sees_a_quorum_shortfall(self) -> None:
+        alpha = make_attestation(attestation_id="att-alpha")
+        seen: dict = {}
+
+        def verifier(grant_id: str, context: dict) -> bool:
+            seen["quorum_ok"] = context["quorum_ok"]
+            return context["quorum_ok"]
+
+        decision = decide(
+            make_request(risk="R3"),
+            available_reviewers=(make_reviewer("agent-alpha"), make_reviewer("agent-beta")),
+            attestations=(alpha,),
+            quorum_policy=make_policy(2),
+            registry=make_registry(alpha),
+            grant_verifier=verifier,
+        )
+
+        self.assertIs(seen["quorum_ok"], False)
+        self.assertFalse(decision.ok)
+
+    def test_single_argument_grant_verifier_still_works(self) -> None:
+        alpha = make_attestation(attestation_id="att-alpha")
+        beta = make_attestation(
+            attestation_id="att-beta",
+            seat="reviewer-2",
+            principal="agent-beta",
+            vendor="vendor-b",
+            model_family="model-b",
+            framework="framework-b",
+            context="ctx-b",
+        )
+        decision = decide(
+            make_request(risk="R3"),
+            available_reviewers=(make_reviewer("agent-alpha"), make_reviewer("agent-beta")),
+            attestations=(alpha, beta),
+            quorum_policy=make_policy(2),
+            registry=make_registry(alpha, beta),
+            grant_verifier=lambda grant_id: True,
+        )
+
+        self.assertTrue(decision.ok, decision.reasons)
+
     def test_c0_requires_grant(self) -> None:
         alpha = make_attestation(attestation_id="att-alpha")
         beta = make_attestation(
