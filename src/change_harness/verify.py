@@ -37,19 +37,179 @@ def _risk_class(bundle: dict[str, Any], permit: dict[str, Any]) -> str:
     return risk.strip().upper() if isinstance(risk, str) else ""
 
 
-def _admission_records_authority(admission: dict[str, Any]) -> bool:
-    """Whether the admission claims authority that must be hash-bound.
+def _is_sha256(value: object) -> bool:
+    return isinstance(value, str) and _SHA256_RE.fullmatch(value) is not None
 
-    An ``ok`` admission on a quorum risk implies an accepted quorum. Explicit
-    accepted-principal/quorum fields are also honored for other producers.
+
+def _quorum_principal_errors(
+    risk_class: str,
+    accepted: object,
+    required: object,
+    *,
+    source: str,
+) -> list[str]:
+    """Validate the durable quorum summary: distinct principals and seats."""
+
+    errors: list[str] = []
+    if (
+        not isinstance(accepted, list)
+        or not accepted
+        or not all(isinstance(item, str) and item.strip() for item in accepted)
+    ):
+        errors.append(f"{risk_class} change {source} has no accepted principals")
+        return errors
+    unique = set(accepted)
+    if len(unique) != len(accepted):
+        errors.append(
+            f"{risk_class} change {source} has duplicate accepted principals"
+        )
+    if (
+        isinstance(required, bool)
+        or not isinstance(required, int)
+        or required < 1
+    ):
+        errors.append(f"{risk_class} change {source} has no positive required_seats")
+    elif len(unique) < required:
+        errors.append(
+            f"{risk_class} change {source} accepted {len(unique)} principals "
+            f"for {required} required seats"
+        )
+    return errors
+
+
+def admission_quorum_errors(
+    quorum: object,
+    *,
+    risk_class: str,
+    admission: dict[str, Any] | None = None,
+    permit: dict[str, Any] | None = None,
+) -> list[str]:
+    """Validate a bound ``admission_quorum`` summary.
+
+    ``permit`` is optional so the permit issuer can validate the quorum record
+    before it builds the permit that binds its digest.
     """
 
-    if admission.get("ok") is True:
-        return True
-    return any(
-        admission.get(key)
-        for key in ("accepted_principals", "accepted_attestations", "quorum")
+    if not isinstance(quorum, dict):
+        return [f"{risk_class} change admission_quorum is not an object"]
+    errors: list[str] = []
+    for name in (
+        "verdict_digest",
+        "authority_set_hash",
+        "attestation_set_digest",
+        "registry_digest",
+    ):
+        if not _is_sha256(quorum.get(name)):
+            errors.append(
+                f"{risk_class} change admission_quorum {name} is not "
+                "sha256:<64 lowercase hex>"
+            )
+
+    authority = quorum.get("authority_set_hash")
+    if isinstance(authority, str):
+        if not authority:
+            errors.append(
+                f"{risk_class} change admission_quorum authority_set_hash is empty"
+            )
+        elif authority == _LEGACY_AUTHORITY_SET_HASH:
+            errors.append(
+                f"{risk_class} change admission_quorum authority_set_hash is the "
+                "legacy placeholder"
+            )
+        if isinstance(admission, dict):
+            if admission.get("authority_set_hash") != authority:
+                errors.append(
+                    f"{risk_class} change admission_quorum authority_set_hash "
+                    "does not match admission"
+                )
+        if isinstance(permit, dict):
+            permit_authority = permit.get("authority_set_hash")
+            if not permit_authority:
+                errors.append("permit has no authority_set_hash")
+            elif permit_authority != authority:
+                errors.append(
+                    f"{risk_class} change admission_quorum authority_set_hash "
+                    "does not match permit"
+                )
+
+    errors.extend(
+        _quorum_principal_errors(
+            risk_class,
+            quorum.get("accepted_principals"),
+            quorum.get("required_seats"),
+            source="admission_quorum",
+        )
     )
+    for name in ("registry_version", "registry_epoch"):
+        value = quorum.get(name)
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 0
+        ):
+            errors.append(
+                f"{risk_class} change admission_quorum {name} is not a "
+                "non-negative integer"
+            )
+    key_id = quorum.get("registry_signature_key_id")
+    if key_id is not None and (not isinstance(key_id, str) or not key_id.strip()):
+        errors.append(
+            f"{risk_class} change admission_quorum registry_signature_key_id "
+            "is invalid"
+        )
+
+    if isinstance(permit, dict):
+        bound_digest = permit.get("admission_quorum_digest")
+        if not bound_digest:
+            errors.append("permit has no admission_quorum_digest")
+        elif bound_digest != digest(quorum):
+            errors.append("bundle admission_quorum digest does not match permit")
+    return errors
+
+
+def _verification_errors(
+    verification: object,
+    permit: dict[str, Any],
+    *,
+    risk_class: str,
+    required: bool,
+) -> list[str]:
+    """Validate the verification block and its permit bindings."""
+
+    if verification is None:
+        if required:
+            return [f"{risk_class} change requires a verification block"]
+        return []
+    if not isinstance(verification, dict):
+        return ["bundle verification block is not an object"]
+
+    errors: list[str] = []
+    report_digest = verification.get("report_digest")
+    artifact_digest = verification.get("artifact_digest")
+    if required:
+        if not _is_sha256(report_digest):
+            errors.append(
+                f"{risk_class} change verification report_digest is not "
+                "sha256:<64 lowercase hex>"
+            )
+        if not _is_sha256(artifact_digest):
+            errors.append(
+                f"{risk_class} change verification artifact_digest is not "
+                "sha256:<64 lowercase hex>"
+            )
+        if verification.get("passed") is not True:
+            errors.append("bundle verification did not pass")
+        risk = verification.get("risk")
+        if not isinstance(risk, str) or risk.strip().upper() != risk_class:
+            errors.append("bundle verification risk does not match risk_class")
+
+    if not permit.get("verification_digest"):
+        errors.append("permit has no verification_digest")
+    if not permit.get("artifact_digest"):
+        errors.append("permit has no artifact_digest")
+    if report_digest != permit.get("verification_digest"):
+        errors.append("bundle verification digest does not match permit")
+    if artifact_digest != permit.get("artifact_digest"):
+        errors.append("bundle artifact digest does not match permit")
+    return errors
 
 
 def _admission_gate_authority(admission: dict[str, Any]) -> bool:
@@ -112,16 +272,16 @@ def verify_documents(
         errors.append("bundle CI OIDC does not match permit")
     if bundle.get("test_set_digest") and bundle.get("test_set_digest") != permit.get("test_set_digest"):
         errors.append("bundle test_set_digest does not match permit")
-    if bundle.get("verification"):
-        verification = bundle["verification"]
-        if not permit.get("verification_digest"):
-            errors.append("permit has no verification_digest")
-        if not permit.get("artifact_digest"):
-            errors.append("permit has no artifact_digest")
-        if verification.get("report_digest") != permit.get("verification_digest"):
-            errors.append("bundle verification digest does not match permit")
-        if verification.get("artifact_digest") != permit.get("artifact_digest"):
-            errors.append("bundle artifact digest does not match permit")
+    risk_class = _risk_class(bundle, permit)
+    verification = bundle.get("verification")
+    errors.extend(
+        _verification_errors(
+            verification,
+            permit,
+            risk_class=risk_class,
+            required=risk_class in _QUORUM_RISKS,
+        )
+    )
     bundle_admission = bundle.get("admission")
     if bundle_admission is not None:
         if not isinstance(bundle_admission, dict):
@@ -153,7 +313,6 @@ def verify_documents(
                             "bundle admission authority_set_hash does not "
                             "match permit"
                         )
-    risk_class = _risk_class(bundle, permit)
     if risk_class in _QUORUM_RISKS:
         if bundle_admission is None:
             errors.append(f"{risk_class} change requires an admission object")
@@ -167,21 +326,46 @@ def verify_documents(
                     f"{risk_class} change requires a gate admission, not a "
                     "shadow admission"
                 )
-            if _admission_records_authority(bundle_admission):
-                admission_authority = bundle_admission.get(
-                    "authority_set_hash", ""
+            admission_authority = bundle_admission.get("authority_set_hash", "")
+            if isinstance(admission_authority, str):
+                if not admission_authority:
+                    errors.append(
+                        f"{risk_class} change requires a non-empty "
+                        "admission authority_set_hash"
+                    )
+                elif admission_authority == _LEGACY_AUTHORITY_SET_HASH:
+                    errors.append(
+                        f"{risk_class} change admission authority_set_hash "
+                        "is the legacy placeholder"
+                    )
+
+            quorum = bundle.get("admission_quorum")
+            if quorum is not None:
+                errors.extend(
+                    admission_quorum_errors(
+                        quorum,
+                        risk_class=risk_class,
+                        admission=bundle_admission,
+                        permit=permit,
+                    )
                 )
-                if isinstance(admission_authority, str):
-                    if not admission_authority:
-                        errors.append(
-                            f"{risk_class} change requires a non-empty "
-                            "admission authority_set_hash"
-                        )
-                    elif admission_authority == _LEGACY_AUTHORITY_SET_HASH:
-                        errors.append(
-                            f"{risk_class} change admission authority_set_hash "
-                            "is the legacy placeholder"
-                        )
+            elif (
+                isinstance(bundle_admission.get("accepted_principals"), list)
+                and bundle_admission.get("accepted_principals")
+            ):
+                errors.extend(
+                    _quorum_principal_errors(
+                        risk_class,
+                        bundle_admission.get("accepted_principals"),
+                        bundle_admission.get("required_seats"),
+                        source="admission",
+                    )
+                )
+            else:
+                errors.append(
+                    f"{risk_class} change requires admission_quorum or an "
+                    "equivalent gate admission"
+                )
     if permit.get("phase") != "consumption":
         errors.append("permit phase is not consumption")
     if permit.get("risk_class") == "C0":

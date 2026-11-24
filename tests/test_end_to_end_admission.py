@@ -417,6 +417,20 @@ class R1EndToEndTests(unittest.TestCase):
             "authority_set_hash": decision.authority_set_hash,
             "verification_passed": True,
         }
+        assert decision.quorum is not None
+        bundle["admission_quorum"] = {
+            "verdict_digest": digest({"verdict": "test-admission-quorum"}),
+            "authority_set_hash": decision.authority_set_hash,
+            "attestation_set_digest": digest(
+                {"attestation": attestation.attestation_id}
+            ),
+            "registry_digest": digest({"registry": "test-only"}),
+            "registry_version": 1,
+            "registry_epoch": 1,
+            "registry_signature_key_id": "test-only-key",
+            "accepted_principals": list(decision.quorum.accepted_principals),
+            "required_seats": decision.quorum.required_seats,
+        }
         permit = build_permit(
             bundle,
             now=NOW,
@@ -428,6 +442,9 @@ class R1EndToEndTests(unittest.TestCase):
         self.assertEqual(permit["authority_set_hash"], decision.authority_set_hash)
         self.assertEqual(permit["verification_digest"], verification_digest)
         self.assertEqual(permit["artifact_digest"], ARTIFACT_DIGEST)
+        self.assertEqual(
+            permit["admission_quorum_digest"], digest(bundle["admission_quorum"])
+        )
         self.assertEqual(permit["risk_class"], "R1")
         self.assertEqual(permit["signatures"], [])
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])

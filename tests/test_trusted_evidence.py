@@ -979,6 +979,8 @@ class PermitIssueGateTests(unittest.TestCase):
             "ok": True,
             "verification_passed": verification_passed,
             "authority_set_hash": authority,
+            "accepted_principals": ["agent:alpha"],
+            "required_seats": 1,
         }
 
     def _verification(self) -> dict:
@@ -1013,6 +1015,42 @@ class PermitIssueGateTests(unittest.TestCase):
             )
         )
         self.assertEqual(errors, [])
+
+    def test_r1_bundle_without_quorum_is_rejected(self) -> None:
+        admission = self._admission(authority="sha256:" + "a" * 64)
+        admission.pop("accepted_principals")
+        admission.pop("required_seats")
+        errors = permit_issue.validate_gate_bundle(
+            self._bundle(
+                "R1",
+                admission=admission,
+                verification=self._verification(),
+            )
+        )
+        self.assertTrue(
+            any("admission_quorum" in error for error in errors), errors
+        )
+
+    def test_r1_admission_quorum_is_validated(self) -> None:
+        quorum = {
+            "verdict_digest": "sha256:" + "b" * 64,
+            "authority_set_hash": "sha256:" + "a" * 64,
+            "attestation_set_digest": "sha256:" + "c" * 64,
+            "registry_digest": "sha256:" + "d" * 64,
+            "accepted_principals": ["agent:alpha"],
+            "required_seats": 1,
+        }
+        bundle = self._bundle(
+            "R1",
+            admission=self._admission(authority="sha256:" + "a" * 64),
+            verification=self._verification(),
+        )
+        bundle["admission_quorum"] = quorum
+        self.assertEqual(permit_issue.validate_gate_bundle(bundle), [])
+
+        quorum["authority_set_hash"] = "sha256:" + "e" * 64
+        errors = permit_issue.validate_gate_bundle(bundle)
+        self.assertTrue(any("does not match admission" in error for error in errors), errors)
 
     def test_r0_legacy_bundle_is_accepted(self) -> None:
         self.assertEqual(

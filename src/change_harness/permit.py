@@ -57,6 +57,10 @@ def build_permit(
     if bundle_admission is not None and not isinstance(bundle_admission, dict):
         raise ValueError("bundle admission must be an object")
 
+    bundle_quorum = bundle.get("admission_quorum")
+    if bundle_quorum is not None and not isinstance(bundle_quorum, dict):
+        raise ValueError("bundle admission_quorum must be an object")
+
     admission_authority_set_hash = ""
     if bundle_admission is not None:
         admission_authority = bundle_admission.get("authority_set_hash", "")
@@ -91,6 +95,12 @@ def build_permit(
         effective_artifact_digest = artifact_digest
     else:
         effective_artifact_digest = bundle_verification.get("artifact_digest", "")
+
+    if risk_class != "R0":
+        if effective_verification_digest:
+            _sha256(effective_verification_digest, "verification_digest")
+        if effective_artifact_digest:
+            _sha256(effective_artifact_digest, "artifact_digest")
 
     if admission_authority_set_hash:
         if authority_set_hash is not None:
@@ -175,4 +185,6 @@ def build_permit(
             )
             admission_ok = admission_ok and gate_authority
         permit["admission_ok"] = admission_ok
+    if bundle_quorum is not None:
+        permit["admission_quorum_digest"] = digest(bundle_quorum)
     return permit

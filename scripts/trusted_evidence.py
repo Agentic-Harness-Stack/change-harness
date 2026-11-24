@@ -1088,6 +1088,11 @@ def admission_gate(
         and bool(authority)
         and authority != LEGACY_AUTHORITY_SET_HASH
     )
+    quorum = decision.quorum
+    accepted_principals = (
+        list(quorum.accepted_principals) if quorum is not None else []
+    )
+    required_seats = quorum.required_seats if quorum is not None else 0
     return {
         "schema": ADMISSION_SCHEMA,
         "ok": ok,
@@ -1099,6 +1104,8 @@ def admission_gate(
         "authorizes_merge": False,
         "authority_set_hash": authority,
         "verification_passed": decision.verification_passed,
+        "accepted_principals": accepted_principals,
+        "required_seats": required_seats,
     }
 
 
@@ -1356,6 +1363,9 @@ def main() -> int:
                         "admission inputs authority_set_hash does not match the "
                         "gate decision"
                     )
+
+    if risk in QUORUM_RISKS and args.admission_inputs is None:
+        errors.append("admission quorum inputs are required for this risk class")
 
     if errors:
         report = failure_report(args.repo, args.head, args.base, errors)
