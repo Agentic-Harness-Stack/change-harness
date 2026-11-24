@@ -78,19 +78,34 @@ def make_bundle() -> dict:
     }
 
 
-def make_admission(ok: bool = True) -> dict:
+def make_admission(
+    ok: bool = True,
+    *,
+    risk: str = "R0",
+    authority: str = "",
+) -> dict:
     return {
         "schema": "change-harness/admission-shadow/v0.1",
         "ok": ok,
-        "risk": "R0",
+        "risk": risk,
         "selected": ["docs"],
         "required": ["docs"],
         "missing": [],
         "reasons": [] if ok else ["verification report did not pass"],
         "authorizes_merge": False,
-        "authority_set_hash": "",
+        "authority_set_hash": authority,
         "verification_passed": ok,
     }
+
+
+def add_complete_admission(bundle: dict) -> str:
+    authority = "sha256:" + "a" * 64
+    bundle["admission"] = make_admission(
+        ok=True,
+        risk=bundle["policy"]["risk_class"],
+        authority=authority,
+    )
+    return authority
 
 
 def make_permit(bundle: dict) -> dict:
@@ -136,7 +151,9 @@ def make_permit(bundle: dict) -> dict:
 class VerifyTests(unittest.TestCase):
     def test_valid_bundle_and_permit(self) -> None:
         bundle = make_bundle()
+        authority = add_complete_admission(bundle)
         permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
 
     def test_admission_binding_passes(self) -> None:
@@ -186,6 +203,102 @@ class VerifyTests(unittest.TestCase):
         errors = verify_documents(bundle, permit, now=NOW)
         self.assertIn("permit has no admission_digest", errors)
         self.assertIn("permit admission_ok is not true", errors)
+
+    def test_r1_without_admission_fails(self) -> None:
+        bundle = make_bundle()
+        permit = make_permit(bundle)
+        self.assertIn(
+            "R1 change requires an admission object",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_r2_and_r3_without_admission_fail(self) -> None:
+        for risk in ("R2", "R3"):
+            with self.subTest(risk=risk):
+                bundle = make_bundle()
+                bundle["policy"]["risk_class"] = risk
+                permit = make_permit(bundle)
+                permit["risk_class"] = risk
+                self.assertIn(
+                    f"{risk} change requires an admission object",
+                    verify_documents(bundle, permit, now=NOW),
+                )
+
+    def test_r1_admission_not_ok_fails(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=False,
+            risk="R1",
+            authority="sha256:" + "a" * 64,
+        )
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = "sha256:" + "a" * 64
+        self.assertIn(
+            "bundle admission did not pass",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_r1_admission_verification_failure_fails(self) -> None:
+        bundle = make_bundle()
+        admission = make_admission(
+            ok=True,
+            risk="R1",
+            authority="sha256:" + "a" * 64,
+        )
+        admission["verification_passed"] = False
+        bundle["admission"] = admission
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = "sha256:" + "a" * 64
+        self.assertIn(
+            "bundle admission verification did not pass",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_r1_admission_empty_authority_fails(self) -> None:
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(ok=True, risk="R1")
+        permit = make_permit(bundle)
+        self.assertIn(
+            "R1 change requires a non-empty admission authority_set_hash",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_r1_admission_legacy_authority_placeholder_fails(self) -> None:
+        placeholder = digest({"seats": ["author", "reviewer", "verifier"]})
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True,
+            risk="R1",
+            authority=placeholder,
+        )
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = placeholder
+        self.assertIn(
+            "R1 change admission authority_set_hash is the legacy placeholder",
+            verify_documents(bundle, permit, now=NOW),
+        )
+
+    def test_r1_complete_admission_passes(self) -> None:
+        authority = "sha256:" + "a" * 64
+        bundle = make_bundle()
+        bundle["admission"] = make_admission(
+            ok=True,
+            risk="R1",
+            authority=authority,
+        )
+        permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
+
+    def test_r0_shadow_admission_without_authority_passes(self) -> None:
+        bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "R0"
+        admission = make_admission(ok=True, risk="R0")
+        admission["verification_passed"] = False
+        bundle["admission"] = admission
+        permit = make_permit(bundle)
+        permit["risk_class"] = "R0"
+        self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
 
     def test_admission_empty_authority_does_not_require_placeholder_equality(self) -> None:
         bundle = make_bundle()
@@ -241,9 +354,11 @@ class VerifyTests(unittest.TestCase):
             verify_documents(bundle, permit, now=NOW),
         )
 
-    def test_legacy_bundle_without_admission_passes(self) -> None:
+    def test_r0_legacy_bundle_without_admission_passes(self) -> None:
         bundle = make_bundle()
+        bundle["policy"]["risk_class"] = "R0"
         permit = make_permit(bundle)
+        permit["risk_class"] = "R0"
         self.assertNotIn("admission_digest", permit)
         self.assertNotIn("admission_ok", permit)
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
@@ -257,7 +372,9 @@ class VerifyTests(unittest.TestCase):
             "passed": True,
             "artifact_digest": "sha256:" + "8" * 64,
         }
+        authority = add_complete_admission(bundle)
         permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
         permit["artifact_digest"] = "sha256:" + "9" * 64
         self.assertIn("bundle artifact digest does not match permit", verify_documents(bundle, permit, now=NOW))
@@ -314,7 +431,9 @@ class VerifyTests(unittest.TestCase):
                 "sha": "d" * 40,
             }
         )
+        authority = add_complete_admission(bundle)
         permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
         self.assertEqual(verify_documents(bundle, permit, now=NOW), [])
 
     def test_ci_oidc_verified_wrong_ref_is_rejected(self) -> None:
@@ -375,7 +494,9 @@ class VerifyTests(unittest.TestCase):
 
     def test_verify_files(self) -> None:
         bundle = make_bundle()
+        authority = add_complete_admission(bundle)
         permit = make_permit(bundle)
+        permit["authority_set_hash"] = authority
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             bundle_path = root / "bundle.json"

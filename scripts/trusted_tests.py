@@ -30,6 +30,23 @@ _RESULT_LINE = re.compile(
 )
 _RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in .*$", re.MULTILINE)
 
+_ENV_ALLOWLIST = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USERPROFILE",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+        "LANG",
+        "LC_ALL",
+        "VIRTUAL_ENV",
+    }
+)
+_PYTHON_EXECUTABLE = re.compile(
+    r"^(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.exe)?$", re.IGNORECASE
+)
+
 
 class TrustedTestsError(RuntimeError):
     """Raised when trusted test evidence cannot be produced safely."""
@@ -47,6 +64,53 @@ def ensure_verbose(command: str) -> str:
         raise TrustedTestsError("trusted test command must run unittest")
     if "-v" not in argv and "--verbose" not in argv:
         argv.append("-v")
+    if os.name == "nt":
+        return " ".join(argv)
+    return shlex.join(argv)
+
+
+def _child_env(src_dir: Path) -> dict[str, str]:
+    """Build a minimal environment for the trusted test subprocess.
+
+    Only allowlisted variables are inherited so GitHub/Actions/Runner secrets
+    and arbitrary parent variables never reach PR-controlled test code. The
+    head ``src`` directory is supplied explicitly through ``PYTHONPATH``.
+    """
+
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper() in _ENV_ALLOWLIST
+    }
+    env["PYTHONPATH"] = str(src_dir)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONHASHSEED"] = "0"
+    return env
+
+
+def _harden_argv(argv: list[str]) -> list[str]:
+    """Force ``-S`` so head ``sitecustomize``/``usercustomize`` never runs.
+
+    ``-P`` (where the caller uses it) keeps the working directory off
+    ``sys.path``; ``-S`` additionally stops the interpreter from importing a
+    ``sitecustomize`` module that a pull request could place on
+    ``PYTHONPATH``. Existing interpreter flags are preserved.
+    """
+
+    if not argv:
+        raise TrustedTestsError("trusted test command is empty")
+    executable = argv[0].strip("'\"")
+    if not _PYTHON_EXECUTABLE.fullmatch(Path(executable).name):
+        raise TrustedTestsError(
+            "trusted test command must start with a python interpreter"
+        )
+    if "-S" not in argv[1:]:
+        argv = [argv[0], "-S", *argv[1:]]
+    return argv
+
+
+def _join_argv(argv: list[str]) -> str:
     if os.name == "nt":
         return " ".join(argv)
     return shlex.join(argv)
@@ -184,7 +248,8 @@ def run_trusted_tests(
 ) -> tuple[dict, str]:
     root = Path(repo_root) if repo_root is not None else Path.cwd()
     verbose_command = ensure_verbose(command)
-    argv = shlex.split(verbose_command, posix=os.name != "nt")
+    argv = _harden_argv(shlex.split(verbose_command, posix=os.name != "nt"))
+    executed_command = _join_argv(argv)
     with tempfile.TemporaryDirectory() as tmp:
         worktree = Path(tmp) / "base-tests"
         subprocess.run(
@@ -216,7 +281,7 @@ def run_trusted_tests(
                 encoding="utf-8",
                 errors="replace",
                 timeout=300,
-                env={**os.environ, "PYTHONPATH": str(src_dir)},
+                env=_child_env(src_dir),
             )
             output = result.stdout + result.stderr
             counts = parse_tests(output, result.returncode)
@@ -236,7 +301,7 @@ def run_trusted_tests(
                         "parse_error": str(exc),
                     }
                 )
-                return counts, verbose_command
+                return counts, executed_command
             missing = list(missing_expected(actual_ids, expected_manifest))
             unexpected = list(unexpected_ids(actual_ids, expected_manifest))
             counts.update(
@@ -249,7 +314,7 @@ def run_trusted_tests(
             if missing or unexpected:
                 counts["failed"] = max(int(counts.get("failed") or 0), 1)
                 counts["passed"] = 0
-            return counts, verbose_command
+            return counts, executed_command
         finally:
             subprocess.run(
                 ["git", "-C", str(root), "worktree", "remove", "--force", str(worktree)],

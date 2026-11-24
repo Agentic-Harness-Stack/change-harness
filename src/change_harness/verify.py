@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
 
 
 def canonical_bytes(value: Any) -> bytes:
@@ -23,6 +24,32 @@ def canonical_bytes(value: Any) -> bytes:
 
 def digest(value: Any) -> str:
     return "sha256:" + hashlib.sha256(canonical_bytes(value)).hexdigest()
+
+
+_LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
+
+
+def _risk_class(bundle: dict[str, Any], permit: dict[str, Any]) -> str:
+    policy = bundle.get("policy")
+    risk = policy.get("risk_class") if isinstance(policy, dict) else None
+    if not risk:
+        risk = permit.get("risk_class")
+    return risk.strip().upper() if isinstance(risk, str) else ""
+
+
+def _admission_records_authority(admission: dict[str, Any]) -> bool:
+    """Whether the admission claims authority that must be hash-bound.
+
+    An ``ok`` admission on a quorum risk implies an accepted quorum. Explicit
+    accepted-principal/quorum fields are also honored for other producers.
+    """
+
+    if admission.get("ok") is True:
+        return True
+    return any(
+        admission.get(key)
+        for key in ("accepted_principals", "accepted_attestations", "quorum")
+    )
 
 
 def _parse_time(value: str) -> datetime:
@@ -108,6 +135,28 @@ def verify_documents(
                         errors.append(
                             "bundle admission authority_set_hash does not "
                             "match permit"
+                        )
+    risk_class = _risk_class(bundle, permit)
+    if risk_class in _QUORUM_RISKS:
+        if bundle_admission is None:
+            errors.append(f"{risk_class} change requires an admission object")
+        elif isinstance(bundle_admission, dict):
+            if bundle_admission.get("verification_passed") is not True:
+                errors.append("bundle admission verification did not pass")
+            if _admission_records_authority(bundle_admission):
+                admission_authority = bundle_admission.get(
+                    "authority_set_hash", ""
+                )
+                if isinstance(admission_authority, str):
+                    if not admission_authority:
+                        errors.append(
+                            f"{risk_class} change requires a non-empty "
+                            "admission authority_set_hash"
+                        )
+                    elif admission_authority == _LEGACY_AUTHORITY_SET_HASH:
+                        errors.append(
+                            f"{risk_class} change admission authority_set_hash "
+                            "is the legacy placeholder"
                         )
     if permit.get("phase") != "consumption":
         errors.append("permit phase is not consumption")

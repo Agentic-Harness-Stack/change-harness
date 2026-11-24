@@ -52,15 +52,14 @@ _ERRORS_LINE = re.compile(r"\berrors=(\d+)")
 _ENV_KEYS = frozenset(
     {
         "PATH",
-        "PATHEXT",
+        "HOME",
+        "USERPROFILE",
         "SYSTEMROOT",
-        "WINDIR",
-        "COMSPEC",
         "TEMP",
         "TMP",
-        "TMPDIR",
         "LANG",
         "LC_ALL",
+        "VIRTUAL_ENV",
     }
 )
 
@@ -218,6 +217,13 @@ def _head_sha(repo: Path, head: str) -> str:
 
 
 def _child_env(worktree: Path) -> dict[str, str]:
+    """Build a minimal environment for the hidden test subprocess.
+
+    Only allowlisted variables are inherited so GitHub/Actions/Runner secrets
+    and arbitrary parent variables never reach the extracted head tree. The
+    head ``src`` directory is supplied explicitly through ``PYTHONPATH``.
+    """
+
     env = {
         key: value
         for key, value in os.environ.items()
@@ -333,6 +339,7 @@ def _execute(
 
         argv = [
             python,
+            "-S",
             "-B",
             "-P",
             "-m",

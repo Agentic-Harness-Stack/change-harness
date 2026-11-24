@@ -96,6 +96,177 @@ def _expected_manifest(ids: list[str]) -> TestManifest:
     )
 
 
+HIDDEN_TESTS_SCHEMA = "change-harness/hidden-tests/v0.1"
+
+
+def _ids_digest(ids: list[str]) -> str:
+    if not ids:
+        return ""
+    return manifest_digest(_expected_manifest(sorted(set(ids))))
+
+
+def _hidden_id_list(
+    hidden: dict,
+    key: str,
+    errors: list[str],
+    *,
+    required: bool = True,
+) -> list[str] | None:
+    if key not in hidden:
+        if required:
+            errors.append(f"hidden test evidence is missing {key}")
+        return None
+    value = hidden[key]
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        errors.append(f"hidden test evidence {key} must be a list of strings")
+        return None
+    if len(set(value)) != len(value):
+        errors.append(f"hidden test evidence {key} must not contain duplicates")
+        return None
+    return list(value)
+
+
+def validate_hidden_tests(hidden: dict, *, head: str) -> list[str]:
+    """Reject hidden-test evidence that is not a clean pass on the exact head.
+
+    Self-reported missing/unexpected IDs are never trusted: both are recomputed
+    from the expected/actual ID sets, and the ID digests are recomputed rather
+    than accepted from the report.
+    """
+
+    errors: list[str] = []
+    if not isinstance(hidden, dict):
+        return ["hidden test evidence is not a JSON object"]
+    if "schema" in hidden and hidden.get("schema") != HIDDEN_TESTS_SCHEMA:
+        errors.append("hidden test evidence schema mismatch")
+    if hidden.get("ok") is not True:
+        errors.append("hidden test evidence is not ok")
+    if hidden.get("authorizes_merge") is not False:
+        errors.append("hidden test evidence must not authorize merge")
+    if hidden.get("head") != head:
+        errors.append("hidden test evidence head mismatch")
+    if hidden.get("failed") != 0:
+        errors.append("hidden tests failed")
+    if hidden.get("skipped") != 0:
+        errors.append("hidden tests skipped cases")
+    collected = hidden.get("collected")
+    if not isinstance(collected, int) or isinstance(collected, bool) or collected <= 0:
+        errors.append("hidden tests collected no cases")
+        collected = None
+
+    expected_ids = _hidden_id_list(hidden, "expected_ids", errors)
+    actual_ids = _hidden_id_list(hidden, "actual_ids", errors)
+    reported_missing = _hidden_id_list(hidden, "missing_ids", errors, required=False)
+    reported_unexpected = _hidden_id_list(hidden, "unexpected_ids", errors, required=False)
+    if expected_ids is None or actual_ids is None:
+        return errors
+    if not expected_ids:
+        errors.append("hidden test evidence has no expected ids")
+    if not actual_ids:
+        errors.append("hidden test evidence has no actual ids")
+    if not expected_ids or not actual_ids:
+        return errors
+
+    expected_set = set(expected_ids)
+    actual_set = set(actual_ids)
+    missing = sorted(expected_set - actual_set)
+    unexpected = sorted(actual_set - expected_set)
+    if missing:
+        errors.append("hidden tests missing expected ids: " + ", ".join(missing))
+    if unexpected:
+        errors.append("hidden tests reported unexpected ids: " + ", ".join(unexpected))
+    if reported_missing is not None and sorted(reported_missing) != missing:
+        errors.append("hidden test evidence missing_ids mismatch")
+    if reported_unexpected is not None and sorted(reported_unexpected) != unexpected:
+        errors.append("hidden test evidence unexpected_ids mismatch")
+    if collected is not None and collected != len(actual_ids):
+        errors.append("hidden test evidence collected count does not match actual ids")
+
+    expected_digest = _ids_digest(expected_ids)
+    actual_digest = _ids_digest(actual_ids)
+    reported_expected_digest = hidden.get("expected_digest")
+    if (
+        isinstance(reported_expected_digest, str)
+        and reported_expected_digest
+        and reported_expected_digest != expected_digest
+    ):
+        errors.append("hidden test evidence expected_digest does not match expected_ids")
+    reported_actual_digest = hidden.get("actual_digest")
+    if (
+        isinstance(reported_actual_digest, str)
+        and reported_actual_digest
+        and reported_actual_digest != actual_digest
+    ):
+        errors.append("hidden test evidence actual_digest does not match actual_ids")
+    return errors
+
+
+def _string_ids(hidden: dict, key: str) -> list[str]:
+    value = hidden.get(key)
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def _hidden_count(hidden: dict, key: str) -> int:
+    value = hidden.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def hidden_tests_payload(hidden: dict, *, head: str) -> dict:
+    """Return the schema-pinned hidden-test summary with recomputed digests."""
+
+    collected = _hidden_count(hidden, "collected")
+    failed = _hidden_count(hidden, "failed")
+    skipped = _hidden_count(hidden, "skipped")
+    passed = _hidden_count(hidden, "passed")
+    if "passed" not in hidden:
+        passed = max(collected - failed - skipped, 0)
+    return {
+        "report_digest": digest(hidden),
+        "head_sha": head,
+        "collected": collected,
+        "passed": passed,
+        "failed": failed,
+        "skipped": skipped,
+        "expected_digest": _ids_digest(_string_ids(hidden, "expected_ids")),
+        "actual_digest": _ids_digest(_string_ids(hidden, "actual_ids")),
+    }
+
+
+def hidden_tests_required(environ: dict[str, str] | None = None) -> bool:
+    """Return True when the current environment must supply hidden-test evidence."""
+
+    env = os.environ if environ is None else environ
+    if env.get("CHANGE_HARNESS_REQUIRE_HIDDEN_TESTS", "").lower() in {"1", "true", "yes"}:
+        return True
+    return env.get("GITHUB_ACTIONS", "").lower() == "true" or env.get(
+        "CI", ""
+    ).lower() in {"1", "true", "yes"}
+
+
+def load_hidden_tests(
+    path: Path | str | None,
+    *,
+    head: str,
+    required: bool = True,
+) -> tuple[list[str], dict | None]:
+    """Load hidden-test evidence and fail closed when CI requires it."""
+
+    if path is None:
+        if required:
+            return ["hidden test evidence is required in CI but was not provided"], None
+        return [], None
+    try:
+        hidden = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return [f"hidden test evidence invalid: {exc}"], None
+    errors = validate_hidden_tests(hidden, head=head)
+    if errors:
+        return errors, None
+    return [], hidden
+
+
 def validate_test_evidence(test_evidence: dict, *, base: str, head: str) -> list[str]:
     """Reject test evidence whose expected and actual test IDs do not match."""
 
@@ -310,6 +481,7 @@ def main() -> int:
     parser.add_argument("--head", required=True)
     parser.add_argument("--policy", required=True, type=Path)
     parser.add_argument("--test-evidence", required=True, type=Path)
+    parser.add_argument("--hidden-tests", type=Path)
     parser.add_argument("--verification-report", type=Path)
     parser.add_argument("--admission-profile", type=Path)
     parser.add_argument("--out-evidence", required=True, type=Path)
@@ -404,6 +576,14 @@ def main() -> int:
         tests, command = {"collected": 0, "passed": 0, "failed": 1, "skipped": 0}, ""
         errors.append(f"trusted test evidence invalid: {exc}")
 
+    hidden: dict | None = None
+    hidden_errors, hidden = load_hidden_tests(
+        args.hidden_tests,
+        head=args.head,
+        required=hidden_tests_required(),
+    )
+    errors.extend(hidden_errors)
+
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     admission = None
     if not errors:
@@ -497,6 +677,8 @@ def main() -> int:
     }
     if verification is not None:
         evidence["verification"] = verification
+    if hidden is not None:
+        evidence["hidden_tests"] = hidden_tests_payload(hidden, head=args.head)
     args.out_evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": True, "risk": decision["risk"], "out": str(args.out_evidence)}, indent=2))
     return 0

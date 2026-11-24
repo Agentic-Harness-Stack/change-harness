@@ -405,6 +405,18 @@ class R1EndToEndTests(unittest.TestCase):
                 "passed": True,
             },
         )
+        bundle["admission"] = {
+            "schema": "change-harness/admission-shadow/v0.1",
+            "ok": True,
+            "risk": "R1",
+            "selected": ["static", "build"],
+            "required": ["static", "build"],
+            "missing": [],
+            "reasons": [],
+            "authorizes_merge": False,
+            "authority_set_hash": decision.authority_set_hash,
+            "verification_passed": True,
+        }
         permit = build_permit(
             bundle,
             now=NOW,
