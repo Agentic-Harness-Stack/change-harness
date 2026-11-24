@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import sys
@@ -43,6 +44,7 @@ def binding(
     model_family: str = "model-a",
     framework: str = "framework-a",
     context: str = "ctx-a",
+    key_id: str | None = None,
 ) -> dict:
     return {
         "seat": seat,
@@ -51,7 +53,7 @@ def binding(
         "model_family": model_family,
         "framework": framework,
         "context": context,
-        "key_id": f"key-{principal.split(':')[-1]}",
+        "key_id": key_id or f"key-{principal.split(':')[-1]}",
     }
 
 
@@ -233,6 +235,112 @@ class AdmissionInputsTests(unittest.TestCase):
             ]
         )
         self.assertEqual(exit_code, 2)
+
+
+class AgentKeyResolutionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_module()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.keys = self.root / "agent-keys"
+        self.keys.mkdir()
+        self.registry_path = self.root / "seat-registry.json"
+        self.attestations_path = self.root / "attestations.json"
+
+    def write_key(self, name: str, payload: bytes) -> tuple[Path, str]:
+        path = self.keys / name
+        path.write_bytes(payload)
+        return path, hashlib.sha256(payload).hexdigest()
+
+    def write_registry(self, *bindings: dict) -> None:
+        document = {
+            "schema": "change-harness/seat-registry/v0.1",
+            "version": 1,
+            "epoch": 1,
+            "bindings": list(bindings),
+        }
+        signed = seat_registry.sign_registry(
+            document,
+            key_id="root-key",
+            signer=lambda payload: SIGNATURE,
+        )
+        self.registry_path.write_text(json.dumps(signed), encoding="utf-8")
+
+    def test_keyring_maps_key_id_to_path(self) -> None:
+        path, key_id = self.write_key("alpha.pub", b"-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n")
+        keyring = self.module.load_keyring(self.keys)
+        self.assertEqual(keyring, {key_id: path})
+
+    def test_keyring_rejects_private_material(self) -> None:
+        (self.keys / "leak.pub").write_text("-----BEGIN PRIVATE KEY-----\nAAAA\n", encoding="utf-8")
+        with self.assertRaises(self.module.InputError):
+            self.module.load_keyring(self.keys)
+
+    def test_keyring_requires_public_keys(self) -> None:
+        (self.keys / "notes.txt").write_text("not a key\n", encoding="utf-8")
+        with self.assertRaises(self.module.InputError):
+            self.module.load_keyring(self.keys)
+
+    def test_per_seat_verifier_rejects_key_without_a_bound_public_key(self) -> None:
+        registry = seat_registry.verify_registry(
+            self._signed_registry(binding(key_id="unbound-key")),
+            accept,
+        )
+        verifier = self.module.per_seat_attestation_verifier(
+            registry,
+            {},
+            lambda path: accept,
+        )
+        self.assertFalse(verifier(attestation(key_id="unbound-key")))
+
+    def test_per_seat_verifier_uses_the_bound_key(self) -> None:
+        path, key_id = self.write_key("alpha.pub", b"alpha-key\n")
+        registry = seat_registry.verify_registry(
+            self._signed_registry(binding(key_id=key_id)),
+            accept,
+        )
+        seen: list[Path] = []
+
+        def verifier_for_key(key_path: Path):
+            seen.append(key_path)
+            return lambda payload, signature: signature == SIGNATURE
+
+        verifier = self.module.per_seat_attestation_verifier(registry, {key_id: path}, verifier_for_key)
+        self.assertTrue(verifier(attestation(key_id=key_id)))
+        self.assertEqual(seen, [path])
+
+    def test_evaluate_reports_per_agent_key_mode(self) -> None:
+        path, key_id = self.write_key("alpha.pub", b"alpha-key\n")
+        self.write_registry(binding(key_id=key_id))
+        self.attestations_path.write_text(
+            json.dumps([attestation(key_id=key_id).__dict__]), encoding="utf-8"
+        )
+        result = self.module.evaluate(
+            registry_path=self.registry_path,
+            attestations_path=self.attestations_path,
+            repo="owner/repo",
+            change_id="7",
+            base_sha=BASE,
+            head_sha=HEAD,
+            required_seats=1,
+            author_principal="agent:author",
+            registry_verifier=accept,
+            keyring={key_id: path},
+            verifier_for_key=lambda key_path: (lambda payload, signature: signature == SIGNATURE),
+            now=NOW,
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["attestation_keys"], "per-agent")
+
+    def _signed_registry(self, *bindings: dict) -> dict:
+        document = {
+            "schema": "change-harness/seat-registry/v0.1",
+            "version": 1,
+            "epoch": 1,
+            "bindings": list(bindings),
+        }
+        return seat_registry.sign_registry(document, key_id="root-key", signer=lambda payload: SIGNATURE)
 
 
 if __name__ == "__main__":

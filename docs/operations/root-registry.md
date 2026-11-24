@@ -119,8 +119,13 @@ Example binding:
 }
 ```
 
-The result can be read by `change_harness.registry.load_seat_registry`, which
-treats `key_id` as metadata only.
+The result can be read by `change_harness.registry.load_seat_registry`. The loader
+treats `key_id` as metadata; the admission-input verdict tool treats it as authority:
+`scripts/check_admission_inputs.py --agent-keys-dir <dir>` hashes every `.pub` in that
+directory, resolves the key bound to each seat, and verifies each attestation with that
+key. A seat with no key id, or a key id with no local `.pub`, is rejected — there is no
+fallback to a shared key. Without `--agent-keys-dir` the tool verifies every attestation
+with the single `--public-key` and records `attestation_keys: "single"` in the verdict.
 
 ## Refusals
 
