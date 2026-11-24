@@ -37,6 +37,20 @@ state what it expected; the pair `CONSUMED.seq` / `MERGED.consumed_seq` is the
 audit trail. `ch why` shows the permit's value and the ledger events side by
 side, which makes a mismatch visible.
 
+## Ledger integrity
+
+`scripts/check_ledger.py --events ledger/events.jsonl` verifies three things from
+the file alone:
+
+- each event's `prev` equals the sha256 of the text before that line, so any edit
+  or reordering breaks the chain;
+- `seq` starts at 1 and increases by one per line;
+- every `MERGED` or `FAILED` references a `CONSUMED` at `consumed_seq` for the
+  same `permit_id`, and no permit is merged twice.
+
+Exit 0 means consistent, 1 lists the problems, 2 means the file is unreadable.
+Signatures on those events are not verified yet (D-07).
+
 ## Post-merge checks
 
 The allowed tree is compared twice: before the merge, `scripts/merge_tree_check.py`
