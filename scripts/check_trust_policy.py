@@ -49,6 +49,7 @@ GATE_SCRIPT_FILES = (
     "scripts/trusted_tests.py",
     "scripts/check_run.mjs",
     "scripts/merge_pr.mjs",
+    "scripts/merge_tree_check.py",
     "scripts/root_decrypt_key.mjs",
     "scripts/root_registry.py",
     "scripts/subject_evidence.py",
