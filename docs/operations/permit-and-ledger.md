@@ -1,0 +1,45 @@
+# Permit and ledger semantics
+
+Status: describes the v0.1 preview behavior. The code is authoritative; this page
+records what each audit field means so a reader does not have to infer it.
+
+## Permit fields
+
+| Field | Source | Meaning |
+|---|---|---|
+| `app_id`, `installation_id` | workflow secrets for R1+; `0` for R0 | which adjudicator identity issued the decision |
+| `epoch` | `root/gates.lock` | gate epoch the permit was issued under |
+| `gate_digest` | sha256 of `root/gates.lock` bytes | exact gate state |
+| `revocation_digest` | canonical digest of `root/revocations.json` | revocation list the issuer saw |
+| `authority_set_hash` | gate quorum decision | which accepted seats authorized the change |
+| `verification_digest` | verification report | report the decision rested on |
+| `artifact_digest` | verification artifact | evidence of the checks that ran |
+| `check_run_id` | optional | when non-zero, the verdict check-run that must match at merge |
+| `ledger_seq` | optional, advisory | the sequence the issuer *expected*; see below |
+| `result_tree_sha` | gate | the tree the permit authorizes to land |
+
+A non-R0 permit that lacks `app_id`, `installation_id`, `gate_digest`, `epoch`,
+or a validated revocation list is refused at issue time.
+
+## Sequence assignment
+
+`ledger_seq` on a permit is advisory. The ledger's own sequence is assigned when
+the merger consumes the permit:
+
+1. `CONSUMED` records `seq` (the next ledger position), `permit_id`, and the
+   verdict `check_run_id`.
+2. `MERGED` records its own `seq`, `consumed_seq`, the merge commit, and the
+   landed tree.
+3. `FAILED` records `consumed_seq` and a reason.
+
+No component treats a permit's `ledger_seq` as truth. It exists so an issuer can
+state what it expected; the pair `CONSUMED.seq` / `MERGED.consumed_seq` is the
+audit trail. `ch why` shows the permit's value and the ledger events side by
+side, which makes a mismatch visible.
+
+## Post-merge checks
+
+The allowed tree is compared twice: before the merge, `scripts/merge_tree_check.py`
+predicts it from current main and the authorized head and refuses a mismatch; after
+the merge, the landed tree is compared to the permit again. A post-merge mismatch
+records `FAILED` and stops; there is no automatic revert (see D-06).
