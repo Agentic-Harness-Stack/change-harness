@@ -154,16 +154,25 @@ const checksResponse = await fetch(
 );
 if (!checksResponse.ok) fail(`verdict check fetch failed: ${checksResponse.status}`);
 const checks = await checksResponse.json();
+const expectedAppId = Number(
+  process.env.CHANGE_HARNESS_ADJUDICATOR_APP_ID || permit.app_id || 0,
+);
 const verdict = (checks.check_runs || []).find(
   (run) =>
     run.name === "change-harness/verdict" &&
-    run.app?.id === 5871655 &&
+    (expectedAppId > 0 ? run.app?.id === expectedAppId : Boolean(run.app?.id)) &&
     run.conclusion === "success" &&
     run.external_id === report.external_id,
 );
 if (!verdict) fail("no successful App-owned verdict for the current head");
+if (permit.check_run_id && permit.check_run_id !== verdict.id) {
+  fail("permit check_run_id does not match the published verdict");
+}
 
-const consumed = await appendLedgerEvent("CONSUMED", { state: "CONSUMED" });
+const consumed = await appendLedgerEvent("CONSUMED", {
+  state: "CONSUMED",
+  check_run_id: verdict.id,
+});
 const mergeResponse = await fetch(`${apiBase}/repos/${repo}/pulls/${pr}/merge`, {
   method: "PUT",
   headers: { ...headers, "Content-Type": "application/json" },
@@ -184,5 +193,5 @@ if (mergeCommit.tree.sha !== permit.result_tree_sha) {
   await appendLedgerEvent("FAILED", { state: "FAILED", consumed_seq: consumed.seq, reason: "landed tree mismatch", merge_commit_sha: merged.sha });
   fail("landed tree mismatch");
 }
-const receipt = await appendLedgerEvent("MERGED", { state: "MERGED", consumed_seq: consumed.seq, merge_commit_sha: merged.sha, result_tree_sha: mergeCommit.tree.sha });
+const receipt = await appendLedgerEvent("MERGED", { state: "MERGED", consumed_seq: consumed.seq, check_run_id: verdict.id, merge_commit_sha: merged.sha, result_tree_sha: mergeCommit.tree.sha });
 console.log(JSON.stringify({ ok: true, sha: merged.sha, permit_id: permit.permit_id, ledger_seq: receipt.seq }, null, 2));
