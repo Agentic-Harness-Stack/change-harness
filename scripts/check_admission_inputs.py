@@ -158,6 +158,49 @@ def attestation_verifier(verify_raw: SignatureVerifier) -> Callable[[Attestation
     return verify
 
 
+def load_keyring(directory: Path | str) -> dict[str, Path]:
+    """Map each ``.pub`` file's key id (sha256 of its bytes) to its path."""
+
+    root = Path(directory)
+    if not root.is_dir():
+        raise InputError(f"agent keys directory does not exist: {root}")
+    keyring: dict[str, Path] = {}
+    for path in sorted(root.glob("*.pub")):
+        data = path.read_bytes()
+        if b"PRIVATE KEY" in data:
+            raise InputError(f"private key material found in {path.name}")
+        keyring[hashlib.sha256(data).hexdigest()] = path
+    if not keyring:
+        raise InputError(f"no .pub keys found in {root}")
+    return keyring
+
+
+def per_seat_attestation_verifier(
+    registry: object,
+    keyring: dict[str, Path],
+    verifier_for_key: Callable[[Path], SignatureVerifier],
+) -> Callable[[Attestation], bool]:
+    """Verify each attestation with the key bound to its seat in the registry.
+
+    A seat without a registry key id, or a key id without a local public key,
+    is rejected. There is no fallback to a shared key.
+    """
+
+    key_ids = getattr(registry, "key_ids", {})
+
+    def verify(attestation: Attestation) -> bool:
+        key_id = key_ids.get((attestation.seat, attestation.principal))
+        path = keyring.get(key_id) if key_id else None
+        if path is None:
+            return False
+        return verifier_for_key(path)(
+            canonical_attestation_bytes(attestation),
+            attestation.signature,
+        )
+
+    return verify
+
+
 def registry_metadata(path: Path | str, registry: object) -> dict[str, object]:
     document = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     return {
@@ -180,7 +223,9 @@ def evaluate(
     required_seats: int,
     author_principal: str,
     registry_verifier: SignatureVerifier,
-    attestation_signature_verifier: Callable[[Attestation], bool],
+    attestation_signature_verifier: Callable[[Attestation], bool] | None = None,
+    keyring: dict[str, Path] | None = None,
+    verifier_for_key: Callable[[Path], SignatureVerifier] | None = None,
     now: datetime | None = None,
 ) -> dict[str, object]:
     registry = _registry.load_seat_registry(
@@ -188,6 +233,16 @@ def evaluate(
         registry_verifier,
         require_signature=True,
     )
+    if keyring is not None:
+        if verifier_for_key is None:
+            raise InputError("per-seat key verification needs a key verifier factory")
+        signature_verifier = per_seat_attestation_verifier(registry, keyring, verifier_for_key)
+        keys_mode = "per-agent"
+    else:
+        if attestation_signature_verifier is None:
+            raise InputError("an attestation signature verifier or keyring is required")
+        signature_verifier = attestation_signature_verifier
+        keys_mode = "single"
     attestations = load_attestations(attestations_path)
     result = verify_quorum(
         attestations,
@@ -196,7 +251,7 @@ def evaluate(
         repo=repo,
         base_sha=base_sha,
         head_sha=head_sha,
-        signature_verifier=attestation_signature_verifier,
+        signature_verifier=signature_verifier,
         now=now or datetime.now(UTC),
         registry=registry,
         require_registry=True,
@@ -213,6 +268,7 @@ def evaluate(
         "required_seats": result.required_seats,
         "missing_seats": result.missing_seats,
         "authority_set_hash": result.authority_set_hash,
+        "attestation_keys": keys_mode,
         "accepted_principals": list(result.accepted_principals),
         "registry": registry_metadata(registry_path, registry),
         "attestation_set_digest": attestation_set_digest(attestations),
@@ -234,11 +290,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--required-seats", required=True, type=int)
     parser.add_argument("--author", required=True, dest="author_principal")
     parser.add_argument("--public-key", required=True, type=Path)
+    parser.add_argument(
+        "--agent-keys-dir",
+        type=Path,
+        help="directory of <agent>.pub keys; verifies each attestation with its seat's bound key",
+    )
     parser.add_argument("--cosign", default="cosign")
     parser.add_argument("--now")
     args = parser.parse_args(argv)
 
     verify_raw = cosign_verifier(args.cosign, args.public_key)
+    try:
+        keyring = load_keyring(args.agent_keys_dir) if args.agent_keys_dir else None
+    except InputError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
+        return 2
     now = (
         datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(UTC)
     )
@@ -254,6 +320,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             author_principal=args.author_principal,
             registry_verifier=verify_raw,
             attestation_signature_verifier=attestation_verifier(verify_raw),
+            keyring=keyring,
+            verifier_for_key=lambda path: cosign_verifier(args.cosign, path),
             now=now,
         )
     except (InputError, _registry.SeatRegistryError) as exc:

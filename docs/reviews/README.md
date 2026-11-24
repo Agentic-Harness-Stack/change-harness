@@ -31,6 +31,16 @@
 | D-15 | P0 | Hidden tests 已 main-controlled，但不是独立 oracle：actual IDs/counts 来自 head 代码进程 stdout；hidden tests 与 PR head `src` 同 Python 进程，head 代码可改 `unittest`/`sys.modules`/退出并伪造输出。 | `scripts/hidden_tests.py`；`scripts/trusted_evidence.py`；`hidden_tests/`；`.github/workflows/verdict.yml` |
 | D-16 | P1 | Attestation producer/consumer drift：`Attestation` 已有 `key_id` 字段（`attestation.py:119`），但 attestation 文档没有 schema discriminator；`agent_attest.py` 产出 DSSE envelope，而 `check_admission_inputs.py` 只接受 plain attestation JSON，两者之间没有直连路径。 | `scripts/agent_attest.py`；`src/change_harness/attestation.py`；`scripts/check_admission_inputs.py`；离线提交 `f5a663f` |
 | D-17 | P1 | `verify_documents` 仍接受 R1+ gate admission 而没有 bundle `verification` block；`permit_issue` 在 issuing path 强制 verification/artifact 绑定，但直接调用 verify 的消费者可绕过。 | `src/change_harness/verify.py`；T2 branch `4f582de` residual |
+| D-18 | P2 | Linux/ECS 测试可移植性不足：`Makefile` 和 `test_timeout_is_not_passed` 使用 `python`，ECS 只有 `python3.11`，无 shim 时该测试 fail；`pyproject` 要求 Python >=3.12，而 ECS 默认 3.11；没有 install path。 | `Makefile:1-8`；`tests/test_runtime_guard.py:207`；ECS smoke（Anolis 8.8，Python 3.11.13） |
+
+## ECS smoke（2026-11-24）
+
+在阿里云 ECS（Anolis 8.8，4 vCPU / 15GB，Python 3.11.13，Node 24，无 cosign）上传 tracked HEAD（`2a014b2`）到 `/root/change-harness-test` 后：
+
+- `python3.11 -m unittest discover -s tests`：**874 tests**；仅 `test_timeout_is_not_passed` 失败，因为测试命令调用 `python`，ECS 只有 `python3.11`。
+- 加临时 PATH shim（`python -> python3.11`）后：**874 tests OK**；`make validate` OK。
+- 未安装 cosign，因此未执行真实签名/e2e；full gate 仍未在 ECS 上运行。
+- 结论：ECS 可以作为 **dev/test 机**跑单元测试；**完整 change-harness gate 仍不是可部署服务**，依赖 GitHub App/check-run/workflow/OIDC，仓库也没有 Dockerfile/compose/systemd/deploy 资产（见 `docs/operations/README.md`）。
 
 ## 下一步顺序
 
