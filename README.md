@@ -109,7 +109,7 @@ pip install .
 ch --help
 ```
 
-For development, `pip install -e .` then `make test`. The Makefile uses `python3` when present and falls back to `python`; tests spawn `sys.executable`, so they work on hosts without a `python` shim.
+For development, `pip install -e .` then `make test`. The Makefile uses `python3` when present and falls back to `python`; tests spawn `sys.executable`, so they work on hosts without a `python` shim. CI runs the full suite on Python 3.12 and on 3.11.
 
 ## Repository layout
 
