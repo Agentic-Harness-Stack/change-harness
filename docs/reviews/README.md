@@ -1,71 +1,61 @@
 # Change Harness Active Review Findings
 
 - 状态：Active；仅保留后续必须修改的走查意见
-- 最后确认：2026-11-24；基于 `6e233d6`（`main`）加本 PR 移植的离线提交 `4f582de`（R1+ gate authority）
-- 本文件是唯一 active findings registry；历史快照、已修复项、已由 ADR 解决的设计选择、长文评审均已删除
+- 最后确认：2026-11-24；`integration/doc-harness-2026-11-24`，基于 main `24b236c`
+- 验证：visible **1082 tests OK**；hidden **9 tests OK**；Node **14 pass**
+- 本文件是唯一 active findings registry；历史快照/已修复项/长文评审已删除
 
-## 初心与判断标准
+## Integration candidate
 
-只保留服务于以下目标、且**在当前 HEAD 仍可复现**的问题：
+7 个并发任务已合入本候选分支：
 
-1. **human out of the loop**：R0-R3 由确定性 verifier + 独立 agent quorum + root-signed grant 推进，不做 per-PR 人工审批。
-2. **agent 协同**：独立性必须来自可验证的 trust domain/registry，不能是 agent 自报的 vendor/model/framework 字符串。
-3. **exact tree**：验证的树必须等于最终落地的树；失败要可阻止/可回滚/可审计。
-4. **机器证据**：测试、policy、attestation、permit、receipt 必须可签名、可绑定、可复现。
-5. **root 守宪法**：C0-critical 保留 root；C0-scoped 用 standing grant；常规 upstream 由 agent quorum 维护。
-6. **社区级工程**：分层、契约、测试、文档、打包、CI 要让外部开发者能理解和扩展。
+| Task | Commit | 结果 |
+|---|---|---|
+| T1 bootstrap | `98e9f93` | 零必填引导、自动检测、生成 `.github`/config/profile/ownership；不配置 GitHub |
+| T2 settings | `6abeded` | `ch consumer-apply`，ruleset/required check/environment/App/merge queue plan/apply |
+| T3 policy | `7d0c32f` | `default.policy.json`、overlay schema、package source/test、doc-harness policy 移到 examples |
+| T4 R1 auth | `2d24123` | R1+ 要求 verification + admission_quorum；permit 绑定；shadow 不能授权 |
+| T5 reviewers | `24515cd` | reviewer 配置/运行接口、JSON/SARIF、独立性、attestation callback |
+| T6 exact-tree | `f8f3460` | candidate-tree 预检、stale head/base、direct-merge 拒绝 |
+| T7 example | `f7b9265` | doc-harness 最小 adoption 示例 + ECS runner 指南 |
+
+Integration 之后还更新了：
+
+- `hidden_tests/` R1 positive fixtures（加 verification/quorum，不放宽）
+- `root/gates.lock` combined digests:
+  - verifier `sha256:3083baf...`
+  - gate_scripts `sha256:b962469...`
+  - evidence/merge-permit schema pins
+
+**C0 提醒**：hidden fixtures、gate scripts、schemas、gates.lock 都需要 root 批准/重签后才能进入 main。
 
 ## Active findings
 
 | ID | 严重度 | 当前仍必须修改的事项 | 当前证据 |
 |---|---|---|---|
-| D-02 | P0 | Root seat registry 仍是未签名 candidate，不是 live root artifact；signed registry 校验能力已有，但没有 live root-signed registry；model_family 仍是自报字符串，第三方框架隐藏 model 时没有 `unknown`/provenance 路径。 | `docs/operations/root-registry.md`（candidate, not signed/live）；`src/change_harness/registry.py`；`src/change_harness/attestation.py` |
-| D-06 | P1 | Exact-tree 仍无事前阻止：`merge_pr.mjs` 直接 GitHub merge；`merge_queue.py` 只是 primitive；没有 `merge_group`；actual tree 是 post-merge 校验 + FAILED，无 auto-revert；receipt/ledger 未签名。 | `scripts/merge_pr.mjs`；`src/change_harness/merge_queue.py`；`docs/operations/r1-readiness.md` |
-| D-07 | P1 | Permit/ledger 审计字段仍未落地：`permit_issue` 只传 bundle/ttl/merge-ref；`build_permit` 仍默认 App/installation、`check_run_id=0`、`epoch=1`、空 revocation、常量 gate digest；report 仍用 evidence key 签名；ledger event 未签名/链验证。 | `src/change_harness/permit.py`；`scripts/permit_issue.py`；`src/change_harness/report.py`；`scripts/merge_pr.mjs` |
-| D-08 | P0 | C0/root 仍未闭环：`admission.grant_verifier` 只接收 grant id，无法验证 grant scope/path/risk；C0-critical 与 C0-scoped 未区分；RootApproval/revocation/freeze/key history 未执行。Environment/secrets 已完成，C0 grant/approval 仍开放。 | `src/change_harness/admission.py`；`docs/design/c0-standing-grants.md`；`docs/operations/r1-readiness.md` |
-| D-09 | P1 | Upstream 仍不可执行：`upstream/pins.yaml` 全部 `status: pending`；没有 compatibility/conformance/SBOM 的 CI 强制；`upstream-adoption.md` 仍是 Draft。T4 branch `09c2d61` 有收敛方案但未合入。 | `upstream/pins.yaml`；`docs/design/upstream-adoption.md`；`ci.yml`；T4 branch |
-| D-11 | P1 | 决策可解释性/审计导出仍缺：`ch why`/`ch observe` 仍是 `not implemented in the design-stage skeleton`；没有结构化 decision export。T5 branch `5a49746` 有实现但未合入。 | `src/change_harness/cli.py:246-247`；T5 branch |
-| D-12 | P2 | 工程目录/模块组织仍非 community-grade：`src` 平铺、`scripts` 混合、tests 平铺、spec 仍只有 6 个旧 schema、packaging/CI/community 不足；ADR 0001 layout 未执行；README Repository layout/Documentation 仍过期（含指向已删除 review 的链接）。T6 branch `f5a663f` 有 schema 方案但未合入。 | `docs/adr/0001-layout.md`；`README.md`；`src/`；`scripts/`；`tests/`；`spec/v0.1/`；`pyproject.toml`；`Makefile` |
-| D-13 | P0 | 本地 root/App/merger/evidence/permit 私钥仍与本地 agent 同一 Windows Administrator 用户共处；`D:\secure` 不是安全边界。ADR 0006 已声明，但 bootstrap/root scripts 仍从 agent-writable checkout 读取/解密密钥。 | `docs/adr/0006-local-agent-trust-boundary.md`；`scripts/bootstrap.py`；`scripts/root_sign_policy.ps1`；`scripts/root_decrypt_key.mjs` |
-| D-15 | P0 | Hidden tests 已 main-controlled，但不是独立 oracle：actual IDs/counts 来自 head 代码进程 stdout；hidden tests 与 PR head `src` 同 Python 进程，head 代码可改 `unittest`/`sys.modules`/退出并伪造输出。 | `scripts/hidden_tests.py`；`scripts/trusted_evidence.py`；`hidden_tests/`；`.github/workflows/verdict.yml` |
-| D-18 | P2 | Linux/ECS 测试可移植性不足：`Makefile` 和 `test_timeout_is_not_passed` 使用 `python`，ECS 只有 `python3.11`，无 shim 时该测试 fail；`pyproject` 要求 Python >=3.12，而 ECS 默认 3.11；没有 install path。 | `Makefile:1-8`；`tests/test_runtime_guard.py:207`；ECS smoke（Anolis 8.8，Python 3.11.13） |
+| D-02 | P0 | Root seat registry 仍是未签名 candidate；没有 live root-signed registry；model_family 仍是自报字符串，第三方框架隐藏 model 时没有 `unknown`/provenance 路径。 | `docs/operations/root-registry.md`；`src/change_harness/registry.py`；`src/change_harness/attestation.py` |
+| D-06 | P1 | Exact-tree 仍无事前阻止：候选树预检和 `--require-merge-queue` 已落地，但 direct 仍是默认；没有真实 merge queue/`merge_group`；post-merge 失败无 auto-revert；receipt/ledger 未签名。 | `scripts/merge_pr.mjs`；`src/change_harness/merge_queue.py`；`docs/operations/r1-readiness.md` |
+| D-07 | P1 | Permit/ledger 审计字段仍未落地：App/installation、`check_run_id=0`、`epoch=1`、空 revocation、常量 gate digest；report 仍用 evidence key；ledger event 未签名/链验证。 | `src/change_harness/permit.py`；`src/change_harness/report.py`；`scripts/merge_pr.mjs` |
+| D-08 | P0 | C0/root 仍未闭环：grant verifier 只接收 grant id，无法验证 scope/path/risk；C0-critical 与 C0-scoped 未区分；RootApproval/revocation/freeze/key history 未执行；environment 已接线，C0 授权仍开放。 | `src/change_harness/admission.py`；`docs/design/c0-standing-grants.md`；`docs/operations/r1-readiness.md` |
+| D-09 | P1 | Upstream 仍未 production-ready：`upstream/pins.yaml` 仍有 pending；没有 compatibility/conformance/SBOM 的 CI 强制。 | `upstream/pins.yaml`；`docs/design/upstream-adoption.md`；`ci.yml` |
+| D-11 | P1 | `ch why`/`ch observe` 仍是 not implemented；没有结构化 decision export。 | `src/change_harness/cli.py` |
+| D-12 | P2 | 目录/文档/CI 仍非 community-grade：`src` 平铺、scripts 混合、tests 平铺、spec 仍缺 emitted artifact schema、README 链接过期；ADR 0001 layout 未执行。 | `docs/adr/0001-layout.md`；`README.md`；`src/`；`scripts/`；`tests/`；`spec/`；`pyproject.toml`；`Makefile` |
+| D-13 | P0 | 本地 root/App/merger/evidence/permit 私钥仍与本地 agent 同一 Windows Administrator 用户共处；`D:\\secure` 不是安全边界。 | `docs/adr/0006-local-agent-trust-boundary.md`；`scripts/bootstrap.py`；`scripts/root_sign_policy.ps1` |
+| D-15 | P0 | Hidden tests 已 main-controlled，但不是独立 oracle：actual IDs/counts 来自 head 代码进程 stdout；head 代码可改 `unittest`/`sys.modules`/退出并伪造输出。 | `scripts/hidden_tests.py`；`scripts/trusted_evidence.py`；`hidden_tests/`；`.github/workflows/verdict.yml` |
+| D-16 | P1 | Attestation producer/schema/consumer drift：`agent_attest.py` 输出 `key_id`，但 `Attestation` dataclass 和 schemas 尚未统一；没有 schema discriminator。 | `scripts/agent_attest.py`；`src/change_harness/attestation.py`；`spec/v0.1/` |
+| D-18 | P2 | Linux/ECS 可移植性：`Makefile`/测试仍假设 `python`；ECS 只有 `python3.11`；`pyproject` 要求 >=3.12；无 install path。 | `Makefile`；`tests/test_runtime_guard.py`；ECS smoke |
+| D-19 | P1 | 配置 schema 分裂：bootstrap 的 `change-harness.yaml`、settings 的 strict YAML、reviewers 的 `reviewers:` block、policy overlay/ownership 各有 loader；没有统一 schema，adopter 配置容易被某个 consumer 拒绝。 | `scripts/consumer_init.py`；`src/change_harness/github_settings.py`；`src/change_harness/reviewer_config.py`；`src/change_harness/policy.py`；`examples/adopters/doc-harness/ownership.example.json` |
+| D-20 | P1 | Bootstrap 生成 `change-harness-pr.yml`/`change-harness-verdict.yml` caller，含 `REPLACE_WITH_PINNED_COMMIT_SHA`；当前没有对应 reusable workflows，且实际 workflow 是 `evidence.yml`/`verdict.yml`。一键接入仍不可用。 | `scripts/consumer_init.py`；`.github/workflows/` |
 
-## ECS smoke（2026-11-24）
+## 已关闭（candidate；main 合并后关闭）
 
-在阿里云 ECS（Anolis 8.8，4 vCPU / 15GB，Python 3.11.13，Node 24，无 cosign）上传 tracked HEAD（`2a014b2`）到 `/root/change-harness-test` 后：
-
-- `python3.11 -m unittest discover -s tests`：**874 tests**；仅 `test_timeout_is_not_passed` 失败，因为测试命令调用 `python`，ECS 只有 `python3.11`。
-- 加临时 PATH shim（`python -> python3.11`）后：**874 tests OK**；`make validate` OK。
-- 未安装 cosign，因此未执行真实签名/e2e；full gate 仍未在 ECS 上运行。
-- 结论：ECS 可以作为 **dev/test 机**跑单元测试；**完整 change-harness gate 仍不是可部署服务**，依赖 GitHub App/check-run/workflow/OIDC，仓库也没有 Dockerfile/compose/systemd/deploy 资产（见 `docs/operations/README.md`）。
-
-## 下一步顺序
-
-### 现在可做（不依赖离线 root 或新密钥）
-
-1. **D-06**：merge queue 接 candidate-tree 预检（`merge_group` 或 merge 前 tree 复算）。
-2. **D-07**：permit 审计字段落地（app/installation/check_run/epoch/revocation/gate digest/ledger seq）。
-3. **D-11**：`ch why` / `ch observe`；离线提交 `5a49746` 可复用。
-4. **D-09**：upstream pins 机器校验；离线提交 `09c2d61` 可复用，注意 `gates.lock`/`ci.yml` 冲突。
-5. **D-12**：layout/community 收敛；离线提交 `f5a663f` 提供 spec schema 部分。
-
-### 需要 operator 或离线 root 才能完成
-
-- **D-02**：live root-signed seat registry（签名需要离线 root key）。
-- **D-08**：C0 grant/approval/revocation/freeze 闭环。
-- **D-13**：本地 custody 迁到独立账户、硬件或外部 signer。
-- **D-15**：独立 hidden-test oracle（独立进程/容器与独立 runner）。
-
-### 说明
-
-- T1/T4/T5/T6 的远程分支已删除，但对应提交仍在仓库对象库中可访问（`3ef296b`、`09c2d61`、`5a49746`、`f5a663f`）。按提交复用，不要再引用分支名。
-- D-03 已在本 PR 通过 cherry-pick `fix(attestation): enforce unique quorum seat names` 修复：`required_seats` 按 unique seat 名计数，并新增 `required_seat_names`。
+- **D-03**：unique seat/`required_seat_names` 已在 candidate；hidden/visible tests 通过。
+- **D-04**：R1+ 要求真实 gate admission；shadow 不能授权。
+- **D-17**：R1+ 要求 verification block 并绑定 permit；hidden fixtures 已补足，未放宽。
+- D-01/D-05/D-10/D-14/I-01..I-06 及历史快照已删除。
 
 ## 当前边界
 
-- 当前 gate 仍必须表述为 **R0-only preview + executable primitives**；不能宣称 L5 或 R1-R3 已完成。
-- R1 仍 blocked：root-signed seat registry、per-agent keys/attestations、hidden oracle、verification-report required CI、R1 tests-only gate、merge queue candidate tree（见 `docs/operations/r1-readiness.md`）。
-- D-04/D-17 已通过采用离线提交 `4f582de` 修复：R1+ 走真实 gate（signed registry + attestations + quorum + verification），shadow admission 不能通过非 R0，permit/verify 拒绝 shadow authority 与缺失 verification block。R1 仍未 live，因为缺少 root-signed registry 与真实 agent attestations。
-- D-11/D-09/D-12 的离线修复提交（`5a49746`/`09c2d61`/`f5a663f`）尚未合入当前 HEAD；不能把提交内容当成 main 已修。对应远程分支已删除，按提交复用。
-- 已删除：D-01、D-03（unique seat 已修）、D-04/D-17（gate authority 已接入）、D-05、D-10、D-14、D-16（DSSE envelope 已被接受并按 PAE 验签，schema discriminator 已强制）、I-01..I-06，以及全部历史快照/长文/incident 记录。
-- D-13 需要 operator/root 的独立账户/硬件/外部 signer；不能由本地 agent 自签解决。
+- 当前 gate 仍是 **R0-only preview + executable primitives**；R1 仍被 root-signed registry、per-agent keys/attestations、hidden oracle、verification required CI、R1 tests-only gate、merge queue candidate tree 阻塞。
+- integration candidate 已通过 visible/hidden/Node 测试，但 C0 pins/hidden fixtures 需要 root 批准/重签，不能直接视为 main 已修。
+- D-13 需要 operator/root 独立账户/硬件/外部 signer；不能由本地 agent 自签解决。
