@@ -450,6 +450,13 @@ def run_doctor(
         )
         return finish()
     _add(checks, "environment", PASS, f"environment {environment!r} exists")
+    if environment_body.get("can_admins_bypass") is not False:
+        _add(
+            checks,
+            "environment-admin-bypass",
+            FAIL,
+            "environment admins can bypass protection rules; disable admin bypass",
+        )
 
     try:
         _check_branch_policy(checks, transport, repo, environment, environment_body, token)

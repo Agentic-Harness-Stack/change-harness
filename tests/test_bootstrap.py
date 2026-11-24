@@ -46,6 +46,7 @@ EXPECTED_ENVIRONMENT_PAYLOAD = {
     "wait_timer": 0,
     "prevent_self_review": False,
     "reviewers": [],
+    "can_admins_bypass": False,
     "deployment_branch_policy": {
         "protected_branches": False,
         "custom_branch_policies": True,

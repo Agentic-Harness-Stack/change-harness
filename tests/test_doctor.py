@@ -88,6 +88,7 @@ class DoctorTests(unittest.TestCase):
             ENV_URL: json_response(
                 {
                     "name": ENVIRONMENT,
+                    "can_admins_bypass": False,
                     "deployment_branch_policy": {
                         "protected_branches": False,
                         "custom_branch_policies": True,
@@ -281,6 +282,7 @@ class DoctorTests(unittest.TestCase):
         responses[ENV_URL] = json_response(
             {
                 "name": ENVIRONMENT,
+                "can_admins_bypass": False,
                 "deployment_branch_policy": {
                     "protected_branches": True,
                     "custom_branch_policies": False,
