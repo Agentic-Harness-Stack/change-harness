@@ -568,6 +568,234 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(len(deletes), len(bootstrap.SECRET_NAMES))
         self.assertIn("verified no repository secret copies remain", output)
 
+    def delete_only_options(self, **overrides: Any) -> Any:
+        values: dict[str, Any] = {
+            "delete_only": True,
+            "confirm_environment_live": True,
+            "secret_source": None,
+        }
+        values.update(overrides)
+        return self.options(**values)
+
+    def test_delete_only_runs_guard_verifies_environment_then_deletes(self) -> None:
+        transport = FakeTransport()
+        guard_call_indexes: list[int] = []
+
+        def guard() -> None:
+            guard_call_indexes.append(len(transport.calls))
+
+        transport, sealer, output = self.run_ok(
+            transport=transport,
+            options=self.delete_only_options(),
+            workflow_guard=guard,
+        )
+
+        self.assertEqual(guard_call_indexes, [0])
+        self.assertFalse(
+            any(call[0] in {"PUT", "POST"} for call in transport.calls)
+        )
+        self.assertFalse(
+            any(call[0] == "GET" and call[1] == ENV_URL for call in transport.calls)
+        )
+        environment_reads = [
+            index
+            for index, call in enumerate(transport.calls)
+            if call[0] == "GET" and call[1] == ENV_SECRETS_URL
+        ]
+        deletes = [
+            index
+            for index, call in enumerate(transport.calls)
+            if call[0] == "DELETE" and "/actions/secrets/" in call[1]
+        ]
+        repository_reads = [
+            index
+            for index, call in enumerate(transport.calls)
+            if call[0] == "GET" and call[1] == REPO_SECRETS_URL
+        ]
+
+        self.assertEqual(len(environment_reads), 1)
+        self.assertEqual(len(deletes), len(bootstrap.SECRET_NAMES))
+        self.assertEqual(len(repository_reads), 1)
+        self.assertLess(environment_reads[0], deletes[0])
+        self.assertLess(deletes[-1], repository_reads[0])
+        self.assertEqual(
+            [transport.calls[index][1].rsplit("/", 1)[1] for index in deletes],
+            list(bootstrap.SECRET_NAMES),
+        )
+        self.assertEqual(sealer.calls, [])
+        self.assertIn(
+            "verified environment secret names before delete-only deletion",
+            output,
+        )
+        self.assertIn("verified no repository secret copies remain", output)
+
+    def test_delete_only_requires_live_confirmation(self) -> None:
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.delete_only_options(confirm_environment_live=False),
+            )
+
+        self.assertIn("--confirm-environment-live", str(raised.exception))
+        self.assertEqual(transport.calls, [])
+
+    def test_delete_only_guard_failure_blocks_before_any_network_call(self) -> None:
+        transport = FakeTransport()
+
+        def failing_guard() -> None:
+            raise RuntimeError("guard exploded with workflow text")
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.delete_only_options(),
+                workflow_guard=failing_guard,
+            )
+
+        message = str(raised.exception)
+        self.assertIn("workflow boundary guard failed", message)
+        self.assertIn("refusing to delete repository secrets", message)
+        self.assertNotIn("guard exploded", message)
+        self.assertEqual(transport.calls, [])
+
+    def test_delete_only_missing_environment_secret_blocks_delete(self) -> None:
+        missing = bootstrap.SECRET_NAMES[0]
+        present = [
+            {"name": name}
+            for name in bootstrap.SECRET_NAMES
+            if name != missing
+        ]
+        transport = FakeTransport(
+            {
+                ("GET", ENV_SECRETS_URL): bootstrap.HttpResponse(
+                    200, {"total_count": len(present), "secrets": present}
+                )
+            }
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.delete_only_options(),
+                workflow_guard=lambda: None,
+            )
+
+        message = str(raised.exception)
+        self.assertIn("missing before delete-only deletion", message)
+        self.assertIn(missing, message)
+        self.assertFalse(
+            any(
+                call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                for call in transport.calls
+            )
+        )
+        self.assertFalse(
+            any(call[0] == "GET" and call[1] == REPO_SECRETS_URL for call in transport.calls)
+        )
+
+    def test_delete_only_never_reads_prompts_or_uploads(self) -> None:
+        transport = FakeTransport()
+
+        def fail_on_file_access(*_args: Any, **_kwargs: Any) -> Any:
+            raise AssertionError("delete-only must not read the secret source")
+
+        def fail_on_prompt(_message: str) -> str:
+            raise AssertionError("delete-only must not prompt")
+
+        with mock.patch.object(bootstrap.Path, "read_text", fail_on_file_access), \
+                mock.patch.object(bootstrap.Path, "iterdir", fail_on_file_access):
+            transport, sealer, _ = self.run_ok(
+                transport=transport,
+                options=self.delete_only_options(),
+                prompter=fail_on_prompt,
+                workflow_guard=lambda: None,
+            )
+
+        self.assertEqual(sealer.calls, [])
+        self.assertFalse(
+            any(
+                call[0] == "PUT" and "/secrets/" in call[1]
+                for call in transport.calls
+            )
+        )
+        self.assertFalse(any(call[0] == "POST" for call in transport.calls))
+        self.assertEqual(
+            len(
+                [
+                    call
+                    for call in transport.calls
+                    if call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                ]
+            ),
+            len(bootstrap.SECRET_NAMES),
+        )
+
+    def test_delete_only_repository_copy_remaining_fails_closed(self) -> None:
+        name = bootstrap.SECRET_NAMES[0]
+        transport = FakeTransport(
+            {
+                ("GET", REPO_SECRETS_URL): bootstrap.HttpResponse(
+                    200, {"total_count": 1, "secrets": [{"name": name}]}
+                )
+            }
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.delete_only_options(),
+                workflow_guard=lambda: None,
+            )
+
+        message = str(raised.exception)
+        self.assertIn("copies remain", message)
+        self.assertIn(name, message)
+        self.assertTrue(
+            any(
+                call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                for call in transport.calls
+            )
+        )
+
+    def test_delete_only_refuses_secret_source(self) -> None:
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.delete_only_options(secret_source=self.source),
+            )
+
+        self.assertIn(
+            "cannot be combined with --secret-source", str(raised.exception)
+        )
+        self.assertEqual(transport.calls, [])
+
+    def test_delete_only_refuses_dry_run(self) -> None:
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.delete_only_options(dry_run=True),
+            )
+
+        self.assertIn("cannot be combined with --dry-run", str(raised.exception))
+        self.assertEqual(transport.calls, [])
+
+    def test_full_run_requires_secret_source(self) -> None:
+        transport = FakeTransport()
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(
+                transport=transport,
+                options=self.options(secret_source=None),
+            )
+
+        self.assertIn("--secret-source is required", str(raised.exception))
+        self.assertEqual(transport.calls, [])
     def test_workflow_guard_is_not_run_without_delete(self) -> None:
         calls: list[str] = []
 
@@ -933,6 +1161,89 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("--confirm-environment-live", stderr.getvalue())
         self.assertEqual(transport.calls, [])
 
+    def test_cli_delete_only_needs_no_secret_source(self) -> None:
+        transport = FakeTransport()
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            code = bootstrap.main(
+                [
+                    "--repo",
+                    REPO,
+                    "--environment",
+                    ENV,
+                    "--delete-only",
+                    "--confirm-environment-live",
+                ],
+                transport=transport,
+                sealer=FakeSealer(),
+                workflow_guard=lambda: None,
+                environ=ENVIRON,
+            )
+
+        self.assertEqual(code, 0, stderr.getvalue())
+        self.assertFalse(any(call[0] in {"PUT", "POST"} for call in transport.calls))
+        self.assertEqual(
+            len(
+                [
+                    call
+                    for call in transport.calls
+                    if call[0] == "DELETE" and "/actions/secrets/" in call[1]
+                ]
+            ),
+            len(bootstrap.SECRET_NAMES),
+        )
+        self.assertIn(
+            "verified no repository secret copies remain", stdout.getvalue()
+        )
+
+    def test_cli_delete_only_requires_confirmation(self) -> None:
+        transport = FakeTransport()
+        stderr = io.StringIO()
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            code = bootstrap.main(
+                [
+                    "--repo",
+                    REPO,
+                    "--environment",
+                    ENV,
+                    "--delete-only",
+                ],
+                transport=transport,
+                sealer=FakeSealer(),
+                environ=ENVIRON,
+            )
+
+        self.assertEqual(code, 1)
+        self.assertIn("--confirm-environment-live", stderr.getvalue())
+        self.assertEqual(transport.calls, [])
+
+    def test_cli_delete_only_rejects_secret_source(self) -> None:
+        transport = FakeTransport()
+        stderr = io.StringIO()
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            code = bootstrap.main(
+                [
+                    "--repo",
+                    REPO,
+                    "--environment",
+                    ENV,
+                    "--delete-only",
+                    "--confirm-environment-live",
+                    "--secret-source",
+                    str(self.source),
+                ],
+                transport=transport,
+                sealer=FakeSealer(),
+                environ=ENVIRON,
+            )
+
+        self.assertEqual(code, 1)
+        self.assertIn("cannot be combined with --secret-source", stderr.getvalue())
+        self.assertEqual(transport.calls, [])
     def test_cli_missing_token_fails_closed_without_network(self) -> None:
         transport = FakeTransport()
         stderr = io.StringIO()

@@ -14,6 +14,10 @@ re-reads their names, runs the workflow-boundary guard, and can delete the
 matching repository secrets only after every environment upload and name
 verification succeeds and the guard exits 0.
 
+The final delete step can run on its own with `--delete-only`, so the migration
+does not need to keep the secret source material available or upload secrets a
+second time. The full one-command bootstrap remains available.
+
 ## Scope and prerequisites
 
 - Target repository: `Agentic-Harness-Stack/change-harness`.
@@ -31,7 +35,8 @@ verification succeeds and the guard exits 0.
   `pip install -e ".[bootstrap]"`. `--dry-run` never imports PyNaCl.
 - A secret source directory outside the repository with exactly one regular file
   per secret name. File names are the secret names, with no extension and no
-  subdirectories. Symbolic links are rejected.
+  subdirectories. Symbolic links are rejected. It is required unless
+  `--delete-only` is used; `--delete-only` rejects it.
 - The GitHub API base is fixed to HTTPS. There is no public option to lower it
   to HTTP; tests inject a transport instead.
 
@@ -93,19 +98,28 @@ environment secrets are written and the guard does not run. If one upload or
 verification fails, no repository secret is deleted. A dry run writes nothing,
 so it does not require the live confirmation.
 
-## Migration order: wire workflows and canary before deletion
+## Migration order: upload, canary, then delete without re-uploading
 
 The guard reads the workflows in the current checkout, so deleting repository
 secrets is the last migration step, never the first. Use this order:
 
-1. Run bootstrap **without** `--delete-repo-secrets` to populate the
-   `admission` environment secrets.
+1. Upload environment secrets with the full bootstrap, **without**
+   `--delete-repo-secrets`, to populate the `admission` environment.
 2. Update every privileged workflow to use `environment: admission` and to take
    the `CHANGE_HARNESS_*` values from that environment, then run a positive and
-   a negative canary through the gate.
-3. Re-run bootstrap **with** `--delete-repo-secrets
-   --confirm-environment-live`; the guard now passes and the repository-scoped
-   copies are removed last.
+   a negative canary through the gate. The canary is the live proof that the
+   environment wiring works before the repository copies are removed.
+3. Run the delete pass **without the secret source**:
+
+   ```powershell
+   python scripts/bootstrap.py --repo Agentic-Harness-Stack/change-harness --environment admission --delete-only --confirm-environment-live
+   ```
+
+   `--delete-only` runs the workflow-boundary guard, verifies that the
+   environment already holds every required secret name, deletes the matching
+   repository secrets, and re-reads them. It does not scan or read a secret
+   source, does not prompt, and does not upload; the secret values never need to
+   be available for this step.
 4. Re-run the doctor and confirm that no repository-level copies remain.
 
 On the current `main`, step 3 is expected to fail the guard until step 2 wires
@@ -113,6 +127,26 @@ the environment: `scripts/check_workflow_boundaries.py` reports privileged jobs
 that still reference `secrets.CHANGE_HARNESS_*` without a job-level
 `environment: admission`. That refusal is the fail-closed behavior working; do
 not bypass it, and do not delete repository secrets by hand to get past it.
+
+## Delete-only mode
+
+`--delete-only` is the safe final step for the upload -> live canary -> delete
+order. It requires `--confirm-environment-live`, runs the workflow boundary
+guard before any GitHub mutation, verifies the environment secret names exist
+(names only; values are never read), deletes the matching repository secrets,
+and fails if a re-read shows any copy remains.
+
+- It performs no uploads and no secret-file access, so it must **not** be
+  combined with `--secret-source`; the combination is refused before any
+  network call.
+- It is a live deletion mode, so it is refused with `--dry-run`. Use the dry run
+  on the full upload path to preview that flow.
+- `--delete-repo-secrets` is for the one-command upload-and-delete flow.
+  `--delete-only` already deletes, so it does not need that flag; the guard and
+  the live confirmation still apply.
+- A guard failure, a missing environment secret name, a failed deletion, or a
+  repository copy that survives the re-read fails closed. Deletion is not
+  retried or bypassed.
 
 ## Dry run first
 
@@ -151,13 +185,16 @@ secret values.
 - The API base must be absolute HTTPS and must not contain credentials, a query,
   or a fragment. The production transport is used for the default; tests inject a
   transport directly rather than exposing an API-base option.
-- After upload, the script re-reads environment secret names. After deletion, it
-  re-reads repository secret names. Missing names or remaining copies are
-  failures, not warnings.
+- After upload, the script re-reads environment secret names; `--delete-only`
+  does the same read before deleting. After deletion, it re-reads repository
+  secret names. Missing names or remaining copies are failures, not warnings.
 - The workflow-boundary guard runs immediately before repository deletion. A
   non-zero guard exit, a missing guard script, a timeout, or a guard that cannot
   start refuses deletion and leaves every repository secret in place. The error
   reports the first `FAIL` guard line only; it never prints secret values.
+- In `--delete-only` mode the guard runs before the environment name check, and a
+  missing required environment name blocks every deletion. The mode never
+  prompts, reads a secret file, imports PyNaCl, or uploads.
 - The script does not retry or rotate credentials. Re-running it is the
   idempotent repair path for an environment that already uses a custom branch
   policy. An environment that does not use one must be repaired manually because

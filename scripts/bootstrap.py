@@ -7,6 +7,12 @@ secrets, and optionally removes the matching repository-scoped secrets after
 every environment upload and name verification succeeds and the workflow
 boundary guard passes.
 
+The `--delete-only` mode handles the final migration step without re-uploading:
+it runs the workflow boundary guard, verifies that the environment already holds
+every required secret name, deletes the matching repository secrets, and
+re-reads them. It never scans or reads a secret source, never prompts, never
+uploads, and requires `--confirm-environment-live`.
+
 Secret values are read from one file per secret, an interactive getpass prompt,
 or are sealed for GitHub with PyNaCl. Values are never printed and never added
 to ordinary reports; only secret names and actions are emitted.
@@ -178,9 +184,10 @@ class NaclSealer:
 class BootstrapOptions:
     repository: str
     environment: str
-    secret_source: Path
+    secret_source: Path | None = None
     dry_run: bool = False
     delete_repo_secrets: bool = False
+    delete_only: bool = False
     confirm_environment_live: bool = False
     token_env: str = "GITHUB_TOKEN"
     api_base: str = DEFAULT_API_BASE
@@ -412,6 +419,24 @@ class Bootstrap:
         environment = _validated_environment(self._options.environment)
         token_env = _validated_token_env(self._options.token_env)
         api_base = _validated_api_base(self._options.api_base)
+        if self._options.delete_only:
+            if not self._options.confirm_environment_live:
+                raise BootstrapError(
+                    "--delete-only requires --confirm-environment-live"
+                )
+            if self._options.dry_run:
+                raise BootstrapError(
+                    "--delete-only cannot be combined with --dry-run"
+                )
+            if self._options.secret_source is not None:
+                raise BootstrapError(
+                    "--delete-only cannot be combined with --secret-source; "
+                    "delete-only never reads or uploads secret values"
+                )
+            token = self._token(token_env)
+            self._delete_only(api_base, repository, environment, token)
+            return
+
         if (
             self._options.delete_repo_secrets
             and not self._options.dry_run
@@ -419,6 +444,10 @@ class Bootstrap:
         ):
             raise BootstrapError(
                 "--delete-repo-secrets requires --confirm-environment-live for a live run"
+            )
+        if self._options.secret_source is None:
+            raise BootstrapError(
+                "--secret-source is required unless --delete-only is set"
             )
         files = _scan_secret_source(self._options.secret_source)
 
@@ -661,6 +690,20 @@ class Bootstrap:
                 "workflow boundary guard failed; refusing to delete repository secrets"
             ) from None
 
+    def _delete_only(
+        self, api_base: str, repository: str, environment: str, token: str
+    ) -> None:
+        self._require_workflow_guard(environment)
+        environment_url = (
+            f"{api_base}/repos/{_repository_path(repository)}"
+            f"/environments/{_quote_environment(environment)}"
+        )
+        self._verify_environment_secrets(
+            environment_url, token, reason="before delete-only deletion"
+        )
+        self._delete_repository_secrets(api_base, repository, token)
+        self._verify_repository_secrets(api_base, repository, token)
+
     def _delete_repository_secrets(
         self, api_base: str, repository: str, token: str
     ) -> None:
@@ -671,7 +714,9 @@ class Bootstrap:
             self._expect(response, "DELETE", secret_url, frozenset({200, 204, 404}))
             self._emit(f"deleted repository secret {name}")
 
-    def _verify_environment_secrets(self, environment_url: str, token: str) -> None:
+    def _verify_environment_secrets(
+        self, environment_url: str, token: str, *, reason: str = "after upload"
+    ) -> None:
         url = f"{environment_url}/secrets"
         response = self._request("GET", url, token)
         self._expect(response, "GET", url, frozenset({200}))
@@ -679,10 +724,10 @@ class Bootstrap:
         missing = [name for name in SECRET_NAMES if name not in present]
         if missing:
             raise BootstrapError(
-                "environment secret verification failed; missing after upload: "
+                f"environment secret verification failed; missing {reason}: "
                 + ", ".join(missing)
             )
-        self._emit("verified environment secret names after upload")
+        self._emit(f"verified environment secret names {reason}")
 
     def _verify_repository_secrets(
         self, api_base: str, repository: str, token: str
@@ -731,9 +776,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--environment", required=True, help="environment name")
     parser.add_argument(
         "--secret-source",
-        required=True,
         type=Path,
-        help="directory with one file per CHANGE_HARNESS_* secret",
+        help="directory with one file per CHANGE_HARNESS_* secret; required unless --delete-only is set",
     )
     parser.add_argument(
         "--dry-run",
@@ -744,6 +788,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--delete-repo-secrets",
         action="store_true",
         help="delete matching repository secrets after environment uploads and name verification succeed; requires --confirm-environment-live",
+    )
+    parser.add_argument(
+        "--delete-only",
+        action="store_true",
+        help="skip uploads entirely: run the workflow boundary guard, verify existing environment secret names, delete repository secrets, then re-read them; requires --confirm-environment-live and rejects --secret-source/--dry-run",
     )
     parser.add_argument(
         "--confirm-environment-live",
@@ -775,6 +824,7 @@ def main(
         secret_source=args.secret_source,
         dry_run=args.dry_run,
         delete_repo_secrets=args.delete_repo_secrets,
+        delete_only=args.delete_only,
         confirm_environment_live=args.confirm_environment_live,
         token_env=args.token_env,
     )
