@@ -297,6 +297,116 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("protected", self.check(result, "branch-policy")["reason"])
         self.assertNotIn(BRANCH_URL, [url for _, url, _ in transport.calls])
 
+    def test_lowercase_environment_secret_names_pass_case_insensitive(self) -> None:
+        responses = self.base_responses()
+        names = list(self.module.REQUIRED_ENVIRONMENT_SECRETS)
+        responses[ENV_SECRETS_URL] = json_response(
+            {
+                "total_count": len(names),
+                "secrets": [{"name": name.lower()} for name in names],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.check(result, "environment-secrets")["status"], "PASS")
+
+    def test_lowercase_repository_secret_copy_fails_case_insensitive(self) -> None:
+        responses = self.base_responses()
+        name = self.module.REQUIRED_ENVIRONMENT_SECRETS[0]
+        responses[REPO_SECRETS_URL] = json_response(
+            {"total_count": 1, "secrets": [{"name": name.lower()}]}
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "repository-secrets")["status"], "FAIL")
+        self.assertIn(name, self.check(result, "repository-secrets")["reason"])
+
+    def test_malformed_repository_secrets_response_fails(self) -> None:
+        responses = self.base_responses()
+        responses[REPO_SECRETS_URL] = json_response(
+            {"total_count": 1, "secrets": "not-a-list"}
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "repository-secrets")["status"], "FAIL")
+        self.assertIn("unexpected", self.check(result, "repository-secrets")["reason"])
+
+    def test_repository_secrets_total_count_mismatch_fails(self) -> None:
+        responses = self.base_responses()
+        name = self.module.REQUIRED_ENVIRONMENT_SECRETS[0]
+        responses[REPO_SECRETS_URL] = json_response(
+            {"total_count": 2, "secrets": [{"name": name}]}
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "repository-secrets")["status"], "FAIL")
+        self.assertIn("total_count", self.check(result, "repository-secrets")["reason"])
+
+    def test_repository_secrets_missing_total_count_fails(self) -> None:
+        responses = self.base_responses()
+        responses[REPO_SECRETS_URL] = json_response({"secrets": []})
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "repository-secrets")["status"], "FAIL")
+        self.assertIn("total_count", self.check(result, "repository-secrets")["reason"])
+
+    def test_malformed_environment_secrets_response_fails(self) -> None:
+        responses = self.base_responses()
+        names = list(self.module.REQUIRED_ENVIRONMENT_SECRETS)
+        responses[ENV_SECRETS_URL] = json_response(
+            {
+                "total_count": len(names),
+                "secrets": [{"not_a_name": name} for name in names],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "environment-secrets")["status"], "FAIL")
+        self.assertIn("unexpected", self.check(result, "environment-secrets")["reason"])
+
+    def test_environment_secrets_total_count_mismatch_fails(self) -> None:
+        responses = self.base_responses()
+        names = list(self.module.REQUIRED_ENVIRONMENT_SECRETS)
+        responses[ENV_SECRETS_URL] = json_response(
+            {
+                "total_count": len(names) + 1,
+                "secrets": [{"name": name} for name in names],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "environment-secrets")["status"], "FAIL")
+        self.assertIn("total_count", self.check(result, "environment-secrets")["reason"])
+
+    def test_branch_policy_total_count_mismatch_fails(self) -> None:
+        responses = self.base_responses()
+        responses[BRANCH_URL] = json_response(
+            {
+                "total_count": 2,
+                "branch_policies": [{"id": 1, "name": "main", "type": "branch"}],
+            }
+        )
+
+        result, _ = self.run_doctor(responses=responses)
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "branch-policy")["status"], "FAIL")
+        self.assertIn("total_count", self.check(result, "branch-policy")["reason"])
+
     def test_missing_environment_secret_name_fails(self) -> None:
         responses = self.base_responses()
         names = list(self.module.REQUIRED_ENVIRONMENT_SECRETS)[:-1]

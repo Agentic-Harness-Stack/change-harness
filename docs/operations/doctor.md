@@ -56,15 +56,18 @@ are never requested; the GitHub API returns names and metadata only.
 | `token` | The named environment variable is set (the value is not printed). | - | The variable is missing or empty. No API calls are made. |
 | `environment` | The named environment exists. | - | Missing (`404`) or unreadable (for example `401`/`403`). |
 | `transport` | - | - | A GitHub API request failed (network, timeout, or invalid JSON); remaining remote checks are skipped. |
-| `branch-policy` | Deployment uses a custom policy whose list is exactly one entry: `main` with type `branch`. | - | No policy; the protected-branches policy; an unreadable list; or any list other than exactly `main` (extra branches, tags, `refs/pull/*/merge`, wildcard, or duplicate `main`). |
-| `environment-secrets` | All required `CHANGE_HARNESS_*` secret **names** exist in the environment. | - | One or more names are missing or unreadable. |
-| `repository-secrets` | No repository-level secret has a required environment secret name. | - | Repository-level copies with the same names exist, or repository secret names cannot be listed so the absence of copies cannot be confirmed. |
+| `branch-policy` | Deployment uses a custom policy whose list is exactly one entry: `main` with type `branch`. | - | No policy; the protected-branches policy; an unreadable list; a malformed list or a `total_count` that does not match the returned policies; or any list other than exactly `main` (extra branches, tags, `refs/pull/*/merge`, wildcard, or duplicate `main`). |
+| `environment-secrets` | All required `CHANGE_HARNESS_*` secret **names** exist in the environment. | - | One or more names are missing or unreadable; a malformed `secrets` payload; or a missing, non-integer, or mismatched `total_count`. |
+| `repository-secrets` | No repository-level secret has a required environment secret name. | - | Repository-level copies with the same names (in any casing) exist; a malformed `secrets` payload; a missing, non-integer, or mismatched `total_count`; or repository secret names cannot be listed so the absence of copies cannot be confirmed. |
 
 Repository-level same-name copies are a blocking failure because they bypass the
-environment protection. Tags and pull-request merge refs (for example
-`refs/pull/*/merge`) are not accepted as `main`. The protected-branches policy is
-also a failure because it does not prove that only `main` can deploy; use an
-explicit custom policy for `main`.
+environment protection. Secret names are compared case-insensitively because
+GitHub names are case-insensitive: a lowercase copy still blocks. A malformed
+`secrets` payload or a `total_count` that does not equal the returned list
+length is a `FAIL`, never an empty list or `PASS`. Tags and pull-request merge
+refs (for example `refs/pull/*/merge`) are not accepted as `main`. The
+protected-branches policy is also a failure because it does not prove that only
+`main` can deploy; use an explicit custom policy for `main`.
 
 Required environment secret names:
 
@@ -134,10 +137,10 @@ and the admission/verification test suites.
 
 ## Integration note
 
-`scripts/doctor.py` is listed in `GATE_SCRIPT_FILES`, so it is a pinned gate
-script. Any edit to it changes `gate_scripts_digest` and requires a regenerated
-`root/gates.lock` through the root/integrator path; this doctor change does not
-modify the lock.
+`scripts/doctor.py` and `scripts/bootstrap.py` are listed in
+`GATE_SCRIPT_FILES`, so they are pinned gate scripts. Edits to either change
+`gate_scripts_digest`; this change updates that pin in `root/gates.lock` through
+the root/integrator path.
 
 ## Example: fix a failed check
 
