@@ -1,0 +1,1130 @@
+"""One-click consumer bootstrap for Change Harness.
+
+The bootstrap is intentionally narrow. It detects the consumer's toolchain,
+writes thin reusable-workflow callers, records onboarding intent in
+``change-harness.yaml``, scaffolds a verification profile when none exists, and
+proposes ownership candidates. It never copies gate logic, never reads or writes
+key material, never calls GitHub, and never changes repository settings.
+
+Run it from the consumer repository root::
+
+    python3 scripts/consumer_init.py --dry-run
+    python3 scripts/consumer_init.py
+
+``--repo`` is inferred from the git remote when omitted. ``--author`` is
+optional; when omitted the PR principal is the author at runtime. Use
+``--dry-run`` to print the plan without writing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Sequence
+
+SCHEMA_CONFIG = "change-harness/consumer/v0.1"
+SCHEMA_PROFILE = "change-harness/verification-profile/v0.1"
+SCHEMA_OWNERSHIP = "change-harness/ownership-candidates/v0.1"
+UPSTREAM_REPO = "Agentic-Harness-Stack/change-harness"
+PIN_PLACEHOLDER = "REPLACE_WITH_PINNED_COMMIT_SHA"
+DEFAULT_PROFILE = "profiles/change-harness.json"
+CONFIG_FILE = "change-harness.yaml"
+OWNERSHIP_FILE = "change-harness.ownership.yaml"
+PR_WORKFLOW = ".github/workflows/change-harness-pr.yml"
+VERDICT_WORKFLOW = ".github/workflows/change-harness-verdict.yml"
+CODEOWNERS_CANDIDATE = ".github/CODEOWNERS"
+
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+SELF_HOSTED_RE = re.compile(r"^self-hosted:[^\s,]+$")
+MAKE_TARGET_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)\s*:(?!=)")
+YAML_SAFE_RE = re.compile(r"^[A-Za-z0-9_./:@+-]+$")
+YAML_RESERVED = {"true", "false", "null", "yes", "no", "on", "off", "~"}
+
+PYTHON_MARKERS = ("pyproject.toml", "setup.py", "setup.cfg", "requirements.txt", "Pipfile")
+MAKE_FILES = ("GNUmakefile", "makefile", "Makefile")
+TRUTH_PATHS = (
+    "root",
+    "spec",
+    "policies",
+    ".github",
+    "docs/adr",
+    "docs/process",
+    "docs/reviews",
+    "docs/status.md",
+    "docs/program-status.md",
+    "docs/PROJECT-PANORAMA.md",
+    "docs/roadmap.md",
+    "MAINTAINERS.md",
+    "GOVERNANCE.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "README.md",
+    "CHANGELOG.md",
+    "Makefile",
+    "pyproject.toml",
+)
+ROOT_OWNED_PATHS = {"root", ".github", "spec", "policies", "Makefile", "pyproject.toml"}
+GENERATED_CODEOWNERS_MARKER = "# Generated ownership candidates by change-harness consumer_init.py."
+GENERATED_WORKFLOWS = {"change-harness-pr.yml", "change-harness-verdict.yml"}
+
+
+class BootstrapError(Exception):
+    """A refusal that must not write any file."""
+
+
+@dataclass
+class Detection:
+    languages: tuple[str, ...]
+    tools: dict[str, bool]
+    package_managers: tuple[str, ...]
+    make_targets: tuple[str, ...]
+    github: bool
+    workflows: tuple[str, ...]
+    codeowners: str | None
+    truth_paths: tuple[str, ...]
+    source_paths: tuple[str, ...]
+    test_paths: tuple[str, ...]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "languages": list(self.languages),
+            "tools": dict(self.tools),
+            "package_managers": list(self.package_managers),
+            "make_targets": list(self.make_targets),
+            "github": self.github,
+            "workflows": list(self.workflows),
+            "codeowners": self.codeowners,
+            "truth_paths": list(self.truth_paths),
+            "source_paths": list(self.source_paths),
+            "test_paths": list(self.test_paths),
+        }
+
+
+GITHUB_REMOTE_RE = re.compile(
+    r"^(?:https?://(?:[^@/]+@)?github\.com/"
+    r"|ssh://(?:[^@/]+@)?github\.com/"
+    r"|git@github\.com:)"
+    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$"
+)
+
+
+def parse_github_remote(url: str) -> str | None:
+    """Return owner/name for a github.com HTTPS, ssh://, or scp-like URL."""
+    value = url.strip().rstrip("/")
+    if value.endswith(".git"):
+        value = value[:-4]
+    match = GITHUB_REMOTE_RE.fullmatch(value)
+    if match is None:
+        return None
+    owner, name = match.groups()
+    return f"{owner}/{name}"
+
+
+def _redact_url(url: str) -> str:
+    return re.sub(r"^(https?://)[^/@]+@", r"\1<redacted>@", url)
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise BootstrapError(
+            "cannot infer --repo: git is not available; pass --repo owner/name"
+        ) from exc
+
+
+def _git_remotes(root: Path) -> list[str]:
+    result = _git(root, "remote")
+    if result.returncode != 0:
+        raise BootstrapError(
+            "cannot infer --repo: not a git repository; pass --repo owner/name"
+        )
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def _git_remote_url(root: Path, name: str) -> str:
+    result = _git(root, "remote", "get-url", name)
+    if result.returncode != 0 or not result.stdout.strip():
+        raise BootstrapError(f"cannot infer --repo: could not read git remote {name!r}")
+    return result.stdout.strip()
+
+
+def infer_repo(root: Path) -> str:
+    """Infer owner/name from git remotes without touching the network."""
+    remotes = _git_remotes(root)
+    if not remotes:
+        raise BootstrapError("cannot infer --repo: no git remote; pass --repo owner/name")
+    if "origin" in remotes:
+        url = _git_remote_url(root, "origin")
+        repo = parse_github_remote(url)
+        if repo is None:
+            raise BootstrapError(
+                "cannot infer --repo: origin is not a GitHub URL "
+                f"({_redact_url(url)}); pass --repo owner/name"
+            )
+        return repo
+    if len(remotes) == 1:
+        name = remotes[0]
+        url = _git_remote_url(root, name)
+        repo = parse_github_remote(url)
+        if repo is None:
+            raise BootstrapError(
+                f"cannot infer --repo: remote {name!r} is not a GitHub URL "
+                f"({_redact_url(url)}); pass --repo owner/name"
+            )
+        return repo
+    raise BootstrapError(
+        "cannot infer --repo: multiple git remotes and no origin; pass --repo owner/name"
+    )
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _first_existing(root: Path, names: Sequence[str]) -> Path | None:
+    for name in names:
+        candidate = root / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _has_python(root: Path) -> bool:
+    if any((root / marker).is_file() for marker in PYTHON_MARKERS):
+        return True
+    for base in (root / "src", root / "tests", root / "packages"):
+        if base.is_dir() and any(path.is_file() for path in base.rglob("*.py")):
+            return True
+    return False
+
+
+def _has_node(root: Path) -> bool:
+    candidates = [root / "package.json", *root.glob("packages/*/package.json")]
+    return any(path.is_file() for path in candidates)
+
+
+def _has_go(root: Path) -> bool:
+    candidates = [root / "go.mod", *root.glob("packages/*/go.mod")]
+    return any(path.is_file() for path in candidates)
+
+
+def _detect_make_targets(root: Path) -> tuple[str, ...]:
+    makefile = _first_existing(root, MAKE_FILES)
+    if makefile is None:
+        return ()
+    targets: list[str] = []
+    for line in _read_text(makefile).splitlines():
+        if not line or line[0].isspace() or line.lstrip().startswith("#"):
+            continue
+        match = MAKE_TARGET_RE.match(line)
+        if match:
+            targets.append(match.group(1))
+    return tuple(dict.fromkeys(targets))
+
+
+def _detect_paths(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    source: list[str] = []
+    tests: list[str] = []
+    patterns = (
+        ("packages/*/src", source),
+        ("packages/*/tests", tests),
+        ("packages/*/test", tests),
+        ("src", source),
+        ("tests", tests),
+        ("test", tests),
+        ("lib", source),
+        ("cmd", source),
+        ("pkg", source),
+    )
+    for pattern, bucket in patterns:
+        for path in sorted(root.glob(pattern)):
+            if path.is_dir():
+                relative = path.relative_to(root).as_posix()
+                if relative not in bucket:
+                    bucket.append(relative)
+    return tuple(sorted(source)), tuple(sorted(tests))
+
+
+def _detect_truth_paths(root: Path, github: bool) -> tuple[str, ...]:
+    paths = []
+    for path in TRUTH_PATHS:
+        if path == ".github":
+            if github:
+                paths.append(path)
+        elif (root / path).exists():
+            paths.append(path)
+    return tuple(paths)
+
+
+def _detect_codeowners(root: Path) -> str | None:
+    for name in (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"):
+        candidate = root / name
+        if candidate.is_file():
+            if name == CODEOWNERS_CANDIDATE and _read_text(candidate).startswith(
+                GENERATED_CODEOWNERS_MARKER
+            ):
+                continue
+            return name
+    return None
+
+
+def _github_has_custom_content(root: Path) -> bool:
+    github = root / ".github"
+    if not github.is_dir():
+        return False
+    for path in github.rglob("*"):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(root).as_posix()
+        if path.name in GENERATED_WORKFLOWS:
+            continue
+        if relative == CODEOWNERS_CANDIDATE and _read_text(path).startswith(
+            GENERATED_CODEOWNERS_MARKER
+        ):
+            continue
+        return True
+    return False
+
+
+def _detect_workflows(root: Path) -> tuple[str, ...]:
+    workflow_dir = root / ".github" / "workflows"
+    if not workflow_dir.is_dir():
+        return ()
+    names = [
+        path.name
+        for path in workflow_dir.iterdir()
+        if path.is_file()
+        and path.suffix in {".yml", ".yaml"}
+        and path.name not in GENERATED_WORKFLOWS
+    ]
+    return tuple(sorted(names))
+
+
+def _detect_package_managers(
+    root: Path, python: bool, node: bool, go: bool
+) -> tuple[bool, tuple[str, ...]]:
+    pyproject = root / "pyproject.toml"
+    pyproject_text = _read_text(pyproject) if pyproject.is_file() else ""
+    uv = (root / "uv.lock").is_file() or "[tool.uv" in pyproject_text
+    managers: list[str] = []
+    if uv:
+        managers.append("uv")
+    elif python:
+        managers.append("pip")
+    if node:
+        if (root / "pnpm-lock.yaml").is_file():
+            managers.append("pnpm")
+        elif (root / "yarn.lock").is_file():
+            managers.append("yarn")
+        else:
+            managers.append("npm")
+    if go:
+        managers.append("go")
+    return uv, tuple(managers)
+
+
+def detect_repository(root: Path) -> Detection:
+    """Detect toolchains, make targets, ownership candidates and source paths."""
+    python = _has_python(root)
+    node = _has_node(root)
+    go = _has_go(root)
+    makefile = _first_existing(root, MAKE_FILES) is not None
+    make_targets = _detect_make_targets(root)
+    uv, managers = _detect_package_managers(root, python, node, go)
+    languages = tuple(
+        name
+        for name, present in (("python", python), ("node", node), ("go", go))
+        if present
+    )
+    source_paths, test_paths = _detect_paths(root)
+    workflows = _detect_workflows(root)
+    github = bool(workflows) or _github_has_custom_content(root)
+    return Detection(
+        languages=languages,
+        tools={"python": python, "uv": uv, "node": node, "go": go, "make": makefile},
+        package_managers=managers,
+        make_targets=make_targets,
+        github=github,
+        workflows=workflows,
+        codeowners=_detect_codeowners(root),
+        truth_paths=_detect_truth_paths(root, github),
+        source_paths=source_paths,
+        test_paths=test_paths,
+    )
+
+
+def _make_command(targets: Sequence[str], names: Sequence[str]) -> str | None:
+    for name in names:
+        if name in targets:
+            return f"make {name}"
+    return None
+
+
+def _uv_build_command(root: Path) -> str:
+    pyproject = root / "pyproject.toml"
+    text = _read_text(pyproject) if pyproject.is_file() else ""
+    if "[tool.uv.workspace]" in text or any((root / "packages").glob("*/pyproject.toml")):
+        return "uv build --all-packages"
+    return "uv build"
+
+
+def _static_command(root: Path, detection: Detection) -> str:
+    command = _make_command(detection.make_targets, ("lint", "type", "check", "static"))
+    if command:
+        return command
+    target = "src" if (root / "src").is_dir() else "."
+    if detection.tools["uv"] and detection.tools["python"]:
+        return f"uv run python -m compileall -q {target}"
+    if detection.tools["python"]:
+        return f"python -m compileall -q {target}"
+    if detection.tools["node"]:
+        return "npm run lint --if-present"
+    if detection.tools["go"]:
+        return "go vet ./..."
+    return "REPLACE_WITH_STATIC_COMMAND"
+
+
+def _build_command(root: Path, detection: Detection) -> str | None:
+    command = _make_command(detection.make_targets, ("build", "compile", "dist"))
+    if command:
+        return command
+    if detection.tools["uv"]:
+        return _uv_build_command(root)
+    if detection.tools["node"]:
+        return "npm run build --if-present"
+    if detection.tools["go"]:
+        return "go build ./..."
+    return None
+
+
+def _tests_command(detection: Detection) -> str:
+    command = _make_command(detection.make_targets, ("test", "tests", "unit", "check"))
+    if command:
+        return command
+    if detection.tools["uv"] and detection.tools["python"]:
+        return "uv run python -m unittest discover -s tests"
+    if detection.tools["python"]:
+        return "python -m unittest discover -s tests"
+    if detection.tools["node"]:
+        return "npm test"
+    if detection.tools["go"]:
+        return "go test ./..."
+    return "REPLACE_WITH_TEST_COMMAND"
+
+
+def _docs_command(detection: Detection) -> str:
+    command = _make_command(detection.make_targets, ("docs-check", "docs", "validate"))
+    if command:
+        return command
+    return "REPLACE_WITH_DOCS_CHECK_COMMAND"
+
+
+def build_profile(root: Path, repo: str, detection: Detection, autonomy: str) -> dict[str, Any]:
+    """Build a valid verification-profile skeleton from detected commands."""
+    phases: dict[str, dict[str, Any]] = {
+        "static": {"command": _static_command(root, detection), "timeout": 300},
+    }
+    build = _build_command(root, detection)
+    if build:
+        phases["build"] = {"command": build, "timeout": 600}
+    phases["tests"] = {"command": _tests_command(detection), "timeout": 900}
+    phases["docs"] = {"command": _docs_command(detection), "timeout": 300}
+    order = list(phases)
+    return {
+        "schema": SCHEMA_PROFILE,
+        "project": repo.split("/", 1)[1],
+        "phases": phases,
+        "cadences": {
+            "verify": order,
+            "merge": list(order),
+            "daily": ["merge"],
+            "weekly": ["daily"],
+        },
+        "risks": {"R0": ["docs"], "R1": list(order)},
+        "capability": {
+            "build": "build" in phases,
+            "tests": True,
+            "docs": True,
+            "e2e": False,
+            "nonfunctional": False,
+        },
+        "autonomy_ceiling": autonomy,
+    }
+
+def _yaml_scalar(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    text = str(value)
+    if YAML_SAFE_RE.fullmatch(text) and text.lower() not in YAML_RESERVED:
+        return text
+    return json.dumps(text, ensure_ascii=False)
+
+
+def _emit_mapping(mapping: dict[str, Any], indent: int, lines: list[str]) -> None:
+    pad = "  " * indent
+    for key, value in mapping.items():
+        if isinstance(value, dict):
+            lines.append(f"{pad}{key}:")
+            _emit_mapping(value, indent + 1, lines)
+        elif isinstance(value, (list, tuple)):
+            if not value:
+                lines.append(f"{pad}{key}: []")
+            elif all(not isinstance(item, (dict, list, tuple)) for item in value):
+                lines.append(f"{pad}{key}:")
+                for item in value:
+                    lines.append(f"{pad}  - {_yaml_scalar(item)}")
+            else:
+                lines.append(f"{pad}{key}:")
+                _emit_list(value, indent + 1, lines)
+        else:
+            lines.append(f"{pad}{key}: {_yaml_scalar(value)}")
+
+
+def _emit_list(items: Sequence[Any], indent: int, lines: list[str]) -> None:
+    pad = "  " * indent
+    for item in items:
+        if isinstance(item, dict):
+            first = True
+            for key, value in item.items():
+                if first:
+                    if isinstance(value, dict):
+                        lines.append(f"{pad}- {key}:")
+                        _emit_mapping(value, indent + 2, lines)
+                    elif isinstance(value, (list, tuple)):
+                        if not value:
+                            lines.append(f"{pad}- {key}: []")
+                        else:
+                            lines.append(f"{pad}- {key}:")
+                            _emit_list(value, indent + 2, lines)
+                    else:
+                        lines.append(f"{pad}- {key}: {_yaml_scalar(value)}")
+                    first = False
+                else:
+                    if isinstance(value, dict):
+                        lines.append(f"{pad}  {key}:")
+                        _emit_mapping(value, indent + 2, lines)
+                    elif isinstance(value, (list, tuple)):
+                        if not value:
+                            lines.append(f"{pad}  {key}: []")
+                        else:
+                            lines.append(f"{pad}  {key}:")
+                            _emit_list(value, indent + 2, lines)
+                    else:
+                        lines.append(f"{pad}  {key}: {_yaml_scalar(value)}")
+        elif isinstance(item, (list, tuple)):
+            lines.append(f"{pad}-")
+            _emit_list(item, indent + 1, lines)
+        else:
+            lines.append(f"{pad}- {_yaml_scalar(item)}")
+
+
+def _yaml_dump(data: dict[str, Any], comments: Sequence[str] = ()) -> str:
+    lines = [f"# {comment}" for comment in comments]
+    _emit_mapping(data, 0, lines)
+    return "\n".join(lines) + "\n"
+
+
+def _ownership_candidates(
+    root: Path, args: argparse.Namespace, detection: Detection
+) -> list[dict[str, Any]]:
+    candidates: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for path in detection.truth_paths:
+        if path in seen:
+            continue
+        seen.add(path)
+        candidates.append(
+            {
+                "path": path,
+                "reason": _ownership_reason(path),
+                "owners": _owners_for(path, args),
+            }
+        )
+    for path in detection.source_paths:
+        if path in seen:
+            continue
+        seen.add(path)
+        candidates.append(
+            {
+                "path": path,
+                "reason": "detected source path",
+                "owners": [args.author or "REPLACE_WITH_AUTHOR_AGENT"],
+            }
+        )
+    for path in detection.test_paths:
+        if path in seen:
+            continue
+        seen.add(path)
+        candidates.append(
+            {
+                "path": path,
+                "reason": "detected test path",
+                "owners": [args.author or "REPLACE_WITH_AUTHOR_AGENT"],
+            }
+        )
+    return candidates
+
+
+def _ownership_reason(path: str) -> str:
+    if path == "root":
+        return "constitutional trust root"
+    if path == ".github":
+        return "CI, gate wiring, and ownership"
+    if path == "spec":
+        return "contracts and schemas"
+    if path == "policies":
+        return "policy bundles"
+    if path == "docs/reviews":
+        return "active findings and review records"
+    if path.startswith("docs/"):
+        return "project truth and process documentation"
+    if path in {"Makefile", "pyproject.toml"}:
+        return "build and tool configuration"
+    return "detected truth path"
+
+
+def _owners_for(path: str, args: argparse.Namespace) -> list[str]:
+    fallback = args.author or "REPLACE_WITH_AUTHOR_AGENT"
+    if path in ROOT_OWNED_PATHS:
+        return ["REPLACE_WITH_ROOT_PRINCIPAL"]
+    if path.startswith("docs/"):
+        return list(args.reviewers) or [fallback]
+    return [fallback]
+
+
+def render_config(
+    args: argparse.Namespace,
+    detection: Detection,
+    profile_rel: str,
+    root_mode: str,
+    app_mode: str,
+) -> str:
+    data: dict[str, Any] = {
+        "schema": SCHEMA_CONFIG,
+        "repo": args.repo,
+        "mode": args.mode,
+        "autonomy": args.autonomy,
+    }
+    if args.author:
+        data["author"] = args.author
+    data.update(
+        {
+            "reviewers": list(args.reviewers),
+            "runner": args.runner,
+            "root": root_mode,
+            "app": app_mode,
+            "profile": profile_rel,
+            "reuse": {"repo": UPSTREAM_REPO, "ref": PIN_PLACEHOLDER},
+            "detected": detection.as_dict(),
+            "ownership": {
+                "candidates": OWNERSHIP_FILE,
+                "codeowners": detection.codeowners or CODEOWNERS_CANDIDATE,
+            },
+        }
+    )
+    comments = [
+        "Generated by scripts/consumer_init.py.",
+        "This records onboarding intent only: no secrets, no GitHub settings, no network.",
+    ]
+    if not args.author:
+        comments.append(
+            "Author is omitted; the PR principal becomes the author at runtime."
+        )
+    return _yaml_dump(data, comments=comments)
+
+
+def render_ownership(args: argparse.Namespace, detection: Detection, root: Path) -> str:
+    data = {
+        "schema": SCHEMA_OWNERSHIP,
+        "repo": args.repo,
+        "codeowners": detection.codeowners or CODEOWNERS_CANDIDATE,
+        "reviewers": list(args.reviewers),
+        "candidates": _ownership_candidates(root, args, detection),
+        "truth_paths": list(detection.truth_paths),
+        "source_paths": list(detection.source_paths),
+        "test_paths": list(detection.test_paths),
+    }
+    return _yaml_dump(
+        data,
+        comments=(
+            "Ownership candidates generated by scripts/consumer_init.py.",
+            "Review every path and replace placeholder owners before relying on this file.",
+        ),
+    )
+
+
+def _handle(owner: str) -> str:
+    return owner if owner.startswith("@") else f"@{owner}"
+
+
+def render_codeowners(args: argparse.Namespace, detection: Detection, root: Path) -> str:
+    lines = [
+        "# Generated ownership candidates by change-harness consumer_init.py.",
+        "# Replace every placeholder handle before relying on this file.",
+    ]
+    for candidate in _ownership_candidates(root, args, detection):
+        path = candidate["path"]
+        pattern = f"/{path}"
+        if (root / path).is_dir() and not pattern.endswith("/"):
+            pattern += "/"
+        owners = " ".join(_handle(owner) for owner in candidate["owners"])
+        lines.append(f"{pattern} {owners}")
+    return "\n".join(lines) + "\n"
+
+
+def render_pr_workflow(args: argparse.Namespace, profile_rel: str) -> str:
+    lines = [
+        "# Generated by scripts/consumer_init.py. Thin caller only: no gate logic lives here.",
+        "# Pin the uses: ref to an audited change-harness commit before merging.",
+        "name: change-harness-pr",
+        "",
+        "on:",
+        "  pull_request:",
+        "",
+        "concurrency:",
+        "  group: change-harness-pr-${{ github.event.pull_request.number }}",
+        "  cancel-in-progress: true",
+        "",
+        "permissions:",
+        "  contents: read",
+        "  pull-requests: read",
+        "",
+        "jobs:",
+        "  change-harness-pr:",
+        f"    uses: {UPSTREAM_REPO}/.github/workflows/change-harness-pr.yml@{PIN_PLACEHOLDER}",
+        "    with:",
+        f"      mode: {_yaml_scalar(args.mode)}",
+        f"      autonomy: {_yaml_scalar(args.autonomy)}",
+        f"      profile: {_yaml_scalar(profile_rel)}",
+        f"      runner: {_yaml_scalar(args.runner)}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_verdict_workflow(args: argparse.Namespace, profile_rel: str) -> str:
+    lines = [
+        "# Generated by scripts/consumer_init.py. Thin caller only: no gate logic lives here.",
+        "# Pin the uses: ref to an audited change-harness commit before merging.",
+        "name: change-harness-verdict",
+        "",
+        "on:",
+        "  workflow_run:",
+        '    workflows: ["change-harness-pr"]',
+        "    types: [completed]",
+        "",
+        "concurrency:",
+        "  group: change-harness-verdict-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}",
+        "  cancel-in-progress: true",
+        "",
+        "permissions:",
+        "  contents: read",
+        "  actions: read",
+        "  checks: write",
+        "  pull-requests: write",
+        "  id-token: write",
+        "",
+        "jobs:",
+        "  change-harness-verdict:",
+        f"    uses: {UPSTREAM_REPO}/.github/workflows/change-harness-verdict.yml@{PIN_PLACEHOLDER}",
+        "    with:",
+        f"      mode: {_yaml_scalar(args.mode)}",
+        f"      autonomy: {_yaml_scalar(args.autonomy)}",
+        f"      profile: {_yaml_scalar(profile_rel)}",
+        f"      runner: {_yaml_scalar(args.runner)}",
+    ]
+    return "\n".join(lines) + "\n"
+
+def _ensure_inside(root: Path, path: Path) -> None:
+    try:
+        path.relative_to(root)
+    except ValueError as exc:
+        raise BootstrapError("--profile must resolve inside the repository root") from exc
+
+
+def _resolve_profile(root: Path, repo: str, value: str) -> Path:
+    if value != "auto":
+        candidate = Path(value)
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        candidate = candidate.resolve()
+        _ensure_inside(root, candidate)
+        if candidate.is_dir():
+            raise BootstrapError(f"--profile must be a file, not a directory: {candidate}")
+        return candidate
+    name = repo.split("/", 1)[1]
+    candidates = (
+        root / "profiles" / f"{name}.json",
+        root / "profiles" / "change-harness.json",
+        root / "change-harness.profile.json",
+        root / ".change-harness" / "profile.json",
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+    return (root / DEFAULT_PROFILE).resolve()
+
+
+def _resolve_root_mode(root: Path, value: str | None) -> tuple[str, str]:
+    if value is not None:
+        return value, "flag"
+    if (root / "root" / "trust-policy.json").is_file() or (root / "root" / "gates.lock").is_file():
+        return "existing", "detected"
+    return "create", "detected"
+
+
+def _resolve_app_mode(root: Path, value: str | None) -> tuple[str, str]:
+    if value is not None:
+        return value, "flag"
+    apps = root / "root" / "apps.yaml"
+    if apps.is_file() and "REPLACE_WITH" not in _read_text(apps):
+        return "existing", "detected"
+    return "create", "detected"
+
+
+def _plan_file(root: Path, relative: str, content: str, force: bool) -> dict[str, Any]:
+    target = root / relative
+    if target.exists():
+        if target.is_dir():
+            raise BootstrapError(f"refusing to overwrite directory: {relative}")
+        if _read_text(target) == content:
+            return {"path": relative, "action": "unchanged"}
+        if force:
+            return {"path": relative, "action": "update"}
+        return {
+            "path": relative,
+            "action": "skip",
+            "reason": "existing file differs; use --force to overwrite",
+        }
+    return {"path": relative, "action": "create"}
+
+
+def _apply(root: Path, contents: dict[str, str], plans: Sequence[dict[str, Any]]) -> None:
+    for plan in plans:
+        if plan["action"] not in {"create", "update"}:
+            continue
+        target = root / plan["path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(contents[plan["path"]], encoding="utf-8", newline="\n")
+
+
+def _validate_args(
+    args: argparse.Namespace, root: Path
+) -> tuple[str, str, str | None, tuple[str, ...], str]:
+    raw_repo = (args.repo or "").strip()
+    if raw_repo:
+        repo = raw_repo
+        repo_source = "flag"
+    else:
+        repo = infer_repo(root)
+        repo_source = "git"
+    if not REPO_RE.fullmatch(repo):
+        raise BootstrapError("--repo must be owner/name")
+    raw_author = (args.author or "").strip()
+    if "\n" in raw_author or "\r" in raw_author:
+        raise BootstrapError("--author must not contain newlines")
+    author = raw_author or None
+    raw_reviewers = args.reviewers
+    if isinstance(raw_reviewers, str):
+        raw_reviewers = raw_reviewers.split(",")
+    reviewers = tuple(
+        dict.fromkeys(item.strip() for item in raw_reviewers if item and item.strip())
+    )
+    if any("\n" in item or "\r" in item for item in reviewers):
+        raise BootstrapError("--reviewers must not contain newlines")
+    if (args.mode == "enforce" or args.autonomy == "R1") and not reviewers:
+        raise BootstrapError(
+            "--reviewers is required when --mode enforce or --autonomy R1"
+        )
+    runner = (args.runner or "").strip()
+    if runner != "github-hosted" and not SELF_HOSTED_RE.fullmatch(runner):
+        raise BootstrapError("--runner must be github-hosted or self-hosted:LABEL")
+    return repo, repo_source, author, reviewers, runner
+
+
+def _warnings(
+    root: Path,
+    detection: Detection,
+    root_mode: str,
+    app_mode: str,
+    profile_rel: str,
+    profile_preserved: bool,
+) -> list[str]:
+    warnings: list[str] = []
+    if not detection.languages:
+        warnings.append(
+            "no Python, Node, or Go project detected; review the profile skeleton before enabling enforce"
+        )
+    if not detection.make_targets and not detection.languages:
+        warnings.append("no build or test command detected; the profile contains placeholders")
+    if root_mode == "existing" and not (root / "root" / "trust-policy.json").is_file():
+        warnings.append(
+            "--root existing but root/trust-policy.json is missing; use --root create or finish the root ceremony"
+        )
+    apps = root / "root" / "apps.yaml"
+    if app_mode == "existing" and (not apps.is_file() or "REPLACE_WITH" in _read_text(apps)):
+        warnings.append(
+            "--app existing but root/apps.yaml is missing or still has placeholders; use --app create"
+        )
+    if profile_preserved:
+        warnings.append(f"existing verification profile used as-is: {profile_rel}")
+    if detection.codeowners:
+        warnings.append(f"existing {detection.codeowners} preserved; review {OWNERSHIP_FILE}")
+    else:
+        warnings.append(f"no existing CODEOWNERS; generated {CODEOWNERS_CANDIDATE} from candidates")
+    return warnings
+
+
+def _next_commands(
+    args: argparse.Namespace,
+    plans: Sequence[dict[str, Any]],
+    profile_rel: str,
+    root_mode: str,
+    app_mode: str,
+    detection: Detection,
+) -> tuple[list[str], list[str]]:
+    created_or_updated = [
+        plan["path"]
+        for plan in plans
+        if plan["action"] in {"create", "update", "unchanged"}
+    ]
+    commands = [
+        "git add " + " ".join(created_or_updated),
+        'git commit -s -m "chore(change-harness): bootstrap consumer wiring"',
+        "git push",
+        f"python3 -m json.tool {profile_rel} > /dev/null",
+    ]
+    steps = [
+        f"Replace {PIN_PLACEHOLDER} in {PR_WORKFLOW} and {VERDICT_WORKFLOW} with the audited change-harness commit SHA.",
+    ]
+    if args.author is None:
+        steps.append(
+            "Author is omitted from change-harness.yaml; the PR principal becomes the author at runtime, or set author explicitly."
+        )
+    if detection.codeowners:
+        steps.append(
+            f"Review {OWNERSHIP_FILE} and merge the accepted candidates into the existing {detection.codeowners}."
+        )
+    else:
+        steps.append(
+            f"Review {CODEOWNERS_CANDIDATE} and replace every placeholder owner with a real GitHub user or team."
+        )
+    if root_mode == "create":
+        steps.append(
+            "Create root/ from the change-harness templates and run the offline root ceremony (ADR 0007); this script wrote no keys."
+        )
+    else:
+        steps.append(
+            "Confirm root/trust-policy.json, root/gates.lock, and root/apps.yaml already belong to this repository."
+        )
+    if app_mode == "create":
+        steps.append(
+            "Create your adjudicator and merger GitHub Apps and record their ids in root/apps.yaml; the separate apply task owns GitHub settings."
+        )
+    else:
+        steps.append(
+            f"Confirm the App ids in root/apps.yaml match the Apps installed on {args.repo}."
+        )
+    steps.append(
+        "Configure required checks, rulesets, and the admission environment in GitHub separately; this script never calls GitHub."
+    )
+    if args.mode == "shadow":
+        steps.append(
+            "Keep --mode shadow until shadow reports look right, then rerun with --mode enforce --force."
+        )
+    steps.append(
+        "Do not put secrets in change-harness.yaml or the generated workflows; secrets belong in the admission environment."
+    )
+    return commands, steps
+
+
+def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
+    root = Path.cwd().resolve()
+    if not root.is_dir():
+        raise BootstrapError(f"working directory is not a directory: {root}")
+    repo, repo_source, author, reviewers, runner = _validate_args(args, root)
+    args.repo = repo
+    args.repo_source = repo_source
+    args.author = author
+    args.reviewers = reviewers
+    args.runner = runner
+
+    detection = detect_repository(root)
+    profile_path = _resolve_profile(root, repo, args.profile)
+    profile_rel = profile_path.relative_to(root).as_posix()
+    root_mode, root_source = _resolve_root_mode(root, args.root_mode)
+    app_mode, app_source = _resolve_app_mode(root, args.app_mode)
+
+    contents: dict[str, str] = {
+        PR_WORKFLOW: render_pr_workflow(args, profile_rel),
+        VERDICT_WORKFLOW: render_verdict_workflow(args, profile_rel),
+        CONFIG_FILE: render_config(args, detection, profile_rel, root_mode, app_mode),
+        OWNERSHIP_FILE: render_ownership(args, detection, root),
+    }
+    profile_exists = profile_path.is_file()
+    profile_preserved = profile_exists and not args.force
+    generated_profile = json.dumps(
+        build_profile(root, repo, detection, args.autonomy), indent=2
+    ) + "\n"
+    if not profile_preserved:
+        contents[profile_rel] = generated_profile
+    if not detection.codeowners:
+        contents[CODEOWNERS_CANDIDATE] = render_codeowners(args, detection, root)
+
+    plans = [
+        _plan_file(root, relative, content, args.force)
+        for relative, content in contents.items()
+    ]
+    if profile_preserved:
+        plans.append(
+            {
+                "path": profile_rel,
+                "action": "unchanged",
+                "reason": "existing verification profile preserved",
+            }
+        )
+
+    warnings = _warnings(
+        root, detection, root_mode, app_mode, profile_rel, profile_preserved
+    )
+    profile_text = contents.get(profile_rel, _read_text(profile_path) if profile_exists else "")
+    if "REPLACE_WITH_" in profile_text:
+        warnings.append(f"profile {profile_rel} contains placeholder commands; edit it before enforce")
+
+    if not args.dry_run:
+        _apply(root, contents, plans)
+
+    counts: dict[str, int] = {"create": 0, "update": 0, "skip": 0, "unchanged": 0}
+    for plan in plans:
+        counts[plan["action"]] = counts.get(plan["action"], 0) + 1
+    summary = (
+        f"{args.mode} bootstrap for {repo}: "
+        f"{counts['create']} create, {counts['update']} update, "
+        f"{counts['skip']} skip, {counts['unchanged']} unchanged"
+    )
+    next_commands, next_steps = _next_commands(
+        args, plans, profile_rel, root_mode, app_mode, detection
+    )
+    return {
+        "ok": True,
+        "dry_run": bool(args.dry_run),
+        "root": str(root),
+        "repo": repo,
+        "repo_source": repo_source,
+        "mode": args.mode,
+        "autonomy": args.autonomy,
+        "author": author,
+        "reviewers": list(reviewers),
+        "runner": runner,
+        "profile": profile_rel,
+        "resolved": {
+            "root": root_mode,
+            "root_source": root_source,
+            "app": app_mode,
+            "app_source": app_source,
+        },
+        "detected": detection.as_dict(),
+        "files": plans,
+        "warnings": warnings,
+        "summary": summary,
+        "next_commands": next_commands,
+        "next_steps": next_steps,
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="consumer-init", description=__doc__)
+    parser.add_argument(
+        "--repo",
+        default=None,
+        help="GitHub repository, owner/name (default: infer from git remote)",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("shadow", "enforce"),
+        default="shadow",
+        help="start advisory (shadow, default) or blocking (enforce)",
+    )
+    parser.add_argument(
+        "--autonomy",
+        choices=("R0", "R1"),
+        default="R0",
+        help="autonomy ceiling to record (default: R0)",
+    )
+    parser.add_argument(
+        "--author",
+        default=None,
+        help="author agent identity (default: omit and use the PR principal)",
+    )
+    parser.add_argument(
+        "--reviewers",
+        default="",
+        help="comma-separated reviewer identities (required for enforce/R1)",
+    )
+    parser.add_argument(
+        "--profile",
+        default="auto",
+        help="auto-detect an existing profile, or write a skeleton at this path",
+    )
+    parser.add_argument(
+        "--root",
+        dest="root_mode",
+        choices=("existing", "create"),
+        default=None,
+        help="record an existing root or intent to create one (default: detect)",
+    )
+    parser.add_argument(
+        "--app",
+        dest="app_mode",
+        choices=("existing", "create"),
+        default=None,
+        help="record existing Apps or intent to create them (default: detect)",
+    )
+    parser.add_argument(
+        "--runner",
+        default="github-hosted",
+        help="github-hosted (default) or self-hosted:LABEL",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
+    parser.add_argument("--force", action="store_true", help="overwrite existing generated files")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        result = bootstrap(args)
+    except BootstrapError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(
+            json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, indent=2),
+            file=sys.stderr,
+        )
+        return 1
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
