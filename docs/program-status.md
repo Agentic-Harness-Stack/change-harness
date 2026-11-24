@@ -17,12 +17,12 @@ Percentages are weighted against the target architecture, not the preview.
 | Verification framework | 15% | 78% | cadence/profile/execution/artifact digest, merge-tree prediction, structured hidden-test results; no merge_group scheduler |
 | Provider neutrality | 15% | 50% | ForgePort + GitHub/GitLab adapters; no Gerrit/integration |
 | Secrets/root governance | 15% | 40% | environment secrets done; ADR 0007 root-per-deployment, consumer scaffold, doctor identity checks; live signed registry open |
-| Pilot/adoption | 5% | 10% | zeren/doc-harness profiles are examples; no live adoption |
+| Pilot/adoption | 5% | 25% | preflight + runbook ready for one-repo adoption; zeren/doc-harness not yet adopted |
 | Operations/observability | 5% | 25% | `ch why` / `ch observe` read-only audit; no dashboard/cost |
 | Prior art / standards adoption | 5% | 60% | ADR + in-toto/DSSE/identity/merge-queue/parity, artifact schemas, machine-validated upstream pins |
 
 **Weighted target completion: ~58%.**
-**R0-only preview completeness: ~90%.**
+**R0-only preview completeness: ~92%.**
 **L5 target: not achieved.**
 
 Branch state: only `main` and protected `ledger`; `delete_branch_on_merge` enabled.
@@ -47,6 +47,7 @@ Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 - Hidden tests run from a main-controlled copy in an isolated subprocess and report through JSON; a replaced `unittest` method fails the gate.
 - Permits carry deployment-derived app id, installation id, epoch, gate digest, and a validated revocation-list digest; a non-R0 permit missing any of them is refused.
 - `ch why` and `ch observe` explain decisions read-only; explanations never authorize a merge.
+- Adoption is runnable in one repository: `docs/operations/pilot.md` plus `scripts/pilot_preflight.py`, which refuses a self-hosting tree and lists every missing prerequisite.
 - Root ownership is per deployment (ADR 0007): templates, scaffold, and doctor checks keep this repository's own root from being inherited.
 - Upstream pins are machine-validated in CI; six emitted artifacts have JSON Schema contracts.
 
@@ -62,8 +63,8 @@ Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 
 ## Evidence
 
-- Main: `018aa9d` plus this change.
-- Tests: 1013 (`python -m unittest discover -s tests`).
+- Main: `92596cb` plus this change.
+- Tests: 1023 (`python -m unittest discover -s tests`), on Python 3.12 and 3.11 in CI.
 - Gate self-check: `check_trust_policy.py --root-dir .` reports `ok: true`.
 - No L5 claim; the ceiling is still R0-only containment with executable R1+ primitives.
 
