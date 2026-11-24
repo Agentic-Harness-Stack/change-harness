@@ -3,7 +3,8 @@
 ## Current state
 
 - R0 docs gate: ready.
-- Environment wiring canary: passed (PR #175); repository secrets still used as fallback.
+- Environment wiring canary: passed (PR #175).
+- Environment secrets canary: passed (PR #181); repo fallback deleted; doctor PASS.
 - Expected/actual test IDs: wired, but actual IDs still come from the tested process; hidden oracle remains required.
 - Admission authority -> permit: wired.
 - R1 profile: defined; autonomy ceiling is still R0.
@@ -13,9 +14,10 @@
 
 | Item | Status | Owner |
 |---|---|---|
-| Protected environment `admission` | created; deployment branch policy `main`; no reviewers | root/admin |
-| Environment secrets | **empty**; operator must upload in a trusted terminal | root/admin |
-| Repository-scoped secrets | **still present**; workflow canary uses them as fallback until migration | root/admin |
+| Protected environment `admission` | created; deployment branch policy `main`; no reviewers; admin bypass false | done |
+| Environment secrets | all 10 required names uploaded; values not read by doctor | done |
+| Repository-scoped secrets | deleted; no copies remain | done |
+| Environment canary | passed; ledger updated | done |
 | Root-signed seat registry | not created | root |
 | Per-agent cosign keys/attestations | not created | agent/root |
 | Main-controlled hidden tests | not implemented | root/owner |
@@ -33,7 +35,7 @@
 
 ## Engineering sequence
 
-1. Make privileged jobs use `environment: admission` only after environment secrets exist.
+1. Privileged jobs use `environment: admission`; doctor PASS.
 2. Load risk ceiling and seats from root-owned config; remove hardcoded R0.
 3. Add hidden-test runner and expected IDs to trusted tests.
 4. Make verification report a required verdict input.
