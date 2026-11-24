@@ -21,9 +21,12 @@ EXPECTED_COLUMNS = (
     "purpose",
     "producer",
     "consumer",
+    "required fields",
+    "status",
     "owner",
     "validation test",
 )
+ALLOWED_STATUSES = frozenset({"implemented", "input contract", "planned"})
 SEPARATOR = re.compile(r"^:?-{3,}:?$")
 SCHEMA_REFERENCE = re.compile(r"`(spec/v0\.1/[A-Za-z0-9._-]+\.schema\.json)`")
 SCHEMA_GLOB = "*.schema.json"
@@ -111,6 +114,16 @@ class SpecRegistryTests(unittest.TestCase):
                 self.assertIsNotNone(
                     SCHEMA_REFERENCE.fullmatch(row[0]),
                     f"row {row_number} first column is not a schema path",
+                )
+
+    def test_status_is_known(self) -> None:
+        status_column = EXPECTED_COLUMNS.index("status")
+        for row_number, row in enumerate(self.rows, start=1):
+            with self.subTest(row=row_number):
+                self.assertIn(
+                    row[status_column].lower(),
+                    ALLOWED_STATUSES,
+                    f"row {row_number} has an unknown status: {row[status_column]!r}",
                 )
 
     def test_every_schema_file_is_registered_exactly_once(self) -> None:
