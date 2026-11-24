@@ -12,8 +12,8 @@ from change_harness.verify import digest
 def main() -> int:
     parser = argparse.ArgumentParser(prog="policy-verify-report")
     parser.add_argument("--policy-report", required=True, type=Path)
-    parser.add_argument("--app-id", type=int, default=5871655)
-    parser.add_argument("--installation-id", type=int, default=184585264)
+    parser.add_argument("--app-id", type=int, required=True)
+    parser.add_argument("--installation-id", type=int, required=True)
     args = parser.parse_args()
     policy = json.loads(args.policy_report.read_text(encoding="utf-8-sig"))
     report = {

@@ -356,6 +356,7 @@ jobs:
           GH_MERGER_APP_ID: ${{ secrets.CHANGE_HARNESS_MERGER_APP_ID }}
           GH_MERGER_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_MERGER_INSTALLATION_ID }}
           GH_MERGER_APP_KEY: ${{ runner.temp }}/merger.pem
+          CHANGE_HARNESS_ADJUDICATOR_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
         run: |
           REPORT="$RUNNER_TEMP/verdict-report/report.json"
           node scripts/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT" --permit "$RUNNER_TEMP/verdict-report/permit.json"
