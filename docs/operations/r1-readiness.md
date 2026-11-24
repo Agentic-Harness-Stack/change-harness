@@ -25,7 +25,7 @@
 | Main-controlled hidden tests | not implemented | root/owner |
 | Verification report as required CI | builder exists; not wired | engineering |
 | R1 tests-only gate | not wired | engineering |
-| Merge queue candidate tree | pre-merge prediction: `scripts/merge_tree_check.py` recomputes the merge result tree from current main and the authorized head, and refuses the merge when it differs from the permit; post-merge check remains | engineering |
+| Merge queue candidate tree | pre-merge: `scripts/merge_tree_check.py` recomputes the merge result tree from current main and the authorized head and refuses a mismatch; `scripts/merge_pr.mjs` also rejects stale head/base, refuses a candidate tree that differs from the permit, and fails closed under `--require-merge-queue`; the post-merge landed-tree check remains | engineering |
 
 ## One-time root/admin actions
 
