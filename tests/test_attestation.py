@@ -14,6 +14,7 @@ from change_harness.attestation import (
     REASON_DUPLICATE_MODEL_FAMILY,
     REASON_DUPLICATE_PRINCIPAL,
     REASON_DUPLICATE_PRINCIPAL_SEAT,
+    REASON_DUPLICATE_SEAT,
     REASON_DUPLICATE_VENDOR,
     REASON_EXPIRED,
     REASON_FIXER_SELF_ATTESTATION,
@@ -105,6 +106,7 @@ def verify(
     now: datetime = NOW,
     registry: SeatRegistry | None = None,
     require_registry: bool = False,
+    require_key_ids: bool = False,
     **subject: str,
 ):
     expected = dict(SUBJECT)
@@ -116,6 +118,7 @@ def verify(
         now=now,
         registry=registry,
         require_registry=require_registry,
+        require_key_ids=require_key_ids,
         **expected,
     )
 
@@ -230,6 +233,31 @@ class QuorumPolicyValidationTests(unittest.TestCase):
             make_policy(fixer_principals=("fixer", "fixer"))
         with self.assertRaises(ValueError):
             make_policy(fixer_principals="fixer")
+
+    def test_required_seat_names_are_normalized_and_unique(self) -> None:
+        policy = make_policy(required_seat_names=["reviewer-1", "reviewer-2"])
+        self.assertEqual(policy.required_seat_names, ("reviewer-1", "reviewer-2"))
+        self.assertEqual(make_policy().required_seat_names, ())
+        invalid = (
+            "reviewer-1",
+            ("reviewer-1", "reviewer-1"),
+            ("reviewer-1", ""),
+            ("reviewer-1", "   "),
+            ("reviewer-1", 5),
+            5,
+        )
+        for value in invalid:
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    make_policy(required_seat_names=value)
+
+    def test_required_seat_names_allow_zero_required_seats(self) -> None:
+        policy = make_policy(
+            required_seats=0,
+            required_seat_names=("reviewer-1", "reviewer-2"),
+        )
+        self.assertEqual(policy.required_seats, 0)
+        self.assertEqual(policy.required_seat_names, ("reviewer-1", "reviewer-2"))
 
 
 class VerifyQuorumTests(unittest.TestCase):
@@ -470,6 +498,137 @@ class VerifyQuorumTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify([make_attestation()], make_policy(), require_registry=True)
 
+    def test_registry_rejects_two_principals_sharing_one_seat(self) -> None:
+        first = make_attestation()
+        shared_seat = make_attestation(
+            attestation_id="att-shared-seat",
+            principal="agent-beta",
+            vendor="vendor-b",
+            model_family="model-b",
+            framework="framework-b",
+            context="ctx-b",
+        )
+        registry = SeatRegistry(
+            {
+                ("reviewer-1", "agent-alpha"): SeatBinding(
+                    "reviewer-1", "agent-alpha", "vendor-a", "model-a", "framework-a", "ctx-a"
+                ),
+                ("reviewer-1", "agent-beta"): SeatBinding(
+                    "reviewer-1", "agent-beta", "vendor-b", "model-b", "framework-b", "ctx-b"
+                ),
+            }
+        )
+        result = verify(
+            [first, shared_seat],
+            make_policy(),
+            registry=registry,
+            require_registry=True,
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual(result.accepted_principals, ("agent-alpha",))
+        self.assertEqual(
+            [item.code for item in result.rejections],
+            [REASON_DUPLICATE_SEAT],
+        )
+
+    def test_registry_rejects_unregistered_seat_even_when_required(self) -> None:
+        first = make_attestation()
+        second = make_attestation(**SECOND)
+        registry = SeatRegistry(
+            {
+                ("reviewer-1", "agent-alpha"): SeatBinding(
+                    "reviewer-1", "agent-alpha", "vendor-a", "model-a", "framework-a", "ctx-a"
+                )
+            }
+        )
+        result = verify(
+            [first, second],
+            make_policy(required_seat_names=("reviewer-1", "reviewer-2")),
+            registry=registry,
+            require_registry=True,
+        )
+        self.assertFalse(result.ok)
+        self.assertIn(REASON_UNTRUSTED_SEAT, [item.code for item in result.rejections])
+        self.assertEqual(result.missing_seat_names, ("reviewer-2",))
+
+    def test_registry_accepts_distinct_registered_seats(self) -> None:
+        registry = SeatRegistry(
+            {
+                ("reviewer-1", "agent-alpha"): SeatBinding(
+                    "reviewer-1", "agent-alpha", "vendor-a", "model-a", "framework-a", "ctx-a"
+                ),
+                ("reviewer-2", "agent-beta"): SeatBinding(
+                    "reviewer-2", "agent-beta", "vendor-b", "model-b", "framework-b", "ctx-b"
+                ),
+            }
+        )
+        result = verify(
+            [make_attestation(), make_attestation(**SECOND)],
+            make_policy(required_seat_names=("reviewer-1", "reviewer-2")),
+            registry=registry,
+            require_registry=True,
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.missing_seats, 0)
+
+    def test_registry_key_ids_can_be_required(self) -> None:
+        keyed_registry = SeatRegistry(
+            {
+                ("reviewer-1", "agent-alpha"): SeatBinding(
+                    "reviewer-1",
+                    "agent-alpha",
+                    "vendor-a",
+                    "model-a",
+                    "framework-a",
+                    "ctx-a",
+                    key_id="key-a",
+                ),
+                ("reviewer-2", "agent-beta"): SeatBinding(
+                    "reviewer-2",
+                    "agent-beta",
+                    "vendor-b",
+                    "model-b",
+                    "framework-b",
+                    "ctx-b",
+                    key_id="key-b",
+                ),
+            }
+        )
+        keyed = verify(
+            [
+                make_attestation(key_id="key-a"),
+                make_attestation(**SECOND, key_id="key-b"),
+            ],
+            make_policy(),
+            registry=keyed_registry,
+            require_registry=True,
+            require_key_ids=True,
+        )
+        self.assertTrue(keyed.ok)
+
+        unkeyed_registry = SeatRegistry(
+            {
+                ("reviewer-1", "agent-alpha"): SeatBinding(
+                    "reviewer-1", "agent-alpha", "vendor-a", "model-a", "framework-a", "ctx-a"
+                ),
+                ("reviewer-2", "agent-beta"): SeatBinding(
+                    "reviewer-2", "agent-beta", "vendor-b", "model-b", "framework-b", "ctx-b"
+                ),
+            }
+        )
+        unkeyed = verify(
+            [make_attestation(), make_attestation(**SECOND)],
+            make_policy(),
+            registry=unkeyed_registry,
+            require_registry=True,
+            require_key_ids=True,
+        )
+        self.assertFalse(unkeyed.ok)
+        self.assertIn(
+            REASON_SEAT_BINDING_MISMATCH,
+            [item.code for item in unkeyed.rejections],
+        )
+
     def test_rejects_author_self_attestation(self) -> None:
         result = verify(
             [make_attestation(principal="author")],
@@ -603,6 +762,58 @@ class VerifyQuorumTests(unittest.TestCase):
             [item.code for item in result.rejections],
             [REASON_DUPLICATE_PRINCIPAL_SEAT],
         )
+
+    def test_rejects_two_principals_sharing_one_seat(self) -> None:
+        first = make_attestation()
+        shared_seat = make_attestation(
+            attestation_id="att-shared-seat",
+            principal="agent-beta",
+            vendor="vendor-b",
+            model_family="model-b",
+            framework="framework-b",
+            context="ctx-b",
+        )
+        result = verify([first, shared_seat], make_policy())
+        self.assertFalse(result.ok)
+        self.assertEqual(result.accepted_principals, ("agent-alpha",))
+        self.assertEqual(result.missing_seats, 1)
+        self.assertEqual(
+            [item.code for item in result.rejections],
+            [REASON_DUPLICATE_SEAT],
+        )
+
+    def test_required_seat_names_must_all_be_present(self) -> None:
+        first = make_attestation()
+        second = make_attestation(**SECOND)
+        accepted = verify(
+            [first, second],
+            make_policy(required_seat_names=("reviewer-1", "reviewer-2")),
+        )
+        self.assertTrue(accepted.ok)
+        self.assertEqual(accepted.required_seats, 2)
+
+        missing_name = verify(
+            [first, second],
+            make_policy(required_seat_names=("reviewer-1", "reviewer-3")),
+        )
+        self.assertFalse(missing_name.ok)
+        self.assertEqual(missing_name.missing_seats, 1)
+        self.assertEqual(missing_name.missing_seat_names, ("reviewer-3",))
+
+    def test_required_seat_names_raise_the_effective_seat_requirement(self) -> None:
+        first = make_attestation()
+        second = make_attestation(**SECOND)
+        result = verify(
+            [first, second],
+            make_policy(
+                required_seats=0,
+                required_seat_names=("reviewer-1", "reviewer-2"),
+            ),
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.required_seats, 2)
+        self.assertEqual(result.missing_seats, 0)
+        self.assertEqual(result.missing_seat_names, ())
 
     def test_rejects_non_approve_verdict(self) -> None:
         result = verify(

@@ -29,6 +29,7 @@ REASON_FIXER_SELF_ATTESTATION = "FIXER_SELF_ATTESTATION"
 REASON_NOT_APPROVE = "NOT_APPROVE"
 REASON_DUPLICATE_PRINCIPAL_SEAT = "DUPLICATE_PRINCIPAL_SEAT"
 REASON_DUPLICATE_PRINCIPAL = "DUPLICATE_PRINCIPAL"
+REASON_DUPLICATE_SEAT = "DUPLICATE_SEAT"
 REASON_DUPLICATE_VENDOR = "DUPLICATE_VENDOR"
 REASON_DUPLICATE_MODEL_FAMILY = "DUPLICATE_MODEL_FAMILY"
 REASON_DUPLICATE_FRAMEWORK = "DUPLICATE_FRAMEWORK"
@@ -216,7 +217,13 @@ class SeatRegistry:
 
 @dataclass(frozen=True)
 class QuorumPolicy:
-    """Required seats and the independence constraints for a quorum."""
+    """Required seats and the independence constraints for a quorum.
+
+    ``required_seats`` counts distinct seat names, not attestations. The
+    optional ``required_seat_names`` pins exact seat names that must be
+    occupied; when it is longer than ``required_seats`` the effective
+    requirement is the larger of the two.
+    """
 
     required_seats: int
     require_distinct_vendor: bool
@@ -225,12 +232,28 @@ class QuorumPolicy:
     require_distinct_context: bool
     author_principal: str
     fixer_principals: tuple[str, ...] = ()
+    required_seat_names: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        if isinstance(self.required_seat_names, str):
+            raise ValueError("required_seat_names must be an iterable of seat names")
+        try:
+            required_seat_names = tuple(self.required_seat_names)
+        except TypeError as exc:
+            raise ValueError(
+                "required_seat_names must be an iterable of seat names"
+            ) from exc
+        for seat_name in required_seat_names:
+            _require_text(seat_name, "required_seat_name")
+        if len(set(required_seat_names)) != len(required_seat_names):
+            raise ValueError("required_seat_names must be unique")
+        object.__setattr__(self, "required_seat_names", required_seat_names)
+
         if (
             isinstance(self.required_seats, bool)
             or not isinstance(self.required_seats, int)
-            or self.required_seats < 1
+            or self.required_seats < 0
+            or (not required_seat_names and self.required_seats < 1)
         ):
             raise ValueError("required_seats must be a positive integer")
         for name in (
@@ -272,6 +295,7 @@ class QuorumResult:
     required_seats: int
     missing_seats: int
     authority_set_hash: str
+    missing_seat_names: tuple[str, ...] = ()
 
 
 def _authority_set_hash(accepted: Sequence[Attestation]) -> str:
@@ -336,6 +360,7 @@ def verify_quorum(
     now: datetime | str,
     registry: SeatRegistry | None = None,
     require_registry: bool = False,
+    require_key_ids: bool = False,
     tree_sha: str | None = None,
     policy_digest: str | None = None,
     evidence_bundle_digest: str | None = None,
@@ -345,6 +370,12 @@ def verify_quorum(
 
     ``signature_verifier`` is an injected trust port and must perform real
     signature verification. A candidate counts only when it returns ``True``.
+
+    A quorum counts distinct seat names: once a seat is accepted, another
+    principal cannot occupy the same seat to satisfy ``required_seats``. When a
+    registry is supplied, it is the only source of trusted seat/principal
+    bindings; ``require_key_ids`` additionally requires every binding to name a
+    key id that the attestation echoes.
     """
 
     if not isinstance(policy, QuorumPolicy):
@@ -356,7 +387,11 @@ def verify_quorum(
     _require_sha(base_sha, "base_sha")
     _require_sha(head_sha, "head_sha")
     current = _coerce_now(now)
-    if require_registry and not isinstance(registry, SeatRegistry):
+    if not isinstance(require_registry, bool):
+        raise ValueError("require_registry must be a boolean")
+    if not isinstance(require_key_ids, bool):
+        raise ValueError("require_key_ids must be a boolean")
+    if (require_registry or require_key_ids) and not isinstance(registry, SeatRegistry):
         raise ValueError("registry is required")
 
     rejections: list[Rejection] = []
@@ -377,6 +412,7 @@ def verify_quorum(
     accepted: list[Attestation] = []
     accepted_pairs: set[tuple[str, str]] = set()
     accepted_principals: dict[str, Attestation] = {}
+    accepted_seats: set[str] = set()
 
     for attestation in candidates:
         try:
@@ -471,7 +507,10 @@ def verify_quorum(
                 for name in ("vendor", "model_family", "framework", "context")
                 if getattr(attestation, name) != getattr(binding, name)
             ]
-            if binding.key_id is not None and attestation.key_id != binding.key_id:
+            if binding.key_id is None:
+                if require_key_ids:
+                    mismatched.append("key_id")
+            elif attestation.key_id != binding.key_id:
                 mismatched.append("key_id")
             if mismatched:
                 rejections.append(
@@ -531,6 +570,15 @@ def verify_quorum(
                 )
             )
             continue
+        if attestation.seat in accepted_seats:
+            rejections.append(
+                Rejection(
+                    attestation.attestation_id,
+                    REASON_DUPLICATE_SEAT,
+                    "seat already counted toward quorum",
+                )
+            )
+            continue
 
         conflict = _distinct_conflict(attestation, accepted, policy)
         if conflict is not None:
@@ -547,18 +595,28 @@ def verify_quorum(
         accepted.append(attestation)
         accepted_pairs.add(pair)
         accepted_principals[attestation.principal] = attestation
+        accepted_seats.add(attestation.seat)
 
     ordered = tuple(
         sorted(accepted, key=lambda item: (item.seat, item.principal, item.attestation_id))
     )
     principals = tuple(sorted(accepted_principals))
-    missing = max(0, policy.required_seats - len(ordered))
+    accepted_seat_names = {item.seat for item in ordered}
+    required_seats = max(policy.required_seats, len(policy.required_seat_names))
+    missing_seat_names = tuple(
+        sorted(set(policy.required_seat_names) - accepted_seat_names)
+    )
+    missing = max(
+        required_seats - len(accepted_seat_names),
+        len(missing_seat_names),
+    )
     return QuorumResult(
         ok=missing == 0,
         accepted_principals=principals,
         accepted_attestations=ordered,
         rejections=tuple(rejections),
-        required_seats=policy.required_seats,
+        required_seats=required_seats,
         missing_seats=missing,
         authority_set_hash=_authority_set_hash(ordered),
+        missing_seat_names=missing_seat_names,
     )
