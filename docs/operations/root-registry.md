@@ -45,6 +45,29 @@ the repository, CI workspace, logs, or agent context; only `.pub` files belong i
 `keys/`. The root key ceremony is separate
 (`docs/design/root-ceremony.md`); do not reuse the root key for agents.
 
+### Prove the pair works before you ship the key
+
+The agent signs one fixed payload in its own environment and returns only the
+`.pub` and the base64 signature:
+
+```bash
+printf 'change-harness-key-check-v1' > check.txt          # in the agent environment
+cosign sign-blob --key agent.key --yes --output-signature check.sig check.txt
+```
+
+Then verify it locally and read the key id that belongs in the roster:
+
+```bash
+python scripts/agent_key_check.py \
+  --public-key keys/kilo.pub \
+  --payload check.txt \
+  --signature check.sig
+```
+
+Exit 0 prints `{"ok": true, "key_id": "..."}`. Exit 1 means the signature does
+not match the key. Exit 2 means the input is unreadable, not base64, or contains
+private-key material. A key that fails here never reaches the registry.
+
 ## Roster
 
 The roster maps each agent name to exactly these fields:
