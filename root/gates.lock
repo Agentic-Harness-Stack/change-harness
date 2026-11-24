@@ -26,9 +26,9 @@ schemas:
 
 trust:
   evidence_public_key: root/trusted-evidence.pub
-  evidence_public_key_digest: sha256:21e348ffb96b2b76611d25e975e49812690cc245a8f1a3a8ff85ca7bd9576583
+  evidence_public_key_digest: sha256:5800227528652392ac2f0eb2bd8109b30b00e1ea6d38b581d1483e5048ce3334
   permit_public_key: root/trusted-permit.pub
-  permit_public_key_digest: sha256:1d690c748027852af9d977d4d258596b1b09ce46a0ed95c4f11690e963d56779
+  permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
   gate_scripts_digest: sha256:ba5904f3abc2a9a7f30817f4ef540c5ac8b7c8a78cddc4aaeefee401ce015d90
