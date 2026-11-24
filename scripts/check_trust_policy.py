@@ -25,6 +25,7 @@ GATE_SCRIPT_FILES = (
     "scripts/agent_key_check.py",
     "scripts/bootstrap.py",
     "scripts/check_plan.py",
+    "scripts/check_ledger.py",
     "scripts/check_admission_inputs.py",
     "scripts/check_workflow_boundaries.py",
     "scripts/check_trust_policy.py",

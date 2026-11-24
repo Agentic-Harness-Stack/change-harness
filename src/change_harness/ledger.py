@@ -118,3 +118,66 @@ class LocalLedger:
         if existing.get("request_id") == request_id:
             return LedgerResult(True, "ALREADY_CONSUMED", "idempotent retry", existing)
         return LedgerResult(False, "REPLAY", "permit was already consumed", existing)
+
+
+EVENT_TYPES = ("CONSUMED", "MERGED", "FAILED")
+
+
+def _sha256_text(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def check_ledger_text(text: str) -> list[str]:
+    """Verify the append-only ledger's chain and event linkage.
+
+    Each event's ``prev`` is the sha256 of the file text before that line, so the
+    check hashes the raw lines rather than re-serialized JSON.
+    """
+
+    errors: list[str] = []
+    lines = [line for line in text.splitlines(keepends=True) if line.strip()]
+    consumed: dict[int, dict[str, Any]] = {}
+    merged: set[str] = set()
+    seen_permits: set[str] = set()
+    running = ""
+    for index, line in enumerate(lines, start=1):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            errors.append(f"line {index} is not valid JSON")
+            running += line
+            continue
+        if not isinstance(event, dict):
+            errors.append(f"line {index} is not a JSON object")
+            running += line
+            continue
+        if event.get("schema") != "change-harness/ledger-event/v0.1":
+            errors.append(f"line {index} has an unknown schema")
+        if event.get("seq") != index:
+            errors.append(f"line {index} has seq {event.get('seq')!r}, expected {index}")
+        if event.get("prev") != _sha256_text(running):
+            errors.append(f"line {index} prev does not match the preceding text")
+        event_type = event.get("type")
+        if event_type not in EVENT_TYPES:
+            errors.append(f"line {index} has unknown type {event_type!r}")
+        permit_id = event.get("permit_id")
+        if event_type == "CONSUMED" and isinstance(permit_id, str):
+            if permit_id in seen_permits:
+                errors.append(f"line {index} consumes an already consumed permit")
+            seen_permits.add(permit_id)
+            consumed[index] = event
+        if event_type in {"MERGED", "FAILED"}:
+            reference = event.get("consumed_seq")
+            reference_event = consumed.get(reference) if isinstance(reference, int) else None
+            if reference_event is None:
+                errors.append(f"line {index} references a missing CONSUMED seq {reference!r}")
+            elif reference_event.get("permit_id") != permit_id:
+                errors.append(f"line {index} references a CONSUMED event for another permit")
+        if event_type == "MERGED" and isinstance(permit_id, str):
+            if permit_id in merged:
+                errors.append(f"line {index} merges a permit twice")
+            merged.add(permit_id)
+        running += line
+    if not lines:
+        errors.append("ledger is empty")
+    return errors
