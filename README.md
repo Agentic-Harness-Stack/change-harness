@@ -75,7 +75,7 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | RFC, threat model, C0/root design, review findings | written |
 | JSON schemas for contract, evidence, permit, decision, receipt, root approval | written |
 | `ch verify` structural report (head/tree/digest/tests) | working |
-| `ch why`, `ch observe` | not implemented |
+| `ch why`, `ch observe` | working: read-only decision audit; `why` explains one decision, `observe` exports the repo's decision trail; neither authorizes a merge |
 | Cosign evidence/permit/report verification | working |
 | Schema, verifier, report, and ledger tests, CI | working |
 | GitHub App installation and check-run write | verified with the adjudicator app |

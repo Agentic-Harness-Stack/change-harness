@@ -1,0 +1,729 @@
+"""Read-only decision explainability and observe-only dry runs.
+
+``ch why`` recomputes policy classification for a change and reports stable,
+machine-readable reasons.  ``ch observe`` inspects a local git worktree and
+summarises the current gate/profile/status without merging or acting.
+
+Both paths are deliberately read-only: they never sign, never write, never
+consume a permit, and always report ``authorizes_merge: false``.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Iterable
+
+from .policy import PolicyError, classify, evaluate_git, load_policy
+from .verification import load_profile, plan as plan_verification
+from .verify import digest, verify_documents
+
+WHY_SCHEMA = "change-harness/why/v0.1"
+OBSERVE_SCHEMA = "change-harness/observe/v0.1"
+
+_SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
+_RISK_RANK = {"R0": 0, "R1": 1, "R2": 2, "R3": 3, "C0": 4}
+
+
+class AuditError(RuntimeError):
+    """Invalid input for a read-only audit command."""
+
+
+def _reason(code: str, severity: str, message: str) -> dict[str, str]:
+    if severity not in _SEVERITY_ORDER:
+        raise ValueError(f"unknown reason severity: {severity}")
+    return {"code": code, "severity": severity, "message": message}
+
+
+def _sorted_reasons(reasons: Iterable[dict[str, str]]) -> list[dict[str, str]]:
+    return sorted(
+        reasons,
+        key=lambda item: (
+            _SEVERITY_ORDER[item["severity"]],
+            item["code"],
+            item["message"],
+        ),
+    )
+
+
+def _load_json(path: Path | str, label: str) -> dict[str, Any]:
+    target = Path(path)
+    try:
+        raw = target.read_bytes()
+    except FileNotFoundError as exc:
+        raise AuditError(f"{label} not found: {target}") from exc
+    except OSError as exc:
+        raise AuditError(f"{label} cannot be read: {target}: {exc}") from exc
+    try:
+        value = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AuditError(f"{label} is not valid JSON: {target}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise AuditError(f"{label} must be a JSON object: {target}")
+    return value
+
+
+def _load_policy(path: Path | str) -> dict[str, Any]:
+    try:
+        return load_policy(path)
+    except FileNotFoundError as exc:
+        raise AuditError(f"policy not found: {path}") from exc
+    except OSError as exc:
+        raise AuditError(f"policy cannot be read: {path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise AuditError(f"policy is not valid JSON: {path}: {exc}") from exc
+    except (PolicyError, ValueError) as exc:
+        raise AuditError(f"policy is invalid: {path}: {exc}") from exc
+
+
+def _load_profile(path: Path | str) -> Any:
+    try:
+        return load_profile(path)
+    except FileNotFoundError as exc:
+        raise AuditError(f"verification profile not found: {path}") from exc
+    except OSError as exc:
+        raise AuditError(
+            f"verification profile cannot be read: {path}: {exc}"
+        ) from exc
+    except json.JSONDecodeError as exc:
+        raise AuditError(
+            f"verification profile is not valid JSON: {path}: {exc}"
+        ) from exc
+    except ValueError as exc:
+        raise AuditError(
+            f"verification profile is invalid: {path}: {exc}"
+        ) from exc
+
+
+def _as_datetime(value: str | datetime | None) -> datetime | None:
+    if value is None or isinstance(value, datetime):
+        return value
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise AuditError(f"now is not a valid ISO-8601 timestamp: {value}") from exc
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _bundle_risk(bundle: dict[str, Any] | None) -> str | None:
+    if bundle is None:
+        return None
+    policy = bundle.get("policy")
+    if not isinstance(policy, dict):
+        return None
+    risk = policy.get("risk_class")
+    if isinstance(risk, str) and risk.strip():
+        return risk.strip().upper()
+    return None
+
+
+def _permit_risk(permit: dict[str, Any] | None) -> str | None:
+    if permit is None:
+        return None
+    risk = permit.get("risk_class")
+    if isinstance(risk, str) and risk.strip():
+        return risk.strip().upper()
+    return None
+
+
+def _collect_paths(
+    paths: Iterable[str],
+    *,
+    repo: Path | str | None,
+    base: str | None,
+    head: str | None,
+    policy: dict[str, Any],
+) -> list[str]:
+    collected = [str(path) for path in paths]
+    provided = [value is not None for value in (repo, base, head)]
+    if any(provided) and not all(provided):
+        raise AuditError("--repo, --base and --head must be provided together")
+    if repo is not None:
+        repo_path = Path(str(repo))
+        if not repo_path.is_dir():
+            raise AuditError(f"repository path not found: {repo_path}")
+        try:
+            diff = evaluate_git(repo_path, str(base), str(head), policy)
+        except (AttributeError, TypeError, KeyError) as exc:
+            raise AuditError(f"policy is malformed: {exc}") from exc
+        collected.extend(str(path) for path in diff["paths"])
+    if not collected:
+        raise AuditError(
+            "no changed paths: pass --path or --repo/--base/--head"
+        )
+    return sorted({path for path in collected})
+
+
+def _plan(
+    profile: Any, risk: str, cadence: str = "merge"
+) -> tuple[Any | None, str | None]:
+    try:
+        return plan_verification(profile, cadence, risk), None
+    except ValueError as exc:
+        return None, str(exc)
+
+
+def _profile_summary(
+    path: Path | str,
+    profile: Any,
+    risk: str,
+    planned: Any,
+    cadence: str,
+) -> dict[str, Any]:
+    return {
+        "path": str(path),
+        "available": True,
+        "project": profile.project,
+        "cadence": cadence,
+        "risk": risk,
+        "selected": list(planned.selected),
+        "required": list(planned.required),
+        "missing": list(planned.missing),
+        "blocked": planned.blocked,
+        "reason": planned.reason,
+        "autonomy_ceiling": profile.autonomy_ceiling,
+    }
+
+
+def explain_decision(
+    change: str,
+    *,
+    policy_path: Path | str,
+    bundle_path: Path | str | None = None,
+    permit_path: Path | str | None = None,
+    paths: Iterable[str] = (),
+    repo: Path | str | None = None,
+    base: str | None = None,
+    head: str | None = None,
+    profile_path: Path | str | None = None,
+    now: str | datetime | None = None,
+) -> dict[str, Any]:
+    """Explain a decision by recomputing policy risk from first principles.
+
+    The returned document is advisory only.  It never authorizes a merge and
+    is derived solely from the caller-supplied artefacts plus read-only git.
+    """
+
+    change_id = (change or "").strip()
+    if not change_id:
+        raise AuditError("change id is required")
+
+    policy = _load_policy(policy_path)
+    bundle = _load_json(bundle_path, "evidence bundle") if bundle_path else None
+    permit = _load_json(permit_path, "merge permit") if permit_path else None
+    current = _as_datetime(now)
+    reasons: list[dict[str, str]] = []
+
+    document_error = False
+    for label, document in (("bundle", bundle), ("permit", permit)):
+        if document is None:
+            continue
+        if document.get("change_id") != change_id:
+            document_error = True
+            reasons.append(
+                _reason(
+                    "document.change_mismatch",
+                    "error",
+                    f"{label} change_id {document.get('change_id')!r} "
+                    f"does not match requested change {change_id!r}",
+                )
+            )
+
+    structural_errors: list[str] = []
+    if bundle is not None and permit is not None:
+        try:
+            structural_errors = verify_documents(bundle, permit, now=current)
+        except (AttributeError, TypeError, KeyError) as exc:
+            raise AuditError(
+                f"evidence bundle or permit is malformed: {exc}"
+            ) from exc
+    for message in structural_errors:
+        reasons.append(_reason("verify.error", "error", message))
+
+    bundle_risk = _bundle_risk(bundle)
+    permit_risk = _permit_risk(permit)
+    declared = {
+        source: risk
+        for source, risk in (("bundle", bundle_risk), ("permit", permit_risk))
+        if risk is not None
+    }
+
+    source_paths = _collect_paths(
+        paths, repo=repo, base=base, head=head, policy=policy
+    )
+    if repo is not None:
+        reasons.append(
+            _reason(
+                "paths.git_diff",
+                "info",
+                f"resolved changed paths from {base}..{head} in {repo}",
+            )
+        )
+    try:
+        decision = classify(source_paths, policy)
+    except (AttributeError, TypeError, KeyError) as exc:
+        raise AuditError(f"policy is malformed: {exc}") from exc
+    recomputed = decision["risk"]
+
+    mismatched = sorted(
+        source for source, risk in declared.items() if risk != recomputed
+    )
+    if not declared:
+        reasons.append(
+            _reason(
+                "policy.declared_missing",
+                "warning",
+                "no declared risk_class in the supplied bundle or permit",
+            )
+        )
+    elif mismatched:
+        reasons.append(
+            _reason(
+                "policy.risk_mismatch",
+                "error",
+                "declared risk "
+                f"{', '.join(f'{source}={declared[source]}' for source in mismatched)} "
+                f"does not match recomputed {recomputed}",
+            )
+        )
+    else:
+        reasons.append(
+            _reason(
+                "policy.risk_match",
+                "info",
+                f"declared and recomputed risk agree on {recomputed}",
+            )
+        )
+    reasons.append(
+        _reason(
+            "policy.decision",
+            "info",
+            f"recomputed {recomputed}: {decision['decision']}",
+        )
+    )
+
+    profile_summary: dict[str, Any] | None = None
+    profile_blocked = False
+    if profile_path is not None:
+        profile = _load_profile(profile_path)
+        planned, unavailable = _plan(profile, recomputed)
+        if planned is None:
+            profile_summary = {
+                "path": str(profile_path),
+                "available": False,
+                "reason": unavailable,
+            }
+            reasons.append(
+                _reason("profile.plan_unavailable", "warning", unavailable or "")
+            )
+        else:
+            profile_summary = _profile_summary(
+                profile_path, profile, recomputed, planned, "merge"
+            )
+            if planned.blocked:
+                profile_blocked = True
+                reasons.append(
+                    _reason("profile.plan_blocked", "error", planned.reason)
+                )
+            elif planned.missing:
+                profile_blocked = True
+                reasons.append(
+                    _reason(
+                        "profile.plan_missing",
+                        "error",
+                        "missing required phases: " + ", ".join(planned.missing),
+                    )
+                )
+
+    if mismatched:
+        result = "MISMATCH"
+    elif structural_errors or document_error:
+        result = "INVALID"
+    elif profile_blocked:
+        result = "BLOCKED"
+    else:
+        result = "EXPLAINED"
+
+    reasons.append(
+        _reason(
+            "merge.not_authorized",
+            "info",
+            "explainability output does not authorize a merge",
+        )
+    )
+    exit_code = 0 if result == "EXPLAINED" else 1
+    return {
+        "schema": WHY_SCHEMA,
+        "mode": "explain",
+        "change": change_id,
+        "ok": result == "EXPLAINED",
+        "result": result,
+        "read_only": True,
+        "authorizes_merge": False,
+        "inputs": {
+            "bundle": str(bundle_path) if bundle_path is not None else None,
+            "permit": str(permit_path) if permit_path is not None else None,
+            "policy": str(policy_path),
+            "profile": str(profile_path) if profile_path is not None else None,
+            "bundle_digest": digest(bundle) if bundle is not None else None,
+            "permit_digest": digest(permit) if permit is not None else None,
+            "policy_digest": decision["policy_digest"],
+        },
+        "declared": {
+            "bundle_risk": bundle_risk,
+            "permit_risk": permit_risk,
+        },
+        "policy": {
+            "risk": recomputed,
+            "risk_matches_declared": not mismatched and bool(declared),
+            "c0": decision["c0"],
+            "decision": decision["decision"],
+            "profile": decision.get("profile"),
+            "autonomy": decision.get("autonomy"),
+            "paths": decision["paths"],
+            "matched_paths": decision["matched_paths"],
+            "policy_digest": decision["policy_digest"],
+        },
+        "verification": {
+            "structural_checked": bundle is not None and permit is not None,
+            "structural_ok": not structural_errors,
+            "errors": list(structural_errors),
+        },
+        "profile": profile_summary,
+        "reasons": _sorted_reasons(reasons),
+        "exit_code": exit_code,
+    }
+
+
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or f"exit={result.returncode}"
+        raise AuditError(f"git {' '.join(args)} failed: {detail}")
+    return result.stdout.strip()
+
+
+def _git_optional(repo: Path, *args: str) -> str | None:
+    try:
+        return _git(repo, *args)
+    except AuditError:
+        return None
+
+
+def _working_tree_changed(repo: Path, *args: str) -> bool:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if result.returncode not in (0, 1):
+        detail = result.stderr.strip() or f"exit={result.returncode}"
+        raise AuditError(f"git {' '.join(args)} failed: {detail}")
+    return result.returncode == 1
+
+
+def _discover_policy(repo: Path) -> Path | None:
+    preferred = repo / "policies" / "change-harness.policy.json"
+    if preferred.is_file():
+        return preferred
+    directory = repo / "policies"
+    if directory.is_dir():
+        candidates = sorted(directory.glob("*.policy.json"))
+        if len(candidates) == 1:
+            return candidates[0]
+    return None
+
+
+def _discover_profile(
+    repo: Path, policy: dict[str, Any] | None
+) -> Path | None:
+    name = policy.get("profile") if isinstance(policy, dict) else None
+    if isinstance(name, str) and name.strip():
+        candidate = repo / "profiles" / f"{name.strip()}.json"
+        if candidate.is_file():
+            return candidate
+    preferred = repo / "profiles" / "change-harness.json"
+    if preferred.is_file():
+        return preferred
+    directory = repo / "profiles"
+    if directory.is_dir():
+        candidates = sorted(
+            path
+            for path in directory.glob("*.json")
+            if not path.name.endswith(".example.json")
+        )
+        if len(candidates) == 1:
+            return candidates[0]
+    return None
+
+
+def observe_repo(
+    repo: Path | str,
+    *,
+    policy_path: Path | str | None = None,
+    profile_path: Path | str | None = None,
+    base: str | None = None,
+    head: str | None = None,
+) -> dict[str, Any]:
+    """Summarise a local worktree in observe-only mode.
+
+    Only read-only git commands and file reads are used.  No merge, permit,
+    signature, ledger, or network action is performed.
+    """
+
+    repo_path = Path(str(repo))
+    if not repo_path.is_dir():
+        raise AuditError(f"repository path not found: {repo_path}")
+    if _git_optional(repo_path, "rev-parse", "--is-inside-work-tree") != "true":
+        raise AuditError(f"not a git worktree: {repo_path}")
+
+    head_sha = _git_optional(
+        repo_path, "rev-parse", "--verify", head or "HEAD"
+    )
+    if head_sha is None:
+        raise AuditError(f"head ref cannot be resolved: {head or 'HEAD'}")
+    branch = _git_optional(repo_path, "rev-parse", "--abbrev-ref", "HEAD") or ""
+    dirty = (
+        _working_tree_changed(repo_path, "diff", "--quiet", "--")
+        or _working_tree_changed(repo_path, "diff", "--cached", "--quiet", "--")
+        or bool(
+            _git_optional(repo_path, "ls-files", "--others", "--exclude-standard")
+        )
+    )
+
+    base_ref = base
+    base_sha: str | None = None
+    if base_ref is None:
+        for candidate in ("origin/main", "main"):
+            resolved = _git_optional(repo_path, "rev-parse", "--verify", candidate)
+            if resolved:
+                base_ref = candidate
+                base_sha = resolved
+                break
+    else:
+        base_sha = _git_optional(repo_path, "rev-parse", "--verify", base_ref)
+        if base_sha is None:
+            raise AuditError(f"base ref cannot be resolved: {base_ref}")
+
+    reasons: list[dict[str, str]] = []
+    policy_file = (
+        Path(policy_path) if policy_path is not None else _discover_policy(repo_path)
+    )
+    policy: dict[str, Any] | None = None
+    decision: dict[str, Any] | None = None
+    changed_paths: list[str] = []
+    policy_summary: dict[str, Any] | None = None
+    risk: str | None = None
+    over_ceiling = False
+
+    if policy_file is None:
+        reasons.append(
+            _reason(
+                "policy.missing",
+                "warning",
+                "no policy specified and none discovered in the repository",
+            )
+        )
+    else:
+        policy = _load_policy(policy_file)
+        try:
+            if base_sha is not None:
+                decision = evaluate_git(repo_path, base_sha, head_sha, policy)
+                changed_paths = list(decision["paths"])
+            else:
+                decision = classify([], policy)
+        except (AttributeError, TypeError, KeyError) as exc:
+            raise AuditError(f"policy is malformed: {exc}") from exc
+        risk = decision["risk"]
+        ceiling = policy.get("risk_ceiling")
+        over_ceiling = (
+            isinstance(ceiling, str)
+            and ceiling in _RISK_RANK
+            and _RISK_RANK.get(risk, 0) > _RISK_RANK[ceiling]
+        )
+        policy_summary = {
+            "path": str(policy_file),
+            "profile": decision.get("profile"),
+            "autonomy": decision.get("autonomy"),
+            "risk_ceiling": ceiling,
+            "risk": risk,
+            "over_ceiling": over_ceiling,
+            "c0": decision["c0"],
+            "decision": decision["decision"],
+            "paths": decision["paths"],
+            "matched_paths": decision["matched_paths"],
+            "policy_digest": decision["policy_digest"],
+        }
+        reasons.append(
+            _reason(
+                "policy.recomputed",
+                "info",
+                f"recomputed {risk}: {decision['decision']}",
+            )
+        )
+
+    profile_file = (
+        Path(profile_path)
+        if profile_path is not None
+        else _discover_profile(repo_path, policy)
+    )
+    profile_summary: dict[str, Any] | None = None
+    profile_blocked = False
+    if profile_file is None:
+        reasons.append(
+            _reason(
+                "profile.missing",
+                "warning",
+                "no verification profile specified or discovered",
+            )
+        )
+    elif risk is None:
+        reasons.append(
+            _reason(
+                "profile.unavailable",
+                "warning",
+                "verification profile needs a policy risk",
+            )
+        )
+    else:
+        profile = _load_profile(profile_file)
+        planned, unavailable = _plan(profile, risk)
+        if planned is None:
+            profile_summary = {
+                "path": str(profile_file),
+                "available": False,
+                "reason": unavailable,
+            }
+            reasons.append(
+                _reason("profile.plan_unavailable", "warning", unavailable or "")
+            )
+        else:
+            profile_summary = _profile_summary(
+                profile_file, profile, risk, planned, "merge"
+            )
+            if planned.blocked:
+                profile_blocked = True
+                reasons.append(
+                    _reason("profile.plan_blocked", "error", planned.reason)
+                )
+            elif planned.missing:
+                profile_blocked = True
+                reasons.append(
+                    _reason(
+                        "profile.plan_missing",
+                        "error",
+                        "missing required phases: " + ", ".join(planned.missing),
+                    )
+                )
+
+    if risk == "C0":
+        reasons.append(
+            _reason(
+                "policy.c0",
+                "error",
+                "recomputed risk C0 requires root approval",
+            )
+        )
+    if over_ceiling:
+        reasons.append(
+            _reason(
+                "policy.risk_over_ceiling",
+                "error",
+                f"recomputed risk {risk} exceeds policy risk ceiling "
+                f"{policy.get('risk_ceiling')}",
+            )
+        )
+    if base_sha is None:
+        reasons.append(
+            _reason(
+                "git.base_missing",
+                "warning",
+                "no base ref resolved; changed paths were not computed",
+            )
+        )
+    reasons.append(
+        _reason(
+            "merge.not_performed",
+            "info",
+            "observe mode does not execute a merge or external action",
+        )
+    )
+
+    blocked = risk == "C0" or profile_blocked or over_ceiling
+    attention = (
+        policy_summary is None
+        or profile_summary is None
+        or base_sha is None
+        or not profile_summary.get("available", False)
+    )
+    status = "BLOCKED" if blocked else ("ATTENTION" if attention else "OK")
+    profile_ok = bool(
+        profile_summary
+        and profile_summary.get("available")
+        and not profile_summary.get("blocked")
+        and not profile_summary.get("missing")
+    )
+    return {
+        "schema": OBSERVE_SCHEMA,
+        "mode": "observe",
+        "repo": str(repo_path),
+        "read_only": True,
+        "authorizes_merge": False,
+        "executes_merge": False,
+        "external_actions": False,
+        "status": status,
+        "status_reasons": _sorted_reasons(reasons),
+        "git": {
+            "head_sha": head_sha,
+            "branch": branch,
+            "dirty": dirty,
+            "base_ref": base_ref,
+            "base_sha": base_sha,
+            "diff_checked": base_sha is not None and policy is not None,
+            "changed_paths": changed_paths,
+            "changed_count": len(changed_paths),
+        },
+        "policy": policy_summary,
+        "profile": profile_summary,
+        "gate": {
+            "policy_risk": risk,
+            "policy_decision": decision.get("decision") if decision else None,
+            "risk_ceiling": policy.get("risk_ceiling") if policy else None,
+            "over_ceiling": over_ceiling,
+            "profile_ok": profile_ok,
+            "requires_root": risk == "C0",
+            "authorizes_merge": False,
+            "executes_merge": False,
+        },
+        "exit_code": 1 if status == "BLOCKED" else 0,
+    }
+
+
+def error_document(command: str, message: str) -> dict[str, Any]:
+    """Deterministic JSON error document for malformed/missing input."""
+
+    return {
+        "schema": WHY_SCHEMA if command == "why" else OBSERVE_SCHEMA,
+        "mode": command,
+        "ok": False,
+        "result": "INVALID_INPUT",
+        "status": "ERROR",
+        "read_only": True,
+        "authorizes_merge": False,
+        "executes_merge": False,
+        "external_actions": False,
+        "errors": [message],
+        "exit_code": 2,
+    }
