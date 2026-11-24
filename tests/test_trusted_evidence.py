@@ -23,6 +23,7 @@ from trusted_evidence import (
     hidden_tests_payload,
     hidden_tests_required,
     load_hidden_tests,
+    load_admission_inputs,
     parse_tests,
     validate_hidden_tests,
     validate_test_evidence,
@@ -775,6 +776,110 @@ class VerdictWorkflowBoundaryTests(unittest.TestCase):
         self.assertIn("name: subject-evidence", block)
         self.assertIn("--base", block)
         self.assertIn("--head", block)
+
+def admission_document(**overrides: object) -> dict:
+    document = {
+        "schema": "change-harness/admission-inputs/v0.1",
+        "subject": {
+            "repo": REPO,
+            "change_id": CHANGE,
+            "base_sha": BASE,
+            "head_sha": HEAD,
+        },
+        "ok": True,
+        "required_seats": 1,
+        "missing_seats": 0,
+        "authority_set_hash": "sha256:" + "1" * 64,
+        "accepted_principals": ["agent:alpha"],
+        "attestation_set_digest": "sha256:" + "3" * 64,
+        "registry": {
+            "digest": "sha256:" + "2" * 64,
+            "version": 1,
+            "epoch": 1,
+            "signature_key_id": "root-key",
+            "signature_verified": True,
+        },
+        "rejections": [],
+    }
+    document.update(overrides)
+    return document
+
+
+class AdmissionInputsBindingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def write(self, document: dict) -> Path:
+        path = self.root / "admission-inputs.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        return path
+
+    def load(self, path: Path | None, required: bool = False):
+        return load_admission_inputs(
+            path,
+            repo=REPO,
+            change_id=CHANGE,
+            base=BASE,
+            head=HEAD,
+            required=required,
+        )
+
+    def test_valid_document_binds_registry_and_authority(self) -> None:
+        errors, payload = self.load(self.write(admission_document()))
+        self.assertEqual(errors, [])
+        assert payload is not None
+        self.assertEqual(payload["registry_digest"], "sha256:" + "2" * 64)
+        self.assertEqual(payload["registry_signature_key_id"], "root-key")
+        self.assertEqual(payload["authority_set_hash"], "sha256:" + "1" * 64)
+        self.assertEqual(payload["accepted_principals"], ["agent:alpha"])
+        self.assertTrue(payload["verdict_digest"].startswith("sha256:"))
+
+    def test_missing_input_fails_when_required(self) -> None:
+        errors, payload = self.load(None, required=True)
+        self.assertTrue(errors)
+        self.assertIsNone(payload)
+
+    def test_missing_input_is_allowed_when_optional(self) -> None:
+        errors, payload = self.load(None, required=False)
+        self.assertEqual(errors, [])
+        self.assertIsNone(payload)
+
+    def test_subject_mismatch_fails(self) -> None:
+        document = admission_document(subject={"repo": REPO, "change_id": CHANGE, "base_sha": BASE, "head_sha": "d" * 40})
+        errors, payload = self.load(self.write(document))
+        self.assertTrue(any("base/head" in error for error in errors), errors)
+        self.assertIsNone(payload)
+
+    def test_unsigned_registry_fails(self) -> None:
+        registry = admission_document()["registry"] | {"signature_verified": False}
+        errors, payload = self.load(self.write(admission_document(registry=registry)))
+        self.assertTrue(any("not verified" in error for error in errors), errors)
+        self.assertIsNone(payload)
+
+    def test_failed_verdict_is_rejected(self) -> None:
+        errors, payload = self.load(self.write(admission_document(ok=False)))
+        self.assertTrue(errors)
+        self.assertIsNone(payload)
+
+    def test_missing_seats_is_rejected(self) -> None:
+        errors, payload = self.load(self.write(admission_document(missing_seats=1)))
+        self.assertTrue(any("missing seats" in error for error in errors), errors)
+        self.assertIsNone(payload)
+
+    def test_invalid_digest_is_rejected(self) -> None:
+        errors, payload = self.load(self.write(admission_document(attestation_set_digest="sha256:short")))
+        self.assertTrue(any("attestation set digest" in error for error in errors), errors)
+        self.assertIsNone(payload)
+
+    def test_unreadable_document_is_rejected(self) -> None:
+        path = self.root / "broken.json"
+        path.write_text("{not json", encoding="utf-8")
+        errors, payload = self.load(path, required=True)
+        self.assertTrue(errors)
+        self.assertIsNone(payload)
+
 
 if __name__ == "__main__":
     unittest.main()

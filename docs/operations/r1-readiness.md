@@ -20,7 +20,7 @@
 | Environment canary | passed; ledger updated | done |
 | Root-signed seat registry | not created | root |
 | Per-agent cosign keys/attestations | not created | agent/root |
-| Admission-input verdict tool | `scripts/check_admission_inputs.py` implemented and tested; not yet consumed by `trusted_evidence` | engineering |
+| Admission-input verdict tool | `scripts/check_admission_inputs.py` implemented and tested; `trusted_evidence --admission-inputs` validates and binds the verdict (authority set hash, registry digest, attestation set digest) into evidence | engineering |
 | Main-controlled hidden tests | not implemented | root/owner |
 | Verification report as required CI | builder exists; not wired | engineering |
 | R1 tests-only gate | not wired | engineering |
