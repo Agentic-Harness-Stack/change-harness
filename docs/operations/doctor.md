@@ -154,3 +154,5 @@ remove tags, wildcard entries, and pull-request merge refs. Delete the
 repository-scoped secret copies so only the environment-scoped names remain.
 Re-run the same command until it reports `PASS`; same-name repository copies are
 now a failure, not a warning.
+
+Doctor also fails if environment admins can bypass protection rules; current `admission` is expected to have `can_admins_bypass=false`.
