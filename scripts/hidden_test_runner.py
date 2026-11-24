@@ -12,6 +12,7 @@ parent requires the expected ids, zero failures, and an untampered result.
 from __future__ import annotations
 
 import argparse
+import builtins
 import json
 import sys
 import time
@@ -54,18 +55,26 @@ def _capture() -> dict[str, object]:
         "TestResult.addFailure": unittest.TestResult.addFailure,
         "TestResult.addError": unittest.TestResult.addError,
         "TestLoader.discover": unittest.TestLoader.discover,
+        "builtins.__import__": builtins.__import__,
+        "sys.exit": sys.exit,
     }
 
 
-def _tampered(captured: dict[str, object]) -> list[str]:
-    current = {
+def _current() -> dict[str, object]:
+    return {
         "TestCase.run": unittest.TestCase.run,
         "TestResult.startTest": unittest.TestResult.startTest,
         "TestResult.addSuccess": unittest.TestResult.addSuccess,
         "TestResult.addFailure": unittest.TestResult.addFailure,
         "TestResult.addError": unittest.TestResult.addError,
         "TestLoader.discover": unittest.TestLoader.discover,
+        "builtins.__import__": builtins.__import__,
+        "sys.exit": sys.exit,
     }
+
+
+def _tampered(captured: dict[str, object]) -> list[str]:
+    current = _current()
     return [name for name, original in captured.items() if current[name] is not original]
 
 
@@ -77,6 +86,8 @@ def run(worktree: Path, tests_dir: str) -> dict:
         return {"error": f"hidden tests directory does not exist: {tests_dir}"}
     sys.path.insert(0, str(root / "src"))
     sys.path.insert(0, str(suite_dir))
+    baseline_path = list(sys.path)
+    baseline_modules = set(sys.modules)
     started = time.monotonic()
     loader = unittest.TestLoader()
     suite = loader.discover(str(suite_dir), top_level_dir=str(suite_dir))
@@ -87,12 +98,19 @@ def run(worktree: Path, tests_dir: str) -> dict:
     return {
         "schema": SCHEMA,
         "python": sys.executable,
+        "isolated": bool(sys.flags.isolated),
         "ids": ids,
         "succeeded": sorted(result.succeeded),
         "skipped": sorted(result.skipped_ids),
         "failures": sorted(result.failure_ids),
         "errors": sorted(result.error_ids),
         "tampered": _tampered(captured),
+        "path_additions": [entry for entry in sys.path if entry not in baseline_path],
+        "foreign_modules": sorted(
+            name
+            for name in set(sys.modules) - baseline_modules
+            if name in {"sitecustomize", "usercustomize"}
+        ),
         "duration_ms": duration_ms,
     }
 

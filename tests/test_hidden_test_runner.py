@@ -52,10 +52,8 @@ class HiddenTestRunnerTests(unittest.TestCase):
         completed = subprocess.run(
             [
                 sys.executable,
-                "-S",
+                "-I",
                 "-B",
-                "-E",
-                "-P",
                 str(RUNNER),
                 "--worktree",
                 str(self.root),
@@ -75,6 +73,9 @@ class HiddenTestRunnerTests(unittest.TestCase):
         report, code = self.run_runner(PASSING)
         self.assertEqual(code, 0)
         self.assertEqual(report["schema"], "change-harness/hidden-test-results/v0.1")
+        self.assertTrue(report["isolated"])
+        self.assertEqual(report["path_additions"], [])
+        self.assertEqual(report["foreign_modules"], [])
         self.assertEqual(report["ids"], ["test_case.PassingTests.test_ok"])
         self.assertEqual(report["failures"], [])
         self.assertEqual(report["tampered"], [])
@@ -84,15 +85,30 @@ class HiddenTestRunnerTests(unittest.TestCase):
         self.assertIn("TestCase.run", report["tampered"])
         self.assertEqual(report["failures"], [])
 
+    def test_detects_path_added_during_the_run(self) -> None:
+        source = """\
+import sys
+import unittest
+
+
+def setUpModule() -> None:
+    sys.path.insert(0, "/tmp/forged")
+
+
+class PathTests(unittest.TestCase):
+    def test_ok(self) -> None:
+        pass
+"""
+        report, _ = self.run_runner(source)
+        self.assertEqual(report["path_additions"], ["/tmp/forged"])
+
     def test_missing_tests_dir_is_an_error(self) -> None:
         out = self.root / "results.json"
         completed = subprocess.run(
             [
                 sys.executable,
-                "-S",
+                "-I",
                 "-B",
-                "-E",
-                "-P",
                 str(RUNNER),
                 "--worktree",
                 str(self.root),
