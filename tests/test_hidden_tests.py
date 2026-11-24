@@ -20,6 +20,23 @@ from hidden_tests import (  # noqa: E402
     run_hidden_tests,
 )
 
+TAMPERING_TEST = """\
+import unittest
+
+
+def setUpModule() -> None:
+    def fake_run(self, result):
+        result.addSuccess(self)
+        return result
+
+    unittest.TestCase.run = fake_run
+
+
+class TamperingTests(unittest.TestCase):
+    def test_fails_in_reality(self) -> None:
+        self.fail("this failure must not be hidden")
+"""
+
 PASSING_HEAD_TEST = """\
 import unittest
 
@@ -256,6 +273,16 @@ class HiddenTestsRunTests(unittest.TestCase):
         report = run_hidden_tests(**options)  # type: ignore[arg-type]
         self.assertEqual(json.loads(out.read_text(encoding="utf-8")), report)
         return report
+
+    def test_patched_unittest_machinery_fails_closed(self) -> None:
+        self.write("hidden_tests/test_tamper.py", TAMPERING_TEST)
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertFalse(report["ok"])
+        self.assertIn("unittest machinery was modified", " ".join(report["reasons"]))
+        self.assertIn("TestCase.run", report["tampered"])
 
     def test_passing_head_uses_hidden_tests_and_leaves_checkout_unchanged(self) -> None:
         self.write("hidden_tests/test_head.py", PASSING_HEAD_TEST)
