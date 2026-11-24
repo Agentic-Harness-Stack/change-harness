@@ -86,6 +86,7 @@ GATE_SCRIPT_FILES = (
 # promotes it to C0.
 GATE_R2_ALLOWLIST = (
     "src/change_harness/__init__.py",
+    "src/change_harness/audit.py",
     "src/change_harness/cli.py",
     "src/change_harness/forge.py",
     "src/change_harness/github_forge.py",

@@ -24,7 +24,6 @@
 | D-07 | P1 | Permit/ledger 审计字段部分落地：App/installation/epoch/gate digest 已从 `root/gates.lock` 与 workflow secrets 派生并在非 R0 缺失时拒签；merge_pr 不再硬编码 adjudicator App id，改用 `permit.app_id`/env，并把 verdict check-run id 写入 CONSUMED/MERGED 事件（permit 的 `check_run_id` 非 0 时校验一致）。仍缺：permit 内的 `check_run_id` 由谁回填、签发时 `ledger_seq` 仍是占位、没有 revocation 列表来源、report 仍用 evidence key 签名、ledger event 未签名/链验证。 | `src/change_harness/permit.py`；`scripts/permit_issue.py`；`scripts/merge_pr.mjs`；`src/change_harness/report.py` |
 | D-08 | P0 | C0/root 仍未闭环：`admission.grant_verifier` 只接收 grant id，无法验证 grant scope/path/risk；C0-critical 与 C0-scoped 未区分；RootApproval/revocation/freeze/key history 未执行。Environment/secrets 已完成，C0 grant/approval 仍开放。 | `src/change_harness/admission.py`；`docs/design/c0-standing-grants.md`；`docs/operations/r1-readiness.md` |
 | D-09 | P1 | Upstream 仍不可执行：`upstream/pins.yaml` 全部 `status: pending`；没有 compatibility/conformance/SBOM 的 CI 强制；`upstream-adoption.md` 仍是 Draft。T4 branch `09c2d61` 有收敛方案但未合入。 | `upstream/pins.yaml`；`docs/design/upstream-adoption.md`；`ci.yml`；T4 branch |
-| D-11 | P1 | 决策可解释性/审计导出仍缺：`ch why`/`ch observe` 仍是 `not implemented in the design-stage skeleton`；没有结构化 decision export。T5 branch `5a49746` 有实现但未合入。 | `src/change_harness/cli.py:246-247`；T5 branch |
 | D-12 | P2 | 工程目录/模块组织仍非 community-grade：`src` 平铺、`scripts` 混合、tests 平铺、spec 仍只有 6 个旧 schema、packaging/CI/community 不足；ADR 0001 layout 未执行；README Repository layout/Documentation 仍过期（含指向已删除 review 的链接）。T6 branch `f5a663f` 有 schema 方案但未合入。 | `docs/adr/0001-layout.md`；`README.md`；`src/`；`scripts/`；`tests/`；`spec/v0.1/`；`pyproject.toml`；`Makefile` |
 | D-13 | P0 | 本地 root/App/merger/evidence/permit 私钥仍与本地 agent 同一 Windows Administrator 用户共处；`D:\secure` 不是安全边界。ADR 0006 已声明，但 bootstrap/root scripts 仍从 agent-writable checkout 读取/解密密钥。 | `docs/adr/0006-local-agent-trust-boundary.md`；`scripts/bootstrap.py`；`scripts/root_sign_policy.ps1`；`scripts/root_decrypt_key.mjs` |
 | D-15 | P0 | Hidden tests 已 main-controlled，但不是独立 oracle：actual IDs/counts 来自 head 代码进程 stdout；hidden tests 与 PR head `src` 同 Python 进程，head 代码可改 `unittest`/`sys.modules`/退出并伪造输出。 | `scripts/hidden_tests.py`；`scripts/trusted_evidence.py`；`hidden_tests/`；`.github/workflows/verdict.yml` |
@@ -43,11 +42,10 @@
 
 ### 现在可做（不依赖离线 root 或新密钥）
 
-1. **D-06**：merge queue 接 candidate-tree 预检（`merge_group` 或 merge 前 tree 复算）。
-2. **D-07**：permit 审计字段落地（app/installation/check_run/epoch/revocation/gate digest/ledger seq）。
-3. **D-11**：`ch why` / `ch observe`；离线提交 `5a49746` 可复用。
-4. **D-09**：upstream pins 机器校验；离线提交 `09c2d61` 可复用，注意 `gates.lock`/`ci.yml` 冲突。
-5. **D-12**：layout/community 收敛；离线提交 `f5a663f` 提供 spec schema 部分。
+1. **D-07 余项**：revocation 列表来源、report 签名 key、ledger event 签名/链验证（后两项需要新密钥）。
+2. **D-09**：upstream pins 机器校验；离线提交 `09c2d61` 可复用，注意 `gates.lock`/`ci.yml` 冲突。
+3. **D-12**：layout/community 收敛；离线提交 `f5a663f` 提供 spec schema 部分。
+4. **D-18**：Linux/ECS 可移植性（Makefile 与测试调用 `python`；pyproject 要求 >=3.12 而 ECS 默认 3.11）。
 
 ### 需要 operator 或离线 root 才能完成
 
@@ -66,6 +64,6 @@
 - 当前 gate 仍必须表述为 **R0-only preview + executable primitives**；不能宣称 L5 或 R1-R3 已完成。
 - R1 仍 blocked：root-signed seat registry、per-agent keys/attestations、hidden oracle、verification-report required CI、R1 tests-only gate、merge queue candidate tree（见 `docs/operations/r1-readiness.md`）。
 - D-04/D-17 已通过采用离线提交 `4f582de` 修复：R1+ 走真实 gate（signed registry + attestations + quorum + verification），shadow admission 不能通过非 R0，permit/verify 拒绝 shadow authority 与缺失 verification block。R1 仍未 live，因为缺少 root-signed registry 与真实 agent attestations。
-- D-11/D-09/D-12 的离线修复提交（`5a49746`/`09c2d61`/`f5a663f`）尚未合入当前 HEAD；不能把提交内容当成 main 已修。对应远程分支已删除，按提交复用。
-- 已删除：D-01、D-03（unique seat 已修）、D-04/D-17（gate authority 已接入）、D-05、D-10、D-14、D-16（DSSE envelope 已被接受并按 PAE 验签，schema discriminator 已强制）、I-01..I-06，以及全部历史快照/长文/incident 记录。
+- D-09/D-12 的离线修复提交（`09c2d61`/`f5a663f`）尚未合入当前 HEAD；不能把提交内容当成 main 已修。对应远程分支已删除，按提交复用。
+- 已删除：D-01、D-03（unique seat 已修）、D-04/D-17（gate authority 已接入）、D-05、D-10、D-11（`ch why`/`ch observe` 已合入）、D-14、D-16（DSSE envelope 已被接受并按 PAE 验签，schema discriminator 已强制）、I-01..I-06，以及全部历史快照/长文/incident 记录。
 - D-13 需要 operator/root 的独立账户/硬件/外部 signer；不能由本地 agent 自签解决。

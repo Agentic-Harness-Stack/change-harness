@@ -8,7 +8,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
+from .audit import AuditError, error_document, explain_decision, observe_repo
 from .ledger import LocalLedger
+from .policy import PolicyError
 from .report import build_report, write_report
 from .runtime import run_runtime
 from .signature import CosignVerifier
@@ -61,11 +63,30 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--permit-public-key-digest")
     verify.add_argument("--cosign", default="cosign")
 
-    why = sub.add_parser("why", help="explain a decision")
+    why = sub.add_parser(
+        "why", help="explain a decision without authorizing a merge"
+    )
     why.add_argument("change")
+    why.add_argument("--bundle", type=Path)
+    why.add_argument("--permit", type=Path)
+    why.add_argument("--policy", required=True, type=Path)
+    why.add_argument("--profile", type=Path)
+    why.add_argument(
+        "--path", "--paths", dest="paths", action="append", default=[]
+    )
+    why.add_argument("--repo", type=Path)
+    why.add_argument("--base")
+    why.add_argument("--head")
+    why.add_argument("--now")
 
-    observe = sub.add_parser("observe", help="run in observe-only mode")
-    observe.add_argument("--repo", required=True)
+    observe = sub.add_parser(
+        "observe", help="run a read-only observe-only dry run"
+    )
+    observe.add_argument("--repo", required=True, type=Path)
+    observe.add_argument("--policy", type=Path)
+    observe.add_argument("--profile", type=Path)
+    observe.add_argument("--base")
+    observe.add_argument("--head")
 
     runtime = sub.add_parser("runtime", help="collect adopter runtime evidence")
     runtime.add_argument("--command", dest="runtime_command", required=True)
@@ -243,8 +264,42 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"ok": True, "passed": result["passed"], "out": str(args.out)}, indent=2))
         return 0 if result["passed"] else 1
 
-    if args.command in {"why", "observe"}:
-        parser.error(f"{args.command} is not implemented in the design-stage skeleton")
+    if args.command == "why":
+        try:
+            result = explain_decision(
+                args.change,
+                policy_path=args.policy,
+                bundle_path=args.bundle,
+                permit_path=args.permit,
+                paths=args.paths,
+                repo=args.repo,
+                base=args.base,
+                head=args.head,
+                profile_path=args.profile,
+                now=args.now,
+            )
+        except (OSError, ValueError, PolicyError, AuditError) as exc:
+            failed = error_document("why", str(exc))
+            print(json.dumps(failed, indent=2, sort_keys=True))
+            return 2
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return int(result["exit_code"])
+
+    if args.command == "observe":
+        try:
+            result = observe_repo(
+                args.repo,
+                policy_path=args.policy,
+                profile_path=args.profile,
+                base=args.base,
+                head=args.head,
+            )
+        except (OSError, ValueError, PolicyError, AuditError) as exc:
+            failed = error_document("observe", str(exc))
+            print(json.dumps(failed, indent=2, sort_keys=True))
+            return 2
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return int(result["exit_code"])
 
     print(__version__)
     return 0
