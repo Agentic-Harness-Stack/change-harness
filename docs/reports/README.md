@@ -62,3 +62,4 @@ are listed here for discovery; their open/closed status is governed only by
 - Runbooks and operational status: [docs/operations/README.md](../operations/README.md)
 - Active findings: [docs/reviews/README.md](../reviews/README.md)
 - Release notes: [docs/releases/v0.1.md](../releases/v0.1.md)
+- `docs/reports/2026-11-24-environment-migration.md`
