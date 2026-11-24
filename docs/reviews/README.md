@@ -26,7 +26,6 @@
 | D-12 | P2 | 工程目录/模块组织仍非 community-grade：src 平铺、scripts 混合生产/运维/研究、tests 平铺、packaging（无 install path/Dockerfile）与 community 文件不足；ADR 0001 layout 未执行；README Repository layout/Documentation 仍过期。spec schema 部分已补齐（attestation/ledger-event/policy-profile/runtime-evidence/standing-grant/verification-profile）。 | docs/adr/0001-layout.md；README.md；src/；scripts/；	ests/；pyproject.toml；Makefile |
 | D-13 | P0 | 本地 root/App/merger/evidence/permit 私钥仍与本地 agent 同一 Windows Administrator 用户共处；`D:\secure` 不是安全边界。ADR 0006 已声明，但 bootstrap/root scripts 仍从 agent-writable checkout 读取/解密密钥。 | `docs/adr/0006-local-agent-trust-boundary.md`；`scripts/bootstrap.py`；`scripts/root_sign_policy.ps1`；`scripts/root_decrypt_key.mjs` |
 | D-15 | P0 | Hidden tests 已 main-controlled，但不是独立 oracle：actual IDs/counts 来自 head 代码进程 stdout；hidden tests 与 PR head `src` 同 Python 进程，head 代码可改 `unittest`/`sys.modules`/退出并伪造输出。 | `scripts/hidden_tests.py`；`scripts/trusted_evidence.py`；`hidden_tests/`；`.github/workflows/verdict.yml` |
-| D-18 | P2 | Linux/ECS 测试可移植性不足：`Makefile` 和 `test_timeout_is_not_passed` 使用 `python`，ECS 只有 `python3.11`，无 shim 时该测试 fail；`pyproject` 要求 Python >=3.12，而 ECS 默认 3.11；没有 install path。 | `Makefile:1-8`；`tests/test_runtime_guard.py:207`；ECS smoke（Anolis 8.8，Python 3.11.13） |
 
 ## ECS smoke（2026-11-24）
 
@@ -42,9 +41,8 @@
 ### 现在可做（不依赖离线 root 或新密钥）
 
 1. **D-07 余项**：revocation 列表来源（可做）；report 签名 key、ledger event 签名需新密钥。
-2. **D-18**：Linux/ECS 可移植性（Makefile 与测试调用 `python`；pyproject 要求 >=3.12 而 ECS 默认 3.11）。
-3. **D-12 余项**：src/scripts/tests 分层搬迁、packaging/install path、README layout 修正。
-4. **D-15**：hidden-test oracle 硬化（子进程隔离/容器/反伪造自检）。
+2. **D-12 余项**：src/scripts/tests 分层搬迁、packaging/install path、README layout 修正。
+3. **D-15**：hidden-test oracle 硬化（子进程隔离/容器/反伪造自检）。
 
 ### 需要 operator 或离线 root 才能完成
 
@@ -63,5 +61,5 @@
 - 当前 gate 仍必须表述为 **R0-only preview + executable primitives**；不能宣称 L5 或 R1-R3 已完成。
 - R1 仍 blocked：root-signed seat registry、per-agent keys/attestations、hidden oracle、verification-report required CI、R1 tests-only gate、merge queue candidate tree（见 `docs/operations/r1-readiness.md`）。
 - D-04/D-17 已通过采用离线提交 `4f582de` 修复：R1+ 走真实 gate（signed registry + attestations + quorum + verification），shadow admission 不能通过非 R0，permit/verify 拒绝 shadow authority 与缺失 verification block。R1 仍未 live，因为缺少 root-signed registry 与真实 agent attestations。
-- 已删除：D-01、D-03（unique seat 已修）、D-04/D-17（gate authority 已接入）、D-05、D-09（upstream pins 已机器校验并进 CI）、D-10、D-11（`ch why`/`ch observe` 已合入）、D-14、D-16（DSSE envelope 已被接受并按 PAE 验签，schema discriminator 已强制）、I-01..I-06，以及全部历史快照/长文/incident 记录。
+- 已删除：D-01、D-03（unique seat 已修）、D-04/D-17（gate authority 已接入）、D-05、D-09（upstream pins 已机器校验并进 CI）、D-10、D-11（ch why/ch observe 已合入）、D-14、D-16（DSSE envelope 已被接受并按 PAE 验签，schema discriminator 已强制）、D-18（可移植性已修：测试用 sys.executable、Makefile 探测 python3、requires-python >=3.11）、I-01..I-06，以及全部历史快照/长文/incident 记录。
 - D-13 需要 operator/root 的独立账户/硬件/外部 signer；不能由本地 agent 自签解决。

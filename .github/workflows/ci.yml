@@ -24,7 +24,7 @@ jobs:
       - name: Schema tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Runtime smoke
-        run: PYTHONPATH=src python -m unittest tests.test_runtime -v
+        run: PYTHONPATH=src python3 -m unittest tests.test_runtime -v
       - name: Upstream registry check
         run: python3 upstream/upstream_check.py
       - name: Plan check

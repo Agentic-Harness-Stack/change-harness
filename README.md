@@ -100,6 +100,17 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 
 **Not in v0.1:** GitLab/Gerrit implementation, auto-deploy/release, dashboard, multi-tenant SaaS, custom crypto/signing, custom merge queue.
 
+## Install
+
+Requires Python 3.11 or newer. The package has no runtime dependencies.
+
+```bash
+pip install .
+ch --help
+```
+
+For development, `pip install -e .` then `make test`. The Makefile uses `python3` when present and falls back to `python`; tests spawn `sys.executable`, so they work on hosts without a `python` shim.
+
 ## Repository layout
 
 ```text
