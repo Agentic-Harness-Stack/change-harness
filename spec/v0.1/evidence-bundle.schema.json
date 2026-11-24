@@ -178,6 +178,21 @@
         "test_files_changed": {"type": "boolean"}
       }
     },
+    "hidden_tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["report_digest", "head_sha", "collected", "passed", "failed", "skipped", "expected_digest", "actual_digest"],
+      "properties": {
+        "report_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "collected": {"type": "integer", "minimum": 0},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0},
+        "expected_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+        "actual_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+      }
+    },
     "coverage": {
       "type": "object",
       "additionalProperties": false,

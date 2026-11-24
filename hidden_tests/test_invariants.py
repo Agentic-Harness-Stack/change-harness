@@ -61,6 +61,18 @@ def _bundle(risk: str = "R1") -> dict:
             "engine_version": "hidden-tests",
             "risk_class": risk,
         },
+        "admission": {
+            "schema": "change-harness/admission-shadow/v0.1",
+            "ok": True,
+            "risk": risk,
+            "selected": [],
+            "required": [],
+            "missing": [],
+            "reasons": [],
+            "authorizes_merge": False,
+            "authority_set_hash": "sha256:" + "a" * 64,
+            "verification_passed": True,
+        },
         "ci_oidc": {
             "issuer": "https://token.actions.githubusercontent.com",
             "subject": "repo:test",

@@ -41,6 +41,24 @@ merge job (separate)
   - required-check docs PR #41 auto-merged.
   - C0 PR #39 verdict failure, not merged.
 
+## Admission verifier gate
+
+`verify_documents` treats admission as evidence, not as merge authority:
+
+- R1/R2/R3 require a bundle `admission` object.
+- The admission must be `ok: true` and `verification_passed: true`.
+- When the admission records authority (`ok` or accepted principals/quorum), it
+  must carry a non-empty `authority_set_hash`; the legacy placeholder hash is
+  rejected as authority.
+- The permit must bind the admission digest, `admission_ok`, and (when present)
+  the admission `authority_set_hash`.
+- R0 keeps the shadow/legacy behavior: admission is optional and an empty
+  authority hash is not treated as real authority.
+
+This closes the verifier gap where an R1 bundle with no admission still passed;
+it does not open R1, which remains blocked by the admission/quorum and evidence
+gate work tracked separately.
+
 ## Remaining limits (post-v0.1)
 
 - Tests run in a keyless job, but results are still stdout-count based and not a hidden-test oracle.

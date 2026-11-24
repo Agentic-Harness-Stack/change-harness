@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from change_harness.permit import build_permit
-from test_verify import make_bundle
+from test_verify import add_complete_admission, make_bundle
 
 
 def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
@@ -39,6 +39,7 @@ class RuntimeSmokeTests(unittest.TestCase):
     def test_unsigned_verify_is_incomplete_without_merge_authority(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bundle = make_bundle()
+            add_complete_admission(bundle)
             permit = build_permit(bundle, now=datetime.now(UTC), ttl_seconds=600)
             bundle_path = Path(tmp) / "bundle.json"
             permit_path = Path(tmp) / "permit.json"
@@ -62,6 +63,7 @@ class RuntimeSmokeTests(unittest.TestCase):
     def test_unsigned_consume_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bundle = make_bundle()
+            add_complete_admission(bundle)
             permit = build_permit(bundle, now=datetime.now(UTC), ttl_seconds=600)
             bundle_path = Path(tmp) / "bundle.json"
             permit_path = Path(tmp) / "permit.json"

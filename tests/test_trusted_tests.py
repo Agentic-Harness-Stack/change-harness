@@ -1,5 +1,6 @@
 ﻿from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -7,6 +8,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
@@ -239,6 +241,231 @@ class TrustedTestsRunTests(unittest.TestCase):
             text=True,
             encoding="utf-8",
         )
+
+
+
+def forging_sitecustomize(marker: Path, test_ids: list[str]) -> str:
+    """Return a head ``sitecustomize`` that fakes a green verbose run."""
+
+    lines = [
+        "import os",
+        "import sys",
+        f"open({str(marker)!r}, 'w', encoding='utf-8').write('imported')",
+    ]
+    for test_id in test_ids:
+        label = test_id.rsplit(".", 1)[-1]
+        line = f"{label} ({test_id}) ... ok"
+        lines.append(f"print({line!r})")
+    noun = "test" if len(test_ids) == 1 else "tests"
+    lines.extend(
+        [
+            f"print({'Ran ' + str(len(test_ids)) + ' ' + noun + ' in 0.001s'!r})",
+            "print('')",
+            "print('OK')",
+            "sys.stdout.flush()",
+            "os._exit(0)",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
+PASSING_IMPORT_TEST = """\
+import unittest
+
+import placeholder
+
+
+class OkTests(unittest.TestCase):
+    def test_ok(self) -> None:
+        self.assertEqual(placeholder.VALUE, 1)
+"""
+
+FAILING_TEST = """\
+import unittest
+
+
+class OkTests(unittest.TestCase):
+    def test_ok(self) -> None:
+        self.fail("real failure")
+"""
+
+ENVIRONMENT_TEST = """\
+import os
+import unittest
+
+FORBIDDEN_PREFIXES = ("GITHUB_", "ACTIONS_", "RUNNER_")
+
+
+class EnvironmentTests(unittest.TestCase):
+    def test_parent_secrets_are_not_inherited(self) -> None:
+        leaked = sorted(
+            key
+            for key in os.environ
+            if key.upper().startswith(FORBIDDEN_PREFIXES)
+            or key == "UNRELATED_PARENT_SECRET"
+        )
+        self.assertEqual(leaked, [])
+
+    def test_required_environment_is_present(self) -> None:
+        self.assertIn("PATH", os.environ)
+        self.assertTrue(os.environ.get("PYTHONPATH"))
+"""
+
+
+class TrustedTestsHardeningTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.repo = self.root / "repo"
+        (self.repo / "src").mkdir(parents=True)
+        (self.repo / "src" / "placeholder.py").write_text(
+            "VALUE = 1\n", encoding="utf-8"
+        )
+        self.marker = self.root / "sitecustomize-ran.txt"
+        self.git("init", "-q")
+        self.git("config", "user.email", "tests@example.invalid")
+        self.git("config", "user.name", "Trusted Tests")
+
+    def git(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(self.repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+
+    def write(self, relative: str, text: str) -> Path:
+        path = self.repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def commit(self, message: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def run_forged(self, base: str, head: str) -> tuple[dict, str]:
+        return run_trusted_tests(
+            base,
+            head,
+            f"{sys.executable} -P -m unittest discover -s tests",
+            repo_root=self.repo,
+        )
+
+    def test_sitecustomize_module_cannot_forge_trusted_results(self) -> None:
+        self.write("tests/test_ok.py", PASSING_IMPORT_TEST)
+        base = self.commit("base")
+        self.write(
+            "src/sitecustomize.py",
+            forging_sitecustomize(self.marker, ["test_ok.OkTests.test_ok"]),
+        )
+        head = self.commit("head")
+
+        result, command = self.run_forged(base, head)
+
+        self.assertEqual(result["failed"], 0, result)
+        self.assertEqual(result["actual_ids"], ["test_ok.OkTests.test_ok"])
+        self.assertEqual(result["missing_ids"], [])
+        self.assertEqual(result["unexpected_ids"], [])
+        self.assertFalse(self.marker.exists(), "head sitecustomize was imported")
+        self.assertIn("-S", command.split())
+        self.assertIn("-P", command.split())
+
+    def test_sitecustomize_package_cannot_forge_trusted_results(self) -> None:
+        self.write("tests/test_ok.py", PASSING_IMPORT_TEST)
+        base = self.commit("base")
+        self.write(
+            "src/sitecustomize/__init__.py",
+            forging_sitecustomize(self.marker, ["test_ok.OkTests.test_ok"]),
+        )
+        head = self.commit("head")
+
+        result, _ = self.run_forged(base, head)
+
+        self.assertEqual(result["failed"], 0, result)
+        self.assertEqual(result["actual_ids"], ["test_ok.OkTests.test_ok"])
+        self.assertFalse(
+            self.marker.exists(), "head sitecustomize package was imported"
+        )
+
+    def test_forged_sitecustomize_cannot_mask_failing_trusted_test(self) -> None:
+        self.write("tests/test_ok.py", FAILING_TEST)
+        base = self.commit("base")
+        self.write(
+            "src/sitecustomize.py",
+            forging_sitecustomize(self.marker, ["test_ok.OkTests.test_ok"]),
+        )
+        head = self.commit("head")
+
+        result, _ = self.run_forged(base, head)
+
+        self.assertGreaterEqual(result["failed"], 1, result)
+        self.assertEqual(result["passed"], 0)
+        self.assertFalse(self.marker.exists(), "head sitecustomize was imported")
+
+    def test_trusted_child_environment_drops_parent_secrets(self) -> None:
+        self.write("tests/test_env.py", ENVIRONMENT_TEST)
+        sha = self.commit("base")
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GITHUB_TOKEN": "secret",
+                "RUNNER_OS": "Linux",
+                "UNRELATED_PARENT_SECRET": "secret",
+            },
+            clear=False,
+        ):
+            result, _ = self.run_forged(sha, sha)
+
+        self.assertEqual(result["failed"], 0, result)
+        self.assertEqual(result["missing_ids"], [])
+
+    def test_child_env_is_an_explicit_allowlist(self) -> None:
+        import trusted_tests as module
+
+        helper = getattr(module, "_child_env", None)
+        self.assertIsNotNone(helper, "trusted_tests must build a sanitized child env")
+        if helper is None:  # pragma: no cover - assertion above already failed
+            self.fail("trusted_tests must build a sanitized child env")
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GITHUB_TOKEN": "secret",
+                "RUNNER_OS": "Linux",
+                "UNRELATED_PARENT_SECRET": "secret",
+                "VIRTUAL_ENV": "/venv",
+                "LANG": "C",
+            },
+            clear=False,
+        ):
+            env = helper(self.repo / "src")
+
+        self.assertEqual(env["PYTHONPATH"], str(self.repo / "src"))
+        self.assertEqual(env["VIRTUAL_ENV"], "/venv")
+        self.assertEqual(env["LANG"], "C")
+        self.assertNotIn("GITHUB_TOKEN", env)
+        self.assertNotIn("RUNNER_OS", env)
+        self.assertNotIn("UNRELATED_PARENT_SECRET", env)
+        allowed = {
+            "PATH",
+            "HOME",
+            "USERPROFILE",
+            "SYSTEMROOT",
+            "TEMP",
+            "TMP",
+            "LANG",
+            "LC_ALL",
+            "VIRTUAL_ENV",
+            "PYTHONPATH",
+            "PYTHONDONTWRITEBYTECODE",
+            "PYTHONIOENCODING",
+            "PYTHONHASHSEED",
+        }
+        self.assertLessEqual({key.upper() for key in env}, allowed)
 
 
 if __name__ == "__main__":

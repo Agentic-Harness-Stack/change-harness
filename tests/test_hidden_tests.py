@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
@@ -98,6 +100,51 @@ class SecondTests(unittest.TestCase):
 """
 
 
+
+def forging_sitecustomize(marker: Path, test_ids: list[str]) -> str:
+    """Return a head ``sitecustomize`` that fakes a green verbose run."""
+
+    lines = [
+        "import os",
+        "import sys",
+        f"open({str(marker)!r}, 'w', encoding='utf-8').write('imported')",
+    ]
+    for test_id in test_ids:
+        label = test_id.rsplit(".", 1)[-1]
+        line = f"{label} ({test_id}) ... ok"
+        lines.append(f"print({line!r})")
+    noun = "test" if len(test_ids) == 1 else "tests"
+    lines.extend(
+        [
+            f"print({'Ran ' + str(len(test_ids)) + ' ' + noun + ' in 0.001s'!r})",
+            "print('')",
+            "print('OK')",
+            "sys.stdout.flush()",
+            "os._exit(0)",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
+HIDDEN_ENVIRONMENT_TEST = """\
+import os
+import unittest
+
+FORBIDDEN_PREFIXES = ("GITHUB_", "ACTIONS_", "RUNNER_")
+
+
+class HiddenEnvironmentTests(unittest.TestCase):
+    def test_parent_secrets_are_not_inherited(self) -> None:
+        leaked = sorted(
+            key
+            for key in os.environ
+            if key.upper().startswith(FORBIDDEN_PREFIXES)
+            or key == "UNRELATED_PARENT_SECRET"
+        )
+        self.assertEqual(leaked, [])
+"""
+
+
 class OutputParsingTests(unittest.TestCase):
     def test_parses_sorted_verbose_ids(self) -> None:
         output = textwrap.dedent(
@@ -169,6 +216,7 @@ class HiddenTestsRunTests(unittest.TestCase):
         self.write("src/headmark/__init__.py", "VALUE = 1\n")
         self.write("hidden_tests/.keep", "")
         self.sha = ""
+        self.marker = self.root / "sitecustomize-ran.txt"
 
     def write(self, relative: str, text: str) -> Path:
         path = self.repo / relative
@@ -387,6 +435,129 @@ class HiddenTestsRunTests(unittest.TestCase):
             ],
         )
         self.assertEqual(first["expected_ids"], first["actual_ids"])
+
+
+
+    def write_sitecustomize(
+        self, test_ids: list[str], *, package: bool = False
+    ) -> Path:
+        relative = (
+            "src/sitecustomize/__init__.py"
+            if package
+            else "src/sitecustomize.py"
+        )
+        self.write(relative, forging_sitecustomize(self.marker, test_ids))
+        return self.marker
+
+    def test_head_sitecustomize_module_cannot_forge_hidden_results(self) -> None:
+        self.write("hidden_tests/test_head.py", PASSING_HEAD_TEST)
+        marker = self.write_sitecustomize(["test_head.HeadTests.test_reads_head"])
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertTrue(report["ok"], report["reasons"])
+        self.assertEqual(
+            report["actual_ids"], ["test_head.HeadTests.test_reads_head"]
+        )
+        self.assertFalse(marker.exists(), "head sitecustomize was imported")
+        self.assertIn("-S", report["command"])
+        self.assertIn("-P", report["command"])
+
+    def test_head_sitecustomize_package_cannot_forge_hidden_results(self) -> None:
+        self.write("hidden_tests/test_head.py", PASSING_HEAD_TEST)
+        marker = self.write_sitecustomize(
+            ["test_head.HeadTests.test_reads_head"], package=True
+        )
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertTrue(report["ok"], report["reasons"])
+        self.assertEqual(
+            report["actual_ids"], ["test_head.HeadTests.test_reads_head"]
+        )
+        self.assertFalse(
+            marker.exists(), "head sitecustomize package was imported"
+        )
+
+    def test_sitecustomize_cannot_hide_failing_hidden_test(self) -> None:
+        self.write("hidden_tests/test_failing.py", FAILING_TEST)
+        marker = self.write_sitecustomize(
+            ["test_failing.FailingTests.test_fails"]
+        )
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["returncode"], 1)
+        self.assertEqual(report["failed"], 1)
+        self.assertFalse(marker.exists(), "head sitecustomize was imported")
+
+    def test_hidden_child_environment_drops_parent_secrets(self) -> None:
+        self.write("hidden_tests/test_env.py", HIDDEN_ENVIRONMENT_TEST)
+        self.commit()
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GITHUB_TOKEN": "secret",
+                "RUNNER_OS": "Linux",
+                "UNRELATED_PARENT_SECRET": "secret",
+            },
+            clear=False,
+        ):
+            report = self.run_hidden()
+
+        self.assertTrue(report["ok"], report["reasons"])
+
+
+
+class HiddenChildEnvTests(unittest.TestCase):
+    def test_child_env_is_an_explicit_allowlist(self) -> None:
+        import hidden_tests as module
+
+        helper = getattr(module, "_child_env", None)
+        self.assertIsNotNone(helper, "hidden_tests must build a sanitized child env")
+        if helper is None:  # pragma: no cover - assertion above already failed
+            self.fail("hidden_tests must build a sanitized child env")
+        worktree = Path("worktree")
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GITHUB_TOKEN": "secret",
+                "RUNNER_OS": "Linux",
+                "UNRELATED_PARENT_SECRET": "secret",
+                "VIRTUAL_ENV": "/venv",
+                "LANG": "C",
+            },
+            clear=False,
+        ):
+            env = helper(worktree)
+
+        self.assertEqual(env["PYTHONPATH"], str(worktree / "src"))
+        self.assertEqual(env["VIRTUAL_ENV"], "/venv")
+        self.assertEqual(env["LANG"], "C")
+        self.assertNotIn("GITHUB_TOKEN", env)
+        self.assertNotIn("RUNNER_OS", env)
+        self.assertNotIn("UNRELATED_PARENT_SECRET", env)
+        allowed = {
+            "PATH",
+            "HOME",
+            "USERPROFILE",
+            "SYSTEMROOT",
+            "TEMP",
+            "TMP",
+            "LANG",
+            "LC_ALL",
+            "VIRTUAL_ENV",
+            "PYTHONPATH",
+            "PYTHONDONTWRITEBYTECODE",
+            "PYTHONIOENCODING",
+            "PYTHONHASHSEED",
+        }
+        self.assertLessEqual({key.upper() for key in env}, allowed)
 
 
 if __name__ == "__main__":
