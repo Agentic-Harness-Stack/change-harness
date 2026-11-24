@@ -102,6 +102,18 @@ def build_parser() -> argparse.ArgumentParser:
     consume.add_argument("--permit-public-key-digest", required=True)
     consume.add_argument("--cosign", default="cosign")
 
+    consumer = sub.add_parser(
+        "consumer-apply", help="plan or apply GitHub consumer settings"
+    )
+    consumer.add_argument(
+        "mode", nargs="?", choices=("plan", "apply"), default="plan"
+    )
+    consumer.add_argument("--config", type=Path)
+    consumer.add_argument("--dry-run", action="store_true")
+    consumer.add_argument("--token-env", default="GITHUB_TOKEN")
+    consumer.add_argument("--api-base")
+    consumer.add_argument("--json", action="store_true")
+
     sub.add_parser("version", help="print the version")
     return parser
 
@@ -242,6 +254,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         print(json.dumps({"ok": True, "passed": result["passed"], "out": str(args.out)}, indent=2))
         return 0 if result["passed"] else 1
+
+    if args.command == "consumer-apply":
+        from .github_settings import main as settings_main
+
+        settings_argv = [args.mode]
+        if args.config is not None:
+            settings_argv.extend(["--config", str(args.config)])
+        if args.dry_run:
+            settings_argv.append("--dry-run")
+        settings_argv.extend(["--token-env", args.token_env])
+        if args.api_base is not None:
+            settings_argv.extend(["--api-base", args.api_base])
+        if args.json:
+            settings_argv.append("--json")
+        return settings_main(settings_argv)
 
     if args.command in {"why", "observe"}:
         parser.error(f"{args.command} is not implemented in the design-stage skeleton")
