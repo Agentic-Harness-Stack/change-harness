@@ -1,6 +1,6 @@
 # Environment and R1 Readiness Doctor
 
-Status: active (2026-11-23). Scope: one-command, read-only readiness check for
+Status: active (2026-11-24). Scope: one-command, read-only readiness check for
 the privileged `admission` environment and the local R1 verification profile.
 
 `scripts/doctor.py` reads the GitHub environment/deployment-policy/secret
@@ -54,9 +54,15 @@ are never requested; the GitHub API returns names and metadata only.
 | `token` | The named environment variable is set (the value is not printed). | - | The variable is missing or empty. No API calls are made. |
 | `environment` | The named environment exists. | - | Missing (`404`) or unreadable (for example `401`/`403`). |
 | `transport` | - | - | A GitHub API request failed (network, timeout, or invalid JSON); remaining remote checks are skipped. |
-| `branch-policy` | Deployment is restricted to `main` by a custom branch policy containing only `main`. | `main` is allowed but other branches are also allowed, or the protected-branches policy is selected and `main` protection is not verified here. | No policy, wildcard/no-`main` custom policy, or unreadable policy. |
+| `branch-policy` | Deployment uses a custom policy whose list is exactly one entry: `main` with type `branch`. | - | No policy; the protected-branches policy; an unreadable list; or any list other than exactly `main` (extra branches, tags, `refs/pull/*/merge`, wildcard, or duplicate `main`). |
 | `environment-secrets` | All required `CHANGE_HARNESS_*` secret **names** exist in the environment. | - | One or more names are missing or unreadable. |
-| `repository-secrets` | No repository-level secret has a required environment secret name. | Repository-level copies with the same names still exist. | Repository secret names cannot be listed, so the absence of copies cannot be confirmed. |
+| `repository-secrets` | No repository-level secret has a required environment secret name. | - | Repository-level copies with the same names exist, or repository secret names cannot be listed so the absence of copies cannot be confirmed. |
+
+Repository-level same-name copies are a blocking failure because they bypass the
+environment protection. Tags and pull-request merge refs (for example
+`refs/pull/*/merge`) are not accepted as `main`. The protected-branches policy is
+also a failure because it does not prove that only `main` can deploy; use an
+explicit custom policy for `main`.
 
 Required environment secret names:
 
@@ -79,8 +85,8 @@ and the merger App secrets in `docs/design/merger-identity.md` and
 
 ## Exit codes and result
 
-- `0`: no `FAIL` check. The overall result is `PASS`, or `WARN` when explicit
-  warnings exist; warnings are listed in the output.
+- `0`: no `FAIL` check. The current checks emit no `WARN` results, so a clean run
+  is `PASS`; future checks may still report `WARN` without failing the run.
 - `1`: at least one `FAIL` check.
 
 The JSON result has this shape (key order is sorted; checks are emitted in a
@@ -115,8 +121,8 @@ The doctor is a readiness aid, not an authority or a complete audit. It does
   public key;
 - that privileged workflows declare `environment: admission` or that they are
   correctly wired;
-- that `main` branch protection is enabled when the environment uses the
-  protected-branches policy;
+- that `main` branch protection is enabled; the doctor requires an explicit
+  custom `main` policy instead of accepting protected branches;
 - rulesets, required checks, hidden tests, verification reports, permits, or
   merge-queue behavior;
 - that repository-level secret deletion is complete after the check runs.
@@ -126,19 +132,20 @@ and the admission/verification test suites.
 
 ## Integration note
 
-`scripts/doctor.py` is a new file under the existing `scripts/*.py` gate
-pattern. Once it is committed, `scripts/check_trust_policy.py` treats it as an
-unpinned gate script until that existing script adds it to
-`GATE_SCRIPT_FILES` and `root/gates.lock` is regenerated. This doctor change
-does not modify those files.
+`scripts/doctor.py` is listed in `GATE_SCRIPT_FILES`, so it is a pinned gate
+script. Any edit to it changes `gate_scripts_digest` and requires a regenerated
+`root/gates.lock` through the root/integrator path; this doctor change does not
+modify the lock.
 
 ## Example: fix a failed check
 
 ```text
-FAIL branch-policy: deployment branch policy does not include 'main' (allowed: release)
+FAIL branch-policy: deployment branch policy must allow exactly 'main' (type 'branch'); found: release (branch)
+FAIL repository-secrets: repository-level secrets with the same required names still exist; remove them: CHANGE_HARNESS_APP_ID
 ```
 
-Add a deployment branch policy for `main` and remove the other branch
-deployments. Re-run the same command; `WARN` for extra repository-scoped
-secret names is not a failure, but the copies should still be deleted after the
-environment copies are verified.
+Replace the custom policy list with a single `main` entry of type `branch` and
+remove tags, wildcard entries, and pull-request merge refs. Delete the
+repository-scoped secret copies so only the environment-scoped names remain.
+Re-run the same command until it reports `PASS`; same-name repository copies are
+now a failure, not a warning.

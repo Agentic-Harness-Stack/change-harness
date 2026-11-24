@@ -1,13 +1,18 @@
 """One-command bootstrap for the privileged GitHub environment and secrets.
 
-The script creates or updates the `admission` environment, restricts its
-deployment branch policy to `main`, uploads the known CHANGE_HARNESS_*
-environment secrets, and optionally removes the matching repository-scoped
-secrets after every environment upload succeeds.
+The script creates the `admission` environment when it is missing, preserves
+existing reviewer and wait-timer settings, reconciles only custom deployment
+branch policies to `main`, uploads the known CHANGE_HARNESS_* environment
+secrets, and optionally removes the matching repository-scoped secrets after
+every environment upload and name verification succeeds.
 
 Secret values are read from one file per secret, an interactive getpass prompt,
 or are sealed for GitHub with PyNaCl. Values are never printed and never added
 to ordinary reports; only secret names and actions are emitted.
+
+A live run prompts only on a TTY. Existing environments are reconciled without
+overwriting reviewer or wait-timer settings. After writes, secret names are
+re-read and verified. Only an HTTPS API base is accepted.
 """
 
 from __future__ import annotations
@@ -174,11 +179,26 @@ class BootstrapOptions:
     secret_source: Path
     dry_run: bool = False
     delete_repo_secrets: bool = False
+    confirm_environment_live: bool = False
     token_env: str = "GITHUB_TOKEN"
     api_base: str = DEFAULT_API_BASE
 
 
+def _stdin_is_tty() -> bool:
+    isatty = getattr(sys.stdin, "isatty", None)
+    if isatty is None:
+        return False
+    try:
+        return bool(isatty())
+    except Exception:
+        return False
+
+
 def _getpass_prompt(message: str) -> str:
+    if not _stdin_is_tty():
+        raise BootstrapError(
+            "interactive secret prompts require a TTY; provide a secret file for every name"
+        )
     return getpass.getpass(message)
 
 
@@ -206,8 +226,13 @@ def _validated_token_env(name: str) -> str:
 
 def _validated_api_base(api_base: str) -> str:
     base = api_base.rstrip("/")
-    if not base.startswith(("https://", "http://")):
-        raise BootstrapError("api base must be an absolute HTTP(S) URL")
+    parts = urllib_parse.urlsplit(base)
+    if parts.scheme != "https" or not parts.netloc:
+        raise BootstrapError("api base must be an absolute HTTPS URL")
+    if parts.username is not None or parts.password is not None:
+        raise BootstrapError("api base must not include credentials")
+    if parts.query or parts.fragment:
+        raise BootstrapError("api base must not include a query or fragment")
     return base
 
 
@@ -234,7 +259,9 @@ def _scan_secret_source(source: Path) -> dict[str, Path]:
     files: dict[str, Path] = {}
     for name in SECRET_NAMES:
         candidate = source / name
-        if candidate.exists() or candidate.is_symlink():
+        if candidate.is_symlink():
+            raise BootstrapError(f"secret source entry must not be a symlink: {name}")
+        if candidate.exists():
             if not candidate.is_file():
                 raise BootstrapError(f"secret source entry is not a file: {name}")
             files[name] = candidate
@@ -242,6 +269,8 @@ def _scan_secret_source(source: Path) -> dict[str, Path]:
 
 
 def _read_secret_file(path: Path, secret_name: str) -> str:
+    if path.is_symlink():
+        raise BootstrapError(f"secret source entry must not be a symlink: {secret_name}")
     try:
         value = path.read_text(encoding="utf-8").rstrip("\r\n")
     except (OSError, UnicodeDecodeError):
@@ -252,6 +281,8 @@ def _read_secret_file(path: Path, secret_name: str) -> str:
 def _prompt_secret(secret_name: str, prompter: Callable[[str], str]) -> str:
     try:
         value = prompter(f"Enter {secret_name} (input hidden): ")
+    except BootstrapError:
+        raise
     except (EOFError, KeyboardInterrupt):
         raise BootstrapError(f"no value provided for secret: {secret_name}") from None
     except Exception:
@@ -259,6 +290,21 @@ def _prompt_secret(secret_name: str, prompter: Callable[[str], str]) -> str:
     if not isinstance(value, str):
         raise BootstrapError(f"invalid value provided for secret: {secret_name}")
     return value
+
+
+def _secret_names(payload: Mapping[str, Any]) -> set[str]:
+    entries = payload.get("secrets")
+    if not isinstance(entries, list):
+        raise BootstrapError("unexpected secret list response")
+    total = payload.get("total_count")
+    if isinstance(total, int) and not isinstance(total, bool) and total > len(entries):
+        raise BootstrapError("secret list response is paginated; refusing to verify names")
+    names: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, Mapping) or not isinstance(entry.get("name"), str):
+            raise BootstrapError("unexpected secret list entry")
+        names.add(entry["name"])
+    return names
 
 
 def _require_nonempty(secret_name: str, value: str) -> str:
@@ -306,6 +352,14 @@ class Bootstrap:
         environment = _validated_environment(self._options.environment)
         token_env = _validated_token_env(self._options.token_env)
         api_base = _validated_api_base(self._options.api_base)
+        if (
+            self._options.delete_repo_secrets
+            and not self._options.dry_run
+            and not self._options.confirm_environment_live
+        ):
+            raise BootstrapError(
+                "--delete-repo-secrets requires --confirm-environment-live for a live run"
+            )
         files = _scan_secret_source(self._options.secret_source)
 
         if self._options.dry_run:
@@ -323,8 +377,10 @@ class Bootstrap:
         self._ensure_environment(environment_url, token)
         self._ensure_main_branch_policy(environment_url, token)
         self._upload_environment_secrets(environment_url, token, values, sealer)
+        self._verify_environment_secrets(environment_url, token)
         if self._options.delete_repo_secrets:
             self._delete_repository_secrets(api_base, repository, token)
+            self._verify_repository_secrets(api_base, repository, token)
 
     def _token(self, token_env: str) -> str:
         token = self._environ.get(token_env, "")
@@ -343,7 +399,8 @@ class Bootstrap:
         files: Mapping[str, Path],
     ) -> None:
         self._emit(
-            f"dry-run: would create/update environment {repository} {environment}"
+            f"dry-run: would create environment {repository} {environment} if missing "
+            "and preserve existing protection rules"
         )
         self._emit(
             f"dry-run: would restrict {environment} deployment branch policy to {REQUIRED_BRANCH}"
@@ -353,7 +410,13 @@ class Bootstrap:
             if path is None:
                 self._emit(f"dry-run: would prompt for environment secret {name}")
             else:
-                _require_nonempty(name, _read_secret_file(path, name))
+                try:
+                    size = path.stat().st_size
+                except OSError:
+                    raise BootstrapError(f"cannot stat secret file: {name}") from None
+                if size == 0:
+                    # Metadata-only check: dry-run never opens the file.
+                    _require_nonempty(name, "")
                 self._emit(f"dry-run: would upload environment secret {name}")
         if self._options.delete_repo_secrets:
             for name in SECRET_NAMES:
@@ -386,18 +449,37 @@ class Bootstrap:
         return response
 
     def _ensure_environment(self, environment_url: str, token: str) -> None:
-        payload = {
-            "wait_timer": 0,
-            "prevent_self_review": False,
-            "reviewers": [],
-            "deployment_branch_policy": {
-                "protected_branches": False,
-                "custom_branch_policies": True,
-            },
-        }
-        response = self._request("PUT", environment_url, token, payload)
-        self._expect(response, "PUT", environment_url, frozenset({200, 201, 204}))
-        self._emit("environment ready")
+        response = self._request("GET", environment_url, token)
+        if response.status == 404:
+            payload = {
+                "wait_timer": 0,
+                "prevent_self_review": False,
+                "reviewers": [],
+                "deployment_branch_policy": {
+                    "protected_branches": False,
+                    "custom_branch_policies": True,
+                },
+            }
+            response = self._request("PUT", environment_url, token, payload)
+            self._expect(response, "PUT", environment_url, frozenset({200, 201, 204}))
+            self._emit("environment created")
+            return
+        self._expect(response, "GET", environment_url, frozenset({200}))
+        body = response.payload or {}
+        policy = body.get("deployment_branch_policy")
+        if not isinstance(policy, Mapping):
+            raise BootstrapError(
+                "existing environment has no deployment branch policy; refusing to overwrite protection rules"
+            )
+        if policy.get("protected_branches") is True:
+            raise BootstrapError(
+                "existing environment uses protected-branches deployment; refusing to overwrite protection rules; configure an explicit custom main branch policy manually"
+            )
+        if policy.get("custom_branch_policies") is not True:
+            raise BootstrapError(
+                "existing environment does not use custom deployment branch policies; refusing to overwrite protection rules; configure an explicit custom main branch policy manually"
+            )
+        self._emit("environment exists; preserving protection rules")
 
     def _ensure_main_branch_policy(self, environment_url: str, token: str) -> None:
         policies_url = f"{environment_url}/deployment-branch-policies"
@@ -511,6 +593,34 @@ class Bootstrap:
             self._expect(response, "DELETE", secret_url, frozenset({200, 204, 404}))
             self._emit(f"deleted repository secret {name}")
 
+    def _verify_environment_secrets(self, environment_url: str, token: str) -> None:
+        url = f"{environment_url}/secrets"
+        response = self._request("GET", url, token)
+        self._expect(response, "GET", url, frozenset({200}))
+        present = _secret_names(response.payload or {})
+        missing = [name for name in SECRET_NAMES if name not in present]
+        if missing:
+            raise BootstrapError(
+                "environment secret verification failed; missing after upload: "
+                + ", ".join(missing)
+            )
+        self._emit("verified environment secret names after upload")
+
+    def _verify_repository_secrets(
+        self, api_base: str, repository: str, token: str
+    ) -> None:
+        url = f"{api_base}/repos/{_repository_path(repository)}/actions/secrets"
+        response = self._request("GET", url, token)
+        self._expect(response, "GET", url, frozenset({200}))
+        present = _secret_names(response.payload or {})
+        remaining = [name for name in SECRET_NAMES if name in present]
+        if remaining:
+            raise BootstrapError(
+                "repository secret verification failed; copies remain: "
+                + ", ".join(remaining)
+            )
+        self._emit("verified no repository secret copies remain")
+
     def _emit(self, message: str) -> None:
         if self._output is not None:
             self._output(message)
@@ -548,12 +658,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="print planned names/actions without reading values or using the network",
+        help="print planned names/actions using file existence and size only, without reading file contents or using the network",
     )
     parser.add_argument(
         "--delete-repo-secrets",
         action="store_true",
-        help="delete matching repository secrets after environment uploads succeed",
+        help="delete matching repository secrets after environment uploads and name verification succeed; requires --confirm-environment-live",
+    )
+    parser.add_argument(
+        "--confirm-environment-live",
+        action="store_true",
+        help="confirm a live run before deleting repository secrets; required with --delete-repo-secrets",
     )
     parser.add_argument(
         "--token-env",
@@ -579,6 +694,7 @@ def main(
         secret_source=args.secret_source,
         dry_run=args.dry_run,
         delete_repo_secrets=args.delete_repo_secrets,
+        confirm_environment_live=args.confirm_environment_live,
         token_env=args.token_env,
     )
     try:
