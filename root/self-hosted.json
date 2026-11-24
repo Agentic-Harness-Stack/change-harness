@@ -1,0 +1,12 @@
+{
+  "schema": "change-harness/self-hosted-root/v0.1",
+  "instance": "Agentic-Harness-Stack/change-harness",
+  "kind": "self-hosting",
+  "description": "Marks this tree's root/ as the deployment root of the Change Harness repository itself. It is not a template, is not inherited by consumers, and must be absent from a consumer tree.",
+  "templates": [
+    "root/*.example.yaml",
+    "root/*.example.json"
+  ],
+  "decision": "docs/adr/0007-root-is-per-deployment.md",
+  "onboarding": "docs/operations/consumer-root.md"
+}
