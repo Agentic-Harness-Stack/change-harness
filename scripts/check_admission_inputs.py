@@ -1,0 +1,261 @@
+"""Build the R1 admission-input verdict from a signed registry and attestations.
+
+The inputs are produced outside CI: a root-signed seat registry, and one signed
+attestation per reviewing seat. This tool verifies the registry signature and
+every attestation signature, runs registry-bound quorum, and prints a
+deterministic JSON verdict for ``trusted_evidence`` to consume.
+
+It is not merge authority. A missing signature, an unregistered seat, a stale
+attestation, or a shortfall is a failure, never a pass with a warning.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable, Iterable, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+_REPO_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_REPO_SRC) not in sys.path:
+    sys.path.insert(0, str(_REPO_SRC))
+
+from change_harness import registry as _registry  # noqa: E402
+from change_harness.attestation import (  # noqa: E402
+    Attestation,
+    QuorumPolicy,
+    verify_quorum,
+)
+
+SCHEMA = "change-harness/admission-inputs/v0.1"
+
+PAYLOAD_FIELDS = (
+    "attestation_id",
+    "change_id",
+    "repo",
+    "base_sha",
+    "head_sha",
+    "seat",
+    "principal",
+    "vendor",
+    "model_family",
+    "framework",
+    "context",
+    "verdict",
+    "issued_at",
+    "expires_at",
+    "tree_sha",
+    "policy_digest",
+    "evidence_bundle_digest",
+    "grant_id",
+)
+
+SignatureVerifier = Callable[[bytes, str], bool]
+
+
+class InputError(RuntimeError):
+    """Raised when the admission inputs cannot be read or verified."""
+
+
+def canonical_attestation_bytes(attestation: Attestation) -> bytes:
+    record = {name: getattr(attestation, name) for name in PAYLOAD_FIELDS}
+    return json.dumps(
+        record,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+
+def attestation_set_digest(attestations: Iterable[Attestation]) -> str:
+    hasher = hashlib.sha256()
+    for item in sorted(attestations, key=lambda attestation: attestation.attestation_id):
+        hasher.update(canonical_attestation_bytes(item))
+        hasher.update(b"\0")
+    return "sha256:" + hasher.hexdigest()
+
+
+def load_attestations(path: Path | str) -> tuple[Attestation, ...]:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    except OSError as exc:
+        raise InputError(f"cannot read attestations: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise InputError(f"attestations are not valid JSON: {path}") from exc
+    if isinstance(data, dict):
+        data = data.get("attestations")
+    if not isinstance(data, list) or not data:
+        raise InputError("attestations must be a non-empty JSON array")
+    items = []
+    for index, raw in enumerate(data):
+        if not isinstance(raw, dict):
+            raise InputError(f"attestation {index} must be a JSON object")
+        try:
+            items.append(Attestation(**raw))
+        except TypeError as exc:
+            raise InputError(f"attestation {index} has unexpected fields: {exc}") from exc
+        except ValueError as exc:
+            raise InputError(f"attestation {index} is invalid: {exc}") from exc
+    return tuple(items)
+
+
+def quorum_policy(required_seats: int, author_principal: str) -> QuorumPolicy:
+    return QuorumPolicy(
+        required_seats=required_seats,
+        require_distinct_vendor=True,
+        require_distinct_model_family=True,
+        require_distinct_framework=True,
+        require_distinct_context=True,
+        author_principal=author_principal,
+        fixer_principals=(),
+    )
+
+
+def cosign_verifier(cosign: str, public_key: Path | str) -> SignatureVerifier:
+    """Return a base64-signature verifier that shells out to cosign."""
+
+    def verify(payload: bytes, signature: str) -> bool:
+        try:
+            raw = base64.b64decode(signature, validate=True)
+        except ValueError:
+            return False
+        if not raw:
+            return False
+        with tempfile.TemporaryDirectory() as tmp:
+            payload_path = Path(tmp) / "payload"
+            signature_path = Path(tmp) / "signature"
+            payload_path.write_bytes(payload)
+            signature_path.write_bytes(raw)
+            result = subprocess.run(
+                [
+                    cosign,
+                    "verify-blob",
+                    "--key",
+                    str(public_key),
+                    "--signature",
+                    str(signature_path),
+                    "--insecure-ignore-tlog=true",
+                    str(payload_path),
+                ],
+                capture_output=True,
+                check=False,
+            )
+        return result.returncode == 0
+
+    return verify
+
+
+def attestation_verifier(verify_raw: SignatureVerifier) -> Callable[[Attestation], bool]:
+    def verify(attestation: Attestation) -> bool:
+        return verify_raw(canonical_attestation_bytes(attestation), attestation.signature)
+
+    return verify
+
+
+def registry_metadata(path: Path | str, registry: object) -> dict[str, object]:
+    document = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    return {
+        "digest": _registry.registry_digest(document),
+        "version": getattr(registry, "version", None),
+        "epoch": getattr(registry, "epoch", None),
+        "signature_key_id": getattr(registry, "signature_key_id", None),
+        "signature_verified": bool(getattr(registry, "signature_verified", False)),
+    }
+
+
+def evaluate(
+    *,
+    registry_path: Path | str,
+    attestations_path: Path | str,
+    repo: str,
+    change_id: str,
+    base_sha: str,
+    head_sha: str,
+    required_seats: int,
+    author_principal: str,
+    registry_verifier: SignatureVerifier,
+    attestation_signature_verifier: Callable[[Attestation], bool],
+    now: datetime | None = None,
+) -> dict[str, object]:
+    registry = _registry.load_seat_registry(
+        registry_path,
+        registry_verifier,
+        require_signature=True,
+    )
+    attestations = load_attestations(attestations_path)
+    result = verify_quorum(
+        attestations,
+        quorum_policy(required_seats, author_principal),
+        change_id=change_id,
+        repo=repo,
+        base_sha=base_sha,
+        head_sha=head_sha,
+        signature_verifier=attestation_signature_verifier,
+        now=now or datetime.now(UTC),
+        registry=registry,
+        require_registry=True,
+    )
+    return {
+        "schema": SCHEMA,
+        "ok": result.ok,
+        "required_seats": result.required_seats,
+        "missing_seats": result.missing_seats,
+        "authority_set_hash": result.authority_set_hash,
+        "accepted_principals": list(result.accepted_principals),
+        "registry": registry_metadata(registry_path, registry),
+        "attestation_set_digest": attestation_set_digest(attestations),
+        "rejections": [
+            {"attestation_id": item.attestation_id, "code": item.code, "detail": item.detail}
+            for item in result.rejections
+        ],
+    }
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="check-admission-inputs")
+    parser.add_argument("--seat-registry", required=True, type=Path)
+    parser.add_argument("--attestations", required=True, type=Path)
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--pr", required=True, dest="change_id")
+    parser.add_argument("--base", required=True, dest="base_sha")
+    parser.add_argument("--head", required=True, dest="head_sha")
+    parser.add_argument("--required-seats", required=True, type=int)
+    parser.add_argument("--author", required=True, dest="author_principal")
+    parser.add_argument("--public-key", required=True, type=Path)
+    parser.add_argument("--cosign", default="cosign")
+    parser.add_argument("--now")
+    args = parser.parse_args(argv)
+
+    verify_raw = cosign_verifier(args.cosign, args.public_key)
+    now = (
+        datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else datetime.now(UTC)
+    )
+    try:
+        result = evaluate(
+            registry_path=args.seat_registry,
+            attestations_path=args.attestations,
+            repo=args.repo,
+            change_id=args.change_id,
+            base_sha=args.base_sha,
+            head_sha=args.head_sha,
+            required_seats=args.required_seats,
+            author_principal=args.author_principal,
+            registry_verifier=verify_raw,
+            attestation_signature_verifier=attestation_verifier(verify_raw),
+            now=now,
+        )
+    except (InputError, _registry.SeatRegistryError) as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
