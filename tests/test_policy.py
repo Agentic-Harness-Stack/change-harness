@@ -7,7 +7,7 @@ from pathlib import Path
 
 from change_harness.policy import classify, load_policy
 
-POLICY = Path(__file__).resolve().parents[1] / "policies" / "zeren.policy.json"
+POLICY = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "policies" / "zeren.policy.json"
 CHANGE_POLICY = Path(__file__).resolve().parents[1] / "policies" / "change-harness.policy.json"
 
 

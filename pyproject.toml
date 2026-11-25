@@ -62,9 +62,16 @@ change_harness = ["py.typed"]
 # this installs a read-only copy under <prefix>/share/change-harness for an
 # installed CLI or an ECS runner that does not have the checkout.
 [tool.setuptools.data-files]
-"share/change-harness/policies" = ["policies/*.json"]
+"share/change-harness/policies" = [
+    "policies/change-harness.policy.json",
+    "policies/default.policy.json",
+]
 "share/change-harness/policies/parity" = ["policies/parity/*.json"]
-"share/change-harness/profiles" = ["profiles/*.json"]
+"share/change-harness/profiles" = [
+    "profiles/change-harness.json",
+    "profiles/doc-harness.json",
+    "profiles/doc-harness.r1.example.json",
+]
 "share/change-harness/spec" = [
   "spec/*.md",
   "spec/*.json",

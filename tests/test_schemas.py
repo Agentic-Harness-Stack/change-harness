@@ -386,17 +386,19 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
 
 class VerificationProfileSchemaTests(unittest.TestCase):
     PROFILES = (
-        "change-harness.json",
-        "doc-harness.example.json",
-        "zeren.example.json",
+        "profiles/change-harness.json",
+        "profiles/doc-harness.json",
+        "profiles/doc-harness.r1.example.json",
+        "tests/fixtures/profiles/doc-harness.example.json",
+        "tests/fixtures/profiles/zeren.example.json",
     )
 
     def test_repository_profiles_validate_and_load(self) -> None:
         from change_harness.verification import load_profile
 
-        for name in self.PROFILES:
-            with self.subTest(profile=name):
-                path = REPO_ROOT / "profiles" / name
+        for relative in self.PROFILES:
+            with self.subTest(profile=relative):
+                path = REPO_ROOT / relative
                 document = json.loads(path.read_text(encoding="utf-8-sig"))
                 assert_valid("verification-profile.schema.json", document)
                 load_profile(path)
