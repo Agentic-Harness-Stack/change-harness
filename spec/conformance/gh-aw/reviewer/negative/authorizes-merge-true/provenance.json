@@ -18,5 +18,5 @@
   },
   "expected": {"result": "rejected", "reason_code": "authorizes_merge_not_false"},
   "sanitized": true,
-  "note": "No secrets. The true value is synthetic and must be rejected by the const false rule."
+  "note": "Sanitized; no credential material. The true value is synthetic and must be rejected by the const false rule."
 }

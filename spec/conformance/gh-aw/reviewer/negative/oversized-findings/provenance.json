@@ -18,5 +18,5 @@
   },
   "expected": {"result": "rejected", "reason_code": "finding_message_too_long"},
   "sanitized": true,
-  "note": "No secrets. The 4100-character message is synthetic padding and exceeds the schema cap."
+  "note": "Sanitized; no credential material. The 4100-character message is synthetic padding and exceeds the schema cap."
 }

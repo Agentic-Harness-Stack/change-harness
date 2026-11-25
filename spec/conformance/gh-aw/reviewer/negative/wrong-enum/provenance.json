@@ -18,5 +18,5 @@
   },
   "expected": {"result": "rejected", "reason_code": "recommendation_not_allowed"},
   "sanitized": true,
-  "note": "No secrets. APPROVE is synthetic and is not an allowed recommendation."
+  "note": "Sanitized; no credential material. APPROVE is synthetic and is not an allowed recommendation."
 }

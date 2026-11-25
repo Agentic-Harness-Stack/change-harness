@@ -18,5 +18,5 @@
   },
   "expected": {"result": "rejected", "reason_code": "additional_property"},
   "sanitized": true,
-  "note": "No secrets. The extra verdict field is synthetic and untrusted."
+  "note": "Sanitized; no credential material. The extra verdict field is synthetic and untrusted."
 }

@@ -21,5 +21,5 @@
     "reason_code": "forbidden_workflow_constructs"
   },
   "sanitized": true,
-  "note": "No secrets. The fixture deliberately carries forbidden safe-output handlers and write permissions so the static guard has something to reject; it is not a usable workflow."
+  "note": "Sanitized; no credential material. The fixture deliberately carries forbidden safe-output handlers and write permissions so the static guard has something to reject; it is not a usable workflow."
 }

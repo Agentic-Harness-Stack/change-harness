@@ -18,5 +18,5 @@
   },
   "expected": {"result": "rejected", "reason_code": "prose_only_verdict"},
   "sanitized": true,
-  "note": "No secrets. The input is deliberately non-JSON prose and must not be signed."
+  "note": "Sanitized; no credential material. The input is deliberately non-JSON prose and must not be signed."
 }

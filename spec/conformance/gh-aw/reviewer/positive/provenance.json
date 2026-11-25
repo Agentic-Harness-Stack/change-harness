@@ -27,5 +27,5 @@
     "reason_code": "accepted"
   },
   "sanitized": true,
-  "note": "No secrets. Synthetic SHAs and findings. The upstream gh-aw pin is pending ADR-0008, so this is a local claim-schema fixture, not an upstream conformance claim."
+  "note": "Sanitized; no credential material. Synthetic SHAs and findings. The upstream gh-aw pin is pending ADR-0008, so this is a local claim-schema fixture, not an upstream conformance claim."
 }

@@ -18,5 +18,5 @@
   },
   "expected": {"result": "rejected", "reason_code": "subject_claim_mismatch"},
   "sanitized": true,
-  "note": "No secrets. Synthetic base/head/tree SHAs; the claimed head differs from the derived head."
+  "note": "Sanitized; no credential material. Synthetic base/head/tree SHAs; the claimed head differs from the derived head."
 }
