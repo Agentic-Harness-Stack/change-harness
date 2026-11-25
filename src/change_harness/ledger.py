@@ -122,6 +122,7 @@ class LocalLedger:
 
 EVENT_TYPES = ("CONSUMED", "MERGED", "FAILED")
 LINK_FIELDS = ("repo", "pr", "base_sha", "head_sha", "result_tree_sha")
+LEGACY_MAX_SEQ = 6
 
 
 def _sha256_text(text: str) -> str:
@@ -210,6 +211,11 @@ def check_ledger_text(text: str) -> tuple[list[str], int]:
             if seen_consumed:
                 errors.append(
                     f"line {index} merges without a consumed_seq after the protocol began"
+                )
+            elif index > LEGACY_MAX_SEQ:
+                errors.append(
+                    f"line {index} is a legacy merge beyond the pinned prefix of "
+                    f"{LEGACY_MAX_SEQ} events"
                 )
             else:
                 legacy += 1
