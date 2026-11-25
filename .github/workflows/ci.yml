@@ -85,3 +85,17 @@ jobs:
         run: |
           "$RUNNER_TEMP/venv/bin/ch" --help
           "$RUNNER_TEMP/venv/bin/python" -c "import change_harness; print(change_harness.__file__)" | grep -q site-packages
+  ceremony-dryrun:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Install pinned cosign
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64
+          echo "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+      - name: Rehearse the R1 ceremony
+        run: PYTHONPATH=src python3 scripts/ceremony_dryrun.py --cosign "$RUNNER_TEMP/cosign"

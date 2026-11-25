@@ -23,6 +23,10 @@ verifies, runs the quorum verdict, prints the result, and deletes everything. It
 never reads a real key and writes nothing outside that directory. If it fails, the
 real ceremony will fail the same way; fix that first.
 
+The `ceremony-dryrun` CI job runs the same rehearsal with the pinned cosign on
+every pull request, so a cosign upgrade that breaks the path is caught before an
+operator reaches step 4.
+
 ## 1. Collect public keys (agent side)
 
 Each agent, in its own environment, generates a key pair and keeps the private
