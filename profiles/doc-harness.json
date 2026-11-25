@@ -60,6 +60,17 @@
       "build"
     ],
     "R1": [
+      "tests"
+    ],
+    "R2": [
+      "static",
+      "docs",
+      "lint",
+      "link",
+      "build",
+      "tests"
+    ],
+    "R3": [
       "static",
       "docs",
       "lint",
@@ -75,5 +86,5 @@
     "e2e": false,
     "nonfunctional": false
   },
-  "autonomy_ceiling": "R0"
+  "autonomy_ceiling": "R1"
 }

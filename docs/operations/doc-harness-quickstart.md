@@ -128,8 +128,9 @@ python $CH/scripts/consumer_init.py --mode enforce --autonomy R0 --reviewers <in
 ```
 
 Commit that change and open the pull request. The required check becomes
-blocking after the PR lands. Keep the ceiling at R0: Raise autonomy only through
-a reviewed policy change, never by editing the example file or a workflow input.
+blocking after the PR lands. Keep the deployment autonomy at R0: raise it only
+through a reviewed policy change, never by editing the example file or a workflow
+input.
 
 ## What R0 enforcement means
 
@@ -138,8 +139,10 @@ a reviewed policy change, never by editing the example file or a workflow input.
 - Changes to the five truth-document areas are C0 and still require the root
   path; enforcement does not give an agent authority over them.
 - R1 source/test changes need `tests`, a signed seat registry, independent
-  attestations, and quorum evidence. The shipped profile defines R1, but its
-  ceiling stays R0, so R1 remains blocked.
+  attestations, and quorum evidence. The shipped profile defines R1 as
+  tests-only; static/docs remain separate CI/R0 checks and are not R1 merge
+  authority. The deployment autonomy stays R0, so R1 remains blocked until a
+  reviewed policy change raises it.
 - Benchmark, soak, and other heavy phases are not in `verify` or `merge` here.
   Add one only when your merge cadence explicitly requires it, and keep it off
   the privileged verifier.

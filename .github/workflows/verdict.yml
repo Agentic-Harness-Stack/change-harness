@@ -151,8 +151,9 @@ jobs:
           PY
           )
           # The tests phase is derived from the main-controlled trusted tests.
-          # Other profile phases must come from a main-controlled producer
-          # before the report can pass; a partial or stale report fails closed.
+          # R1 is tests-only: tests are the only merge authority, so no other
+          # phase result is required here. Static/docs remain separate CI/R0
+          # checks. A stale or failing tests result still fails closed.
           python3 scripts/verification_report.py \
             --profile profiles/change-harness.json \
             --cadence verify \

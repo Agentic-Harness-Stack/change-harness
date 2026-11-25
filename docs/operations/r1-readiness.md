@@ -7,7 +7,7 @@
 - Environment secrets canary: passed (PR #181); repo fallback deleted; doctor PASS.
 - Expected/actual test IDs: wired, but actual IDs still come from the tested process; hidden oracle remains required.
 - Admission authority -> permit: wired.
-- R1 profile: defined; autonomy ceiling is still R0.
+- R1 profile: defined as tests-only; autonomy ceiling is R1.
 - R1 live gate: blocked.
 
 ## Blocking items
@@ -24,7 +24,7 @@
 | R1+ gate authority | implemented: `trusted_evidence` runs `admission_gate` with a signed registry, attestations, quorum policy, per-seat key verification and a verification report; shadow admission cannot pass a non-R0 change; `permit_issue` and `verify_documents` reject shadow authority | engineering |
 | Main-controlled hidden tests | not implemented | root/owner |
 | Verification report as required CI | builder exists; not wired | engineering |
-| R1 tests-only gate | not wired | engineering |
+| R1 tests-only gate | wired: `profiles/change-harness.json` requires only `tests` for R1; static/docs stay separate CI/R0 checks and are not R1 merge authority; the report producer and validator accept a tests-only R1 report | engineering |
 | Merge queue candidate tree | pre-merge: `scripts/merge_tree_check.py` recomputes the merge result tree from current main and the authorized head and refuses a mismatch; `scripts/merge_pr.mjs` also rejects stale head/base, refuses a candidate tree that differs from the permit, and fails closed under `--require-merge-queue`; the post-merge landed-tree check remains | engineering |
 
 ## One-time root/admin actions
@@ -55,3 +55,10 @@
 - `check_trust_policy` passes.
 
 ADR 0006: local agent is outside the root/CI signing boundary. Do not run secret bootstrap or root signing from the agent session.
+
+## R1 tests-only boundary
+
+R1 merge authority is the `tests` phase produced from main-controlled trusted
+tests. Static analysis, docs, lint, link, and build remain separate CI/R0
+checks; they are not required for R1 admission. R2/R3 still require the
+stronger `static`/`docs`/`tests` set and stay closed by the autonomy ceiling.
