@@ -12,14 +12,17 @@ Run it from the consumer repository root::
     python3 scripts/consumer_init.py
 
 ``--repo`` is inferred from the git remote when omitted. ``--author`` is
-optional; when omitted the PR principal is the author at runtime. Use
-``--dry-run`` to print the plan without writing.
+optional; when omitted the PR principal is the author at runtime. ``--ref``
+pins the reusable-workflow callers to an audited commit SHA or ref; when
+omitted it reuses ``change-harness.yaml``, then the source checkout HEAD, then
+``main``. Use ``--dry-run`` to print the plan without writing.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -32,6 +35,8 @@ SCHEMA_PROFILE = "change-harness/verification-profile/v0.1"
 SCHEMA_OWNERSHIP = "change-harness/ownership-candidates/v0.1"
 UPSTREAM_REPO = "Agentic-Harness-Stack/change-harness"
 PIN_PLACEHOLDER = "REPLACE_WITH_PINNED_COMMIT_SHA"
+DEFAULT_HARNESS_REF = "main"
+REF_ENV = "CHANGE_HARNESS_REF"
 DEFAULT_PROFILE = "profiles/change-harness.json"
 CONFIG_FILE = "change-harness.yaml"
 OWNERSHIP_FILE = "change-harness.ownership.yaml"
@@ -71,6 +76,9 @@ TRUTH_PATHS = (
 ROOT_OWNED_PATHS = {"root", ".github", "spec", "policies", "Makefile", "pyproject.toml"}
 GENERATED_CODEOWNERS_MARKER = "# Generated ownership candidates by change-harness consumer_init.py."
 GENERATED_WORKFLOWS = {"change-harness-pr.yml", "change-harness-verdict.yml"}
+HARNESS_REPO_ROOT = Path(__file__).resolve().parents[1]
+REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 
 
 class BootstrapError(Exception):
@@ -187,6 +195,106 @@ def infer_repo(root: Path) -> str:
     raise BootstrapError(
         "cannot infer --repo: multiple git remotes and no origin; pass --repo owner/name"
     )
+
+
+def _unquote(text: str) -> str:
+    value = text.strip()
+    if not value:
+        return value
+    if value.startswith('"') and value.endswith('"'):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value
+    if value.startswith("'") and value.endswith("'"):
+        return value[1:-1].replace("''", "'")
+    return value
+
+
+def _is_valid_ref(value: str) -> bool:
+    if not value or value == PIN_PLACEHOLDER:
+        return False
+    if value.startswith("/") or value.endswith("/") or ".." in value:
+        return False
+    return REF_RE.fullmatch(value) is not None
+
+
+def _is_immutable_ref(value: str) -> bool:
+    return COMMIT_SHA_RE.fullmatch(value) is not None
+
+
+def _existing_ref(root: Path) -> str | None:
+    text = _read_text(root / CONFIG_FILE)
+    in_reuse = False
+    reuse_indent = 0
+    for raw in text.splitlines():
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        if stripped == "reuse:":
+            in_reuse = True
+            reuse_indent = indent
+            continue
+        if not in_reuse:
+            continue
+        if indent <= reuse_indent:
+            in_reuse = False
+            continue
+        if stripped.startswith("ref:"):
+            value = _unquote(stripped.split(":", 1)[1])
+            if _is_valid_ref(value):
+                return value
+    return None
+
+
+def _source_head_ref() -> str | None:
+    if not (HARNESS_REPO_ROOT / "src" / "change_harness" / "cli.py").is_file():
+        return None
+    try:
+        result = _git(HARNESS_REPO_ROOT, "rev-parse", "HEAD")
+    except BootstrapError:
+        return None
+    if result.returncode != 0:
+        return None
+    value = result.stdout.strip()
+    return value if _is_immutable_ref(value) else None
+
+
+def _resolve_ref(root: Path, value: str | None) -> tuple[str, str]:
+    if value is not None:
+        ref = value.strip()
+        if not _is_valid_ref(ref):
+            raise BootstrapError(
+                "--ref must be a Git commit SHA or ref name, not a placeholder"
+            )
+        return ref, "flag"
+    existing = _existing_ref(root)
+    if existing is not None:
+        return existing, "config"
+    env = os.environ.get(REF_ENV, "").strip()
+    if env:
+        if not _is_valid_ref(env):
+            raise BootstrapError(
+                f"{REF_ENV} must be a Git commit SHA or ref name, not a placeholder"
+            )
+        return env, "env"
+    head = _source_head_ref()
+    if head is not None:
+        return head, "source"
+    return DEFAULT_HARNESS_REF, "default"
+
+
+def _runner_labels(value: str) -> list[str]:
+    if value == "github-hosted":
+        return ["ubuntu-latest"]
+    if value.startswith("self-hosted:"):
+        return ["self-hosted", value.split(":", 1)[1]]
+    return [value]
+
+
+def _runner_input(value: str) -> str:
+    return "'" + json.dumps(_runner_labels(value)) + "'"
 
 
 def _read_text(path: Path) -> str:
@@ -633,7 +741,7 @@ def render_config(
             "root": root_mode,
             "app": app_mode,
             "profile": profile_rel,
-            "reuse": {"repo": UPSTREAM_REPO, "ref": PIN_PLACEHOLDER},
+            "reuse": {"repo": UPSTREAM_REPO, "ref": args.ref},
             "detected": detection.as_dict(),
             "ownership": {
                 "candidates": OWNERSHIP_FILE,
@@ -694,7 +802,7 @@ def render_codeowners(args: argparse.Namespace, detection: Detection, root: Path
 def render_pr_workflow(args: argparse.Namespace, profile_rel: str) -> str:
     lines = [
         "# Generated by scripts/consumer_init.py. Thin caller only: no gate logic lives here.",
-        "# Pin the uses: ref to an audited change-harness commit before merging.",
+        "# uses: is pinned to the audited change-harness ref selected by --ref.",
         "name: change-harness-pr",
         "",
         "on:",
@@ -710,12 +818,12 @@ def render_pr_workflow(args: argparse.Namespace, profile_rel: str) -> str:
         "",
         "jobs:",
         "  change-harness-pr:",
-        f"    uses: {UPSTREAM_REPO}/.github/workflows/change-harness-pr.yml@{PIN_PLACEHOLDER}",
+        f"    uses: {UPSTREAM_REPO}/.github/workflows/change-harness-pr.yml@{args.ref}",
         "    with:",
         f"      mode: {_yaml_scalar(args.mode)}",
         f"      autonomy: {_yaml_scalar(args.autonomy)}",
         f"      profile: {_yaml_scalar(profile_rel)}",
-        f"      runner: {_yaml_scalar(args.runner)}",
+        f"      runner: {_runner_input(args.runner)}",
     ]
     return "\n".join(lines) + "\n"
 
@@ -723,7 +831,7 @@ def render_pr_workflow(args: argparse.Namespace, profile_rel: str) -> str:
 def render_verdict_workflow(args: argparse.Namespace, profile_rel: str) -> str:
     lines = [
         "# Generated by scripts/consumer_init.py. Thin caller only: no gate logic lives here.",
-        "# Pin the uses: ref to an audited change-harness commit before merging.",
+        "# uses: is pinned to the audited change-harness ref selected by --ref.",
         "name: change-harness-verdict",
         "",
         "on:",
@@ -744,12 +852,13 @@ def render_verdict_workflow(args: argparse.Namespace, profile_rel: str) -> str:
         "",
         "jobs:",
         "  change-harness-verdict:",
-        f"    uses: {UPSTREAM_REPO}/.github/workflows/change-harness-verdict.yml@{PIN_PLACEHOLDER}",
+        "    if: github.event.workflow_run.conclusion == 'success'",
+        f"    uses: {UPSTREAM_REPO}/.github/workflows/change-harness-verdict.yml@{args.ref}",
         "    with:",
         f"      mode: {_yaml_scalar(args.mode)}",
         f"      autonomy: {_yaml_scalar(args.autonomy)}",
         f"      profile: {_yaml_scalar(profile_rel)}",
-        f"      runner: {_yaml_scalar(args.runner)}",
+        f"      runner: {_runner_input(args.runner)}",
     ]
     return "\n".join(lines) + "\n"
 
@@ -912,9 +1021,14 @@ def _next_commands(
         "git push",
         f"python3 -m json.tool {profile_rel} > /dev/null",
     ]
-    steps = [
-        f"Replace {PIN_PLACEHOLDER} in {PR_WORKFLOW} and {VERDICT_WORKFLOW} with the audited change-harness commit SHA.",
-    ]
+    if _is_immutable_ref(args.ref):
+        pinned = f"Reusable workflows are pinned to {args.ref} ({args.ref_source})."
+    else:
+        pinned = (
+            f"Reusable workflows follow the {args.ref!r} ref ({args.ref_source}); pin them "
+            "with `--ref <audited-commit-sha>` before enforcing."
+        )
+    steps = [pinned]
     if args.author is None:
         steps.append(
             "Author is omitted from change-harness.yaml; the PR principal becomes the author at runtime, or set author explicitly."
@@ -961,11 +1075,14 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     if not root.is_dir():
         raise BootstrapError(f"working directory is not a directory: {root}")
     repo, repo_source, author, reviewers, runner = _validate_args(args, root)
+    ref, ref_source = _resolve_ref(root, getattr(args, "ref", None))
     args.repo = repo
     args.repo_source = repo_source
     args.author = author
     args.reviewers = reviewers
     args.runner = runner
+    args.ref = ref
+    args.ref_source = ref_source
 
     detection = detect_repository(root)
     profile_path = _resolve_profile(root, repo, args.profile)
@@ -1029,6 +1146,8 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         "root": str(root),
         "repo": repo,
         "repo_source": repo_source,
+        "ref": ref,
+        "ref_source": ref_source,
         "mode": args.mode,
         "autonomy": args.autonomy,
         "author": author,
@@ -1102,6 +1221,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--runner",
         default="github-hosted",
         help="github-hosted (default) or self-hosted:LABEL",
+    )
+    parser.add_argument(
+        "--ref",
+        default=None,
+        help=(
+            "audited change-harness commit SHA or ref for the reusable workflow callers "
+            "(default: reuse change-harness.yaml, else the source HEAD, else main)"
+        ),
     )
     parser.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
     parser.add_argument("--force", action="store_true", help="overwrite existing generated files")

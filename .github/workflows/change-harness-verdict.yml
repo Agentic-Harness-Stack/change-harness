@@ -1,0 +1,111 @@
+# Reusable consumer verdict preview for Change Harness.
+#
+# The consumer caller triggers this from workflow_run after change-harness-pr
+# succeeds. In shadow mode it publishes an advisory check named
+# change-harness/verdict after verifying the preflight artifact. Enforce is
+# refused: a required verdict must come from the dedicated trusted App wiring,
+# not from the repository GITHUB_TOKEN.
+#
+# Inputs mirror change-harness-pr.yml:
+#   mode, autonomy, profile, runner
+name: change-harness-verdict
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: shadow (advisory) or enforce (blocking intent)
+        required: false
+        type: string
+        default: shadow
+      autonomy:
+        description: autonomy ceiling recorded for this consumer
+        required: false
+        type: string
+        default: R0
+      profile:
+        description: repository-relative verification profile path
+        required: false
+        type: string
+        default: profiles/change-harness.json
+      runner:
+        description: JSON array of GitHub runner labels
+        required: false
+        type: string
+        default: '["ubuntu-latest"]'
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+  pull-requests: read
+
+jobs:
+  verdict:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    steps:
+      - name: Validate the mode
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          case "$MODE" in
+            shadow|enforce) ;;
+            *) echo "mode must be shadow or enforce" >&2; exit 1 ;;
+          esac
+
+      - name: Resolve the triggering run and PR head
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RUN_ID" ]; then
+            echo "workflow_run context is missing; call this from a workflow_run caller" >&2
+            exit 1
+          fi
+          ARTIFACT_ID=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            | jq -r '.artifacts[] | select(.name=="change-harness-preflight") | .id' | head -1)
+          if [ -z "$ARTIFACT_ID" ]; then
+            echo "change-harness-preflight artifact is missing from run $RUN_ID" >&2
+            exit 1
+          fi
+          PR=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+            | jq -r '.pull_requests[0].number // empty')
+          if [ -z "$PR" ]; then
+            echo "run $RUN_ID is not associated with a pull request" >&2
+            exit 1
+          fi
+          HEAD_SHA=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR" \
+            | jq -r '.head.sha')
+          if [ -z "$HEAD_SHA" ]; then
+            echo "could not resolve the PR head" >&2
+            exit 1
+          fi
+          echo "pr=$PR" >> "$GITHUB_OUTPUT"
+          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse the enforce preview
+        if: inputs.mode == 'enforce'
+        run: |
+          echo "enforce requires the full trusted verdict workflow and a dedicated GitHub App; this consumer preview refuses to mint a required verdict from GITHUB_TOKEN." >&2
+          exit 1
+
+      - name: Publish the advisory shadow check
+        if: inputs.mode == 'shadow'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.target.outputs.pr }}
+          HEAD_SHA: ${{ steps.target.outputs.head }}
+          AUTONOMY: ${{ inputs.autonomy }}
+        run: |
+          set -euo pipefail
+          BODY=$(jq -n --arg head "$HEAD_SHA" --arg pr "$PR" --arg autonomy "$AUTONOMY" \
+            '{name:"change-harness/verdict",head_sha:$head,status:"completed",conclusion:"success",output:{title:"Change Harness shadow preflight",summary:("Advisory only: PR #" + $pr + " passed the change-harness preflight at autonomy " + $autonomy + ".")}}')
+          curl -fsSL -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/check-runs" -d "$BODY" >/dev/null
+          echo "published advisory change-harness/verdict for PR #$PR at $HEAD_SHA"
