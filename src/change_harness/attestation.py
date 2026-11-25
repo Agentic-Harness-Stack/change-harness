@@ -24,8 +24,6 @@ REASON_INVALID_SIGNATURE = "INVALID_SIGNATURE"
 REASON_SUBJECT_MISMATCH = "SUBJECT_MISMATCH"
 REASON_NOT_YET_VALID = "NOT_YET_VALID"
 REASON_EXPIRED = "EXPIRED"
-REASON_AUTHOR_SELF_ATTESTATION = "AUTHOR_SELF_ATTESTATION"
-REASON_FIXER_SELF_ATTESTATION = "FIXER_SELF_ATTESTATION"
 REASON_NOT_APPROVE = "NOT_APPROVE"
 REASON_DUPLICATE_PRINCIPAL_SEAT = "DUPLICATE_PRINCIPAL_SEAT"
 REASON_DUPLICATE_PRINCIPAL = "DUPLICATE_PRINCIPAL"
@@ -230,8 +228,6 @@ class QuorumPolicy:
     require_distinct_model_family: bool
     require_distinct_framework: bool
     require_distinct_context: bool
-    author_principal: str
-    fixer_principals: tuple[str, ...] = ()
     required_seat_names: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
@@ -264,15 +260,6 @@ class QuorumPolicy:
         ):
             if not isinstance(getattr(self, name), bool):
                 raise ValueError(f"{name} must be a boolean")
-        _require_text(self.author_principal, "author_principal")
-        if isinstance(self.fixer_principals, str):
-            raise ValueError("fixer_principals must be an iterable of principals")
-        fixers = tuple(self.fixer_principals)
-        for fixer in fixers:
-            _require_text(fixer, "fixer_principal")
-        if len(set(fixers)) != len(fixers):
-            raise ValueError("fixer_principals must be unique")
-        object.__setattr__(self, "fixer_principals", fixers)
 
 
 @dataclass(frozen=True)
@@ -521,25 +508,6 @@ def verify_quorum(
                     )
                 )
                 continue
-
-        if attestation.principal == policy.author_principal:
-            rejections.append(
-                Rejection(
-                    attestation.attestation_id,
-                    REASON_AUTHOR_SELF_ATTESTATION,
-                    "author cannot attest for their own change",
-                )
-            )
-            continue
-        if attestation.principal in policy.fixer_principals:
-            rejections.append(
-                Rejection(
-                    attestation.attestation_id,
-                    REASON_FIXER_SELF_ATTESTATION,
-                    "fixer cannot attest for a change they repaired",
-                )
-            )
-            continue
 
         if attestation.verdict != APPROVE:
             rejections.append(

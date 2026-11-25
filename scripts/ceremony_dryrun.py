@@ -250,7 +250,6 @@ def rehearse(cosign: str, *, keep: bool = False) -> dict[str, Any]:
             base_sha=BASE,
             head_sha=HEAD,
             required_seats=2,
-            author_principal="agent:author",
             registry_verifier=lambda payload, signature: verify_bytes(
                 cosign, root_key.with_suffix(".pub"), payload, signature
             ),

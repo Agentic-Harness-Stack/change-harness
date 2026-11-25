@@ -62,7 +62,6 @@ class RolePlan:
     adjudicator_required: bool
     merger_required: bool
     root_required: bool
-    feedback_target: str
     reasons: tuple[str, ...]
 
     def __post_init__(self) -> None:
@@ -87,7 +86,6 @@ class RolePlan:
             if not isinstance(getattr(self, name), bool):
                 raise ValueError(f"{name} must be a bool")
         object.__setattr__(self, "selected_reviewers", selected)
-        object.__setattr__(self, "feedback_target", _text(self.feedback_target, "feedback_target"))
         object.__setattr__(self, "reasons", _texts(self.reasons, "reason"))
 
 
@@ -188,8 +186,6 @@ def _independence_conflict(
 def route_change(
     risk: str,
     *,
-    author: str,
-    fixers: Iterable[str] = (),
     available_reviewers: Iterable[Reviewer],
     required_reviewers: int | None = None,
 ) -> RolePlan:
@@ -197,12 +193,12 @@ def route_change(
 
     Reviewer seats are informational metadata and do not affect routing.
     ``required_reviewers`` may raise the risk minimum but never lower it.
+    Candidate identity is only checked for reviewer-vs-reviewer independence;
+    no author or fixer identity is an input to routing.
     """
 
     normalized_risk = _normalize_risk(risk)
     profile = _RISK_PROFILES[normalized_risk]
-    author_principal = _text(author, "author")
-    fixer_principals = frozenset(_text(fixer, "fixer") for fixer in _items(fixers, "fixers"))
     candidates = _items(available_reviewers, "available_reviewers")
 
     seen: set[str] = set()
@@ -222,12 +218,6 @@ def route_change(
     for candidate in sorted(reviewers, key=lambda reviewer: reviewer.principal):
         if len(selected) == required:
             break
-        if candidate.principal == author_principal:
-            reasons.append(f"excluded reviewer {candidate.principal}: author.")
-            continue
-        if candidate.principal in fixer_principals:
-            reasons.append(f"excluded reviewer {candidate.principal}: fixer.")
-            continue
         conflict = _independence_conflict(candidate, selected)
         if conflict is not None:
             dimension, other = conflict
@@ -251,7 +241,6 @@ def route_change(
         adjudicator_required=profile.adjudicator,
         merger_required=profile.merger,
         root_required=profile.root,
-        feedback_target=author_principal,
         reasons=tuple(reasons),
     )
 

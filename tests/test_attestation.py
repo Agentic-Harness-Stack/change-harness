@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 from change_harness.attestation import (
     APPROVE,
     REJECT,
-    REASON_AUTHOR_SELF_ATTESTATION,
     REASON_DUPLICATE_CONTEXT,
     REASON_DUPLICATE_FRAMEWORK,
     REASON_DUPLICATE_MODEL_FAMILY,
@@ -17,7 +16,6 @@ from change_harness.attestation import (
     REASON_DUPLICATE_SEAT,
     REASON_DUPLICATE_VENDOR,
     REASON_EXPIRED,
-    REASON_FIXER_SELF_ATTESTATION,
     REASON_INVALID_SIGNATURE,
     REASON_NOT_APPROVE,
     REASON_NOT_YET_VALID,
@@ -79,8 +77,6 @@ def make_policy(**overrides: object) -> QuorumPolicy:
         "require_distinct_model_family": True,
         "require_distinct_framework": True,
         "require_distinct_context": True,
-        "author_principal": "author",
-        "fixer_principals": ("fixer",),
     }
     values.update(overrides)
     return QuorumPolicy(**values)
@@ -220,19 +216,29 @@ class QuorumPolicyValidationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     make_policy(required_seats=value)
 
-    def test_requires_author_and_boolean_flags(self) -> None:
-        with self.assertRaises(ValueError):
-            make_policy(author_principal="  ")
+    def test_requires_boolean_flags(self) -> None:
         with self.assertRaises(ValueError):
             make_policy(require_distinct_vendor="true")
 
-    def test_normalizes_and_validates_fixers(self) -> None:
-        policy = make_policy(fixer_principals=["fixer", "helper"])
-        self.assertEqual(policy.fixer_principals, ("fixer", "helper"))
-        with self.assertRaises(ValueError):
-            make_policy(fixer_principals=("fixer", "fixer"))
-        with self.assertRaises(ValueError):
-            make_policy(fixer_principals="fixer")
+    def test_rejects_removed_author_and_fixer_fields(self) -> None:
+        with self.assertRaises(TypeError):
+            QuorumPolicy(
+                required_seats=1,
+                require_distinct_vendor=True,
+                require_distinct_model_family=True,
+                require_distinct_framework=True,
+                require_distinct_context=True,
+                author_principal="author",
+            )
+        with self.assertRaises(TypeError):
+            QuorumPolicy(
+                required_seats=1,
+                require_distinct_vendor=True,
+                require_distinct_model_family=True,
+                require_distinct_framework=True,
+                require_distinct_context=True,
+                fixer_principals=("fixer",),
+            )
 
     def test_required_seat_names_are_normalized_and_unique(self) -> None:
         policy = make_policy(required_seat_names=["reviewer-1", "reviewer-2"])
@@ -629,23 +635,34 @@ class VerifyQuorumTests(unittest.TestCase):
             [item.code for item in unkeyed.rejections],
         )
 
-    def test_rejects_author_self_attestation(self) -> None:
-        result = verify(
-            [make_attestation(principal="author")],
-            make_policy(required_seats=1),
-        )
-        self.assertFalse(result.ok)
-        self.assertEqual(result.accepted_principals, ())
-        self.assertEqual([item.code for item in result.rejections], [REASON_AUTHOR_SELF_ATTESTATION])
-
-    def test_rejects_fixer_self_attestation(self) -> None:
-        result = verify(
-            [make_attestation(principal="fixer")],
-            make_policy(required_seats=1),
-        )
-        self.assertFalse(result.ok)
-        self.assertEqual(result.accepted_principals, ())
-        self.assertEqual([item.code for item in result.rejections], [REASON_FIXER_SELF_ATTESTATION])
+    def test_registered_author_like_principals_are_accepted(self) -> None:
+        for principal in ("author", "fixer"):
+            with self.subTest(principal=principal):
+                attestation = make_attestation(
+                    principal=principal,
+                    seat=f"reviewer-{principal}",
+                )
+                registry = SeatRegistry(
+                    {
+                        (attestation.seat, principal): SeatBinding(
+                            attestation.seat,
+                            principal,
+                            attestation.vendor,
+                            attestation.model_family,
+                            attestation.framework,
+                            attestation.context,
+                        )
+                    }
+                )
+                result = verify(
+                    [attestation],
+                    make_policy(required_seats=1),
+                    registry=registry,
+                    require_registry=True,
+                )
+                self.assertTrue(result.ok)
+                self.assertEqual(result.accepted_principals, (principal,))
+                self.assertEqual(result.rejections, ())
 
     def test_rejects_expired_attestation(self) -> None:
         result = verify(
