@@ -10,5 +10,6 @@
 - [Branch hygiene](branch-hygiene.md)
 - [Prior art and standards adoption](prior-art.md)
 - [Upstream adoption](upstream-adoption.md)
+- [Provisioning and onboarding](provisioning-and-onboarding.md)
 
 Historical reviews and smoke reports belong in `docs/reviews/` or `docs/shadow/`, not here.
