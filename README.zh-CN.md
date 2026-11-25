@@ -106,11 +106,16 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 
 ```text
 root/        宪法/信任锚、authority、policy、gate pins（C0）
+gate/        主控 hidden oracle 与生产 Node merge gate（C0）
 spec/v0.1/   JSON Schema
 docs/        RFC、C0/root 设计、review findings、roadmap
 upstream/    上游 pins 与兼容性记录
-src/         CLI skeleton 与结构校验器
-tests/       schema/verifier 测试
+src/         包、CLI 与结构校验器
+tests/       PR 可编辑测试；不承载 hidden oracle
+scripts/     待抽取到 src 的 pinned gate/CI 入口
+tools/       开发者与采用方工具（不是 gate 的家）
+policies/    规范 policy
+profiles/    验证 profile
 .github/     CI 与 CODEOWNERS
 ```
 

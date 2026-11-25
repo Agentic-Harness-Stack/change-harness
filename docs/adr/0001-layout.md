@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted as the target layout; implementation is phased. The current tree remains in place until truth reconciliation and the C0 migration plan are satisfied.
+Accepted as the target layout; implementation is phased. The first Phase 1 slice moved the hidden oracle to `gate/hidden/` and the production Node gate to `gate/github/`; `src`, `scripts`, and `tests` layering remains in place until behavior extraction and the remaining C0 migration land. See `docs/design/repository-layout.md`.
 
 ## Context
 
@@ -15,8 +15,9 @@ Target layout:
 ```text
 src/change_harness/{domain,ports,application,adapters,cli}
 gate/github/              # pinned production Node gate, package.json + tests
+gate/hidden/              # pinned main-controlled hidden oracle; never tests/
 scripts/{ci,ops/root,dev} # thin entrypoints only
-tests/{unit,contract,integration,workflows,package,e2e,fixtures,js}
+tests/{unit,contract,integration,workflows,package,e2e,fixtures} # PR-editable tests
 spec/{README.md,v0.1,conformance}
 docs/{README.md,rfc,adr,design,operations,reviews,reports,releases}
 policies/                 # canonical/self policy
@@ -31,16 +32,17 @@ Rules:
 1. Truth reconciliation precedes any directory move.
 2. Extract behavior into `src` before moving files; keep compatibility facades.
 3. Directory moves are C0/root migrations, not cleanup.
-4. Make gate pin patterns recursive and fail on unpinned new gate files; regenerate `gates.lock` and re-sign the trust policy.
+4. Make gate pin patterns recursive and fail on unpinned new gate files; regenerate `gates.lock`, and re-sign the trust policy only when its key/fingerprint/policy content changes.
 5. Keep `root/authority.yaml` and `root/apps.yaml` as root-owned config; only `*.example.*` moves to `examples/root`.
-6. Node production gates live in `gate/github` (or `scripts/github`), never in a dev-only `tools/` tree.
+6. Node production gates live in `gate/github`, never in a dev-only `tools/` tree.
 7. Do not create empty test directories; add the test target and fixtures first.
-8. No microservices or multi-repository split for v0.1.
+8. Hidden oracle tests live in `gate/hidden/`; `tests/` is PR-editable and must never host them.
+9. No microservices or multi-repository split for v0.1.
 
 ## Phases
 
 - Phase 0: truth/status/ADR/review registry; no file moves.
-- Phase 1: docs/tests/scripts boundaries; extract scripts into `src`; move Node gates with package/tests/pins.
+- Phase 1: docs/tests/scripts boundaries; extract scripts into `src`; move Node gates with package/tests/pins; move the main-controlled oracle to `gate/hidden/`.
 - Phase 2: `src` layering and root/examples separation; compatibility shims; regenerate pins and root signature.
 - Phase 3: packaging/community/CI hardening; install/demo/examples; only then claim community-ready.
 

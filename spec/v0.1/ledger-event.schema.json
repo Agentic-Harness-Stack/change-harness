@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://changeharness.dev/spec/v0.1/ledger-event.schema.json",
   "title": "Ledger Event v0.1",
-  "description": "One hash-chained event appended to ledger/events.jsonl by scripts/merge_pr.mjs. The type-specific fields are required by the allOf rules below.",
+  "description": "One hash-chained event appended to ledger/events.jsonl by gate/github/merge_pr.mjs. The type-specific fields are required by the allOf rules below.",
   "type": "object",
   "additionalProperties": false,
   "required": [

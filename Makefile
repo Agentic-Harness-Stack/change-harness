@@ -30,7 +30,7 @@ validate: install
 	$(PYTHON) -m unittest tests.test_schemas -v
 
 lint:
-	$(PYTHON) -m compileall -q src tests scripts
+	$(PYTHON) -m compileall -q src tests scripts gate
 
 type:
 	@echo "type: no external type checker is pinned; install mypy separately and run it against src/."

@@ -794,7 +794,7 @@ def run_hidden_tests(
     repo: str | Path,
     head: str,
     out: str | Path,
-    tests_dir: str | Path = "hidden_tests",
+    tests_dir: str | Path = "gate/hidden",
     python: str = sys.executable,
     timeout: float = 300.0,
 ) -> dict:
@@ -878,7 +878,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hidden-tests")
     parser.add_argument(
         "--tests-dir",
-        default="hidden_tests",
+        default="gate/hidden",
         help="main-controlled hidden test directory inside --repo",
     )
     parser.add_argument(

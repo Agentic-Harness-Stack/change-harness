@@ -12,7 +12,7 @@
     "root/**",
     ".github/**",
     "scripts/**",
-    "hidden_tests/**",
+    "gate/**",
     "spec/**",
     "policies/**",
     "profiles/**",

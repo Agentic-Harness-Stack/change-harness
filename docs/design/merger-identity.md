@@ -31,7 +31,7 @@ The private key is stored only in Actions secrets and the offline key directory;
 
 ## Merge preconditions
 
-`scripts/merge_pr.mjs` requires:
+`gate/github/merge_pr.mjs` requires:
 
 1. a verify report with `verdict: PASS`;
 2. `consumption.consumed: true`;

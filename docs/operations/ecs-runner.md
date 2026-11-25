@@ -22,7 +22,7 @@ Use the ECS runner for heavy, non-authoritative work only:
 Never run these there:
 
 - the verdict, permit, or merge jobs (`verdict.yml`, `scripts/permit_issue.py`,
-  `scripts/merge_pr.mjs`, `scripts/trusted_evidence.py`);
+  `gate/github/merge_pr.mjs`, `scripts/trusted_evidence.py`);
 - anything with `environment: admission` or a `CHANGE_HARNESS_*` secret;
 - root key ceremony, key generation, signing, or secret provisioning
   (`scripts/bootstrap.py`, `scripts/root_*`);

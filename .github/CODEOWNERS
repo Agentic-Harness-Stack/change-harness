@@ -2,5 +2,8 @@
 /root/ @ralf003
 /.github/ @ralf003
 /spec/ @ralf003
-/core/gate/ @ralf003
+/gate/ @ralf003
+/scripts/ @ralf003
+/policies/ @ralf003
+/profiles/ @ralf003
 /upstream/ @ralf003

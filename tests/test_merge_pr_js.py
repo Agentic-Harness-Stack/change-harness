@@ -37,13 +37,13 @@ def merge_tree_supported() -> bool:
 
 
 class MergePrNodeTests(unittest.TestCase):
-    """Run the Node unit tests for scripts/merge_pr.mjs under make test."""
+    """Run the Node unit tests for gate/github/merge_pr.mjs under make test."""
 
     @unittest.skipUnless(NODE, "node is not installed")
     def test_node_unit_tests_pass(self) -> None:
         root = Path(__file__).resolve().parents[1]
         process = subprocess.run(
-            [NODE, "--test", "tests/js/merge_pr.test.mjs"],
+            [NODE, "--test", "gate/github/tests/merge_pr.test.mjs"],
             cwd=root,
             capture_output=True,
             text=True,
@@ -137,7 +137,7 @@ class MergePrCandidateGateTests(unittest.TestCase):
         return subprocess.run(
             [
                 NODE,
-                str(REPO / "scripts" / "merge_pr.mjs"),
+                str(REPO / "gate" / "github" / "merge_pr.mjs"),
                 "--repo",
                 "example/repo",
                 "--pr",
