@@ -50,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier scripts/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "refs/heads/main" --workflow verdict.yml --run-id "${{ github.run_id }}"
+          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "refs/heads/main" --workflow verdict.yml --run-id "${{ github.run_id }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: evidence-sanitized
@@ -119,7 +119,7 @@ jobs:
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
           PYTHONPATH: src
         run: |
-          python3 scripts/hidden_tests.py --tests-dir hidden_tests --repo . --head "$HEAD" --out "$RUNNER_TEMP/hidden-tests.json"
+          python3 scripts/hidden_tests.py --tests-dir gate/hidden --repo . --head "$HEAD" --out "$RUNNER_TEMP/hidden-tests.json"
       - name: Build the R1 verification report
         if: steps.verify_inputs.outputs.risk != 'R0'
         env:
@@ -365,7 +365,7 @@ jobs:
           EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
           /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/report-signing-config.json" >/dev/null
           COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/report.bundle" --signing-config "$RUNNER_TEMP/report-signing-config.json" "$RUNNER_TEMP/report.json"
-          node scripts/check_run.mjs --report "$RUNNER_TEMP/report.json"
+          node gate/github/check_run.mjs --report "$RUNNER_TEMP/report.json"
 
       - name: Notify author when blocked
         if: always()
@@ -509,4 +509,4 @@ jobs:
           CHANGE_HARNESS_ADJUDICATOR_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
         run: |
           REPORT="$RUNNER_TEMP/verdict-report/report.json"
-          node scripts/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT" --permit "$RUNNER_TEMP/verdict-report/permit.json"
+          node gate/github/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT" --permit "$RUNNER_TEMP/verdict-report/permit.json"

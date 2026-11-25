@@ -399,6 +399,28 @@
       }
     },
     {
+      "id": "c0-gate-hidden",
+      "description": "Hidden oracle files under gate/ are explicitly C0.",
+      "paths": ["gate/hidden/test_invariants.py"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["gate/hidden/test_invariants.py"]
+      }
+    },
+    {
+      "id": "c0-gate-github",
+      "description": "Production Node gate files under gate/github/ are explicitly C0.",
+      "paths": ["gate/github/merge_pr.mjs"],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": ["gate/github/merge_pr.mjs"]
+      }
+    },
+    {
       "id": "markdown-globstar-nested",
       "description": "Deeply nested Markdown matches **/*.md and is R0.",
       "paths": ["deep/nested/README-notes.md"],

@@ -14,7 +14,8 @@ Paths:
 
 - `root/**`, `policies/**`, `profiles/**`, `spec/**`
 - `.github/**` (workflows, actions, ruleset and automation config)
-- `scripts/**` gate and trust entrypoints
+- `gate/**` main-controlled oracle and production merge gate
+- `scripts/**` gate and trust entrypoints pending extraction
 - gate-critical `src/change_harness/*.py`: `verify`, `permit`, `signature`, `policy`, `admission`, `attestation`, `runtime`, `verification`, `roles`, `grants`, `artifact`, `ledger`, `verify_profile`, `intoto`, `dsse`, `identity`
 - `upstream/**`, `root/gates.lock`
 - agent definitions and permission manifests (`.kilo/**`, `kilo.json`)

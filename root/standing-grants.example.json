@@ -7,5 +7,5 @@
   "scopes": [
     {"paths": ["docs/design/**", "docs/reviews/**", "adapters/**"], "risk": "C0-scoped", "required_seats": ["qianwen", "workbuddy"]}
   ],
-  "forbidden_paths": ["root/**", ".github/**", "scripts/**", "src/**", "spec/**", "policies/**"]
+  "forbidden_paths": ["root/**", ".github/**", "scripts/**", "gate/**", "src/**", "spec/**", "policies/**"]
 }

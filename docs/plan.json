@@ -54,7 +54,7 @@
       "status": "done",
       "depends_on": ["A0", "V0"],
       "exit": ["structural-only maps to action_required", "no success without PASS and consumption", "dry-run verified"],
-      "evidence": ["src/change_harness/report.py", "scripts/check_run.mjs", "tests/test_report.py", "PR #7"]
+      "evidence": ["src/change_harness/report.py", "gate/github/check_run.mjs", "tests/test_report.py", "PR #7"]
     },
     {
       "id": "L1",
@@ -108,7 +108,7 @@
       "exit": ["App-owned check-run", "verify report + policy input", "non-required", "no merge"],
       "evidence": [
         "scripts/policy_verify_report.py",
-        "scripts/check_run.mjs",
+        "gate/github/check_run.mjs",
         "check-run 137214970285",
         "app slug change-harness-bot",
         "conclusion action_required"
@@ -173,7 +173,7 @@
       "status": "done",
       "depends_on": ["C0", "T0"],
       "exit": ["adjudicator has no contents write", "merger cannot create verdict", "permit consumption bound to merge"],
-      "evidence": ["root/apps.yaml", "scripts/merge_pr.mjs", "docs/design/merger-identity.md", "auto-merge smoke PR #33", "merge e9a9eec", "PR #49 signed report + auto-merge"]
+      "evidence": ["root/apps.yaml", "gate/github/merge_pr.mjs", "docs/design/merger-identity.md", "auto-merge smoke PR #33", "merge e9a9eec", "PR #49 signed report + auto-merge"]
     },
     {
       "id": "H1",

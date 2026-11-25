@@ -95,7 +95,7 @@ export function defaultCandidateTreeCheck({
 } = {}) {
   const interpreter = python || (process.platform === "win32" ? "python" : "python3");
   const script =
-    scriptPath || fileURLToPath(new URL("../scripts/merge_tree_check.py", import.meta.url));
+    scriptPath || fileURLToPath(new URL("../../scripts/merge_tree_check.py", import.meta.url));
   const args = [script, "--permit", permitPath, "--base", baseSha];
   if (fetch) args.push("--fetch");
   let result;

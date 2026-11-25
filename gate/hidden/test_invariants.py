@@ -23,7 +23,14 @@ from change_harness.verification import (
 )
 from change_harness.verify import verify_documents
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+def _repository_root(start: Path) -> Path:
+    for parent in (start, *start.parents):
+        if (parent / "policies" / "change-harness.policy.json").is_file():
+            return parent
+    raise RuntimeError("cannot locate the change-harness repository root")
+
+
+REPO_ROOT = _repository_root(Path(__file__).resolve().parent)
 POLICY = REPO_ROOT / "policies" / "change-harness.policy.json"
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 C0_ROOT_APPROVAL_ERROR = "C0 change requires root approval"
@@ -120,7 +127,7 @@ class PolicyBoundaryTests(unittest.TestCase):
         self.assertEqual(decision["matched_paths"], [])
 
     def test_hidden_tests_are_c0(self) -> None:
-        path = "hidden_tests/test_invariants.py"
+        path = "gate/hidden/test_invariants.py"
         decision = classify([path], _policy())
 
         self.assertEqual(decision["risk"], "C0")

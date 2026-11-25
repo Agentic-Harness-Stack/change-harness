@@ -23,7 +23,7 @@ import {
   validatePreMerge,
   validatePullState,
   validateReportAndPermit,
-} from "../../scripts/merge_pr.mjs";
+} from "../merge_pr.mjs";
 
 const REPO = "Agentic-Harness-Stack/change-harness";
 const PR = "187";
@@ -260,7 +260,7 @@ test("CLI refuses a direct merge under --require-merge-queue", () => {
     const permitPath = path.join(directory, "permit.json");
     fs.writeFileSync(reportPath, JSON.stringify(makeReport()), "utf8");
     fs.writeFileSync(permitPath, JSON.stringify(makePermit()), "utf8");
-    const script = fileURLToPath(new URL("../../scripts/merge_pr.mjs", import.meta.url));
+    const script = fileURLToPath(new URL("../merge_pr.mjs", import.meta.url));
     const result = spawnSync(
       process.execPath,
       [
@@ -416,7 +416,7 @@ test("CLI R1 dry-run accepts a matching candidate tree check", () => {
   try {
     const checkPath = path.join(directory, "candidate.json");
     fs.writeFileSync(checkPath, JSON.stringify(makeCandidateCheck()), "utf8");
-    const script = fileURLToPath(new URL("../../scripts/merge_pr.mjs", import.meta.url));
+    const script = fileURLToPath(new URL("../merge_pr.mjs", import.meta.url));
     const result = spawnSync(
       process.execPath,
       [script, "--repo", REPO, "--pr", PR, "--report", reportPath, "--permit", permitPath, "--candidate-check", checkPath, "--dry-run"],
@@ -435,7 +435,7 @@ test("CLI R1 dry-run accepts a matching candidate tree check", () => {
 test("CLI R1 refuses by default when the candidate check cannot run", () => {
   const { directory, reportPath, permitPath } = writeMergeFixtures({ risk_class: "R1" });
   try {
-    const script = fileURLToPath(new URL("../../scripts/merge_pr.mjs", import.meta.url));
+    const script = fileURLToPath(new URL("../merge_pr.mjs", import.meta.url));
     const result = spawnSync(
       process.execPath,
       [script, "--repo", REPO, "--pr", PR, "--report", reportPath, "--permit", permitPath, "--dry-run"],
@@ -460,7 +460,7 @@ test("CLI R1 refuses a candidate check for another tree", () => {
       JSON.stringify(makeCandidateCheck({ predicted_tree: OTHER_TREE })),
       "utf8",
     );
-    const script = fileURLToPath(new URL("../../scripts/merge_pr.mjs", import.meta.url));
+    const script = fileURLToPath(new URL("../merge_pr.mjs", import.meta.url));
     const result = spawnSync(
       process.execPath,
       [script, "--repo", REPO, "--pr", PR, "--report", reportPath, "--permit", permitPath, "--candidate-check", checkPath, "--dry-run"],
@@ -476,7 +476,7 @@ test("CLI R1 refuses a candidate check for another tree", () => {
 test("CLI R0 dry-run stays compatible without a candidate tree check", () => {
   const { directory, reportPath, permitPath } = writeMergeFixtures();
   try {
-    const script = fileURLToPath(new URL("../../scripts/merge_pr.mjs", import.meta.url));
+    const script = fileURLToPath(new URL("../merge_pr.mjs", import.meta.url));
     const result = spawnSync(
       process.execPath,
       [script, "--repo", REPO, "--pr", PR, "--report", reportPath, "--permit", permitPath, "--dry-run"],

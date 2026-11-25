@@ -174,10 +174,11 @@ hidden_tests/
   test_r1_guards.py
 ```
 
-The verdict workflow already runs
-`scripts/hidden_tests.py --tests-dir hidden_tests --repo . --head "$HEAD"` and
-compares the reported IDs with a manifest built from the trusted tree. Treat the
-following as required before R1 enforcement:
+The change-harness verdict workflow runs
+`scripts/hidden_tests.py --tests-dir gate/hidden --repo . --head "$HEAD"` and
+compares the reported IDs with a manifest built from the trusted tree. A consumer
+deployment such as doc-harness may keep its own `hidden_tests/` path and must
+pass it explicitly. Treat the following as required before R1 enforcement:
 
 - `CHANGE_HARNESS_REQUIRE_HIDDEN_TESTS=1` in the privileged verifier so a
   missing hidden-test report is a failure, not an option.
@@ -278,8 +279,8 @@ a stop condition, not a warning:
 - a hidden-test report with missing, unexpected, skipped, or failed IDs;
 - a verification report that is absent or not passing;
 - an admission verdict with a missing seat or a placeholder authority hash;
-- a path classified as C0, or a PR that edits `tests/`, `hidden_tests/`,
-  workflows, root files, or the profile to make the gate pass.
+- a path classified as C0, or a PR that edits `tests/`, the main-controlled
+  hidden oracle, workflows, root files, or the profile to make the gate pass.
 
 ### 6. Enforce
 

@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SCAN_DIRS = ("scripts", "src")
+SCAN_DIRS = ("scripts", "src", "gate")
 SUFFIXES = {".py", ".mjs", ".ps1"}
 EXEMPT = {"scripts/doctor.py"}
 FORBIDDEN = ("5871655", "5875157", "184585264", "184683283", "ralf003")

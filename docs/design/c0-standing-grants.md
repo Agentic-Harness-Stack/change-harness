@@ -25,7 +25,7 @@ scopes:
     require_distinct_vendor: true
 forbidden_paths:
   - root/**
-  - core/gate/**
+  - gate/**
   - .github/workflows/**
   - .kilo/agent/**
   - signing keys
