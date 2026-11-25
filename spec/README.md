@@ -25,6 +25,14 @@ without adding a row.
 | `spec/v0.1/ledger-event.schema.json` | One hash-chained event appended to `ledger/events.jsonl`: sequence, previous-text digest, event type, permit and subject binding, report and evidence digests, state, and type-specific merge outcome fields. | `scripts/merge_pr.mjs` (`appendLedgerEvent`). | `scripts/merge_pr.mjs` (`readLedger`); planned consumers are audit export and `ch why` reconstruction. | `schema`, `seq`, `prev`, `type`, `repo`, `pr`, `permit_id`, `base_sha`, `head_sha`, `result_tree_sha`, `report_digest`, `evidence_bundle_digest`, `at`, `state`; `MERGED` adds `consumed_seq` and `merge_commit_sha`; `FAILED` adds `consumed_seq` and `reason` | Implemented | Root principal `@ralf003` (`spec/` is C0). | `tests/test_schemas.py::LedgerEventSchemaTests` validates `CONSUMED`, `MERGED`, and `FAILED` events and rejects missing type-specific fields, an unknown type, a broken `prev` digest, and a missing `seq`. |
 | `spec/v0.1/policy-profile.schema.json` | Policy profile mapping path patterns to risk classes and declaring the default risk, ceilings, test paths, and dependency paths. It is configuration, not a policy decision. | The root policy owner authors `policies/*.policy.json` and `scripts/root_sign_policy.ps1` signs it; no runtime emitter. | `src/change_harness/policy.py` (`load_policy`, `classify`), `scripts/policy_parity.py`, and `scripts/policy_report.py`. | `schema`, `c0`, `r3`, `r2`, `r1`, `r0`, `default_risk` | Input contract | Root principal `@ralf003` (`spec/` is C0). | `tests/test_schemas.py::PolicyProfileSchemaTests` validates every `policies/*.policy.json` and `load_policy`, and rejects a missing `c0`, an unknown `default_risk`, and an unknown field. |
 
+## Why schemas are versioned by path
+
+The `v0.1` directory is deliberate, not legacy layout, and must not be flattened.
+
+- Version is intrinsic to the contract. Each instance carries a const schema discriminator such as `change-harness/policy/v0.1`, and every schema `$id` already pins the version. Removing the directory would not remove the version; it would only make the physical path disagree with the `$id`.
+- Path versioning keeps each release immutable and lets incompatible revisions coexist, so older data and consumers keep validating against their original schema. This is the standard OpenAPI and Kubernetes API approach.
+- A future `v0.2` is added as a sibling directory, never by editing `v0.1` in place.
+
 ## Registry rules
 
 - The registry lists exactly the files matched by `spec/v0.1/*.schema.json`.
