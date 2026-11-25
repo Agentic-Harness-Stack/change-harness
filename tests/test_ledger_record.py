@@ -90,6 +90,32 @@ class LedgerRecordTests(unittest.TestCase):
         self.assertTrue(merged["permit_id"].startswith("root-bypass-42-"))
         self.assertEqual(merged["merge_commit_sha"], MERGE)
 
+    def test_missing_trailing_newline_is_repaired(self) -> None:
+        text = base_ledger().rstrip("\n")
+        updated, _ = ledger_record.record(
+            text,
+            repo="owner/repo",
+            pr=42,
+            merge_commit=MERGE,
+            result_tree=TREE,
+            reason="x",
+            at=AT,
+        )
+        errors, _ = check_ledger_text(updated)
+        self.assertEqual(errors, [])
+
+    def test_empty_ledger_is_refused(self) -> None:
+        with self.assertRaises(ledger_record.RecordError):
+            ledger_record.record(
+                "",
+                repo="owner/repo",
+                pr=42,
+                merge_commit=MERGE,
+                result_tree=TREE,
+                reason="x",
+                at=AT,
+            )
+
     def test_duplicate_merge_is_refused(self) -> None:
         updated, _ = self.run_record()
         with self.assertRaises(ledger_record.RecordError):

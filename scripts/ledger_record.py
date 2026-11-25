@@ -63,6 +63,8 @@ def record(
         if event.get("type") == "MERGED" and event.get("merge_commit_sha") == merge_commit:
             raise RecordError("this merge commit is already recorded")
     lines = [line for line in text.splitlines(keepends=True)]
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] = lines[-1] + "\n"
     permit_id = f"root-bypass-{pr}-{merge_commit[:12]}"
     consumed = _event(
         lines,
