@@ -42,4 +42,14 @@ jobs:
         run: python -c "import sys; print(sys.version)"
       - name: Full test suite on 3.11
         run: PYTHONPATH=src python -m unittest discover -s tests -q
+  ledger-integrity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Fetch the ledger branch
+        run: git fetch --depth=1 origin ledger
+      - name: Check the ledger chain
+        run: |
+          git show origin/ledger:ledger/events.jsonl > "$RUNNER_TEMP/events.jsonl"
+          python3 scripts/check_ledger.py --events "$RUNNER_TEMP/events.jsonl"
 

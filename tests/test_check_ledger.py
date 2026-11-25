@@ -45,14 +45,16 @@ class LedgerIntegrityTests(unittest.TestCase):
         builder = LedgerBuilder()
         builder.add("CONSUMED")
         builder.add("MERGED", consumed_seq=1)
-        self.assertEqual(check_ledger_text(builder.text), [])
+        errors, legacy = check_ledger_text(builder.text)
+        self.assertEqual(errors, [])
+        self.assertEqual(legacy, 0)
 
     def test_edited_line_breaks_the_chain(self) -> None:
         builder = LedgerBuilder()
         builder.add("CONSUMED")
         builder.add("MERGED", consumed_seq=1)
         tampered = builder.text.replace('"pr": 1', '"pr": 2', 1)
-        self.assertTrue(any("prev does not match" in error for error in check_ledger_text(tampered)))
+        self.assertTrue(any("prev does not match" in error for error in check_ledger_text(tampered)[0]))
 
     def test_sequence_gap_is_reported(self) -> None:
         builder = LedgerBuilder()
@@ -67,33 +69,50 @@ class LedgerIntegrityTests(unittest.TestCase):
                 "consumed_seq": 1,
             }
         ) + "\n"
-        self.assertTrue(any("expected 2" in error for error in check_ledger_text(gap)))
+        self.assertTrue(any("expected 2" in error for error in check_ledger_text(gap)[0]))
 
     def test_merge_without_consume_is_reported(self) -> None:
         builder = LedgerBuilder()
         builder.add("MERGED", consumed_seq=1)
-        self.assertTrue(any("missing CONSUMED" in error for error in check_ledger_text(builder.text)))
+        self.assertTrue(any("missing CONSUMED" in error for error in check_ledger_text(builder.text)[0]))
 
     def test_merge_for_another_permit_is_reported(self) -> None:
         builder = LedgerBuilder()
         builder.add("CONSUMED", permit_id="permit-1")
         builder.add("MERGED", permit_id="permit-2", consumed_seq=1)
-        self.assertTrue(any("another permit" in error for error in check_ledger_text(builder.text)))
+        self.assertTrue(any("another permit" in error for error in check_ledger_text(builder.text)[0]))
 
     def test_double_merge_is_reported(self) -> None:
         builder = LedgerBuilder()
         builder.add("CONSUMED")
         builder.add("MERGED", consumed_seq=1)
         builder.add("MERGED", consumed_seq=1)
-        self.assertTrue(any("merges a permit twice" in error for error in check_ledger_text(builder.text)))
+        self.assertTrue(any("merges a permit twice" in error for error in check_ledger_text(builder.text)[0]))
 
     def test_unknown_type_is_reported(self) -> None:
         builder = LedgerBuilder()
         builder.add("APPROVED")
-        self.assertTrue(any("unknown type" in error for error in check_ledger_text(builder.text)))
+        self.assertTrue(any("unknown type" in error for error in check_ledger_text(builder.text)[0]))
 
     def test_empty_ledger_is_reported(self) -> None:
-        self.assertEqual(check_ledger_text(""), ["ledger is empty"])
+        self.assertEqual(check_ledger_text("")[0], ["ledger is empty"])
+
+    def test_legacy_merges_before_the_first_consumed_are_counted(self) -> None:
+        builder = LedgerBuilder()
+        builder.add("MERGED", permit_id="legacy-1")
+        builder.add("MERGED", permit_id="legacy-2")
+        builder.add("CONSUMED", permit_id="permit-1")
+        builder.add("MERGED", permit_id="permit-1", consumed_seq=3)
+        errors, legacy = check_ledger_text(builder.text)
+        self.assertEqual(errors, [])
+        self.assertEqual(legacy, 2)
+
+    def test_merge_without_consumed_seq_after_the_protocol_is_reported(self) -> None:
+        builder = LedgerBuilder()
+        builder.add("CONSUMED", permit_id="permit-1")
+        builder.add("MERGED", permit_id="permit-2")
+        errors, _ = check_ledger_text(builder.text)
+        self.assertTrue(any("without a consumed_seq" in error for error in errors), errors)
 
     def test_cli_exit_codes(self) -> None:
         builder = LedgerBuilder()

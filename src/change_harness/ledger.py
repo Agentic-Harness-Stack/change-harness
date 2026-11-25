@@ -127,7 +127,7 @@ def _sha256_text(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def check_ledger_text(text: str) -> list[str]:
+def check_ledger_text(text: str) -> tuple[list[str], int]:
     """Verify the append-only ledger's chain and event linkage.
 
     Each event's ``prev`` is the sha256 of the file text before that line, so the
@@ -139,6 +139,8 @@ def check_ledger_text(text: str) -> list[str]:
     consumed: dict[int, dict[str, Any]] = {}
     merged: set[str] = set()
     seen_permits: set[str] = set()
+    seen_consumed = False
+    legacy = 0
     running = ""
     for index, line in enumerate(lines, start=1):
         try:
@@ -161,12 +163,21 @@ def check_ledger_text(text: str) -> list[str]:
         if event_type not in EVENT_TYPES:
             errors.append(f"line {index} has unknown type {event_type!r}")
         permit_id = event.get("permit_id")
+        if event_type == "CONSUMED":
+            seen_consumed = True
         if event_type == "CONSUMED" and isinstance(permit_id, str):
             if permit_id in seen_permits:
                 errors.append(f"line {index} consumes an already consumed permit")
             seen_permits.add(permit_id)
             consumed[index] = event
-        if event_type in {"MERGED", "FAILED"}:
+        if event_type == "MERGED" and event.get("consumed_seq") is None:
+            if seen_consumed:
+                errors.append(
+                    f"line {index} merges without a consumed_seq after the protocol began"
+                )
+            else:
+                legacy += 1
+        elif event_type in {"MERGED", "FAILED"}:
             reference = event.get("consumed_seq")
             reference_event = consumed.get(reference) if isinstance(reference, int) else None
             if reference_event is None:
@@ -180,4 +191,4 @@ def check_ledger_text(text: str) -> list[str]:
         running += line
     if not lines:
         errors.append("ledger is empty")
-    return errors
+    return errors, legacy

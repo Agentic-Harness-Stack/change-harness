@@ -49,6 +49,11 @@ the file alone:
   same `permit_id`, and no permit is merged twice.
 
 Exit 0 means consistent, 1 lists the problems, 2 means the file is unreadable.
+The CI job `ledger-integrity` runs it against the `ledger` branch on every PR and
+main push. Events from before the `CONSUMED` protocol began are grandfathered:
+a `MERGED` with no `consumed_seq` is counted as legacy while it precedes the
+first `CONSUMED`, and is an error after it.
+
 Signatures on those events are not verified yet (D-07).
 
 ## Post-merge checks
