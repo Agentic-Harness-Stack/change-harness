@@ -5,7 +5,7 @@ only holds if the result cannot be edited on the way out: stdout is
 self-reported, so this runner reports through a JSON file and records whether
 the unittest machinery changed while the tests ran.
 
-Invoked by ``scripts/hidden_tests.py`` in a ``-S -B -E -P`` subprocess. The
+Invoked by ``scripts/run_admission_tests.py`` in a ``-S -B -E -P`` subprocess. The
 parent requires the expected ids, zero failures, and an untampered result.
 """
 
