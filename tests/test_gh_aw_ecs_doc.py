@@ -32,6 +32,11 @@ REQUIRED_PHRASES = (
     "dry-run",
     "verification",
     "non-claims",
+    "Fargate unsupported for systemd/Docker socket",
+    "Cloud Hypervisor not self-hosted",
+    "no root/App/evidence/permit keys",
+    "signer/merge/verify stay hosted",
+    "runs-on + runs-on-slim",
 )
 
 

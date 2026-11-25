@@ -21,6 +21,13 @@ and the gh-aw self-hosted runner constraints.
 Do not mix topologies in one runner pool. A workflow that selects the ECS pool
 must not silently fall back to a GitHub-hosted runner or to Cloud Hypervisor.
 
+Phase 0 constraints:
+
+- **Fargate unsupported for systemd/Docker socket**: ECS Fargate has no systemd, no Docker socket, no privileged containers, and no host bind mounts.
+- **Cloud Hypervisor not self-hosted**: it is available only on GitHub-hosted Ubuntu x86_64 with `/dev/kvm`; ECS and ARC DinD are not eligible.
+- **No root/App/evidence/permit keys** on the runner; **signer/merge/verify stay hosted**.
+- The runner is non-root and ephemeral, uses `$RUNNER_TEMP`, sets both runs-on + runs-on-slim, and treats firewall/sudo availability as fail closed.
+
 ### 1.1 EC2 Docker
 
 - Use ECS with the EC2 launch type and an Auto Scaling group that keeps one
