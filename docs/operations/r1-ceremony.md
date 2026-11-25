@@ -67,6 +67,11 @@ The tool never reads the private key itself; cosign signs the registry's canonic
 bytes and the tool writes the envelope (`key_id`, base64 `payload`, hex `digest`,
 base64 `value`). The registry digest is unchanged by signing.
 
+`tests/test_r1_ceremony_end_to_end.py` exercises this whole path with injected
+signers: real public-key files, the same envelope, the same verifier, and two
+attestations that satisfy quorum through `check_admission_inputs`. If it passes,
+the format is consistent before any offline step runs.
+
 ## 5. Verify with the public key
 
 ```bash
