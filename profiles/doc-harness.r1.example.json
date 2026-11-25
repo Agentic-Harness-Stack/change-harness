@@ -60,6 +60,17 @@
       "build"
     ],
     "R1": [
+      "tests"
+    ],
+    "R2": [
+      "static",
+      "docs",
+      "lint",
+      "link",
+      "build",
+      "tests"
+    ],
+    "R3": [
       "static",
       "docs",
       "lint",

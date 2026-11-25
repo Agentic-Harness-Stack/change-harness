@@ -345,18 +345,23 @@ class R1DoctorTests(unittest.TestCase):
         self.assertEqual(self.check(result, "r1-ceiling")["status"], "FAIL")
         self.assertIn("R2", self.check(result, "r1-ceiling")["reason"])
 
-    def test_shipped_r1_profile_is_r1_and_r0_profile_stays_r0(self) -> None:
+    def test_shipped_profiles_are_r1_tests_only(self) -> None:
         from change_harness.verification import load_profile
 
         r1 = load_profile(REPO_ROOT / "profiles" / "doc-harness.r1.example.json")
-        r0 = load_profile(REPO_ROOT / "profiles" / "doc-harness.json")
+        shipped = load_profile(REPO_ROOT / "profiles" / "doc-harness.json")
         self.assertEqual(r1.autonomy_ceiling, "R1")
-        self.assertEqual(r0.autonomy_ceiling, "R0")
-        self.assertIn("tests", r1.risks["R1"])
-        self.assertNotIn("tests", r0.risks["R0"])
+        self.assertEqual(shipped.autonomy_ceiling, "R1")
+        self.assertEqual(r1.risks["R1"], ("tests",))
+        self.assertEqual(shipped.risks["R1"], ("tests",))
+        self.assertNotIn("tests", shipped.risks["R0"])
 
-    def test_r0_profile_as_the_canary_profile_fails_ceiling(self) -> None:
-        shutil.copyfile(REPO_ROOT / "profiles" / "doc-harness.json", self.profile)
+    def test_r0_ceiling_as_the_canary_profile_fails_ceiling(self) -> None:
+        data = json.loads(
+            (REPO_ROOT / "profiles" / "doc-harness.json").read_text(encoding="utf-8")
+        )
+        data["autonomy_ceiling"] = "R0"
+        self.profile.write_text(json.dumps(data), encoding="utf-8")
 
         result = self.run_doctor()
 
