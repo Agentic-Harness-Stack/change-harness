@@ -213,7 +213,10 @@ class KeylessSignerTests(unittest.TestCase):
             KeylessSigner(IDENTITY, trusted_root="/roots/trusted_root.json")(b"pae")
         command = runner.commands[0]
         self.assertIn("--trusted-root", command)
-        self.assertEqual(command[command.index("--trusted-root") + 1], "/roots/trusted_root.json")
+        self.assertEqual(
+            Path(command[command.index("--trusted-root") + 1]),
+            Path("/roots/trusted_root.json"),
+        )
 
     def test_rejects_empty_identity(self) -> None:
         with self.assertRaises(KeylessError):
