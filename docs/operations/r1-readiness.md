@@ -64,6 +64,13 @@ ADR 0006: local agent is outside the root/CI signing boundary. Do not run secret
 Every message below is a refusal that is working as intended; the fix is on the
 submitter side unless noted.
 
+**Suite hygiene:** the trusted and hidden suites treat a skipped case as a
+failure, because a skip is how a case disappears from the record. Never use
+`skipUnless` for an optional binary; put that coverage in a dedicated CI job that
+installs the dependency (`ceremony-dryrun` does this for cosign). The trusted run
+executes the base tree, so a skip merged to main blocks every subsequent pull
+request until it is removed.
+
 | Symptom | Cause | Fix |
 |---|---|---|
 | `verdict` check is `failure`, run is `success` | the change is above R0, or touches an R3 path (`docs/design/**`, any `README.md` under a docs index, `docs/status.md`) | get the required review, or split the docs/index change out |
