@@ -56,6 +56,7 @@ GATE_SCRIPT_FILES = (
     "scripts/merge_tree_check.py",
     "scripts/root_decrypt_key.mjs",
     "scripts/root_registry.py",
+    "scripts/reconcile_ledger.py",
     "scripts/root_sign_registry.py",
     "scripts/subject_evidence.py",
     "scripts/root_keygen.mjs",
