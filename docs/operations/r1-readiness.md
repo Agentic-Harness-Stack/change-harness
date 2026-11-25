@@ -57,3 +57,21 @@
 - `check_trust_policy` passes.
 
 ADR 0006: local agent is outside the root/CI signing boundary. Do not run secret bootstrap or root signing from the agent session.
+
+## Common failures
+
+Every message below is a refusal that is working as intended; the fix is on the
+submitter side unless noted.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `verdict` check is `failure`, run is `success` | the change is above R0, or touches an R3 path (`docs/design/**`, any `README.md` under a docs index, `docs/status.md`) | get the required review, or split the docs/index change out |
+| `authorized tree no longer matches the merge result` | main moved after verification, so the predicted merge tree differs from the permit | re-run verification on the new base |
+| `admission inputs authority_set_hash does not match the gate decision` | a sidecar verdict and the gate disagree | regenerate the sidecar from the same registry and attestations |
+| `admission quorum inputs are required` | a quorum-bearing risk arrived without `--admission-inputs` | supply the verdict or run the gate path |
+| `revocation list is required but missing` | non-R0 permit issued without `root/revocations.json` | create the list, or pass `--revocation-digest` |
+| `gate-scripts` / `gate-workflows` failed in `check_trust_policy` | a pinned script or workflow changed without the pin | recompute `root/gates.lock` in the same change |
+| `hidden test environment changed` | a hidden test added a `sys.path` entry or the run was not isolated | remove the path change; hidden tests must run under `-I` |
+| `unittest machinery was modified` | a test patched `unittest`, `builtins.__import__`, or `sys.exit` | remove the patch; the gate will not read a forged run |
+| `line N prev does not match the preceding text` | the ledger file was edited or reordered | restore the file; the ledger is append-only |
+| `permit check_run_id does not match the published verdict` | the permit was issued for a different check-run | re-issue the permit for the current verdict |
