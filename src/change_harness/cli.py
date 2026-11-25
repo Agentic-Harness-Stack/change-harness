@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
-from collections.abc import Sequence
+import os
+import re
+import sys
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import ModuleType
 
 from . import __version__
 from .audit import AuditError, error_document, explain_decision, observe_repo
@@ -42,6 +47,211 @@ def _verify_signature(
     if result.ok:
         return True, []
     return False, [f"{label} signature verification failed: {result.detail}"]
+
+
+_SCRIPT_MODULES: dict[str, ModuleType] = {}
+_REPOSITORY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def _scripts_dir(name: str) -> Path:
+    override = os.environ.get("CHANGE_HARNESS_SCRIPTS")
+    candidates: list[Path] = []
+    if override:
+        candidates.append(Path(override))
+    candidates.append(Path(__file__).resolve().parents[2] / "scripts")
+    for candidate in candidates:
+        if (candidate / f"{name}.py").is_file():
+            return candidate
+    raise FileNotFoundError(
+        f"cannot find {name}.py; run from a change-harness source checkout "
+        "or set CHANGE_HARNESS_SCRIPTS"
+    )
+
+
+def _load_script(name: str) -> ModuleType:
+    cached = _SCRIPT_MODULES.get(name)
+    if cached is not None:
+        return cached
+    path = _scripts_dir(name) / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"change_harness_scripts_{name}", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    _SCRIPT_MODULES[name] = module
+    return module
+
+
+def _bootstrap_argv(args: argparse.Namespace) -> list[str]:
+    argv: list[str] = []
+    for value, flag in (
+        (args.repo, "--repo"),
+        (args.mode, "--mode"),
+        (args.autonomy, "--autonomy"),
+        (args.author, "--author"),
+        (args.reviewers, "--reviewers"),
+        (args.profile, "--profile"),
+        (args.root_mode, "--root"),
+        (args.app_mode, "--app"),
+        (args.runner, "--runner"),
+        (args.ref, "--ref"),
+    ):
+        if value:
+            argv.extend([flag, str(value)])
+    if args.dry_run:
+        argv.append("--dry-run")
+    if args.force:
+        argv.append("--force")
+    return argv
+
+
+def _settings_config_from_file(path: Path):
+    from .github_settings import (
+        REQUIRED_CHECK,
+        ConfigError,
+        SettingsConfig,
+        load_config,
+        parse_yaml,
+    )
+
+    try:
+        return load_config(path)
+    except ConfigError as original:
+        text = path.read_text(encoding="utf-8-sig")
+        raw = parse_yaml(text)
+        if not isinstance(raw, Mapping):
+            raise original
+        repository = raw.get("repo", raw.get("repository"))
+        if not isinstance(repository, str) or not _REPOSITORY_RE.fullmatch(
+            repository.strip()
+        ):
+            raise original
+        checks = raw.get("required_checks")
+        if (
+            isinstance(checks, list)
+            and checks
+            and all(isinstance(item, str) and item.strip() for item in checks)
+        ):
+            required_checks = tuple(
+                dict.fromkeys([item.strip() for item in checks] + [REQUIRED_CHECK])
+            )
+        else:
+            required_checks = (REQUIRED_CHECK,)
+        return SettingsConfig(
+            repository=repository.strip(),
+            required_checks=required_checks,
+        )
+
+
+def _settings_argv(mode: str, args: argparse.Namespace) -> list[str]:
+    argv = [mode, "--config", str(args.config), "--token-env", args.token_env]
+    if args.api_base:
+        argv.extend(["--api-base", args.api_base])
+    if args.json:
+        argv.append("--json")
+    return argv
+
+
+def _consumer_config(root: Path) -> Mapping[str, object]:
+    from .github_settings import ConfigError, parse_yaml
+
+    path = root / "change-harness.yaml"
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return {}
+    try:
+        raw = parse_yaml(text)
+    except ConfigError:
+        return {}
+    return raw if isinstance(raw, Mapping) else {}
+
+
+def _consumer_repo(
+    root: Path, raw: Mapping[str, object], explicit: str | None = None
+) -> str:
+    if explicit:
+        return explicit
+    value = raw.get("repo") or raw.get("repository")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return _load_script("consumer_init").infer_repo(root)
+
+
+def _doctor_profile(root: Path, args: argparse.Namespace, raw: Mapping[str, object]) -> Path:
+    if args.profile:
+        candidate = Path(args.profile)
+        if not candidate.is_absolute():
+            candidate = root / candidate
+        return candidate
+    configured = raw.get("profile")
+    if isinstance(configured, str) and configured and configured != "auto":
+        return root / configured
+    repo = raw.get("repo") or raw.get("repository")
+    name = repo.split("/", 1)[-1] if isinstance(repo, str) and "/" in repo else "change-harness"
+    candidates = (
+        root / "profiles" / f"{name}.json",
+        root / "profiles" / "change-harness.json",
+        root / "change-harness.profile.json",
+        root / ".change-harness" / "profile.json",
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[1]
+
+
+def _run_bootstrap(args: argparse.Namespace) -> int:
+    return _load_script("consumer_init").main(_bootstrap_argv(args))
+
+
+def _run_settings(mode: str, args: argparse.Namespace) -> int:
+    from .github_settings import GitHubSettingsError, main as settings_main
+
+    try:
+        config = _settings_config_from_file(args.config)
+    except (OSError, GitHubSettingsError, ValueError) as exc:
+        print(f"ch {mode}: error: {exc}", file=sys.stderr)
+        return 2
+    return settings_main(_settings_argv(mode, args), settings_config=config)
+
+
+def _run_doctor(args: argparse.Namespace) -> int:
+    root = Path.cwd().resolve()
+    raw = _consumer_config(root)
+    try:
+        repo = _consumer_repo(root, raw, args.repo)
+    except Exception as exc:
+        print(f"ch doctor: error: {exc}", file=sys.stderr)
+        return 2
+    profile = _doctor_profile(root, args, raw)
+    token = os.environ.get(args.token_env)
+    module = _load_script("doctor")
+    # scripts/doctor.py is gate-pinned; override its checkout root for the
+    # consumer instead of editing the pinned script.
+    previous_root = module.REPO_ROOT
+    module.REPO_ROOT = root
+    try:
+        result = module.run_doctor(
+            repo,
+            args.environment,
+            profile,
+            token=token,
+            token_env=args.token_env,
+        )
+    finally:
+        module.REPO_ROOT = previous_root
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(module.render_human(result))
+    return 0 if result["ok"] else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -123,6 +333,62 @@ def build_parser() -> argparse.ArgumentParser:
     consume.add_argument("--permit-public-key-digest", required=True)
     consume.add_argument("--cosign", default="cosign")
 
+    consumer = sub.add_parser(
+        "consumer-apply", help="plan or apply GitHub consumer settings"
+    )
+    consumer.add_argument(
+        "mode", nargs="?", choices=("plan", "apply"), default="plan"
+    )
+    consumer.add_argument("--config", type=Path)
+    consumer.add_argument("--dry-run", action="store_true")
+    consumer.add_argument("--token-env", default="GITHUB_TOKEN")
+    consumer.add_argument("--api-base")
+    consumer.add_argument("--json", action="store_true")
+
+    bootstrap = sub.add_parser(
+        "bootstrap", help="generate thin consumer wiring without calling GitHub"
+    )
+    bootstrap.add_argument("--repo", default=None, help="owner/name (default: git origin)")
+    bootstrap.add_argument(
+        "--mode", choices=("shadow", "enforce"), default=None, help="default: shadow"
+    )
+    bootstrap.add_argument(
+        "--autonomy", choices=("R0", "R1"), default=None, help="default: R0"
+    )
+    bootstrap.add_argument("--author", default=None, help="default: omit and use the PR principal")
+    bootstrap.add_argument("--reviewers", default=None, help="comma-separated reviewers")
+    bootstrap.add_argument("--profile", default=None, help="profile path or auto (default)")
+    bootstrap.add_argument(
+        "--root", dest="root_mode", choices=("existing", "create"), default=None
+    )
+    bootstrap.add_argument(
+        "--app", dest="app_mode", choices=("existing", "create"), default=None
+    )
+    bootstrap.add_argument("--runner", default=None, help="github-hosted or self-hosted:LABEL")
+    bootstrap.add_argument("--ref", default=None, help="audited change-harness SHA or ref")
+    bootstrap.add_argument("--dry-run", action="store_true", help="print the plan only")
+    bootstrap.add_argument("--force", action="store_true", help="overwrite generated files")
+
+    def add_settings_parser(name: str, description: str) -> argparse.ArgumentParser:
+        item = sub.add_parser(name, help=description)
+        item.add_argument(
+            "--config", type=Path, default=Path("change-harness.yaml"),
+            help="consumer configuration (default: ./change-harness.yaml)",
+        )
+        item.add_argument("--token-env", default="GITHUB_TOKEN")
+        item.add_argument("--api-base", default=None)
+        item.add_argument("--json", action="store_true")
+        return item
+
+    add_settings_parser("plan", "plan GitHub settings; never writes (default)")
+    add_settings_parser("apply", "apply GitHub settings explicitly and idempotently")
+
+    doctor = sub.add_parser("doctor", help="read-only readiness check")
+    doctor.add_argument("--repo", default=None, help="owner/name (default: change-harness.yaml or git)")
+    doctor.add_argument("--environment", default="admission")
+    doctor.add_argument("--profile", default=None, help="profile path (default: consumer config)")
+    doctor.add_argument("--token-env", default="GITHUB_TOKEN")
+    doctor.add_argument("--json", action="store_true")
     sub.add_parser("version", help="print the version")
     return parser
 
@@ -263,6 +529,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         print(json.dumps({"ok": True, "passed": result["passed"], "out": str(args.out)}, indent=2))
         return 0 if result["passed"] else 1
+
+    if args.command == "bootstrap":
+        return _run_bootstrap(args)
+
+    if args.command in {"plan", "apply"}:
+        return _run_settings(args.command, args)
+
+    if args.command == "doctor":
+        return _run_doctor(args)
+
+    if args.command == "consumer-apply":
+        from .github_settings import main as settings_main
+
+        settings_argv = [args.mode]
+        if args.config is not None:
+            settings_argv.extend(["--config", str(args.config)])
+        if args.dry_run:
+            settings_argv.append("--dry-run")
+        settings_argv.extend(["--token-env", args.token_env])
+        if args.api_base is not None:
+            settings_argv.extend(["--api-base", args.api_base])
+        if args.json:
+            settings_argv.append("--json")
+        return settings_main(settings_argv)
 
     if args.command == "why":
         try:

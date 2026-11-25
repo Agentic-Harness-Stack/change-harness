@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from change_harness.permit import build_permit
-from change_harness.verify import digest
+from change_harness.verify import admission_quorum_errors, digest
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 REVOCATIONS_SCHEMA = "change-harness/revocations/v0.1"
@@ -57,6 +57,31 @@ def validate_gate_bundle(bundle: dict) -> list[str]:
         for key in ("report_digest", "artifact_digest"):
             if not isinstance(verification.get(key), str) or not verification.get(key):
                 errors.append(f"{risk} change verification report is missing {key}")
+
+    quorum = bundle.get("admission_quorum")
+    if quorum is not None:
+        errors.extend(
+            admission_quorum_errors(quorum, risk_class=risk, admission=admission)
+        )
+    else:
+        accepted = admission.get("accepted_principals")
+        required = admission.get("required_seats")
+        if not isinstance(accepted, list) or not accepted:
+            errors.append(
+                f"{risk} change requires admission_quorum or an equivalent "
+                "gate admission"
+            )
+        elif (
+            isinstance(required, bool)
+            or not isinstance(required, int)
+            or required < 1
+        ):
+            errors.append(f"{risk} change admission has no positive required_seats")
+        elif len(set(accepted)) < required:
+            errors.append(
+                f"{risk} change admission accepted principals do not meet "
+                "required seats"
+            )
     return errors
 
 

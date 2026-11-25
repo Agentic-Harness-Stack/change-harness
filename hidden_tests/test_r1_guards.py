@@ -39,6 +39,8 @@ def _admission(
         "authorizes_merge": False,
         "authority_set_hash": authority,
         "verification_passed": verification_passed,
+        "accepted_principals": ["reviewer-a"],
+        "required_seats": 1,
     }
 
 
@@ -82,6 +84,12 @@ def _bundle(admission: dict[str, Any] | None) -> dict[str, Any]:
             "failed": 0,
             "skipped": 0,
             "test_files_changed": False,
+        },
+        "verification": {
+            "passed": True,
+            "risk": "R1",
+            "report_digest": "sha256:" + "4" * 64,
+            "artifact_digest": "sha256:" + "5" * 64,
         },
         "verdict": "PASS",
     }

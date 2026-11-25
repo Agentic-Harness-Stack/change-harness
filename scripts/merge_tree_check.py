@@ -49,8 +49,14 @@ def _git(git: str, *args: str, runner: Runner) -> subprocess.CompletedProcess:
     return runner([git, *args], capture_output=True, text=True, check=False)
 
 
-def ensure_head(git: str, head: str, remote: str, runner: Runner) -> None:
-    exists = _git(git, "cat-file", "-e", f"{head}^{{commit}}", runner=runner)
+def ensure_commit(
+    git: str,
+    sha: str,
+    remote: str,
+    runner: Runner,
+    label: str,
+) -> None:
+    exists = _git(git, "cat-file", "-e", f"{sha}^{{commit}}", runner=runner)
     if getattr(exists, "returncode", 1) == 0:
         return
     fetched = _git(
@@ -59,11 +65,15 @@ def ensure_head(git: str, head: str, remote: str, runner: Runner) -> None:
         "--no-tags",
         "--depth=1",
         remote,
-        head,
+        sha,
         runner=runner,
     )
     if getattr(fetched, "returncode", 1) != 0:
-        raise MergeTreeError("cannot fetch the authorized head commit")
+        raise MergeTreeError(f"cannot fetch the {label} commit")
+
+
+def ensure_head(git: str, head: str, remote: str, runner: Runner) -> None:
+    ensure_commit(git, head, remote, runner, "authorized head")
 
 
 def predict_tree(git: str, base: str, head: str, runner: Runner) -> str:
@@ -97,11 +107,13 @@ def check(
     run = runner or subprocess.run
     head, expected = load_permit(permit)
     if fetch:
-        ensure_head(git, head, remote, run)
+        ensure_commit(git, head, remote, run, "head")
+        ensure_commit(git, base, remote, run, "base")
     else:
-        exists = _git(git, "cat-file", "-e", f"{head}^{{commit}}", runner=run)
-        if getattr(exists, "returncode", 1) != 0:
-            raise MergeTreeError("head commit is absent; run with --fetch")
+        for label, sha in (("head", head), ("base", base)):
+            exists = _git(git, "cat-file", "-e", f"{sha}^{{commit}}", runner=run)
+            if getattr(exists, "returncode", 1) != 0:
+                raise MergeTreeError(f"{label} commit is absent; run with --fetch")
     predicted = predict_tree(git, base, head, run)
     return {
         "ok": predicted == expected,

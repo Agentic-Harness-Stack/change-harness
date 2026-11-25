@@ -72,6 +72,8 @@ def _bundle(risk: str = "R1") -> dict:
             "authorizes_merge": False,
             "authority_set_hash": "sha256:" + "a" * 64,
             "verification_passed": True,
+            "accepted_principals": ["reviewer-a"],
+            "required_seats": 1,
         },
         "ci_oidc": {
             "issuer": "https://token.actions.githubusercontent.com",
@@ -97,6 +99,12 @@ def _bundle(risk: str = "R1") -> dict:
             "failed": 0,
             "skipped": 0,
             "test_files_changed": False,
+        },
+        "verification": {
+            "passed": True,
+            "risk": risk,
+            "report_digest": "sha256:" + "4" * 64,
+            "artifact_digest": "sha256:" + "5" * 64,
         },
         "verdict": "PASS",
     }

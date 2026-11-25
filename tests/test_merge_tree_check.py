@@ -75,6 +75,9 @@ class MergeTreeCheckTests(unittest.TestCase):
         )
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["predicted_tree"], self.head_tree)
+        self.assertEqual(result["authorized_tree"], self.head_tree)
+        self.assertEqual(result["base"], self.base)
+        self.assertEqual(result["head"], self.head)
 
     def test_main_moving_changes_the_predicted_tree(self) -> None:
         (self.repo / "other.txt").write_text("other\n", encoding="utf-8")
@@ -91,6 +94,8 @@ class MergeTreeCheckTests(unittest.TestCase):
         )
         self.assertFalse(result["ok"])
         self.assertNotEqual(result["predicted_tree"], self.head_tree)
+        self.assertEqual(result["authorized_tree"], self.head_tree)
+        self.assertNotEqual(result["predicted_tree"], result["authorized_tree"])
 
     def test_conflict_is_an_error(self) -> None:
         git(self.repo, "checkout", "feature")
@@ -126,6 +131,17 @@ class MergeTreeCheckTests(unittest.TestCase):
                 ),
             )
 
+    def test_missing_base_without_fetch_is_an_error(self) -> None:
+        self.write_permit(self.head, self.head_tree)
+        with self.assertRaises(merge_tree_check.MergeTreeError):
+            merge_tree_check.check(
+                permit=self.permit,
+                base="1" * 40,
+                runner=lambda argv, **kwargs: subprocess.run(
+                    argv, cwd=self.repo, **kwargs
+                ),
+            )
+
     def test_cli_returns_one_on_mismatch(self) -> None:
         (self.repo / "other.txt").write_text("other\n", encoding="utf-8")
         git(self.repo, "add", ".")
@@ -147,6 +163,10 @@ class MergeTreeCheckTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("re-run verification", result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertFalse(payload["ok"], payload)
+        self.assertEqual(payload["authorized_tree"], self.head_tree)
+        self.assertNotEqual(payload["predicted_tree"], payload["authorized_tree"])
 
 
 if __name__ == "__main__":

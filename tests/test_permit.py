@@ -40,6 +40,14 @@ class PermitTests(unittest.TestCase):
         self.assertIn("admission_digest", permit)
         self.assertIn("admission_ok", permit)
 
+    def test_permit_risk_class_is_bound_for_candidate_gate(self) -> None:
+        for risk in ("R0", "R1"):
+            with self.subTest(risk=risk):
+                bundle = make_bundle()
+                bundle["policy"]["risk_class"] = risk
+                permit = build_permit(bundle, now=NOW)
+                self.assertEqual(permit["risk_class"], risk)
+
     def test_verification_binding(self) -> None:
         bundle = make_bundle()
         bundle["verification"] = {
@@ -299,6 +307,26 @@ class PermitTests(unittest.TestCase):
         )
         self.assertEqual(permit["verification_digest"], "sha256:" + "7" * 64)
         self.assertEqual(permit["artifact_digest"], "sha256:" + "8" * 64)
+
+    def test_admission_quorum_digest_is_bound(self) -> None:
+        quorum = {
+            "verdict_digest": "sha256:" + "b" * 64,
+            "authority_set_hash": "sha256:" + "a" * 64,
+            "attestation_set_digest": "sha256:" + "c" * 64,
+            "registry_digest": "sha256:" + "d" * 64,
+            "accepted_principals": ["agent:alpha"],
+            "required_seats": 1,
+        }
+        bundle = make_bundle()
+        bundle["admission_quorum"] = quorum
+        permit = build_permit(bundle, now=NOW)
+        self.assertEqual(permit["admission_quorum_digest"], digest(quorum))
+
+    def test_malformed_admission_quorum_is_rejected(self) -> None:
+        bundle = make_bundle()
+        bundle["admission_quorum"] = "not-an-object"
+        with self.assertRaises(ValueError):
+            build_permit(bundle, now=NOW)
 
 
 if __name__ == "__main__":

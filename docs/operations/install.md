@@ -1,0 +1,184 @@
+# Install Change Harness
+
+Status: current install path (2026-11-25). Scope: install the `change-harness`
+package and its `ch` command in a local checkout or on an ECS runner without
+setting `PYTHONPATH`.
+
+Change Harness requires **Python 3.12 or newer**. `pip` refuses the package on
+3.11 and older. The test suite is standard-library `unittest`; no test
+dependency is required.
+
+## Local install
+
+From the repository root:
+
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e .
+ch --help
+ch version
+```
+
+On Windows PowerShell the activation command is:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -e .
+ch --help
+ch version
+```
+
+`pip install -e .` installs the editable package and the `ch` console script
+declared in `pyproject.toml`. The script runs `change_harness.cli:main`; it is
+the same entry point as `python -m change_harness.cli`.
+
+The optional `bootstrap` extra is needed only for a live secret upload, which is
+operator-only (see [Privileged bootstrap](#privileged-bootstrap-is-not-ch-bootstrap)):
+
+```bash
+python -m pip install -e ".[bootstrap]"
+```
+
+The `dev` and `test` extras are declared but intentionally empty: the tests use
+only the standard library, and no linter or type checker is pinned. Install your
+own tooling separately if you want it.
+
+## ECS install
+
+A Python 3.12 interpreter must exist in the task image. Many Linux images still
+ship Python 3.10 or 3.11 as `python3`, which is below the package minimum.
+Install 3.12 explicitly, create a dedicated virtual environment, and install
+from the pinned checkout:
+
+```bash
+# Ubuntu 22.04 example; use the package source approved for your image.
+sudo apt-get update
+sudo apt-get install -y python3.12 python3.12-venv
+python3.12 -m venv /opt/change-harness/venv
+/opt/change-harness/venv/bin/python -m pip install --upgrade pip
+/opt/change-harness/venv/bin/python -m pip install -e /opt/change-harness/src
+/opt/change-harness/venv/bin/ch --help
+/opt/change-harness/venv/bin/ch version
+```
+
+Use the absolute `ch` path in a runner job when the virtual environment is not
+activated. If the image already has Python 3.12 and `venv`, skip the OS package
+step. Do not install into the system interpreter; use the virtual environment.
+
+The ECS runner remains untrusted, ephemeral compute. Do not put
+`CHANGE_HARNESS_*` values, GitHub App keys, signing keys, or any secret in the
+image, the job environment, or the virtual environment. See the
+[ECS runner runbook](ecs-runner.md) for the trust boundary and labels.
+
+An installed distribution also gets a read-only copy of the reference material
+under `<python-prefix>/share/change-harness/`:
+
+```text
+share/change-harness/policies/   reference policies
+share/change-harness/profiles/   verification profiles
+share/change-harness/spec/       schemas and conformance fixtures
+```
+
+The repository checkout remains the source of truth. Use the installed copy for
+an installed CLI or a runner without a checkout; do not edit it. The package
+itself also ships `change_harness/py.typed` for type checkers.
+
+Verify the package data from Python:
+
+```bash
+python -c "import importlib.resources as r; print(r.files('change_harness').joinpath('py.typed').is_file())"
+python -m pip show -f change-harness
+```
+
+The first command prints `True`; the second lists the installed files, including
+the `share/change-harness` data.
+
+## Zero-flag bootstrap
+
+After install, from the target repository root:
+
+```bash
+ch bootstrap
+```
+
+With no flags, `ch bootstrap` is the zero-required-parameter consumer
+onboarding path. It infers the GitHub `owner/name` repository from the git
+remote, defaults to `mode: shadow` and `autonomy: R0`, and writes the thin
+workflow callers, `change-harness.yaml`, a verification-profile skeleton,
+`change-harness.ownership.yaml`, and ownership candidates. It does not call the
+network, change GitHub settings, or handle key material.
+
+Preview without writing, then review the generated files:
+
+```bash
+ch bootstrap --dry-run
+```
+
+Raise the mode only after the adoption review:
+
+```bash
+ch bootstrap --mode enforce --autonomy R1 --reviewers reviewer-a,reviewer-b
+```
+
+`--mode enforce` and `--autonomy R1` require reviewers. Existing custom files
+and profiles are preserved unless `--force` is passed. The exact writes and
+refusals are the `scripts/consumer_init.py` contract; at a source-checkout HEAD
+that does not yet expose the `ch bootstrap` subcommand, run
+`python3 scripts/consumer_init.py` with the same flags.
+
+### Privileged bootstrap is not `ch bootstrap`
+
+`ch bootstrap` onboards a consumer repository. It is unrelated to
+`scripts/bootstrap.py`, the operator-only script that creates the GitHub
+`admission` environment and uploads environment secrets. That script requires a
+GitHub token, a secret source, and PyNaCl; it must run from a separate trusted
+operator session, never from a local agent session. See
+[bootstrap.md](bootstrap.md).
+
+## Makefile targets
+
+The Makefile uses `$(PYTHON)` (default `python3`) and installs the package
+instead of setting `PYTHONPATH`:
+
+```bash
+make install    # python3 -m pip install -e .
+make test       # install, then run the full stdlib unittest suite
+make runtime    # install, then run tests.test_runtime
+make validate   # install, then run tests.test_schemas
+make lint       # dependency-free compileall over src, tests, scripts
+make type       # dependency-free compile check; no type checker pinned
+```
+
+On Windows or when only `python` is on `PATH`, override the interpreter:
+
+```powershell
+make test PYTHON=python
+```
+
+For an offline install, install `setuptools` and `wheel` into the environment
+first and run pip with `--no-build-isolation`:
+
+```bash
+python -m pip install setuptools wheel
+make install INSTALL_ARGS=--no-build-isolation
+```
+
+## Troubleshooting
+
+- **`ModuleNotFoundError: change_harness`**: the package is not installed in the
+  interpreter that runs the command. Activate the virtual environment, or run
+  `python -m pip install -e .` with the same interpreter as `ch`.
+- **`ch` is not found**: the virtual environment is not active. Use the absolute
+  `<venv>/bin/ch` path, or run `python -m change_harness.cli --help`.
+- **`requires-python` error**: `python3` is older than 3.12. Check
+  `python3 --version`, install 3.12, and recreate the virtual environment.
+- **`pip` installs elsewhere**: run `python -m pip` rather than a bare `pip` so
+  the install lands in the interpreter you intend to use.
+- **A data file is missing after install**: run
+  `python -m pip show -f change-harness` and confirm the
+  `share/change-harness/...` entries. A source checkout still has the
+  authoritative files under `policies/`, `profiles/`, and `spec/`.

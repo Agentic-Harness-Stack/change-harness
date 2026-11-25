@@ -10,6 +10,26 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 authors = [{name = "ralf003"}]
+keywords = [
+  "agents",
+  "admission-control",
+  "provenance",
+  "supply-chain",
+  "policy",
+  "signing",
+]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Software Development :: Quality Assurance",
+  "Typing :: Typed",
+]
 dependencies = []
 classifiers = [
   "Programming Language :: Python :: 3",
@@ -19,10 +39,46 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+# PyNaCl is imported only by the optional GitHub environment bootstrap uploader.
 bootstrap = ["PyNaCl>=1.5"]
+# The test suite uses only the standard library; install the base package to run it.
+test = []
+# Developer tooling is intentionally not pinned here. Use the base package plus
+# the standard-library tests, or install your own linter/type checker separately.
+dev = []
 
 [project.scripts]
 ch = "change_harness.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/Agentic-Harness-Stack/change-harness"
+Documentation = "https://github.com/Agentic-Harness-Stack/change-harness/tree/main/docs"
+Repository = "https://github.com/Agentic-Harness-Stack/change-harness"
+Issues = "https://github.com/Agentic-Harness-Stack/change-harness/issues"
+Changelog = "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/CHANGELOG.md"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["change_harness*"]
+
+[tool.setuptools.package-data]
+change_harness = ["py.typed"]
+
+# Ship the reference policies, profiles, and schemas with the installed
+# distribution. They remain source-of-truth files in the repository checkout;
+# this installs a read-only copy under <prefix>/share/change-harness for an
+# installed CLI or an ECS runner that does not have the checkout.
+[tool.setuptools.data-files]
+"share/change-harness/policies" = ["policies/*.json"]
+"share/change-harness/policies/parity" = ["policies/parity/*.json"]
+"share/change-harness/profiles" = ["profiles/*.json"]
+"share/change-harness/spec" = [
+  "spec/*.md",
+  "spec/*.json",
+]
+"share/change-harness/spec/v0.1" = ["spec/v0.1/*.json"]
+"share/change-harness/spec/conformance" = ["spec/conformance/*.md"]
+"share/change-harness/spec/conformance/fixtures" = [
+  "spec/conformance/fixtures/*.json",
+  "spec/conformance/fixtures/*.md",
+]
