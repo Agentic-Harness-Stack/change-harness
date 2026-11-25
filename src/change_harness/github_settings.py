@@ -1068,6 +1068,7 @@ def main(
     environ: Mapping[str, str] | None = None,
     output: Any = None,
     error: Any = None,
+    settings_config: SettingsConfig | None = None,
 ) -> int:
     args = build_parser().parse_args(list(argv) if argv is not None else None)
     out = output if output is not None else sys.stdout
@@ -1075,7 +1076,11 @@ def main(
     environment = os.environ if environ is None else environ
     mode = "plan" if args.dry_run else args.mode
     try:
-        config = load_config(args.config)
+        config = (
+            settings_config
+            if settings_config is not None
+            else load_config(args.config)
+        )
         token = environment.get(args.token_env)
         if not token:
             raise GitHubSettingsError(
