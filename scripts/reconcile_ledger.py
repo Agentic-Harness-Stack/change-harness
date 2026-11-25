@@ -64,22 +64,30 @@ def reconcile(
     git: str = "git",
     limit: int | None = None,
 ) -> dict[str, object]:
-    merged = {
-        event.get("merge_commit_sha")
-        for _index, event, _line in parse_events(events_text)
-        if event.get("type") == "MERGED"
-    }
+    merged: dict[str, str] = {}
+    for _index, event, _line in parse_events(events_text):
+        if event.get("type") != "MERGED":
+            continue
+        sha = event.get("merge_commit_sha")
+        permit_id = event.get("permit_id")
+        if isinstance(sha, str):
+            authority = "bypass" if str(permit_id).startswith("root-bypass-") else "gate"
+            merged[sha] = authority
     merges = squash_merges(repo=repo, branch=branch, git=git, limit=limit)
-    recorded = [item for item in merges if item["sha"] in merged]
+    gate = [item for item in merges if merged.get(item["sha"]) == "gate"]
+    bypass = [item for item in merges if merged.get(item["sha"]) == "bypass"]
     unrecorded = [item for item in merges if item["sha"] not in merged]
     total = len(merges)
     return {
-        "schema": "change-harness/ledger-reconcile/v0.1",
+        "schema": "change-harness/ledger-reconcile/v0.2",
         "branch": branch,
         "squash_merges": total,
-        "recorded": len(recorded),
+        "recorded": len(gate) + len(bypass),
+        "gate_authorized": len(gate),
+        "bypass_recorded": len(bypass),
         "unrecorded": len(unrecorded),
-        "gate_authorized_ratio": round(len(recorded) / total, 4) if total else None,
+        "gate_authorized_ratio": round(len(gate) / total, 4) if total else None,
+        "bypass_ratio": round(len(bypass) / total, 4) if total else None,
         "unrecorded_commits": unrecorded[:20],
     }
 
