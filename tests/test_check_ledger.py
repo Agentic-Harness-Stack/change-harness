@@ -76,6 +76,12 @@ class LedgerAnchorTests(unittest.TestCase):
         errors = check_ledger.verify_anchors(text, repo=self.repo, branch="main")
         self.assertTrue(any("not on main" in error for error in errors), errors)
 
+    def test_unknown_branch_is_reported(self) -> None:
+        text = self.ledger_with_anchor(self.sha, self.tree)
+        errors = check_ledger.verify_anchors(text, repo=self.repo, branch="origin/absent")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("not available", errors[0])
+
     def test_legacy_event_without_anchor_is_ignored(self) -> None:
         builder = LedgerBuilder()
         builder.add("MERGED", permit_id="legacy-1")
