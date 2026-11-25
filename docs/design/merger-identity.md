@@ -36,7 +36,8 @@ The private key is stored only in Actions secrets and the offline key directory;
 1. a verify report with `verdict: PASS`;
 2. `consumption.consumed: true`;
 3. report head equal to the current PR head;
-4. a successful `change-harness/verdict` check produced by app id `5871655`;
+4. a successful `change-harness/verdict` check produced by the configured
+   adjudicator App (`CHANGE_HARNESS_ADJUDICATOR_APP_ID`);
 5. for non-R0 permits, a pre-merge predicted-tree check whose base is the
    current main, whose head is the authorized head, and whose predicted and
    authorized trees equal `result_tree_sha`; a missing, malformed, stale, or

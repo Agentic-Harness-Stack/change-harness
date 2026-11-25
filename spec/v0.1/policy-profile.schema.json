@@ -19,8 +19,38 @@
     "r2": {"$ref": "#/$defs/pathList"},
     "r1": {"$ref": "#/$defs/pathList"},
     "r0": {"$ref": "#/$defs/pathList"},
+    "source_paths": {"$ref": "#/$defs/pathList"},
     "test_paths": {"$ref": "#/$defs/pathList"},
-    "dependency_paths": {"$ref": "#/$defs/pathList"}
+    "dependency_paths": {"$ref": "#/$defs/pathList"},
+    "source_risk": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+    "test_risk": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+    "packages": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "roots": {"$ref": "#/$defs/pathList"},
+        "source_globs": {"$ref": "#/$defs/pathList"},
+        "test_globs": {"$ref": "#/$defs/pathList"},
+        "build_config_globs": {"$ref": "#/$defs/pathList"},
+        "dependency_globs": {"$ref": "#/$defs/pathList"},
+        "source_risk": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+        "test_risk": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+        "build_config_risk": {"enum": ["R0", "R1", "R2", "R3", "C0"]},
+        "dependency_risk": {"enum": ["R0", "R1", "R2", "R3", "C0"]}
+      }
+    },
+    "protected_paths": {"$ref": "#/$defs/pathList"},
+    "truth_paths": {"$ref": "#/$defs/pathList"},
+    "extends": {
+      "oneOf": [
+        {"type": "string", "minLength": 1},
+        {"$ref": "#/$defs/pathList"}
+      ]
+    },
+    "risk_overrides": {
+      "type": "object",
+      "additionalProperties": {"enum": ["R0", "R1", "R2", "R3", "C0"]}
+    }
   },
   "$defs": {
     "pathList": {

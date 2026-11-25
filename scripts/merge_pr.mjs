@@ -484,6 +484,10 @@ async function main() {
     candidateCheckPath,
   });
 
+  const expectedCheckAppId = Number(process.env.CHANGE_HARNESS_ADJUDICATOR_APP_ID || 0);
+  if (!Number.isSafeInteger(expectedCheckAppId) || expectedCheckAppId <= 0) {
+    refuse("CHANGE_HARNESS_ADJUDICATOR_APP_ID is required to identify the App-owned verdict");
+  }
   const checksResponse = await fetch(
     `${apiBase}/repos/${repo}/commits/${head}/check-runs?check_name=change-harness/verdict&per_page=100`,
     { headers },
@@ -493,7 +497,7 @@ async function main() {
   const verdict = (checks.check_runs || []).find(
     (run) =>
       run.name === "change-harness/verdict" &&
-      run.app?.id === 5871655 &&
+      run.app?.id === expectedCheckAppId &&
       run.conclusion === "success" &&
       run.external_id === report.external_id,
   );

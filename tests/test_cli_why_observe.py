@@ -24,6 +24,17 @@ PROFILE = ROOT / "profiles" / "change-harness.json"
 FUTURE = "2099-01-01T00:00:00Z"
 
 
+def restricted_profile(directory: Path) -> Path:
+    data = json.loads(PROFILE.read_text(encoding="utf-8"))
+    data["autonomy_ceiling"] = "R0"
+    data["risks"] = {
+        key: value for key, value in data["risks"].items() if key in {"R0", "R1"}
+    }
+    path = directory / "profile-restricted.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
 def documents(risk: str = "R0") -> tuple[dict, dict]:
     bundle = make_bundle()
     bundle["policy"]["risk_class"] = risk
@@ -304,6 +315,7 @@ class WhyTests(unittest.TestCase):
         self.assertIn("no changed paths", result["errors"][0])
 
     def test_why_profile_block_is_blocked(self) -> None:
+        profile = restricted_profile(self.directory)
         code, result = run_cli(
             [
                 "why",
@@ -311,7 +323,7 @@ class WhyTests(unittest.TestCase):
                 "--policy",
                 POLICY,
                 "--profile",
-                PROFILE,
+                profile,
                 "--path",
                 "tests/test_new.py",
             ]
@@ -376,6 +388,7 @@ class ObserveTests(unittest.TestCase):
             for path in repo.rglob("*")
             if path.is_file() and ".git" not in path.parts
         }
+        profile = restricted_profile(self.directory)
 
         code, result = run_cli(
             [
@@ -385,7 +398,7 @@ class ObserveTests(unittest.TestCase):
                 "--policy",
                 POLICY,
                 "--profile",
-                PROFILE,
+                profile,
                 "--base",
                 "main",
             ]
@@ -444,6 +457,7 @@ class ObserveTests(unittest.TestCase):
         commit_change(
             repo, "src/change_harness/ordinary.py", "value = 1\n", "change"
         )
+        profile = restricted_profile(self.directory)
         code, result = run_cli(
             [
                 "observe",
@@ -452,7 +466,7 @@ class ObserveTests(unittest.TestCase):
                 "--policy",
                 POLICY,
                 "--profile",
-                PROFILE,
+                profile,
                 "--base",
                 "main",
             ]

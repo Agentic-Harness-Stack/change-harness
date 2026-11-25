@@ -284,6 +284,7 @@ def _module_for_test_id(test_id: str, manifest: TestManifest) -> str:
 _REPORTER_SOURCE = r'''
 from __future__ import annotations
 
+import builtins
 import importlib
 import json
 import os
@@ -297,6 +298,53 @@ _TEST_RESULT = unittest.TestResult
 _TEST_SUITE = unittest.TestSuite
 _TEST_LOADER = unittest.TestLoader
 _TEST_CASE_RUN = unittest.TestCase.run
+_CAPTURED = {
+    "TestCase.run": unittest.TestCase.run,
+    "TestResult.startTest": unittest.TestResult.startTest,
+    "TestResult.addSuccess": unittest.TestResult.addSuccess,
+    "TestResult.addFailure": unittest.TestResult.addFailure,
+    "TestResult.addError": unittest.TestResult.addError,
+    "TestLoader.discover": unittest.TestLoader.discover,
+    "builtins.__import__": builtins.__import__,
+    "sys.exit": sys.exit,
+}
+_BASELINE_PATH = tuple(sys.path)
+_BASELINE_MODULES = frozenset(sys.modules)
+
+
+def _current():
+    return {
+        "TestCase.run": unittest.TestCase.run,
+        "TestResult.startTest": unittest.TestResult.startTest,
+        "TestResult.addSuccess": unittest.TestResult.addSuccess,
+        "TestResult.addFailure": unittest.TestResult.addFailure,
+        "TestResult.addError": unittest.TestResult.addError,
+        "TestLoader.discover": unittest.TestLoader.discover,
+        "builtins.__import__": builtins.__import__,
+        "sys.exit": sys.exit,
+    }
+
+
+def _tampered():
+    current = _current()
+    return [name for name, original in _CAPTURED.items() if current[name] is not original]
+
+
+def _path_additions(run_dir, head_src):
+    expected = {run_dir, head_src}
+    return [
+        entry
+        for entry in sys.path
+        if entry not in _BASELINE_PATH and entry not in expected
+    ]
+
+
+def _foreign_modules():
+    return sorted(
+        name
+        for name in set(sys.modules) - _BASELINE_MODULES
+        if name in {"sitecustomize", "usercustomize"}
+    )
 
 
 def _flatten(suite):
@@ -344,6 +392,10 @@ def main():
         "expected_failures": 0,
         "unexpected_successes": 0,
         "detail": "",
+        "isolated": bool(sys.flags.isolated),
+        "tampered": [],
+        "path_additions": [],
+        "foreign_modules": [],
     }
     try:
         if run_dir not in sys.path:
@@ -370,7 +422,7 @@ def main():
                 "loaded test id mismatch: " + case.id() + " != " + expected_id
             )
         result = _TEST_RESULT()
-        _TEST_CASE_RUN(case, result)
+        suite.run(result)
         record.update(
             {
                 "tests_run": result.testsRun,
@@ -413,6 +465,9 @@ def main():
     except BaseException as exc:
         record["outcome"] = "error"
         record["detail"] = _failure_detail(exc)
+    record["tampered"] = _tampered()
+    record["path_additions"] = _path_additions(run_dir, head_src)
+    record["foreign_modules"] = _foreign_modules()
     _write_report(report_path, record)
     return 0 if record["outcome"] == "passed" else 1
 
@@ -435,6 +490,14 @@ def _validate_case_report(payload: object, *, nonce: str, test_id: str) -> list[
     outcome = payload.get("outcome")
     if outcome not in {"passed", "failed", "skipped", "error"}:
         errors.append("hidden reporter outcome is invalid")
+    if payload.get("isolated") is not True:
+        errors.append("hidden reporter did not run in an isolated interpreter")
+    for key in ("tampered", "path_additions", "foreign_modules"):
+        value = payload.get(key, [])
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) and item for item in value
+        ):
+            errors.append(f"hidden reporter {key} is invalid")
     module_ids = payload.get("module_ids")
     if not isinstance(module_ids, list) or not all(
         isinstance(item, str) and _valid_test_id(item) for item in module_ids
@@ -494,7 +557,7 @@ def _run_case(
         "head_src": str(worktree / "src"),
         "report_path": str(report_path),
     }
-    argv = [python, "-S", "-B", "-P", "-c", _REPORTER_SOURCE, test_id]
+    argv = [python, "-I", "-S", "-B", "-P", "-c", _REPORTER_SOURCE, test_id]
     try:
         completed = subprocess.run(
             argv,
@@ -589,12 +652,15 @@ def _execute(
 
         report_dir = Path(tmp) / "reports"
         report_dir.mkdir()
-        report["command"] = [python, "-S", "-B", "-P", "-c", "<hidden-reporter>"]
+        report["command"] = [python, "-I", "-S", "-B", "-P", "-c", "<hidden-reporter>"]
         report["per_test_subprocesses"] = len(manifest.ids)
         deadline = time.monotonic() + timeout
         discovered: set[str] = set()
         logs: list[str] = []
         returncodes: list[int] = []
+        tampered: set[str] = set()
+        path_additions: set[str] = set()
+        foreign_modules: set[str] = set()
         passed = 0
         failed = 0
         skipped = 0
@@ -632,6 +698,9 @@ def _execute(
                 failed = max(failed, 1)
                 continue
             discovered.update(payload["module_ids"])
+            tampered.update(payload.get("tampered") or [])
+            path_additions.update(payload.get("path_additions") or [])
+            foreign_modules.update(payload.get("foreign_modules") or [])
             if payload["outcome"] == "passed":
                 if (
                     payload.get("executed_id") == test_id
@@ -660,6 +729,17 @@ def _execute(
             errors.append("unexpected hidden test ids: " + ", ".join(unexpected))
         if skipped:
             errors.append(f"hidden tests skipped {skipped} case(s)")
+        if path_additions or foreign_modules:
+            errors.append(
+                "hidden test environment changed: "
+                + ", ".join(sorted(path_additions | foreign_modules))
+            )
+            failed = max(failed, 1)
+        if tampered:
+            errors.append(
+                "unittest machinery was modified: " + ", ".join(sorted(tampered))
+            )
+            failed = max(failed, 1)
         nonzero = next((code for code in returncodes if code != 0), None)
         if nonzero is not None:
             errors.append(f"hidden test process exited with code {nonzero}")
@@ -681,6 +761,9 @@ def _execute(
                 "skipped": skipped,
                 "missing_ids": missing,
                 "unexpected_ids": unexpected,
+                "tampered": sorted(tampered),
+                "path_additions": sorted(path_additions),
+                "foreign_modules": sorted(foreign_modules),
                 "returncode": returncode,
                 "log_digest": _digest_text("\n".join(logs)),
                 "reasons": errors,
@@ -699,6 +782,9 @@ def _finalize(report: dict) -> None:
         and report["actual_ids"]
         and not report["missing_ids"]
         and not report["unexpected_ids"]
+        and not report["tampered"]
+        and not report["path_additions"]
+        and not report["foreign_modules"]
         and report["expected_digest"]
     )
 
@@ -735,6 +821,9 @@ def run_hidden_tests(
         "actual_digest": "",
         "missing_ids": [],
         "unexpected_ids": [],
+        "tampered": [],
+        "path_additions": [],
+        "foreign_modules": [],
         "collected": 0,
         "passed": 0,
         "failed": 1,

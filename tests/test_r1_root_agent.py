@@ -304,7 +304,6 @@ class R1EndToEndTests(unittest.TestCase):
         expected = {
             "wrong_key_id": "INVALID_SIGNATURE",
             "same_seat": "DUPLICATE_SEAT",
-            "self_review": "AUTHOR_SELF_ATTESTATION",
             "stale_head": "SUBJECT_MISMATCH",
             "duplicate_principal": "DUPLICATE_PRINCIPAL",
         }

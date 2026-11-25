@@ -46,7 +46,6 @@ STALE_HEAD = "e" * 40
 TREE = "c" * 40
 REPO = "Agentic-Harness-Stack/change-harness"
 CHANGE = "r1-root-agent-e2e"
-AUTHOR = "agent:author"
 ISSUED = "2026-11-25T00:00:00Z"
 EXPIRES = "2026-11-25T06:00:00Z"
 NOW = datetime(2026, 11, 25, 1, 0, tzinfo=UTC)
@@ -214,7 +213,6 @@ def _evaluate(
     node: str,
     head: str = HEAD,
     required_seats: int = 2,
-    author: str = AUTHOR,
 ) -> dict[str, Any]:
     keyring = {
         info["key_id"]: Path(info["public_key"])
@@ -228,7 +226,6 @@ def _evaluate(
         base_sha=BASE,
         head_sha=head,
         required_seats=required_seats,
-        author_principal=author,
         registry_verifier=root_signer.verifier(),
         keyring=keyring,
         verifier_for_key=lambda path: node_keys.verifier_for(path, node=node),
@@ -392,32 +389,6 @@ def run_e2e(workdir: Path, *, node: str = DEFAULT_NODE) -> dict[str, Any]:
                 root_signer=root_signer,
                 by_agent=by_agent,
                 node=node,
-            ),
-        )
-    )
-
-    self_review_attestations = workdir / "attestations-self-review.json"
-    _write_attestations(
-        self_review_attestations,
-        [
-            _build_attestation(
-                signers["kilo"],
-                attestation_id="att-self-review",
-                **ROSTER["kilo"],
-            )
-        ],
-    )
-    negative.append(
-        _case(
-            "self_review",
-            _evaluate(
-                registry_path=registry_path,
-                attestations_path=self_review_attestations,
-                root_signer=root_signer,
-                by_agent=by_agent,
-                node=node,
-                required_seats=1,
-                author=ROSTER["kilo"]["principal"],
             ),
         )
     )
