@@ -8,6 +8,21 @@ The registry binds each agent seat to one public key. Without a root signature i
 is a document; with one it is authority. R1 stays blocked until the signed
 registry is pinned.
 
+## 0. Rehearse with throwaway keys
+
+Before touching the offline key, prove this machine's cosign produces what the gate
+accepts:
+
+```bash
+python3 /path/to/change-harness/scripts/ceremony_dryrun.py
+```
+
+It generates a throwaway root and two reviewer keys in a temporary directory,
+builds and signs a registry, signs two attestations over the exact bytes the gate
+verifies, runs the quorum verdict, prints the result, and deletes everything. It
+never reads a real key and writes nothing outside that directory. If it fails, the
+real ceremony will fail the same way; fix that first.
+
 ## 1. Collect public keys (agent side)
 
 Each agent, in its own environment, generates a key pair and keeps the private
