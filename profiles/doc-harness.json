@@ -1,0 +1,79 @@
+{
+  "schema": "change-harness/verification-profile/v0.1",
+  "project": "doc-harness",
+  "phases": {
+    "static": {
+      "command": "uv run ruff check . && uv run mypy -p doc_harness.contracts -p doc_harness.audit",
+      "timeout": 600
+    },
+    "docs": {
+      "command": "uv run python scripts/export_schema.py && git diff --exit-code schema/",
+      "timeout": 600
+    },
+    "lint": {
+      "command": "uv run ruff format --check .",
+      "timeout": 300
+    },
+    "link": {
+      "command": "uv run lint-imports",
+      "timeout": 300
+    },
+    "build": {
+      "command": "uv build --all-packages",
+      "timeout": 600
+    },
+    "tests": {
+      "command": "uv run pytest",
+      "timeout": 1200
+    }
+  },
+  "cadences": {
+    "verify": [
+      "static",
+      "docs",
+      "lint",
+      "link",
+      "build",
+      "tests"
+    ],
+    "merge": [
+      "static",
+      "docs",
+      "lint",
+      "link",
+      "build",
+      "tests"
+    ],
+    "daily": [
+      "merge"
+    ],
+    "weekly": [
+      "daily"
+    ]
+  },
+  "risks": {
+    "R0": [
+      "static",
+      "docs",
+      "lint",
+      "link",
+      "build"
+    ],
+    "R1": [
+      "static",
+      "docs",
+      "lint",
+      "link",
+      "build",
+      "tests"
+    ]
+  },
+  "capability": {
+    "build": true,
+    "tests": true,
+    "docs": true,
+    "e2e": false,
+    "nonfunctional": false
+  },
+  "autonomy_ceiling": "R0"
+}

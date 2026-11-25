@@ -58,25 +58,32 @@ class AdopterExampleTests(unittest.TestCase):
         keys = _top_level_keys(CONFIG.read_text(encoding="utf-8"))
         self.assertEqual(
             set(keys),
-            {"mode", "autonomy", "author", "reviewers", "profile"},
+            {"mode", "autonomy", "reviewers", "profile"},
         )
         self.assertEqual(keys["mode"], "shadow")
-        self.assertEqual(keys["autonomy"], "R1")
-        self.assertEqual(keys["author"], "kilocode")
+        self.assertEqual(keys["autonomy"], "R0")
         self.assertEqual(keys["profile"], "auto")
+        self.assertEqual(keys["reviewers"], "[]")
+        self.assertNotIn("author", keys)
         self.assertNotIn("policy", keys)
         self.assertNotIn("policy_overlay", keys)
 
-    def test_yaml_declares_two_reviewer_seats(self) -> None:
+    def test_author_is_optional_and_documented_as_kilo_compatible(self) -> None:
+        text = CONFIG.read_text(encoding="utf-8")
+        self.assertIn("# author is optional", text)
+        self.assertIn("author: kilo", text)
+        self.assertNotRegex(text, r"(?m)^author:")
+
+    def test_reviewers_are_optional_for_shadow_r0(self) -> None:
         text = CONFIG.read_text(encoding="utf-8")
         seats = re.findall(r"^\s*-\s*seat:\s*(\S+)\s*$", text, re.MULTILINE)
-        self.assertEqual(len(seats), 2)
-        self.assertEqual(len(set(seats)), 2)
+        self.assertEqual(seats, [])
+        self.assertIn("reviewers: []", text)
 
     def test_ownership_loads_with_generic_policy_loader(self) -> None:
         policy = load_policy(OWNERSHIP)
         self.assertEqual(policy["profile"], "doc-harness")
-        self.assertEqual(policy["autonomy"], "R1")
+        self.assertEqual(policy["autonomy"], "R0")
         self.assertEqual(set(policy["c0"]), EXPECTED_PROTECTED)
 
     def test_doc_harness_truth_docs_are_protected(self) -> None:
