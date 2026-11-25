@@ -1,0 +1,184 @@
+"""Static checks for the doc-harness quickstart and its R0 artifacts.
+
+These tests do not execute a profile phase or call GitHub. They pin the shipped
+example, ownership overlay, verification profile, and quickstart documentation
+so an adopter cannot drift back to a higher autonomy default or to a manual
+repository-settings setup.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+from change_harness.github_settings import parse_yaml
+from change_harness.policy import load_policy
+from change_harness.verification import (
+    PhaseResult,
+    evaluate,
+    load_profile,
+    plan,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "examples" / "adopters" / "doc-harness" / "change-harness.yaml"
+OWNERSHIP = ROOT / "examples" / "adopters" / "doc-harness" / "ownership.example.json"
+PROFILE = ROOT / "profiles" / "doc-harness.json"
+QUICKSTART = ROOT / "docs" / "operations" / "doc-harness-quickstart.md"
+
+R0_PHASES = {"static", "docs", "lint", "link", "build"}
+R1_PHASES = R0_PHASES | {"tests"}
+C0_PATHS = {
+    "GOVERNANCE.md",
+    "AGENTS.md",
+    "docs/process/**",
+    "packages/doc-harness-contracts/**",
+    "schema/**",
+}
+
+
+class DocHarnessProfileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.profile = load_profile(PROFILE)
+
+    def test_profile_loads_as_doc_harness_r0(self) -> None:
+        self.assertEqual(self.profile.project, "doc-harness")
+        self.assertEqual(self.profile.autonomy_ceiling, "R0")
+        self.assertEqual(set(self.profile.phases), R1_PHASES)
+
+    def test_r0_is_docs_and_r1_adds_source_tests(self) -> None:
+        self.assertEqual(set(self.profile.risks["R0"]), R0_PHASES)
+        self.assertEqual(set(self.profile.risks["R1"]), R1_PHASES)
+        self.assertIn("tests", self.profile.risks["R1"])
+
+    def test_verify_and_merge_include_every_phase(self) -> None:
+        self.assertEqual(set(self.profile.cadences["verify"]), R1_PHASES)
+        self.assertEqual(set(self.profile.cadences["merge"]), R1_PHASES)
+        self.assertIn("tests", self.profile.cadences["verify"])
+
+    def test_r0_plans_cleanly_and_r1_is_ceiling_blocked(self) -> None:
+        r0 = plan(self.profile, "verify", "R0")
+        self.assertTrue(r0.ok)
+        self.assertFalse(r0.blocked)
+        self.assertEqual(set(r0.required), R0_PHASES)
+
+        r1 = plan(self.profile, "verify", "R1")
+        self.assertTrue(r1.blocked)
+        self.assertFalse(r1.ok)
+        self.assertIn("autonomy ceiling", r1.reason)
+
+        results = {name: PhaseResult(name, True) for name in r1.selected}
+        report = evaluate(self.profile, r1, results)
+        self.assertFalse(report["passed"])
+        self.assertFalse(report["authorizes_merge"])
+
+    def test_benchmark_stays_out_of_verify_and_low_risk(self) -> None:
+        for name in ("benchmark", "bench", "perf"):
+            self.assertNotIn(name, self.profile.cadences["verify"], name)
+            self.assertNotIn(name, self.profile.risks["R0"], name)
+            self.assertNotIn(name, self.profile.risks["R1"], name)
+
+    def test_commands_are_real_doc_harness_commands(self) -> None:
+        commands = {name: phase.command for name, phase in self.profile.phases.items()}
+        for name, command in commands.items():
+            with self.subTest(phase=name):
+                self.assertNotIn("REPLACE_WITH", command)
+        self.assertIn("ruff", commands["static"])
+        self.assertIn("mypy", commands["static"])
+        self.assertIn("export_schema", commands["docs"])
+        self.assertIn("ruff format", commands["lint"])
+        self.assertIn("lint-imports", commands["link"])
+        self.assertIn("uv build", commands["build"])
+        self.assertIn("pytest", commands["tests"])
+
+
+class DocHarnessExampleTests(unittest.TestCase):
+    def test_example_parses_as_shadow_r0_with_optional_identity(self) -> None:
+        document = parse_yaml(EXAMPLE.read_text(encoding="utf-8"))
+        self.assertEqual(document["mode"], "shadow")
+        self.assertEqual(document["autonomy"], "R0")
+        self.assertEqual(document["reviewers"], [])
+        self.assertEqual(document["profile"], "auto")
+        self.assertNotIn("author", document)
+
+    def test_ownership_overlay_is_thin_and_r0(self) -> None:
+        policy = load_policy(OWNERSHIP)
+        self.assertEqual(policy["profile"], "doc-harness")
+        self.assertEqual(policy["autonomy"], "R0")
+        self.assertEqual(set(policy["c0"]), C0_PATHS)
+        joined = "\n".join(policy["c0"])
+        for forbidden in ("PROJECT-PANORAMA", "PROJECT-MAP", "root/**", ".github/"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, joined)
+
+
+class DocHarnessQuickstartTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = QUICKSTART.read_text(encoding="utf-8")
+
+    def test_quickstart_exists_and_links_its_artifacts(self) -> None:
+        self.assertTrue(QUICKSTART.is_file())
+        for link in (
+            "profiles/doc-harness.json",
+            "ownership.example.json",
+            "doctor.md",
+            "consumer-root.md",
+        ):
+            with self.subTest(link=link):
+                self.assertIn(link, self.text)
+
+    def test_quickstart_has_the_five_stages(self) -> None:
+        for heading in (
+            "### 1. Bootstrap",
+            "### 2. Plan repository rules",
+            "### 3. Apply repository rules",
+            "### 4. Doctor",
+            "### 5. Shadow, then enforce",
+        ):
+            with self.subTest(heading=heading):
+                self.assertIn(heading, self.text)
+
+    def test_quickstart_uses_the_documented_commands(self) -> None:
+        for command in (
+            "consumer_init.py --mode shadow --autonomy R0 --profile auto",
+            "consumer-apply plan --config change-harness.yaml",
+            "consumer-apply apply --config change-harness.yaml",
+            "scripts/doctor.py --repo Agentic-Harness-Stack/doc-harness",
+            "scripts/shadow_github.py --repo Agentic-Harness-Stack/doc-harness",
+            "--mode enforce --autonomy R0",
+        ):
+            with self.subTest(command=command):
+                self.assertIn(command, self.text)
+
+    def test_quickstart_documents_both_root_options(self) -> None:
+        self.assertIn("root: reference", self.text)
+        self.assertIn("root: own", self.text)
+        self.assertIn("--root existing", self.text)
+        self.assertIn("--root create --app create", self.text)
+
+    def test_secrets_and_reviewers_are_minimal_and_explicit(self) -> None:
+        self.assertIn("ten `CHANGE_HARNESS_*`", self.text)
+        self.assertIn("admission", self.text)
+        self.assertIn("Reviewers", self.text)
+        self.assertIn("Optional for shadow and R0", self.text)
+        self.assertIn("Enforcement needs at least one independent reviewer seat", self.text)
+
+    def test_quickstart_has_no_manual_github_settings_steps(self) -> None:
+        lowered = " ".join(self.text.lower().split())
+        for phrase in (
+            "github settings",
+            "settings >",
+            "settings \u2192",
+            "branch protection",
+            "branch-protection",
+            "ruleset in the github ui",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertNotIn(phrase, lowered)
+        self.assertIn("consumer-apply", lowered)
+        self.assertIn("do not create or edit these rules by hand", lowered)
+
+
+if __name__ == "__main__":
+    unittest.main()

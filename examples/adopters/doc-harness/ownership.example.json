@@ -1,8 +1,8 @@
 {
   "schema": "change-harness/policy/v0.1",
   "profile": "doc-harness",
-  "autonomy": "R1",
-  "risk_ceiling": "R1",
+  "autonomy": "R0",
+  "risk_ceiling": "R0",
   "default_risk": "R2",
   "c0": [
     "GOVERNANCE.md",
