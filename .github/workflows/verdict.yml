@@ -121,7 +121,7 @@ jobs:
         run: |
           python3 scripts/run_admission_tests.py --tests-dir gate/admission-tests --repo . --head "$HEAD" --out "$RUNNER_TEMP/hidden-tests.json"
       - name: Build the R1 verification report
-        if: steps.verify_inputs.outputs.risk != 'R0'
+        if: steps.verify_inputs.outputs.risk != 'R0' && steps.verify_inputs.outputs.risk != 'C0'
         env:
           RISK: ${{ steps.verify_inputs.outputs.risk }}
           TREE: ${{ steps.verify_inputs.outputs.tree }}
@@ -181,7 +181,7 @@ jobs:
           path: ${{ runner.temp }}/subject-evidence.json
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: steps.verify_inputs.outputs.risk != 'R0'
+        if: steps.verify_inputs.outputs.risk != 'R0' && steps.verify_inputs.outputs.risk != 'C0'
         with:
           name: verification-report
           path: ${{ runner.temp }}/verification.json
@@ -269,7 +269,7 @@ jobs:
           name: hidden-tests
           path: ${{ runner.temp }}/hidden-tests
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: needs.test.outputs.risk != 'R0'
+        if: needs.test.outputs.risk != 'R0' && needs.test.outputs.risk != 'C0'
         with:
           name: verification-report
           path: ${{ runner.temp }}/verification-report
@@ -292,7 +292,7 @@ jobs:
         run: |
           set -euo pipefail
           REPORT_ARGS=()
-          if [ "$RISK" != "R0" ]; then
+          if [ "$RISK" != "R0" ] && [ "$RISK" != "C0" ]; then
             REPORT="$RUNNER_TEMP/verification-report/verification.json"
             if [ ! -f "$REPORT" ]; then
               echo "R1 verification report is missing; refusing to compute evidence" >&2
@@ -388,7 +388,7 @@ jobs:
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: needs.test.outputs.risk != 'R0'
+        if: needs.test.outputs.risk != 'R0' && needs.test.outputs.risk != 'C0'
         with:
           name: verification-report-signed
           path: |
