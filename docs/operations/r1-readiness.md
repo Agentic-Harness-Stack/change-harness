@@ -46,7 +46,7 @@ R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework,
 2. Load risk ceiling and seats from root-owned config; remove hardcoded R0.
 3. Add hidden-test runner and expected IDs to trusted tests.
 4. Make verification report a required verdict input.
-5. Implement R1 tests-only admission with one signed reviewer.
+5. Implement R1 tests-only admission with one registered signed reviewer plus hidden/verification; strong pairwise independence is not claimed.
 6. Run positive, negative, replay, stale, and hidden-test-deletion canaries.
 7. Keep R2/R3 closed.
 

@@ -96,9 +96,9 @@
 | Risk | Reviewers | Additional authority |
 |---|---|---|
 | R0 | 0 | verifier + adjudicator + merger |
-| R1 | 1 independent reviewer | verifier + adjudicator + merger |
+| R1 | 1 registered reviewer + hidden/verification | verifier + adjudicator + merger |
 | R2 | 2 independent reviewers | verifier + adjudicator + merger |
-| R3 | 2 independent reviewers | root approval before merge |
+| R3 | 2 independent reviewers | root-signed standing grant; per-change root only for C0-critical |
 | C0 | 0 | root approval；never auto-merge |
 
 `role-contract.md` 要求 reviewer 之间在 principal/seat/credential/trust domain 上独立，vendor/model family/framework/context 的差异按 provenance 计入；author 的身份/框架/model/context 不是 admission 输入，self-review 不在范围内（ADR 0009）。`role-contract.md` 还指出一个 blocking P0：**repo-scoped Actions secrets 必须移到 protected environment 或 external signer，才能让 untrusted collaborators/agents 安全运行 PR workflows**。
@@ -109,7 +109,7 @@
 - upstream 维护的 quorum 必须按 role contract 的 routing，不得自创“两个 agent 就够”；
 - model family 的可获得性问题见 §9.3，不能假装一定拿得到。
 
-> 注意：`role-contract.md` 的 R3 “root approval before merge” 与 `docs/rfc` / `c0-standing-grants.md` 的 “R0-R3 L5 no human per PR” 存在潜在冲突。本文不改这个决策，但在 §14 列为必须解决的开放问题。
+> R3 的 root authority 采用 root-signed standing grant；C0-critical 才 per-change root。R1 只承诺 1 个 registered reviewer + hidden/verification，不承诺强 pairwise independence；author/self-review 不在 admission 范围内（ADR 0009）。
 
 ### 2.3 Runtime/evidence 约束
 

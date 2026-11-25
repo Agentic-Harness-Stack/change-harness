@@ -2,11 +2,15 @@
 
 ## Status
 
-Design proposal. GitHub path first. This is the detailed design that turns the
-adopter experience in [provisioning-and-onboarding](provisioning-and-onboarding.md)
-into concrete contracts and flows. It does not change the admission trust model
-in [ADR 0005](../adr/0005-human-minimal-operating-policy.md); it automates the
-manual steps that currently keep the R1 live gate blocked.
+Design proposal. GitHub path first. This turns the adopter experience in
+[provisioning-and-onboarding](provisioning-and-onboarding.md) into concrete
+contracts and flows. It does not lower the R1 bar: R1 remains blocked until a
+reviewer connector exposes a verified content-signing capability and the root
+custody mode is chosen.
+
+The R1 target is **one registered reviewer + hidden/verification**, not a
+strong pairwise/independent claim. Author identity and self-review prevention
+are out of scope (ADR 0009).
 
 ## Conclusion
 
@@ -105,10 +109,20 @@ provisioning continues.
 
 ### Custody modes
 
-- **Managed (default):** keychain, TPM, or encrypted file; automated signing.
-- **High-assurance (optional):** offline machine, HSM, or threshold custody
-  (2-of-3); retains the manual ceremony. Custody changes, admission semantics do
-  not.
+- **Managed + separate principal (default):** a separate non-Administrator OS
+  account/VM, TPM with user presence, or external signer; the local agent cannot
+  read or invoke it.
+- **High-assurance:** offline machine, HSM, or threshold custody (2-of-3);
+  retains the manual ceremony.
+- **Explicit risk-labeled encrypted file:** only when the user explicitly
+  accepts that a same-user local agent may reach the root material; not a
+  boundary and not the default.
+
+There is no silent downgrade. If no independent secure area exists, the adopter
+must choose high-assurance offline custody or explicitly accept the risk.
+v0.1 starts 1-of-1; 2-of-3 is a later upgrade. Root appears only for onboarding,
+registry/trust-policy signing, revocation/freeze, and C0-critical work; it is
+not used by daily evidence, reviewer, permit, or merge jobs.
 
 ## R1-B: reviewer connectors
 
@@ -153,34 +167,57 @@ envelope over the canonical payload, exactly what `verify_quorum` expects.
 
 ### Default connector
 
-A `KiloCodeConnector` is the default because the kilo-code cloud agent is already
-integrated with GitHub. Onboarding then runs without a question:
+No connector is a hardcoded default. `KiloCodeConnector` is a candidate default
+only after its real interface is verified to expose an independent
+content-signing capability.
 
-1. `identity()` and `public_key()` resolve the reviewer's existing GitHub-backed
-   identity; no second key is introduced when one already exists.
-2. `root_registry` builds the unsigned candidate from that public key.
-3. `RootSigner.sign` signs the registry and the digest is pinned.
-4. At review time `review()` runs the agent over the exact tree and returns the
-   attestation.
+- Preferred connector modes are **B** (agent runtime holds/invokes its own
+  content signer) and **C** (external KMS/HSM/signer). The tool never copies
+  another seat's private key.
+- **A** (tool-held sealed key for one seat) is not a default; it is an explicit,
+  single-seat, user-informed mode because the tool would become a reviewer
+  signer.
+- A GitHub token or GitHub App authentication key is **not** a content signature
+  and cannot be reused as an attestation key.
+- "No second key" is valid only if the connector already exposes a hosted or
+  OIDC-fed content signer. This is a fact to verify from the Kilo interface, not
+  an inference; until verified, the connector stays advisory and R1 stays
+  blocked.
+- If `can_sign()` is false, the connector stays advisory and never enters
+  quorum. Agents cannot self-register; the root still signs the registry.
 
-An agent that cannot hold a key or sign an attestation reports
-`can_sign() == False`, stays advisory, and is never admitted into quorum. This is
-a capability check performed by the tool, not a decision the adopter makes.
-Agents cannot self-register: the root still signs the registry.
+### Independence is enforced among reviewers
 
-### Independence is enforced by the engine, not assumed
+The connector supplies identity, but trust is decided by `verify_quorum` among
+reviewers only. Author and fixer are outside the trust model (ADR 0009); there
+is no author/fixer rejection.
 
-The connector supplies identity, but trust is decided by `verify_quorum`, which
-already rejects the author and any fixer and enforces distinct vendor, model
-family, framework, and context. A connector cannot override these constraints.
+R1 is one **registered** reviewer plus hidden/verification. A single seat cannot
+prove pairwise/strong independence; R2 requires two reviewers with distinct
+principal, seat, credential, and trust domain, and strong independence starts
+there. Model/framework claims are provenance-aware and unknown claims do not
+count.
 
 ### Open integration item
 
-The exact mechanism by which kilo-code exposes its GitHub-backed identity and
-signing capability (App identity, OIDC federation, or hosted key) is not defined
-in this repository and must be taken from kilo-code's own interface contract.
-The port above is stable against all three; the concrete `KiloCodeConnector`
-adapter must not be implemented against an assumed mechanism.
+The exact mechanism by which kilo-code exposes content-signing is not defined in
+this repository and must be taken from kilo-code's real interface contract. The
+port is stable against the three modes; the concrete adapter must not be
+implemented against an assumed mechanism.
+
+Verification checklist before a Kilo connector can enter quorum:
+
+1. Does it expose a public key for content signing, separate from GitHub auth?
+2. Is the key per reviewer seat/principal, or shared?
+3. Can it sign an arbitrary canonical payload (DSSE envelope) over the exact
+   tree, with no hidden rewriting?
+4. Can the tool verify the signature offline against the registered public key?
+5. Does it report key_id/version/rotation/revocation?
+6. Can it attest vendor/model_family/framework/context, or are those unknown?
+7. Can the same identity sign consistently across runs, without per-run key
+   churn?
+8. Does the agent runtime or an external KMS/HSM hold the key (B/C), rather than
+   handing it to the tool (A)?
 
 ## R1-C: quorum spec and orchestration
 
@@ -221,10 +258,11 @@ glue. It maps each risk to the seats and independence constraints the existing
 }
 ```
 
-The R1 default is one independent seat (`primary_reviewer`) for a tests-only
-change. This matches `roles._RISK_PROFILES` and ADR 0005. Higher quorum (N-of-M)
-is a later declaration; the schedule can raise the count but the engine never
-lowers the risk minimum.
+The R1 default is one **registered** seat (`primary_reviewer`) plus
+hidden/verification for a tests-only change. It does not claim pairwise/strong
+independence. R2 requires two independent reviewers. Higher quorum (N-of-M) is a
+later declaration; the schedule can raise the count but the engine never lowers
+the risk minimum.
 
 ### Orchestration sequence
 
@@ -263,8 +301,8 @@ exact-tree permit -> merger -> receipt and ledger
 ```
 
 No human reviews or merges at any step. The human actions remain the three
-defined in provisioning: run `ch onboard`, authorize the App once, and save the
-recovery phrase.
+defined in provisioning: run `ch onboard`, complete up to two App authorization
+consents (adjudicator and merger), and save the recovery phrase.
 
 ## Fail-closed matrix
 
@@ -277,19 +315,23 @@ warning-only path.
 | Attestation signature does not verify | `INVALID_SIGNATURE` |
 | Wrong base, head, tree, policy, or evidence binding | `SUBJECT_MISMATCH` / `BINDING_MISMATCH` |
 | Attestation outside validity window | `NOT_YET_VALID` / `EXPIRED` |
-| Author or fixer reviews own change | `AUTHOR_SELF_ATTESTATION` / `FIXER_SELF_ATTESTATION` |
+| GitHub token/App auth key used as attestation | `INVALID_SIGNATURE` / connector capability failure |
+| Connector not in root-signed allowlist | `CONNECTOR_NOT_ALLOWED` |
+| Reviewer lacks independent content signer | `NO_CONTENT_SIGNER` (advisory, not quorum) |
+| Same-user root storage without explicit risk choice | root custody failure |
 | Duplicated seat, principal, or independence dimension | `DUPLICATE_*` |
-| Reviewer verdict is not APPROVE | `NOT_APPROVE` |
+| Reviewer verdict is not approve | `NOT_APPROVE` |
 | Quorum shortfall | quorum shortfall with accepted and missing counts |
 | R3 without a verified grant | grant authority failure |
 
 ## Implementation milestones
 
-1. `RootSigner` port and a managed secure-area implementation with deterministic
-   phrase-derived keys and restore.
-2. `ReviewerConnector` port and the `KiloCodeConnector` adapter against the
-   confirmed kilo-code interface contract.
-3. `QuorumSpec` schema and loader that produces the existing `QuorumPolicy`.
+1. `RootSigner` port and a managed implementation backed by a separate
+   principal/VM/TPM user-presence or external signer; no same-user fallback.
+2. `ReviewerConnector` port and the candidate Kilo adapter only after the
+   content-signing interface is verified; otherwise use another B/C connector.
+3. `QuorumSpec` schema and loader that produces the existing reviewer-only
+   `QuorumPolicy`; R1 is one registered seat plus hidden/verification.
 4. Provisioning wiring: registry build, root signing, digest pin in one onboarding
    run.
 5. CI orchestration that collects attestations and calls `check_admission_inputs`.
@@ -300,8 +342,9 @@ warning-only path.
 - A fresh repository reaches a live R1 tests-only merge using only the three
   adopter actions.
 - The positive canary merges with one registered seat and no human click; missing
-  registry, bad signature, wrong tree, self-review, expiry, and quorum shortfall
-  all fail closed.
+  registry, bad signature, wrong tree, missing content signer, GitHub-token
+  attestation, expiry, and quorum shortfall all fail closed. Self-review
+  prevention is not claimed.
 - A stale permit and a replayed attestation are refused.
 - No factory App id, trustee, or fingerprint appears in the consumer tree and
   `root/self-hosted.json` is absent.

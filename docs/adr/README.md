@@ -14,3 +14,5 @@ ADR status is authoritative only when the implementation and truth documents agr
 - [ADR 0007: The root of trust belongs to each deployment](0007-root-is-per-deployment.md)
 
 - [ADR 0009: Author-agnostic admission and reviewer-only independence](0009-author-agnostic-admission.md) (Proposed)
+
+- [ADR 0010: Managed root custody and reviewer connectors](0010-managed-root-and-reviewer-connectors.md) (Proposed)

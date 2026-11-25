@@ -25,8 +25,12 @@ new adopter gets there without specialist knowledge.
 
 ## North star
 
-**One command, one authorization, one recovery phrase.** Everything else is
-generated and maintained by the tool.
+**One command, up to two authorization consents, one recovery phrase.** Everything
+else is generated and maintained by the tool.
+
+The two consents are the adjudicator App and the merger App. Keeping them
+separate is a trust invariant; a single App would be able to judge and merge its
+own change if compromised.
 
 ## Design principles
 
@@ -58,13 +62,16 @@ entry point.
 Actions the adopter actually performs:
 
 1. Run `ch onboard` against the target repository.
-2. Authorize the GitHub App once through the manifest flow.
-3. Save the root recovery phrase.
+2. Authorize the adjudicator and merger Apps through the manifest flow (up to
+   two authenticated consents; one per App).
+3. Choose a root custody mode and save the root recovery phrase.
 
 Actions the tool performs without further input:
 
 - detect language, package manager, and test command;
-- generate root, evidence, permit, and per-agent keys in a local secure area;
+- generate the root in a separate OS principal/VM/TPM or external signer;
+- ask the selected reviewer connector to expose or internally hold its own
+  content-signing key; never copy another seat's private key;
 - create the adjudicator and merger Apps through the manifest flow and record
   their identifiers;
 - create the `admission` environment, seal the ten secrets, and confirm names;
@@ -76,40 +83,59 @@ The adopter writes no file and handles no key.
 
 ## Root custody modes
 
-The offline machine is currently treated as the default. It should be an
-upgrade path instead.
+The local agent and operator may share the same OS account. A path, DPAPI, or
+an encrypted file readable by that account is **not** a security boundary
+(ADR 0006). Custody therefore has an explicit choice; it never silently falls
+back to a less safe mode.
 
-- **Managed mode (default):** the root key is generated and held in a local
-  secure enclave — OS keychain, TPM, or an encrypted file — and the adopter is
-  responsible only for the recovery phrase. This covers the majority of
-  repositories without introducing an offline workflow.
-- **High-assurance mode (optional):** offline machine, HSM, or threshold
-  custody (2-of-3). Selected for high-value or regulated repositories.
+- **Managed + separate principal (default):** root signing runs in a separate
+  non-Administrator OS account/VM, TPM with user presence, or an external
+  signer. The local agent cannot read or invoke it. The adopter keeps only the
+  recovery phrase.
+- **High-assurance:** offline machine, HSM, or threshold custody (2-of-3).
+  The manual ceremony remains.
+- **Explicit risk-labeled encrypted file:** allowed only when the user
+  explicitly accepts that a same-user local agent may reach the root material.
+  It is not the default and must not be described as a boundary.
 
-The mode changes custody and ceremony, not the admission semantics.
+v0.1 starts 1-of-1; 2-of-3 is an upgrade. Root appears only for onboarding,
+registry/trust-policy signing, revocation/freeze, and C0-critical work. It is
+not used in the per-PR evidence, review, permit, or merge path.
 
 ## Reviewer agent connectors
 
 A reviewer must have a verifiable identity (public key) and the ability to
 produce attestations. The adopter should not assemble these by hand.
 
-- The tool ships connectors for mainstream agents. Enabling a review seat
-  registers the key, maps the agent identity into the seat registry, and wires
-  attestation and quorum automatically.
-- An agent that cannot hold a key or sign an attestation stays advisory and is
-  never admitted into quorum; the tool makes this determination, not the adopter.
-- Agents still cannot self-register: the root signs the registry. In managed
-  mode the signature is produced inside the local enclave and the ceremony is
-  automated; high-assurance mode retains the offline signature.
-
-For an agent already integrated with GitHub, the connector only maps its
-existing identity onto a seat; no second key is required.
+- The tool ships connectors for mainstream agents. A connector declares whether
+  it can expose an independent content-signing capability:
+  - **B (preferred default):** the agent runtime holds its own content-signing
+    key and the connector asks it to sign the attestation;
+  - **C (enterprise fallback):** an external KMS/HSM/signer produces the
+    signature;
+  - **A (explicit, single seat only):** the tool holds a sealed key for one
+    seat. This makes the tool a reviewer signer, so it is not a default and
+    requires explicit user awareness.
+- GitHub tokens and GitHub App authentication keys are not content signatures.
+  "No second key" is true only if the connector exposes an independent hosted
+  or OIDC-fed content signer. This is a fact about the agent interface, not an
+  inference; until verified, the connector cannot enter quorum.
+- An agent that cannot hold or invoke a content signer stays advisory and is
+  never admitted into quorum; the tool reports this as a capability, not a
+  user preference.
+- Connector code is loaded only from a root-signed allowlist with
+  digest/owner/version. Connectors outside the allowlist are rejected; a
+  connector cannot merge, approve, or read another seat's key.
+- Agents cannot self-register: the root signs the registry. Managed root signs
+  inside the separate principal/TPM/external signer; high-assurance retains the
+  offline signature.
 
 ## Platform hard boundary
 
 Two adopter actions cannot be removed on GitHub:
 
-1. the authenticated App authorization click in the manifest flow;
+1. the authenticated App authorization consent(s) in the manifest flow — up to
+   two, one for the adjudicator App and one for the merger App;
 2. explicit confirmation and backup of the root recovery phrase.
 
 GitHub exposes no API to create or install an App without that authenticated
@@ -145,10 +171,13 @@ interfaces are provider-neutral.
 
 ## Acceptance
 
-- A fresh repository is onboarded using only the three adopter actions.
+- A fresh repository is onboarded using only the three adopter action groups:
+  `ch onboard`, up to two App consents, and recovery-phrase backup.
 - `doctor` and `pilot_preflight` pass, and two docs-only canaries auto-merge
   without a human merge click.
 - No factory App identifier, trustee, or fingerprint is present in the consumer
   tree, and `root/self-hosted.json` is absent.
-- R1 remains closed until the independent reviewer and hidden-test oracle are
-  wired; provisioning does not lower the admission ceiling on its own.
+- R1 remains closed until a registered content-signing reviewer, hidden-test
+  oracle, and root custody are wired; provisioning does not lower the admission
+  ceiling on its own. R1 is "one registered reviewer + hidden/verification", not
+  a strong pairwise/independent claim.
