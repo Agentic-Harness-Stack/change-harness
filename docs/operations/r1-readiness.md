@@ -10,6 +10,8 @@
 - R1 profile: defined; autonomy ceiling is still R0.
 - R1 live gate: blocked.
 
+R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework, and context are not inputs; self-review prevention is out of scope (ADR 0009).
+
 ## Blocking items
 
 | Item | Status | Owner |
@@ -44,15 +46,15 @@
 2. Load risk ceiling and seats from root-owned config; remove hardcoded R0.
 3. Add hidden-test runner and expected IDs to trusted tests.
 4. Make verification report a required verdict input.
-5. Implement R1 tests-only admission with one signed agent.
+5. Implement R1 tests-only admission with one signed reviewer.
 6. Run positive, negative, replay, stale, and hidden-test-deletion canaries.
 7. Keep R2/R3 closed.
 
 ## Acceptance
 
 - R0 docs gate regression passes.
-- R1 positive canary passes with one registered agent.
-- Missing registry, unsigned/expired/wrong-tree attestation, self-review, missing hidden tests, missing verification, and test deletion all fail closed.
+- R1 positive canary passes with one registered reviewer.
+- Missing registry, unsigned/expired/wrong-tree attestation, duplicate reviewer seat or trust domain, missing hidden tests, missing verification, and test deletion all fail closed. Author identity is not an admission input.
 - Stale permit/replay refused.
 - No repository-scoped privileged secrets.
 - `check_trust_policy` passes.
@@ -62,7 +64,7 @@ ADR 0006: local agent is outside the root/CI signing boundary. Do not run secret
 ## Common failures
 
 Every message below is a refusal that is working as intended; the fix is on the
-submitter side unless noted.
+change-branch side unless noted.
 
 **Suite hygiene:** the trusted and hidden suites treat a skipped case as a
 failure, because a skip is how a case disappears from the record. Never use

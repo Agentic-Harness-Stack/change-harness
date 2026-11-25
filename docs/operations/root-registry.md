@@ -70,7 +70,9 @@ private-key material. A key that fails here never reaches the registry.
 
 ## Roster
 
-The roster maps each agent name to exactly these fields:
+The roster is the reviewer-seat registry. It records reviewer seats only; author identity, fixer identity, and self-review status are not fields. Reviewer independence is evaluated among these seats (ADR 0009).
+
+The roster maps each reviewer agent name to exactly these fields:
 
 ```json
 {
