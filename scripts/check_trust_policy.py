@@ -49,6 +49,7 @@ GATE_SCRIPT_FILES = (
     "scripts/policy_report.py",
     "scripts/policy_verify_report.py",
     "scripts/publish_check.py",
+    "scripts/r1_doctor.py",
     "scripts/shadow.py",
     "scripts/shadow_compare.py",
     "scripts/shadow_github.py",
