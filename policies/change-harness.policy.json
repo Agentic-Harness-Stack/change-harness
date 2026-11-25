@@ -71,7 +71,8 @@
   ],
   "r2": [
     "src/**",
-    "docs/rfc/**"
+    "docs/rfc/**",
+    "integrations/*.json"
   ],
   "r1": [
     "tests/**"

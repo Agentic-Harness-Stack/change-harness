@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "change-harness/integration-manifest/v0.1",
+  "title": "Change Harness third-party integration manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "upstream",
+    "authority",
+    "adapter",
+    "tool",
+    "conformance",
+    "examples",
+    "docs",
+    "status"
+  ],
+  "properties": {
+    "schema": {"const": "change-harness/integration/v0.1"},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "upstream": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repo", "pin", "license", "channel"],
+      "properties": {
+        "repo": {"type": "string", "minLength": 3},
+        "pin": {"type": ["string", "null"]},
+        "license": {"type": "string", "minLength": 1},
+        "channel": {"enum": ["production", "canary", "experimental"]}
+      }
+    },
+    "authority": {"const": "none"},
+    "adapter": {"type": ["string", "null"]},
+    "tool": {"type": ["string", "null"]},
+    "conformance": {"type": ["string", "null"]},
+    "examples": {"type": ["string", "null"]},
+    "docs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "status": {"enum": ["phase-0", "active", "retired"]},
+    "notes": {"type": "string"}
+  }
+}

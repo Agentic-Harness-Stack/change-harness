@@ -421,6 +421,17 @@
       }
     },
     {
+      "id": "r2-integration-manifest",
+      "description": "Integration manifests are reviewed at R2 and cannot grant authority.",
+      "paths": ["integrations/extra.json"],
+      "expected": {
+        "risk": "R2",
+        "c0": false,
+        "match": true,
+        "matched_paths": ["integrations/extra.json"]
+      }
+    },
+    {
       "id": "markdown-globstar-nested",
       "description": "Deeply nested Markdown matches **/*.md and is R0.",
       "paths": ["deep/nested/README-notes.md"],

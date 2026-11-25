@@ -96,6 +96,11 @@ class PolicyTests(unittest.TestCase):
                 self.assertEqual(result["risk"], "C0")
                 self.assertTrue(result["c0"])
 
+    def test_change_integration_manifest_is_r2(self) -> None:
+        result = classify(["integrations/extra.json"], load_policy(CHANGE_POLICY))
+        self.assertEqual(result["risk"], "R2")
+        self.assertFalse(result["c0"])
+
     def test_change_ordinary_src_is_r2(self) -> None:
         policy = load_policy(CHANGE_POLICY)
         for module in (
