@@ -153,44 +153,109 @@ REPO_PROFILE = Path(__file__).resolve().parents[1] / "profiles" / "change-harnes
 
 
 class RepositoryProfileR1Tests(unittest.TestCase):
-    """VS-1 groundwork: R1 exists in the profile but the R0 ceiling blocks it."""
+    """R1 is a tests-only merge gate; stronger phases stay separate checks."""
 
     def setUp(self) -> None:
         self.profile = load_profile(REPO_PROFILE)
 
-    def test_r1_tests_only_profile_is_defined(self) -> None:
+    def test_r1_is_tests_only_and_stronger_risks_require_more(self) -> None:
         self.assertIn("R1", self.profile.risks)
-        self.assertEqual(self.profile.risks["R1"], ("static", "docs", "tests"))
+        self.assertEqual(self.profile.risks["R1"], ("tests",))
+        self.assertNotIn("static", self.profile.risks["R1"])
+        self.assertNotIn("docs", self.profile.risks["R1"])
+        for risk in ("R2", "R3"):
+            with self.subTest(risk=risk):
+                self.assertEqual(
+                    self.profile.risks[risk], ("static", "docs", "tests")
+                )
         self.assertIn("tests", self.profile.phases)
         self.assertIn("tests", self.profile.cadences["verify"])
+        self.assertEqual(self.profile.autonomy_ceiling, "R1")
 
-    def test_r1_is_plannable_but_ceiling_blocks_execution(self) -> None:
+    def test_r1_plans_tests_only_and_is_not_blocked(self) -> None:
         planned = plan(self.profile, "verify", "R1")
 
-        self.assertEqual(planned.required, ("static", "docs", "tests"))
+        self.assertEqual(planned.required, ("tests",))
+        self.assertEqual(planned.selected, ("static", "docs", "tests"))
         self.assertEqual(planned.missing, ())
-        self.assertTrue(planned.blocked)
-        self.assertIn("autonomy ceiling", planned.reason)
-        self.assertFalse(planned.ok)
+        self.assertFalse(planned.blocked)
+        self.assertTrue(planned.ok)
 
-    def test_r1_evaluation_cannot_open_the_gate(self) -> None:
+    def test_r1_evaluation_passes_with_only_tests_and_never_authorizes(self) -> None:
         planned = plan(self.profile, "verify", "R1")
-        results = {name: PhaseResult(name, True) for name in planned.selected}
 
-        report = evaluate(self.profile, planned, results)
+        report = evaluate(self.profile, planned, {"tests": PhaseResult("tests", True)})
 
-        self.assertFalse(report["passed"])
-        self.assertTrue(report["blocked"])
+        self.assertTrue(report["passed"])
+        self.assertFalse(report["blocked"])
         self.assertFalse(report["authorizes_merge"])
         self.assertEqual(report["missing"], [])
         self.assertEqual(report["failed"], [])
+        self.assertEqual(report["optional_not_run"], ["docs", "static"])
 
-    def test_r0_ceiling_is_unchanged(self) -> None:
-        self.assertEqual(self.profile.autonomy_ceiling, "R0")
+    def test_r1_optional_static_failure_is_not_authoritative(self) -> None:
+        planned = plan(self.profile, "verify", "R1")
+        results = {
+            "tests": PhaseResult("tests", True),
+            "static": PhaseResult("static", False, "lint failed"),
+        }
+
+        report = evaluate(self.profile, planned, results)
+
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["failed"], [])
+        self.assertEqual(report["optional_failed"], ["static"])
+        self.assertEqual(report["optional_not_run"], ["docs"])
+
+    def test_r1_missing_tests_fail_closed(self) -> None:
+        planned = plan(self.profile, "verify", "R1")
+
+        report = evaluate(self.profile, planned, {})
+
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["missing"], ["tests"])
+        self.assertEqual(report["failed"], [])
+
+    def test_r1_failed_tests_fail_closed(self) -> None:
+        planned = plan(self.profile, "verify", "R1")
+
+        report = evaluate(
+            self.profile,
+            planned,
+            {"tests": PhaseResult("tests", False, "boom")},
+        )
+
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["failed"], ["tests"])
+        self.assertEqual(report["missing"], [])
+
+    def test_r0_still_requires_docs(self) -> None:
+        self.assertEqual(self.profile.autonomy_ceiling, "R1")
         r0 = plan(self.profile, "verify", "R0")
+
         self.assertFalse(r0.blocked)
         self.assertTrue(r0.ok)
         self.assertEqual(r0.required, ("docs",))
+        report = evaluate(self.profile, r0, {"docs": PhaseResult("docs", True)})
+        self.assertTrue(report["passed"])
+
+    def test_r2_r3_require_stronger_phases_and_stay_ceiling_blocked(self) -> None:
+        for risk in ("R2", "R3"):
+            with self.subTest(risk=risk):
+                planned = plan(self.profile, "verify", risk)
+                self.assertEqual(planned.required, ("static", "docs", "tests"))
+                self.assertEqual(planned.missing, ())
+                self.assertTrue(planned.blocked)
+                self.assertIn("autonomy ceiling", planned.reason)
+
+                report = evaluate(
+                    self.profile,
+                    planned,
+                    {"tests": PhaseResult("tests", True)},
+                )
+                self.assertFalse(report["passed"])
+                self.assertTrue(report["blocked"])
+                self.assertEqual(report["missing"], ["docs", "static"])
 
 
 if __name__ == "__main__":

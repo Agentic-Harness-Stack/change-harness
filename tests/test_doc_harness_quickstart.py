@@ -28,7 +28,7 @@ PROFILE = ROOT / "profiles" / "doc-harness.json"
 QUICKSTART = ROOT / "docs" / "operations" / "doc-harness-quickstart.md"
 
 R0_PHASES = {"static", "docs", "lint", "link", "build"}
-R1_PHASES = R0_PHASES | {"tests"}
+FULL_PHASES = R0_PHASES | {"tests"}
 C0_PATHS = {
     "GOVERNANCE.md",
     "AGENTS.md",
@@ -42,36 +42,63 @@ class DocHarnessProfileTests(unittest.TestCase):
     def setUp(self) -> None:
         self.profile = load_profile(PROFILE)
 
-    def test_profile_loads_as_doc_harness_r0(self) -> None:
+    def test_profile_loads_as_doc_harness_r1(self) -> None:
         self.assertEqual(self.profile.project, "doc-harness")
-        self.assertEqual(self.profile.autonomy_ceiling, "R0")
-        self.assertEqual(set(self.profile.phases), R1_PHASES)
+        self.assertEqual(self.profile.autonomy_ceiling, "R1")
+        self.assertEqual(set(self.profile.phases), FULL_PHASES)
 
-    def test_r0_is_docs_and_r1_adds_source_tests(self) -> None:
+    def test_r0_is_docs_and_r1_is_tests_only(self) -> None:
         self.assertEqual(set(self.profile.risks["R0"]), R0_PHASES)
-        self.assertEqual(set(self.profile.risks["R1"]), R1_PHASES)
+        self.assertEqual(set(self.profile.risks["R1"]), {"tests"})
         self.assertIn("tests", self.profile.risks["R1"])
+        self.assertNotIn("static", self.profile.risks["R1"])
+        self.assertNotIn("docs", self.profile.risks["R1"])
+        for risk in ("R2", "R3"):
+            with self.subTest(risk=risk):
+                self.assertEqual(set(self.profile.risks[risk]), FULL_PHASES)
 
     def test_verify_and_merge_include_every_phase(self) -> None:
-        self.assertEqual(set(self.profile.cadences["verify"]), R1_PHASES)
-        self.assertEqual(set(self.profile.cadences["merge"]), R1_PHASES)
+        self.assertEqual(set(self.profile.cadences["verify"]), FULL_PHASES)
+        self.assertEqual(set(self.profile.cadences["merge"]), FULL_PHASES)
         self.assertIn("tests", self.profile.cadences["verify"])
 
-    def test_r0_plans_cleanly_and_r1_is_ceiling_blocked(self) -> None:
+    def test_r0_plans_cleanly_and_r1_is_tests_only(self) -> None:
         r0 = plan(self.profile, "verify", "R0")
         self.assertTrue(r0.ok)
         self.assertFalse(r0.blocked)
         self.assertEqual(set(r0.required), R0_PHASES)
 
         r1 = plan(self.profile, "verify", "R1")
-        self.assertTrue(r1.blocked)
-        self.assertFalse(r1.ok)
-        self.assertIn("autonomy ceiling", r1.reason)
-
-        results = {name: PhaseResult(name, True) for name in r1.selected}
-        report = evaluate(self.profile, r1, results)
-        self.assertFalse(report["passed"])
+        self.assertFalse(r1.blocked)
+        self.assertTrue(r1.ok)
+        self.assertEqual(r1.required, ("tests",))
+        report = evaluate(
+            self.profile,
+            r1,
+            {"tests": PhaseResult("tests", True)},
+        )
+        self.assertTrue(report["passed"])
         self.assertFalse(report["authorizes_merge"])
+        self.assertEqual(
+            report["optional_not_run"],
+            ["build", "docs", "link", "lint", "static"],
+        )
+
+    def test_r2_r3_require_full_phases_and_stay_ceiling_blocked(self) -> None:
+        for risk in ("R2", "R3"):
+            with self.subTest(risk=risk):
+                planned = plan(self.profile, "verify", risk)
+                self.assertEqual(set(planned.required), FULL_PHASES)
+                self.assertTrue(planned.blocked)
+                self.assertIn("autonomy ceiling", planned.reason)
+                report = evaluate(
+                    self.profile,
+                    planned,
+                    {"tests": PhaseResult("tests", True)},
+                )
+                self.assertFalse(report["passed"])
+                self.assertTrue(report["blocked"])
+                self.assertIn("static", report["missing"])
 
     def test_benchmark_stays_out_of_verify_and_low_risk(self) -> None:
         for name in ("benchmark", "bench", "perf"):

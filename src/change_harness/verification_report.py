@@ -155,7 +155,11 @@ def validate_report(
     if not isinstance(phase_results, Mapping):
         errors.append("verification report is missing phase_results")
     else:
-        for name in planned.selected:
+        # Only the risk-required phases are merge authority here. Phases the
+        # cadence offers but the risk does not require (for example static or
+        # docs for a tests-only R1 change) remain separate CI/R0 checks and may
+        # be absent or advisory in the report.
+        for name in planned.required:
             entry = phase_results.get(name)
             if not isinstance(entry, Mapping):
                 errors.append(f"verification report is missing phase result: {name}")

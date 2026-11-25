@@ -348,5 +348,177 @@ class VerificationWorkflowWiringTests(unittest.TestCase):
         self.assertIn("--require-verification-report-signature", text)
 
 
+REPO_PROFILES = {
+    "change-harness": REPO_ROOT / "profiles" / "change-harness.json",
+    "doc-harness": REPO_ROOT / "profiles" / "doc-harness.json",
+}
+
+
+class R1TestsOnlyRepositoryProfileTests(unittest.TestCase):
+    """R1 admits on tests only; static/docs stay separate checks."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        self.report_path = self.tmp / "verification.json"
+
+    def trusted(self, **overrides: object) -> dict:
+        tests: dict[str, object] = {
+            "collected": 2,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 0,
+            "ran_on_head": True,
+            "trusted_test_set": True,
+        }
+        tests.update(overrides)
+        return {
+            "base_sha": BASE,
+            "head_sha": HEAD,
+            "command": "python -m unittest",
+            "tests": tests,
+        }
+
+    def build(
+        self,
+        *,
+        profile_name: str = "change-harness",
+        risk: str = "R1",
+        trusted: dict | None = None,
+        expect_code: int = 0,
+    ) -> tuple[dict, Path]:
+        profile_path = REPO_PROFILES[profile_name]
+        trusted_path = self.tmp / f"trusted-{profile_name}-{risk}.json"
+        trusted_path.write_text(
+            json.dumps(self.trusted() if trusted is None else trusted),
+            encoding="utf-8",
+        )
+        if self.report_path.exists():
+            self.report_path.unlink()
+        argv = [
+            "--profile",
+            str(profile_path),
+            "--cadence",
+            "verify",
+            "--risk",
+            risk,
+            "--trusted-tests",
+            str(trusted_path),
+            "--base",
+            BASE,
+            "--head",
+            HEAD,
+            "--tree",
+            TREE,
+            "--artifact-digest",
+            ARTIFACT,
+            "--out",
+            str(self.report_path),
+        ]
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = report_main(argv)
+        self.assertEqual(code, expect_code, stdout.getvalue())
+        report = json.loads(self.report_path.read_text(encoding="utf-8"))
+        return report, profile_path
+
+    def validate(self, report: object, profile_path: Path, *, risk: str = "R1") -> list[str]:
+        return validate_report(
+            report,
+            profile=load_profile(profile_path),
+            cadence="verify",
+            risk=risk,
+            base=BASE,
+            head=HEAD,
+            tree=TREE,
+            artifact_digest=ARTIFACT,
+            require_artifact_digest=True,
+        )
+
+    def test_real_r1_report_passes_with_trusted_tests_only(self) -> None:
+        for profile_name in ("change-harness", "doc-harness"):
+            with self.subTest(profile=profile_name):
+                report, profile_path = self.build(profile_name=profile_name)
+
+                self.assertTrue(report["passed"])
+                self.assertFalse(report["blocked"])
+                self.assertFalse(report["authorizes_merge"])
+                self.assertEqual(report["required"], ["tests"])
+                self.assertEqual(report["missing"], [])
+                self.assertEqual(report["failed"], [])
+                self.assertEqual(sorted(report["phase_results"]), ["tests"])
+                self.assertEqual(self.validate(report, profile_path), [])
+
+                _loaded, summary, errors = verify_verification_report(
+                    self.report_path,
+                    profile_path=profile_path,
+                    risk="R1",
+                    base=BASE,
+                    head=HEAD,
+                    tree=TREE,
+                )
+                self.assertEqual(errors, [])
+                self.assertIsNotNone(summary)
+
+    def test_r1_report_fails_closed_on_bad_trusted_tests(self) -> None:
+        cases = {
+            "failed": self.trusted(failed=1, passed=1, collected=2),
+            "skipped": self.trusted(skipped=1, passed=1, collected=2),
+            "zero": self.trusted(collected=0, passed=0),
+            "missing_ids": self.trusted(missing_ids=["test_x.A.test_one"]),
+        }
+        for name, trusted in cases.items():
+            with self.subTest(name=name):
+                report, profile_path = self.build(trusted=trusted, expect_code=1)
+
+                self.assertFalse(report["passed"])
+                self.assertIn("tests", report["failed"])
+                self.assertTrue(self.validate(report, profile_path))
+                _loaded, _summary, errors = verify_verification_report(
+                    self.report_path,
+                    profile_path=profile_path,
+                    risk="R1",
+                    base=BASE,
+                    head=HEAD,
+                    tree=TREE,
+                )
+                self.assertTrue(errors)
+
+    def test_r1_report_fails_on_wrong_base_or_head(self) -> None:
+        for key in ("base_sha", "head_sha"):
+            with self.subTest(key=key):
+                trusted = self.trusted()
+                trusted[key] = "e" * 40
+                report, profile_path = self.build(trusted=trusted, expect_code=1)
+
+                self.assertFalse(report["passed"])
+                self.assertIn("tests", report["failed"])
+                self.assertTrue(self.validate(report, profile_path))
+
+    def test_r2_r3_require_full_phases_and_stay_ceiling_blocked(self) -> None:
+        for risk in ("R2", "R3"):
+            with self.subTest(risk=risk):
+                report, profile_path = self.build(risk=risk, expect_code=1)
+
+                self.assertFalse(report["passed"])
+                self.assertTrue(report["blocked"])
+                self.assertEqual(report["required"], ["static", "docs", "tests"])
+                self.assertEqual(report["missing"], ["docs", "static"])
+                errors = self.validate(report, profile_path, risk=risk)
+                self.assertTrue(
+                    any("blocked" in error for error in errors), errors
+                )
+                _loaded, _summary, verrors = verify_verification_report(
+                    self.report_path,
+                    profile_path=profile_path,
+                    risk=risk,
+                    base=BASE,
+                    head=HEAD,
+                    tree=TREE,
+                )
+                self.assertTrue(verrors)
+
+
 if __name__ == "__main__":
     unittest.main()

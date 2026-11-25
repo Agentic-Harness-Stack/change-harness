@@ -135,15 +135,15 @@ class AdmissionShadowTests(unittest.TestCase):
         )
         self.assertFalse(shadow["authorizes_merge"])
 
-    def test_r1_shadow_is_defined_but_ceiling_blocks(self) -> None:
+    def test_r1_shadow_is_tests_only_and_cannot_authorize(self) -> None:
         shadow = self.run_shadow(risk="R1", paths=["tests/test_trusted_evidence.py"])
 
         self.assertFalse(shadow["ok"])
         self.assertEqual(shadow["risk"], "R1")
-        self.assertEqual(shadow["required"], ["static", "docs", "tests"])
+        self.assertEqual(shadow["required"], ["tests"])
         self.assertEqual(shadow["missing"], [])
         self.assertTrue(
-            any("autonomy ceiling" in reason for reason in shadow["reasons"])
+            any("shadow admission cannot authorize" in reason for reason in shadow["reasons"])
         )
         self.assertFalse(
             any("does not define risk R1" in reason for reason in shadow["reasons"])
