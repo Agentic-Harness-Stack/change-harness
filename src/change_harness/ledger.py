@@ -123,6 +123,14 @@ class LocalLedger:
 EVENT_TYPES = ("CONSUMED", "MERGED", "FAILED")
 LINK_FIELDS = ("repo", "pr", "base_sha", "head_sha", "result_tree_sha")
 LEGACY_MAX_SEQ = 6
+LEGACY_LINE_SHA256 = (
+    "4b6d5249bb960b0123e4f91dc9ab31431967fffc4df127333beea832f997a595",
+    "b492a55b987e8a1a4fd78548c100d718f609935c421151fe2b4ee101bd4d812d",
+    "56a3f41faf3b61c7f491384b2ad05a3fbeaec8bee804aa465efe36b132ca6a86",
+    "93e547b85660da0e503933e7b23e7d81e5039e06a33acdbe237c81567c3212aa",
+    "e98d91ba5490ef476bf9579fd60df7ece9b50f48290931fd602fc4f3200f72b1",
+    "89f51a107adb22e929c789f227693ef849681f71b00eaaa27227fcd74a69e8e8",
+)
 
 
 def _sha256_text(text: str) -> str:
@@ -154,6 +162,26 @@ def _split_exact_lines(text: str) -> list[str]:
         else:
             lines.append(part)
     return lines
+
+
+def parse_events(text: str) -> list[tuple[int, dict[str, Any], str]]:
+    """Return (line number, event, exact line text) for every parseable event.
+
+    Uses the same split as the chain check, so a caller cannot see a different
+    line set than the one the chain hashed.
+    """
+
+    events: list[tuple[int, dict[str, Any], str]] = []
+    for index, line in enumerate(_split_exact_lines(text), start=1):
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line, object_pairs_hook=_reject_duplicate_keys)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            events.append((index, event, line))
+    return events
 
 
 def check_ledger_text(text: str) -> tuple[list[str], int]:
@@ -217,6 +245,8 @@ def check_ledger_text(text: str) -> tuple[list[str], int]:
                     f"line {index} is a legacy merge beyond the pinned prefix of "
                     f"{LEGACY_MAX_SEQ} events"
                 )
+            elif hashlib.sha256(line.encode("utf-8")).hexdigest() != LEGACY_LINE_SHA256[index - 1]:
+                errors.append(f"line {index} does not match the pinned legacy prefix")
             else:
                 legacy += 1
         elif event_type in {"MERGED", "FAILED"}:

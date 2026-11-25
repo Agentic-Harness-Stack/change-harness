@@ -59,11 +59,11 @@ jobs:
         run: |
           git show origin/ledger:ledger/events.jsonl > "$RUNNER_TEMP/events.jsonl"
           CHECKER="$RUNNER_TEMP/main/scripts/check_ledger.py"
-          ARGS=(--events "$RUNNER_TEMP/events.jsonl")
-          if PYTHONPATH="$RUNNER_TEMP/main/src" python3 "$CHECKER" --help 2>&1 | grep -q -- '--repo'; then
-            ARGS+=(--repo . --branch origin/main)
+          ARGS=(--events "$RUNNER_TEMP/events.jsonl" --repo . --branch origin/main)
+          if PYTHONPATH="$RUNNER_TEMP/main/src" python3 "$CHECKER" --help 2>&1 | grep -q -- '--repo-name'; then
+            ARGS+=(--repo-name "${{ github.repository }}")
           else
-            echo "main's checker predates anchor support; chain-only this run" >> "$GITHUB_STEP_SUMMARY"
+            echo "main's checker predates --repo-name; repository binding starts next run" >> "$GITHUB_STEP_SUMMARY"
           fi
           PYTHONPATH="$RUNNER_TEMP/main/src" python3 "$CHECKER" "${ARGS[@]}"
 
