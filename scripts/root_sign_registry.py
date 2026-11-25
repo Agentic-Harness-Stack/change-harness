@@ -35,15 +35,20 @@ class SignError(RuntimeError):
     """The registry cannot be signed or verified."""
 
 
-def cosign_signer(cosign: str, key: Path) -> Signer:
+def cosign_signer(
+    cosign: str,
+    key: Path,
+    runner: Callable[..., object] | None = None,
+) -> Signer:
     """Sign canonical bytes with cosign, using the bundle format cosign v3 requires."""
 
     def sign(payload: bytes) -> str:
+        run = runner or subprocess.run
         with tempfile.TemporaryDirectory() as tmp:
             payload_path = Path(tmp) / "payload"
             bundle_path = Path(tmp) / "signature.bundle"
             payload_path.write_bytes(payload)
-            completed = subprocess.run(
+            completed = run(
                 [
                     cosign,
                     "sign-blob",
