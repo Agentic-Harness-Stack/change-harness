@@ -829,13 +829,15 @@ def load_quorum_policy(
     if unknown:
         return [f"quorum policy has unknown fields: {', '.join(unknown)}"], None
     values: dict[str, object] = {
-        name: False
+        name: True
         for name in _QUORUM_POLICY_FIELDS
         if name != "required_seats"
     }
     values.update(
         {name: data[name] for name in _QUORUM_POLICY_FIELDS if name in data}
     )
+    if "required_seats" not in data:
+        return ["quorum policy must declare required_seats"], None
     try:
         policy = QuorumPolicy(**values)  # type: ignore[arg-type]
     except (TypeError, ValueError) as exc:
