@@ -27,7 +27,8 @@
 | Verification report as required CI | builder exists; not wired | engineering |
 | R1 tests-only gate | not wired | engineering |
 | Merge queue candidate tree | pre-merge prediction: `scripts/merge_tree_check.py` recomputes the merge result tree from current main and the authorized head, and refuses the merge when it differs from the permit; post-merge check remains | engineering |
-| Required CI checks | ruleset `main protection` requires `test`, `change-harness/verdict`, and `test-311` (full suite on Python 3.11); strict up-to-date branches; linear history; force-push and deletion blocked | done |
+| Required CI checks | ruleset `main protection` requires `test`, `change-harness/verdict`, `test-311` (full suite on Python 3.11), and `ledger-integrity`; strict up-to-date branches; linear history; force-push and deletion blocked | done |
+| Packaging | CI installs the package into a clean venv with `pip install .`, runs the `ch` console script, and requires `import change_harness` to resolve inside `site-packages` rather than the checkout | done |
 
 ## One-time root/admin actions
 
