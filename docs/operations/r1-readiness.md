@@ -9,8 +9,9 @@
 - Admission authority -> permit: wired.
 - R1 profile: defined; autonomy ceiling is still R0.
 - R1 live gate: blocked.
+- doc-harness trial: **blocked until R1 is live**; R0 shadow is engineering smoke, not a trial.
 
-R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework, and context are not inputs; self-review prevention is out of scope (ADR 0009).
+R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework, and context are not inputs; self-review prevention is out of scope (ADR 0009). The R1 policy minimum is **one registered reviewer** plus main-controlled admission tests and verification; the two-seat layout in `r1-canary.md` is a stronger canary configuration, not the R1 minimum. R2 remains two independent reviewers.
 
 ## Blocking items
 
@@ -27,8 +28,8 @@ R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework,
 | Reviewer independence scope | the gate requires distinct principal/seat and, by default, distinct vendor, model family, framework, and context; a policy may waive a dimension explicitly. The gate does **not** check credential or trust-domain distinctness, because attestations carry no such fields — see D-20 before relying on the stronger claim in the design docs. | engineering |
 | Permit audit fields | app id, installation id, epoch, and gate digest are derived from `root/gates.lock` at issue time; `revocation_digest` is derived from `root/revocations.json` after validating its schema and per-entry `key_id`/`reason`/`revoked_at`; a non-R0 permit missing any of them is refused; issued-time `ledger_seq` and report/ledger signatures remain open (D-07) | engineering |
 | Main-controlled hidden tests | implemented and wired; results are main-computed but not yet an independent oracle (see D-15) | engineering |
-| Verification report as required CI | builder exists; not wired | engineering |
-| R1 tests-only gate | not wired | engineering |
+| Verification report as required CI | wired: `verdict.yml` builds and signs the report, and `trusted_evidence --require-verification-report-signature` consumes it for non-R0 changes | engineering |
+| R1 tests-only gate | wired: `verdict.yml` runs the main-controlled admission tests and `trusted_evidence` enforces `validate_r1_oracle`; evidence still needs a live canary | engineering |
 | Merge queue candidate tree | pre-merge prediction: `scripts/merge_tree_check.py` recomputes the merge result tree from current main and the authorized head, and refuses the merge when it differs from the permit; post-merge check remains | engineering |
 | Required CI checks | ruleset `main protection` requires `test`, `change-harness/verdict`, `test-311` (full suite on Python 3.11), and `ledger-integrity`; strict up-to-date branches; linear history; force-push and deletion blocked | done |
 | Packaging | CI installs the package into a clean venv with `pip install .`, runs the `ch` console script, and requires `import change_harness` to resolve inside `site-packages` rather than the checkout | done |
