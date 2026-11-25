@@ -40,6 +40,14 @@ class PermitTests(unittest.TestCase):
         self.assertIn("admission_digest", permit)
         self.assertIn("admission_ok", permit)
 
+    def test_permit_risk_class_is_bound_for_candidate_gate(self) -> None:
+        for risk in ("R0", "R1"):
+            with self.subTest(risk=risk):
+                bundle = make_bundle()
+                bundle["policy"]["risk_class"] = risk
+                permit = build_permit(bundle, now=NOW)
+                self.assertEqual(permit["risk_class"], risk)
+
     def test_verification_binding(self) -> None:
         bundle = make_bundle()
         bundle["verification"] = {
