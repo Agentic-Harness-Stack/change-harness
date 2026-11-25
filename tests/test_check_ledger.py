@@ -182,6 +182,30 @@ class LedgerIntegrityTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(legacy, 2)
 
+    def test_legacy_merge_beyond_the_pinned_prefix_is_rejected(self) -> None:
+        builder = LedgerBuilder()
+        for index in range(7):
+            builder.add("MERGED", permit_id=f"legacy-{index}")
+        errors, legacy = check_ledger_text(builder.text)
+        self.assertEqual(legacy, 6)
+        self.assertTrue(any("beyond the pinned prefix" in error for error in errors), errors)
+
+    def test_stripping_consumed_seq_from_a_later_merge_is_rejected(self) -> None:
+        builder = LedgerBuilder()
+        for index in range(6):
+            builder.add("MERGED", permit_id=f"legacy-{index}")
+        builder.add("CONSUMED", permit_id="permit-1")
+        builder.add("MERGED", permit_id="permit-1", consumed_seq=7)
+        stripped = builder.text.replace(', "consumed_seq": 7', "")
+        errors, _ = check_ledger_text(stripped)
+        self.assertTrue(
+            any(
+                "beyond the pinned prefix" in error or "without a consumed_seq" in error
+                for error in errors
+            ),
+            errors,
+        )
+
     def test_merge_without_consumed_seq_after_the_protocol_is_reported(self) -> None:
         builder = LedgerBuilder()
         builder.add("CONSUMED", permit_id="permit-1")
