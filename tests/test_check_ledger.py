@@ -76,6 +76,19 @@ class LedgerAnchorTests(unittest.TestCase):
         errors = check_ledger.verify_anchors(text, repo=self.repo, branch="main")
         self.assertTrue(any("not on main" in error for error in errors), errors)
 
+    def test_missing_anchor_fields_are_reported(self) -> None:
+        builder = LedgerBuilder()
+        builder.add("CONSUMED")
+        builder.add("MERGED", consumed_seq=1)
+        errors = check_ledger.verify_anchors(builder.text, repo=self.repo, branch="main")
+        self.assertTrue(any("incomplete merge anchor" in error for error in errors), errors)
+
+    def test_carriage_return_does_not_hide_an_event(self) -> None:
+        text = self.ledger_with_anchor("2" * 40, self.tree)
+        hidden = text.replace(', "type": "MERGED"', ', "type":\r"MERGED"', 1)
+        errors = check_ledger.verify_anchors(hidden, repo=self.repo, branch="main")
+        self.assertTrue(errors, "an event with a raw CR must still be inspected")
+
     def test_unknown_branch_is_reported(self) -> None:
         text = self.ledger_with_anchor(self.sha, self.tree)
         errors = check_ledger.verify_anchors(text, repo=self.repo, branch="origin/absent")
@@ -172,22 +185,20 @@ class LedgerIntegrityTests(unittest.TestCase):
     def test_empty_ledger_is_reported(self) -> None:
         self.assertEqual(check_ledger_text("")[0], ["ledger is empty"])
 
-    def test_legacy_merges_before_the_first_consumed_are_counted(self) -> None:
+    def test_fabricated_legacy_prefix_is_rejected(self) -> None:
         builder = LedgerBuilder()
         builder.add("MERGED", permit_id="legacy-1")
         builder.add("MERGED", permit_id="legacy-2")
-        builder.add("CONSUMED", permit_id="permit-1")
-        builder.add("MERGED", permit_id="permit-1", consumed_seq=3)
         errors, legacy = check_ledger_text(builder.text)
-        self.assertEqual(errors, [])
-        self.assertEqual(legacy, 2)
+        self.assertEqual(legacy, 0)
+        self.assertTrue(any("pinned legacy prefix" in error for error in errors), errors)
 
     def test_legacy_merge_beyond_the_pinned_prefix_is_rejected(self) -> None:
         builder = LedgerBuilder()
         for index in range(7):
             builder.add("MERGED", permit_id=f"legacy-{index}")
         errors, legacy = check_ledger_text(builder.text)
-        self.assertEqual(legacy, 6)
+        self.assertEqual(legacy, 0)
         self.assertTrue(any("beyond the pinned prefix" in error for error in errors), errors)
 
     def test_stripping_consumed_seq_from_a_later_merge_is_rejected(self) -> None:

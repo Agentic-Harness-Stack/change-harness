@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             key_id=args.key_id,
             signer=cosign_signer(args.cosign, args.key),
         )
-        root_registry.write_registry(signed, args.out, args.key.parent)
+        root_registry.write_registry(signed, args.out, args.key.resolve().parent)
     except (SignError, registry_mod.SeatRegistryError, root_registry.RootRegistryError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
         return 1

@@ -21,7 +21,7 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness.ledger import check_ledger_text  # noqa: E402
+from change_harness.ledger import check_ledger_text, parse_events  # noqa: E402
 
 Runner = Callable[..., object]
 
@@ -41,38 +41,39 @@ def verify_anchors(
     *,
     repo: Path,
     branch: str,
+    repo_name: str | None = None,
     git: str = "git",
     runner: Runner | None = None,
 ) -> list[str]:
-    """Anchor merge events to commits that exist, are reachable, and match the tree."""
+    """Anchor protocol-era merge events to commits that exist and match.
+
+    Legacy events (no ``consumed_seq``) are exempt because the chain check pins
+    their exact bytes. Every other MERGED must name a merge commit that exists, is
+    on the branch, has two parents, contains the recorded head as a parent, and
+    carries the recorded result tree.
+    """
 
     errors: list[str] = []
     present = _git(git, repo, "rev-parse", "--verify", f"{branch}^{{commit}}", runner=runner)
     if getattr(present, "returncode", 1) != 0:
         return [f"branch {branch} is not available in the repository"]
-    for index, line in enumerate(text.splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(event, dict) or event.get("type") != "MERGED":
+    for index, event, _line in parse_events(text):
+        if event.get("type") != "MERGED" or "consumed_seq" not in event:
             continue
         commit = event.get("merge_commit_sha")
         tree = event.get("result_tree_sha")
-        if not commit and not tree:
-            continue
-        if not isinstance(commit, str) or not isinstance(tree, str):
+        head = event.get("head_sha")
+        if not all(isinstance(value, str) and value for value in (commit, tree)):
             errors.append(f"line {index} has an incomplete merge anchor")
             continue
+        if repo_name is not None and event.get("repo") != repo_name:
+            errors.append(f"line {index} names a repository other than {repo_name}")
         exists = _git(git, repo, "cat-file", "-e", f"{commit}^{{commit}}", runner=runner)
         if getattr(exists, "returncode", 1) != 0:
             errors.append(f"line {index} names a merge commit that is not in the repository")
             continue
         actual = _git(git, repo, "rev-parse", f"{commit}^{{tree}}", runner=runner)
-        actual_tree = (getattr(actual, "stdout", "") or "").strip()
-        if actual_tree != tree:
+        if (getattr(actual, "stdout", "") or "").strip() != tree:
             errors.append(f"line {index} records a result tree that the commit does not have")
         reachable = _git(
             git, repo, "merge-base", "--is-ancestor", commit, branch, runner=runner
@@ -87,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--events", required=True, type=Path)
     parser.add_argument("--repo", type=Path, help="repository to anchor merge events against")
     parser.add_argument("--branch", default="origin/main")
+    parser.add_argument("--repo-name")
     parser.add_argument("--git", default="git")
     args = parser.parse_args(argv)
     try:
@@ -99,7 +101,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.repo is not None:
         anchors = "checked"
         errors.extend(
-            verify_anchors(text, repo=args.repo, branch=args.branch, git=args.git)
+            verify_anchors(
+                text,
+                repo=args.repo,
+                branch=args.branch,
+                repo_name=args.repo_name,
+                git=args.git,
+            )
         )
     events = len([line for line in text.splitlines() if line.strip()])
     print(
