@@ -11,9 +11,13 @@ import {
   MERGE_STRATEGY_MERGE_QUEUE,
   MergeRefusal,
   assertDirectMergeAllowed,
+  evaluateCandidateTree,
   parseArgs,
+  requiresCandidateTree,
+  resolveRiskClass,
   resolveStrategy,
   validateCandidateTree,
+  validateCandidateCheck,
   validateHeadTree,
   validateLandedTree,
   validatePreMerge,
@@ -67,6 +71,7 @@ function makePermit(overrides = {}) {
     result_tree_sha: RESULT_TREE,
     evidence_bundle_digest: EVIDENCE_DIGEST,
     policy_digest: POLICY_DIGEST,
+    risk_class: "R0",
     expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
     ...overrides,
   };
@@ -78,6 +83,30 @@ function makePull(overrides = {}) {
     base: { sha: BASE, ref: "main" },
     ...overrides,
   };
+}
+
+function makeCandidateCheck(overrides = {}) {
+  return {
+    ok: true,
+    base: BASE,
+    head: HEAD,
+    predicted_tree: RESULT_TREE,
+    authorized_tree: RESULT_TREE,
+    ...overrides,
+  };
+}
+
+function writeMergeFixtures(permitOverrides = {}) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "merge-pr-candidate-"));
+  const reportPath = path.join(directory, "report.json");
+  const permitPath = path.join(directory, "permit.json");
+  fs.writeFileSync(reportPath, JSON.stringify(makeReport()), "utf8");
+  fs.writeFileSync(
+    permitPath,
+    JSON.stringify(makePermit(permitOverrides)),
+    "utf8",
+  );
+  return { directory, reportPath, permitPath };
 }
 
 function expectRefusal(action, pattern) {
@@ -255,3 +284,212 @@ test("CLI refuses a direct merge under --require-merge-queue", () => {
   }
 });
 
+test("risk class is required, normalized, and preserved by validation", () => {
+  assert.equal(resolveRiskClass(makePermit({ risk_class: "r0" })), "R0");
+  assert.equal(resolveRiskClass(makePermit({ risk_class: "r1" })), "R1");
+  expectRefusal(
+    () => resolveRiskClass(makePermit({ risk_class: "" })),
+    /permit risk_class is missing/,
+  );
+  expectRefusal(
+    () => resolveRiskClass(makePermit({ risk_class: "R9" })),
+    /permit risk_class is not recognized/,
+  );
+  const validated = validateReportAndPermit(
+    makeReport(),
+    makePermit({ risk_class: "R1" }),
+    { repo: REPO, pr: PR },
+  );
+  assert.equal(validated.riskClass, "R1");
+});
+
+test("R1 permits require a candidate tree check by default", () => {
+  assert.equal(requiresCandidateTree("R1"), true);
+  const permit = makePermit({ risk_class: "R1" });
+
+  expectRefusal(
+    () =>
+      evaluateCandidateTree({
+        permit,
+        permitPath: "permit.json",
+        baseSha: BASE,
+        runCandidateCheck: () => null,
+      }),
+    /candidate tree check is missing/,
+  );
+
+  const result = evaluateCandidateTree({
+    permit,
+    permitPath: "permit.json",
+    baseSha: BASE,
+    runCandidateCheck: () => makeCandidateCheck(),
+  });
+  assert.equal(result.required, true);
+  assert.equal(result.riskClass, "R1");
+  assert.equal(result.predictedTreeSha, RESULT_TREE);
+});
+
+test("R0 permits keep direct merge without a candidate tree check", () => {
+  assert.equal(requiresCandidateTree("R0"), false);
+  let called = false;
+  const result = evaluateCandidateTree({
+    permit: makePermit(),
+    permitPath: "permit.json",
+    baseSha: BASE,
+    runCandidateCheck: () => {
+      called = true;
+      throw new Error("R0 must not run a candidate tree check");
+    },
+  });
+  assert.equal(result.required, false);
+  assert.equal(result.predictedTreeSha, null);
+  assert.equal(called, false);
+});
+
+test("a candidate tree mismatch is refused", () => {
+  expectRefusal(
+    () =>
+      evaluateCandidateTree({
+        permit: makePermit({ risk_class: "R1" }),
+        permitPath: "permit.json",
+        baseSha: BASE,
+        runCandidateCheck: () =>
+          makeCandidateCheck({ predicted_tree: OTHER_TREE }),
+      }),
+    /candidate tree mismatch/,
+  );
+  expectRefusal(
+    () =>
+      validateCandidateCheck({
+        check: makeCandidateCheck({ authorized_tree: OTHER_TREE }),
+        permit: makePermit({ risk_class: "R1" }),
+        baseSha: BASE,
+      }),
+    /candidate tree mismatch/,
+  );
+});
+
+test("a candidate check for a stale base or head is refused", () => {
+  expectRefusal(
+    () =>
+      validateCandidateCheck({
+        check: makeCandidateCheck({ base: OTHER_TREE }),
+        permit: makePermit({ risk_class: "R1" }),
+        baseSha: BASE,
+      }),
+    /candidate tree check base is stale/,
+  );
+  expectRefusal(
+    () =>
+      validateCandidateCheck({
+        check: makeCandidateCheck({ head: OTHER_TREE }),
+        permit: makePermit({ risk_class: "R1" }),
+        baseSha: BASE,
+      }),
+    /candidate tree check head is stale/,
+  );
+});
+
+test("a malformed candidate check is refused", () => {
+  expectRefusal(
+    () =>
+      validateCandidateCheck({
+        check: { ok: true },
+        permit: makePermit({ risk_class: "R1" }),
+        baseSha: BASE,
+      }),
+    /candidate tree must be a 40-character hexadecimal SHA/,
+  );
+  expectRefusal(
+    () =>
+      validateCandidateCheck({
+        check: "not-an-object",
+        permit: makePermit({ risk_class: "R1" }),
+        baseSha: BASE,
+      }),
+    /candidate tree check is malformed/,
+  );
+});
+
+test("CLI R1 dry-run accepts a matching candidate tree check", () => {
+  const { directory, reportPath, permitPath } = writeMergeFixtures({ risk_class: "R1" });
+  try {
+    const checkPath = path.join(directory, "candidate.json");
+    fs.writeFileSync(checkPath, JSON.stringify(makeCandidateCheck()), "utf8");
+    const script = fileURLToPath(new URL("../../scripts/merge_pr.mjs", import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      [script, "--repo", REPO, "--pr", PR, "--report", reportPath, "--permit", permitPath, "--candidate-check", checkPath, "--dry-run"],
+      { encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const payload = JSON.parse(result.stdout);
+    assert.equal(payload.requires_candidate_tree, true);
+    assert.equal(payload.risk_class, "R1");
+    assert.equal(payload.candidate_tree_sha, RESULT_TREE);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("CLI R1 refuses by default when the candidate check cannot run", () => {
+  const { directory, reportPath, permitPath } = writeMergeFixtures({ risk_class: "R1" });
+  try {
+    const script = fileURLToPath(new URL("../../scripts/merge_pr.mjs", import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      [script, "--repo", REPO, "--pr", PR, "--report", reportPath, "--permit", permitPath, "--dry-run"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, CH_PYTHON: path.join(directory, "missing-python") },
+      },
+    );
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /candidate tree check could not run/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("CLI R1 refuses a candidate check for another tree", () => {
+  const { directory, reportPath, permitPath } = writeMergeFixtures({ risk_class: "R1" });
+  try {
+    const checkPath = path.join(directory, "candidate.json");
+    fs.writeFileSync(
+      checkPath,
+      JSON.stringify(makeCandidateCheck({ predicted_tree: OTHER_TREE })),
+      "utf8",
+    );
+    const script = fileURLToPath(new URL("../../scripts/merge_pr.mjs", import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      [script, "--repo", REPO, "--pr", PR, "--report", reportPath, "--permit", permitPath, "--candidate-check", checkPath, "--dry-run"],
+      { encoding: "utf8" },
+    );
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /candidate tree mismatch/);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("CLI R0 dry-run stays compatible without a candidate tree check", () => {
+  const { directory, reportPath, permitPath } = writeMergeFixtures();
+  try {
+    const script = fileURLToPath(new URL("../../scripts/merge_pr.mjs", import.meta.url));
+    const result = spawnSync(
+      process.execPath,
+      [script, "--repo", REPO, "--pr", PR, "--report", reportPath, "--permit", permitPath, "--dry-run"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, CH_PYTHON: path.join(directory, "missing-python") },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const payload = JSON.parse(result.stdout);
+    assert.equal(payload.requires_candidate_tree, false);
+    assert.equal(payload.risk_class, "R0");
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

@@ -24,8 +24,8 @@
 | R1+ gate authority | implemented: `trusted_evidence` runs `admission_gate` with a signed registry, attestations, quorum policy, per-seat key verification and a verification report; shadow admission cannot pass a non-R0 change; `permit_issue` and `verify_documents` reject shadow authority | engineering |
 | Main-controlled hidden tests | not implemented | root/owner |
 | Verification report as required CI | builder exists; not wired | engineering |
-| R1 tests-only gate | wired: `profiles/change-harness.json` requires only `tests` for R1; static/docs stay separate CI/R0 checks and are not R1 merge authority; the report producer and validator accept a tests-only R1 report | engineering |
-| Merge queue candidate tree | pre-merge: `scripts/merge_tree_check.py` recomputes the merge result tree from current main and the authorized head and refuses a mismatch; `scripts/merge_pr.mjs` also rejects stale head/base, refuses a candidate tree that differs from the permit, and fails closed under `--require-merge-queue`; the post-merge landed-tree check remains | engineering |
+| R1 tests-only gate | wired: `profiles/change-harness.json` and `profiles/doc-harness.json` require only `tests` for R1; static/docs stay separate CI/R0 checks and are not R1 merge authority; report producer/validator accept a tests-only R1 report | engineering |
+| Merge queue candidate tree | non-R0 default: `scripts/merge_pr.mjs` runs the predicted-tree check (`scripts/merge_tree_check.py`) before `CONSUMED` and refuses a missing, malformed, stale-base, stale-head, or mismatched candidate; R0 keeps the legacy direct path. `--require-merge-queue` still fails closed, and the post-merge landed-tree check remains. Without a native GitHub merge queue there is still a race between the check and the merge API call and no auto-revert on a post-merge mismatch; this is not a full queue. | engineering |
 
 ## One-time root/admin actions
 
@@ -44,6 +44,13 @@
 5. Implement R1 tests-only admission with one signed agent.
 6. Run positive, negative, replay, stale, and hidden-test-deletion canaries.
 7. Keep R2/R3 closed.
+
+## Residual limits
+
+- No native GitHub merge queue or `merge_group` is wired. The predicted-tree
+  check and the merge API call are not atomic, so a base move in that window
+  remains a race, and a post-merge tree mismatch is recorded as `FAILED` but not
+  auto-reverted. Do not describe this as a full merge queue.
 
 ## Acceptance
 

@@ -1,10 +1,14 @@
 import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
+
+export const RISK_CLASS_R0 = "R0";
+export const KNOWN_RISK_CLASSES = Object.freeze(["R0", "R1", "R2", "R3", "C0"]);
 
 export const MERGE_STRATEGY_DIRECT = "direct";
 export const MERGE_STRATEGY_MERGE_QUEUE = "merge-queue";
@@ -30,6 +34,147 @@ function requireSha(value, label) {
     refuse(`${label} must be a 40-character hexadecimal SHA`);
   }
   return value;
+}
+
+export function resolveRiskClass(permit) {
+  if (permit === null || typeof permit !== "object") refuse("permit is not an object");
+  const raw = permit.risk_class;
+  if (typeof raw !== "string" || raw.trim() === "") {
+    refuse("permit risk_class is missing", "permit-risk-class-missing");
+  }
+  const riskClass = raw.trim().toUpperCase();
+  if (!KNOWN_RISK_CLASSES.includes(riskClass)) {
+    refuse(`permit risk_class is not recognized: ${raw}`, "permit-risk-class-invalid");
+  }
+  return riskClass;
+}
+
+export function requiresCandidateTree(riskClass) {
+  if (!KNOWN_RISK_CLASSES.includes(riskClass)) {
+    refuse(`risk class is not recognized: ${riskClass}`, "permit-risk-class-invalid");
+  }
+  return riskClass !== RISK_CLASS_R0;
+}
+
+export function validateCandidateCheck({ check, permit, baseSha }) {
+  if (check === undefined || check === null) {
+    refuse("candidate tree check is missing", "candidate-tree-missing");
+  }
+  if (typeof check !== "object" || Array.isArray(check)) {
+    refuse("candidate tree check is malformed", "candidate-tree-malformed");
+  }
+  const predictedTreeSha = check.predicted_tree ?? check.predictedTree;
+  const authorizedTreeSha = check.authorized_tree ?? check.authorizedTree;
+  requireSha(predictedTreeSha, "candidate tree");
+  requireSha(authorizedTreeSha, "candidate authorized tree");
+  if (check.base !== baseSha) {
+    refuse("candidate tree check base is stale", "candidate-tree-stale-base");
+  }
+  if (check.head !== permit.head_sha) {
+    refuse("candidate tree check head is stale", "candidate-tree-stale-head");
+  }
+  if (authorizedTreeSha !== permit.result_tree_sha) {
+    refuse("candidate tree mismatch", "candidate-tree-mismatch");
+  }
+  if (predictedTreeSha !== permit.result_tree_sha) {
+    refuse("candidate tree mismatch", "candidate-tree-mismatch");
+  }
+  if (check.ok !== true) {
+    refuse("candidate tree check did not pass", "candidate-tree-failed");
+  }
+  return predictedTreeSha;
+}
+
+export function defaultCandidateTreeCheck({
+  permitPath,
+  baseSha,
+  cwd = process.cwd(),
+  fetch = true,
+  python = process.env.CH_PYTHON,
+  scriptPath = process.env.CH_MERGE_TREE_CHECK,
+} = {}) {
+  const interpreter = python || (process.platform === "win32" ? "python" : "python3");
+  const script =
+    scriptPath || fileURLToPath(new URL("../scripts/merge_tree_check.py", import.meta.url));
+  const args = [script, "--permit", permitPath, "--base", baseSha];
+  if (fetch) args.push("--fetch");
+  let result;
+  try {
+    result = spawnSync(interpreter, args, {
+      cwd,
+      encoding: "utf8",
+      timeout: 120000,
+    });
+  } catch (error) {
+    refuse(
+      `candidate tree check could not run: ${error.message}`,
+      "candidate-tree-unavailable",
+    );
+  }
+  if (result.error) {
+    refuse(
+      `candidate tree check could not run: ${result.error.message}`,
+      "candidate-tree-unavailable",
+    );
+  }
+  let check = null;
+  try {
+    check = JSON.parse(result.stdout || "");
+  } catch {
+    check = null;
+  }
+  if (result.status !== 0) {
+    // merge_tree_check exits 1 with a parseable mismatch result on stdout.
+    if (
+      check !== null &&
+      typeof check === "object" &&
+      check.ok === false &&
+      check.error === undefined
+    ) {
+      return check;
+    }
+    const detail = (result.stderr || "").trim() || `exit ${result.status}`;
+    refuse(`candidate tree check failed: ${detail}`, "candidate-tree-failed");
+  }
+  if (check === null || typeof check !== "object") {
+    refuse(
+      "candidate tree check produced no parseable result",
+      "candidate-tree-malformed",
+    );
+  }
+  return check;
+}
+
+export function evaluateCandidateTree({
+  permit,
+  permitPath,
+  riskClass = null,
+  baseSha,
+  candidateCheckPath = null,
+  runCandidateCheck = null,
+}) {
+  const effectiveRiskClass = riskClass ?? resolveRiskClass(permit);
+  if (!requiresCandidateTree(effectiveRiskClass)) {
+    return {
+      required: false,
+      riskClass: effectiveRiskClass,
+      predictedTreeSha: null,
+    };
+  }
+  let check;
+  if (candidateCheckPath) {
+    check = readJson(candidateCheckPath, "candidate tree check");
+  } else if (runCandidateCheck) {
+    check = runCandidateCheck({ permit, permitPath, baseSha });
+  } else {
+    check = defaultCandidateTreeCheck({ permitPath, baseSha });
+  }
+  const predictedTreeSha = validateCandidateCheck({ check, permit, baseSha });
+  return {
+    required: true,
+    riskClass: effectiveRiskClass,
+    predictedTreeSha,
+  };
 }
 
 export function resolveStrategy({ args = [], env = {} } = {}) {
@@ -73,6 +218,7 @@ export function parseArgs(argv, env = process.env) {
     pr: value("--pr"),
     reportPath: value("--report"),
     permitPath: value("--permit"),
+    candidateCheckPath: value("--candidate-check") ?? value("--candidate-report"),
     dryRun: args.includes("--dry-run"),
     strategy: resolveStrategy({ args, env }),
   };
@@ -103,6 +249,12 @@ export function validateReportAndPermit(report, permit, { repo, pr }) {
   if (permit === null || typeof permit !== "object") refuse("permit is not an object");
   const head = report.inputs?.head_sha;
   if (!head) refuse("report has no head_sha");
+  requireSha(head, "report head");
+  requireSha(permit.head_sha, "permit head");
+  requireSha(permit.base_sha, "permit base");
+  requireSha(permit.head_tree_sha, "permit head tree");
+  requireSha(permit.result_tree_sha, "permit result tree");
+  const riskClass = resolveRiskClass(permit);
   if (permit.permit_id !== report.inputs?.permit_id) refuse("permit id does not match report");
   if (permit.repo !== repo) refuse("permit repo does not match");
   if (String(permit.change_id) !== String(pr)) refuse("permit change id does not match PR");
@@ -114,7 +266,7 @@ export function validateReportAndPermit(report, permit, { repo, pr }) {
   if (permit.policy_digest !== report.inputs?.policy_digest) refuse("permit policy digest does not match");
   const expiresAt = Date.parse(permit.expires_at);
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) refuse("permit is expired");
-  return { head, candidateTreeSha: permit.result_tree_sha };
+  return { head, candidateTreeSha: permit.result_tree_sha, riskClass };
 }
 
 export function validateHeadTree(permit, headTreeSha) {
@@ -169,11 +321,12 @@ function readJson(filePath, label) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  const { repo, pr, reportPath, permitPath, dryRun, strategy } = options;
+  const { repo, pr, reportPath, permitPath, dryRun, strategy, candidateCheckPath } = options;
   const report = readJson(reportPath, "report");
   const permit = readJson(permitPath, "permit");
   const validated = validateReportAndPermit(report, permit, { repo, pr });
   const head = validated.head;
+  const riskClass = validated.riskClass;
 
   // Fail closed before any ledger write or merge call when the caller requires
   // the candidate-tree merge queue. This script has no safe merge_queue API
@@ -181,6 +334,13 @@ async function main() {
   assertDirectMergeAllowed(strategy);
 
   if (dryRun) {
+    const candidate = evaluateCandidateTree({
+      permit,
+      permitPath,
+      riskClass,
+      baseSha: permit.base_sha,
+      candidateCheckPath,
+    });
     console.log(JSON.stringify({
       ok: true,
       dry_run: true,
@@ -188,7 +348,9 @@ async function main() {
       repo,
       pr,
       head,
-      candidate_tree_sha: validated.candidateTreeSha,
+      risk_class: riskClass,
+      requires_candidate_tree: candidate.required,
+      candidate_tree_sha: candidate.predictedTreeSha ?? validated.candidateTreeSha,
       permit_id: permit.permit_id,
     }, null, 2));
     return;
@@ -310,6 +472,18 @@ async function main() {
     headCommitTreeSha: headCommitData.tree.sha,
   });
 
+  // Non-R0 permits need the predicted merge tree that verification authorized
+  // to match the current base before the permit is consumed. R0 keeps the
+  // legacy direct path. A missing, stale, malformed, or mismatched candidate
+  // check refuses the merge before CONSUMED is written.
+  const candidate = evaluateCandidateTree({
+    permit,
+    permitPath,
+    riskClass,
+    baseSha: main.object.sha,
+    candidateCheckPath,
+  });
+
   const checksResponse = await fetch(
     `${apiBase}/repos/${repo}/commits/${head}/check-runs?check_name=change-harness/verdict&per_page=100`,
     { headers },
@@ -350,7 +524,7 @@ async function main() {
     throw error;
   }
   const receipt = await appendLedgerEvent("MERGED", { state: "MERGED", consumed_seq: consumed.seq, merge_commit_sha: merged.sha, result_tree_sha: mergeCommit.tree.sha });
-  console.log(JSON.stringify({ ok: true, sha: merged.sha, permit_id: permit.permit_id, ledger_seq: receipt.seq, strategy }, null, 2));
+  console.log(JSON.stringify({ ok: true, sha: merged.sha, permit_id: permit.permit_id, ledger_seq: receipt.seq, strategy, risk_class: riskClass, candidate_tree_sha: candidate.predictedTreeSha }, null, 2));
 }
 
 function isDirectExecution() {
