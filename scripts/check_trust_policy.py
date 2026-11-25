@@ -37,6 +37,7 @@ GATE_SCRIPT_FILES = (
     "scripts/hidden_test_runner.py",
     "scripts/inspect_artifact.py",
     "scripts/init_consumer_root.py",
+    "scripts/ledger_record.py",
     "scripts/permit_issue.py",
     "scripts/permit_sign.py",
     "scripts/permit_verify.py",
