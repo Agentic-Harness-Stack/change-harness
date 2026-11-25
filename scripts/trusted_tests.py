@@ -245,6 +245,7 @@ def run_trusted_tests(
     command: str,
     *,
     repo_root: str | Path | None = None,
+    timeout: int = 300,
 ) -> tuple[dict, str]:
     root = Path(repo_root) if repo_root is not None else Path.cwd()
     verbose_command = ensure_verbose(command)
@@ -280,7 +281,7 @@ def run_trusted_tests(
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=300,
+                timeout=timeout,
                 env=_child_env(src_dir),
             )
             output = result.stdout + result.stderr
@@ -330,10 +331,13 @@ def main() -> int:
     parser.add_argument("--head", required=True)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--test-command", default="python3 -P -m unittest discover -s tests")
+    parser.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args()
 
     try:
-        tests, command = run_trusted_tests(args.base, args.head, args.test_command)
+        tests, command = run_trusted_tests(
+            args.base, args.head, args.test_command, timeout=args.timeout
+        )
     except (ManifestError, TrustedTestsError, OSError, subprocess.SubprocessError) as exc:
         tests = {
             "collected": 0,
