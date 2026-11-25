@@ -20,6 +20,7 @@ from trusted_tests import (
     build_expected_manifest,
     ensure_verbose,
     parse_actual_test_ids,
+    parse_skipped_ids,
     parse_verbose_test_ids,
     run_trusted_tests,
 )
@@ -51,6 +52,21 @@ class VerboseOutputParsingTests(unittest.TestCase):
             ],
         )
         self.assertEqual(parse_actual_test_ids(output), parse_verbose_test_ids(output))
+
+    def test_skipped_ids_are_named(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_alpha (test_sample.SampleTests.test_alpha) ... ok
+            test_skip (test_sample.SampleTests.test_skip) ... skipped 'reason'
+            Ran 2 tests in 0.123s
+
+            OK (skipped=1)
+            """
+        )
+
+        self.assertEqual(
+            parse_skipped_ids(output), ["test_sample.SampleTests.test_skip"]
+        )
 
     def test_empty_output_fails_closed(self) -> None:
         with self.assertRaises(TestOutputError):

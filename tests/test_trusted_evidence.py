@@ -213,6 +213,18 @@ class TestEvidenceValidationTests(unittest.TestCase):
         self.assertTrue(any("missing expected ids" in error for error in errors), errors)
         self.assertTrue(any("test_a.A.test_two" in error for error in errors), errors)
 
+    def test_skipped_ids_are_named_in_the_error(self) -> None:
+        evidence = _test_evidence(
+            ["test_a.A.test_one", "test_a.A.test_two"],
+            ["test_a.A.test_one", "test_a.A.test_two"],
+            skipped=1,
+            skipped_ids=["test_a.A.test_two"],
+        )
+
+        errors = validate_test_evidence(evidence, base=BASE, head=HEAD)
+
+        self.assertTrue(any("test_a.A.test_two" in error for error in errors), errors)
+
     def test_unexpected_id_is_rejected(self) -> None:
         evidence = _test_evidence(
             ["test_a.A.test_one"],
