@@ -20,8 +20,8 @@
 |---|---|
 | `docs/rfc/0001-change-harness.md` §12-§15 | upstream 列表、stable seam、version channels、upstream watch、24h/72h、30 天 upstream-first、cost、C0/trust model |
 | `docs/design/c0-and-root.md` | `upstream/pins.yaml` 与 `root/gates.lock` 属于 C0；root approval；forge.lock/revocations；freeze；1-of-1 风险 |
-| `docs/design/c0-standing-grants.md` | R0-R3、C0-scoped、C0-critical 三层；standing grant + 两个独立 agent seats |
-| `docs/design/role-contract.md` | R0/R1/R2/R3/C0 的 reviewer routing；独立性是 machine-checked tuple；secrets P0 |
+| `docs/design/c0-standing-grants.md` | R0-R3、C0-scoped、C0-critical 三层；standing grant + 两个独立 reviewer seats |
+| `docs/design/role-contract.md` | R0/R1/R2/R3/C0 的 reviewer routing；reviewer-only independence 是 machine-checked tuple；author 不在范围内；secrets P0 |
 | `docs/design/runtime-contract.md` | evidence 必须由 main-controlled runner 生成，不能信任 PR job |
 | `docs/design/verification-profile.md` | verify/merge/daily/weekly 四种 cadence；profile 是 adopter-owned contract |
 | `docs/design/signature-choice.md` | A1：cosign + root-held key；A2 keyless 后置 |
@@ -63,7 +63,7 @@
    - live canary 只用于 cosign 和 GitHub API version header；
    - 不启用 experimental channel。
 
-4. R0-only 是 containment，不是终态。上游引入必须服务“恢复 R1-R3 + agent quorum”的路径，不能成为绕过 gate 的理由。
+4. R0-only 是 containment，不是终态。上游引入必须服务“恢复 R1-R3 + reviewer quorum”的路径，不能成为绕过 gate 的理由。
 
 ---
 
@@ -85,13 +85,13 @@
 因此：
 
 - **不能把 `upstream/pins.yaml` 整体降级为 R2/R3**；这本身是 C0 变更。
-- 常规 upstream bump 如果要少人工，应走 **root-signed standing grant + agent quorum**，不是改 C0 分类。
+- 常规 upstream bump 如果要少人工，应走 **root-signed standing grant + reviewer quorum**，不是改 C0 分类。
 - gate-critical upstream（cosign/OPA/in-toto/merge queue/verifier）仍是 C0-critical：per-change root 或由 root 明确签发的窄 grant。
 - 如果未来要把“非 gate 工具”拆到单独 registry，必须先通过 C0/root 修改 C0 集和 policy；不能在本设计中默认发生。
 
 ### 2.2 Role contract 约束
 
-`docs/design/role-contract.md:21-29` 定义了 reviewer routing：
+`docs/design/role-contract.md` 的 Risk routing 定义了 reviewer-only routing：
 
 | Risk | Reviewers | Additional authority |
 |---|---|---|
@@ -101,7 +101,7 @@
 | R3 | 2 independent reviewers | root approval before merge |
 | C0 | 0 | root approval；never auto-merge |
 
-`role-contract.md:29` 还要求 reviewer 在 vendor、model family、framework、context 上不同；`role-contract.md:40` 指出一个 blocking P0：**repo-scoped Actions secrets 必须移到 protected environment 或 external signer，才能让 untrusted collaborators/agents 安全运行 PR workflows**。
+`role-contract.md` 要求 reviewer 之间在 principal/seat/credential/trust domain 上独立，vendor/model family/framework/context 的差异按 provenance 计入；author 的身份/框架/model/context 不是 admission 输入，self-review 不在范围内（ADR 0009）。`role-contract.md` 还指出一个 blocking P0：**repo-scoped Actions secrets 必须移到 protected environment 或 external signer，才能让 untrusted collaborators/agents 安全运行 PR workflows**。
 
 这与本文直接相关：
 
@@ -231,7 +231,7 @@
    - 其他轮子按 roadmap M4/M5/post-v0.1 引入。
 
 6. **Agent-maintained, root-constitutional**
-   - `upstream/pins.yaml` 保持 C0；常规 bump 走 root-signed standing grant + agent quorum；
+   - `upstream/pins.yaml` 保持 C0；常规 bump 走 root-signed standing grant + reviewer quorum；
    - gate-critical 走 C0-critical/per-change root；
    - 不增加 per-PR human review。
 
@@ -438,10 +438,10 @@ make upstream-sbom
 
 | 变更 | 授权 |
 |---|---|
-| `upstream/pins.yaml`、`root/gates.lock` | **C0**；root-signed standing grant + agent quorum，或 per-change root |
+| `upstream/pins.yaml`、`root/gates.lock` | **C0**；root-signed standing grant + reviewer quorum，或 per-change root |
 | cosign/OPA/in-toto/merge queue/verifier | **C0-critical**；per-change root 或窄 grant |
 | adapter code（非 gate） | 按 risk；R1/R2 需 role-contract 的 reviewer routing |
-| docs/status/plan/reviews | truth docs；agent quorum + signed attestation；宪法级才 C0 |
+| docs/status/plan/reviews | truth docs；reviewer quorum + signed attestation；宪法级才 C0 |
 | non-gate tooling（如未来拆出） | 只有在 root 批准新 C0 集/registry 后才可 R2/R3；本文不默认 |
 
 **不要**把 `upstream/pins.yaml` 降级为 R2/R3。它是 C0，因为它能改变 gate 实际运行的代码/工具。
@@ -454,20 +454,20 @@ upstream-watch opens task/PR
   -> update pin + compatibility + SBOM + license
   -> run conformance/canary (profile cadence)
   -> sign evidence
-  -> independent agent attestations (role-contract routing)
+  -> independent reviewer attestations (role-contract routing)
   -> C0 gate: standing grant/quorum or root
   -> admission/merge
   -> post-merge canary
   -> update status/plan
 ```
 
-- 常规 bump 不需要人工 per PR；需要的是 root 预先签发的窄 grant + agent quorum。
+- 常规 bump 不需要人工 per PR；需要的是 root 预先签发的窄 grant + reviewer quorum。
 - C0-critical 仍需要 root/standing grant；不能由 agent 自授权。
-- secrets P0（`role-contract.md:40`）：在 untrusted agents 能安全运行 PR workflow 之前，先把 repo-scoped Actions secrets 移到 protected environment 或 external signer；upstream adapter 不得在带 secrets 的 job 里执行 PR 代码。
+- secrets P0（`role-contract.md` 的 Current implementation）：在 untrusted agents 能安全运行 PR workflow 之前，先把 repo-scoped Actions secrets 移到 protected environment 或 external signer；upstream adapter 不得在带 secrets 的 job 里执行 PR 代码。
 
 ### 9.3 Model family 与独立性
 
-`role-contract.md:29` 要求 reviewer 在 vendor、model family、framework、context 上不同。但第三方框架可能隐藏 model。设计上必须：
+`role-contract.md` 要求 reviewer 之间在 principal/seat/credential/trust domain 上独立；vendor/model family/framework/context 的差异按 provenance 计入，author 不参与该判断（ADR 0009）。第三方框架可能隐藏 model。设计上必须：
 
 - `RuntimeManifest.model_claim` 带 provenance：
   - `provider_signed` / `gateway_signed`：可作强证据；
@@ -478,7 +478,7 @@ upstream-watch opens task/PR
   - 用 distinct vendor/framework/runtime/gateway/principal/context 补足；
   - 或把该 seat 降为 advisory，不计入 quorum；
   - 不得填一个假 model 字符串。
-- 若要放宽 `require_distinct_model_family`，必须改 role-contract/policy（C0/root 决策），不能由实现偷偷改。
+- 若要放宽 reviewer 之间的 `require_distinct_model_family`，必须改 role-contract/policy（C0/root 决策），不能由实现偷偷改；该要求不涉及 author。
 
 最实际的可验证路径：per-seat model gateway（记录并签名 model/provider/version），或 provider-signed manifest；框架自报不足以作为独立依据。
 
@@ -494,7 +494,7 @@ upstream-watch opens task/PR
   3. exact-tree 事前阻止（merge queue 或 serial + auto-revert）；
   4. C0/standing grant 接线；
   5. upstream registry/conformance/SBOM 全绿；
-  6. secrets P0 解决（role-contract:40）。
+  6. secrets P0 解决（role-contract）。
 - 在这些条件满足前，R0-only 是 containment，不是产品终态。
 
 ---
@@ -600,7 +600,7 @@ upstream-watch opens task/PR
 | OPA 迁移风险 | 先 shadow 对比，再切 gate；保留 rollback |
 | DSSE 迁移风险 | A1 保持；A2 单独 C0 决策；不虚假声称 |
 | GitHub 锁定 | ForgePort；post-v0.1 adapter |
-| Agent 串谋 | role-contract independence tuple；randomized seats/blind verdicts；model provenance |
+| Agent 串谋 | role-contract reviewer-only independence tuple；randomized seats/blind verdicts；model provenance |
 | model 被框架隐藏 | unknown 不计入；gateway/provider attestation；advisory seat |
 | secrets P0 | protected env/external signer before untrusted agents |
 | 成本失控 | RFC §13 budget；canary 限流；85%/100% degrade/pause |
@@ -610,13 +610,13 @@ upstream-watch opens task/PR
 
 ## 14. 开放问题（需 C0/root 决策）
 
-1. **R3 root approval vs L5 no-human**：`role-contract.md:26` 要求 R3 root approval；`c0-standing-grants.md:7` 说 R0-R3 no human。哪个是目标？建议 R3 走 agent quorum + standing grant，per-change root 仅 C0-critical；但这要更新 role-contract。
+1. **R3 root approval vs L5 no-human**：`role-contract.md` 的 R3 要求 root approval；`c0-standing-grants.md:7` 说 R0-R3 no human。哪个是目标？建议 R3 走 reviewer quorum + standing grant，per-change root 仅 C0-critical；但这要更新 role-contract。
 2. **OPA 迁移**：OPA 是 RFC/roadmap 目标；当前 custom classifier 是 shadow。确认迁移时间、bundle 签名、policy 分发。
 3. **DSSE/in-toto**：A1 cosign blob 是否足够 v0.1？A2/DSSE 何时必须？predicate 由谁定义？
 4. **Merge queue**：v0.1 是否接受 serial + actual tree + auto-revert 作为 exact-tree 的临时替代？还是必须上 merge queue？
 5. **Ledger**：persistent merge branch 的 pre-merge CONSUMED、签名、protection；何时转 Postgres/Tessera？
 6. **Upstream C0 grant**：root 是否愿意签发窄的 upstream maintenance grant？范围/期限/quorum 是什么？
-7. **Model family**：role-contract 的 `require_distinct_model_family` 是否允许 `unknown` + 其他维度补足？需要 policy 变更吗？
+7. **Model family**：role-contract 在 reviewer 之间的 `require_distinct_model_family` 是否允许 `unknown` + 其他维度补足？需要 policy 变更吗？（author 不参与该判断，见 ADR 0009。）
 8. **v0.1 active subset**：gh-aw/PR-Agent 是否进入 v0.1？按 findings 建议 drop unused。
 9. **License policy**：allowlist 是否允许 AGPL/SSPL？
 10. **Secrets P0**：何时把 repo-scoped Actions secrets 移到 protected environment/external signer？

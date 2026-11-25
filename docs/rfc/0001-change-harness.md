@@ -34,7 +34,7 @@ The product thesis is:
 | Deploy/release | Out of scope for v0.1 |
 | Launch mode | Experimental red mode; no blocking launch gate |
 | Cost | Strict budget, circuit breaker, no five-agent fanout |
-| Agent seats | Configurable; defaults Kilo, Workbuddy, Qwen, Doubao, OpenClaw |
+| Reviewer seats | Configurable; defaults Kilo, Workbuddy, Qwen, Doubao, OpenClaw |
 
 ## 3. Goals
 
@@ -60,7 +60,7 @@ The product thesis is:
 ## 5. Architecture
 
 ```text
-Agent seats (configurable adapters)
+Reviewer seats (configurable adapters)
   Kilo / Workbuddy / Qwen / Doubao / OpenClaw / Hermes / Codex / Claude Code
         |
         v
@@ -70,7 +70,7 @@ Attestations + EvidenceBundle
         v
 Change Harness gate
   1. verify schema/digests/signatures
-  2. verify seat independence and authority
+  2. verify reviewer-seat independence and authority
   3. detect C0
   4. evaluate OPA policy
   5. issue MergePermit
@@ -125,10 +125,10 @@ See [review findings](../review/0001-findings.md) and [C0/root design](../design
 | Entity | Description | Key invariants |
 |---|---|---|
 | `Principal` | human, agent, service, or organization | one accountable principal per action |
-| `Seat` | named governance slot | author/reviewer/fixer/merger are distinct |
+| `Seat` | named governance slot | reviewer/verifier/merger are distinct; author and fixer are not seats |
 | `AuthorityGrant` | scoped authority | can only narrow, never amplify; TTL and epoch |
 | `ChangeSet` | exact change | base/head tree and patch digest are immutable |
-| `ChangeContract` | declared intent/risk/evidence/rollback | cannot self-approve |
+| `ChangeContract` | declared intent/risk/evidence/rollback | is untrusted input; risk is computed from policy and diff |
 | `Attestation` | signed claim by a seat | bound to subject digest, seat, model, policy |
 | `EvidenceBundle` | content-addressed evidence | subject tree must equal tested tree |
 | `PolicyDecision` | deterministic decision | replayable; default deny |
@@ -164,12 +164,10 @@ Rules:
 
 | Seat | Default occupant | Authority |
 |---|---|---|
-| `author` | implementer agent | write branch, open change |
 | `primary_reviewer` | Kilo | review, attest |
 | `adversarial_reviewer` | Workbuddy | adversarial/security review, attest |
 | `contracts_reviewer` | Qwen | spec/contract review, attest |
 | `docs_reviewer` | Doubao | docs/rules review, attest |
-| `fixer` | OpenClaw | write fix branch only |
 | `verifier` | deterministic service | execute trusted checks, attest |
 | `merger` | Change Harness | consume permit, merge |
 | `root` | human trustee | C0, keys, revocation, freeze |
@@ -184,26 +182,24 @@ seats:
   adversarial_reviewer: { role: adversarial, adapter: workbuddy }
   contracts_reviewer: { role: contracts, adapter: qwen }
   docs_reviewer: { role: docs, adapter: doubao }
-  fixer: { role: fix, adapter: openclaw }
 ```
 
-Users may replace adapters with Hermes, Codex, Claude Code, OpenHands, or internal agents. An adapter must implement `AgentPort` and emit signed attestations.
+Users may replace adapters with Hermes, Codex, Claude Code, OpenHands, or internal agents. An adapter must implement `AgentPort` and emit signed attestations. Author and fixer are not governance seats: any principal with forge write access may open or update a change, and its identity is not an admission input.
 
 ### 7.3 Independence
 
-An attestation records:
+Reviewer independence is defined among reviewers only. An attestation records:
 
-- vendor;
-- model family and version;
-- framework and version;
-- principal and app ID;
-- context isolation claim;
+- principal, seat, and app ID;
+- credential and key id;
+- trust domain and context isolation claim;
+- vendor, model family and version, framework and version, with provenance;
 - tool permission manifest;
 - prompt/policy digest.
 
-Two seats are independent only if they differ in vendor, model family, framework, credentials, and context. The same tuple counts once.
+Two reviewer seats are independent only if they differ in principal, seat, credential, and trust domain. The same tuple counts once. Vendor, model-family, framework, and context claims are provenance-aware: provider- or gateway-signed claims may support independence, framework-signed claims count only for a trusted framework, and self-reported or unknown claims do not establish independence or relax the verifiable tuple.
 
-Author, reviewer, fixer, and merger cannot be the same principal. The fixer cannot review its own fix.
+There is no author-framework inequality requirement. The author's and fixer's identity, vendor, model family, framework, and context are not inputs. Self-review prevention is out of scope: the gate does not resolve the author, so a deployment that requires that separation must add a separate org policy with an auditable author binding. A reviewer cannot also be the merger for the same change.
 
 ## 8. Root and C0
 
@@ -485,7 +481,7 @@ Threats and controls:
 
 | Threat | Control |
 |---|---|
-| PR body/label/comment self-approval | never policy input; signed attestations only |
+| PR body/label/comment approval prose | never policy input; signed attestations only |
 | Check-name spoofing | app ID/integration ID + head SHA + run ID |
 | Stale head/rebase | tree-bound permit; re-gate on new tree |
 | Stacked PR smuggling | full base..head attribution; no auto-merge off main |

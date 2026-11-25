@@ -37,7 +37,7 @@ All `policies/**` is C0. A policy packet that can expand auto-merge scope cannot
 
 ## Migration rule
 
-Do not lower protection until admission, agent quorum, deterministic verification, merge-queue/candidate-tree recheck, and the secret/environment boundary are wired and independently tested. Until then the current R0-only ceiling stands: R1, R2, and R3 remain blocked for agents. C0-minimization changes classification visibility, not merge authority. Moving a module between R2 and C0 is a policy change: update the policy, parity corpus, tests, and ADR together.
+Do not lower protection until admission, reviewer quorum, deterministic verification, merge-queue/candidate-tree recheck, and the secret/environment boundary are wired and independently tested. Until then the current R0-only ceiling stands: R1, R2, and R3 remain blocked for agents. C0-minimization changes classification visibility, not merge authority. Moving a module between R2 and C0 is a policy change: update the policy, parity corpus, tests, and ADR together.
 
 ## Embedded root
 

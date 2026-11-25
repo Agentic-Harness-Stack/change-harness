@@ -8,7 +8,7 @@ English | [简体中文](README.zh-CN.md)
 >
 > v0.1 targets **GitHub.com only**. It implements a split trusted verifier, an App-owned required verdict, cosign-signed evidence and permit, a signed verdict report, and auto-merge with a separate merger identity. The permit ledger is per-run; GitLab/Gerrit adapters and `merge_group` are post-v0.1.
 >
-> Preview mode means: R0-only auto-merge containment, no per-PR human approval for those R0 docs, no blocking launch gate, and a solo 1-of-1 offline root. R1-R3 auto-merge remains a target gated on agent quorum and independent attestation. Use it only on repositories you can restore from scratch. Key loss may be unrecoverable. The App may hold `contents: write` and can push; protection depends on rulesets and audit. LLM reviewers remain prompt-injectable; machine checks must carry the verdict.
+> Preview mode means: R0-only auto-merge containment, no per-PR human approval for those R0 docs, no blocking launch gate, and a solo 1-of-1 offline root. R1-R3 auto-merge remains a target gated on reviewer quorum and independent attestation. Use it only on repositories you can restore from scratch. Key loss may be unrecoverable. The App may hold `contents: write` and can push; protection depends on rulesets and audit. LLM reviewers remain prompt-injectable; machine checks must carry the verdict.
 
 ## The problem
 
@@ -16,7 +16,7 @@ Agent throughput has outrun controls designed for human throughput.
 
 - **Approval is prose.** "LGTM", labels, PR descriptions, and check names become authority. A workflow inside the PR can often produce the check itself.
 - **The approved commit is not the landed tree.** A required check passes on the PR head; a rebase or merge queue produces a different tree. The approval no longer describes what merged.
-- **Agents certify their own work.** Author, reviewer, and fixer share a vendor, model, or context. Tests are edited to pass; the evidence is a boolean the agent asserted.
+- **Reviewers are not independent.** Reviewer seats share a vendor, model, or context, so independent review collapses into a second self-report. Tests are edited to pass; the evidence is a boolean the agent asserted.
 - **Nobody can reconstruct the decision.** Months later, audit asks who allowed a merge, on what evidence, under which policy version. The answer lives in Slack and expired CI logs.
 
 Existing tools answer "did CI pass?" They do not answer:
@@ -94,9 +94,9 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 | GitHub-ref permit ledger, append-only receipts | not implemented; per-run local ledger |
 | zeren / doc-harness pilot | shadow reports only |
 
-**v0.1 preview:** GitHub.com, R0-only auto-merge containment, C0 root-only, no deploy/release automation, experimental red mode, no blocking launch gate. R1-R3 auto-merge is not enabled until agent quorum and independent attestation land.
+**v0.1 preview:** GitHub.com, R0-only auto-merge containment, C0 root-only, no deploy/release automation, experimental red mode, no blocking launch gate. R1-R3 auto-merge is not enabled until reviewer quorum and independent attestation land.
 
-**Target architecture:** R0-R3 agent-native admission with signed agent quorum and standing grants; C0-critical remains per-change root. See `docs/adr/0002-agent-native-authority.md`. R0-only is temporary containment, not the target.
+**Target architecture:** R0-R3 agent-native admission with signed reviewer quorum and standing grants; C0-critical remains per-change root. See `docs/adr/0002-agent-native-authority.md`. R0-only is temporary containment, not the target.
 
 **Not in v0.1:** GitLab/Gerrit implementation, auto-deploy/release, dashboard, multi-tenant SaaS, custom crypto/signing, custom merge queue.
 
@@ -127,6 +127,7 @@ tests/       schema and verifier tests
 
 - [RFC 0001: Change Harness v0.1](docs/rfc/0001-change-harness.md)
 - [C0, embedded root, and trusted gate](docs/design/c0-and-root.md)
+- [Author-agnostic admission (ADR 0009)](docs/adr/0009-author-agnostic-admission.md)
 - [Root key ceremony](docs/design/root-ceremony.md)
 - [Trusted verifier](docs/design/trusted-verifier.md)
 - [Trusted verifier P0 hardening](docs/reviews/2026-11-22-trusted-verifier-p0.md)

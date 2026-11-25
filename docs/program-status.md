@@ -4,7 +4,7 @@ Last updated against `2e7c27e` with 1063 tests.
 
 ## North star
 
-Provider-neutral, agent-native change admission: any human/agent/service may submit; independent agents review; deterministic verifier produces evidence; root grants authority; humans do not approve every PR.
+Provider-neutral, agent-native change admission: any human/agent/service may submit; independent reviewer seats review; deterministic verifier produces evidence; root grants authority; humans do not approve every PR. Author identity is not an admission input.
 
 ## Completion view
 

@@ -3,6 +3,7 @@
 - [A1 evidence](a1-evidence.md)
 - [Trusted verifier](trusted-verifier.md)
 - [Role contract](role-contract.md)
+- [Author-agnostic admission (ADR 0009)](../adr/0009-author-agnostic-admission.md)
 - [Verification profile](verification-profile.md)
 - [Runtime contract](runtime-contract.md)
 - [C0 and root](c0-and-root.md)

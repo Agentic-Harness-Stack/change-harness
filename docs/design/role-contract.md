@@ -2,21 +2,25 @@
 
 ## Purpose
 
-Change Harness governs **which roles process a change and what evidence they must produce**. It does not use submitter identity or submitter quality as the admission decision. A human, agent, or service may submit a change; failed evidence or review is returned to the author for revision.
+Change Harness governs **which roles process a change and what evidence they must produce**. The change is untrusted. The submitter is outside the trust model: author identity, vendor, model, framework, context, and provenance are never admission, quorum, self-review, or routing inputs. A human, agent, or service may submit a change. Failed evidence or review is returned to the change branch for revision; who pushes the revision is not an admission input.
 
 ## Actors
 
 | Role | Authority | Must not |
 |---|---|---|
-| Author / submitter | push a branch, respond to feedback | approve or merge their own change |
-| Reviewer | produce a head-bound signed attestation | review own change or own fix |
-| Fixer | push a fix branch | review own fix |
+| Author / submitter | open or update a change; not a trust input | be treated as an admission authority |
+| Reviewer | produce a head-bound signed attestation from a registered review seat | count twice; claim a seat, credential, or trust domain it does not hold |
+| Fixer / any pusher | update the change branch | be treated as a trust role or independence input |
 | Verifier | run trusted tests and recompute evidence | approve or merge |
 | Adjudicator | publish the verdict check | merge |
 | Merger | merge only a consumed permit + PASS report | create a verdict |
 | Root | policy, keys, revocation, freeze, C0 approval | become a per-PR reviewer |
 
+Author and fixer are listed only to make their absence from the trust model explicit. They are not seats, and no reviewer must differ from them.
+
 ## Risk routing
+
+Quorum and routing are **reviewer-only**.
 
 | Risk | Reviewers | Additional authority |
 |---|---|---|
@@ -26,24 +30,34 @@ Change Harness governs **which roles process a change and what evidence they mus
 | R3 | 2 independent reviewers | root authority via signed standing grant; per-change root only for C0-critical |
 | C0 | 0 | root approval; never auto-merge |
 
-Reviewers must be distinct from the author and fixer, and must differ in vendor, model family, framework, and context. Attestations bind repository, change id, base/head, policy, and expiry. The authority set is hashed into the permit.
+Reviewer independence is defined **among reviewers only**. Two reviewers are independent when they differ in principal, seat, credential, and trust domain. Vendor, model-family, framework, and context claims are provenance-aware: a provider- or gateway-signed claim may count as supporting evidence, a framework-signed claim counts only when the framework is a trusted dependency, and a self-reported or unknown claim does not establish independence. A model or framework claim never relaxes the principal/seat/credential/trust-domain tuple.
+
+There is no author-framework inequality requirement. The author's identity, vendor, model, framework, and context are not read by admission.
+
+Attestations bind repository, change id, base/head, policy, and expiry. The authority set is hashed into the permit.
+
+## Self-review
+
+Self-review prevention is explicitly **out of scope** for admission. Change Harness does not resolve or consume author identity, so it does not and cannot establish whether an approver is the author or fixer. A deployment that requires that separation must add a separate org policy that supplies author identity and an auditable binding; that policy is additional to the reviewer quorum and is not part of this role contract.
 
 ## Feedback loop
 
-When evidence or review fails, the gate reports reasons on the PR check/comment for the author. The author or fixer updates the branch; stale evidence is invalidated by head/tree binding. There is no identity-based quality gate for the submitter.
+When evidence or review fails, the gate reports reasons on the PR check/comment. Any principal with forge write permission may update the branch; stale evidence is invalidated by head/tree binding. No principal's identity is an admission input.
 
 ## Current implementation
 
 - Implemented: verifier, adjudicator, separate merger identity, main-run OIDC, keyless trusted tests, default-C0/R0-only policy.
 - Primitive only: `ForgePort`, attestation/quorum, reviewer routing (being added).
-- Not yet wired: reviewer attestations into the gate, fixer seat, RootApproval, structured/hidden tests, provider-neutral permit fields.
+- Not yet wired: reviewer attestations into the gate, RootApproval, structured/hidden tests, provider-neutral permit fields.
+- Model gap: the current admission code still accepts an author principal, excludes author/fixer principals from review, and rejects self-review (`author_principal`, fixer exclusions). ADR 0009 makes those non-goals; removing them is a separate code change. This document does not claim they are already removed.
 - Blocking P0: repo-scoped Actions secrets must move to a protected environment or external signer before untrusted collaborators/agents can run PR workflows safely.
 
 ## Invariants
 
-1. The submitter is not the admission authority.
-2. No role may approve and merge the same change.
-3. Reviewer independence is a machine-checked tuple, not a label.
-4. A permit binds the exact base/head/tree/evidence/policy and is consumed before merge.
-5. Missing, stale, or ambiguous evidence fails closed.
-6. Core role routing must not depend on GitHub-specific identifiers.
+1. The change is untrusted; author identity, vendor, model, framework, and context are not admission inputs.
+2. A reviewer may not merge the change it reviewed.
+3. Reviewer independence is a machine-checked tuple among reviewers (principal, seat, credential, trust domain), not a label; model/framework claims are provenance-aware.
+4. Self-review prevention is out of scope; a deployment that requires it must add a separate org policy with author identity.
+5. A permit binds the exact base/head/tree/evidence/policy and is consumed before merge.
+6. Missing, stale, or ambiguous evidence fails closed.
+7. Core role routing must not depend on GitHub-specific identifiers.

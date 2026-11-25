@@ -4,7 +4,7 @@ Status: runnable. This is the only step that needs the offline root key, and it 
 two commands for the key holder. Everything before it runs anywhere; everything
 after it is ordinary CI.
 
-The registry binds each agent seat to one public key. Without a root signature it
+The registry binds each reviewer seat to one public key. Without a root signature it
 is a document; with one it is authority. R1 stays blocked until the signed
 registry is pinned.
 
@@ -55,7 +55,7 @@ Exit 0 prints the key id that will appear in the registry.
 
 ## 2. Write the roster
 
-Copy `root/seat-roster.example.json` to a working file and give every agent its
+Copy `root/seat-roster.example.json` to a working file and give every reviewer its
 seat and identity. Every field is required; two agents must not share a key id,
 and a seat may hold only one principal per agent.
 
@@ -111,10 +111,12 @@ Add `seat_registry_digest` to `root/trust-policy.json` with the digest from step
 the policy in one change. The gate refuses a registry whose digest is not pinned.
 
 Then open a tests-only pull request. It should reach `verdict: success` with one
-registered agent attestation and merge without a human click. If it does not, the
+registered reviewer attestation and merge without a human click. If it does not, the
 `Common failures` table in `docs/operations/r1-readiness.md` names the refusal.
 
 ## What this does not do
+
+The registry contains reviewer seats only. It does not record author or fixer identity, and self-review prevention is not an admission property; a deployment that needs that separation must add a separate org policy (ADR 0009).
 
 `workbuddy` and any other chat-only reviewer cannot hold a key or sign on demand,
 so it stays advisory. A reviewer joins quorum only when it can run

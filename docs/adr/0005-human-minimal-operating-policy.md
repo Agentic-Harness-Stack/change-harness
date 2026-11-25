@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted by owner delegation on 2026-11-23 as the default operating policy. Root-key and environment provisioning remain one-time root/admin actions. Secret handling is constrained by ADR 0006: the local agent is outside the root/CI signing boundary.
+Accepted by owner delegation on 2026-11-23 as the default operating policy. Root-key and environment provisioning remain one-time root/admin actions. Secret handling is constrained by ADR 0006: the local agent is outside the root/CI signing boundary. Amended by ADR 0009 on 2026-11-25: author and fixer identity is outside admission, reviewer independence is among reviewers only, and self-review prevention is out of scope.
 
 ## Principles
 
@@ -26,7 +26,7 @@ Accepted by owner delegation on 2026-11-23 as the default operating policy. Root
 
 - Root stays offline and threshold-capable (start 1-of-1, model 2-of-3).
 - C0-critical: root per change (root, trust policy, signing keys, gate/verifier, agent permissions, required checks).
-- C0-scoped/R3: root-signed standing grant + independent agent quorum.
+- C0-scoped/R3: root-signed standing grant + independent reviewer quorum.
 - Grants carry paths, risk, seats, TTL, revocation epoch, and policy/evidence bindings.
 - Root signs the seat registry; agents cannot self-register.
 
@@ -35,9 +35,9 @@ Accepted by owner delegation on 2026-11-23 as the default operating policy. Root
 | Risk | Admission |
 |---|---|
 | R0 docs | deterministic evidence; no reviewers |
-| R1 tests-only | 1 independent signed agent + hidden tests |
-| R2 ordinary src | 2 independent signed agents + hidden tests + runtime evidence |
-| R3 sensitive | 2 independent signed agents + root-signed standing grant |
+| R1 tests-only | 1 independent signed reviewer + hidden tests |
+| R2 ordinary src | 2 independent signed reviewers + hidden tests + runtime evidence |
+| R3 sensitive | 2 independent signed reviewers + root-signed standing grant |
 | C0-scoped | grant + quorum; no per-PR human |
 | C0-critical | root only |
 
@@ -47,9 +47,10 @@ First target is R1 tests-only. R2/R3 remain closed until their prerequisites are
 
 - One key/identity per agent or service; no shared agent secret.
 - Use DSSE + cosign key-based attestations for v0.1; keyless Fulcio/Rekor is deferred for offline/private deployments.
-- Root-signed seat registry binds principal, vendor, model family, framework, context, and public key.
+- Root-signed reviewer seat registry binds principal, seat, vendor, model family, framework, context, and public key; these are reviewer claims, not author claims.
 - Attestations bind tree, base/head, policy digest, evidence digest, grant, verdict, and expiry.
-- Author and fixer cannot review their own change; distinct vendor/model/framework/context are enforced.
+- Reviewer independence is among reviewers only: distinct principal, seat, credential, and trust domain. Vendor/model/framework/context claims are provenance-aware.
+- Author and fixer identity is outside admission; self-review prevention is out of scope and requires a separate org policy if desired (ADR 0009).
 
 ### Verification
 
@@ -67,16 +68,16 @@ First target is R1 tests-only. R2/R3 remain closed until their prerequisites are
 
 ### Failure and cost
 
-- Verification failure returns actionable feedback to the author/fixer agent.
+- Verification failure returns actionable feedback to the change branch; any push-permitted principal may act on it.
 - Daily failure freezes new auto-merge; weekly failure blocks release promotion.
 - A budget breaker freezes automation before cost overrun.
 - Emergency root break-glass is recorded in the ledger.
 
 ## Decided defaults
 
-- R1 scope: tests-only, one independent signed agent.
+- R1 scope: tests-only, one independent signed reviewer.
 - Hidden tests: main-controlled hidden test directory/runner, not PR-writable; hidden-test changes are C0.
-- Agent roster: Kilo, Workbuddy, Qwen, Doubao, OpenClaw; one cosign key per agent; root-signed registry.
+- Reviewer roster: Kilo, Workbuddy, Qwen, Doubao, OpenClaw; one cosign key per agent; root-signed registry.
 - Merge queue: provider-neutral serial candidate first; GitHub/GitLab are adapters.
 - C0-critical: root, trust policy, keys, gate/verifier, agent permissions, workflows; C0-scoped: root-signed grant + quorum.
 
