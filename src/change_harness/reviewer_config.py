@@ -1,12 +1,13 @@
 """Dependency-free reader for the ``reviewers`` section of change-harness.yaml.
 
-The repository has no YAML dependency, so this module implements the strict
-subset needed for reviewer settings and rejects anything it cannot parse. It
-only reads the top-level ``reviewers`` block, so unrelated sections of
-``change-harness.yaml`` cannot break reviewer loading.
+The document loader is shared with the rest of the project through
+``change_harness.consumer_config``; this module keeps only the reviewer
+execution semantics (seat, principal, command, claims). It reads only the
+top-level ``reviewers`` block, so unrelated sections of ``change-harness.yaml``
+cannot break reviewer loading.
 
-Supported YAML subset
----------------------
+Supported YAML subset (shared loader)
+-------------------------------------
 - block mappings and sequences with space indentation;
 - flow sequences (``[a, b]``) and flow mappings (``{a: b}``);
 - single/double quoted scalars, comments, ``null``, booleans, ints, floats.
@@ -24,19 +25,18 @@ with an unknown claim never counts as independent.
 from __future__ import annotations
 
 import json
-import re
 import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, NamedTuple
+from typing import Any
+
+from . import consumer_config
 
 INDEPENDENCE_DIMENSIONS = ("vendor", "model_family", "framework", "context")
 _CLAIM_ALIASES = {"model": "model_family", "model_version": "model_family"}
 _COMMAND_ALIASES = ("command", "run", "cmd")
-_INTEGER = re.compile(r"-?(?:0|[1-9][0-9]*)\Z")
-_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)\.[0-9]+\Z")
 
 
 class ReviewerConfigError(ValueError):
@@ -232,12 +232,6 @@ def _spec_from_mapping(
     return ReviewerSpec(**values)
 
 
-class _Line(NamedTuple):
-    indent: int
-    content: str
-    number: int
-
-
 def load_reviewers_config(path: str | Path) -> ReviewersConfig:
     """Load and validate the ``reviewers`` block from a YAML or JSON file."""
 
@@ -249,16 +243,19 @@ def load_reviewers_config(path: str | Path) -> ReviewersConfig:
     if not text.strip():
         raise ReviewerConfigError(f"reviewer config is empty: {target}")
 
-    stripped = text.lstrip()
-    if stripped.startswith("{") or stripped.startswith("["):
-        try:
-            data = json.loads(text)
-        except ValueError:
-            data = _parse_document(text)
-    elif _find_reviewers_header(text) is not None:
-        data = _parse_document(_extract_reviewers_block(text))
-    else:
-        data = _parse_document(text)
+    try:
+        stripped = text.lstrip()
+        if stripped.startswith("{") or stripped.startswith("["):
+            try:
+                data = json.loads(text)
+            except ValueError:
+                data = consumer_config.parse_yaml(text)
+        elif _find_reviewers_header(text) is not None:
+            data = consumer_config.parse_yaml(_extract_reviewers_block(text))
+        else:
+            data = consumer_config.parse_yaml(text)
+    except consumer_config.ConsumerConfigError as exc:
+        raise ReviewerConfigError(str(exc)) from None
     return ReviewersConfig.from_mapping(data, source=str(target))
 
 
@@ -302,292 +299,6 @@ def _extract_reviewers_block(text: str) -> str:
         block.append(raw)
     header_line = "reviewers: " + rest if rest else "reviewers:"
     return header_line + "\n" + "\n".join(block)
-
-
-def _parse_document(text: str) -> Any:
-    lines = _prepare(text)
-    if not lines:
-        raise ReviewerConfigError("reviewer configuration is empty")
-    value, index = _parse_block(lines, 0, lines[0].indent)
-    if index != len(lines):
-        line = lines[index]
-        raise ReviewerConfigError(f"line {line.number}: unexpected indentation")
-    return value
-
-
-def _prepare(text: str) -> list[_Line]:
-    lines: list[_Line] = []
-    for number, raw in enumerate(text.splitlines(), start=1):
-        leading = raw[: len(raw) - len(raw.lstrip(" \t"))]
-        if "\t" in leading:
-            raise ReviewerConfigError(
-                f"line {number}: tab indentation is not supported"
-            )
-        stripped = _strip_comment(raw).rstrip()
-        if not stripped.strip():
-            continue
-        if stripped.strip() in {"---", "..."}:
-            continue
-        indent = len(stripped) - len(stripped.lstrip(" "))
-        lines.append(_Line(indent, stripped[indent:], number))
-    return lines
-
-
-def _strip_comment(raw: str) -> str:
-    out: list[str] = []
-    quote: str | None = None
-    index = 0
-    while index < len(raw):
-        char = raw[index]
-        if quote == "'":
-            out.append(char)
-            if char == "'":
-                if index + 1 < len(raw) and raw[index + 1] == "'":
-                    out.append(raw[index + 1])
-                    index += 2
-                    continue
-                quote = None
-            index += 1
-            continue
-        if quote == '"':
-            out.append(char)
-            if char == "\\" and index + 1 < len(raw):
-                out.append(raw[index + 1])
-                index += 2
-                continue
-            if char == '"':
-                quote = None
-            index += 1
-            continue
-        if char in {"'", '"'}:
-            quote = char
-            out.append(char)
-        elif char == "#" and (index == 0 or raw[index - 1] in " \t"):
-            break
-        else:
-            out.append(char)
-        index += 1
-    return "".join(out)
-
-
-def _is_sequence(content: str) -> bool:
-    return content == "-" or content.startswith("- ")
-
-
-def _parse_block(lines: list[_Line], index: int, indent: int) -> tuple[Any, int]:
-    if index >= len(lines):
-        return None, index
-    if lines[index].indent != indent:
-        line = lines[index]
-        raise ReviewerConfigError(f"line {line.number}: inconsistent indentation")
-    if _is_sequence(lines[index].content):
-        return _parse_sequence(lines, index, indent)
-    return _parse_mapping(lines, index, indent)
-
-
-def _parse_sequence(
-    lines: list[_Line], index: int, indent: int
-) -> tuple[list[Any], int]:
-    items: list[Any] = []
-    while index < len(lines):
-        line = lines[index]
-        if line.indent < indent:
-            break
-        if line.indent > indent:
-            raise ReviewerConfigError(f"line {line.number}: unexpected indentation")
-        if not _is_sequence(line.content):
-            break
-        rest = line.content[1:].lstrip()
-        if not rest:
-            index += 1
-            if index < len(lines) and lines[index].indent > indent:
-                value, index = _parse_block(lines, index, lines[index].indent)
-            else:
-                value = None
-            items.append(value)
-            continue
-        if _mapping_colon(rest) is None:
-            items.append(_parse_scalar(rest, line.number))
-            index += 1
-            continue
-        column = indent + (len(line.content) - len(rest))
-        nested = [_Line(column, rest, line.number)]
-        following = index + 1
-        while following < len(lines) and lines[following].indent > indent:
-            nested.append(lines[following])
-            following += 1
-        value, consumed = _parse_block(nested, 0, column)
-        if consumed != len(nested):
-            extra = nested[consumed]
-            raise ReviewerConfigError(
-                f"line {extra.number}: inconsistent indentation in list item"
-            )
-        items.append(value)
-        index = following
-    return items, index
-
-
-def _parse_mapping(
-    lines: list[_Line], index: int, indent: int
-) -> tuple[dict[str, Any], int]:
-    result: dict[str, Any] = {}
-    while index < len(lines):
-        line = lines[index]
-        if line.indent < indent:
-            break
-        if line.indent > indent:
-            raise ReviewerConfigError(f"line {line.number}: unexpected indentation")
-        if _is_sequence(line.content):
-            break
-        colon = _mapping_colon(line.content)
-        if colon is None:
-            raise ReviewerConfigError(f"line {line.number}: expected a key: value entry")
-        key = _unquote_key(line.content[:colon].strip(), line.number)
-        if key in result:
-            raise ReviewerConfigError(f"line {line.number}: duplicate key {key!r}")
-        rest = line.content[colon + 1:].strip()
-        index += 1
-        if rest:
-            result[key] = _parse_scalar(rest, line.number)
-            continue
-        if index < len(lines) and lines[index].indent > indent:
-            result[key], index = _parse_block(lines, index, lines[index].indent)
-        elif (
-            index < len(lines)
-            and lines[index].indent == indent
-            and _is_sequence(lines[index].content)
-        ):
-            result[key], index = _parse_sequence(lines, index, indent)
-        else:
-            result[key] = None
-    return result, index
-
-
-def _mapping_colon(content: str) -> int | None:
-    quote: str | None = None
-    depth = 0
-    index = 0
-    while index < len(content):
-        char = content[index]
-        if quote is not None:
-            if quote == '"' and char == "\\":
-                index += 2
-                continue
-            if char == quote:
-                if quote == "'" and index + 1 < len(content) and content[index + 1] == "'":
-                    index += 2
-                    continue
-                quote = None
-            index += 1
-            continue
-        if char in {"'", '"'}:
-            quote = char
-        elif char in "[{(":
-            depth += 1
-        elif char in "]})":
-            depth -= 1
-        elif char == ":" and depth == 0:
-            if index + 1 == len(content) or content[index + 1] in " \t":
-                return index
-        index += 1
-    return None
-
-
-def _unquote_key(key: str, number: int) -> str:
-    if not key:
-        raise ReviewerConfigError(f"line {number}: empty mapping key")
-    if len(key) >= 2 and key[0] == key[-1] and key[0] in {"'", '"'}:
-        value = _parse_scalar(key, number)
-        if not isinstance(value, str):
-            raise ReviewerConfigError(f"line {number}: mapping key must be a string")
-        return value
-    return key
-
-
-def _parse_scalar(text: str, number: int) -> Any:
-    text = text.strip()
-    if not text:
-        return None
-    if text.startswith("["):
-        if not text.endswith("]"):
-            raise ReviewerConfigError(f"line {number}: unterminated flow sequence")
-        return [_parse_scalar(item, number) for item in _split_flow(text[1:-1])]
-    if text.startswith("{"):
-        if not text.endswith("}"):
-            raise ReviewerConfigError(f"line {number}: unterminated flow mapping")
-        mapping: dict[str, Any] = {}
-        for item in _split_flow(text[1:-1]):
-            colon = _mapping_colon(item.strip())
-            if colon is None:
-                raise ReviewerConfigError(f"line {number}: malformed flow mapping")
-            key = _unquote_key(item[:colon].strip(), number)
-            if key in mapping:
-                raise ReviewerConfigError(f"line {number}: duplicate key {key!r}")
-            mapping[key] = _parse_scalar(item[colon + 1:], number)
-        return mapping
-    if text[0] == '"':
-        try:
-            value, end = json.JSONDecoder().raw_decode(text)
-        except ValueError as exc:
-            raise ReviewerConfigError(f"line {number}: malformed double-quoted string") from exc
-        if end != len(text) or not isinstance(value, str):
-            raise ReviewerConfigError(f"line {number}: malformed double-quoted string")
-        return value
-    if text[0] == "'":
-        if len(text) < 2 or text[-1] != "'":
-            raise ReviewerConfigError(f"line {number}: malformed single-quoted string")
-        return text[1:-1].replace("''", "'")
-    if text[0] in "&*!|>@`":
-        raise ReviewerConfigError(
-            f"line {number}: anchors, tags, and block scalars are not supported"
-        )
-    lowered = text.lower()
-    if lowered in {"null", "~"}:
-        return None
-    if lowered == "true":
-        return True
-    if lowered == "false":
-        return False
-    if _INTEGER.fullmatch(text):
-        return int(text)
-    if _NUMBER.fullmatch(text):
-        return float(text)
-    return text
-
-
-def _split_flow(content: str) -> list[str]:
-    items: list[str] = []
-    start = 0
-    quote: str | None = None
-    depth = 0
-    index = 0
-    while index < len(content):
-        char = content[index]
-        if quote is not None:
-            if quote == '"' and char == "\\":
-                index += 2
-                continue
-            if char == quote:
-                if quote == "'" and index + 1 < len(content) and content[index + 1] == "'":
-                    index += 2
-                    continue
-                quote = None
-            index += 1
-            continue
-        if char in {"'", '"'}:
-            quote = char
-        elif char in "[{(":
-            depth += 1
-        elif char in "]})":
-            depth -= 1
-        elif char == "," and depth == 0:
-            items.append(content[start:index])
-            start = index + 1
-        index += 1
-    final = content[start:]
-    if final.strip():
-        items.append(final)
-    return items
 
 
 Reviewer = ReviewerSpec

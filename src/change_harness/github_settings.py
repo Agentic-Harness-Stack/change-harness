@@ -22,7 +22,6 @@ import argparse
 import copy
 import json
 import os
-import re
 import sys
 import urllib.error
 import urllib.parse
@@ -32,6 +31,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from . import consumer_config
+
 DEFAULT_API_BASE = "https://api.github.com"
 DEFAULT_CONFIG = Path("change-harness.yaml")
 DEFAULT_TOKEN_ENV = "GITHUB_TOKEN"
@@ -40,15 +41,6 @@ DEFAULT_ENVIRONMENT = "admission"
 REQUIRED_CHECK = "change-harness/verdict"
 MANAGED_RULESET_NAME = "change-harness-gate"
 SCHEMA = "change-harness/github-settings/v0.1"
-
-_REPOSITORY_PATTERN = re.compile(
-    r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*"
-)
-_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-_KEY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+")
-_INTEGER_PATTERN = re.compile(r"-?(?:0|[1-9][0-9]*)")
-_FLOAT_PATTERN = re.compile(r"-?(?:[0-9]+\.[0-9]*|\.[0-9]+)")
-_MERGE_METHODS = frozenset({"MERGE", "SQUASH", "REBASE"})
 
 
 class GitHubSettingsError(RuntimeError):
@@ -128,248 +120,17 @@ class UrllibHttpTransport:
 
 
 # ---------------------------------------------------------------------------
-# Strict YAML subset
+# Configuration parsing (delegated to consumer_config)
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class _Line:
-    indent: int
-    text: str
-    number: int
-
-
-def _strip_comment(line: str) -> str:
-    in_single = False
-    in_double = False
-    escaped = False
-    for index, char in enumerate(line):
-        if escaped:
-            escaped = False
-            continue
-        if char == "\\" and in_double:
-            escaped = True
-            continue
-        if char == "'" and not in_double:
-            in_single = not in_single
-        elif char == '"' and not in_single:
-            in_double = not in_double
-        elif char == "#" and not in_single and not in_double:
-            if index == 0 or line[index - 1] in " \t":
-                return line[:index].rstrip()
-    return line.rstrip()
-
-
-def _tokenize(text: str) -> list[_Line]:
-    lines: list[_Line] = []
-    for number, raw in enumerate(text.splitlines(), 1):
-        leading = raw[: len(raw) - len(raw.lstrip(" \t"))]
-        if "\t" in leading:
-            raise ConfigError(f"line {number}: tabs are not allowed for indentation")
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#") or stripped in ("---", "..."):
-            continue
-        content = _strip_comment(raw)
-        if not content.strip():
-            continue
-        indent = len(content) - len(content.lstrip(" "))
-        lines.append(_Line(indent, content[indent:], number))
-    return lines
-
-
-def _find_mapping_colon(text: str) -> int | None:
-    in_single = False
-    in_double = False
-    escaped = False
-    for index, char in enumerate(text):
-        if escaped:
-            escaped = False
-            continue
-        if char == "\\" and in_double:
-            escaped = True
-            continue
-        if char == "'" and not in_double:
-            in_single = not in_single
-        elif char == '"' and not in_single:
-            in_double = not in_double
-        elif char == ":" and not in_single and not in_double:
-            if index + 1 == len(text) or text[index + 1] == " ":
-                return index
-    return None
-
-
-def _split_inline_list(text: str, number: int) -> list[Any]:
-    body = text[1:-1]
-    items: list[str] = []
-    current: list[str] = []
-    in_single = False
-    in_double = False
-    escaped = False
-    depth = 0
-    for char in body:
-        if escaped:
-            escaped = False
-            current.append(char)
-            continue
-        if char == "\\" and in_double:
-            escaped = True
-            current.append(char)
-            continue
-        if char == "'" and not in_double:
-            in_single = not in_single
-            current.append(char)
-        elif char == '"' and not in_single:
-            in_double = not in_double
-            current.append(char)
-        elif char in "[{" and not in_single and not in_double:
-            depth += 1
-            current.append(char)
-        elif char in "]}" and not in_single and not in_double:
-            depth -= 1
-            if depth < 0:
-                raise ConfigError(f"line {number}: unbalanced inline list")
-            current.append(char)
-        elif char == "," and not in_single and not in_double and depth == 0:
-            items.append("".join(current).strip())
-            current = []
-        else:
-            current.append(char)
-    if in_single or in_double or depth != 0:
-        raise ConfigError(f"line {number}: unterminated inline list")
-    items.append("".join(current).strip())
-    if items == [""]:
-        return []
-    if any(not item for item in items):
-        raise ConfigError(f"line {number}: empty inline list item")
-    return [_parse_scalar(item, number) for item in items]
-
-
-def _parse_scalar(text: str, number: int) -> Any:
-    if text.startswith('"'):
-        if len(text) < 2 or not text.endswith('"'):
-            raise ConfigError(f"line {number}: unterminated double-quoted value")
-        try:
-            return json.loads(text)
-        except json.JSONDecodeError:
-            raise ConfigError(f"line {number}: invalid double-quoted value") from None
-    if text.startswith("'"):
-        if len(text) < 2 or not text.endswith("'"):
-            raise ConfigError(f"line {number}: unterminated single-quoted value")
-        return text[1:-1].replace("''", "'")
-    lowered = text.lower()
-    if lowered in ("null", "~"):
-        return None
-    if lowered in ("true", "yes", "on"):
-        return True
-    if lowered in ("false", "no", "off"):
-        return False
-    if _INTEGER_PATTERN.fullmatch(text):
-        return int(text)
-    if _FLOAT_PATTERN.fullmatch(text):
-        return float(text)
-    return text
-
-
-def _parse_value(text: str, number: int) -> Any:
-    if text.startswith("["):
-        if not text.endswith("]"):
-            raise ConfigError(f"line {number}: unterminated inline list")
-        return _split_inline_list(text, number)
-    if text.startswith("{"):
-        raise ConfigError(f"line {number}: inline mappings are not supported")
-    return _parse_scalar(text, number)
-
-
-def _parse_sequence(lines: list[_Line], index: int, indent: int) -> tuple[list[Any], int]:
-    items: list[Any] = []
-    while index < len(lines):
-        line = lines[index]
-        if line.indent < indent:
-            break
-        if line.indent > indent:
-            raise ConfigError(f"line {line.number}: unexpected indentation")
-        if not (line.text == "-" or line.text.startswith("- ")):
-            break
-        text = line.text[1:].strip()
-        index += 1
-        if not text:
-            if index < len(lines) and lines[index].indent > indent:
-                value, index = _parse_block(lines, index, lines[index].indent)
-            else:
-                value = None
-        else:
-            if _find_mapping_colon(text) is not None:
-                raise ConfigError(
-                    f"line {line.number}: mapping items in sequences are not supported"
-                )
-            value = _parse_value(text, line.number)
-            if index < len(lines) and lines[index].indent > indent:
-                raise ConfigError(f"line {lines[index].number}: unexpected indentation")
-        items.append(value)
-    return items, index
-
-
-def _parse_mapping(lines: list[_Line], index: int, indent: int) -> tuple[dict[str, Any], int]:
-    result: dict[str, Any] = {}
-    while index < len(lines):
-        line = lines[index]
-        if line.indent < indent:
-            break
-        if line.indent > indent:
-            raise ConfigError(f"line {line.number}: unexpected indentation")
-        if line.text == "-" or line.text.startswith("- "):
-            break
-        colon = _find_mapping_colon(line.text)
-        if colon is None:
-            raise ConfigError(f"line {line.number}: expected 'key: value'")
-        key = line.text[:colon].strip()
-        if not key or _KEY_PATTERN.fullmatch(key) is None:
-            raise ConfigError(f"line {line.number}: invalid key {key!r}")
-        if key in result:
-            raise ConfigError(f"line {line.number}: duplicate key {key!r}")
-        value_text = line.text[colon + 1 :].strip()
-        index += 1
-        if value_text:
-            value = _parse_value(value_text, line.number)
-        elif index < len(lines) and lines[index].indent > indent:
-            value, index = _parse_block(lines, index, lines[index].indent)
-        else:
-            value = None
-        result[key] = value
-    return result, index
-
-
-def _parse_block(lines: list[_Line], index: int, indent: int) -> tuple[Any, int]:
-    if index >= len(lines):
-        return None, index
-    line = lines[index]
-    if line.indent != indent:
-        raise ConfigError(f"line {line.number}: unexpected indentation")
-    if line.text == "-" or line.text.startswith("- "):
-        return _parse_sequence(lines, index, indent)
-    return _parse_mapping(lines, index, indent)
-
-
 def parse_yaml(text: str) -> Any:
-    """Parse the strict YAML subset used by change-harness.yaml."""
-    stripped = text.strip()
-    if not stripped:
-        return {}
-    if stripped.startswith("{"):
-        try:
-            value = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise ConfigError(f"invalid JSON configuration: {exc.msg}") from None
-        return value
-    lines = _tokenize(text)
-    if not lines:
-        return {}
-    if lines[0].indent != 0:
-        raise ConfigError(f"line {lines[0].number}: top-level content must not be indented")
-    value, index = _parse_block(lines, 0, 0)
-    if index != len(lines):
-        raise ConfigError(f"line {lines[index].number}: unexpected content")
-    return value
+    """Parse the strict YAML/JSON subset using the shared consumer loader."""
+
+    try:
+        return consumer_config.parse_yaml(text)
+    except consumer_config.ConsumerConfigError as exc:
+        raise ConfigError(str(exc)) from None
 
 
 # ---------------------------------------------------------------------------
@@ -395,211 +156,29 @@ class SettingsConfig:
     require_linear_history: bool = True
 
 
-def _mapping(value: Any, name: str) -> Mapping[str, Any]:
-    if not isinstance(value, Mapping):
-        raise ConfigError(f"{name} must be a mapping")
-    return value
-
-
-def _text(value: Any, name: str, *, required: bool = False) -> str | None:
-    if value is None:
-        if required:
-            raise ConfigError(f"{name} is required")
-        return None
-    if not isinstance(value, str) or not value.strip():
-        raise ConfigError(f"{name} must be a non-empty string")
-    return value.strip()
-
-
-def _bool(value: Any, name: str, default: bool) -> bool:
-    if value is None:
-        return default
-    if not isinstance(value, bool):
-        raise ConfigError(f"{name} must be true or false")
-    return value
-
-
-def _integer(value: Any, name: str) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        raise ConfigError(f"{name} must be a positive integer")
-    return value
-
-
-def _reject_unknown(mapping: Mapping[str, Any], allowed: set[str], name: str) -> None:
-    unknown = sorted(set(mapping) - allowed)
-    if unknown:
-        raise ConfigError(f"{name} has unknown key(s): {', '.join(unknown)}")
-
-
 def load_config(path: Path | str) -> SettingsConfig:
-    path = Path(path)
+    """Load settings through the shared consumer configuration model."""
+
     try:
-        text = path.read_text(encoding="utf-8-sig")
-    except FileNotFoundError:
-        raise ConfigError(f"configuration not found: {path}") from None
-    except OSError as exc:
-        raise ConfigError(f"configuration is unreadable: {path}: {exc.strerror or exc}") from None
-    raw = parse_yaml(text)
-    mapping = _mapping(raw, "configuration")
-    _reject_unknown(
-        mapping,
-        {
-            "schema",
-            "repository",
-            "branch",
-            "required_checks",
-            "environment",
-            "app",
-            "merge_queue",
-            "protections",
-        },
-        "configuration",
-    )
-
-    repository = _text(mapping.get("repository"), "repository", required=True)
-    assert repository is not None
-    if _REPOSITORY_PATTERN.fullmatch(repository) is None:
-        raise ConfigError("repository must be an 'owner/name' GitHub slug")
-    branch = _text(mapping.get("branch"), "branch") or DEFAULT_BRANCH
-    if _NAME_PATTERN.fullmatch(branch) is None:
-        raise ConfigError("branch must be a URL-safe branch name")
-
-    checks_raw = mapping.get("required_checks")
-    if checks_raw is None:
-        required_checks = (REQUIRED_CHECK,)
-    elif not isinstance(checks_raw, list):
-        raise ConfigError("required_checks must be a list of check names")
-    else:
-        checks: list[str] = []
-        for index, item in enumerate(checks_raw):
-            check = _text(item, f"required_checks[{index}]", required=True)
-            assert check is not None
-            if check not in checks:
-                checks.append(check)
-        required_checks = tuple(checks)
-    if REQUIRED_CHECK not in required_checks:
-        raise ConfigError(f"required_checks must include {REQUIRED_CHECK!r}")
-
-    environment_name = DEFAULT_ENVIRONMENT
-    deployment_branch = branch
-    can_admins_bypass = False
-    environment_raw = mapping.get("environment")
-    if environment_raw is not None:
-        if isinstance(environment_raw, str):
-            environment_name = _text(environment_raw, "environment", required=True) or ""
-        else:
-            env_mapping = _mapping(environment_raw, "environment")
-            _reject_unknown(
-                env_mapping,
-                {"name", "deployment_branch", "can_admins_bypass"},
-                "environment",
-            )
-            environment_name = (
-                _text(env_mapping.get("name"), "environment.name") or DEFAULT_ENVIRONMENT
-            )
-            deployment_branch = (
-                _text(env_mapping.get("deployment_branch"), "environment.deployment_branch")
-                or branch
-            )
-            if "can_admins_bypass" in env_mapping:
-                can_admins_bypass = _bool(
-                    env_mapping.get("can_admins_bypass"),
-                    "environment.can_admins_bypass",
-                    False,
-                )
-    if _NAME_PATTERN.fullmatch(environment_name) is None:
-        raise ConfigError("environment name must be URL-safe")
-    if _NAME_PATTERN.fullmatch(deployment_branch) is None:
-        raise ConfigError("environment.deployment_branch must be a URL-safe branch name")
-    if can_admins_bypass:
-        raise ConfigError(
-            "environment.can_admins_bypass must be false; admin bypass defeats the protected environment"
-        )
-
-    app_slug: str | None = None
-    app_id: int | None = None
-    installation_id: int | None = None
-    app_raw = mapping.get("app")
-    if app_raw is not None:
-        app_mapping = _mapping(app_raw, "app")
-        _reject_unknown(
-            app_mapping,
-            {"slug", "app_id", "installation_id", "client_id"},
-            "app",
-        )
-        app_slug = _text(app_mapping.get("slug"), "app.slug")
-        if app_slug is not None and _NAME_PATTERN.fullmatch(app_slug) is None:
-            raise ConfigError("app.slug must be URL-safe")
-        app_id = _integer(app_mapping.get("app_id"), "app.app_id")
-        installation_id = _integer(
-            app_mapping.get("installation_id"), "app.installation_id"
-        )
-        if app_slug is None and app_id is None and installation_id is None:
-            raise ConfigError(
-                "app must define at least one of slug, app_id, or installation_id"
-            )
-
-    merge_queue_enabled = False
-    merge_queue_method = "SQUASH"
-    merge_queue_raw = mapping.get("merge_queue")
-    if merge_queue_raw is not None:
-        queue_mapping = _mapping(merge_queue_raw, "merge_queue")
-        _reject_unknown(queue_mapping, {"enabled", "merge_method"}, "merge_queue")
-        merge_queue_enabled = _bool(
-            queue_mapping.get("enabled"), "merge_queue.enabled", False
-        )
-        method = _text(queue_mapping.get("merge_method"), "merge_queue.merge_method")
-        if method is not None:
-            merge_queue_method = method.upper()
-        if merge_queue_method not in _MERGE_METHODS:
-            raise ConfigError(
-                "merge_queue.merge_method must be one of MERGE, SQUASH, REBASE"
-            )
-
-    block_force_push = True
-    block_deletion = True
-    require_linear_history = True
-    protections_raw = mapping.get("protections")
-    if protections_raw is not None:
-        protection_mapping = _mapping(protections_raw, "protections")
-        _reject_unknown(
-            protection_mapping,
-            {"block_force_push", "block_deletion", "require_linear_history"},
-            "protections",
-        )
-        block_force_push = _bool(
-            protection_mapping.get("block_force_push"),
-            "protections.block_force_push",
-            True,
-        )
-        block_deletion = _bool(
-            protection_mapping.get("block_deletion"),
-            "protections.block_deletion",
-            True,
-        )
-        require_linear_history = _bool(
-            protection_mapping.get("require_linear_history"),
-            "protections.require_linear_history",
-            True,
-        )
-
+        config = consumer_config.load_config(path)
+    except consumer_config.ConsumerConfigError as exc:
+        raise ConfigError(str(exc)) from None
+    assert config.repository is not None
     return SettingsConfig(
-        repository=repository,
-        branch=branch,
-        required_checks=required_checks,
-        environment=environment_name,
-        deployment_branch=deployment_branch,
-        can_admins_bypass=can_admins_bypass,
-        app_slug=app_slug,
-        app_id=app_id,
-        installation_id=installation_id,
-        merge_queue_enabled=merge_queue_enabled,
-        merge_queue_method=merge_queue_method,
-        block_force_push=block_force_push,
-        block_deletion=block_deletion,
-        require_linear_history=require_linear_history,
+        repository=config.repository,
+        branch=config.branch,
+        required_checks=config.required_checks,
+        environment=config.environment,
+        deployment_branch=config.deployment_branch,
+        can_admins_bypass=config.can_admins_bypass,
+        app_slug=config.app.slug,
+        app_id=config.app.app_id,
+        installation_id=config.app.installation_id,
+        merge_queue_enabled=config.merge_queue_enabled,
+        merge_queue_method=config.merge_queue_method,
+        block_force_push=config.block_force_push,
+        block_deletion=config.block_deletion,
+        require_linear_history=config.require_linear_history,
     )
 
 
