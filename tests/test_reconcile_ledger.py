@@ -24,7 +24,7 @@ def git(repo: Path, *args: str) -> str:
     ).stdout.strip()
 
 
-def ledger_line(sha: str, seq: int, prev: str) -> str:
+def ledger_line(sha: str, seq: int, prev: str, permit_id: str = "permit-{seq}") -> str:
     return json.dumps(
         {
             "schema": "change-harness/ledger-event/v0.1",
@@ -33,7 +33,7 @@ def ledger_line(sha: str, seq: int, prev: str) -> str:
             "type": "MERGED",
             "repo": "owner/repo",
             "pr": seq,
-            "permit_id": f"permit-{seq}",
+            "permit_id": permit_id.format(seq=seq),
             "merge_commit_sha": sha,
             "result_tree_sha": "0" * 40,
             "at": "2026-11-25T00:00:00Z",
@@ -88,6 +88,21 @@ class ReconcileLedgerTests(unittest.TestCase):
         )
         self.assertEqual(report["squash_merges"], 3)
         self.assertEqual(report["unrecorded"], 0)
+
+    def test_bypass_records_are_not_counted_as_gate_authority(self) -> None:
+        self.write_events(())
+        text = ledger_line(self.merges["#1"], 1, "", "root-bypass-1-{seq}")
+        self.events.write_text(text + "\n", encoding="utf-8")
+        report = reconcile_ledger.reconcile(
+            repo=self.repo,
+            branch="main",
+            events_text=self.events.read_text(encoding="utf-8"),
+        )
+        self.assertEqual(report["recorded"], 1)
+        self.assertEqual(report["gate_authorized"], 0)
+        self.assertEqual(report["bypass_recorded"], 1)
+        self.assertEqual(report["gate_authorized_ratio"], 0.0)
+        self.assertEqual(report["bypass_ratio"], 0.3333)
 
     def test_missing_anchor_field_does_not_crash(self) -> None:
         self.events.write_text(

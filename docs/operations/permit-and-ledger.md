@@ -67,9 +67,12 @@ with the ledger's `MERGED` events and reports the ratio:
 python3 scripts/reconcile_ledger.py --repo . --branch origin/main --events ledger/events.jsonl
 ```
 
-It prints `squash_merges`, `recorded`, `unrecorded`, and
-`gate_authorized_ratio`, and lists up to twenty unrecorded commits. The CI ledger
-job prints the report in its step summary. This is a measurement, not a gate:
+It prints `squash_merges`, `recorded`, `gate_authorized`, `bypass_recorded`,
+`unrecorded`, `gate_authorized_ratio`, and `bypass_ratio`, and lists up to twenty
+unrecorded commits. A `MERGED` event whose permit id starts with `root-bypass-`
+counts as a labelled bypass, never as gate authority; `gate_authorized_ratio`
+therefore measures only decisions the gate made. The CI ledger job prints the
+report in its step summary. This is a measurement, not a gate:
 `--fail-on-unrecorded` exists for a consumer that wants it enforced.
 
 ## Recording a root bypass
