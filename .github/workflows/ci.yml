@@ -66,6 +66,19 @@ jobs:
             echo "main's checker predates --repo-name; repository binding starts next run" >> "$GITHUB_STEP_SUMMARY"
           fi
           PYTHONPATH="$RUNNER_TEMP/main/src" python3 "$CHECKER" "${ARGS[@]}"
+      - name: Report gate coverage
+        run: |
+          if [ -f "$RUNNER_TEMP/main/scripts/reconcile_ledger.py" ]; then
+            {
+              echo '### Gate coverage'
+              echo '```json'
+              PYTHONPATH="$RUNNER_TEMP/main/src" python3 "$RUNNER_TEMP/main/scripts/reconcile_ledger.py" \
+                --repo . --branch origin/main --events "$RUNNER_TEMP/events.jsonl"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "main's tooling predates the coverage report" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
 
   package:

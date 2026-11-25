@@ -56,6 +56,22 @@ first `CONSUMED`, and is an error after it.
 
 Signatures on those events are not verified yet (D-07).
 
+## Gate coverage
+
+The ledger records merges the gate authorized. Merges made with a bypass (an
+operator unblocking the factory, or history from before the gate) leave no event.
+`scripts/reconcile_ledger.py` compares first-parent squash merges on the branch
+with the ledger's `MERGED` events and reports the ratio:
+
+```bash
+python3 scripts/reconcile_ledger.py --repo . --branch origin/main --events ledger/events.jsonl
+```
+
+It prints `squash_merges`, `recorded`, `unrecorded`, and
+`gate_authorized_ratio`, and lists up to twenty unrecorded commits. The CI ledger
+job prints the report in its step summary. This is a measurement, not a gate:
+`--fail-on-unrecorded` exists for a consumer that wants it enforced.
+
 ## Post-merge checks
 
 The allowed tree is compared twice: before the merge, `scripts/merge_tree_check.py`
