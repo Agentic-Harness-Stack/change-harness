@@ -256,6 +256,133 @@ def build_expected_manifest(
     )
 
 
+def _test_module_names(manifest: TestManifest) -> list[tuple[str, str]]:
+    return [
+        (_module_name(Path(relative), Path("tests")), relative)
+        for relative in manifest.files
+    ]
+
+
+def _test_node(tree: ast.Module, suffix: list[str]) -> ast.AST | None:
+    if len(suffix) == 1:
+        for node in tree.body:
+            if (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == suffix[0]
+            ):
+                return node
+        return None
+    if len(suffix) == 2:
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef) and node.name == suffix[0]:
+                for child in node.body:
+                    if (
+                        isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                        and child.name == suffix[1]
+                    ):
+                        return child
+        return None
+    return None
+
+
+def _assertion_count(node: ast.AST) -> int:
+    count = 0
+    for child in ast.walk(node):
+        if isinstance(child, ast.Assert):
+            count += 1
+        elif isinstance(child, ast.Call):
+            func = child.func
+            if isinstance(func, ast.Attribute) and (
+                func.attr.startswith("assert")
+                or func.attr in {"fail", "failIf", "failUnless"}
+            ):
+                count += 1
+            elif isinstance(func, ast.Name) and func.id in {"fail"}:
+                count += 1
+    return count
+
+
+def _assertion_counts(
+    tests_dir: Path, manifest: TestManifest
+) -> dict[str, int]:
+    """Return a conservative per-test oracle-strength count from source AST."""
+
+    modules = _test_module_names(manifest)
+    trees: dict[str, ast.Module] = {}
+    for module, relative in modules:
+        try:
+            trees[module] = ast.parse(
+                (tests_dir / relative).read_bytes(), filename=relative
+            )
+        except OSError as exc:
+            raise ManifestError(f"cannot read test file: {relative}: {exc}") from exc
+        except (SyntaxError, ValueError) as exc:
+            raise ManifestError(
+                f"malformed test file: {relative}: {exc}",
+                malformed=(relative,),
+            ) from exc
+
+    counts: dict[str, int] = {}
+    for test_id in manifest.ids:
+        matches = [
+            module
+            for module, _ in modules
+            if test_id == module or test_id.startswith(module + ".")
+        ]
+        if not matches:
+            counts[test_id] = 0
+            continue
+        module = max(matches, key=len)
+        suffix = test_id[len(module) + 1 :].split(".") if test_id != module else []
+        node = _test_node(trees[module], suffix)
+        counts[test_id] = _assertion_count(node) if node is not None else 0
+    return counts
+
+
+def _head_test_integrity(
+    root: Path,
+    head: str,
+    base_ids: list[str],
+    base_counts: dict[str, int],
+    tmp: Path,
+) -> tuple[list[str], list[str], list[str], str | None]:
+    """Compare head tests with the base oracle using AST only.
+
+    A head change may add tests, but may not remove or rename a base test ID or
+    reduce its assertion count. This is a guard against test deletion and
+    weakening, not a proof that a rewritten assertion is equivalent; the
+    main-controlled hidden tests remain the independent oracle for behavior.
+    """
+
+    head_root = tmp / "head-tests"
+    head_root.mkdir()
+    archive = subprocess.run(
+        ["git", "-C", str(root), "archive", head, "tests"],
+        check=False,
+        capture_output=True,
+    )
+    if archive.returncode != 0:
+        return [], list(base_ids), [], "tests directory is missing at head"
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+            tar.extractall(head_root, filter="data")
+        head_manifest = build_expected_manifest(head_root / "tests", root=head_root)
+        head_counts = _assertion_counts(head_root / "tests", head_manifest)
+    except (ManifestError, OSError) as exc:
+        return [], list(base_ids), [], str(exc)
+
+    head_ids = list(head_manifest.ids)
+    head_set = set(head_ids)
+    removed = sorted(set(base_ids) - head_set)
+    weakened = sorted(
+        test_id
+        for test_id in base_ids
+        if test_id in head_set
+        and head_counts.get(test_id, 0) < base_counts.get(test_id, 0)
+    )
+    return head_ids, removed, weakened, None
+
+
 def run_trusted_tests(
     base: str,
     head: str,
@@ -290,6 +417,10 @@ def run_trusted_tests(
             expected_manifest = build_expected_manifest(worktree / "tests", root=worktree)
             expected_ids = list(expected_manifest.ids)
             expected_digest = manifest_digest(expected_manifest)
+            base_counts = _assertion_counts(worktree / "tests", expected_manifest)
+            head_ids, removed_ids, weakened_ids, integrity_error = _head_test_integrity(
+                root, head, expected_ids, base_counts, Path(tmp)
+            )
             result = subprocess.run(
                 argv,
                 cwd=worktree,
@@ -307,6 +438,16 @@ def run_trusted_tests(
             counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()
             counts["expected_ids"] = expected_ids
             counts["expected_digest"] = expected_digest
+            counts["base_test_ids"] = expected_ids
+            counts["head_test_ids"] = head_ids
+            counts["removed_test_ids"] = removed_ids
+            counts["weakened_test_ids"] = weakened_ids
+            counts["test_files_changed"] = False
+            if integrity_error:
+                counts["integrity_error"] = integrity_error
+            if removed_ids or weakened_ids:
+                counts["failed"] = max(int(counts.get("failed") or 0), 1)
+                counts["passed"] = 0
             try:
                 actual_ids = parse_actual_test_ids(output)
             except TestOutputError as exc:
@@ -367,6 +508,11 @@ def main() -> int:
             "actual_ids": [],
             "missing_ids": [],
             "unexpected_ids": [],
+            "base_test_ids": [],
+            "head_test_ids": [],
+            "removed_test_ids": [],
+            "weakened_test_ids": [],
+            "test_files_changed": False,
             "error": str(exc),
         }
         command = args.test_command

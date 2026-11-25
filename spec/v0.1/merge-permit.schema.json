@@ -55,6 +55,7 @@
     "artifact_digest": {"type": "string"},
     "admission_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "admission_ok": {"type": "boolean"},
+    "admission_quorum_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "integrator": {"type": "string"},
     "upstreams": {"type": "object", "additionalProperties": {"type": "string"}},
     "signatures": {

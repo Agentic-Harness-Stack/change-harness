@@ -38,6 +38,7 @@ from trusted_evidence import (
     load_quorum_policy,
     parse_tests,
     validate_hidden_tests,
+    validate_r1_oracle,
     validate_test_evidence,
     validate_subject_evidence,
     load_subject_evidence,
@@ -135,15 +136,15 @@ class AdmissionShadowTests(unittest.TestCase):
         )
         self.assertFalse(shadow["authorizes_merge"])
 
-    def test_r1_shadow_is_defined_but_ceiling_blocks(self) -> None:
+    def test_r1_shadow_is_tests_only_and_cannot_authorize(self) -> None:
         shadow = self.run_shadow(risk="R1", paths=["tests/test_trusted_evidence.py"])
 
         self.assertFalse(shadow["ok"])
         self.assertEqual(shadow["risk"], "R1")
-        self.assertEqual(shadow["required"], ["static", "docs", "tests"])
+        self.assertEqual(shadow["required"], ["tests"])
         self.assertEqual(shadow["missing"], [])
         self.assertTrue(
-            any("autonomy ceiling" in reason for reason in shadow["reasons"])
+            any("shadow admission cannot authorize" in reason for reason in shadow["reasons"])
         )
         self.assertFalse(
             any("does not define risk R1" in reason for reason in shadow["reasons"])
@@ -188,6 +189,10 @@ def _test_evidence(expected: list[str], actual: list[str], **overrides: object) 
         "actual_ids": actual_ids,
         "missing_ids": [item for item in expected_ids if item not in actual_ids],
         "unexpected_ids": [item for item in actual_ids if item not in expected_ids],
+        "base_test_ids": expected_ids,
+        "head_test_ids": expected_ids,
+        "removed_test_ids": [],
+        "weakened_test_ids": [],
     }
     tests.update(overrides)
     return {"base_sha": BASE, "head_sha": HEAD, "command": "python -m unittest", "tests": tests}
@@ -337,6 +342,11 @@ class HiddenTestsEvidenceValidationTests(unittest.TestCase):
         self.assertTrue(hidden_tests_required({"GITHUB_ACTIONS": "true"}))
         self.assertTrue(hidden_tests_required({"CI": "1"}))
         self.assertFalse(hidden_tests_required({}))
+
+    def test_r1_requires_hidden_tests_outside_ci(self) -> None:
+        self.assertTrue(hidden_tests_required({}, risk="R1"))
+        self.assertTrue(hidden_tests_required({"GITHUB_ACTIONS": ""}, risk="r1"))
+        self.assertFalse(hidden_tests_required({}, risk="R0"))
 
 
     def test_missing_report_path_is_rejected(self) -> None:
@@ -488,6 +498,90 @@ class HiddenTestsEvidenceValidationTests(unittest.TestCase):
             },
         )
 
+
+
+class R1OracleGateTests(unittest.TestCase):
+    def valid_tests(self, **overrides: object) -> dict:
+        tests = _test_evidence(["test_a.A.test_one"], ["test_a.A.test_one"])["tests"]
+        tests.update(overrides)
+        return tests
+
+    def test_r1_oracle_accepts_hidden_success_and_no_reduction(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(),
+            files=[{"path": "tests/test_a.py", "status": "M"}],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertEqual(errors, [])
+
+    def test_r1_oracle_requires_hidden_evidence(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(),
+            files=[{"path": "tests/test_a.py", "status": "M"}],
+            hidden=None,
+        )
+
+        self.assertTrue(any("hidden" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_reported_removed_tests(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(removed_test_ids=["test_a.A.test_one"]),
+            files=[],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(any("removed_test_ids" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_reported_weakened_tests(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(weakened_test_ids=["test_a.A.test_one"]),
+            files=[],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(any("weakened_test_ids" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_missing_integrity_fields(self) -> None:
+        tests = self.valid_tests()
+        tests.pop("removed_test_ids")
+        tests.pop("weakened_test_ids")
+
+        errors = validate_r1_oracle(
+            tests,
+            files=[],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(any("removed_test_ids" in error for error in errors), errors)
+        self.assertTrue(any("weakened_test_ids" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_deleted_test_file(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(),
+            files=[{"path": "tests/test_a.py", "status": "D"}],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(any("deletes a test file" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_renamed_test_file_out_of_tests(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(),
+            files=[
+                {
+                    "path": "docs/test_a.py",
+                    "status": "R100",
+                    "previous_filename": "tests/test_a.py",
+                }
+            ],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(
+            any("moves a test file out of tests" in error for error in errors),
+            errors,
+        )
 
 
 SUBJECT_SCHEMA = "change-harness/subject-evidence/v0.1"
@@ -980,6 +1074,8 @@ class PermitIssueGateTests(unittest.TestCase):
             "ok": True,
             "verification_passed": verification_passed,
             "authority_set_hash": authority,
+            "accepted_principals": ["agent:alpha"],
+            "required_seats": 1,
         }
 
     def _verification(self) -> dict:
@@ -1014,6 +1110,42 @@ class PermitIssueGateTests(unittest.TestCase):
             )
         )
         self.assertEqual(errors, [])
+
+    def test_r1_bundle_without_quorum_is_rejected(self) -> None:
+        admission = self._admission(authority="sha256:" + "a" * 64)
+        admission.pop("accepted_principals")
+        admission.pop("required_seats")
+        errors = permit_issue.validate_gate_bundle(
+            self._bundle(
+                "R1",
+                admission=admission,
+                verification=self._verification(),
+            )
+        )
+        self.assertTrue(
+            any("admission_quorum" in error for error in errors), errors
+        )
+
+    def test_r1_admission_quorum_is_validated(self) -> None:
+        quorum = {
+            "verdict_digest": "sha256:" + "b" * 64,
+            "authority_set_hash": "sha256:" + "a" * 64,
+            "attestation_set_digest": "sha256:" + "c" * 64,
+            "registry_digest": "sha256:" + "d" * 64,
+            "accepted_principals": ["agent:alpha"],
+            "required_seats": 1,
+        }
+        bundle = self._bundle(
+            "R1",
+            admission=self._admission(authority="sha256:" + "a" * 64),
+            verification=self._verification(),
+        )
+        bundle["admission_quorum"] = quorum
+        self.assertEqual(permit_issue.validate_gate_bundle(bundle), [])
+
+        quorum["authority_set_hash"] = "sha256:" + "e" * 64
+        errors = permit_issue.validate_gate_bundle(bundle)
+        self.assertTrue(any("does not match admission" in error for error in errors), errors)
 
     def test_r0_legacy_bundle_is_accepted(self) -> None:
         self.assertEqual(
@@ -1124,6 +1256,7 @@ class AdmissionMainGateTests(unittest.TestCase):
             raw_path = root / "raw.json"
             subject_path = root / "subject.json"
             test_path = root / "tests.json"
+            hidden_path = root / "hidden.json"
             report_path = root / "report.json"
             raw_path.write_text(json.dumps(raw), encoding="utf-8")
             subject_path.write_text(
@@ -1140,6 +1273,10 @@ class AdmissionMainGateTests(unittest.TestCase):
                         ["test_foo.Foo.test_one"], ["test_foo.Foo.test_one"]
                     )
                 ),
+                encoding="utf-8",
+            )
+            hidden_path.write_text(
+                json.dumps(_hidden_report(["test_foo.Foo.test_one"])),
                 encoding="utf-8",
             )
             argv = [
@@ -1160,6 +1297,8 @@ class AdmissionMainGateTests(unittest.TestCase):
                 str(REPO_ROOT / "policies" / "change-harness.policy.json"),
                 "--test-evidence",
                 str(test_path),
+                "--hidden-tests",
+                str(hidden_path),
                 "--out-evidence",
                 str(root / "evidence.json"),
                 "--out-report",

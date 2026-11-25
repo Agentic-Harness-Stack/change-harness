@@ -1,0 +1,18 @@
+{
+  "schema": "change-harness/policy/v0.1",
+  "profile": "doc-harness",
+  "autonomy": "R0",
+  "risk_ceiling": "R0",
+  "default_risk": "R2",
+  "c0": [
+    "GOVERNANCE.md",
+    "AGENTS.md",
+    "docs/process/**",
+    "packages/doc-harness-contracts/**",
+    "schema/**"
+  ],
+  "r3": [],
+  "r2": [],
+  "r1": [],
+  "r0": []
+}

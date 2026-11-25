@@ -1,24 +1,20 @@
 {
-  "schema": "change-harness/policy/v0.1",
+  "schema": "change-harness/policy-overlay/v0.1",
   "profile": "doc-harness",
+  "extends": "default",
   "autonomy": "L5",
   "risk_ceiling": "R3",
-  "default_risk": "R2",
-  "c0": [
-    ".github/workflows/**",
-    ".github/reviewers.yml",
-    ".github/actions/**",
-    ".kilo/agent/**",
-    ".kilo/command/**",
-    ".kilo/skills/**",
-    "AGENTS.md",
-    "Makefile",
-    "pyproject.toml",
-    "kilo.json",
-    ".mcp.json",
-    "**/conftest.py",
-    "sitecustomize*.py",
-    "usercustomize*.py",
+  "default_risk": "C0",
+  "protected_paths": [
+    "packages/doc-harness-contracts/**",
+    "schema/**",
+    "scripts/agent_gate_common.py",
+    "scripts/review_gate.py",
+    "scripts/guardian.py",
+    "scripts/evidence_check.py",
+    "scripts/maintenance_report.py"
+  ],
+  "truth_paths": [
     "GOVERNANCE.md",
     "docs/process/UNIFIED-AGENT-WORKFLOW.md",
     "docs/process/MERGE-GUARDIAN.md",
@@ -28,20 +24,10 @@
     "docs/process/PR-ISSUE-SOP.md",
     "docs/process/WORKING-AGREEMENTS.md",
     "docs/process/WORKING-DISCIPLINE.md",
-    "docs/process/AGENT-TEAM.md",
-    "docs/PROJECT-PANORAMA.md",
-    "docs/PROJECT-MAP.*",
-    "packages/doc-harness-contracts/**",
-    "schema/**",
-    "scripts/agent_gate_common.py",
-    "scripts/review_gate.py",
-    "scripts/guardian.py",
-    "scripts/evidence_check.py",
-    "scripts/maintenance_report.py"
+    "docs/process/AGENT-TEAM.md"
   ],
   "r3": [
-    "deploy/**",
-    "packages/**"
+    "deploy/**"
   ],
   "r2": [
     "schema/**",
@@ -56,17 +42,29 @@
     "benchmark/**"
   ],
   "r1": [
-    "examples/**",
-    "tests/**",
-    "src/**"
+    "examples/**"
   ],
   "r0": [
     "docs/**",
     "**/*.md",
-    "**/*.txt",
-    ".kilo/claims/**"
+    "**/*.txt"
   ],
-  "test_paths": ["tests/**"],
+  "source_paths": [
+    "src/**",
+    "packages/*/src/**"
+  ],
+  "test_paths": [
+    "tests/**",
+    "packages/*/tests/**"
+  ],
+  "source_risk": "R1",
+  "test_risk": "R1",
+  "packages": {
+    "source_risk": "R1",
+    "test_risk": "R1",
+    "build_config_risk": "R2",
+    "dependency_risk": "C0"
+  },
   "dependency_paths": [
     "uv.lock",
     "package-lock.json",

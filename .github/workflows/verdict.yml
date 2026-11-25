@@ -59,6 +59,9 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    outputs:
+      risk: ${{ steps.verify_inputs.outputs.risk }}
+      tree: ${{ steps.verify_inputs.outputs.tree }}
     permissions:
       contents: read
     steps:
@@ -81,6 +84,29 @@ jobs:
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         run: |
           python3 scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/subject-evidence.json"
+      - name: Resolve risk and head tree for verification
+        id: verify_inputs
+        env:
+          SUBJECT: ${{ runner.temp }}/subject-evidence.json
+          PYTHONPATH: src
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import os
+          from change_harness.policy import classify, load_policy
+
+          subject = json.load(open(os.environ["SUBJECT"], encoding="utf-8"))
+          paths = []
+          for item in subject.get("files", []):
+              for key in ("path", "previous_filename"):
+                  value = item.get(key)
+                  if isinstance(value, str) and value:
+                      paths.append(value)
+          decision = classify(paths, load_policy("policies/change-harness.policy.json"))
+          print("risk=" + decision["risk"])
+          print("tree=" + subject["tree_sha"])
+          PY
+
       - name: Run trusted tests (no keys)
         env:
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
@@ -94,6 +120,51 @@ jobs:
           PYTHONPATH: src
         run: |
           python3 scripts/hidden_tests.py --tests-dir hidden_tests --repo . --head "$HEAD" --out "$RUNNER_TEMP/hidden-tests.json"
+      - name: Build the R1 verification report
+        if: steps.verify_inputs.outputs.risk != 'R0'
+        env:
+          RISK: ${{ steps.verify_inputs.outputs.risk }}
+          TREE: ${{ steps.verify_inputs.outputs.tree }}
+          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          TRUSTED: ${{ runner.temp }}/trusted-tests.json
+          HIDDEN: ${{ runner.temp }}/hidden-tests.json
+          PYTHONPATH: src
+        run: |
+          ARTIFACT=$(python3 - <<'PY'
+          import json
+          import os
+          from change_harness.verify import digest
+
+          def load(path):
+              with open(path, encoding="utf-8-sig") as handle:
+                  return json.load(handle)
+
+          print(
+              digest(
+                  {
+                      "trusted_tests": load(os.environ["TRUSTED"]),
+                      "hidden_tests": load(os.environ["HIDDEN"]),
+                  }
+              )
+          )
+          PY
+          )
+          # The tests phase is derived from the main-controlled trusted tests.
+          # R1 is tests-only: tests are the only merge authority, so no other
+          # phase result is required here. Static/docs remain separate CI/R0
+          # checks. A stale or failing tests result still fails closed.
+          python3 scripts/verification_report.py \
+            --profile profiles/change-harness.json \
+            --cadence verify \
+            --risk "$RISK" \
+            --trusted-tests "$TRUSTED" \
+            --base "$BASE" \
+            --head "$HEAD" \
+            --tree "$TREE" \
+            --artifact-digest "$ARTIFACT" \
+            --out "$RUNNER_TEMP/verification.json" || true
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: hidden-tests
@@ -108,6 +179,12 @@ jobs:
         with:
           name: subject-evidence
           path: ${{ runner.temp }}/subject-evidence.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.verify_inputs.outputs.risk != 'R0'
+        with:
+          name: verification-report
+          path: ${{ runner.temp }}/verification.json
           if-no-files-found: error
 
   verify:
@@ -191,6 +268,11 @@ jobs:
         with:
           name: hidden-tests
           path: ${{ runner.temp }}/hidden-tests
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.test.outputs.risk != 'R0'
+        with:
+          name: verification-report
+          path: ${{ runner.temp }}/verification-report
 
       - name: Materialize verifier secrets
         env:
@@ -204,7 +286,30 @@ jobs:
           printf '%s' "$PERMIT_KEY" > "$RUNNER_TEMP/permit.key"
 
       - name: Recompute trusted evidence
+        env:
+          EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
+          RISK: ${{ needs.test.outputs.risk }}
         run: |
+          set -euo pipefail
+          REPORT_ARGS=()
+          if [ "$RISK" != "R0" ]; then
+            REPORT="$RUNNER_TEMP/verification-report/verification.json"
+            if [ ! -f "$REPORT" ]; then
+              echo "R1 verification report is missing; refusing to compute evidence" >&2
+              exit 1
+            fi
+            EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
+            EVIDENCE_DIGEST=$(awk '/evidence_public_key_digest:/ {print $2}' root/gates.lock)
+            /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/verification-signing-config.json" >/dev/null
+            COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/verification.bundle" --signing-config "$RUNNER_TEMP/verification-signing-config.json" "$REPORT"
+            REPORT_ARGS=(
+              --verification-report "$REPORT"
+              --verification-report-signature-bundle "$RUNNER_TEMP/verification.bundle"
+              --verification-report-public-key root/trusted-evidence.pub
+              --verification-report-public-key-digest "$EVIDENCE_DIGEST"
+              --require-verification-report-signature
+            )
+          fi
           PYTHONPATH=src python3 scripts/trusted_evidence.py \
             --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
             --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
@@ -216,7 +321,8 @@ jobs:
             --test-evidence "$RUNNER_TEMP/trusted-tests/trusted-tests.json" \
             --hidden-tests "$RUNNER_TEMP/hidden-tests/hidden-tests.json" \
             --out-evidence "$RUNNER_TEMP/evidence.json" \
-            --out-report "$RUNNER_TEMP/report.json" || true
+            --out-report "$RUNNER_TEMP/report.json" \
+            "${REPORT_ARGS[@]}" || true
 
       - name: Sign, consume, verify
         env:
@@ -282,6 +388,15 @@ jobs:
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: needs.test.outputs.risk != 'R0'
+        with:
+          name: verification-report-signed
+          path: |
+            ${{ runner.temp }}/verification-report/verification.json
+            ${{ runner.temp }}/verification.bundle
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verdict-report
           path: |
@@ -311,6 +426,11 @@ jobs:
         with:
           name: verdict-report
           path: ${{ runner.temp }}/verdict-report
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
+        with:
+          name: verification-report-signed
+          path: ${{ runner.temp }}/verification-report-signed
       - name: Install pinned cosign
         run: |
           curl -fsSL -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64
@@ -336,6 +456,9 @@ jobs:
           /tmp/cosign verify-blob --key root/trusted-evidence.pub --bundle "$RUNNER_TEMP/verdict-report/evidence.bundle" --insecure-ignore-tlog=true "$RUNNER_TEMP/verdict-report/evidence.json"
           /tmp/cosign verify-blob --key root/trusted-permit.pub --bundle "$RUNNER_TEMP/verdict-report/permit.bundle" --insecure-ignore-tlog=true "$RUNNER_TEMP/verdict-report/permit.json"
           /tmp/cosign verify-blob --key root/trusted-evidence.pub --bundle "$RUNNER_TEMP/verdict-report/report.bundle" --insecure-ignore-tlog=true "$RUNNER_TEMP/verdict-report/report.json"
+          if [ -f "$RUNNER_TEMP/verification-report-signed/verification.json" ]; then
+            /tmp/cosign verify-blob --key root/trusted-evidence.pub --bundle "$RUNNER_TEMP/verification-report-signed/verification.bundle" --insecure-ignore-tlog=true "$RUNNER_TEMP/verification-report-signed/verification.json"
+          fi
       - name: Materialize merger key
         if: steps.verdict.outputs.conclusion == 'success'
         env:
@@ -343,6 +466,33 @@ jobs:
         run: |
           umask 077
           printf '%s' "$MERGER_KEY" > "$RUNNER_TEMP/merger.pem"
+      - name: Bind the verification report to the permit
+        if: steps.verdict.outputs.conclusion == 'success'
+        run: |
+          set -euo pipefail
+          PERMIT="$RUNNER_TEMP/verdict-report/permit.json"
+          RISK=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("risk_class",""))' "$PERMIT")
+          if [ "$RISK" = "R0" ]; then
+            exit 0
+          fi
+          REPORT="$RUNNER_TEMP/verification-report-signed/verification.json"
+          if [ ! -f "$REPORT" ]; then
+            echo "R1 verdict has no signed verification report; refusing to merge" >&2
+            exit 1
+          fi
+          BASE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["base_sha"])' "$PERMIT")
+          HEAD_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["head_sha"])' "$PERMIT")
+          TREE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["head_tree_sha"])' "$PERMIT")
+          python3 scripts/verification_report.py --verify \
+            --report "$REPORT" \
+            --profile profiles/change-harness.json \
+            --cadence verify \
+            --risk "$RISK" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --tree "$TREE_SHA" \
+            --require-artifact-digest
+
       - name: Predict the merge tree
         if: steps.verdict.outputs.conclusion == 'success'
         run: |

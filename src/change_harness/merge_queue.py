@@ -100,6 +100,76 @@ class QueueDecision:
         object.__setattr__(self, "invalidated", invalidated)
 
 
+@dataclass(frozen=True)
+class CandidateTreeCheck:
+    """Result of the exact candidate-tree pre-merge gate.
+
+    A matching result is a gate outcome, not a merge permit; callers still need
+    separate authorization bound to the entry, epoch, batch, and tree.
+    """
+
+    ok: bool
+    reason: str
+    expected_tree_sha: str | None = None
+    observed_tree_sha: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.ok, bool):
+            raise ValueError("ok must be a boolean")
+        _require_text(self.reason, "reason")
+        for name in ("expected_tree_sha", "observed_tree_sha"):
+            value = getattr(self, name)
+            if value is not None and (
+                not isinstance(value, str) or _SHA_PATTERN.fullmatch(value) is None
+            ):
+                raise ValueError(
+                    f"{name} must be a 40-character hexadecimal SHA or None"
+                )
+
+
+def verify_candidate_tree(
+    expected_tree_sha: object,
+    observed_tree_sha: object,
+) -> CandidateTreeCheck:
+    """Compare the tested candidate tree with the tree about to be merged.
+
+    Fail-closed: malformed SHAs and any exact mismatch are rejected. This is the
+    pre-merge gate a provider adapter should call before an external write; it
+    does not mutate queue state and does not authorize the write.
+    """
+
+    if (
+        not isinstance(expected_tree_sha, str)
+        or _SHA_PATTERN.fullmatch(expected_tree_sha) is None
+    ):
+        return CandidateTreeCheck(
+            False,
+            "expected candidate tree must be a 40-character hexadecimal SHA",
+        )
+    if (
+        not isinstance(observed_tree_sha, str)
+        or _SHA_PATTERN.fullmatch(observed_tree_sha) is None
+    ):
+        return CandidateTreeCheck(
+            False,
+            "observed candidate tree must be a 40-character hexadecimal SHA",
+            expected_tree_sha=expected_tree_sha,
+        )
+    if expected_tree_sha != observed_tree_sha:
+        return CandidateTreeCheck(
+            False,
+            "candidate tree mismatch",
+            expected_tree_sha=expected_tree_sha,
+            observed_tree_sha=observed_tree_sha,
+        )
+    return CandidateTreeCheck(
+        True,
+        "candidate tree matches",
+        expected_tree_sha=expected_tree_sha,
+        observed_tree_sha=observed_tree_sha,
+    )
+
+
 @runtime_checkable
 class MergeQueuePort(Protocol):
     def enqueue(self, entry: QueueEntry) -> QueueDecision:
@@ -381,10 +451,14 @@ class SerialMergeQueue:
                 entry=stored,
                 candidate_tree_sha=candidate,
             )
-        if candidate_tree_sha != stored.candidate_tree_sha:
+        tree_check = verify_candidate_tree(
+            stored.candidate_tree_sha,
+            candidate_tree_sha,
+        )
+        if not tree_check.ok:
             return _decision(
                 False,
-                "candidate tree mismatch",
+                tree_check.reason,
                 entry=stored,
                 candidate_tree_sha=candidate,
             )

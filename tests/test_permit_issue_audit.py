@@ -76,8 +76,18 @@ class PermitIssueAuditTests(unittest.TestCase):
             "authority_set_hash": "sha256:" + "a" * 64,
         }
         bundle["verification"] = {
+            "passed": True,
+            "risk": "R1",
             "report_digest": "sha256:" + "b" * 64,
             "artifact_digest": "sha256:" + "c" * 64,
+        }
+        bundle["admission_quorum"] = {
+            "verdict_digest": "sha256:" + "d" * 64,
+            "authority_set_hash": "sha256:" + "a" * 64,
+            "attestation_set_digest": "sha256:" + "e" * 64,
+            "registry_digest": "sha256:" + "f" * 64,
+            "accepted_principals": ["reviewer-a"],
+            "required_seats": 1,
         }
         return bundle
 

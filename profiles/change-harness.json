@@ -38,11 +38,19 @@
       "docs"
     ],
     "R1": [
+      "tests"
+    ],
+    "R2": [
+      "static",
+      "docs",
+      "tests"
+    ],
+    "R3": [
       "static",
       "docs",
       "tests"
     ]
   },
   "capability": {},
-  "autonomy_ceiling": "R0"
+  "autonomy_ceiling": "R1"
 }

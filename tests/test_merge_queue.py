@@ -6,10 +6,12 @@ from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 
 from change_harness.merge_queue import (
+    CandidateTreeCheck,
     MergeQueuePort,
     QueueDecision,
     QueueEntry,
     SerialMergeQueue,
+    verify_candidate_tree,
 )
 
 BASE = "a" * 40
@@ -369,6 +371,43 @@ class SerialMergeQueueTests(unittest.TestCase):
         self.assertTrue(
             any(decision.reason == "entry already merged" for decision in results)
         )
+
+
+class CandidateTreeGateTests(unittest.TestCase):
+    def test_matching_candidate_tree_passes_without_authorizing(self) -> None:
+        decision = verify_candidate_tree(TREE, TREE)
+        self.assertIsInstance(decision, CandidateTreeCheck)
+        self.assertTrue(decision.ok)
+        self.assertEqual(decision.reason, "candidate tree matches")
+        self.assertEqual(decision.expected_tree_sha, TREE)
+        self.assertEqual(decision.observed_tree_sha, TREE)
+
+    def test_tree_mismatch_fails_closed(self) -> None:
+        decision = verify_candidate_tree(TREE, OTHER_TREE)
+        self.assertFalse(decision.ok)
+        self.assertEqual(decision.reason, "candidate tree mismatch")
+        self.assertEqual(decision.expected_tree_sha, TREE)
+        self.assertEqual(decision.observed_tree_sha, OTHER_TREE)
+
+    def test_malformed_expected_tree_fails_closed(self) -> None:
+        decision = verify_candidate_tree("not-a-sha", TREE)
+        self.assertFalse(decision.ok)
+        self.assertEqual(
+            decision.reason,
+            "expected candidate tree must be a 40-character hexadecimal SHA",
+        )
+        self.assertIsNone(decision.expected_tree_sha)
+        self.assertIsNone(decision.observed_tree_sha)
+
+    def test_malformed_observed_tree_fails_closed(self) -> None:
+        decision = verify_candidate_tree(TREE, "not-a-sha")
+        self.assertFalse(decision.ok)
+        self.assertEqual(
+            decision.reason,
+            "observed candidate tree must be a 40-character hexadecimal SHA",
+        )
+        self.assertEqual(decision.expected_tree_sha, TREE)
+        self.assertIsNone(decision.observed_tree_sha)
 
 
 if __name__ == "__main__":

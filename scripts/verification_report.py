@@ -20,8 +20,15 @@ if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
 from change_harness.verification import PhaseResult, evaluate, load_profile, plan
+from change_harness.verification_report import (
+    REPORT_SCHEMA,
+    load_report,
+    profile_digest,
+    validate_report,
+    verify_report_signature,
+)
 
-SCHEMA = "change-harness/verification-report/v0.1"
+SCHEMA = REPORT_SCHEMA
 OUTCOMES = ("passed", "failed")
 
 
@@ -202,6 +209,8 @@ def build_report(
             results[name] = PhaseResult(name=name, passed=passed)
 
     report = evaluate(profile, planned, results)
+    report["profile"] = profile.project
+    report["profile_digest"] = profile_digest(profile)
     report["base"] = base
     report["head"] = head
     report["tree"] = tree
@@ -229,22 +238,74 @@ def write_report(out: Path | str, report: Mapping[str, Any]) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="verification-report")
+    parser.add_argument("--verify", action="store_true", help="validate a report instead of building one")
     parser.add_argument("--profile", required=True, type=Path)
     parser.add_argument("--cadence", required=True)
     parser.add_argument("--risk", required=True)
-    parser.add_argument("--trusted-tests", required=True, type=Path)
+    parser.add_argument("--trusted-tests", type=Path)
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
     parser.add_argument("--tree", required=True)
-    parser.add_argument("--artifact-digest", required=True)
+    parser.add_argument("--artifact-digest")
     parser.add_argument("--phase-result", action="append", default=[], metavar="NAME=passed|failed")
-    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--report", type=Path, help="report to validate with --verify")
+    parser.add_argument("--require-artifact-digest", action="store_true")
+    parser.add_argument("--require-signature", action="store_true")
+    parser.add_argument("--signature-bundle", type=Path)
+    parser.add_argument("--public-key", type=Path)
+    parser.add_argument("--public-key-digest")
+    parser.add_argument("--cosign", default="cosign")
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
+def _verify(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    if args.report is None:
+        parser.error("--report is required with --verify")
+    report, errors = load_report(args.report)
+    if report is not None:
+        try:
+            profile = _load_profile(args.profile)
+        except ReportError as exc:
+            errors.append(str(exc))
+        else:
+            errors.extend(
+                validate_report(
+                    report,
+                    profile=profile,
+                    cadence=args.cadence,
+                    risk=args.risk,
+                    base=args.base,
+                    head=args.head,
+                    tree=args.tree,
+                    artifact_digest=args.artifact_digest,
+                    require_artifact_digest=args.require_artifact_digest,
+                )
+            )
+            if args.require_signature or args.signature_bundle:
+                errors.extend(
+                    verify_report_signature(
+                        args.report,
+                        signature_bundle=args.signature_bundle,
+                        public_key=args.public_key,
+                        public_key_digest=args.public_key_digest,
+                        cosign=args.cosign,
+                    )
+                )
+    if errors:
+        print(json.dumps({"ok": False, "errors": errors}, indent=2, sort_keys=True))
+        return 1
+    print(json.dumps({"ok": True, "report": str(args.report)}, indent=2, sort_keys=True))
+    return 0
+
+
+def _build(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    if args.trusted_tests is None:
+        parser.error("--trusted-tests is required")
+    if args.artifact_digest is None:
+        parser.error("--artifact-digest is required")
+    if args.out is None:
+        parser.error("--out is required")
 
     phase_results: dict[str, bool] = {}
     try:
@@ -271,6 +332,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0 if report["passed"] else 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.verify:
+        return _verify(args, parser)
+    return _build(args, parser)
 
 
 if __name__ == "__main__":

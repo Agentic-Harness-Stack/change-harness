@@ -182,16 +182,36 @@ def plan(profile: VerificationProfile, cadence: str, risk: str) -> Plan:
 
 
 def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, PhaseResult]) -> dict[str, Any]:
+    """Evaluate phase results against the risk-required phases.
+
+    Only the phases required for the requested risk can fail the report. Other
+    phases in the cadence are optional for this risk: they are recorded when
+    they ran and failed (``optional_failed``) or did not run
+    (``optional_not_run``) so the result stays transparent, but they are not
+    merge authority. R0 and R2/R3 keep their own required-phase sets.
+    """
+
+    required = set(plan_value.required)
     missing = list(plan_value.missing)
-    failed = []
+    failed: list[str] = []
+    optional_failed: list[str] = []
+    optional_not_run: list[str] = []
     for name in plan_value.selected:
         result = results.get(name)
+        if name not in required:
+            if result is None:
+                optional_not_run.append(name)
+            elif not result.passed:
+                optional_failed.append(name)
+            continue
         if result is None:
             missing.append(name)
         elif not result.passed:
             failed.append(name)
     missing = sorted(set(missing))
     failed = sorted(set(failed))
+    optional_failed = sorted(set(optional_failed))
+    optional_not_run = sorted(set(optional_not_run))
     return {
         "schema": "change-harness/verification-report/v0.1",
         "project": profile.project,
@@ -201,6 +221,8 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
         "selected": list(plan_value.selected),
         "missing": missing,
         "failed": failed,
+        "optional_failed": optional_failed,
+        "optional_not_run": optional_not_run,
         "blocked": plan_value.blocked,
         "reason": plan_value.reason,
         "passed": not missing and not failed and not plan_value.blocked,

@@ -5,13 +5,27 @@ trusted main checkout) and is copied into a temporary extraction of the head
 commit.  Tests that the pull request can edit, such as ``tests/``, are never
 executed and the caller's checkout is not modified.
 
-The expected test IDs come from
-:func:`change_harness.test_manifest.build_manifest`; the verbose ``unittest``
-run must report exactly those IDs.  Any missing, unexpected, empty, ambiguous,
-timed-out, or failed run is reported as non-passing and never authorizes a
-merge.  Hidden tests must use ``unittest.TestCase`` methods: module-level
-``test_*`` functions appear in the manifest but are not discovered by
-``unittest``, so they make the run fail closed as missing IDs.
+Every expected ID is executed in its own fresh Python subprocess by a
+main-controlled reporter.  The reporter sends its structured result over a
+private file whose path and per-run nonce are delivered on stdin before any
+head code is imported, so ordinary stdout/stderr forging, ``sys.exit`` from
+head code, and replacement of ``unittest.TestResult`` do not influence the
+verdict.  The parent never parses unittest stdout for the verdict.
+
+This is a stronger oracle than a single discovery process, but it is not an
+OS-level sandbox: head code still executes in the same interpreter as the
+main-controlled reporter.  A deliberately hostile module that inspects live
+interpreter state could tamper with the reporter.  Closing that residual gap
+requires a sandbox or a separate non-head execution boundary; both are recorded
+as explicit limits in the report.
+
+The expected test IDs come from :func:`change_harness.test_manifest.build_manifest`
+over the main-controlled hidden test files; the run must report exactly those
+IDs.  Any missing, unexpected, empty, ambiguous, timed-out, failed, or skipped
+run is reported as non-passing and never authorizes a merge.  Hidden tests must
+use ``unittest.TestCase`` methods: module-level ``test_*`` functions appear in
+the manifest but are not discoverable by ``unittest``, so they make the run fail
+closed as missing IDs.
 """
 
 from __future__ import annotations
@@ -22,11 +36,13 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -39,9 +55,6 @@ from change_harness.test_manifest import (
 )
 
 REPORT_SCHEMA = "change-harness/hidden-tests/v0.1"
-RESULTS_SCHEMA = "change-harness/hidden-test-results/v0.1"
-_RUNNER_NAME = "_hidden_runner.py"
-_RESULTS_NAME = "_hidden_results.json"
 _ZERO_DIGEST = "sha256:" + "0" * 64
 _RUN_DIR_NAME = ".hidden_tests"
 _FORBIDDEN_TEST_ROOTS = frozenset({"tests", ".git"})
@@ -49,9 +62,7 @@ _RESULT_LINE = re.compile(
     r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)(?:\s+\.\.\..*)?$"
 )
 _RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in .*$", re.MULTILINE)
-_SKIPPED_LINE = re.compile(r"\bskipped=(\d+)")
-_FAILURES_LINE = re.compile(r"\bfailures=(\d+)")
-_ERRORS_LINE = re.compile(r"\berrors=(\d+)")
+_SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 _ENV_KEYS = frozenset(
     {
         "PATH",
@@ -64,6 +75,15 @@ _ENV_KEYS = frozenset(
         "LC_ALL",
         "VIRTUAL_ENV",
     }
+)
+_RESIDUAL_LIMITS = (
+    "head code executes in the same interpreter as the main-controlled reporter;"
+    " an adversary that inspects live interpreter state can tamper with it",
+    "true isolation from head code requires an OS sandbox or a separate"
+    " non-head execution boundary, which this runner does not provide",
+    "the hidden tests are readable by the head tree; only main-controlled"
+    " copies and expected IDs are trusted",
+    "a compromised main checkout or Python interpreter is outside this oracle",
 )
 
 
@@ -89,9 +109,9 @@ def _looks_like_result_line(line: str) -> bool:
 def parse_actual_ids(output: str) -> list[str]:
     """Return the sorted IDs reported by a verbose unittest run.
 
-    The reported ``Ran N tests`` summary must match the number of verbose result
-    lines.  Empty, duplicated, malformed, and ambiguous result lines raise
-    :class:`OutputParseError` so the caller fails closed.
+    This remains available for diagnostics and compatibility.  The trusted
+    orchestrator below does not use parsed stdout for its verdict: it consumes
+    a nonce-bound structured record written by the main-controlled reporter.
     """
 
     ids: list[str] = []
@@ -126,32 +146,6 @@ def parse_actual_ids(output: str) -> list[str]:
             f"unittest reported {reported} tests but verbose output contained {len(ids)} ids"
         )
     return sorted(ids)
-
-
-def _summary_counts(output: str) -> dict[str, int]:
-    skipped = failures = errors = 0
-    summary = [
-        line.strip()
-        for line in output.splitlines()
-        if line.strip().startswith(("OK", "FAILED"))
-    ]
-    if summary:
-        line = summary[-1]
-        for pattern, key in (
-            (_SKIPPED_LINE, "skipped"),
-            (_FAILURES_LINE, "failures"),
-            (_ERRORS_LINE, "errors"),
-        ):
-            match = pattern.search(line)
-            if match is not None:
-                value = int(match.group(1))
-                if key == "skipped":
-                    skipped = value
-                elif key == "failures":
-                    failures = value
-                else:
-                    errors = value
-    return {"skipped": skipped, "failures": failures, "errors": errors}
 
 
 def _ids_digest(ids: list[str]) -> str:
@@ -214,8 +208,17 @@ def _head_sha(repo: Path, head: str) -> str:
     raw = _git(repo, "rev-parse", "--verify", f"{head}^{{commit}}").decode(
         "utf-8", errors="replace"
     ).strip()
-    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", raw):
+    if not _SHA_RE.fullmatch(raw):
         raise HiddenTestsError(f"could not resolve head revision: {head!r}")
+    return raw
+
+
+def _tree_sha(repo: Path, head_sha: str) -> str:
+    raw = _git(repo, "rev-parse", "--verify", f"{head_sha}^{{tree}}").decode(
+        "utf-8", errors="replace"
+    ).strip()
+    if not _SHA_RE.fullmatch(raw):
+        raise HiddenTestsError(f"could not resolve head tree: {head_sha!r}")
     return raw
 
 
@@ -232,7 +235,8 @@ def _child_env(worktree: Path) -> dict[str, str]:
         for key, value in os.environ.items()
         if key.upper() in _ENV_KEYS
     }
-    env["PYTHONPATH"] = str(worktree / "src")
+    # Head src is appended to sys.path by the reporter after stdlib imports so
+    # a head module named ``unittest``/``json``/etc. cannot shadow the reporter.
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONHASHSEED"] = "0"
@@ -247,65 +251,370 @@ def _as_text(value: str | bytes | None) -> str:
     return value
 
 
-def _record_output(
-    report: dict,
-    output: str,
-    returncode: int,
-    manifest: TestManifest,
-) -> None:
+def _module_name(relative: Path) -> str:
+    parts = list(relative.with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    if not parts:
+        raise HiddenTestsError(f"malformed hidden test module path: {relative.as_posix()}")
+    if not all(part.isidentifier() for part in parts):
+        raise HiddenTestsError(f"malformed hidden test module path: {relative.as_posix()}")
+    return ".".join(parts)
+
+
+def _module_for_test_id(test_id: str, manifest: TestManifest) -> str:
+    modules = sorted(
+        {_module_name(Path(relative)) for relative in manifest.files},
+        key=len,
+        reverse=True,
+    )
+    for module in modules:
+        if test_id == module or test_id.startswith(module + "."):
+            return module
+    raise HiddenTestsError(f"cannot map hidden test id to a module: {test_id}")
+
+
+# The reporter is main-controlled code, not part of the head tree.  It is
+# passed with ``-c`` so no reporter file exists for head code to replace before
+# the process starts.  Critical functions/classes are captured before any head
+# module is imported; ordinary monkeypatching of ``unittest.TestResult``,
+# ``print``, or stdout cannot fake the verdict.  The result is written to a
+# nonce-bound file whose path is delivered on stdin and is never placed in
+# argv or the child environment.
+_REPORTER_SOURCE = r'''
+from __future__ import annotations
+
+import builtins
+import importlib
+import json
+import os
+import sys
+import unittest
+
+_JSON_DUMPS = json.dumps
+_IMPORT_MODULE = importlib.import_module
+_OPEN = open
+_TEST_RESULT = unittest.TestResult
+_TEST_SUITE = unittest.TestSuite
+_TEST_LOADER = unittest.TestLoader
+_TEST_CASE_RUN = unittest.TestCase.run
+_CAPTURED = {
+    "TestCase.run": unittest.TestCase.run,
+    "TestResult.startTest": unittest.TestResult.startTest,
+    "TestResult.addSuccess": unittest.TestResult.addSuccess,
+    "TestResult.addFailure": unittest.TestResult.addFailure,
+    "TestResult.addError": unittest.TestResult.addError,
+    "TestLoader.discover": unittest.TestLoader.discover,
+    "builtins.__import__": builtins.__import__,
+    "sys.exit": sys.exit,
+}
+_BASELINE_PATH = tuple(sys.path)
+_BASELINE_MODULES = frozenset(sys.modules)
+
+
+def _current():
+    return {
+        "TestCase.run": unittest.TestCase.run,
+        "TestResult.startTest": unittest.TestResult.startTest,
+        "TestResult.addSuccess": unittest.TestResult.addSuccess,
+        "TestResult.addFailure": unittest.TestResult.addFailure,
+        "TestResult.addError": unittest.TestResult.addError,
+        "TestLoader.discover": unittest.TestLoader.discover,
+        "builtins.__import__": builtins.__import__,
+        "sys.exit": sys.exit,
+    }
+
+
+def _tampered():
+    current = _current()
+    return [name for name, original in _CAPTURED.items() if current[name] is not original]
+
+
+def _path_additions(run_dir, head_src):
+    expected = {run_dir, head_src}
+    return [
+        entry
+        for entry in sys.path
+        if entry not in _BASELINE_PATH and entry not in expected
+    ]
+
+
+def _foreign_modules():
+    return sorted(
+        name
+        for name in set(sys.modules) - _BASELINE_MODULES
+        if name in {"sitecustomize", "usercustomize"}
+    )
+
+
+def _flatten(suite):
+    for item in suite:
+        if isinstance(item, _TEST_SUITE):
+            yield from _flatten(item)
+        else:
+            yield item
+
+
+def _write_report(path, payload):
+    with _OPEN(path, "w", encoding="utf-8") as handle:
+        handle.write(_JSON_DUMPS(payload, sort_keys=True))
+        handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _failure_detail(exc):
+    return type(exc).__name__ + ": " + str(exc)
+
+
+def main():
+    bootstrap = json.loads(sys.stdin.read())
     try:
-        actual = parse_actual_ids(output)
-    except OutputParseError as exc:
-        report.update(
+        sys.stdin.close()
+    except Exception:
+        pass
+    report_path = bootstrap["report_path"]
+    expected_id = bootstrap["test_id"]
+    module_name = bootstrap["module"]
+    run_dir = bootstrap["run_dir"]
+    head_src = bootstrap["head_src"]
+    record = {
+        "nonce": bootstrap["nonce"],
+        "test_id": expected_id,
+        "module": module_name,
+        "module_ids": [],
+        "executed_id": "",
+        "outcome": "error",
+        "tests_run": 0,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "expected_failures": 0,
+        "unexpected_successes": 0,
+        "detail": "",
+        "isolated": bool(sys.flags.isolated),
+        "tampered": [],
+        "path_additions": [],
+        "foreign_modules": [],
+    }
+    try:
+        if run_dir not in sys.path:
+            sys.path.insert(0, run_dir)
+        if head_src not in sys.path:
+            sys.path.append(head_src)
+        loader = _TEST_LOADER()
+        module = _IMPORT_MODULE(module_name)
+        discovered = loader.loadTestsFromModule(module)
+        record["module_ids"] = sorted({case.id() for case in _flatten(discovered)})
+        suite = loader.loadTestsFromName(expected_id)
+        cases = list(_flatten(suite))
+        if len(cases) != 1:
+            raise AssertionError(
+                "expected exactly one test case for "
+                + expected_id
+                + ", found "
+                + str(len(cases))
+            )
+        case = cases[0]
+        record["executed_id"] = case.id()
+        if case.id() != expected_id:
+            raise AssertionError(
+                "loaded test id mismatch: " + case.id() + " != " + expected_id
+            )
+        result = _TEST_RESULT()
+        suite.run(result)
+        record.update(
             {
-                "actual_ids": [],
-                "actual_digest": "",
-                "collected": 0,
-                "passed": 0,
-                "failed": 1,
-                "skipped": 0,
-                "missing_ids": list(manifest.ids),
-                "unexpected_ids": [],
-                "error": str(exc),
+                "tests_run": result.testsRun,
+                "failures": len(result.failures),
+                "errors": len(result.errors),
+                "skipped": len(result.skipped),
+                "expected_failures": len(result.expectedFailures),
+                "unexpected_successes": len(result.unexpectedSuccesses),
             }
         )
-        report["reasons"].append(str(exc))
-        return
+        if result.testsRun == 1 and not (
+            result.failures
+            or result.errors
+            or result.skipped
+            or result.expectedFailures
+            or result.unexpectedSuccesses
+        ):
+            record["outcome"] = "passed"
+        elif result.skipped and not (
+            result.failures
+            or result.errors
+            or result.expectedFailures
+            or result.unexpectedSuccesses
+        ):
+            record["outcome"] = "skipped"
+        else:
+            record["outcome"] = "failed"
+            details = []
+            for label, items in (
+                ("failure", result.failures),
+                ("error", result.errors),
+                ("expected failure", result.expectedFailures),
+                ("unexpected success", result.unexpectedSuccesses),
+            ):
+                if items:
+                    details.append(label + ": " + str(len(items)))
+            if result.testsRun != 1:
+                details.append("tests_run=" + str(result.testsRun))
+            record["detail"] = "; ".join(details)
+    except BaseException as exc:
+        record["outcome"] = "error"
+        record["detail"] = _failure_detail(exc)
+    record["tampered"] = _tampered()
+    record["path_additions"] = _path_additions(run_dir, head_src)
+    record["foreign_modules"] = _foreign_modules()
+    _write_report(report_path, record)
+    return 0 if record["outcome"] == "passed" else 1
 
-    missing = list(missing_expected(actual, manifest))
-    unexpected = list(unexpected_ids(actual, manifest))
-    summary = _summary_counts(output)
-    skipped = summary["skipped"]
-    failed = 0 if returncode == 0 else max(summary["failures"] + summary["errors"], 1)
-    if skipped > len(actual):
-        report["error"] = "unittest reported more skipped tests than test ids"
-        report["reasons"].append(report["error"])
-        failed = max(failed, 1)
-    if missing or unexpected:
-        failed = max(failed, 1)
-        passed = 0
-    else:
-        passed = max(len(actual) - skipped - failed, 0)
-    report.update(
-        {
-            "actual_ids": actual,
-            "actual_digest": _ids_digest(actual),
-            "collected": len(actual),
-            "passed": passed,
-            "failed": failed,
-            "skipped": skipped,
-            "missing_ids": missing,
-            "unexpected_ids": unexpected,
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+
+
+def _validate_case_report(payload: object, *, nonce: str, test_id: str) -> list[str]:
+    errors: list[str] = []
+    if not isinstance(payload, dict):
+        return ["hidden reporter result is not a JSON object"]
+    if payload.get("nonce") != nonce:
+        errors.append("hidden reporter nonce mismatch")
+    if payload.get("test_id") != test_id:
+        errors.append("hidden reporter test id mismatch")
+    if payload.get("module") is not None and not isinstance(payload.get("module"), str):
+        errors.append("hidden reporter module is invalid")
+    outcome = payload.get("outcome")
+    if outcome not in {"passed", "failed", "skipped", "error"}:
+        errors.append("hidden reporter outcome is invalid")
+    if payload.get("isolated") is not True:
+        errors.append("hidden reporter did not run in an isolated interpreter")
+    for key in ("tampered", "path_additions", "foreign_modules"):
+        value = payload.get(key, [])
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) and item for item in value
+        ):
+            errors.append(f"hidden reporter {key} is invalid")
+    module_ids = payload.get("module_ids")
+    if not isinstance(module_ids, list) or not all(
+        isinstance(item, str) and _valid_test_id(item) for item in module_ids
+    ):
+        errors.append("hidden reporter module_ids is invalid")
+        module_ids = []
+    if len(set(module_ids)) != len(module_ids):
+        errors.append("hidden reporter module_ids contains duplicates")
+    for key in (
+        "tests_run",
+        "failures",
+        "errors",
+        "skipped",
+        "expected_failures",
+        "unexpected_successes",
+    ):
+        value = payload.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            errors.append(f"hidden reporter {key} is invalid")
+    if outcome == "passed":
+        if payload.get("executed_id") != test_id:
+            errors.append("hidden reporter executed id mismatch")
+        if test_id not in module_ids:
+            errors.append("hidden reporter did not enumerate the expected id")
+        if payload.get("tests_run") != 1:
+            errors.append("hidden reporter did not run exactly one test")
+        for key in (
+            "failures",
+            "errors",
+            "skipped",
+            "expected_failures",
+            "unexpected_successes",
+        ):
+            if payload.get(key) != 0:
+                errors.append(f"passed hidden report has non-zero {key}")
+    if outcome == "skipped" and (payload.get("skipped") or 0) < 1:
+        errors.append("skipped hidden report did not record a skip")
+    return errors
+
+
+def _run_case(
+    *,
+    python: str,
+    worktree: Path,
+    report_dir: Path,
+    nonce: str,
+    test_id: str,
+    module: str,
+    timeout: float,
+) -> dict:
+    report_path = report_dir / f"{nonce}.json"
+    bootstrap = {
+        "nonce": nonce,
+        "test_id": test_id,
+        "module": module,
+        "run_dir": str(worktree / _RUN_DIR_NAME),
+        "head_src": str(worktree / "src"),
+        "report_path": str(report_path),
+    }
+    argv = [python, "-I", "-S", "-B", "-P", "-c", _REPORTER_SOURCE, test_id]
+    try:
+        completed = subprocess.run(
+            argv,
+            cwd=worktree,
+            env=_child_env(worktree),
+            input=json.dumps(bootstrap, sort_keys=True),
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        return {
+            "report": None,
+            "output": _as_text(exc.stdout) + _as_text(exc.stderr),
+            "returncode": None,
+            "error": f"hidden tests timed out after {timeout:g}s",
+            "fatal": True,
         }
-    )
-    if missing:
-        report["reasons"].append("missing hidden test ids: " + ", ".join(missing))
-    if unexpected:
-        report["reasons"].append("unexpected hidden test ids: " + ", ".join(unexpected))
-    if returncode != 0:
-        report["reasons"].append(f"unittest exited with code {returncode}")
-    if skipped:
-        report["reasons"].append(f"hidden tests skipped {skipped} case(s)")
+    except OSError as exc:
+        return {
+            "report": None,
+            "output": "",
+            "returncode": None,
+            "error": str(exc),
+            "fatal": True,
+        }
+
+    output = completed.stdout + completed.stderr
+    try:
+        payload = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {
+            "report": None,
+            "output": output,
+            "returncode": completed.returncode,
+            "error": f"hidden reporter produced no valid result: {exc}",
+            "fatal": False,
+        }
+    validation = _validate_case_report(payload, nonce=nonce, test_id=test_id)
+    if validation:
+        return {
+            "report": None,
+            "output": output,
+            "returncode": completed.returncode,
+            "error": "; ".join(validation),
+            "fatal": False,
+        }
+    return {
+        "report": payload,
+        "output": output,
+        "returncode": completed.returncode,
+        "error": None,
+        "fatal": False,
+    }
 
 
 def _execute(
@@ -325,6 +634,7 @@ def _execute(
 
     head_sha = _head_sha(repo_root, head_input)
     report["head"] = head_sha
+    report["tree"] = _tree_sha(repo_root, head_sha)
 
     with tempfile.TemporaryDirectory(prefix="change-harness-hidden-") as tmp:
         worktree = Path(tmp) / "head"
@@ -340,149 +650,126 @@ def _execute(
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
 
-        runner = worktree / _RUNNER_NAME
-        shutil.copyfile(Path(__file__).with_name("hidden_test_runner.py"), runner)
-        results_path = worktree / _RESULTS_NAME
-        argv = [
-            python,
-            "-I",
-            "-B",
-            _RUNNER_NAME,
-            "--tests-dir",
-            _RUN_DIR_NAME,
-            "--out",
-            _RESULTS_NAME,
-        ]
-        report["command"] = argv
-        try:
-            completed = subprocess.run(
-                argv,
-                cwd=worktree,
-                env=_child_env(worktree),
-                check=False,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
+        report_dir = Path(tmp) / "reports"
+        report_dir.mkdir()
+        report["command"] = [python, "-I", "-S", "-B", "-P", "-c", "<hidden-reporter>"]
+        report["per_test_subprocesses"] = len(manifest.ids)
+        deadline = time.monotonic() + timeout
+        discovered: set[str] = set()
+        logs: list[str] = []
+        returncodes: list[int] = []
+        tampered: set[str] = set()
+        path_additions: set[str] = set()
+        foreign_modules: set[str] = set()
+        passed = 0
+        failed = 0
+        skipped = 0
+        errors: list[str] = []
+        report_invalid = False
+
+        for test_id in manifest.ids:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                message = f"hidden tests timed out after {timeout:g}s"
+                errors.append(message)
+                failed = max(failed, 1)
+                break
+            module = _module_for_test_id(test_id, manifest)
+            outcome = _run_case(
+                python=python,
+                worktree=worktree,
+                report_dir=report_dir,
+                nonce=secrets.token_hex(16),
+                test_id=test_id,
+                module=module,
+                timeout=remaining,
             )
-        except subprocess.TimeoutExpired as exc:
-            output = _as_text(exc.stdout) + _as_text(exc.stderr)
-            report["log_digest"] = _digest_text(output)
-            report["passed"] = 0
-            report["failed"] = 1
-            report["error"] = f"hidden tests timed out after {timeout:g}s"
-            report["reasons"].append(report["error"])
-            return
+            logs.append(outcome["output"])
+            if outcome["returncode"] is not None:
+                returncodes.append(outcome["returncode"])
+            if outcome["fatal"]:
+                errors.append(outcome["error"] or "hidden reporter failed")
+                failed = max(failed, 1)
+                break
+            payload = outcome["report"]
+            if payload is None:
+                errors.append(outcome["error"] or "hidden reporter result missing")
+                report_invalid = True
+                failed = max(failed, 1)
+                continue
+            discovered.update(payload["module_ids"])
+            tampered.update(payload.get("tampered") or [])
+            path_additions.update(payload.get("path_additions") or [])
+            foreign_modules.update(payload.get("foreign_modules") or [])
+            if payload["outcome"] == "passed":
+                if (
+                    payload.get("executed_id") == test_id
+                    and test_id in payload["module_ids"]
+                ):
+                    passed += 1
+                else:
+                    errors.append(f"hidden test {test_id} did not execute as expected")
+                    failed = max(failed, 1)
+            elif payload["outcome"] == "skipped":
+                skipped += max(int(payload.get("skipped") or 1), 1)
+            else:
+                detail = payload.get("detail") or payload["outcome"]
+                errors.append(f"hidden test {test_id} {detail}")
+                failed = max(failed, 1)
 
-        output = completed.stdout + completed.stderr
-        report["log_digest"] = _digest_text(output)
-        report["returncode"] = completed.returncode
-        try:
-            results = json.loads(results_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            report["passed"] = 0
-            report["failed"] = 1
-            report["error"] = f"hidden test results are missing or unreadable: {exc}"
-            report["reasons"].append(report["error"])
-            return
-        _record_results(report, results, completed.returncode, manifest)
-
-
-def _record_results(
-    report: dict,
-    results: object,
-    returncode: int,
-    manifest: TestManifest,
-) -> None:
-    """Judge the run from the runner's JSON, never from the child's stdout."""
-
-    def fail(reason: str) -> None:
+        actual = sorted(discovered)
+        missing = list(missing_expected(actual, manifest))
+        unexpected = list(unexpected_ids(actual, manifest))
+        if missing or unexpected:
+            failed = max(failed, 1)
+            passed = 0
+        if missing:
+            errors.append("missing hidden test ids: " + ", ".join(missing))
+        if unexpected:
+            errors.append("unexpected hidden test ids: " + ", ".join(unexpected))
+        if skipped:
+            errors.append(f"hidden tests skipped {skipped} case(s)")
+        if path_additions or foreign_modules:
+            errors.append(
+                "hidden test environment changed: "
+                + ", ".join(sorted(path_additions | foreign_modules))
+            )
+            failed = max(failed, 1)
+        if tampered:
+            errors.append(
+                "unittest machinery was modified: " + ", ".join(sorted(tampered))
+            )
+            failed = max(failed, 1)
+        nonzero = next((code for code in returncodes if code != 0), None)
+        if nonzero is not None:
+            errors.append(f"hidden test process exited with code {nonzero}")
+        if report_invalid:
+            returncode: int | None = 1
+        elif returncodes and len(returncodes) == len(manifest.ids):
+            returncode = 0 if all(code == 0 for code in returncodes) else 1
+        elif returncodes:
+            returncode = 1
+        else:
+            returncode = None
         report.update(
             {
-                "actual_ids": [],
-                "actual_digest": "",
-                "collected": 0,
-                "passed": 0,
-                "failed": 1,
-                "skipped": 0,
-                "missing_ids": list(manifest.ids),
-                "unexpected_ids": [],
-                "error": reason,
+                "actual_ids": actual,
+                "actual_digest": _ids_digest(actual),
+                "collected": len(actual),
+                "passed": passed,
+                "failed": failed,
+                "skipped": skipped,
+                "missing_ids": missing,
+                "unexpected_ids": unexpected,
+                "tampered": sorted(tampered),
+                "path_additions": sorted(path_additions),
+                "foreign_modules": sorted(foreign_modules),
+                "returncode": returncode,
+                "log_digest": _digest_text("\n".join(logs)),
+                "reasons": errors,
+                "error": errors[0] if errors else None,
             }
         )
-        report["reasons"].append(reason)
-
-    if not isinstance(results, dict):
-        fail("hidden test results must be a JSON object")
-        return
-    if results.get("schema") != RESULTS_SCHEMA:
-        fail("hidden test results schema mismatch")
-        return
-    if results.get("error"):
-        fail(f"hidden test runner failed: {results['error']}")
-        return
-    ids = results.get("ids")
-    if not isinstance(ids, list) or not all(isinstance(item, str) for item in ids):
-        fail("hidden test results carry no test ids")
-        return
-
-    tampered = results.get("tampered") or []
-    if not isinstance(tampered, list):
-        fail("hidden test results tamper report is malformed")
-        return
-    if results.get("isolated") is not True:
-        fail("hidden tests did not run in an isolated interpreter")
-        return
-    path_additions = results.get("path_additions") or []
-    foreign_modules = results.get("foreign_modules") or []
-    if path_additions or foreign_modules:
-        fail(
-            "hidden test environment changed: "
-            + ", ".join(map(str, list(path_additions) + list(foreign_modules)))
-        )
-        return
-    failures = sorted(str(item) for item in results.get("failures") or [])
-    errors = sorted(str(item) for item in results.get("errors") or [])
-    skipped_ids = sorted(str(item) for item in results.get("skipped") or [])
-    actual = sorted(ids)
-    missing = list(missing_expected(actual, manifest))
-    unexpected = list(unexpected_ids(actual, manifest))
-    failed = len(failures) + len(errors)
-    if returncode != 0:
-        failed = max(failed, 1)
-    if tampered:
-        failed = max(failed, 1)
-    if skipped_ids:
-        failed = max(failed, 1)
-    if missing or unexpected:
-        failed = max(failed, 1)
-        passed = 0
-    else:
-        passed = max(len(actual) - len(skipped_ids) - failed, 0)
-    report.update(
-        {
-            "actual_ids": actual,
-            "actual_digest": _ids_digest(actual),
-            "collected": len(actual),
-            "passed": passed,
-            "failed": failed,
-            "skipped": len(skipped_ids),
-            "missing_ids": missing,
-            "unexpected_ids": unexpected,
-            "tampered": [str(item) for item in tampered],
-        }
-    )
-    if missing:
-        report["reasons"].append("missing hidden test ids: " + ", ".join(missing))
-    if unexpected:
-        report["reasons"].append("unexpected hidden test ids: " + ", ".join(unexpected))
-    if returncode != 0:
-        report["reasons"].append(f"unittest exited with code {returncode}")
-    if skipped_ids:
-        report["reasons"].append("hidden tests skipped: " + ", ".join(skipped_ids))
-    if tampered:
-        report["reasons"].append("unittest machinery was modified: " + ", ".join(map(str, tampered)))
 
 
 def _finalize(report: dict) -> None:
@@ -495,6 +782,9 @@ def _finalize(report: dict) -> None:
         and report["actual_ids"]
         and not report["missing_ids"]
         and not report["unexpected_ids"]
+        and not report["tampered"]
+        and not report["path_additions"]
+        and not report["foreign_modules"]
         and report["expected_digest"]
     )
 
@@ -513,6 +803,8 @@ def run_hidden_tests(
     Only paths inside ``repo`` are accepted for ``tests_dir``, and the
     repository's PR-writable ``tests/`` tree is refused.  The head commit is
     extracted to a temporary directory; the caller's checkout is never mutated.
+    Each expected test runs in a fresh subprocess whose verdict is read from a
+    nonce-bound structured report, never from PR-controlled stdout.
     """
 
     repo_root = Path(repo).resolve()
@@ -521,6 +813,7 @@ def run_hidden_tests(
         "schema": REPORT_SCHEMA,
         "head": "",
         "head_input": str(head),
+        "tree": "",
         "tests_dir": Path(tests_dir).as_posix(),
         "expected_ids": [],
         "expected_digest": "",
@@ -528,6 +821,9 @@ def run_hidden_tests(
         "actual_digest": "",
         "missing_ids": [],
         "unexpected_ids": [],
+        "tampered": [],
+        "path_additions": [],
+        "foreign_modules": [],
         "collected": 0,
         "passed": 0,
         "failed": 1,
@@ -536,6 +832,13 @@ def run_hidden_tests(
         "timeout_seconds": timeout_seconds,
         "log_digest": _digest_text(""),
         "command": [],
+        "per_test_subprocesses": 0,
+        "oracle": {
+            "kind": "main-controlled-per-test-subprocess",
+            "stdout_trusted": False,
+            "verdict_channel": "stdin-bootstrap-nonce-report",
+        },
+        "residual_limits": list(_RESIDUAL_LIMITS),
         "ok": False,
         "reasons": [],
         "authorizes_merge": False,
@@ -590,7 +893,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--python",
         default=sys.executable,
-        help="Python executable used to run unittest",
+        help="Python executable used to run each hidden test",
     )
     parser.add_argument(
         "--timeout",

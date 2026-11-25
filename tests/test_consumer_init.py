@@ -1,0 +1,565 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from change_harness.verification import load_profile, plan
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "scripts" / "consumer_init.py"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("consumer_init_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+consumer_init = load_module()
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def valid_profile(project: str) -> dict:
+    return {
+        "schema": "change-harness/verification-profile/v0.1",
+        "project": project,
+        "phases": {"static": {"command": "true", "timeout": 30}},
+        "cadences": {
+            "verify": ["static"],
+            "merge": ["static"],
+            "daily": ["merge"],
+            "weekly": ["daily"],
+        },
+        "risks": {"R0": ["static"], "R1": ["static"]},
+        "capability": {},
+        "autonomy_ceiling": "R0",
+    }
+
+
+def build_fixture(
+    root: Path,
+    *,
+    github: bool = True,
+    codeowners: bool = True,
+    root_state: str | None = None,
+    profile: str | None = None,
+) -> None:
+    write(root / "packages/core/src/core/__init__.py", "")
+    write(root / "packages/core/tests/test_core.py", "")
+    write(root / "packages/cli/src/cli/__init__.py", "")
+    write(root / "packages/cli/tests/test_cli.py", "")
+    write(root / "docs/process/policy.md", "# policy\n")
+    write(root / "docs/status.md", "# status\n")
+    write(
+        root / "Makefile",
+        ".PHONY: test lint docs-check\n\n"
+        "test:\n\tpython -m unittest\n\n"
+        "lint:\n\tpython -m compileall -q src\n\n"
+        "docs-check:\n\tpython scripts/check_docs.py\n",
+    )
+    write(root / "pyproject.toml", "[project]\nname='fixture'\nversion='0.0.0'\n\n[tool.uv]\n")
+    write(root / "uv.lock", "")
+    if github:
+        write(root / ".github/workflows/ci.yml", "name: ci\non: [pull_request]\n")
+        if codeowners:
+            write(root / ".github/CODEOWNERS", "# existing\n* @owner\n")
+    if root_state == "existing":
+        write(root / "root/trust-policy.json", "{}\n")
+        write(root / "root/apps.yaml", "schema: change-harness/apps/v0.1\napps: []\n")
+    elif root_state == "placeholder":
+        write(
+            root / "root/apps.yaml",
+            "schema: change-harness/apps/v0.1\napps:\n  - slug: REPLACE_WITH_SLUG\n",
+        )
+    if profile:
+        write(root / profile, json.dumps(valid_profile("fixture"), indent=2) + "\n")
+
+
+def init_git(root: Path, remotes: dict[str, str]) -> None:
+    subprocess.run(
+        ["git", "init", "-q"], cwd=root, check=True, capture_output=True, text=True
+    )
+    for name, url in remotes.items():
+        subprocess.run(
+            ["git", "remote", "add", name, url],
+            cwd=root,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+
+def run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *args],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+
+
+def payload(result: subprocess.CompletedProcess[str]) -> dict:
+    return json.loads(result.stdout)
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and ".git" not in path.parts
+    }
+
+
+class ConsumerInitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        build_fixture(self.root)
+
+    def init(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        return run(
+            self.root,
+            "--repo",
+            "owner/doc-harness",
+            "--mode",
+            "shadow",
+            "--autonomy",
+            "R0",
+            "--author",
+            "agent-a",
+            *extra,
+        )
+
+    def test_dry_run_writes_nothing(self) -> None:
+        before = snapshot(self.root)
+        result = self.init("--reviewers", "A,B", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertTrue(data["dry_run"])
+        self.assertTrue(all(entry["action"] == "create" for entry in data["files"]))
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_bootstrap_writes_thin_callers_config_profile_and_ownership(self) -> None:
+        ci_before = (self.root / ".github/workflows/ci.yml").read_bytes()
+        codeowners_before = (self.root / ".github/CODEOWNERS").read_bytes()
+        result = self.init(
+            "--autonomy",
+            "R1",
+            "--reviewers",
+            "A,B",
+            "--runner",
+            "self-hosted:gpu",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertTrue(data["ok"])
+
+        pr = (self.root / consumer_init.PR_WORKFLOW).read_text(encoding="utf-8")
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(encoding="utf-8")
+        self.assertRegex(
+            pr,
+            r"uses: Agentic-Harness-Stack/change-harness/\.github/workflows/"
+            r"change-harness-pr\.yml@[A-Za-z0-9._/-]+",
+        )
+        self.assertRegex(
+            verdict,
+            r"uses: Agentic-Harness-Stack/change-harness/\.github/workflows/"
+            r"change-harness-verdict\.yml@[A-Za-z0-9._/-]+",
+        )
+        self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", pr)
+        self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", verdict)
+        self.assertIn("mode: shadow", pr)
+        self.assertIn("autonomy: R1", pr)
+        self.assertIn("runner: '[\"self-hosted\", \"gpu\"]'", pr)
+        self.assertIn("pull_request:", pr)
+        self.assertIn("workflow_run:", verdict)
+        self.assertIn('workflows: ["change-harness-pr"]', verdict)
+        self.assertIn("permissions:", pr)
+        self.assertNotIn("\n      run:", pr)
+        self.assertNotIn("actions/checkout", pr)
+        self.assertNotIn("\n      run:", verdict)
+        self.assertNotIn("actions/checkout", verdict)
+
+        config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
+        for expected in (
+            "repo: owner/doc-harness",
+            "mode: shadow",
+            "autonomy: R1",
+            "author: agent-a",
+            "runner: self-hosted:gpu",
+            "root: create",
+            "app: create",
+            "profile: profiles/change-harness.json",
+            "reuse:",
+            "ref:",
+            "packages/core/src",
+            "packages/core/tests",
+            "docs/process",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, config)
+
+        ownership = (self.root / consumer_init.OWNERSHIP_FILE).read_text(encoding="utf-8")
+        self.assertIn("docs/process", ownership)
+        self.assertIn("packages/core/src", ownership)
+        self.assertIn("REPLACE_WITH_ROOT_PRINCIPAL", ownership)
+
+        self.assertEqual((self.root / ".github/workflows/ci.yml").read_bytes(), ci_before)
+        self.assertEqual((self.root / ".github/CODEOWNERS").read_bytes(), codeowners_before)
+
+        profile = load_profile(self.root / "profiles/change-harness.json")
+        self.assertEqual(profile.autonomy_ceiling, "R1")
+        self.assertEqual(profile.phases["static"].command, "make lint")
+        self.assertEqual(profile.phases["tests"].command, "make test")
+        self.assertEqual(profile.phases["docs"].command, "make docs-check")
+        self.assertTrue(plan(profile, "verify", "R1").ok)
+
+        detected = data["detected"]
+        self.assertIn("test", detected["make_targets"])
+        self.assertIn("packages/core/src", detected["source_paths"])
+        self.assertIn("packages/core/tests", detected["test_paths"])
+        self.assertIn("docs/process", detected["truth_paths"])
+        self.assertEqual(detected["codeowners"], ".github/CODEOWNERS")
+
+        self.assertTrue(any("git add" in command for command in data["next_commands"]))
+        steps = " ".join(data["next_steps"])
+        self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", steps)
+        self.assertIn("pinned", steps)
+        self.assertIn("GitHub", steps)
+
+    def test_second_run_is_idempotent(self) -> None:
+        first = self.init("--reviewers", "A,B")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        before = snapshot(self.root)
+        second = self.init("--reviewers", "A,B")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        data = payload(second)
+        self.assertTrue(
+            all(entry["action"] == "unchanged" for entry in data["files"]),
+            data["files"],
+        )
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_existing_custom_workflow_is_preserved_without_force(self) -> None:
+        write(self.root / consumer_init.PR_WORKFLOW, "name: mine\n")
+        result = self.init()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        plan_by_path = {entry["path"]: entry for entry in data["files"]}
+        self.assertEqual(plan_by_path[consumer_init.PR_WORKFLOW]["action"], "skip")
+        self.assertEqual(
+            (self.root / consumer_init.PR_WORKFLOW).read_text(encoding="utf-8"),
+            "name: mine\n",
+        )
+        forced = self.init("--force")
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        generated = (self.root / consumer_init.PR_WORKFLOW).read_text(encoding="utf-8")
+        self.assertIn("Generated by scripts/consumer_init.py", generated)
+        self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", generated)
+        self.assertRegex(generated, r"change-harness-pr\.yml@[A-Za-z0-9._/-]+")
+
+    def test_force_dry_run_still_writes_nothing(self) -> None:
+        write(self.root / consumer_init.PR_WORKFLOW, "name: mine\n")
+        before = snapshot(self.root)
+        result = self.init("--force", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        plan_by_path = {entry["path"]: entry for entry in data["files"]}
+        self.assertEqual(plan_by_path[consumer_init.PR_WORKFLOW]["action"], "update")
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_missing_github_generates_ownership_candidates(self) -> None:
+        root = Path(self._tmp.name) / "nogithub"
+        root.mkdir()
+        build_fixture(root, github=False, codeowners=False)
+        result = run(root, "--repo", "owner/doc-harness", "--author", "agent-a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((root / consumer_init.PR_WORKFLOW).is_file())
+        self.assertTrue((root / consumer_init.VERDICT_WORKFLOW).is_file())
+        codeowners = (root / consumer_init.CODEOWNERS_CANDIDATE).read_text(encoding="utf-8")
+        self.assertIn("/packages/core/src/", codeowners)
+        config = (root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertIn("codeowners: null", config)
+        self.assertIn("codeowners: .github/CODEOWNERS", config)
+
+    def test_explicit_existing_profile_is_used_and_preserved(self) -> None:
+        write(
+            self.root / "profiles/custom.json",
+            json.dumps(valid_profile("custom"), indent=2) + "\n",
+        )
+        original = (self.root / "profiles/custom.json").read_bytes()
+        result = self.init("--profile", "profiles/custom.json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertIn("profile: profiles/custom.json", config)
+        self.assertEqual((self.root / "profiles/custom.json").read_bytes(), original)
+        data = payload(result)
+        plan_by_path = {entry["path"]: entry for entry in data["files"]}
+        self.assertEqual(plan_by_path["profiles/custom.json"]["action"], "unchanged")
+
+    def test_missing_explicit_profile_generates_skeleton(self) -> None:
+        result = self.init("--profile", "profiles/custom.json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        profile = load_profile(self.root / "profiles/custom.json")
+        self.assertIn("tests", profile.phases)
+
+    def test_profile_outside_root_is_rejected(self) -> None:
+        outside = self.root.parent / f"{self.root.name}-outside.json"
+        result = self.init("--profile", f"../{outside.name}")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(outside.exists())
+        self.assertIn("inside the repository root", result.stderr)
+
+    def test_auto_detects_existing_named_profile(self) -> None:
+        write(
+            self.root / "profiles/doc-harness.json",
+            json.dumps(valid_profile("doc-harness"), indent=2) + "\n",
+        )
+        original = (self.root / "profiles/doc-harness.json").read_bytes()
+        result = self.init()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertIn("profile: profiles/doc-harness.json", config)
+        self.assertEqual((self.root / "profiles/doc-harness.json").read_bytes(), original)
+        self.assertFalse((self.root / "profiles/change-harness.json").exists())
+
+    def test_root_and_app_defaults_detect_existing(self) -> None:
+        root = Path(self._tmp.name) / "existing-root"
+        root.mkdir()
+        build_fixture(root, root_state="existing")
+        result = run(root, "--repo", "owner/doc-harness", "--author", "agent-a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = (root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertIn("root: existing", config)
+        self.assertIn("app: existing", config)
+
+    def test_root_and_app_defaults_detect_placeholders(self) -> None:
+        root = Path(self._tmp.name) / "placeholder-root"
+        root.mkdir()
+        build_fixture(root, root_state="placeholder")
+        result = run(root, "--repo", "owner/doc-harness", "--author", "agent-a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = (root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertIn("root: create", config)
+        self.assertIn("app: create", config)
+
+    def test_invalid_arguments_are_rejected(self) -> None:
+        cases = (
+            ("--repo", "owner", "--author", "agent-a"),
+            ("--repo", "owner/name", "--author", "agent-a", "--runner", "self-hosted:"),
+            ("--repo", "owner/name", "--author", "agent-a", "--mode", "bad"),
+            ("--repo", "owner/name", "--author", "agent-a", "--autonomy", "R2"),
+        )
+        for args in cases:
+            with self.subTest(args=args):
+                result = run(self.root, *args)
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_detects_node_and_go_toolchains(self) -> None:
+        root = Path(self._tmp.name) / "nodego"
+        root.mkdir()
+        write(
+            root / "package.json",
+            json.dumps(
+                {"scripts": {"test": "jest", "build": "tsc", "lint": "eslint ."}}
+            ),
+        )
+        write(root / "go.mod", "module example.com/x\n")
+        detection = consumer_init.detect_repository(root)
+        self.assertIn("node", detection.languages)
+        self.assertIn("go", detection.languages)
+        self.assertIn("npm", detection.package_managers)
+        self.assertIn("go", detection.package_managers)
+        profile = consumer_init.build_profile(root, "owner/app", detection, "R0")
+        commands = " ".join(phase["command"] for phase in profile["phases"].values())
+        self.assertIn("npm", commands)
+
+        go_root = Path(self._tmp.name) / "go-only"
+        go_root.mkdir()
+        write(go_root / "go.mod", "module example.com/y\n")
+        go_detection = consumer_init.detect_repository(go_root)
+        go_profile = consumer_init.build_profile(go_root, "owner/app", go_detection, "R0")
+        go_commands = " ".join(
+            phase["command"] for phase in go_profile["phases"].values()
+        )
+        self.assertIn("go test ./...", go_commands)
+        self.assertIn("go vet ./...", go_commands)
+
+    def test_infers_repo_from_origin_and_defaults_without_flags(self) -> None:
+        init_git(self.root, {"origin": "https://github.com/owner/doc-harness.git"})
+        before = snapshot(self.root)
+        dry = run(self.root, "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        data = payload(dry)
+        self.assertEqual(data["repo"], "owner/doc-harness")
+        self.assertEqual(data["repo_source"], "git")
+        self.assertIsNone(data["author"])
+        self.assertEqual(data["mode"], "shadow")
+        self.assertEqual(data["autonomy"], "R0")
+        self.assertEqual(data["reviewers"], [])
+        self.assertEqual(snapshot(self.root), before)
+
+        real = run(self.root)
+        self.assertEqual(real.returncode, 0, real.stderr)
+        config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertIn("repo: owner/doc-harness", config)
+        self.assertNotIn("\nauthor:", config)
+        self.assertIn("mode: shadow", config)
+        self.assertIn("autonomy: R0", config)
+        self.assertIn("reviewers: []", config)
+        ownership = (self.root / consumer_init.OWNERSHIP_FILE).read_text(encoding="utf-8")
+        self.assertIn("REPLACE_WITH_AUTHOR_AGENT", ownership)
+        self.assertTrue((self.root / consumer_init.PR_WORKFLOW).is_file())
+
+    def test_infers_repo_from_ssh_origin(self) -> None:
+        init_git(self.root, {"origin": "git@github.com:owner/doc-harness.git"})
+        result = run(self.root, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(payload(result)["repo"], "owner/doc-harness")
+
+    def test_infers_repo_from_single_non_origin_remote(self) -> None:
+        init_git(
+            self.root,
+            {"upstream": "ssh://git@github.com/owner/doc-harness.git"},
+        )
+        result = run(self.root, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(payload(result)["repo"], "owner/doc-harness")
+
+    def test_no_remote_fails_with_clear_message(self) -> None:
+        init_git(self.root, {})
+        result = run(self.root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot infer --repo", result.stderr)
+        self.assertIn("remote", result.stderr)
+
+    def test_multiple_remotes_without_origin_fails_with_clear_message(self) -> None:
+        init_git(
+            self.root,
+            {
+                "one": "https://github.com/owner/one.git",
+                "two": "https://github.com/owner/two.git",
+            },
+        )
+        result = run(self.root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("multiple git remotes", result.stderr)
+
+    def test_explicit_repo_works_without_git_and_omits_author(self) -> None:
+        result = run(self.root, "--repo", "owner/doc-harness")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertEqual(data["repo_source"], "flag")
+        self.assertIsNone(data["author"])
+        config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("\nauthor:", config)
+        self.assertIn("repo: owner/doc-harness", config)
+
+    def test_enforce_and_r1_require_reviewers(self) -> None:
+        for extra in (("--mode", "enforce"), ("--autonomy", "R1")):
+            with self.subTest(extra=extra):
+                result = run(self.root, "--repo", "owner/doc-harness", *extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reviewers is required", result.stderr)
+        ok = run(
+            self.root,
+            "--repo",
+            "owner/doc-harness",
+            "--mode",
+            "enforce",
+            "--reviewers",
+            "A,B",
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("reviewers:", (self.root / "change-harness.yaml").read_text(encoding="utf-8"))
+
+    def test_parse_github_remote_forms(self) -> None:
+        cases = {
+            "https://github.com/owner/name.git": "owner/name",
+            "https://github.com/owner/name": "owner/name",
+            "https://token@github.com/owner/name.git": "owner/name",
+            "git@github.com:owner/name.git": "owner/name",
+            "ssh://git@github.com/owner/name.git": "owner/name",
+            "ssh://github.com/owner/name": "owner/name",
+            "https://github.com/owner/name.git/": "owner/name",
+        }
+        for url, expected in cases.items():
+            with self.subTest(url=url):
+                self.assertEqual(consumer_init.parse_github_remote(url), expected)
+        self.assertIsNone(consumer_init.parse_github_remote("https://gitlab.com/owner/name.git"))
+        self.assertIsNone(consumer_init.parse_github_remote("not a url"))
+
+    def test_explicit_ref_pins_both_callers_and_config(self) -> None:
+        ref = "0123456789abcdef0123456789abcdef01234567"
+        result = self.init("--ref", ref)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertEqual(data["ref"], ref)
+        self.assertEqual(data["ref_source"], "flag")
+        pr = (self.root / consumer_init.PR_WORKFLOW).read_text(encoding="utf-8")
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(encoding="utf-8")
+        self.assertIn(f"change-harness-pr.yml@{ref}", pr)
+        self.assertIn(f"change-harness-verdict.yml@{ref}", verdict)
+        self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", pr)
+        self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", verdict)
+        config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertIn(f"ref: {ref}", config)
+        self.assertEqual(config.count("REPLACE_WITH_PINNED_COMMIT_SHA"), 0)
+
+    def test_placeholder_ref_is_rejected(self) -> None:
+        result = self.init("--ref", "REPLACE_WITH_PINNED_COMMIT_SHA")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--ref", result.stderr)
+        self.assertFalse((self.root / consumer_init.PR_WORKFLOW).exists())
+
+    def test_existing_ref_is_preserved_on_rerun(self) -> None:
+        ref = "0123456789abcdef0123456789abcdef01234567"
+        first = self.init("--ref", ref)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        before = snapshot(self.root)
+        second = self.init()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        data = payload(second)
+        self.assertEqual(data["ref"], ref)
+        self.assertEqual(data["ref_source"], "config")
+        self.assertTrue(all(entry["action"] == "unchanged" for entry in data["files"]))
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_mutable_ref_is_reported_with_pin_guidance(self) -> None:
+        result = self.init("--ref", "main")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertEqual(data["ref_source"], "flag")
+        steps = " ".join(data["next_steps"]).lower()
+        self.assertIn("pin", steps)
+        self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", steps)
+
+    def test_script_does_not_call_the_network(self) -> None:
+        source = SCRIPT.read_text(encoding="utf-8")
+        for token in ("import urllib", "import requests", "import socket", "api.github.com"):
+            with self.subTest(token=token):
+                self.assertNotIn(token, source)
+
+
+if __name__ == "__main__":
+    unittest.main()

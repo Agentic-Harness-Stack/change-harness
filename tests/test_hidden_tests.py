@@ -130,6 +130,60 @@ class SecondTests(unittest.TestCase):
         pass
 """
 
+MALICIOUS_STDOUT_EXIT = """\
+import os
+import sys
+
+print("test_head.HeadTests.test_reads_head (test_head.HeadTests.test_reads_head) ... ok")
+print("Ran 1 test in 0.001s")
+print("")
+print("OK")
+sys.stdout.flush()
+os._exit(0)
+"""
+
+MALICIOUS_IMPORT_TEST = """\
+import unittest
+
+import malicious_import
+
+
+class HeadTests(unittest.TestCase):
+    def test_real_result_is_required(self) -> None:
+        self.fail("real failure")
+"""
+
+MALICIOUS_UNITTEST_PATCH = """\
+import unittest
+
+
+class NeverRuns(unittest.TestResult):
+    def __init__(self) -> None:
+        self.testsRun = 1
+        self.failures = []
+        self.errors = []
+        self.skipped = []
+        self.expectedFailures = []
+        self.unexpectedSuccesses = []
+
+
+unittest.TestResult = NeverRuns
+"""
+
+MALICIOUS_PATCH_TEST = """\
+import unittest
+
+import malicious_unittest
+
+
+class HeadTests(unittest.TestCase):
+    def test_real_result_is_required(self) -> None:
+        self.fail("real failure")
+"""
+
+STDLIB_SHADOW = """\
+raise RuntimeError("head stdlib shadow was imported")
+"""
 
 
 def forging_sitecustomize(marker: Path, test_ids: list[str]) -> str:
@@ -331,6 +385,12 @@ class HiddenTestsRunTests(unittest.TestCase):
         self.assertEqual(report["returncode"], 0)
         self.assertFalse(report["authorizes_merge"])
         self.assertTrue(report["log_digest"].startswith("sha256:"))
+        self.assertRegex(report["tree"], r"^[0-9a-f]{40}$")
+        self.assertIs(report["oracle"]["stdout_trusted"], False)
+        self.assertEqual(
+            report["oracle"]["kind"], "main-controlled-per-test-subprocess"
+        )
+        self.assertTrue(report["residual_limits"])
         self.assertEqual(head_file.read_text(encoding="utf-8"), "VALUE = 2\n")
         self.assertEqual(self.git("status", "--porcelain").stdout, status_before)
         self.assertFalse((self.repo / "hidden_tests" / "__pycache__").exists())
@@ -358,7 +418,7 @@ class HiddenTestsRunTests(unittest.TestCase):
             ["test_missing.test_module_level"],
         )
         self.assertEqual(report["unexpected_ids"], [])
-        self.assertEqual(report["returncode"], 0)
+        self.assertEqual(report["returncode"], 1)
         self.assertEqual(report["passed"], 0)
         self.assertEqual(report["failed"], 1)
         self.assertIn("missing hidden test ids", " ".join(report["reasons"]))
@@ -488,6 +548,49 @@ class HiddenTestsRunTests(unittest.TestCase):
 
 
 
+    def test_forged_stdout_and_clean_exit_cannot_fake_a_hidden_pass(self) -> None:
+        self.write("hidden_tests/test_malicious.py", MALICIOUS_IMPORT_TEST)
+        self.write("src/malicious_import.py", MALICIOUS_STDOUT_EXIT)
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["actual_ids"], [])
+        self.assertEqual(report["passed"], 0)
+        self.assertEqual(report["failed"], 1)
+        self.assertNotEqual(report["returncode"], 0)
+        self.assertIn("no valid result", " ".join(report["reasons"]))
+
+    def test_head_module_cannot_shadow_reporter_stdlib(self) -> None:
+        self.write("hidden_tests/test_head.py", PASSING_HEAD_TEST)
+        self.write("src/unittest.py", STDLIB_SHADOW)
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertTrue(report["ok"], report["reasons"])
+        self.assertEqual(
+            report["actual_ids"], ["test_head.HeadTests.test_reads_head"]
+        )
+
+    def test_head_module_cannot_replace_unittest_test_result(self) -> None:
+        self.write("hidden_tests/test_patch.py", MALICIOUS_PATCH_TEST)
+        self.write("src/malicious_unittest.py", MALICIOUS_UNITTEST_PATCH)
+        self.commit()
+
+        report = self.run_hidden()
+
+        self.assertFalse(report["ok"])
+        self.assertEqual(
+            report["actual_ids"],
+            ["test_patch.HeadTests.test_real_result_is_required"],
+        )
+        self.assertEqual(report["passed"], 0)
+        self.assertEqual(report["failed"], 1)
+        self.assertEqual(report["returncode"], 1)
+        self.assertIn("failure", " ".join(report["reasons"]))
+
     def write_sitecustomize(
         self, test_ids: list[str], *, package: bool = False
     ) -> Path:
@@ -585,7 +688,7 @@ class HiddenChildEnvTests(unittest.TestCase):
         ):
             env = helper(worktree)
 
-        self.assertEqual(env["PYTHONPATH"], str(worktree / "src"))
+        self.assertNotIn("PYTHONPATH", env)
         self.assertEqual(env["VIRTUAL_ENV"], "/venv")
         self.assertEqual(env["LANG"], "C")
         self.assertNotIn("GITHUB_TOKEN", env)
@@ -601,7 +704,6 @@ class HiddenChildEnvTests(unittest.TestCase):
             "LANG",
             "LC_ALL",
             "VIRTUAL_ENV",
-            "PYTHONPATH",
             "PYTHONDONTWRITEBYTECODE",
             "PYTHONIOENCODING",
             "PYTHONHASHSEED",

@@ -422,6 +422,101 @@ class TrustedTestsHardeningTests(unittest.TestCase):
         self.assertEqual(result["passed"], 0)
         self.assertFalse(self.marker.exists(), "head sitecustomize was imported")
 
+    def test_deleted_head_test_is_rejected_as_oracle_reduction(self) -> None:
+        self.write(
+            "tests/test_a.py",
+            """\
+import unittest
+
+
+class ATests(unittest.TestCase):
+    def test_one(self) -> None:
+        self.assertEqual(1, 1)
+""",
+        )
+        base = self.commit("base")
+        (self.repo / "tests" / "test_a.py").unlink()
+        head = self.commit("delete test")
+
+        result, _ = self.run_forged(base, head)
+
+        self.assertEqual(result["removed_test_ids"], ["test_a.ATests.test_one"])
+        self.assertGreaterEqual(result["failed"], 1)
+        self.assertEqual(result["passed"], 0)
+        self.assertEqual(result["head_test_ids"], [])
+
+    def test_weakened_head_test_is_rejected(self) -> None:
+        self.write(
+            "tests/test_a.py",
+            """\
+import unittest
+
+
+class ATests(unittest.TestCase):
+    def test_one(self) -> None:
+        self.assertEqual(1, 1)
+        self.assertEqual(2, 2)
+""",
+        )
+        base = self.commit("base")
+        self.write(
+            "tests/test_a.py",
+            """\
+import unittest
+
+
+class ATests(unittest.TestCase):
+    def test_one(self) -> None:
+        self.assertEqual(1, 1)
+""",
+        )
+        head = self.commit("weaken test")
+
+        result, _ = self.run_forged(base, head)
+
+        self.assertEqual(result["weakened_test_ids"], ["test_a.ATests.test_one"])
+        self.assertGreaterEqual(result["failed"], 1)
+        self.assertEqual(result["passed"], 0)
+        self.assertEqual(result["removed_test_ids"], [])
+
+    def test_added_head_test_is_allowed(self) -> None:
+        self.write(
+            "tests/test_a.py",
+            """\
+import unittest
+
+
+class ATests(unittest.TestCase):
+    def test_one(self) -> None:
+        self.assertEqual(1, 1)
+""",
+        )
+        base = self.commit("base")
+        self.write(
+            "tests/test_a.py",
+            """\
+import unittest
+
+
+class ATests(unittest.TestCase):
+    def test_one(self) -> None:
+        self.assertEqual(1, 1)
+
+
+class BTests(unittest.TestCase):
+    def test_two(self) -> None:
+        self.assertEqual(2, 2)
+""",
+        )
+        head = self.commit("add test")
+
+        result, _ = self.run_forged(base, head)
+
+        self.assertEqual(result["removed_test_ids"], [])
+        self.assertEqual(result["weakened_test_ids"], [])
+        self.assertEqual(result["head_test_ids"], ["test_a.ATests.test_one", "test_a.BTests.test_two"])
+        self.assertEqual(result["failed"], 0, result)
+
     def test_trusted_child_environment_drops_parent_secrets(self) -> None:
         self.write("tests/test_env.py", ENVIRONMENT_TEST)
         sha = self.commit("base")

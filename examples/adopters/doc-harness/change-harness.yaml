@@ -1,0 +1,10 @@
+# Minimal doc-harness adopter configuration for the R0 docs quickstart.
+#
+# Only bootstrap parameters are named here. Gate rules stay in Change Harness;
+# this file does not carry a policy overlay.
+mode: shadow
+autonomy: R0
+# author is optional. Omit it to use the pull-request principal, or set the
+# agent that authored the change (for example `author: kilo`).
+reviewers: []
+profile: auto

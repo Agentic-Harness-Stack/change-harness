@@ -36,8 +36,15 @@ The private key is stored only in Actions secrets and the offline key directory;
 1. a verify report with `verdict: PASS`;
 2. `consumption.consumed: true`;
 3. report head equal to the current PR head;
-4. a successful `change-harness/verdict` check produced by app id `5871655`;
-5. merge with the expected head SHA.
+4. a successful `change-harness/verdict` check produced by the configured
+   adjudicator App (`CHANGE_HARNESS_ADJUDICATOR_APP_ID`);
+5. for non-R0 permits, a pre-merge predicted-tree check whose base is the
+   current main, whose head is the authorized head, and whose predicted and
+   authorized trees equal `result_tree_sha`; a missing, malformed, stale, or
+   mismatched check refuses before `CONSUMED`;
+6. merge with the expected head SHA.
+
+R0 permits keep the legacy direct path (items 1-4 and 6).
 
 It does not create checks, edit rulesets, or bypass the required check.
 
@@ -46,3 +53,7 @@ It does not create checks, edit rulesets, or bypass the required check.
 - The verify report is signed with the evidence key and verified before merge.
 - A ledger receipt is not yet attached to the report.
 - Auto-merge is enabled after a successful verdict and a signed report; the ledger remains per-run.
+- The candidate-tree check is not atomic with the merge API call and there is
+  no auto-revert. Without a native GitHub merge queue, a base move between the
+  check and the merge, and a post-merge mismatch, remain residual risks. This
+  is not a full merge queue.

@@ -27,6 +27,11 @@ from change_harness.test_manifest import (
 )
 from change_harness.policy import classify, load_policy
 from change_harness.verification import VerificationProfile, load_profile, plan
+from change_harness.verification_report import (
+    load_report,
+    validate_report,
+    verify_report_signature,
+)
 from change_harness.verify import digest
 
 ADMISSION_SCHEMA = "change-harness/admission-shadow/v0.1"
@@ -388,15 +393,79 @@ def hidden_tests_payload(hidden: dict, *, head: str) -> dict:
     }
 
 
-def hidden_tests_required(environ: dict[str, str] | None = None) -> bool:
-    """Return True when the current environment must supply hidden-test evidence."""
+def hidden_tests_required(
+    environ: dict[str, str] | None = None, *, risk: str | None = None
+) -> bool:
+    """Return True when hidden-test evidence is mandatory.
 
+    R1 tests-only changes always require the main-controlled hidden oracle,
+    even outside CI. Environment-driven requirement remains the default for
+    other risk classes so R0 behavior is unchanged.
+    """
+
+    if risk is not None and str(risk).strip().upper() == "R1":
+        return True
     env = os.environ if environ is None else environ
     if env.get("CHANGE_HARNESS_REQUIRE_HIDDEN_TESTS", "").lower() in {"1", "true", "yes"}:
         return True
     return env.get("GITHUB_ACTIONS", "").lower() == "true" or env.get(
         "CI", ""
     ).lower() in {"1", "true", "yes"}
+
+
+R1_TEST_INTEGRITY_FIELDS = ("removed_test_ids", "weakened_test_ids")
+
+
+def validate_r1_oracle(
+    tests: dict, *, files: object, hidden: dict | None
+) -> list[str]:
+    """Fail closed when an R1 tests-only change reduces or omits the oracle.
+
+    The trusted test producer compares base and head test IDs and assertion
+    counts with AST only. This gate requires those integrity fields, rejects a
+    reported removal or weakening, rejects a committed deletion/rename of a
+    ``tests/`` file, and requires the main-controlled hidden-test verdict.
+    """
+
+    errors: list[str] = []
+    if not isinstance(tests, dict):
+        return ["R1 test evidence is missing"]
+    for key in R1_TEST_INTEGRITY_FIELDS:
+        value = tests.get(key)
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) for item in value
+        ):
+            errors.append(f"R1 test evidence {key} must be a list of strings")
+        elif value:
+            errors.append(f"R1 test evidence reports {key}: " + ", ".join(value))
+    if hidden is None:
+        errors.append("R1 change requires hidden test evidence")
+    if isinstance(files, list):
+        for item in files:
+            if not isinstance(item, dict):
+                continue
+            path = item.get("path")
+            status = item.get("status")
+            previous = item.get("previous_filename")
+            if not isinstance(status, str):
+                continue
+            if (
+                status[:1] == "D"
+                and isinstance(path, str)
+                and path.startswith("tests/")
+            ):
+                errors.append(f"R1 tests-only change deletes a test file: {path}")
+            if (
+                status[:1] in {"R", "C"}
+                and isinstance(previous, str)
+                and previous.startswith("tests/")
+                and not (isinstance(path, str) and path.startswith("tests/"))
+            ):
+                errors.append(
+                    "R1 tests-only change moves a test file out of tests/: "
+                    f"{previous} -> {path}"
+                )
+    return errors
 
 
 def load_hidden_tests(
@@ -1079,6 +1148,11 @@ def admission_gate(
         and bool(authority)
         and authority != LEGACY_AUTHORITY_SET_HASH
     )
+    quorum = decision.quorum
+    accepted_principals = (
+        list(quorum.accepted_principals) if quorum is not None else []
+    )
+    required_seats = quorum.required_seats if quorum is not None else 0
     return {
         "schema": ADMISSION_SCHEMA,
         "ok": ok,
@@ -1090,7 +1164,83 @@ def admission_gate(
         "authorizes_merge": False,
         "authority_set_hash": authority,
         "verification_passed": decision.verification_passed,
+        "accepted_principals": accepted_principals,
+        "required_seats": required_seats,
     }
+
+
+def verify_verification_report(
+    path: Path | str | None,
+    *,
+    profile_path: Path | str,
+    risk: str,
+    base: str,
+    head: str,
+    tree: str,
+    cadence: str = "verify",
+    require_artifact_digest: bool = True,
+    require_signature: bool = False,
+    signature_bundle: Path | str | None = None,
+    public_key: Path | str | None = None,
+    public_key_digest: str | None = None,
+    cosign: str = "cosign",
+) -> tuple[dict | None, dict | None, list[str]]:
+    """Load and validate an R1+ verification report against the subject.
+
+    A missing report, a malformed report, a report bound to another profile,
+    risk, cadence, base, head, tree, or artifact, and an unsigned report when a
+    signature is required all fail closed. The returned summary is what the
+    evidence bundle and permit carry; it never authorizes a merge by itself.
+    """
+
+    if path is None:
+        return None, None, [f"{risk} change requires a verification report"]
+
+    report, errors = load_report(path)
+    if report is None:
+        return None, None, errors
+
+    try:
+        profile = load_profile(profile_path)
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        return None, None, [f"verification profile invalid: {exc}"]
+
+    errors.extend(
+        validate_report(
+            report,
+            profile=profile,
+            cadence=cadence,
+            risk=risk,
+            base=base,
+            head=head,
+            tree=tree,
+            require_artifact_digest=require_artifact_digest,
+        )
+    )
+
+    if require_signature or signature_bundle is not None:
+        errors.extend(
+            verify_report_signature(
+                path,
+                signature_bundle=signature_bundle,
+                public_key=public_key,
+                public_key_digest=public_key_digest,
+                cosign=cosign,
+            )
+        )
+
+    summary = {
+        "report_digest": digest(report),
+        "cadence": report.get("cadence"),
+        "risk": report.get("risk"),
+        "passed": report.get("passed"),
+        "artifact_digest": report.get("artifact_digest", ""),
+        "profile_digest": report.get("profile_digest", ""),
+        "base_sha": report.get("base_sha"),
+        "head_sha": report.get("head_sha"),
+        "tree_sha": report.get("tree_sha"),
+    }
+    return report, summary, errors
 
 
 def main() -> int:
@@ -1107,6 +1257,12 @@ def main() -> int:
     parser.add_argument("--hidden-tests", type=Path)
     parser.add_argument("--admission-inputs", type=Path)
     parser.add_argument("--verification-report", type=Path)
+    parser.add_argument("--verification-report-signature-bundle", type=Path)
+    parser.add_argument("--verification-report-public-key", type=Path)
+    parser.add_argument("--verification-report-public-key-digest")
+    parser.add_argument(
+        "--require-verification-report-signature", action="store_true"
+    )
     parser.add_argument("--admission-profile", type=Path)
     parser.add_argument("--seat-registry", type=Path)
     parser.add_argument("--seat-registry-signature-bundle", type=Path)
@@ -1192,27 +1348,50 @@ def main() -> int:
         errors.append("test files changed in a behavior-bearing change")
     verification = None
     verification_report: dict | None = None
-    if args.verification_report:
-        try:
-            report = json.loads(args.verification_report.read_text(encoding="utf-8-sig"))
-            if report.get("schema") != "change-harness/verification-report/v0.1":
-                errors.append("verification report schema mismatch")
-            if report.get("risk") != decision["risk"]:
-                errors.append("verification report risk mismatch")
-            if report.get("passed") is not True:
-                errors.append("verification report is not passing")
-            if report.get("authorizes_merge") is not False:
-                errors.append("verification report must not authorize merge")
-            verification_report = report
-            verification = {
-                "report_digest": digest(report),
-                "cadence": report.get("cadence"),
-                "risk": report.get("risk"),
-                "passed": report.get("passed"),
-                "artifact_digest": report.get("artifact_digest", ""),
-            }
-        except (OSError, ValueError) as exc:
-            errors.append(f"verification report invalid: {exc}")
+    verification_report_errors: list[str] = []
+    profile_path = args.admission_profile or DEFAULT_ADMISSION_PROFILE
+    if risk == "R0":
+        # R0 behaviour is unchanged: a report is optional, and when one is
+        # supplied only the legacy structural checks apply.
+        if args.verification_report:
+            try:
+                report = json.loads(
+                    args.verification_report.read_text(encoding="utf-8-sig")
+                )
+                if report.get("schema") != "change-harness/verification-report/v0.1":
+                    errors.append("verification report schema mismatch")
+                if report.get("risk") != decision["risk"]:
+                    errors.append("verification report risk mismatch")
+                if report.get("passed") is not True:
+                    errors.append("verification report is not passing")
+                if report.get("authorizes_merge") is not False:
+                    errors.append("verification report must not authorize merge")
+                verification_report = report
+                verification = {
+                    "report_digest": digest(report),
+                    "cadence": report.get("cadence"),
+                    "risk": report.get("risk"),
+                    "passed": report.get("passed"),
+                    "artifact_digest": report.get("artifact_digest", ""),
+                }
+            except (OSError, ValueError) as exc:
+                errors.append(f"verification report invalid: {exc}")
+    else:
+        verification_report, verification, verification_report_errors = verify_verification_report(
+            args.verification_report,
+            profile_path=profile_path,
+            risk=risk,
+            base=args.base,
+            head=args.head,
+            tree=actual_tree,
+            cadence="verify",
+            require_artifact_digest=True,
+            require_signature=args.require_verification_report_signature,
+            signature_bundle=args.verification_report_signature_bundle,
+            public_key=args.verification_report_public_key,
+            public_key_digest=args.verification_report_public_key_digest,
+            cosign=args.cosign,
+        )
     try:
         test_evidence = json.loads(args.test_evidence.read_text(encoding="utf-8-sig"))
         if not isinstance(test_evidence, dict):
@@ -1232,14 +1411,15 @@ def main() -> int:
     hidden_errors, hidden = load_hidden_tests(
         args.hidden_tests,
         head=args.head,
-        required=hidden_tests_required(),
+        required=hidden_tests_required(risk=risk),
     )
     errors.extend(hidden_errors)
+    if risk == "R1":
+        errors.extend(validate_r1_oracle(tests, files=files, hidden=hidden))
 
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     admission = None
     if not errors:
-        profile_path = args.admission_profile or DEFAULT_ADMISSION_PROFILE
         if risk == "R0":
             admission = admission_shadow(
                 profile_path=profile_path,
@@ -1338,6 +1518,11 @@ def main() -> int:
                         "admission inputs authority_set_hash does not match the "
                         "gate decision"
                     )
+
+    if risk in QUORUM_RISKS and args.admission_inputs is None:
+        errors.append("admission quorum inputs are required for this risk class")
+
+    errors.extend(verification_report_errors)
 
     if errors:
         report = failure_report(args.repo, args.head, args.base, errors)

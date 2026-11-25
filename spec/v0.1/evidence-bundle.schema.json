@@ -116,7 +116,9 @@
         "reasons": {"type": "array", "items": {"type": "string"}},
         "authorizes_merge": {"const": false},
         "authority_set_hash": {"type": "string"},
-        "verification_passed": {"type": "boolean"}
+        "verification_passed": {"type": "boolean"},
+        "accepted_principals": {"type": "array", "items": {"type": "string"}},
+        "required_seats": {"type": "integer", "minimum": 1}
       }
     },
     "admission_quorum": {
