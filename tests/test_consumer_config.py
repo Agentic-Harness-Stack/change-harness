@@ -169,12 +169,9 @@ class LoaderTests(unittest.TestCase):
 
         self.assertIsNone(config.repository)
         self.assertEqual(config.mode, "shadow")
-        self.assertEqual(config.autonomy, "R1")
-        self.assertEqual(config.author, "kilocode")
-        self.assertEqual({reviewer.seat for reviewer in config.reviewers}, {
-            "reviewer-a",
-            "reviewer-b",
-        })
+        self.assertEqual(config.autonomy, "R0")
+        self.assertIsNone(config.author)
+        self.assertEqual(config.reviewers, ())
         self.assertEqual(config.profile, "auto")
 
 
