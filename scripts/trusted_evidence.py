@@ -543,7 +543,14 @@ def validate_test_evidence(test_evidence: dict, *, base: str, head: str) -> list
     if tests.get("failed") or tests.get("collected", 0) == 0:
         errors.append("trusted tests failed")
     if tests.get("skipped", 0):
-        errors.append("trusted tests skipped cases")
+        skipped_ids = tests.get("skipped_ids") or []
+        if isinstance(skipped_ids, list) and skipped_ids:
+            errors.append(
+                "trusted tests skipped cases: "
+                + ", ".join(str(item) for item in skipped_ids)
+            )
+        else:
+            errors.append("trusted tests skipped cases")
 
     expected_ids = _id_list(tests, "expected_ids", errors)
     actual_ids = _id_list(tests, "actual_ids", errors)

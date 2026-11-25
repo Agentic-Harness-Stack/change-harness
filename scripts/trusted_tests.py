@@ -29,6 +29,9 @@ _RESULT_LINE = re.compile(
     r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)(?:\s+\.\.\..*)?$"
 )
 _RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in .*$", re.MULTILINE)
+_RESULT_LINE_WITH_SUFFIX = re.compile(
+    r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)\s+\.\.\.\s*(?P<suffix>.*)$"
+)
 
 _ENV_ALLOWLIST = frozenset(
     {
@@ -148,6 +151,20 @@ def parse_verbose_test_ids(output: str) -> list[str]:
     if duplicates:
         raise TestOutputError("duplicate test ids in verbose output: " + ", ".join(duplicates))
     return sorted(ids)
+
+
+def parse_skipped_ids(output: str) -> list[str]:
+    """Names of tests that reported a skip, so a blocked run is diagnosable."""
+
+    skipped: list[str] = []
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        match = _RESULT_LINE_WITH_SUFFIX.match(line)
+        if match is None:
+            continue
+        if match.group("suffix").startswith("skipped"):
+            skipped.append(match.group("test_id"))
+    return sorted(skipped)
 
 
 def parse_reported_count(output: str) -> int:
@@ -286,6 +303,7 @@ def run_trusted_tests(
             )
             output = result.stdout + result.stderr
             counts = parse_tests(output, result.returncode)
+            counts["skipped_ids"] = parse_skipped_ids(output)
             counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()
             counts["expected_ids"] = expected_ids
             counts["expected_digest"] = expected_digest
