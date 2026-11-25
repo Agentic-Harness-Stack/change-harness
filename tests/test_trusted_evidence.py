@@ -38,6 +38,7 @@ from trusted_evidence import (
     load_quorum_policy,
     parse_tests,
     validate_hidden_tests,
+    validate_r1_oracle,
     validate_test_evidence,
     validate_subject_evidence,
     load_subject_evidence,
@@ -188,6 +189,10 @@ def _test_evidence(expected: list[str], actual: list[str], **overrides: object) 
         "actual_ids": actual_ids,
         "missing_ids": [item for item in expected_ids if item not in actual_ids],
         "unexpected_ids": [item for item in actual_ids if item not in expected_ids],
+        "base_test_ids": expected_ids,
+        "head_test_ids": expected_ids,
+        "removed_test_ids": [],
+        "weakened_test_ids": [],
     }
     tests.update(overrides)
     return {"base_sha": BASE, "head_sha": HEAD, "command": "python -m unittest", "tests": tests}
@@ -325,6 +330,11 @@ class HiddenTestsEvidenceValidationTests(unittest.TestCase):
         self.assertTrue(hidden_tests_required({"GITHUB_ACTIONS": "true"}))
         self.assertTrue(hidden_tests_required({"CI": "1"}))
         self.assertFalse(hidden_tests_required({}))
+
+    def test_r1_requires_hidden_tests_outside_ci(self) -> None:
+        self.assertTrue(hidden_tests_required({}, risk="R1"))
+        self.assertTrue(hidden_tests_required({"GITHUB_ACTIONS": ""}, risk="r1"))
+        self.assertFalse(hidden_tests_required({}, risk="R0"))
 
 
     def test_missing_report_path_is_rejected(self) -> None:
@@ -476,6 +486,90 @@ class HiddenTestsEvidenceValidationTests(unittest.TestCase):
             },
         )
 
+
+
+class R1OracleGateTests(unittest.TestCase):
+    def valid_tests(self, **overrides: object) -> dict:
+        tests = _test_evidence(["test_a.A.test_one"], ["test_a.A.test_one"])["tests"]
+        tests.update(overrides)
+        return tests
+
+    def test_r1_oracle_accepts_hidden_success_and_no_reduction(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(),
+            files=[{"path": "tests/test_a.py", "status": "M"}],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertEqual(errors, [])
+
+    def test_r1_oracle_requires_hidden_evidence(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(),
+            files=[{"path": "tests/test_a.py", "status": "M"}],
+            hidden=None,
+        )
+
+        self.assertTrue(any("hidden" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_reported_removed_tests(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(removed_test_ids=["test_a.A.test_one"]),
+            files=[],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(any("removed_test_ids" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_reported_weakened_tests(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(weakened_test_ids=["test_a.A.test_one"]),
+            files=[],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(any("weakened_test_ids" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_missing_integrity_fields(self) -> None:
+        tests = self.valid_tests()
+        tests.pop("removed_test_ids")
+        tests.pop("weakened_test_ids")
+
+        errors = validate_r1_oracle(
+            tests,
+            files=[],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(any("removed_test_ids" in error for error in errors), errors)
+        self.assertTrue(any("weakened_test_ids" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_deleted_test_file(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(),
+            files=[{"path": "tests/test_a.py", "status": "D"}],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(any("deletes a test file" in error for error in errors), errors)
+
+    def test_r1_oracle_rejects_renamed_test_file_out_of_tests(self) -> None:
+        errors = validate_r1_oracle(
+            self.valid_tests(),
+            files=[
+                {
+                    "path": "docs/test_a.py",
+                    "status": "R100",
+                    "previous_filename": "tests/test_a.py",
+                }
+            ],
+            hidden=_hidden_report(["test_a.A.test_one"]),
+        )
+
+        self.assertTrue(
+            any("moves a test file out of tests" in error for error in errors),
+            errors,
+        )
 
 
 SUBJECT_SCHEMA = "change-harness/subject-evidence/v0.1"
@@ -1124,6 +1218,7 @@ class AdmissionMainGateTests(unittest.TestCase):
             raw_path = root / "raw.json"
             subject_path = root / "subject.json"
             test_path = root / "tests.json"
+            hidden_path = root / "hidden.json"
             report_path = root / "report.json"
             raw_path.write_text(json.dumps(raw), encoding="utf-8")
             subject_path.write_text(
@@ -1140,6 +1235,10 @@ class AdmissionMainGateTests(unittest.TestCase):
                         ["test_foo.Foo.test_one"], ["test_foo.Foo.test_one"]
                     )
                 ),
+                encoding="utf-8",
+            )
+            hidden_path.write_text(
+                json.dumps(_hidden_report(["test_foo.Foo.test_one"])),
                 encoding="utf-8",
             )
             argv = [
@@ -1160,6 +1259,8 @@ class AdmissionMainGateTests(unittest.TestCase):
                 str(REPO_ROOT / "policies" / "change-harness.policy.json"),
                 "--test-evidence",
                 str(test_path),
+                "--hidden-tests",
+                str(hidden_path),
                 "--out-evidence",
                 str(root / "evidence.json"),
                 "--out-report",
