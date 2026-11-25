@@ -1,0 +1,9 @@
+{
+  "case": "extra-field",
+  "input": "input.json",
+  "accepted": false,
+  "failure": "schema_invalid",
+  "reason_code": "additional_property",
+  "validator_contains": "unexpected field 'verdict'",
+  "note": "The untrusted claim must not carry an extra verdict or approval-shaped field."
+}

@@ -1,0 +1,22 @@
+{
+  "fixture": "gh-aw/reviewer/negative/authorizes-merge-true",
+  "source": {
+    "type": "schema-and-static-workflow-source",
+    "schema": "spec/gh-aw-reviewer-output.schema.json",
+    "schema_id": "https://change-harness.dev/spec/gh-aw-reviewer-output/v1",
+    "schema_version": "change-harness/gh-aw-reviewer-output/v1",
+    "schema_sha256": "sha256:213cf417e24fd06be517926eb171842f9cce04044a2c79bf94266dd0cd4dbc09",
+    "upstream": "github/gh-aw",
+    "upstream_minimum_version": "0.85.4",
+    "upstream_pin": "pending-ADR-0008"
+  },
+  "captured_at": "2026-11-25T00:00:00Z",
+  "capture_tool": "manual offline fixture authoring; no live gh-aw capture",
+  "license": "Apache-2.0",
+  "inputs": {
+    "input.json": "sha256:76017abd495bb78cf346683c8ba98c6fcc66f752bffda507ce2c7c5547f8f315"
+  },
+  "expected": {"result": "rejected", "reason_code": "authorizes_merge_not_false"},
+  "sanitized": true,
+  "note": "No secrets. The true value is synthetic and must be rejected by the const false rule."
+}

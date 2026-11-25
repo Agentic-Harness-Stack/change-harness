@@ -1,0 +1,14 @@
+{
+  "schema": "change-harness/gh-aw-reviewer-output/v1",
+  "recommendation": "NO_FINDINGS",
+  "findings": [],
+  "subject_claim": {
+    "repo": "example/change-harness",
+    "pr_number": 42,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "head_sha": "2222222222222222222222222222222222222222",
+    "tree_sha": "3333333333333333333333333333333333333333"
+  },
+  "verdict": "APPROVE",
+  "authorizes_merge": false
+}

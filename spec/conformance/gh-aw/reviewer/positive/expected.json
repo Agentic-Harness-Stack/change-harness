@@ -1,0 +1,17 @@
+{
+  "case": "positive",
+  "input": "input.json",
+  "accepted": true,
+  "derived_subject": {
+    "repo": "example/change-harness",
+    "pr_number": 42,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "head_sha": "2222222222222222222222222222222222222222",
+    "tree_sha": "3333333333333333333333333333333333333333"
+  },
+  "expected_recommendation": "REQUEST_CHANGES",
+  "expected_findings_count": 2,
+  "expected_findings_digest": "sha256:c4794b124a66419f0d9b414818128d7097cc9d8708c0fa238b14c60d9c622c6c",
+  "note": "Schema-valid claim whose subject_claim matches the signer-derived subject. A recommendation is still a claim, not evidence or merge authority.",
+  "expected_claim": "expected-claim.json"
+}

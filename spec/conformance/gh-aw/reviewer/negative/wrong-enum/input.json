@@ -1,0 +1,6 @@
+{
+  "schema": "change-harness/gh-aw-reviewer-output/v1",
+  "recommendation": "APPROVE",
+  "findings": [],
+  "authorizes_merge": false
+}

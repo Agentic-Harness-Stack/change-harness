@@ -1,0 +1,9 @@
+{
+  "case": "authorizes-merge-true",
+  "input": "input.json",
+  "accepted": false,
+  "failure": "schema_invalid",
+  "reason_code": "authorizes_merge_not_false",
+  "validator_contains": "authorizes_merge",
+  "note": "authorizes_merge is a const false field; a claim can never authorize a merge."
+}
