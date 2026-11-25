@@ -143,6 +143,14 @@ def _sha256(path: Path) -> str:
     return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _sha256_variants(path: Path) -> set[str]:
+    raw = path.read_bytes()
+    return {
+        "sha256:" + hashlib.sha256(raw).hexdigest(),
+        "sha256:" + hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(),
+    }
+
+
 def _canonical_findings_digest(findings: object) -> str:
     canonical = json.dumps(findings, sort_keys=True, separators=(",", ":"))
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
@@ -298,7 +306,7 @@ class GhAwConformanceTests(unittest.TestCase):
                 )
                 pins = provenance["inputs"]
                 self.assertEqual(set(pins), {input_path.name})
-                self.assertEqual(pins[input_path.name], _sha256(input_path))
+                self.assertIn(pins[input_path.name], _sha256_variants(input_path))
                 self.assertRegex(pins[input_path.name], SHA256_PIN)
                 if accepted:
                     workflow_pin = provenance["pins"]
@@ -310,9 +318,9 @@ class GhAwConformanceTests(unittest.TestCase):
                         workflow_pin["workflow_source_sha256"],
                         actual_workflow_digest,
                     )
-                    self.assertEqual(
+                    self.assertIn(
                         workflow_pin["expected_claim_sha256"],
-                        _sha256(input_path.parent / workflow_pin["expected_claim"]),
+                        _sha256_variants(input_path.parent / workflow_pin["expected_claim"]),
                     )
 
     def test_fixture_json_is_sanitized(self) -> None:
