@@ -1065,6 +1065,28 @@ class AdmissionGateInputTests(unittest.TestCase):
         self.assertEqual(policy.required_seats, 1)
         self.assertTrue(policy.require_distinct_vendor)
 
+    def test_load_quorum_policy_defaults_independence_to_true(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "quorum.json"
+            path.write_text(json.dumps({"required_seats": 2}), encoding="utf-8")
+            errors, policy = load_quorum_policy(path)
+
+        self.assertEqual(errors, [])
+        assert policy is not None
+        self.assertTrue(policy.require_distinct_vendor)
+        self.assertTrue(policy.require_distinct_model_family)
+        self.assertTrue(policy.require_distinct_framework)
+        self.assertTrue(policy.require_distinct_context)
+
+    def test_load_quorum_policy_requires_required_seats(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "quorum.json"
+            path.write_text(json.dumps({"require_distinct_vendor": True}), encoding="utf-8")
+            errors, policy = load_quorum_policy(path)
+
+        self.assertTrue(errors)
+        self.assertIsNone(policy)
+
     def test_load_quorum_policy_rejects_author_fields(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "quorum.json"
