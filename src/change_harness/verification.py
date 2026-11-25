@@ -161,13 +161,16 @@ def load_profile(path: Path | str) -> VerificationProfile:
 def plan(profile: VerificationProfile, cadence: str, risk: str) -> Plan:
     if cadence not in profile.cadences:
         raise ValueError(f"cadence is not defined: {cadence}")
+    selected = profile.cadences[cadence]
+    if risk == "C0":
+        # C0 is an unconditional root escalation. It never depends on a
+        # profile-defined phase set, so it is resolved before the risks lookup;
+        # no phase result can satisfy a C0 change.
+        return Plan(cadence, risk, selected, (), (), True, "C0 requires root approval")
     if risk not in profile.risks:
         raise ValueError(f"risk is not defined: {risk}")
-    selected = profile.cadences[cadence]
     required = profile.risks[risk]
     missing = tuple(name for name in required if name not in selected)
-    if risk == "C0":
-        return Plan(cadence, risk, selected, required, missing, True, "C0 requires root approval")
     if _RISK_RANK[risk] > _RISK_RANK[profile.autonomy_ceiling]:
         return Plan(
             cadence,

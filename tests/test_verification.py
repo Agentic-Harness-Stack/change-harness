@@ -71,6 +71,23 @@ class VerificationProfileTests(unittest.TestCase):
         self.assertTrue(planned.blocked)
         self.assertIn("root approval", planned.reason)
 
+    def test_c0_blocked_without_profile_risks_entry(self) -> None:
+        # Production profiles do not define C0. The escalation must still
+        # resolve to a blocked plan instead of raising "risk is not defined".
+        no_c0 = dict(PROFILE)
+        no_c0["risks"] = {
+            key: value for key, value in PROFILE["risks"].items() if key != "C0"
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "profile.json"
+            path.write_text(json.dumps(no_c0), encoding="utf-8")
+            profile = load_profile(path)
+        planned = plan(profile, "verify", "C0")
+        self.assertFalse(planned.ok)
+        self.assertTrue(planned.blocked)
+        self.assertEqual(planned.required, ())
+        self.assertIn("root approval", planned.reason)
+
     def test_evaluate_pass_and_fail(self) -> None:
         profile = load()
         planned = plan(profile, "verify", "R1")

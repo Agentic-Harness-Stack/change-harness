@@ -1329,6 +1329,91 @@ class AdmissionMainGateTests(unittest.TestCase):
                 any("signed seat registry" in error for error in report["verification"]["errors"])
             )
 
+    def test_c0_main_without_root_registry_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = {
+                "repo": REPO,
+                "change_id": CHANGE,
+                "verdict": "PASS",
+                "subject": {
+                    "base_sha": BASE,
+                    "head_sha": HEAD,
+                    "tree_sha": TREE,
+                    "patch_digest": SUBJECT_PATCH,
+                },
+                "ci_oidc": {"verified": True, "repository": REPO},
+            }
+            raw_path = root / "raw.json"
+            subject_path = root / "subject.json"
+            report_path = root / "report.json"
+            raw_path.write_text(json.dumps(raw), encoding="utf-8")
+            subject_path.write_text(
+                json.dumps(
+                    _subject_evidence(
+                        files=[{"path": "src/change_harness/keyless.py", "status": "M"}]
+                    )
+                ),
+                encoding="utf-8",
+            )
+            test_path = root / "tests.json"
+            test_path.write_text(
+                json.dumps(
+                    _test_evidence(
+                        ["test_keyless.Keyless.test_one"],
+                        ["test_keyless.Keyless.test_one"],
+                    )
+                ),
+                encoding="utf-8",
+            )
+            argv = [
+                "trusted-evidence",
+                "--raw", str(raw_path),
+                "--subject-evidence", str(subject_path),
+                "--repo", REPO,
+                "--pr", CHANGE,
+                "--base", BASE,
+                "--head", HEAD,
+                "--policy",
+                str(REPO_ROOT / "policies" / "change-harness.policy.json"),
+                "--test-evidence", str(test_path),
+                "--out-evidence", str(root / "evidence.json"),
+                "--out-report", str(report_path),
+            ]
+
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.dict(
+                    "os.environ",
+                    {
+                        "GITHUB_ACTIONS": "",
+                        "CI": "",
+                        "CHANGE_HARNESS_REQUIRE_HIDDEN_TESTS": "",
+                    },
+                    clear=False,
+                ),
+                mock.patch.object(
+                    trusted_evidence.subprocess,
+                    "run",
+                    side_effect=AssertionError("git must not run in the CI path"),
+                ),
+            ):
+                self.assertEqual(trusted_evidence.main(), 1)
+
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            self.assertEqual(report["verdict"], "FAIL")
+            errors = report["verification"]["errors"]
+            self.assertTrue(
+                any("signed seat registry" in error for error in errors), errors
+            )
+            self.assertTrue(
+                any("admission quorum inputs are required" in error for error in errors),
+                errors,
+            )
+            self.assertFalse(
+                any("verification report" in error for error in errors), errors
+            )
+
 
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "verdict.yml"
 

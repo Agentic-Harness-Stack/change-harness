@@ -1376,6 +1376,12 @@ def main() -> int:
                 }
             except (OSError, ValueError) as exc:
                 errors.append(f"verification report invalid: {exc}")
+    elif risk == "C0":
+        # C0 is an unconditional root escalation; it never uses the tests-only
+        # verification report. It is blocked by the missing root-signed
+        # registry and quorum, so no report is required or recorded here.
+        verification_report = None
+        verification = None
     else:
         verification_report, verification, verification_report_errors = verify_verification_report(
             args.verification_report,
