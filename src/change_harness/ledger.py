@@ -121,32 +121,66 @@ class LocalLedger:
 
 
 EVENT_TYPES = ("CONSUMED", "MERGED", "FAILED")
+LINK_FIELDS = ("repo", "pr", "base_sha", "head_sha", "result_tree_sha")
 
 
 def _sha256_text(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    seen: set[str] = set()
+    for name, _ in pairs:
+        if name in seen:
+            raise ValueError(f"duplicate key {name!r}")
+        seen.add(name)
+    return dict(pairs)
+
+
+def _split_exact_lines(text: str) -> list[str]:
+    """Split on newlines only, keeping the exact bytes each line carried."""
+
+    parts = text.split("\n")
+    if parts and parts[-1] == "":
+        parts.pop()
+        trailing = True
+    else:
+        trailing = False
+    lines = []
+    for index, part in enumerate(parts):
+        if index < len(parts) - 1 or trailing:
+            lines.append(part + "\n")
+        else:
+            lines.append(part)
+    return lines
+
+
 def check_ledger_text(text: str) -> tuple[list[str], int]:
     """Verify the append-only ledger's chain and event linkage.
 
-    Each event's ``prev`` is the sha256 of the file text before that line, so the
-    check hashes the raw lines rather than re-serialized JSON.
+    Each event's ``prev`` is the sha256 of the exact file text before that line,
+    so the check hashes raw text rather than re-serialized JSON. Read the file as
+    bytes and decode as UTF-8 without newline translation, or a CRLF rewrite is
+    invisible.
     """
 
     errors: list[str] = []
-    lines = [line for line in text.splitlines(keepends=True) if line.strip()]
+    lines = _split_exact_lines(text)
     consumed: dict[int, dict[str, Any]] = {}
-    merged: set[str] = set()
+    terminal: dict[str, str] = {}
     seen_permits: set[str] = set()
     seen_consumed = False
     legacy = 0
     running = ""
     for index, line in enumerate(lines, start=1):
+        if not line.strip():
+            errors.append(f"line {index} is blank")
+            running += line
+            continue
         try:
-            event = json.loads(line)
-        except ValueError:
-            errors.append(f"line {index} is not valid JSON")
+            event = json.loads(line, object_pairs_hook=_reject_duplicate_keys)
+        except ValueError as exc:
+            errors.append(f"line {index} is not valid JSON: {exc}")
             running += line
             continue
         if not isinstance(event, dict):
@@ -155,7 +189,7 @@ def check_ledger_text(text: str) -> tuple[list[str], int]:
             continue
         if event.get("schema") != "change-harness/ledger-event/v0.1":
             errors.append(f"line {index} has an unknown schema")
-        if event.get("seq") != index:
+        if type(event.get("seq")) is not int or event.get("seq") != index:
             errors.append(f"line {index} has seq {event.get('seq')!r}, expected {index}")
         if event.get("prev") != _sha256_text(running):
             errors.append(f"line {index} prev does not match the preceding text")
@@ -163,14 +197,16 @@ def check_ledger_text(text: str) -> tuple[list[str], int]:
         if event_type not in EVENT_TYPES:
             errors.append(f"line {index} has unknown type {event_type!r}")
         permit_id = event.get("permit_id")
+        if not isinstance(permit_id, str) or not permit_id:
+            errors.append(f"line {index} has no permit_id")
         if event_type == "CONSUMED":
             seen_consumed = True
-        if event_type == "CONSUMED" and isinstance(permit_id, str):
-            if permit_id in seen_permits:
-                errors.append(f"line {index} consumes an already consumed permit")
-            seen_permits.add(permit_id)
-            consumed[index] = event
-        if event_type == "MERGED" and event.get("consumed_seq") is None:
+            if isinstance(permit_id, str):
+                if permit_id in seen_permits:
+                    errors.append(f"line {index} consumes an already consumed permit")
+                seen_permits.add(permit_id)
+                consumed[index] = event
+        if event_type == "MERGED" and "consumed_seq" not in event:
             if seen_consumed:
                 errors.append(
                     f"line {index} merges without a consumed_seq after the protocol began"
@@ -179,15 +215,31 @@ def check_ledger_text(text: str) -> tuple[list[str], int]:
                 legacy += 1
         elif event_type in {"MERGED", "FAILED"}:
             reference = event.get("consumed_seq")
-            reference_event = consumed.get(reference) if isinstance(reference, int) else None
-            if reference_event is None:
-                errors.append(f"line {index} references a missing CONSUMED seq {reference!r}")
-            elif reference_event.get("permit_id") != permit_id:
-                errors.append(f"line {index} references a CONSUMED event for another permit")
-        if event_type == "MERGED" and isinstance(permit_id, str):
-            if permit_id in merged:
-                errors.append(f"line {index} merges a permit twice")
-            merged.add(permit_id)
+            if type(reference) is not int:
+                errors.append(f"line {index} has a non-integer consumed_seq")
+            else:
+                reference_event = consumed.get(reference)
+                if reference_event is None:
+                    errors.append(f"line {index} references a missing CONSUMED seq {reference}")
+                else:
+                    if reference_event.get("permit_id") != permit_id:
+                        errors.append(
+                            f"line {index} references a CONSUMED event for another permit"
+                        )
+                    for field in LINK_FIELDS:
+                        if (
+                            field in reference_event
+                            and field in event
+                            and reference_event[field] != event[field]
+                        ):
+                            errors.append(
+                                f"line {index} disagrees with its CONSUMED event on {field}"
+                            )
+        if event_type in {"MERGED", "FAILED"} and isinstance(permit_id, str):
+            if permit_id in terminal:
+                errors.append(f"line {index} adds a second terminal event for the permit")
+            else:
+                terminal[permit_id] = str(event_type)
         running += line
     if not lines:
         errors.append("ledger is empty")

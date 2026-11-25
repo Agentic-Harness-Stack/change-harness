@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import hashlib
 import json
 import subprocess
 import sys
@@ -36,26 +35,13 @@ class SignError(RuntimeError):
     """The registry cannot be signed or verified."""
 
 
-def attach_signature(document: dict, signer: Signer, key_id: str) -> dict:
-    payload = root_registry.canonical_registry_bytes(document)
-    signature = signer(payload)
-    if not isinstance(signature, str) or not signature:
-        raise SignError("signer returned no signature")
-    signed = dict(document)
-    signed["signature"] = {
-        "key_id": key_id,
-        "payload": base64.b64encode(payload).decode("ascii"),
-        "digest": hashlib.sha256(payload).hexdigest(),
-        "value": signature,
-    }
-    return signed
-
-
 def cosign_signer(cosign: str, key: Path) -> Signer:
+    """Sign canonical bytes with cosign, using the bundle format cosign v3 requires."""
+
     def sign(payload: bytes) -> str:
         with tempfile.TemporaryDirectory() as tmp:
             payload_path = Path(tmp) / "payload"
-            signature_path = Path(tmp) / "signature"
+            bundle_path = Path(tmp) / "signature.bundle"
             payload_path.write_bytes(payload)
             completed = subprocess.run(
                 [
@@ -64,17 +50,24 @@ def cosign_signer(cosign: str, key: Path) -> Signer:
                     "--key",
                     str(key),
                     "--yes",
-                    "--output-signature",
-                    str(signature_path),
+                    "--bundle",
+                    str(bundle_path),
                     str(payload_path),
                 ],
                 capture_output=True,
                 text=True,
                 check=False,
             )
-            if completed.returncode != 0 or not signature_path.is_file():
+            if completed.returncode != 0 or not bundle_path.is_file():
                 raise SignError(f"cosign sign-blob failed: {completed.stderr.strip()}")
-            return signature_path.read_text(encoding="utf-8").strip()
+            try:
+                bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+                signature = bundle["messageSignature"]["signature"]
+            except (ValueError, KeyError, TypeError) as exc:
+                raise SignError(f"cosign bundle is not usable: {exc}") from exc
+            if not isinstance(signature, str) or not signature:
+                raise SignError("cosign bundle carries no signature")
+            return signature
 
     return sign
 
@@ -119,6 +112,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--key-id", help="root key id recorded in the envelope")
     parser.add_argument("--public-key", type=Path, help="root public key (verify mode)")
     parser.add_argument("--verify", action="store_true", help="verify instead of sign")
+    parser.add_argument(
+        "--known-key-id",
+        action="append",
+        default=[],
+        help="acceptable signing key id (repeatable); verification fails otherwise",
+    )
     parser.add_argument("--cosign", default="cosign")
     args = parser.parse_args(argv)
 
@@ -139,6 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             loaded = registry_mod.verify_registry(
                 document,
                 cosign_verifier(args.cosign, args.public_key),
+                known_key_ids=set(args.known_key_id) if args.known_key_id else None,
             )
         except registry_mod.SeatRegistryError as exc:
             print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
@@ -169,11 +169,15 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     try:
-        signed = attach_signature(document, cosign_signer(args.cosign, args.key), args.key_id)
-    except SignError as exc:
+        signed = registry_mod.sign_registry(
+            document,
+            key_id=args.key_id,
+            signer=cosign_signer(args.cosign, args.key),
+        )
+        root_registry.write_registry(signed, args.out, args.key.parent)
+    except (SignError, registry_mod.SeatRegistryError, root_registry.RootRegistryError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
         return 1
-    args.out.write_text(json.dumps(signed, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(
         json.dumps(
             {

@@ -102,7 +102,9 @@ class R1CeremonyEndToEndTests(unittest.TestCase):
 
     def test_ceremony_produces_a_verdict_the_gate_accepts(self) -> None:
         document = root_registry.build_registry(self.keys, self.roster, version=1, epoch=1)
-        signed = root_sign_registry.attach_signature(document, identity_signer, "root-key")
+        signed = registry_mod.sign_registry(
+            document, key_id="root-key", signer=identity_signer
+        )
         loaded = registry_mod.verify_registry(signed, identity_verifier)
         self.assertEqual(loaded.signature_key_id, "root-key")
         self.registry_path.write_text(json.dumps(signed), encoding="utf-8")
