@@ -28,9 +28,14 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(json.dumps({"ok": False, "error": f"cannot read ledger: {exc}"}, indent=2), file=sys.stderr)
         return 2
-    errors = check_ledger_text(text)
+    errors, legacy = check_ledger_text(text)
     events = len([line for line in text.splitlines() if line.strip()])
-    print(json.dumps({"ok": not errors, "events": events, "errors": errors}, indent=2))
+    print(
+        json.dumps(
+            {"ok": not errors, "events": events, "legacy_events": legacy, "errors": errors},
+            indent=2,
+        )
+    )
     return 0 if not errors else 1
 
 
