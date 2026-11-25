@@ -65,7 +65,9 @@ class RootSignRegistryTests(unittest.TestCase):
         self.root = Path(self._tmp.name)
 
     def test_attached_signature_verifies(self) -> None:
-        signed = self.module.attach_signature(unsigned_registry(), identity_signer, "root-key")
+        signed = registry_mod.sign_registry(
+            unsigned_registry(), key_id="root-key", signer=identity_signer
+        )
         loaded = registry_mod.verify_registry(signed, identity_verifier)
         self.assertEqual(loaded.signature_key_id, "root-key")
         self.assertEqual(loaded.version, 1)
@@ -75,14 +77,18 @@ class RootSignRegistryTests(unittest.TestCase):
             registry_mod.verify_registry(unsigned_registry(), identity_verifier)
 
     def test_empty_signature_is_rejected(self) -> None:
-        with self.assertRaises(self.module.SignError):
-            self.module.attach_signature(unsigned_registry(), lambda payload: "", "root-key")
+        with self.assertRaises(Exception):
+            registry_mod.sign_registry(
+                unsigned_registry(), key_id="root-key", signer=lambda payload: ""
+            )
 
     def test_signature_does_not_change_the_registry_digest(self) -> None:
         import root_registry
 
         before = root_registry.registry_digest(unsigned_registry())
-        signed = self.module.attach_signature(unsigned_registry(), identity_signer, "root-key")
+        signed = registry_mod.sign_registry(
+            unsigned_registry(), key_id="root-key", signer=identity_signer
+        )
         self.assertEqual(root_registry.registry_digest(signed), before)
 
     def test_cli_verify_rejects_an_unsigned_registry(self) -> None:

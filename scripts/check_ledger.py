@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--events", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
-        text = args.events.read_text(encoding="utf-8")
+        text = args.events.read_bytes().decode("utf-8")
     except OSError as exc:
         print(json.dumps({"ok": False, "error": f"cannot read ledger: {exc}"}, indent=2), file=sys.stderr)
         return 2

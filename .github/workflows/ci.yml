@@ -46,10 +46,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Export main's checker
+        run: |
+          mkdir -p "$RUNNER_TEMP/main"
+          git fetch --depth=1 origin main
+          git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/main"
       - name: Fetch the ledger branch
-        run: git fetch --depth=1 origin ledger
-      - name: Check the ledger chain
+        run: git fetch --depth=1 origin +refs/heads/ledger:refs/remotes/origin/ledger
+      - name: Check the ledger chain with main's checker
         run: |
           git show origin/ledger:ledger/events.jsonl > "$RUNNER_TEMP/events.jsonl"
-          python3 scripts/check_ledger.py --events "$RUNNER_TEMP/events.jsonl"
+          PYTHONPATH="$RUNNER_TEMP/main/src" python3 "$RUNNER_TEMP/main/scripts/check_ledger.py" --events "$RUNNER_TEMP/events.jsonl"
 
