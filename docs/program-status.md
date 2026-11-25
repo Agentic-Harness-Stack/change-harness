@@ -1,6 +1,6 @@
 # Program Status
 
-Last updated against `2e7c27e` with 1063 tests.
+Last updated against `380765e` with 1078 tests.
 
 ## North star
 
@@ -63,8 +63,8 @@ Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 
 ## Evidence
 
-- Main: `2e7c27e` plus this change.
-- Tests: 1063 (`python -m unittest discover -s tests`), on Python 3.12 and 3.11 in CI; CI also installs the package, checks the ledger chain with git anchors, and rehearses the R1 ceremony with the pinned cosign.
+- Main: `380765e` plus this change.
+- Tests: 1078 (`python -m unittest discover -s tests`), on Python 3.12 and 3.11 in CI; CI also installs the package, checks the ledger chain with git anchors, and rehearses the R1 ceremony with the pinned cosign.
 - Gate self-check: `check_trust_policy.py --root-dir .` reports `ok: true`.
 - No L5 claim; the ceiling is still R0-only containment with executable R1+ primitives.
 
