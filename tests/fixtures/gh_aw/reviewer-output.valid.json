@@ -1,0 +1,28 @@
+{
+  "schema": "change-harness/gh-aw-reviewer-output/v1",
+  "recommendation": "REQUEST_CHANGES",
+  "findings": [
+    {
+      "severity": "error",
+      "file": "src/change_harness/gh_aw.py",
+      "line": 41,
+      "rule_id": "GH-AW-001",
+      "message": "The claim adapter must not sign or authorize a merge.",
+      "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "severity": "info",
+      "file": "tests/test_gh_aw_claim.py",
+      "line": 0,
+      "message": "Line zero is reserved for file-level findings."
+    }
+  ],
+  "subject_claim": {
+    "repo": "Agentic-Harness-Stack/change-harness",
+    "pr_number": 227,
+    "base_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "tree_sha": "cccccccccccccccccccccccccccccccccccccccc"
+  },
+  "authorizes_merge": false
+}

@@ -1,0 +1,9 @@
+{
+  "case": "oversized-findings",
+  "input": "input.json",
+  "accepted": false,
+  "failure": "schema_invalid",
+  "reason_code": "finding_message_too_long",
+  "validator_contains": "longer than 4000",
+  "note": "Finding messages are capped at 4000 characters so a reviewer cannot smuggle an unbounded prose payload."
+}

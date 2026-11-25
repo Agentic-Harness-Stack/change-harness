@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://change-harness.dev/spec/gh-aw-reviewer-output/v1",
+  "title": "gh-aw reviewer output claim",
+  "description": "Untrusted reviewer claim emitted by a keyless gh-aw workflow. The main-controlled signer must validate it, derive the subject, and sign a separate attestation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "recommendation", "findings", "authorizes_merge"],
+  "properties": {
+    "schema": {
+      "const": "change-harness/gh-aw-reviewer-output/v1"
+    },
+    "recommendation": {
+      "enum": ["NO_FINDINGS", "REQUEST_CHANGES", "NOOP"]
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "file", "line", "message"],
+        "properties": {
+          "severity": {"enum": ["error", "warning", "info"]},
+          "file": {"type": "string", "minLength": 1},
+          "line": {"type": "integer", "minimum": 0},
+          "rule_id": {"type": "string"},
+          "message": {"type": "string", "minLength": 1, "maxLength": 4000},
+          "fingerprint": {"type": "string"}
+        }
+      }
+    },
+    "subject_claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repo": {"type": "string"},
+        "pr_number": {"type": "integer", "minimum": 1},
+        "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+      }
+    },
+    "authorizes_merge": {
+      "const": false
+    }
+  }
+}

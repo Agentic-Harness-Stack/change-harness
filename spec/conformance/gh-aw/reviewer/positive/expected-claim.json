@@ -1,0 +1,28 @@
+{
+  "schema": "change-harness/gh-aw-reviewer-output/v1",
+  "recommendation": "REQUEST_CHANGES",
+  "findings": [
+    {
+      "severity": "warning",
+      "file": "docs/example.md",
+      "line": 12,
+      "rule_id": "CH-DOC-001",
+      "message": "Documentation example uses a stale command name.",
+      "fingerprint": "fixture-fingerprint-001"
+    },
+    {
+      "severity": "info",
+      "file": "README.md",
+      "line": 0,
+      "message": "Consider adding a migration note for the pinned version."
+    }
+  ],
+  "subject_claim": {
+    "repo": "example/change-harness",
+    "pr_number": 42,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "head_sha": "2222222222222222222222222222222222222222",
+    "tree_sha": "3333333333333333333333333333333333333333"
+  },
+  "authorizes_merge": false
+}

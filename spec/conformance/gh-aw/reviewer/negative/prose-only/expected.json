@@ -1,0 +1,8 @@
+{
+  "case": "prose-only",
+  "input": "input.txt",
+  "accepted": false,
+  "failure": "not-structured-json",
+  "reason_code": "prose_only_verdict",
+  "note": "A prose verdict is not a structured reviewer claim and must fail closed before schema validation."
+}

@@ -1,0 +1,22 @@
+{
+  "case": "forbidden-workflow",
+  "input": "input.md",
+  "accepted": false,
+  "failure": "static_guard_rejected",
+  "reason_code": "forbidden_workflow_constructs",
+  "expected_error_contains": [
+    "pull_request_target",
+    "pull-requests: write",
+    "issues: write",
+    "actions: write",
+    "merge-pull-request",
+    "create-pull-request",
+    "push-to-pull-request-branch",
+    "must not use APPROVE",
+    "target wildcard",
+    "advisory name",
+    "max-uploads",
+    "issue writes"
+  ],
+  "note": "The static guard must reject merge, PR write, push, approval, wildcard, host-path, and issue-write constructs."
+}

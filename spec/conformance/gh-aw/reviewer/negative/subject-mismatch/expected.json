@@ -1,0 +1,16 @@
+{
+  "case": "subject-mismatch",
+  "input": "input.json",
+  "accepted": false,
+  "failure": "subject_mismatch",
+  "reason_code": "subject_claim_mismatch",
+  "derived_subject": {
+    "repo": "example/change-harness",
+    "pr_number": 42,
+    "base_sha": "1111111111111111111111111111111111111111",
+    "head_sha": "2222222222222222222222222222222222222222",
+    "tree_sha": "3333333333333333333333333333333333333333"
+  },
+  "mismatched_fields": ["head_sha"],
+  "note": "The schema-valid claim names a different head SHA than the subject the signer derives; the signer must reject it before signing."
+}

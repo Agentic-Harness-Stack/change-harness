@@ -1,0 +1,9 @@
+{
+  "case": "wrong-enum",
+  "input": "input.json",
+  "accepted": false,
+  "failure": "schema_invalid",
+  "reason_code": "recommendation_not_allowed",
+  "validator_contains": "recommendation",
+  "note": "APPROVE is not a reviewer-output recommendation; merge authority is not a claim field."
+}
