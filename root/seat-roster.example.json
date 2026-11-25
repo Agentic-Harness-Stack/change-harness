@@ -1,0 +1,18 @@
+{
+  "example-author": {
+    "seat": "author",
+    "principal": "agent:REPLACE_WITH_YOUR_AUTHOR",
+    "vendor": "REPLACE_WITH_VENDOR",
+    "model_family": "REPLACE_WITH_MODEL_FAMILY",
+    "framework": "REPLACE_WITH_FRAMEWORK",
+    "context": "REPLACE_WITH_CONTEXT"
+  },
+  "example-reviewer": {
+    "seat": "primary_reviewer",
+    "principal": "agent:REPLACE_WITH_YOUR_REVIEWER",
+    "vendor": "REPLACE_WITH_VENDOR",
+    "model_family": "REPLACE_WITH_MODEL_FAMILY",
+    "framework": "REPLACE_WITH_FRAMEWORK",
+    "context": "REPLACE_WITH_CONTEXT"
+  }
+}

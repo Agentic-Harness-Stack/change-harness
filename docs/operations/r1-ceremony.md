@@ -1,0 +1,97 @@
+# R1 ceremony: from zero to a live seat registry
+
+Status: runnable. This is the only step that needs the offline root key, and it is
+two commands for the key holder. Everything before it runs anywhere; everything
+after it is ordinary CI.
+
+The registry binds each agent seat to one public key. Without a root signature it
+is a document; with one it is authority. R1 stays blocked until the signed
+registry is pinned.
+
+## 1. Collect public keys (agent side)
+
+Each agent, in its own environment, generates a key pair and keeps the private
+half:
+
+```bash
+cosign generate-key-pair --output-key-prefix /secure/agents/kilo
+```
+
+Copy only `kilo.pub` into a staging directory, one file per agent:
+
+```text
+agent-keys/
+  kilo.pub
+  workbuddy.pub
+```
+
+Prove each pair before shipping the key (`docs/operations/root-registry.md`):
+
+```bash
+python3 /path/to/change-harness/scripts/agent_key_check.py \
+  --public-key agent-keys/kilo.pub --payload check.txt --signature check.sig
+```
+
+Exit 0 prints the key id that will appear in the registry.
+
+## 2. Write the roster
+
+Copy `root/seat-roster.example.json` to a working file and give every agent its
+seat and identity. Every field is required; two agents must not share a key id,
+and a seat may hold only one principal per agent.
+
+## 3. Build the unsigned registry
+
+```bash
+python3 /path/to/change-harness/scripts/root_registry.py \
+  --keys-dir agent-keys \
+  --roster roster.json \
+  --out root/seat-registry.unsigned.json
+```
+
+The tool refuses a missing key, an orphan key, or a duplicate key id.
+
+## 4. Sign it where the key lives (root holder only)
+
+```powershell
+$env:COSIGN_PASSWORD = Read-Host "cosign key password"
+python scripts/root_sign_registry.py `
+  --registry root/seat-registry.unsigned.json `
+  --key <offline>/cosign-root.key `
+  --key-id root-2026-01 `
+  --out root/seat-registry.json
+Remove-Item Env:COSIGN_PASSWORD
+```
+
+The tool never reads the private key itself; cosign signs the registry's canonical
+bytes and the tool writes the envelope (`key_id`, base64 `payload`, hex `digest`,
+base64 `value`). The registry digest is unchanged by signing.
+
+## 5. Verify with the public key
+
+```bash
+python3 /path/to/change-harness/scripts/root_sign_registry.py \
+  --registry root/seat-registry.json \
+  --verify \
+  --public-key root/trustees.public.pem
+```
+
+Exit 0 prints `digest`, `version`, `epoch`, `signature_key_id`, and the bound key
+ids. Exit 1 means the signature or envelope is wrong; exit 2 means the file is
+unreadable.
+
+## 6. Pin the digest and turn on R1
+
+Add `seat_registry_digest` to `root/trust-policy.json` with the digest from step
+5, sign the policy with the offline key, and commit both the signed registry and
+the policy in one change. The gate refuses a registry whose digest is not pinned.
+
+Then open a tests-only pull request. It should reach `verdict: success` with one
+registered agent attestation and merge without a human click. If it does not, the
+`Common failures` table in `docs/operations/r1-readiness.md` names the refusal.
+
+## What this does not do
+
+`workbuddy` and any other chat-only reviewer cannot hold a key or sign on demand,
+so it stays advisory. A reviewer joins quorum only when it can run
+`scripts/agent_attest.py` in an environment that keeps its key.
