@@ -34,9 +34,11 @@ from change_harness.attestation import (  # noqa: E402
 )
 from change_harness.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
 from change_harness.dsse import pae  # noqa: E402
+from change_harness.keyless import KeylessVerifier  # noqa: E402
 
 SCHEMA = "change-harness/admission-inputs/v0.1"
 ATTESTATION_SCHEMA = "change-harness/attestation/v0.1"
+DEFAULT_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 
 PAYLOAD_FIELDS = (
     "attestation_id",
@@ -236,16 +238,32 @@ def per_seat_attestation_verifier(
     registry: object,
     keyring: dict[str, Path],
     verifier_for_key: Callable[[Path], SignatureVerifier],
+    *,
+    cosign: str = "cosign",
+    oidc_issuer: str = DEFAULT_OIDC_ISSUER,
+    trusted_root: Path | str | None = None,
 ) -> Callable[[Attestation], bool]:
-    """Verify each attestation with the key bound to its seat in the registry.
+    """Verify each attestation with the trust material bound to its seat.
 
-    A seat without a registry key id, or a key id without a local public key,
-    is rejected. There is no fallback to a shared key.
+    A seat whose binding carries an ``identity`` is verified with
+    :class:`change_harness.keyless.KeylessVerifier` against the certificate
+    SAN; a seat bound to a ``key_id`` is verified with that seat's local public
+    key. A seat that has neither, or a key id without a matching public key, is
+    rejected. There is no fallback to a shared key.
     """
 
     key_ids = getattr(registry, "key_ids", {})
+    identities = getattr(registry, "identities", {})
 
     def verify(attestation: Attestation) -> bool:
+        identity = identities.get((attestation.seat, attestation.principal))
+        if identity is not None:
+            return KeylessVerifier(
+                identity,
+                oidc_issuer=oidc_issuer,
+                cosign=cosign,
+                trusted_root=trusted_root,
+            ).verify(attestation)
         key_id = key_ids.get((attestation.seat, attestation.principal))
         path = keyring.get(key_id) if key_id else None
         if path is None:
@@ -282,6 +300,9 @@ def evaluate(
     attestation_signature_verifier: Callable[[Attestation], bool] | None = None,
     keyring: dict[str, Path] | None = None,
     verifier_for_key: Callable[[Path], SignatureVerifier] | None = None,
+    cosign: str = "cosign",
+    oidc_issuer: str = DEFAULT_OIDC_ISSUER,
+    trusted_root: Path | str | None = None,
     now: datetime | None = None,
 ) -> dict[str, object]:
     registry = _registry.load_seat_registry(
@@ -292,7 +313,14 @@ def evaluate(
     if keyring is not None:
         if verifier_for_key is None:
             raise InputError("per-seat key verification needs a key verifier factory")
-        signature_verifier = per_seat_attestation_verifier(registry, keyring, verifier_for_key)
+        signature_verifier = per_seat_attestation_verifier(
+            registry,
+            keyring,
+            verifier_for_key,
+            cosign=cosign,
+            oidc_issuer=oidc_issuer,
+            trusted_root=trusted_root,
+        )
         keys_mode = "per-agent"
     else:
         if attestation_signature_verifier is None:
@@ -351,6 +379,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="directory of <agent>.pub keys; verifies each attestation with its seat's bound key",
     )
     parser.add_argument("--cosign", default="cosign")
+    parser.add_argument(
+        "--oidc-issuer",
+        default=DEFAULT_OIDC_ISSUER,
+        help="expected OIDC issuer for keyless identity bindings",
+    )
+    parser.add_argument(
+        "--trusted-root",
+        type=Path,
+        help="offline Sigstore trusted_root.json for keyless verification",
+    )
     parser.add_argument("--now")
     args = parser.parse_args(argv)
 
@@ -376,6 +414,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             attestation_signature_verifier=attestation_verifier(verify_raw),
             keyring=keyring,
             verifier_for_key=lambda path: cosign_verifier(args.cosign, path),
+            cosign=args.cosign,
+            oidc_issuer=args.oidc_issuer,
+            trusted_root=args.trusted_root,
             now=now,
         )
     except (InputError, _registry.SeatRegistryError) as exc:

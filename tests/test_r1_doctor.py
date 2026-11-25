@@ -261,16 +261,21 @@ class R1DoctorTests(unittest.TestCase):
         self.assertEqual(self.check(result, "signed-registry")["status"], "FAIL")
         self.assertIn("stale", self.blockers(result))
 
-    def test_missing_key_id_fails(self) -> None:
+    def test_keyless_identity_bindings_pass(self) -> None:
         bindings = self.default_bindings()
-        del bindings[0]["key_id"]
+        for index, binding in enumerate(bindings):
+            del binding["key_id"]
+            binding["identity"] = (
+                "https://github.com/org/repo/.github/workflows/"
+                f"review-{index}.yml@refs/heads/main"
+            )
         self.write_registry(bindings=bindings)
 
         result = self.run_doctor()
 
-        self.assertFalse(result["ok"])
-        self.assertEqual(self.check(result, "key-ids")["status"], "FAIL")
-        self.assertIn("without key_id", self.check(result, "key-ids")["reason"])
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.check(result, "key-ids")["status"], "PASS")
+        self.assertEqual(self.check(result, "key-material")["status"], "PASS")
 
     def test_missing_public_key_fails(self) -> None:
         (self.keys / "workbuddy.pub").unlink()
