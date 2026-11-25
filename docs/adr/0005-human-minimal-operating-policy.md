@@ -24,7 +24,7 @@ Accepted by owner delegation on 2026-11-23 as the default operating policy. Root
 
 ### Root and grants
 
-- Default root custody is managed with a separate OS principal/VM/TPM user-presence or external signer; the local agent must not be able to read or invoke it. If no independent secure area exists, the user explicitly chooses high-assurance offline/HSM or accepts a risk-labeled encrypted-file mode; there is no silent fallback to same-user storage.
+- Default root custody is managed: auto-detect the OS keychain (macOS Keychain/Windows DPAPI/Linux libsecret); TPM is optional. A same-user keychain is a convenience seal, not a boundary against the local agent. If no separate principal/VM/external signer exists, the user explicitly chooses the risk-labeled same-user keychain, high-assurance offline/HSM, or defer; there is no silent downgrade.
 - Start 1-of-1; 2-of-3 threshold is an upgrade. Root appears only for onboarding, registry/trust-policy signing, revocation/freeze, and C0-critical; it is not in the per-PR CI path.
 - C0-critical: root per change (root, trust policy, signing keys, gate/verifier, agent permissions, required checks).
 - C0-scoped/R3: root-signed standing grant + independent reviewer quorum.

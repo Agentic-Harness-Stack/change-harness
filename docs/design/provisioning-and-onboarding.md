@@ -88,10 +88,16 @@ an encrypted file readable by that account is **not** a security boundary
 (ADR 0006). Custody therefore has an explicit choice; it never silently falls
 back to a less safe mode.
 
-- **Managed + separate principal (default):** root signing runs in a separate
-  non-Administrator OS account/VM, TPM with user presence, or an external
-  signer. The local agent cannot read or invoke it. The adopter keeps only the
-  recovery phrase.
+- **Managed (default):** the tool auto-detects the OS keychain — macOS
+  Keychain, Windows DPAPI, or Linux libsecret — and enables a one-click keychain
+  entry. TPM is an optional enhancement, not a requirement.
+- A same-user OS keychain is a convenience seal, not a boundary against a local
+  agent. If a separate non-Administrator principal/VM/external signer is not
+  available, the tool must show an explicit choice:
+  - use the same-user keychain with a clear risk label; or
+  - switch to high-assurance offline/HSM custody; or
+  - defer onboarding.
+  It must never silently treat the same-user keychain as safe.
 - **High-assurance:** offline machine, HSM, or threshold custody (2-of-3).
   The manual ceremony remains.
 - **Explicit risk-labeled encrypted file:** allowed only when the user
@@ -124,8 +130,15 @@ produce attestations. The adopter should not assemble these by hand.
   never admitted into quorum; the tool reports this as a capability, not a
   user preference.
 - Connector code is loaded only from a root-signed allowlist with
-  digest/owner/version. Connectors outside the allowlist are rejected; a
-  connector cannot merge, approve, or read another seat's key.
+  digest/owner/version. Any allowlist change, including a security patch,
+  requires a fresh root signature; v0.1 batches it with trust-policy signing in
+  the root ceremony. Connectors outside the allowlist are rejected; a connector
+  cannot merge, approve, or read another seat's key.
+- Public Kilo documentation (2026-01) exposes model auth/SSO, Cloud Agent
+  webhooks, and code review, but no independently verifiable content signer or
+  per-seat public key. Therefore Kilo cannot use the "no second key" path;
+  onboarding must provision a separate B/C content-signing key. R1 stays blocked
+  until that key exists and its public key is in the root-signed registry.
 - Agents cannot self-register: the root signs the registry. Managed root signs
   inside the separate principal/TPM/external signer; high-assurance retains the
   offline signature.

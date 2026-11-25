@@ -18,11 +18,12 @@ Provisioning 的目标是“一条命令、最多两次授权、一个 recovery 
 
 ### Root custody
 
-- 默认是 **managed + separate principal**：独立非 Administrator OS 账户/VM、TPM user presence，或 external signer/KMS；本地 agent 不能读取或调用 root。
-- 没有独立安全区时，用户必须**显式选择**：
+- 默认 **managed**：自动探测 OS keychain（macOS Keychain / Windows DPAPI / Linux libsecret），一键启用 keychain 条目；TPM 是增强，不是必需。
+- 同用户 OS keychain 是便利封装，不是对本地 agent 的安全边界。没有独立非 Administrator principal/VM/external signer 时，必须显式选择：
+  - 带风险标注的同用户 keychain；或
   - high-assurance offline/HSM/threshold；或
-  - 风险标注的 encrypted-file 模式，明确本地 agent 理论可达。
-- 不允许静默降级到同用户存储。
+  - 暂缓 onboarding。
+- 不允许静默把同用户 keychain 当安全区。
 - v0.1 为 1-of-1；2-of-3 是升级，不改变 admission 语义。
 - root 只用于 onboarding、seat registry/trust policy、revocation/freeze、C0-critical；不进入 per-PR evidence/review/permit/merge 路径。
 
@@ -34,7 +35,7 @@ Provisioning 的目标是“一条命令、最多两次授权、一个 recovery 
 - **A**（工具持有 sealed key）不是默认；只能用于单个 seat 且用户显式知情。
 - GitHub token、GitHub App authentication key 不是 content-signing key，不能作为 attestation。
 - “No second key” 只有在 connector 已暴露独立 hosted/OIDC-fed content signer 时成立；这是事实，不是推断。
-- Kilo interface 未核实前，Kilo connector 只能 advisory，R1 保持 blocked。
+- 公开 Kilo 文档（2026-01）未提供独立 content signer 或 per-seat 公钥；Kilo connector 必须在 onboarding 中自动 provision 一把独立 B/C content-signing key，不能复用 GitHub/LLM 身份。该 key 进入 root-signed registry 前，Kilo connector 只能 advisory，R1 保持 blocked。
 - Connector 只能来自 root-signed allowlist，带 digest/owner/version；不能 merge、approve 或读其他 seat key。
 
 ### R1 semantics
@@ -59,13 +60,13 @@ Provisioning 的目标是“一条命令、最多两次授权、一个 recovery 
 
 代价：
 
-- managed 默认需要一次独立 principal/TPM/VM/external signer 设置；
+- managed 默认自动探测 OS keychain；TPM 不是必需；若只有同用户 keychain，必须显式选择风险模式或 high-assurance；
 - 没有该环境时必须显式选择 offline 或风险模式；
 - Kilo connector 在接口核实前不可用；
 - onboarding 最多两次 App consent。
 
 ## 开放项
 
-- Kilo 是否提供独立 content signing（hosted/OIDC-fed）以及 key 的 per-seat/rotation/revocation 语义；
-- 独立 principal/TPM 在 Windows/ECS 的可执行实现；
+- Kilo 独立 content-signing key 的 per-seat/rotation/revocation 实现（公开文档未提供，需在 onboarding 中自动 provision B/C key）；
+- 独立 principal/VM/external signer 在 Windows/ECS 的可执行实现；TPM 仅为可选增强；
 - 2-of-3 root 的后续升级路径。
