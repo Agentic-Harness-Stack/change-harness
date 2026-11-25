@@ -72,6 +72,25 @@ It prints `squash_merges`, `recorded`, `unrecorded`, and
 job prints the report in its step summary. This is a measurement, not a gate:
 `--fail-on-unrecorded` exists for a consumer that wants it enforced.
 
+## Recording a root bypass
+
+A merge made with a root bypass leaves no event, so the ledger understates what
+happened. After such a merge, record it:
+
+```bash
+python3 scripts/ledger_record.py --events ledger/events.jsonl \
+  --repo owner/repo --pr 42 \
+  --merge-commit <sha> --result-tree <tree> \
+  --reason "operator unblocked a base-tree defect" \
+  --at 2026-11-25T00:00:00Z
+```
+
+It appends one `CONSUMED` and one `MERGED` with a `root-bypass-<pr>-<sha12>`
+permit id and the reason, but only after validating the existing chain; it refuses
+a broken chain, a malformed object id, or a merge it already records. The
+coverage report then counts that merge as recorded while the permit id keeps it
+distinguishable from a gate decision.
+
 ## Post-merge checks
 
 The allowed tree is compared twice: before the merge, `scripts/merge_tree_check.py`

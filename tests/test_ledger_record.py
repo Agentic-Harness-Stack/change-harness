@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "scripts" / "ledger_record.py"
+sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "scripts"))
+
+import ledger_record  # noqa: E402
+from change_harness.ledger import check_ledger_text  # noqa: E402
+
+MERGE = "1" * 40
+TREE = "2" * 40
+AT = "2026-11-25T00:00:00Z"
+
+
+def event(lines: list[str], payload: dict) -> str:
+    prev = "sha256:" + hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+    body = {"schema": "change-harness/ledger-event/v0.1", "seq": len(lines) + 1, "prev": prev}
+    body.update(payload)
+    return json.dumps(body) + "\n"
+
+
+def base_ledger() -> str:
+    lines: list[str] = []
+    lines.append(
+        event(
+            lines,
+            {
+                "type": "CONSUMED",
+                "repo": "owner/repo",
+                "pr": 1,
+                "permit_id": "permit-1",
+                "at": AT,
+            },
+        )
+    )
+    lines.append(
+        event(
+            lines,
+            {
+                "type": "MERGED",
+                "repo": "owner/repo",
+                "pr": 1,
+                "permit_id": "permit-1",
+                "at": AT,
+                "consumed_seq": 1,
+                "merge_commit_sha": "a" * 40,
+                "result_tree_sha": "b" * 40,
+            },
+        )
+    )
+    return "".join(lines)
+
+
+class LedgerRecordTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "events.jsonl"
+        self.path.write_bytes(base_ledger().encode("utf-8"))
+
+    def run_record(self, **overrides: object):
+        values = {
+            "repo": "owner/repo",
+            "pr": 42,
+            "merge_commit": MERGE,
+            "result_tree": TREE,
+            "reason": "root bypass: operator unblocked a base-tree defect",
+            "at": AT,
+        }
+        values.update(overrides)
+        return ledger_record.record(self.path.read_text(encoding="utf-8"), **values)
+
+    def test_appended_bypass_validates_and_is_labelled(self) -> None:
+        updated, sequences = self.run_record()
+        errors, legacy = check_ledger_text(updated)
+        self.assertEqual(errors, [])
+        self.assertEqual(legacy, 0)
+        self.assertEqual(sequences, [3, 4])
+        merged = [json.loads(line) for line in updated.splitlines() if line.strip()][-1]
+        self.assertEqual(merged["type"], "MERGED")
+        self.assertTrue(merged["permit_id"].startswith("root-bypass-42-"))
+        self.assertEqual(merged["merge_commit_sha"], MERGE)
+
+    def test_duplicate_merge_is_refused(self) -> None:
+        updated, _ = self.run_record()
+        with self.assertRaises(ledger_record.RecordError):
+            ledger_record.record(
+                updated,
+                repo="owner/repo",
+                pr=42,
+                merge_commit=MERGE,
+                result_tree=TREE,
+                reason="again",
+                at=AT,
+            )
+
+    def test_broken_chain_is_refused(self) -> None:
+        broken = base_ledger().replace('"pr": 1', '"pr": 9', 1)
+        with self.assertRaises(ledger_record.RecordError):
+            ledger_record.record(
+                broken,
+                repo="owner/repo",
+                pr=42,
+                merge_commit=MERGE,
+                result_tree=TREE,
+                reason="x",
+                at=AT,
+            )
+
+    def test_bad_object_ids_are_refused(self) -> None:
+        with self.assertRaises(ledger_record.RecordError):
+            self.run_record(merge_commit="nope")
+
+    def test_cli_appends_and_exits_zero(self) -> None:
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--events",
+                str(self.path),
+                "--repo",
+                "owner/repo",
+                "--pr",
+                "42",
+                "--merge-commit",
+                MERGE,
+                "--result-tree",
+                TREE,
+                "--reason",
+                "operator unblocked a base-tree defect",
+                "--at",
+                AT,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        errors, _ = check_ledger_text(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(errors, [])
+
+    def test_cli_refuses_duplicate_with_exit_one(self) -> None:
+        self.test_cli_appends_and_exits_zero()
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPT),
+                "--events",
+                str(self.path),
+                "--repo",
+                "owner/repo",
+                "--pr",
+                "42",
+                "--merge-commit",
+                MERGE,
+                "--result-tree",
+                TREE,
+                "--reason",
+                "duplicate",
+                "--at",
+                AT,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("already recorded", completed.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
