@@ -11,5 +11,6 @@
 - [Prior art and standards adoption](prior-art.md)
 - [Upstream adoption](upstream-adoption.md)
 - [Provisioning and onboarding](provisioning-and-onboarding.md)
+- [R1 live admission](r1-live-admission.md)
 
 Historical reviews and smoke reports belong in `docs/reviews/` or `docs/shadow/`, not here.
