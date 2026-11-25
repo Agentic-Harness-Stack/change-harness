@@ -169,13 +169,23 @@ envelope over the canonical payload, exactly what `verify_quorum` expects.
 
 ### Default connector
 
-No connector is a hardcoded default. Public Kilo documentation (2026-01)
-exposes LLM auth/SSO, Cloud Agent webhooks, and code review, but no
-independently verifiable content signer or per-seat public key. Therefore the
-Kilo connector cannot reuse its GitHub/LLM identity as an attestation key;
-onboarding must provision a separate B/C content-signing key for the Kilo seat.
-R1 stays blocked until that key exists, its public key is in the root-signed
-registry, and the connector can produce a DSSE attestation.
+No connector is a hardcoded default. A code-level audit of the open-source
+Kilo client runtime (`Kilo-Org/kilocode`, MIT; VS Code, JetBrains, CLI, core,
+and gateway) found no content-signing capability: no DSSE/in-toto/attestation
+module, no asymmetric key generation or signing call (`generateKeyPair`,
+`createSign`, `subtle.sign` are absent; every `crypto.subtle` use is a SHA-256
+digest for OAuth PKCE or file hashing), no keychain/keytar/safeStorage/libsecret
+integration, and no signing-library dependency. The only credentials present
+are authenticators, not content keys: JWT/device-flow bearer tokens for the LLM
+gateway, OAuth tokens, and AWS SigV4 request signing. This matches the public
+documentation (2026-01) and is now established from the source rather than
+inferred from docs. Therefore the Kilo connector cannot reuse its
+GitHub/LLM identity as an attestation key; mode B (runtime-held signer) is not
+available in the current runtime. Onboarding must provision a separate mode C
+content-signing key (external KMS/HSM/signer) for the Kilo seat. R1 stays
+blocked until that key exists, its public key is in the root-signed registry,
+and the connector can produce a DSSE attestation. If no mode C signer is
+available either, the connector stays advisory.
 
 - Preferred connector modes are **B** (agent runtime holds/invokes its own
   content signer) and **C** (external KMS/HSM/signer). The tool never copies
@@ -186,9 +196,12 @@ registry, and the connector can produce a DSSE attestation.
 - A GitHub token or GitHub App authentication key is **not** a content signature
   and cannot be reused as an attestation key.
 - "No second key" is valid only if the connector already exposes a hosted or
-  OIDC-fed content signer. This is a fact to verify from the Kilo interface, not
-  an inference; until verified, the connector stays advisory and R1 stays
-  blocked.
+  OIDC-fed content signer. The code-level audit found no such signer in the
+  open-source runtime, so "no second key" does not hold for Kilo today; a
+  second, mode C key is required. The hosted Cloud backend is source-available
+  with its security/abuse-protection code excluded, so an undisclosed hosted
+  signer cannot be assumed: it counts only if Kilo exposes a per-seat public
+  key and a signing endpoint under a real interface contract.
 - If `can_sign()` is false, the connector stays advisory and never enters
   quorum. Agents cannot self-register; the root still signs the registry.
 
@@ -204,26 +217,37 @@ principal, seat, credential, and trust domain, and strong independence starts
 there. Model/framework claims are provenance-aware and unknown claims do not
 count.
 
-### Open integration item
+### Audit result
 
-The exact mechanism by which kilo-code exposes content-signing is not defined in
-this repository and must be taken from kilo-code's real interface contract. The
-port is stable against the three modes; the concrete adapter must not be
-implemented against an assumed mechanism.
+The port is stable against the three modes; the concrete adapter must not be
+implemented against an assumed mechanism. The code-level audit of the
+open-source runtime answers the checklist below: mode B is not present, so the
+adapter must target mode C. A hosted mode-B signer could change this only if
+Kilo later exposes it under a real interface contract (per-seat public key plus
+a signing endpoint).
 
-Verification checklist before a Kilo connector can enter quorum:
+Verification checklist before a Kilo connector can enter quorum, with the
+audit findings (open-source runtime):
 
 1. Does it expose a public key for content signing, separate from GitHub auth?
-2. Is the key per reviewer seat/principal, or shared?
+   **No.**
+2. Is the key per reviewer seat/principal, or shared? **No such key exists.**
 3. Can it sign an arbitrary canonical payload (DSSE envelope) over the exact
-   tree, with no hidden rewriting?
+   tree, with no hidden rewriting? **No; no signing call exists.**
 4. Can the tool verify the signature offline against the registered public key?
-5. Does it report key_id/version/rotation/revocation?
+   **No signature to verify.**
+5. Does it report key_id/version/rotation/revocation? **No.**
 6. Can it attest vendor/model_family/framework/context, or are those unknown?
+   **No attestation capability; such claims would be unknown.**
 7. Can the same identity sign consistently across runs, without per-run key
-   churn?
-8. Does the agent runtime or an external KMS/HSM hold the key (B/C), rather than
-   handing it to the tool (A)?
+   churn? **No signing identity.**
+8. Does the agent runtime or an external KMS/HSM hold the key (B/C), rather
+   than handing it to the tool (A)? **Neither B nor C is built in; a mode C
+   key must be provisioned externally.**
+
+Net: `can_sign()` is false for the current runtime. The connector stays
+advisory until an external mode C key is provisioned and registered; R1 stays
+blocked until then.
 
 ## R1-C: quorum spec and orchestration
 
