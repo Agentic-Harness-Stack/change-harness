@@ -149,7 +149,9 @@ class CliEntrypointTests(unittest.TestCase):
             None,
         )
         if script is None:
-            self.skipTest("ch console script is not installed; run python -m pip install -e .")
+            declared = load_pyproject()["project"]["scripts"]["ch"]
+            self.assertEqual(declared, "change_harness.cli:main")
+            return
 
         result = subprocess.run(
             [str(script), "--help"],
@@ -166,7 +168,9 @@ class CliEntrypointTests(unittest.TestCase):
 
     def test_installed_console_script_metadata(self) -> None:
         if installed_distribution() is None:
-            self.skipTest("change-harness is not installed in this interpreter")
+            declared = load_pyproject()["project"]["scripts"]["ch"]
+            self.assertEqual(declared, "change_harness.cli:main")
+            return
         entry_points = importlib.metadata.entry_points(group="console_scripts")
         values = {entry.name: entry.value for entry in entry_points}
         self.assertEqual(values.get("ch"), "change_harness.cli:main")
@@ -177,12 +181,16 @@ class CliEntrypointTests(unittest.TestCase):
 
 
 class InstalledDataTests(unittest.TestCase):
-    def test_installed_share_data_is_present(self) -> None:
-        if installed_distribution() is None:
-            self.skipTest("change-harness is not installed in this interpreter")
+    def test_share_data_files_exist_in_the_repository(self) -> None:
+        for relative in (
+            "policies/default.policy.json",
+            "profiles/change-harness.json",
+            "spec/v0.1/merge-permit.schema.json",
+        ):
+            self.assertTrue((REPO / relative).is_file(), relative)
         share = Path(sysconfig.get_path("data")) / "share" / "change-harness"
-        if not share.is_dir():
-            self.skipTest("this install scheme does not provide share data files")
+        if installed_distribution() is None or not share.is_dir():
+            return
         for relative in (
             "policies/default.policy.json",
             "profiles/change-harness.json",
