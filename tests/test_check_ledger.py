@@ -14,6 +14,75 @@ sys.path.insert(0, str(REPO / "src"))
 
 from change_harness.ledger import check_ledger_text  # noqa: E402
 
+sys.path.insert(0, str(REPO / "scripts"))
+import check_ledger  # noqa: E402
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+class LedgerAnchorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.repo = Path(self._tmp.name) / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "config", "user.email", "tests@example.invalid")
+        git(self.repo, "config", "user.name", "Ledger Tests")
+        (self.repo / "file.txt").write_text("one\n", encoding="utf-8")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "one")
+        self.sha = git(self.repo, "rev-parse", "HEAD")
+        self.tree = git(self.repo, "rev-parse", "HEAD^{tree}")
+
+    def ledger_with_anchor(self, sha: str, tree: str) -> str:
+        builder = LedgerBuilder()
+        builder.add("CONSUMED")
+        builder.add("MERGED", consumed_seq=1, merge_commit_sha=sha, result_tree_sha=tree)
+        return builder.text
+
+    def test_matching_anchor_passes(self) -> None:
+        text = self.ledger_with_anchor(self.sha, self.tree)
+        self.assertEqual(
+            check_ledger.verify_anchors(text, repo=self.repo, branch="main"), []
+        )
+
+    def test_wrong_tree_is_reported(self) -> None:
+        text = self.ledger_with_anchor(self.sha, "0" * 40)
+        errors = check_ledger.verify_anchors(text, repo=self.repo, branch="main")
+        self.assertTrue(any("result tree" in error for error in errors), errors)
+
+    def test_unknown_commit_is_reported(self) -> None:
+        text = self.ledger_with_anchor("1" * 40, self.tree)
+        errors = check_ledger.verify_anchors(text, repo=self.repo, branch="main")
+        self.assertTrue(any("not in the repository" in error for error in errors), errors)
+
+    def test_off_branch_commit_is_reported(self) -> None:
+        git(self.repo, "checkout", "-q", "-b", "side")
+        (self.repo / "other.txt").write_text("two\n", encoding="utf-8")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "two")
+        side = git(self.repo, "rev-parse", "HEAD")
+        side_tree = git(self.repo, "rev-parse", "HEAD^{tree}")
+        git(self.repo, "checkout", "-q", "main")
+        text = self.ledger_with_anchor(side, side_tree)
+        errors = check_ledger.verify_anchors(text, repo=self.repo, branch="main")
+        self.assertTrue(any("not on main" in error for error in errors), errors)
+
+    def test_legacy_event_without_anchor_is_ignored(self) -> None:
+        builder = LedgerBuilder()
+        builder.add("MERGED", permit_id="legacy-1")
+        self.assertEqual(
+            check_ledger.verify_anchors(builder.text, repo=self.repo, branch="main"), []
+        )
+
 
 def _sha(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
