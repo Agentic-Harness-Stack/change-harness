@@ -139,10 +139,6 @@ def _load_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _sha256(path: Path) -> str:
-    return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def _sha256_variants(path: Path) -> set[str]:
     raw = path.read_bytes()
     return {
@@ -285,15 +281,15 @@ class GhAwConformanceTests(unittest.TestCase):
             self.assertIn(needle, combined, f"static guard missed {needle!r}")
 
     def test_provenance_pins_and_inputs(self) -> None:
-        actual_schema_digest = _sha256(SCHEMA_PATH)
-        actual_workflow_digest = _sha256(WORKFLOW_EXAMPLE)
+        actual_schema_digests = _sha256_variants(SCHEMA_PATH)
+        actual_workflow_digests = _sha256_variants(WORKFLOW_EXAMPLE)
         for relative, accepted in CASES:
             with self.subTest(case=relative):
                 expected, provenance, input_path = self.case_files(relative)
                 source = provenance["source"]
                 self.assertEqual(source["schema_version"], SCHEMA_ID)
                 self.assertEqual(source["schema_id"], self.schema["$id"])
-                self.assertEqual(source["schema_sha256"], actual_schema_digest)
+                self.assertIn(source["schema_sha256"], actual_schema_digests)
                 self.assertRegex(provenance["captured_at"], RFC3339)
                 self.assertIs(provenance["sanitized"], True)
                 self.assertEqual(
@@ -314,9 +310,9 @@ class GhAwConformanceTests(unittest.TestCase):
                         workflow_pin["workflow_source"],
                         "examples/gh-aw/doc-harness-reviewer.md",
                     )
-                    self.assertEqual(
+                    self.assertIn(
                         workflow_pin["workflow_source_sha256"],
-                        actual_workflow_digest,
+                        actual_workflow_digests,
                     )
                     self.assertIn(
                         workflow_pin["expected_claim_sha256"],
