@@ -21,7 +21,7 @@ R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework,
 | Repository-scoped secrets | deleted; no copies remain | done |
 | Environment canary | passed; ledger updated | done |
 | Root-signed seat registry | not created | root |
-| Per-agent cosign keys/attestations | not created | agent/root |
+| Per-agent cosign keys/attestations | not created; public Kilo docs (2026-01) expose no independent content signer, so onboarding must provision a separate B/C key and register its public key; R1 remains blocked | agent/root |
 | Admission-input verdict tool | `scripts/check_admission_inputs.py` implemented and tested; `trusted_evidence --admission-inputs` validates and binds the verdict (authority set hash, registry digest, attestation set digest) into evidence | engineering |
 | R1+ gate authority | implemented: `trusted_evidence` runs `admission_gate` with a signed registry, attestations, quorum policy, per-seat key verification and a verification report; shadow admission cannot pass a non-R0 change; `permit_issue` and `verify_documents` reject shadow authority | engineering |
 | Permit audit fields | app id, installation id, epoch, and gate digest are derived from `root/gates.lock` at issue time; `revocation_digest` is derived from `root/revocations.json` after validating its schema and per-entry `key_id`/`reason`/`revoked_at`; a non-R0 permit missing any of them is refused; issued-time `ledger_seq` and report/ledger signatures remain open (D-07) | engineering |
@@ -53,7 +53,7 @@ R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework,
 ## Acceptance
 
 - R0 docs gate regression passes.
-- R1 positive canary passes with one registered reviewer.
+- R1 positive canary passes with one registered reviewer, under an explicit conditional risk acceptance: R1 is tests-only, R2 requires two reviewers before expansion, hidden/verification compensate test bypass but cannot prove a same operator did not control both author and reviewer, and the whole path remains auditable.
 - Missing registry, unsigned/expired/wrong-tree attestation, duplicate reviewer seat or trust domain, missing hidden tests, missing verification, and test deletion all fail closed. Author identity is not an admission input.
 - Stale permit/replay refused.
 - No repository-scoped privileged secrets.

@@ -109,17 +109,19 @@ provisioning continues.
 
 ### Custody modes
 
-- **Managed + separate principal (default):** a separate non-Administrator OS
-  account/VM, TPM with user presence, or external signer; the local agent cannot
-  read or invoke it.
+- **Managed (default):** the tool auto-detects the OS keychain — macOS
+  Keychain, Windows DPAPI, or Linux libsecret — and enables a one-click keychain
+  entry. TPM is an optional enhancement, not a requirement.
+- A same-user OS keychain is a convenience seal, not a boundary against a local
+  agent. Without a separate non-Administrator principal/VM/external signer, the
+  tool must show an explicit choice: same-user keychain with a risk label,
+  high-assurance offline/HSM, or defer. No silent downgrade.
 - **High-assurance:** offline machine, HSM, or threshold custody (2-of-3);
   retains the manual ceremony.
 - **Explicit risk-labeled encrypted file:** only when the user explicitly
   accepts that a same-user local agent may reach the root material; not a
   boundary and not the default.
 
-There is no silent downgrade. If no independent secure area exists, the adopter
-must choose high-assurance offline custody or explicitly accept the risk.
 v0.1 starts 1-of-1; 2-of-3 is a later upgrade. Root appears only for onboarding,
 registry/trust-policy signing, revocation/freeze, and C0-critical work; it is
 not used by daily evidence, reviewer, permit, or merge jobs.
@@ -167,9 +169,13 @@ envelope over the canonical payload, exactly what `verify_quorum` expects.
 
 ### Default connector
 
-No connector is a hardcoded default. `KiloCodeConnector` is a candidate default
-only after its real interface is verified to expose an independent
-content-signing capability.
+No connector is a hardcoded default. Public Kilo documentation (2026-01)
+exposes LLM auth/SSO, Cloud Agent webhooks, and code review, but no
+independently verifiable content signer or per-seat public key. Therefore the
+Kilo connector cannot reuse its GitHub/LLM identity as an attestation key;
+onboarding must provision a separate B/C content-signing key for the Kilo seat.
+R1 stays blocked until that key exists, its public key is in the root-signed
+registry, and the connector can produce a DSSE attestation.
 
 - Preferred connector modes are **B** (agent runtime holds/invokes its own
   content signer) and **C** (external KMS/HSM/signer). The tool never copies
@@ -341,10 +347,13 @@ warning-only path.
 
 - A fresh repository reaches a live R1 tests-only merge using only the three
   adopter actions.
-- The positive canary merges with one registered seat and no human click; missing
-  registry, bad signature, wrong tree, missing content signer, GitHub-token
-  attestation, expiry, and quorum shortfall all fail closed. Self-review
-  prevention is not claimed.
+- The positive canary merges with one registered seat and no human click, under
+  an explicit conditional risk acceptance: R1 is tests-only, R2 requires two
+  reviewers before expansion, and hidden/verification compensate test bypass
+  but cannot prove a same operator did not control both author and reviewer.
+  Missing registry, bad signature, wrong tree, missing content signer,
+  GitHub-token attestation, expiry, and quorum shortfall all fail closed.
+  Self-review prevention is not claimed.
 - A stale permit and a replayed attestation are refused.
 - No factory App id, trustee, or fingerprint appears in the consumer tree and
   `root/self-hosted.json` is absent.
