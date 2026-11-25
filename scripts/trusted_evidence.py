@@ -394,15 +394,79 @@ def hidden_tests_payload(hidden: dict, *, head: str) -> dict:
     }
 
 
-def hidden_tests_required(environ: dict[str, str] | None = None) -> bool:
-    """Return True when the current environment must supply hidden-test evidence."""
+def hidden_tests_required(
+    environ: dict[str, str] | None = None, *, risk: str | None = None
+) -> bool:
+    """Return True when hidden-test evidence is mandatory.
 
+    R1 tests-only changes always require the main-controlled hidden oracle,
+    even outside CI. Environment-driven requirement remains the default for
+    other risk classes so R0 behavior is unchanged.
+    """
+
+    if risk is not None and str(risk).strip().upper() == "R1":
+        return True
     env = os.environ if environ is None else environ
     if env.get("CHANGE_HARNESS_REQUIRE_HIDDEN_TESTS", "").lower() in {"1", "true", "yes"}:
         return True
     return env.get("GITHUB_ACTIONS", "").lower() == "true" or env.get(
         "CI", ""
     ).lower() in {"1", "true", "yes"}
+
+
+R1_TEST_INTEGRITY_FIELDS = ("removed_test_ids", "weakened_test_ids")
+
+
+def validate_r1_oracle(
+    tests: dict, *, files: object, hidden: dict | None
+) -> list[str]:
+    """Fail closed when an R1 tests-only change reduces or omits the oracle.
+
+    The trusted test producer compares base and head test IDs and assertion
+    counts with AST only. This gate requires those integrity fields, rejects a
+    reported removal or weakening, rejects a committed deletion/rename of a
+    ``tests/`` file, and requires the main-controlled hidden-test verdict.
+    """
+
+    errors: list[str] = []
+    if not isinstance(tests, dict):
+        return ["R1 test evidence is missing"]
+    for key in R1_TEST_INTEGRITY_FIELDS:
+        value = tests.get(key)
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) for item in value
+        ):
+            errors.append(f"R1 test evidence {key} must be a list of strings")
+        elif value:
+            errors.append(f"R1 test evidence reports {key}: " + ", ".join(value))
+    if hidden is None:
+        errors.append("R1 change requires hidden test evidence")
+    if isinstance(files, list):
+        for item in files:
+            if not isinstance(item, dict):
+                continue
+            path = item.get("path")
+            status = item.get("status")
+            previous = item.get("previous_filename")
+            if not isinstance(status, str):
+                continue
+            if (
+                status[:1] == "D"
+                and isinstance(path, str)
+                and path.startswith("tests/")
+            ):
+                errors.append(f"R1 tests-only change deletes a test file: {path}")
+            if (
+                status[:1] in {"R", "C"}
+                and isinstance(previous, str)
+                and previous.startswith("tests/")
+                and not (isinstance(path, str) and path.startswith("tests/"))
+            ):
+                errors.append(
+                    "R1 tests-only change moves a test file out of tests/: "
+                    f"{previous} -> {path}"
+                )
+    return errors
 
 
 def load_hidden_tests(
@@ -1358,9 +1422,11 @@ def main() -> int:
     hidden_errors, hidden = load_hidden_tests(
         args.hidden_tests,
         head=args.head,
-        required=hidden_tests_required(),
+        required=hidden_tests_required(risk=risk),
     )
     errors.extend(hidden_errors)
+    if risk == "R1":
+        errors.extend(validate_r1_oracle(tests, files=files, hidden=hidden))
 
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     admission = None
