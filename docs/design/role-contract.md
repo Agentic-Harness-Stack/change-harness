@@ -25,12 +25,12 @@ Quorum and routing are **reviewer-only**.
 | Risk | Reviewers | Additional authority |
 |---|---|---|
 | R0 | 0 | verifier + adjudicator + merger |
-| R1 | 1 independent reviewer | verifier + adjudicator + merger |
+| R1 | 1 registered reviewer + hidden/verification | verifier + adjudicator + merger |
 | R2 | 2 independent reviewers | verifier + adjudicator + merger |
 | R3 | 2 independent reviewers | root authority via signed standing grant; per-change root only for C0-critical |
 | C0 | 0 | root approval; never auto-merge |
 
-Reviewer independence is defined **among reviewers only**. Two reviewers are independent when they differ in principal, seat, credential, and trust domain. Vendor, model-family, framework, and context claims are provenance-aware: a provider- or gateway-signed claim may count as supporting evidence, a framework-signed claim counts only when the framework is a trusted dependency, and a self-reported or unknown claim does not establish independence. A model or framework claim never relaxes the principal/seat/credential/trust-domain tuple.
+R1 deliberately does **not** claim pairwise/strong independence: one registered reviewer cannot prove that it is not the author, and author identity is out of scope. R1's independent assurance comes from hidden/verification evidence plus a registered reviewer. Strong independence starts at R2, where two reviewers must differ in principal, seat, credential, and trust domain. Vendor, model-family, framework, and context claims are provenance-aware: a provider- or gateway-signed claim may count as supporting evidence, a framework-signed claim counts only when the framework is a trusted dependency, and a self-reported or unknown claim does not establish independence. A model or framework claim never relaxes the principal/seat/credential/trust-domain tuple.
 
 There is no author-framework inequality requirement. The author's identity, vendor, model, framework, and context are not read by admission.
 

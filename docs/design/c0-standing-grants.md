@@ -53,7 +53,7 @@ The grant and quorum cover reviewer seats only. Author and fixer identity, vendo
 1. Add signed `root/standing-grants.json` + bundle.
 2. `trusted_evidence.py` verifies grant signature, scope, expiry, and seat quorum.
 3. Add reviewer checks for qianwen/workbuddy; store attestations in evidence.
-4. Extend false-result drills: no grant, expired grant, wrong path, duplicate reviewer principal/seat, same trust domain, an unproven vendor/model/framework claim, and an author/fixer identity used as a review input.
+4. Extend false-result drills: no grant, expired grant, wrong path, duplicate reviewer principal/seat, same trust domain, an unproven vendor/model/framework claim, and a GitHub token/App auth key presented as an attestation signature. Author/fixer identity is not a review input.
 5. Keep C0-critical root-only.
 6. Target decision: `docs/adr/0002-agent-native-authority.md`.
 

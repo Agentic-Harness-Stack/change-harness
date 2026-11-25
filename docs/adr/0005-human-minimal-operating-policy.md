@@ -24,7 +24,8 @@ Accepted by owner delegation on 2026-11-23 as the default operating policy. Root
 
 ### Root and grants
 
-- Root stays offline and threshold-capable (start 1-of-1, model 2-of-3).
+- Default root custody is managed with a separate OS principal/VM/TPM user-presence or external signer; the local agent must not be able to read or invoke it. If no independent secure area exists, the user explicitly chooses high-assurance offline/HSM or accepts a risk-labeled encrypted-file mode; there is no silent fallback to same-user storage.
+- Start 1-of-1; 2-of-3 threshold is an upgrade. Root appears only for onboarding, registry/trust-policy signing, revocation/freeze, and C0-critical; it is not in the per-PR CI path.
 - C0-critical: root per change (root, trust policy, signing keys, gate/verifier, agent permissions, required checks).
 - C0-scoped/R3: root-signed standing grant + independent reviewer quorum.
 - Grants carry paths, risk, seats, TTL, revocation epoch, and policy/evidence bindings.
@@ -35,7 +36,7 @@ Accepted by owner delegation on 2026-11-23 as the default operating policy. Root
 | Risk | Admission |
 |---|---|
 | R0 docs | deterministic evidence; no reviewers |
-| R1 tests-only | 1 independent signed reviewer + hidden tests |
+| R1 tests-only | 1 registered signed reviewer + hidden/verification tests; strong independence is not claimed |
 | R2 ordinary src | 2 independent signed reviewers + hidden tests + runtime evidence |
 | R3 sensitive | 2 independent signed reviewers + root-signed standing grant |
 | C0-scoped | grant + quorum; no per-PR human |
@@ -45,8 +46,10 @@ First target is R1 tests-only. R2/R3 remain closed until their prerequisites are
 
 ### Identity and attestation
 
-- One key/identity per agent or service; no shared agent secret.
+- One content-signing key/identity per reviewer seat; no shared agent secret. Default connector mode is agent-runtime-held signing (B) or external KMS/HSM/external signer (C). Tool-held multi-seat keys (A) are not a default; only an explicit, single-seat, user-informed mode.
 - Use DSSE + cosign key-based attestations for v0.1; keyless Fulcio/Rekor is deferred for offline/private deployments.
+- GitHub tokens and GitHub App authentication keys are not content-signing keys. "No second key" is true only when the connector exposes an independent content signer (hosted or OIDC-fed), and that capability must be verified from the connector's real interface; it must not be assumed.
+- Reviewer connector code is loaded only from a root-signed allowlist with digest/owner/version. Out-of-list connectors are rejected; connectors cannot merge, approve, or read another seat's key.
 - Root-signed reviewer seat registry binds principal, seat, vendor, model family, framework, context, and public key; these are reviewer claims, not author claims.
 - Attestations bind tree, base/head, policy digest, evidence digest, grant, verdict, and expiry.
 - Reviewer independence is among reviewers only: distinct principal, seat, credential, and trust domain. Vendor/model/framework/context claims are provenance-aware.
@@ -75,9 +78,9 @@ First target is R1 tests-only. R2/R3 remain closed until their prerequisites are
 
 ## Decided defaults
 
-- R1 scope: tests-only, one independent signed reviewer.
+- R1 scope: tests-only, one registered signed reviewer + hidden/verification; strong pairwise independence is not claimed.
 - Hidden tests: main-controlled hidden test directory/runner, not PR-writable; hidden-test changes are C0.
-- Reviewer roster: Kilo, Workbuddy, Qwen, Doubao, OpenClaw; one cosign key per agent; root-signed registry.
+- Reviewer roster: connector-selectable; one content-signing key per reviewer seat; root-signed registry. Kilo is a candidate only after its content-signing interface is verified; Workbuddy/Qwen/Doubao/OpenClaw remain candidates. Connectors are loaded from a root-signed allowlist.
 - Merge queue: provider-neutral serial candidate first; GitHub/GitLab are adapters.
 - C0-critical: root, trust policy, keys, gate/verifier, agent permissions, workflows; C0-scoped: root-signed grant + quorum.
 
