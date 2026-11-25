@@ -401,12 +401,12 @@
     {
       "id": "c0-gate-hidden",
       "description": "Hidden oracle files under gate/ are explicitly C0.",
-      "paths": ["gate/hidden/test_invariants.py"],
+      "paths": ["gate/admission-tests/test_invariants.py"],
       "expected": {
         "risk": "C0",
         "c0": true,
         "match": true,
-        "matched_paths": ["gate/hidden/test_invariants.py"]
+        "matched_paths": ["gate/admission-tests/test_invariants.py"]
       }
     },
     {

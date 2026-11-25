@@ -175,7 +175,7 @@ hidden_tests/
 ```
 
 The change-harness verdict workflow runs
-`scripts/hidden_tests.py --tests-dir gate/hidden --repo . --head "$HEAD"` and
+`scripts/run_admission_tests.py --tests-dir gate/admission-tests --repo . --head "$HEAD"` and
 compares the reported IDs with a manifest built from the trusted tree. A consumer
 deployment such as doc-harness may keep its own `hidden_tests/` path and must
 pass it explicitly. Treat the following as required before R1 enforcement:
@@ -327,7 +327,7 @@ record of what happened.
 | Per-agent `.pub` keys and `key_id` match | `keys/` + `agent_key_check.py` | yes |
 | Reviewer attestations (two seats) | agents | yes |
 | Quorum/admission verdict | `scripts/check_admission_inputs.py` | yes |
-| Hidden-test report | `scripts/hidden_tests.py` | yes |
+| Hidden-test report | `scripts/run_admission_tests.py` | yes |
 | Verification report | `scripts/verification_report.py` | yes |
 | Shadow reports for five to ten R1 PRs | shadow run | yes |
 | Permit, ledger event, merge commit | gate/merge path | yes |

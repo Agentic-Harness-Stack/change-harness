@@ -115,7 +115,7 @@ For development, `pip install -e .` then `make test`. The Makefile uses `python3
 
 ```text
 root/        constitutional trust anchors, authority, policy, gate pins (C0)
-gate/        main-controlled hidden oracle and production Node merge gate (C0)
+gate/        main-controlled admission tests and production Node merge gate (C0)
 spec/v0.1/   JSON schemas
 docs/        RFC, C0/root design, review findings, roadmap
 upstream/    upstream pins and compatibility notes

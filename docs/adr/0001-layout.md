@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted as the target layout; implementation is phased. The first Phase 1 slice moved the hidden oracle to `gate/hidden/` and the production Node gate to `gate/github/`; `src`, `scripts`, and `tests` layering remains in place until behavior extraction and the remaining C0 migration land. See `docs/design/repository-layout.md`.
+Accepted as the target layout; implementation is phased. The first Phase 1 slice moved the main-controlled admission tests to `gate/admission-tests/` and the production Node gate to `gate/github/`; `src`, `scripts`, and `tests` layering remains in place until behavior extraction and the remaining C0 migration land. See `docs/design/repository-layout.md`.
 
 ## Context
 
@@ -15,7 +15,7 @@ Target layout:
 ```text
 src/change_harness/{domain,ports,application,adapters,cli}
 gate/github/              # pinned production Node gate, package.json + tests
-gate/hidden/              # pinned main-controlled hidden oracle; never tests/
+gate/admission-tests/              # pinned main-controlled admission tests; never tests/
 scripts/{ci,ops/root,dev} # thin entrypoints only
 tests/{unit,contract,integration,workflows,package,e2e,fixtures} # PR-editable tests
 spec/{README.md,v0.1,conformance}
@@ -36,13 +36,13 @@ Rules:
 5. Keep `root/authority.yaml` and `root/apps.yaml` as root-owned config; only `*.example.*` moves to `examples/root`.
 6. Node production gates live in `gate/github`, never in a dev-only `tools/` tree.
 7. Do not create empty test directories; add the test target and fixtures first.
-8. Hidden oracle tests live in `gate/hidden/`; `tests/` is PR-editable and must never host them.
+8. Main-controlled admission tests live in `gate/admission-tests/`; `tests/` is PR-editable and must never host them.
 9. No microservices or multi-repository split for v0.1.
 
 ## Phases
 
 - Phase 0: truth/status/ADR/review registry; no file moves.
-- Phase 1: docs/tests/scripts boundaries; extract scripts into `src`; move Node gates with package/tests/pins; move the main-controlled oracle to `gate/hidden/`.
+- Phase 1: docs/tests/scripts boundaries; extract scripts into `src`; move Node gates with package/tests/pins; move the main-controlled admission tests to `gate/admission-tests/`.
 - Phase 2: `src` layering and root/examples separation; compatibility shims; regenerate pins and root signature.
 - Phase 3: packaging/community/CI hardening; install/demo/examples; only then claim community-ready.
 

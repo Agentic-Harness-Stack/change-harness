@@ -12,9 +12,9 @@ POLICY = REPO / "policies" / "change-harness.policy.json"
 
 
 class RepositoryLayoutTests(unittest.TestCase):
-    def test_hidden_oracle_lives_under_gate_not_tests(self) -> None:
-        self.assertTrue((REPO / "gate" / "hidden" / "test_invariants.py").is_file())
-        self.assertTrue((REPO / "gate" / "hidden" / "test_r1_guards.py").is_file())
+    def test_admission_tests_live_under_gate_not_tests(self) -> None:
+        self.assertTrue((REPO / "gate" / "admission-tests" / "test_invariants.py").is_file())
+        self.assertTrue((REPO / "gate" / "admission-tests" / "test_r1_guards.py").is_file())
         self.assertFalse((REPO / "hidden_tests").exists())
         self.assertFalse((REPO / "tests" / "hidden").exists())
 
@@ -28,7 +28,7 @@ class RepositoryLayoutTests(unittest.TestCase):
 
     def test_gate_paths_are_explicit_c0(self) -> None:
         policy = load_policy(POLICY)
-        for path in ("gate/hidden/test_invariants.py", "gate/github/merge_pr.mjs"):
+        for path in ("gate/admission-tests/test_invariants.py", "gate/github/merge_pr.mjs"):
             with self.subTest(path=path):
                 result = classify([path], policy)
                 self.assertEqual(result["risk"], "C0")

@@ -1,0 +1,16 @@
+# Verification profiles
+
+`profiles/*.json` map verification cadences and risk classes to named phases
+(commands, timeouts, optional JUnit paths). They are consumed by
+`src/change_harness/verification.py` and `scripts/verification_report.py`; they
+do not classify file paths.
+
+| File | Meaning |
+|---|---|
+| `change-harness.json` | This repository's self-verification profile. |
+| `doc-harness.json` | doc-harness R0 adopter profile. |
+| `doc-harness.r1.example.json` | R1 tests-only adopter profile; R2/R3 keep the full phase set. |
+| `doc-harness.example.json` / `zeren.example.json` | Copyable adopter examples. |
+
+The contract is `spec/v0.1/verification-profile.schema.json`. Path risk is
+configured separately in `policies/`.

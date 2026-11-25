@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-RUNNER = REPO / "scripts" / "hidden_test_runner.py"
+RUNNER = REPO / "scripts" / "admission_test_runner.py"
 
 PASSING = """\
 import unittest

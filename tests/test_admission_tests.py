@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from hidden_tests import (  # noqa: E402
+from run_admission_tests import (  # noqa: E402
     OutputParseError,
     parse_actual_ids,
     run_hidden_tests,
@@ -668,7 +668,7 @@ class HiddenTestsRunTests(unittest.TestCase):
 
 class HiddenChildEnvTests(unittest.TestCase):
     def test_child_env_is_an_explicit_allowlist(self) -> None:
-        import hidden_tests as module
+        import run_admission_tests as module
 
         helper = getattr(module, "_child_env", None)
         self.assertIsNotNone(helper, "hidden_tests must build a sanitized child env")

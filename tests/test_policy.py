@@ -120,7 +120,7 @@ class PolicyTests(unittest.TestCase):
             ".github/workflows/ci.yml",
             "root/authority.yaml",
             "scripts/policy_parity.py",
-            "gate/hidden/test_invariants.py",
+            "gate/admission-tests/test_invariants.py",
             "gate/github/merge_pr.mjs",
             "spec/schemas/v1/policy.json",
             "policies/change-harness.policy.json",

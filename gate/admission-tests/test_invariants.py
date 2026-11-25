@@ -126,8 +126,8 @@ class PolicyBoundaryTests(unittest.TestCase):
         self.assertEqual(decision["decision"], "ESCALATE")
         self.assertEqual(decision["matched_paths"], [])
 
-    def test_hidden_tests_are_c0(self) -> None:
-        path = "gate/hidden/test_invariants.py"
+    def test_admission_tests_are_c0(self) -> None:
+        path = "gate/admission-tests/test_invariants.py"
         decision = classify([path], _policy())
 
         self.assertEqual(decision["risk"], "C0")
