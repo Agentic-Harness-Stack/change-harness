@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -29,16 +28,11 @@ def load_module():
 
 
 def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
-    env = dict(os.environ)
-    src = str(REPO / "src")
-    existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = src + (os.pathsep + existing if existing else "")
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args],
         cwd=REPO,
         capture_output=True,
         text=True,
-        env=env,
         check=False,
     )
 
