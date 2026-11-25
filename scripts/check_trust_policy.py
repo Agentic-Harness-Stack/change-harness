@@ -78,6 +78,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/grants.py",
     "src/change_harness/identity.py",
     "src/change_harness/intoto.py",
+    "src/change_harness/keyless.py",
     "src/change_harness/ledger.py",
     "src/change_harness/merge_queue.py",
     "src/change_harness/permit.py",

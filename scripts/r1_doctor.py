@@ -374,6 +374,25 @@ def check_key_ids(
 ) -> tuple[str, str]:
     if loaded is None:
         return FAIL, "seat registry is unavailable; cannot check per-agent key ids"
+    bindings = list(loaded.bindings.values())
+    key_bindings = [binding for binding in bindings if binding.key_id is not None]
+    identity_bindings = [binding for binding in bindings if binding.identity is not None]
+
+    bad_identity = [
+        f"{binding.seat}/{binding.principal}"
+        for binding in identity_bindings
+        if not isinstance(binding.identity, str) or not binding.identity.strip()
+    ]
+    if bad_identity:
+        return FAIL, "binding(s) with empty identity: " + ", ".join(bad_identity)
+
+    if not key_bindings:
+        return (
+            PASS,
+            f"{len(identity_bindings)} binding(s) use keyless identities and "
+            "require no local public keys",
+        )
+
     if not keys_dir.is_dir():
         return FAIL, f"agent keys directory not found: {_display(keys_dir, base)}"
     key_files: dict[str, str] = {}
@@ -389,31 +408,34 @@ def check_key_ids(
         key_files[hashlib.sha256(data).hexdigest()] = path.name
     if not key_files:
         return FAIL, f"no .pub agent keys found in {_display(keys_dir, base)}"
-    missing: list[str] = []
     unresolved: list[str] = []
-    for (seat, principal), binding in sorted(loaded.bindings.items()):
-        if binding.key_id is None:
-            missing.append(f"{seat}/{principal}")
-        elif binding.key_id not in key_files:
-            unresolved.append(f"{seat}/{principal} -> {binding.key_id}")
-    if missing or unresolved:
-        issues: list[str] = []
-        if missing:
-            issues.append("binding(s) without key_id: " + ", ".join(missing))
-        if unresolved:
-            issues.append(
-                "key_id(s) without a matching .pub file: " + ", ".join(unresolved)
+    for binding in key_bindings:
+        if binding.key_id not in key_files:
+            unresolved.append(
+                f"{binding.seat}/{binding.principal} -> {binding.key_id}"
             )
-        return FAIL, "; ".join(issues)
+    if unresolved:
+        return (
+            FAIL,
+            "key_id(s) without a matching .pub file: " + ", ".join(unresolved),
+        )
     return (
         PASS,
-        f"{len(loaded.bindings)} binding(s) have distinct key_ids backed by "
-        f"{len(key_files)} public key file(s)",
+        f"{len(key_bindings)} key binding(s) backed by {len(key_files)} public "
+        f"key file(s); {len(identity_bindings)} keyless binding(s)",
     )
 
 
-def check_key_material(keys_dir: Path, base: Path) -> tuple[str, str]:
+def check_key_material(
+    keys_dir: Path, base: Path, loaded: Any | None = None
+) -> tuple[str, str]:
+    has_key_bindings = (
+        loaded is not None
+        and any(binding.key_id is not None for binding in loaded.bindings.values())
+    )
     if not keys_dir.is_dir():
+        if not has_key_bindings:
+            return PASS, "keyless deployment needs no local keys directory"
         return FAIL, f"agent keys directory not found: {_display(keys_dir, base)}"
     offenders: list[str] = []
     for path in sorted(keys_dir.iterdir()):
@@ -716,7 +738,9 @@ def run_doctor(
     status, reason = check_key_ids(loaded, keys_path, deployment_path)
     _add(checks, "key-ids", status, reason)
 
-    status, reason = check_key_material(keys_path, deployment_path)
+    status, reason = check_key_material(
+        keys_path, deployment_path, loaded
+    )
     _add(checks, "key-material", status, reason)
 
     status, reason = check_seats(loaded)

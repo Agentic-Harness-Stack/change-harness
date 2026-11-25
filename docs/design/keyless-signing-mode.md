@@ -1,6 +1,6 @@
 # Keyless Signing Mode (mode C via Sigstore)
 
-状态：设计 spec，未编码
+状态：已实现并经真实环境验证
 日期：2026-11-25
 
 ## 结论
@@ -27,13 +27,17 @@ mode C 的外部签名能力优先采用 Sigstore keyless，不自建 SoftHSM + 
 
 ### D1 信任材料采用 Sigstore-native bundle，不自创封装
 
-keyless 产物直接使用标准 Sigstore bundle：
+keyless 产物直接使用标准 Sigstore bundle。签名对象是 DSSE 的 PAE 字节，`cosign sign-blob` 对该字节做 blob 签名，bundle 的内容类型为 `messageSignature`（不是 `dsseEnvelope`）：
 
 - mediaType：`application/vnd.dev.sigstore.bundle.v0.3+json`
-- `verificationMaterial`：certificate、tlogEntries、timestampVerificationData
-- `dsseEnvelope`：标准 in-toto DSSE，单签名，payloadType 为 `application/vnd.in-toto+json`
+- 顶层 `messageSignature`：`messageDigest` 与 `signature`（base64 原始签名）
+- 顶层 `verificationMaterial`：`certificate.rawBytes`、`tlogEntries`、`timestampVerificationData`
 
-不在标准 DSSE envelope 内塞证书，也不自定义"envelope 加外挂字段"。Rekor 中 HashedRekord 的哈希是 `Hash(PAE(payloadType, payload))`，与现有 DSSE 的 PAE 口径一致。
+签名覆盖 PAE，而 PAE 已包含 payloadType、payload 与两者长度，因此类型混淆、拼接攻击与 payload 篡改都被签名约束，安全语义与原生 DSSE envelope 等价。选择 blob-over-PAE 而非 `dsseEnvelope` 是为了复用现有注入端口（signer 输入 PAE、输出 raw signature，见 D4），不重构 DSSE 层。
+
+Rekor 中条目的哈希是 `Hash(PAE(payloadType, payload))`，与现有 DSSE 的 PAE 口径一致。
+
+目标运行时对齐 cosign v3.x：v3 默认产出新格式 bundle，且修复了 v2 默认路径下 Rekor 条目校验的安全缺陷（补丁版本 v2.6.2/v3.0.4）。legacy bundle（顶层 `base64Signature`/`cert`）保留在线验证兼容，但 `--trusted-root` 仅支持新格式，因此离线场景必须使用新格式 bundle。
 
 ### D2 seat-registry 增加 identity 字段，与 key_id 互斥
 
@@ -129,16 +133,17 @@ def select_verifier(binding, ...):
 3. 离线 trusted-root 会过期，不更新会导致验证失败或信任陈旧根；需纳入供给层更新流程。
 4. keyless 依赖运行环境能取得 OIDC token，且网络可达 Fulcio/Rekor（离线模式除外）。
 
-## 待验证项
+## 验证结果（真实环境，2026-11-25）
 
-1. KeylessSigner 在真实 reviewer workflow 中产出的 bundle 与本设计字段完全一致。
-2. 离线模式用固定 trusted-root 验证 bundle，确认全程无网络请求。
-3. 现有 check_admission_inputs 加载 keyless binding 的端到端行为，确认 fail-closed 负例齐全。
+1. 真实 reviewer workflow（`ralf003/ch-keyless-poc`，cosign v3.1.5）产出新格式 bundle，证书 SAN 精确等于 workflow identity，正例 `Verified OK`。
+2. 离线验证：在无网络命名空间（`unshare -rn`，DNS 与外部连接均不可达）内，仅用 `--trusted-root trusted_root.json` 与 bundle 完成验证，结果为 True；不带 trusted-root 时因无法访问 TUF 失败，确认全程无网络。
+3. `check_admission_inputs` 加载 identity binding 的完整 evaluate 流程返回 `ok: True`；篡改 payload、错误 identity、破坏 bundle、缺失 bundle 四个负例均 fail-closed 拒绝。
+4. 实测中发现并修复一个真实缺陷：`_bundle_signature` 原路径只匹配虚构的嵌套 `base64Signature`，无法解析真实 cosign 输出的 `messageSignature.signature` 字符串；已扩展多格式提取，并在单元测试中加入真实 v3 与 legacy 格式用例。
 
 ## 实施顺序
 
-1. 扩展 seat-registry schema 与校验，支持 identity 与 key_id 互斥。
-2. 实现 KeylessSigner / KeylessVerifier 并补单元测试。
-3. 在测试仓库用真实 reviewer workflow 复跑，再接入 check_admission_inputs。
-4. 验证离线 trusted-root 路径。
-5. 在 Zeren 试点切换默认 keyless。
+1. 扩展 seat-registry schema 与校验，支持 identity 与 key_id 互斥。（已完成）
+2. 实现 KeylessSigner / KeylessVerifier 并补单元测试。（已完成）
+3. 在测试仓库用真实 reviewer workflow 复跑，再接入 check_admission_inputs。（已完成）
+4. 验证离线 trusted-root 路径。（已完成）
+5. 在 Zeren 试点切换默认 keyless。（待启动）

@@ -279,7 +279,8 @@ class BuildAttestationTests(unittest.TestCase):
         self.assertEqual(attestation.tree_sha, TREE)
         self.assertEqual(
             {field.name for field in dataclass_fields(Attestation)},
-            set(PAYLOAD_FIELDS) | {"signature", "key_id"},
+            set(PAYLOAD_FIELDS)
+            | {"signature", "key_id", "identity", "bundle"},
         )
 
     def test_signer_receives_exactly_one_pae_payload(self) -> None:

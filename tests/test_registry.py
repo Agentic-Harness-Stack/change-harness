@@ -155,14 +155,25 @@ class RegistryLoadingTests(unittest.TestCase):
         )
 
     def test_accepts_string_path(self) -> None:
-        path = self.write_json(document(binding()))
+        path = self.write_json(document(binding(key_id="key-a")))
         registry = load_seat_registry(str(path))
         self.assertIsNotNone(registry.binding_for("reviewer-1", "agent-alpha"))
 
-    def test_key_id_is_optional(self) -> None:
-        path = self.write_json(document(binding()))
+    def test_identity_replaces_key_id(self) -> None:
+        identity = (
+            "https://github.com/org/repo/.github/workflows/review.yml@refs/heads/main"
+        )
+        path = self.write_json(document(binding(identity=identity)))
         registry = load_seat_registry(path)
         self.assertEqual(dict(registry.key_ids), {})
+        loaded = registry.binding_for("reviewer-1", "agent-alpha")
+        assert loaded is not None
+        self.assertIsNone(loaded.key_id)
+        self.assertEqual(loaded.identity, identity)
+        self.assertEqual(
+            dict(registry.identities),
+            {("reviewer-1", "agent-alpha"): identity},
+        )
 
     def test_key_ids_are_read_only(self) -> None:
         path = self.write_json(document(binding(key_id="key-a")))
@@ -178,16 +189,18 @@ class RegistryLoadingTests(unittest.TestCase):
         assert loaded is not None
         self.assertEqual(loaded.key_id, "key-a")
 
-    def test_missing_key_id_is_allowed(self) -> None:
-        path = self.write_json(document(binding()))
+    def test_identities_are_read_only(self) -> None:
+        identity = (
+            "https://github.com/org/repo/.github/workflows/review.yml@refs/heads/main"
+        )
+        path = self.write_json(document(binding(identity=identity)))
         registry = load_seat_registry(path)
-        loaded = registry.binding_for("reviewer-1", "agent-alpha")
-        assert loaded is not None
-        self.assertIsNone(loaded.key_id)
-        self.assertEqual(dict(registry.key_ids), {})
+        self.assertIsInstance(registry.identities, MappingProxyType)
+        with self.assertRaises(TypeError):
+            registry.identities[("reviewer-1", "agent-alpha")] = "other"  # type: ignore[index]
 
     def test_exposes_version_and_epoch(self) -> None:
-        path = self.write_json(document(binding(), version=4, epoch=9))
+        path = self.write_json(document(binding(key_id="key-a"), version=4, epoch=9))
         registry = load_seat_registry(path)
         self.assertEqual(registry.version, 4)
         self.assertEqual(registry.epoch, 9)
@@ -348,12 +361,12 @@ class RegistrySignatureTests(unittest.TestCase):
         )
 
     def test_load_with_verifier_verifies_signature(self) -> None:
-        path = self.write(signed_document(binding(), key_id="root-key"))
+        path = self.write(signed_document(binding(key_id="seat-key"), key_id="root-key"))
         registry = load_seat_registry(path, test_verifier, known_key_ids={"root-key"})
         self.assertTrue(registry.signature_verified)
 
     def test_load_without_verifier_is_metadata_only(self) -> None:
-        path = self.write(signed_document(binding(), key_id="root-key"))
+        path = self.write(signed_document(binding(key_id="seat-key"), key_id="root-key"))
         registry = load_seat_registry(path)
         self.assertFalse(registry.signature_verified)
         self.assertEqual(registry.signature_key_id, "root-key")
@@ -363,7 +376,7 @@ class RegistrySignatureTests(unittest.TestCase):
             load_seat_registry(self.write(document(binding())), require_signature=True)
 
     def test_signed_registry_requires_a_verifier(self) -> None:
-        path = self.write(signed_document(binding(), key_id="root-key"))
+        path = self.write(signed_document(binding(key_id="seat-key"), key_id="root-key"))
         with self.assertRaises(SeatRegistryError):
             load_seat_registry(path, require_signature=True)
 
@@ -374,42 +387,42 @@ class RegistrySignatureTests(unittest.TestCase):
             load_seat_registry(self.write(document(binding())), test_verifier)
 
     def test_wrong_signature_fails_verification(self) -> None:
-        data = signed_document(binding(), key_id="root-key")
+        data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         with self.assertRaises(SeatRegistryError):
             verify_registry(data, lambda payload, signature: False)
 
     def test_tampered_binding_fails_verification(self) -> None:
-        data = signed_document(binding(), key_id="root-key")
+        data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         data["bindings"][0]["vendor"] = "vendor-evil"  # type: ignore[index]
         with self.assertRaises(SeatRegistryError):
             verify_registry(data, test_verifier)
 
     def test_tampered_signature_payload_fails_verification(self) -> None:
-        data = signed_document(binding(), key_id="root-key")
+        data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         data[SIGNATURE_FIELD]["payload"] = base64.b64encode(b"other").decode("ascii")  # type: ignore[index]
         with self.assertRaises(SeatRegistryError):
             verify_registry(data, test_verifier)
 
     def test_tampered_digest_fails_verification(self) -> None:
-        data = signed_document(binding(), key_id="root-key")
+        data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         data[SIGNATURE_FIELD]["digest"] = "sha256:" + "0" * 64  # type: ignore[index]
         with self.assertRaises(SeatRegistryError):
             verify_registry(data, test_verifier)
 
     def test_unknown_signature_key_id_fails(self) -> None:
-        data = signed_document(binding(), key_id="root-key")
+        data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         with self.assertRaises(SeatRegistryError):
             verify_registry(data, test_verifier, known_key_ids={"other-key"})
         with self.assertRaises(SeatRegistryError):
             verify_registry(data, {"other-key": test_verifier})
 
     def test_verifier_mapping_selects_by_key_id(self) -> None:
-        data = signed_document(binding(), key_id="root-key")
+        data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         registry = verify_registry(data, {"root-key": test_verifier})
         self.assertTrue(registry.signature_verified)
 
     def test_version_and_epoch_mismatch_fails(self) -> None:
-        data = signed_document(binding(), key_id="root-key", version=2, epoch=5)
+        data = signed_document(binding(key_id="seat-key"), key_id="root-key", version=2, epoch=5)
         verify_registry(data, test_verifier, expected_version=2, expected_epoch=5)
         with self.assertRaises(SeatRegistryError):
             verify_registry(data, test_verifier, expected_version=3)
@@ -419,13 +432,13 @@ class RegistrySignatureTests(unittest.TestCase):
             verify_registry(data, test_verifier, expected_version=0)
 
     def test_tampered_version_fails_even_with_matching_expectation(self) -> None:
-        data = signed_document(binding(), key_id="root-key", version=2)
+        data = signed_document(binding(key_id="seat-key"), key_id="root-key", version=2)
         data["version"] = 3
         with self.assertRaises(SeatRegistryError):
             verify_registry(data, test_verifier, expected_version=3)
 
     def test_rejects_malformed_signature_envelope(self) -> None:
-        good = signed_document(binding(), key_id="root-key")
+        good = signed_document(binding(key_id="seat-key"), key_id="root-key")
         cases: dict[str, object] = {
             "not-object": "signature",
             "missing-value": {key: value for key, value in good[SIGNATURE_FIELD].items() if key != "value"},  # type: ignore[index]
@@ -442,8 +455,8 @@ class RegistrySignatureTests(unittest.TestCase):
                     verify_registry(data, test_verifier)
 
     def test_canonical_bytes_and_digest_exclude_signature(self) -> None:
-        unsigned = document(binding(), version=2, epoch=4)
-        signed = signed_document(binding(), version=2, epoch=4)
+        unsigned = document(binding(key_id="seat-key"), version=2, epoch=4)
+        signed = signed_document(binding(key_id="seat-key"), version=2, epoch=4)
         self.assertEqual(canonical_registry_bytes(unsigned), canonical_registry_bytes(signed))
         self.assertEqual(registry_digest(unsigned), registry_digest(signed))
         self.assertTrue(registry_digest(unsigned).startswith("sha256:"))

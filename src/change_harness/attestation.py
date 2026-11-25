@@ -116,6 +116,8 @@ class Attestation:
     evidence_bundle_digest: str | None = None
     grant_id: str | None = None
     key_id: str | None = None
+    identity: str | None = None
+    bundle: Mapping[str, object] | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -147,6 +149,12 @@ class Attestation:
             _require_text(self.grant_id, "grant_id")
         if self.key_id is not None:
             _require_text(self.key_id, "key_id")
+        if self.identity is not None:
+            _require_text(self.identity, "identity")
+        if self.key_id is not None and self.identity is not None:
+            raise ValueError("key_id and identity are mutually exclusive")
+        if self.bundle is not None and not isinstance(self.bundle, Mapping):
+            raise ValueError("bundle must be a mapping")
 
 
 @dataclass(frozen=True)
@@ -158,12 +166,17 @@ class SeatBinding:
     framework: str
     context: str
     key_id: str | None = None
+    identity: str | None = None
 
     def __post_init__(self) -> None:
         for name in ("seat", "principal", "vendor", "model_family", "framework", "context"):
             _require_text(getattr(self, name), name)
         if self.key_id is not None:
             _require_text(self.key_id, "key_id")
+        if self.identity is not None:
+            _require_text(self.identity, "identity")
+        if self.key_id is not None and self.identity is not None:
+            raise ValueError("key_id and identity are mutually exclusive")
 
 
 @dataclass(frozen=True)
@@ -172,16 +185,22 @@ class SeatRegistry:
 
     def __post_init__(self) -> None:
         seen_key_ids: set[str] = set()
+        seen_identities: set[str] = set()
         for key, binding in self.bindings.items():
             if key != (binding.seat, binding.principal):
                 raise ValueError("registry key does not match binding")
-            if binding.key_id is None:
-                continue
-            if binding.key_id in seen_key_ids:
-                raise ValueError(
-                    "duplicate key_id for different seat/principal bindings"
-                )
-            seen_key_ids.add(binding.key_id)
+            if binding.key_id is not None:
+                if binding.key_id in seen_key_ids:
+                    raise ValueError(
+                        "duplicate key_id for different seat/principal bindings"
+                    )
+                seen_key_ids.add(binding.key_id)
+            if binding.identity is not None:
+                if binding.identity in seen_identities:
+                    raise ValueError(
+                        "duplicate identity for different seat/principal bindings"
+                    )
+                seen_identities.add(binding.identity)
 
     @classmethod
     def from_dict(cls, data: object) -> "SeatRegistry":
@@ -194,6 +213,9 @@ class SeatRegistry:
             key_id = raw.get("key_id")
             if "key_id" in raw:
                 _require_text(key_id, "key_id")
+            identity = raw.get("identity")
+            if "identity" in raw:
+                _require_text(identity, "identity")
             binding = SeatBinding(
                 seat=raw.get("seat", ""),
                 principal=raw.get("principal", ""),
@@ -202,6 +224,7 @@ class SeatRegistry:
                 framework=raw.get("framework", ""),
                 context=raw.get("context", ""),
                 key_id=key_id if isinstance(key_id, str) else None,
+                identity=identity if isinstance(identity, str) else None,
             )
             key = (binding.seat, binding.principal)
             if key in bindings:
@@ -494,10 +517,13 @@ def verify_quorum(
                 for name in ("vendor", "model_family", "framework", "context")
                 if getattr(attestation, name) != getattr(binding, name)
             ]
-            if binding.key_id is None:
-                if require_key_ids:
+            if binding.identity is not None:
+                if attestation.identity != binding.identity:
+                    mismatched.append("identity")
+            elif binding.key_id is not None:
+                if attestation.key_id != binding.key_id:
                     mismatched.append("key_id")
-            elif attestation.key_id != binding.key_id:
+            elif require_key_ids:
                 mismatched.append("key_id")
             if mismatched:
                 rejections.append(

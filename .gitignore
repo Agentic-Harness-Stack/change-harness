@@ -1,6 +1,7 @@
 # Secrets and keys
 *.pem
 !root/trustees.public.pem
+!tests/fixtures/keyless/test-cert.pem
 *.key
 *.p12
 *.pfx

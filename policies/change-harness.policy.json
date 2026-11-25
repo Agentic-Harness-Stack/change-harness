@@ -32,6 +32,7 @@
     "src/change_harness/intoto.py",
     "src/change_harness/dsse.py",
     "src/change_harness/identity.py",
+    "src/change_harness/keyless.py",
     "upstream/**",
     "pyproject.toml",
     "Makefile",

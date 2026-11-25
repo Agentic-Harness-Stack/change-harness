@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -330,6 +331,75 @@ class AgentKeyResolutionTests(unittest.TestCase):
         )
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["attestation_keys"], "per-agent")
+
+    def _identity_binding(self, identity: str) -> dict:
+        return {
+            "seat": "primary_reviewer",
+            "principal": "agent:alpha",
+            "vendor": "vendor-a",
+            "model_family": "model-a",
+            "framework": "framework-a",
+            "context": "ctx-a",
+            "identity": identity,
+        }
+
+    def test_per_seat_verifier_uses_keyless_identity(self) -> None:
+        identity = (
+            "https://github.com/owner/repo/.github/workflows/review.yml@refs/heads/main"
+        )
+        registry = seat_registry.verify_registry(
+            self._signed_registry(self._identity_binding(identity)), accept
+        )
+        captured: dict = {}
+
+        class FakeKeyless:
+            def __init__(self, expected_identity: str, **kwargs: object) -> None:
+                captured["identity"] = expected_identity
+                captured["kwargs"] = kwargs
+
+            def verify(self, att: Attestation) -> bool:
+                captured["attestation"] = att
+                return True
+
+        verifier = self.module.per_seat_attestation_verifier(
+            registry,
+            {},
+            lambda path: accept,
+            cosign="cosign-test",
+            oidc_issuer="issuer-x",
+        )
+        keyless_att = attestation(
+            identity=identity, key_id=None, bundle={"mediaType": "bundle"}
+        )
+        with patch.object(self.module, "KeylessVerifier", FakeKeyless):
+            self.assertTrue(verifier(keyless_att))
+        self.assertEqual(captured["identity"], identity)
+        self.assertEqual(captured["kwargs"]["oidc_issuer"], "issuer-x")
+        self.assertEqual(captured["kwargs"]["cosign"], "cosign-test")
+        self.assertIs(captured["attestation"], keyless_att)
+
+    def test_per_seat_verifier_keyless_failure_rejects(self) -> None:
+        identity = (
+            "https://github.com/owner/repo/.github/workflows/review.yml@refs/heads/main"
+        )
+        registry = seat_registry.verify_registry(
+            self._signed_registry(self._identity_binding(identity)), accept
+        )
+
+        class FakeKeyless:
+            def __init__(self, *_args: object, **_kwargs: object) -> None: ...
+
+            def verify(self, _att: Attestation) -> bool:
+                return False
+
+        verifier = self.module.per_seat_attestation_verifier(
+            registry, {}, lambda path: accept
+        )
+        keyless_att = attestation(
+            identity=identity, key_id=None, bundle={"mediaType": "bundle"}
+        )
+        with patch.object(self.module, "KeylessVerifier", FakeKeyless):
+            self.assertFalse(verifier(keyless_att))
 
     def _signed_registry(self, *bindings: dict) -> dict:
         document = {

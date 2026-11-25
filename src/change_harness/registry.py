@@ -44,7 +44,7 @@ DEFAULT_EPOCH = 0
 SIGNATURE_FIELD = "signature"
 
 _BINDING_FIELDS = ("seat", "principal", "vendor", "model_family", "framework", "context")
-_OPTIONAL_BINDING_FIELDS = ("key_id",)
+_OPTIONAL_BINDING_FIELDS = ("key_id", "identity")
 _TOP_LEVEL_FIELDS = frozenset(
     {"schema", "version", "epoch", "bindings", "description", SIGNATURE_FIELD}
 )
@@ -105,6 +105,7 @@ class LoadedSeatRegistry(SeatRegistry):
     """
 
     key_ids: Mapping[tuple[str, str], str] = field(default_factory=dict)
+    identities: Mapping[tuple[str, str], str] = field(default_factory=dict)
     version: int = DEFAULT_VERSION
     epoch: int = DEFAULT_EPOCH
     signature_key_id: str | None = None
@@ -121,6 +122,14 @@ class LoadedSeatRegistry(SeatRegistry):
         if supplied and supplied != derived:
             raise ValueError("key_ids do not match bindings")
         object.__setattr__(self, "key_ids", MappingProxyType(derived))
+        derived_identities = {
+            key: binding.identity
+            for key, binding in self.bindings.items()
+            if binding.identity is not None
+        }
+        object.__setattr__(
+            self, "identities", MappingProxyType(derived_identities)
+        )
 
 
 def _binding(raw: object, index: int) -> tuple[SeatBinding, str | None]:
@@ -138,7 +147,15 @@ def _binding(raw: object, index: int) -> tuple[SeatBinding, str | None]:
     key_id = None
     if "key_id" in raw:
         key_id = _text(raw["key_id"], f"binding {index} key_id")
+    identity = None
+    if "identity" in raw:
+        identity = _text(raw["identity"], f"binding {index} identity")
+    if (key_id is None) == (identity is None):
+        raise SeatRegistryError(
+            f"binding {index} must declare exactly one of key_id or identity"
+        )
     values["key_id"] = key_id
+    values["identity"] = identity
     return SeatBinding(**values), key_id
 
 
@@ -176,6 +193,7 @@ def _parse(
 ) -> tuple[
     list[SeatBinding],
     dict[tuple[str, str], str],
+    dict[tuple[str, str], str],
     int,
     int,
     dict[str, str] | None,
@@ -210,8 +228,10 @@ def _parse(
 
     bindings: list[SeatBinding] = []
     key_ids: dict[tuple[str, str], str] = {}
+    identities: dict[tuple[str, str], str] = {}
     seen: set[tuple[str, str]] = set()
     seen_key_ids: set[str] = set()
+    seen_identities: set[str] = set()
     for index, raw in enumerate(raw_bindings):
         binding, key_id = _binding(raw, index)
         key = (binding.seat, binding.principal)
@@ -224,7 +244,12 @@ def _parse(
                 raise SeatRegistryError(f"duplicate key_id: {key_id}")
             seen_key_ids.add(key_id)
             key_ids[key] = key_id
-    return bindings, key_ids, version, epoch, envelope
+        if binding.identity is not None:
+            if binding.identity in seen_identities:
+                raise SeatRegistryError(f"duplicate identity: {binding.identity}")
+            seen_identities.add(binding.identity)
+            identities[key] = binding.identity
+    return bindings, key_ids, identities, version, epoch, envelope
 
 
 def _payload_object(document: object) -> dict[str, Any]:
@@ -379,7 +404,7 @@ def verify_registry(
     verifier. When ``known_key_ids`` is supplied, the envelope key must be in it.
     """
 
-    bindings, key_ids, version, epoch, envelope = _parse(document)
+    bindings, key_ids, identities, version, epoch, envelope = _parse(document)
     if envelope is None:
         raise SeatRegistryError("seat registry signature is missing")
     key_id = envelope["key_id"]
@@ -414,6 +439,7 @@ def verify_registry(
     return LoadedSeatRegistry(
         {(binding.seat, binding.principal): binding for binding in bindings},
         key_ids,
+        identities,
         version=version,
         epoch=epoch,
         signature_key_id=key_id,
@@ -457,7 +483,7 @@ def load_seat_registry(
             expected_epoch=expected_epoch,
         )
 
-    bindings, key_ids, version, epoch, envelope = _parse(data)
+    bindings, key_ids, identities, version, epoch, envelope = _parse(data)
     if require_signature:
         if envelope is None:
             raise SeatRegistryError("seat registry signature is missing")
@@ -465,6 +491,7 @@ def load_seat_registry(
     return LoadedSeatRegistry(
         {(binding.seat, binding.principal): binding for binding in bindings},
         key_ids,
+        identities,
         version=version,
         epoch=epoch,
         signature_key_id=envelope["key_id"] if envelope is not None else None,
