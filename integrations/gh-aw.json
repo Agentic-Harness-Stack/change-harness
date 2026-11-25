@@ -1,0 +1,23 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "gh-aw",
+  "upstream": {
+    "repo": "github/gh-aw",
+    "pin": null,
+    "license": "MIT",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": "src/change_harness/gh_aw.py",
+  "tool": "tools/gh_aw",
+  "conformance": "spec/conformance/gh-aw/reviewer",
+  "examples": "examples/gh-aw",
+  "docs": [
+    "docs/adr/0008-gh-aw-agent-execution-adoption.md",
+    "docs/design/gh-aw-integration.md",
+    "docs/operations/gh-aw-adoption.md",
+    "docs/operations/gh-aw-ecs.md"
+  ],
+  "status": "phase-0",
+  "notes": "Execution substrate only. gh-aw approvals, merge-pull-request, check-runs, and detection outputs are evidence inputs, never admission authority. A production upstream pin is still pending."
+}

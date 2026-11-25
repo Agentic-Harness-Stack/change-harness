@@ -15,5 +15,6 @@
 - [R1 live admission](r1-live-admission.md)
 - [gh-aw integration](gh-aw-integration.md)
 - [Repository layout boundaries](repository-layout.md)
+- [Third-party integration registry](../integrations/README.md)
 
 Historical reviews and smoke reports belong in `docs/reviews/` or `docs/shadow/`, not here.
