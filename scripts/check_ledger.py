@@ -47,6 +47,9 @@ def verify_anchors(
     """Anchor merge events to commits that exist, are reachable, and match the tree."""
 
     errors: list[str] = []
+    present = _git(git, repo, "rev-parse", "--verify", f"{branch}^{{commit}}", runner=runner)
+    if getattr(present, "returncode", 1) != 0:
+        return [f"branch {branch} is not available in the repository"]
     for index, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
             continue
