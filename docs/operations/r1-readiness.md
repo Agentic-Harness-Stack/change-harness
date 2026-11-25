@@ -76,3 +76,4 @@ submitter side unless noted.
 | `unittest machinery was modified` | a test patched `unittest`, `builtins.__import__`, or `sys.exit` | remove the patch; the gate will not read a forged run |
 | `line N prev does not match the preceding text` | the ledger file was edited or reordered | restore the file; the ledger is append-only |
 | `permit check_run_id does not match the published verdict` | the permit was issued for a different check-run | re-issue the permit for the current verdict |
+| `trusted tests failed` with no failing test named | the trusted suite exceeded its time budget on a loaded runner | the run now allows 900s; if it still trips, inspect the `trusted-tests` artifact for the recorded duration before changing the budget again |
