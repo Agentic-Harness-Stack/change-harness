@@ -14,6 +14,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
+HAVE_NACL = importlib.util.find_spec("nacl") is not None
 
 
 def load_tool(name: str, relative: str):
@@ -362,6 +363,7 @@ class SubjectMismatchTests(unittest.TestCase):
         attest.verify_subject(attest.validate_claim(claim), context_value())
 
 
+@unittest.skipUnless(HAVE_NACL, "PyNaCl is an optional signer dependency")
 class BuildAttestationTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -506,6 +508,7 @@ class TrustedContextTests(unittest.TestCase):
                     context_value(**overrides)
 
 
+@unittest.skipUnless(HAVE_NACL, "PyNaCl is an optional signer dependency")
 class SignerTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -579,6 +582,7 @@ class SignerTests(unittest.TestCase):
             attest.load_test_signer(env_name=attest.TEST_KEY_ENV, environ={})
 
 
+@unittest.skipUnless(HAVE_NACL, "PyNaCl is an optional signer dependency")
 class CliTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

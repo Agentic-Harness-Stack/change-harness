@@ -141,9 +141,11 @@ def _load_json(path: Path) -> Any:
 
 def _sha256_variants(path: Path) -> set[str]:
     raw = path.read_bytes()
+    lf = raw.replace(b"\r\n", b"\n")
     return {
         "sha256:" + hashlib.sha256(raw).hexdigest(),
-        "sha256:" + hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest(),
+        "sha256:" + hashlib.sha256(lf).hexdigest(),
+        "sha256:" + hashlib.sha256(lf.replace(b"\n", b"\r\n")).hexdigest(),
     }
 
 
