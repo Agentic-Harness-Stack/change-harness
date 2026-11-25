@@ -1,4 +1,4 @@
-# Reusable consumer verdict preview for Change Harness.
+﻿# Reusable consumer verdict preview for Change Harness.
 #
 # The consumer caller triggers this from workflow_run after change-harness-pr
 # succeeds. In shadow mode it publishes an advisory check named
@@ -6,8 +6,13 @@
 # refused: a required verdict must come from the dedicated trusted App wiring,
 # not from the repository GITHUB_TOKEN.
 #
-# Inputs mirror change-harness-pr.yml:
-#   mode, autonomy, profile, runner
+# For autonomy R1 the advisory path also requires the consumer's verification
+# report artifact (default: change-harness-verification). The report must be
+# valid, passing, signed where the consumer supplies a signature bundle, and
+# bound to the triggering head, head tree, and the base profile. R0 behaviour
+# is unchanged: no verification report is required.
+#
+# Inputs mirror change-harness-pr.yml, plus the report artifact name.
 name: change-harness-verdict
 
 on:
@@ -33,6 +38,11 @@ on:
         required: false
         type: string
         default: '["ubuntu-latest"]'
+      verification_report:
+        description: artifact name carrying the verification report for R1
+        required: false
+        type: string
+        default: change-harness-verification
 
 permissions:
   contents: read
@@ -79,21 +89,102 @@ jobs:
             echo "run $RUN_ID is not associated with a pull request" >&2
             exit 1
           fi
-          HEAD_SHA=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR" \
-            | jq -r '.head.sha')
-          if [ -z "$HEAD_SHA" ]; then
-            echo "could not resolve the PR head" >&2
+          PR_JSON=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/pulls/$PR")
+          HEAD_SHA=$(echo "$PR_JSON" | jq -r '.head.sha')
+          BASE_SHA=$(echo "$PR_JSON" | jq -r '.base.sha')
+          if [ -z "$HEAD_SHA" ] || [ -z "$BASE_SHA" ]; then
+            echo "could not resolve the PR head or base" >&2
             exit 1
           fi
           echo "pr=$PR" >> "$GITHUB_OUTPUT"
           echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Refuse the enforce preview
         if: inputs.mode == 'enforce'
         run: |
           echo "enforce requires the full trusted verdict workflow and a dedicated GitHub App; this consumer preview refuses to mint a required verdict from GITHUB_TOKEN." >&2
           exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: inputs.mode == 'shadow' && inputs.autonomy == 'R1'
+        with:
+          repository: Agentic-Harness-Stack/change-harness
+          ref: ${{ github.job_workflow_sha }}
+          path: .change-harness
+          persist-credentials: false
+
+      - name: Require and verify the R1 verification report
+        if: inputs.mode == 'shadow' && inputs.autonomy == 'R1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ steps.target.outputs.head }}
+          BASE_SHA: ${{ steps.target.outputs.base }}
+          PROFILE: ${{ inputs.profile }}
+          ARTIFACT_NAME: ${{ inputs.verification_report }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/verification" "$RUNNER_TEMP/preflight"
+          ARTIFACT_ID=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            | jq -r --arg name "$ARTIFACT_NAME" '.artifacts[] | select(.name==$name) | .id' | head -1)
+          if [ -z "$ARTIFACT_ID" ]; then
+            echo "R1 requires a '$ARTIFACT_NAME' verification report artifact" >&2
+            exit 1
+          fi
+          curl -fsSL -L -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" \
+            -o "$RUNNER_TEMP/verification.zip"
+          unzip -q -o "$RUNNER_TEMP/verification.zip" -d "$RUNNER_TEMP/verification"
+          REPORT=$(find "$RUNNER_TEMP/verification" -type f -name '*.json' | sort | head -1)
+          if [ -z "$REPORT" ]; then
+            echo "the verification report artifact contains no JSON report" >&2
+            exit 1
+          fi
+
+          PREFLIGHT_ID=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            | jq -r '.artifacts[] | select(.name=="change-harness-preflight") | .id' | head -1)
+          curl -fsSL -L -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$PREFLIGHT_ID/zip" \
+            -o "$RUNNER_TEMP/preflight.zip"
+          unzip -q -o "$RUNNER_TEMP/preflight.zip" -d "$RUNNER_TEMP/preflight"
+          PREFLIGHT=$(find "$RUNNER_TEMP/preflight" -type f -name '*.json' | sort | head -1)
+          if [ -z "$PREFLIGHT" ]; then
+            echo "the preflight artifact contains no JSON report" >&2
+            exit 1
+          fi
+          if [ "$(jq -r '.head // empty' "$PREFLIGHT")" != "$HEAD_SHA" ]; then
+            echo "the preflight report is not bound to the triggering head" >&2
+            exit 1
+          fi
+
+          PROFILE_FILE="$RUNNER_TEMP/base-profile.json"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/$PROFILE?ref=$BASE_SHA" \
+            | jq -r '.content' | tr -d '\n' | base64 -d > "$PROFILE_FILE"
+          TREE_SHA=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/git/commits/$HEAD_SHA" | jq -r '.tree.sha')
+          if [ -z "$TREE_SHA" ]; then
+            echo "could not resolve the head tree" >&2
+            exit 1
+          fi
+          RISK=$(jq -r '.risk // empty' "$REPORT")
+          if [ -z "$RISK" ]; then
+            echo "the verification report has no risk" >&2
+            exit 1
+          fi
+          python3 .change-harness/scripts/verification_report.py --verify \
+            --report "$REPORT" \
+            --profile "$PROFILE_FILE" \
+            --cadence verify \
+            --risk "$RISK" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --tree "$TREE_SHA" \
+            --require-artifact-digest
 
       - name: Publish the advisory shadow check
         if: inputs.mode == 'shadow'

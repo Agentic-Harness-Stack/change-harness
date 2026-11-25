@@ -28,12 +28,15 @@ GATE_SCRIPT_FILES = (
     "scripts/check_admission_inputs.py",
     "scripts/check_workflow_boundaries.py",
     "scripts/check_trust_policy.py",
+    "scripts/consumer_init.py",
     "scripts/ci_evidence.py",
     "scripts/diff_paths.py",
     "scripts/doctor.py",
+    "scripts/fake_reviewer.py",
     "scripts/hidden_tests.py",
     "scripts/inspect_artifact.py",
     "scripts/init_consumer_root.py",
+    "scripts/install_ecs_runner.py",
     "scripts/permit_issue.py",
     "scripts/permit_sign.py",
     "scripts/permit_verify.py",
@@ -94,6 +97,8 @@ GATE_R2_ALLOWLIST = (
 )
 
 GATE_WORKFLOW_FILES = (
+    ".github/workflows/change-harness-pr.yml",
+    ".github/workflows/change-harness-verdict.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/evidence.yml",
     ".github/workflows/policy-shadow.yml",
