@@ -106,7 +106,7 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 
 ```text
 root/        宪法/信任锚、authority、policy、gate pins（C0）
-gate/        主控 hidden oracle 与生产 Node merge gate（C0）
+gate/        主控 admission tests 与生产 Node merge gate（C0）
 spec/v0.1/   JSON Schema
 docs/        RFC、C0/root 设计、review findings、roadmap
 upstream/    上游 pins 与兼容性记录

@@ -56,7 +56,7 @@ from change_harness.test_manifest import (
 
 REPORT_SCHEMA = "change-harness/hidden-tests/v0.1"
 _ZERO_DIGEST = "sha256:" + "0" * 64
-_RUN_DIR_NAME = ".hidden_tests"
+_RUN_DIR_NAME = ".admission-tests"
 _FORBIDDEN_TEST_ROOTS = frozenset({"tests", ".git"})
 _RESULT_LINE = re.compile(
     r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)(?:\s+\.\.\..*)?$"
@@ -794,7 +794,7 @@ def run_hidden_tests(
     repo: str | Path,
     head: str,
     out: str | Path,
-    tests_dir: str | Path = "gate/hidden",
+    tests_dir: str | Path = "gate/admission-tests",
     python: str = sys.executable,
     timeout: float = 300.0,
 ) -> dict:
@@ -878,7 +878,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="hidden-tests")
     parser.add_argument(
         "--tests-dir",
-        default="gate/hidden",
+        default="gate/admission-tests",
         help="main-controlled hidden test directory inside --repo",
     )
     parser.add_argument(
