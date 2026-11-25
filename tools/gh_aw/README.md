@@ -1,6 +1,14 @@
-# gh-aw Phase-0 tools
+# gh-aw tools
 
-- `check_workflow.py`: static, dependency-free guard for keyless gh-aw reviewer sources.
-- It is intentionally not a YAML parser; it fails closed on merge/PR-write/APPROVE/secrets/write permissions/check-name takeover.
-- It does not install, compile, sign, or run gh-aw.
-- C0/root approval is required before using gh-aw in a gate path.
+- `check_workflow.py`: static, dependency-free guard for keyless gh-aw reviewer
+  sources and the main-controlled attestation template.
+- It is intentionally not a YAML parser; it fails closed on merge/PR-write/
+  APPROVE/PR-head/secrets/write permissions/check-name takeover.
+- `attest.py`: reference main-controlled signer helper. It validates an
+  untrusted reviewer claim, checks subject/run/lock inputs, and signs a
+  deterministic DSSE attestation with an ephemeral test key.
+- `attest.py` refuses production key names, PEM/cosign key material, and keys
+  under `root/`; it never uses the network, merges, writes a pull request, or
+  approves.
+- Neither tool installs or compiles gh-aw. C0/root approval is required before
+  using gh-aw in a gate path.

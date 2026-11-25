@@ -1,0 +1,127 @@
+# Template: main-controlled gh-aw attestation signer.
+#
+# Copy this file to .github/workflows/gh-aw-attest.yml only after the ADR and
+# C0/root approval. It is a template, not an active workflow.
+#
+# The PR-triggered reviewer is keyless and read-only. This signer is the only
+# job that signs, and it runs from the default branch in the protected
+# `admission` environment. It never checks out a PR head, never executes PR
+# code, and never merges, writes a pull request, or approves.
+#
+# Template-only key handling: the step below creates an ephemeral Ed25519 test
+# seed so the helper wiring is runnable in a sandbox. Production must replace
+# that step with the protected environment/KMS/HSM signer. Never commit, log,
+# or pass production key material into this file or into agent context.
+
+name: gh-aw-attest
+
+on:
+  workflow_run:
+    workflows: ["doc-harness-reviewer"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  attest:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: admission
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout the default branch only
+        uses: actions/checkout@<40-hex-pin>
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Install the pinned change-harness signer
+        run: |
+          python3 -m pip install --require-hashes -r requirements/attest.lock
+
+      - name: Derive workflow, lock, policy, and seat registry digests
+        id: digests
+        # These files come from the default-branch checkout above. A PR cannot
+        # change them in this job.
+        run: |
+          workflow=".github/workflows/doc-harness-reviewer.md"
+          lock=".github/workflows/doc-harness-reviewer.lock.yml"
+          policy="policies/change-harness.policy.json"
+          registry="root/seat-registry.json"
+          echo "workflow_digest=sha256:$(sha256sum "$workflow" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "lock_digest=sha256:$(sha256sum "$lock" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "policy_digest=sha256:$(sha256sum "$policy" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "seat_registry_digest=sha256:$(sha256sum "$registry" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Download the untrusted reviewer claim
+        uses: actions/download-artifact@<40-hex-pin>
+        with:
+          name: reviewer-output
+          path: ${{ runner.temp }}/gh-aw-claim
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: TEMPLATE ONLY - create an ephemeral test signing seed
+        # Replace this step with the protected environment/KMS/HSM signer.
+        # The seed is random, discarded with the runner, and never logged.
+        run: |
+          python3 - <<'PY'
+          import os
+          path = os.path.join(os.environ["RUNNER_TEMP"], "gh-aw-attest.seed")
+          with open(path, "wb") as handle:
+              handle.write(os.urandom(32))
+          os.chmod(path, 0o600)
+          PY
+
+      - name: Validate the claim and sign the derived attestation
+        # The remaining CHANGE_HARNESS_* values are placeholders for data the
+        # trusted resolver derives from workflow_run/API/git and the root-signed
+        # seat registry. Never populate them from PR-controlled input.
+        env:
+          CHANGE_HARNESS_TEST_SIGNING_KEY: ${{ runner.temp }}/gh-aw-attest.seed
+          PYTHONPATH: src
+        run: |
+          python3 tools/gh_aw/attest.py \
+            --claim "$RUNNER_TEMP/gh-aw-claim/reports/reviewer-output.json" \
+            --out "$RUNNER_TEMP/gh-aw-attestation.json" \
+            --test-key-env CHANGE_HARNESS_TEST_SIGNING_KEY \
+            --repo "${{ github.event.workflow_run.repository.full_name }}" \
+            --change-id "pr-${{ github.event.workflow_run.pull_requests[0].number }}" \
+            --pr-number "${{ github.event.workflow_run.pull_requests[0].number }}" \
+            --base-sha "${{ github.event.workflow_run.pull_requests[0].base.sha }}" \
+            --head-sha "${{ github.event.workflow_run.head_sha }}" \
+            --tree-sha "${{ vars.CHANGE_HARNESS_TRUSTED_TREE_SHA }}" \
+            --run-id "${{ github.event.workflow_run.id }}" \
+            --run-attempt "${{ github.event.workflow_run.run_attempt }}" \
+            --workflow-ref "${{ github.event.workflow_run.workflow_ref }}" \
+            --event-name "${{ github.event.workflow_run.event }}" \
+            --workflow-digest "${{ steps.digests.outputs.workflow_digest }}" \
+            --lock-digest "${{ steps.digests.outputs.lock_digest }}" \
+            --policy-digest "${{ steps.digests.outputs.policy_digest }}" \
+            --seat-registry-digest "${{ steps.digests.outputs.seat_registry_digest }}" \
+            --seat "${{ vars.CHANGE_HARNESS_SEAT }}" \
+            --principal "${{ vars.CHANGE_HARNESS_PRINCIPAL }}" \
+            --vendor "${{ vars.CHANGE_HARNESS_VENDOR }}" \
+            --model-family "${{ vars.CHANGE_HARNESS_MODEL_FAMILY }}" \
+            --framework "${{ vars.CHANGE_HARNESS_FRAMEWORK }}" \
+            --context "${{ vars.CHANGE_HARNESS_CONTEXT }}" \
+            --model-claim "${{ vars.CHANGE_HARNESS_MODEL_CLAIM }}" \
+            --model-provenance "${{ vars.CHANGE_HARNESS_MODEL_PROVENANCE }}" \
+            --detection-disposition "${{ vars.CHANGE_HARNESS_DETECTION }}" \
+            --issued-at "${{ vars.CHANGE_HARNESS_ISSUED_AT }}" \
+            --expires-at "${{ vars.CHANGE_HARNESS_EXPIRES_AT }}" \
+            --nonce "${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}"
+
+      - name: Upload the signed attestation artifact
+        uses: actions/upload-artifact@<40-hex-pin>
+        with:
+          name: gh-aw-attestation
+          path: ${{ runner.temp }}/gh-aw-attestation.json
+          retention-days: 7
