@@ -36,7 +36,6 @@ _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 DEFAULT_ADMISSION_PROFILE = (
     Path(__file__).resolve().parents[1] / "profiles" / "change-harness.json"
 )
-SHADOW_AUTHOR = "service:change-harness"
 LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
 
@@ -676,7 +675,6 @@ def admission_shadow(
         profile: VerificationProfile = load_profile(profile_path)
         request = AdmissionRequest(
             risk=risk,
-            author=SHADOW_AUTHOR,
             base_sha=base,
             head_sha=head,
             tree_sha=tree,
@@ -818,11 +816,8 @@ _QUORUM_POLICY_FIELDS = (
 
 def load_quorum_policy(
     path: Path | str,
-    *,
-    author: str,
-    fixers: Iterable[str] = (),
 ) -> tuple[list[str], QuorumPolicy | None]:
-    """Load a quorum policy, binding the author and fixers from trusted CLI input."""
+    """Load a reviewer-only quorum policy from trusted CLI input."""
 
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
@@ -830,10 +825,7 @@ def load_quorum_policy(
         return [f"quorum policy invalid: {exc}"], None
     if not isinstance(data, dict):
         return ["quorum policy must be a JSON object"], None
-    unknown = sorted(set(data) - set(_QUORUM_POLICY_FIELDS) - {
-        "author_principal",
-        "fixer_principals",
-    })
+    unknown = sorted(set(data) - set(_QUORUM_POLICY_FIELDS))
     if unknown:
         return [f"quorum policy has unknown fields: {', '.join(unknown)}"], None
     values: dict[str, object] = {
@@ -845,11 +837,7 @@ def load_quorum_policy(
         {name: data[name] for name in _QUORUM_POLICY_FIELDS if name in data}
     )
     try:
-        policy = QuorumPolicy(
-            author_principal=author,
-            fixer_principals=tuple(fixers),
-            **values,  # type: ignore[arg-type]
-        )
+        policy = QuorumPolicy(**values)  # type: ignore[arg-type]
     except (TypeError, ValueError) as exc:
         return [f"quorum policy invalid: {exc}"], None
     return [], policy
@@ -969,8 +957,6 @@ def admission_gate(
     paths: list[str],
     policy: dict,
     now: datetime | str,
-    author: str,
-    fixers: Iterable[str] = (),
     attestations: Iterable[Attestation] = (),
     registry: SeatRegistry | None = None,
     quorum_policy: QuorumPolicy | None = None,
@@ -1005,8 +991,6 @@ def admission_gate(
     attestation_items = tuple(attestations)
     if not attestation_items:
         failures.append(f"{normalized} gate admission requires reviewer attestations")
-    if not isinstance(author, str) or not author.strip():
-        failures.append("author is required for a gate admission")
     if failures:
         return _admission_error(normalized, failures)
 
@@ -1019,8 +1003,6 @@ def admission_gate(
                 artifact_digest = value
         request = AdmissionRequest(
             risk=normalized,
-            author=author.strip(),
-            fixers=tuple(fixers),
             base_sha=base,
             head_sha=head,
             tree_sha=tree,
@@ -1131,8 +1113,6 @@ def main() -> int:
     parser.add_argument("--attestations", type=Path)
     parser.add_argument("--quorum-policy", type=Path)
     parser.add_argument("--attestation-public-keys-dir", type=Path)
-    parser.add_argument("--author")
-    parser.add_argument("--fixer", action="append", default=[])
     parser.add_argument("--cosign", default="cosign")
     parser.add_argument("--out-evidence", required=True, type=Path)
     parser.add_argument("--out-report", required=True, type=Path)
@@ -1308,15 +1288,10 @@ def main() -> int:
                     args.attestations
                 )
                 gate_errors.extend(attestation_errors)
-                if args.author:
-                    policy_errors, quorum_policy_obj = load_quorum_policy(
-                        args.quorum_policy,
-                        author=args.author,
-                        fixers=args.fixer,
-                    )
-                    gate_errors.extend(policy_errors)
-                else:
-                    gate_errors.append("--author is required for a non-R0 admission")
+                policy_errors, quorum_policy_obj = load_quorum_policy(
+                    args.quorum_policy
+                )
+                gate_errors.extend(policy_errors)
                 if args.attestation_public_keys_dir is None:
                     gate_errors.append(
                         "--attestation-public-keys-dir is required for "
@@ -1341,8 +1316,6 @@ def main() -> int:
                     paths=paths,
                     policy=policy,
                     now=now,
-                    author=args.author or "",
-                    fixers=tuple(args.fixer),
                     attestations=attestations,
                     registry=registry,
                     quorum_policy=quorum_policy_obj,

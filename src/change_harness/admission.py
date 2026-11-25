@@ -43,15 +43,6 @@ def _sha(value: object, name: str) -> str:
     return value
 
 
-def _texts(value: object, name: str) -> tuple[str, ...]:
-    if isinstance(value, (str, bytes)) or not isinstance(value, Iterable):
-        raise ValueError(f"{name} must be an iterable")
-    items = tuple(_text(item, name) for item in value)
-    if len(set(items)) != len(items):
-        raise ValueError(f"{name} must be unique")
-    return items
-
-
 @dataclass(frozen=True)
 class AdmissionRequest:
     """A provider-neutral request for an admission decision.
@@ -62,8 +53,6 @@ class AdmissionRequest:
     """
 
     risk: str
-    author: str
-    fixers: tuple[str, ...] = ()
     base_sha: str = _MISSING
     head_sha: str = _MISSING
     tree_sha: str = _MISSING
@@ -88,8 +77,6 @@ class AdmissionRequest:
         if risk not in RISKS:
             raise ValueError(f"unknown risk: {self.risk!r}")
         object.__setattr__(self, "risk", risk)
-        object.__setattr__(self, "author", _text(self.author, "author"))
-        object.__setattr__(self, "fixers", _texts(self.fixers, "fixer"))
         object.__setattr__(self, "base_sha", _sha(self.base_sha, "base_sha"))
         object.__setattr__(self, "head_sha", _sha(self.head_sha, "head_sha"))
         object.__setattr__(self, "tree_sha", _sha(self.tree_sha, "tree_sha"))
@@ -207,12 +194,7 @@ def _run_quorum(
         return None, failures
 
     required_seats = max(quorum_policy.required_seats, role_plan.required_reviewers)
-    policy = replace(
-        quorum_policy,
-        required_seats=required_seats,
-        author_principal=request.author,
-        fixer_principals=request.fixers,
-    )
+    policy = replace(quorum_policy, required_seats=required_seats)
     change_id, repo = _subject(attestations, request.head_sha)
     try:
         result = verify_quorum(
@@ -374,8 +356,6 @@ def admit(
 
     role_plan = route_change(
         request.risk,
-        author=request.author,
-        fixers=request.fixers,
         available_reviewers=available_reviewers,
     )
     attestation_items = tuple(attestations)
@@ -475,8 +455,6 @@ def _fail_closed(
     routing_risk = risk if risk in RISKS else request.risk
     role_plan = route_change(
         routing_risk,
-        author=request.author,
-        fixers=request.fixers,
         available_reviewers=available_reviewers,
     )
     return AdmissionDecision(

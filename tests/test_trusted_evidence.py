@@ -827,8 +827,6 @@ def _test_quorum() -> QuorumPolicy:
         require_distinct_model_family=True,
         require_distinct_framework=True,
         require_distinct_context=True,
-        author_principal="author",
-        fixer_principals=(),
     )
 
 
@@ -874,7 +872,6 @@ class AdmissionGateTests(unittest.TestCase):
         quorum_policy: QuorumPolicy | None = None,
         verification: dict | None = None,
         registry_verified: bool = True,
-        author: str = "author",
         signature_verifier=_test_signature,
     ) -> dict:
         if attestations is None:
@@ -892,7 +889,6 @@ class AdmissionGateTests(unittest.TestCase):
             paths=self.paths,
             policy=self.policy,
             now=NOW,
-            author=author,
             attestations=attestations,
             registry=registry,
             quorum_policy=quorum_policy or _test_quorum(),
@@ -941,7 +937,7 @@ class AdmissionGateTests(unittest.TestCase):
             any("verification" in reason for reason in record["reasons"])
         )
 
-    def test_r1_self_review_is_rejected(self) -> None:
+    def test_r1_author_like_registered_reviewer_passes(self) -> None:
         author = _test_attestation(
             self.policy,
             paths=self.paths,
@@ -952,16 +948,9 @@ class AdmissionGateTests(unittest.TestCase):
         record = self.run_gate(
             attestations=(author,),
             registry=_test_registry(author),
-            author="author",
         )
 
-        self.assertFalse(record["ok"])
-        self.assertTrue(
-            any(
-                "self" in reason or "shortfall" in reason
-                for reason in record["reasons"]
-            )
-        )
+        self.assertTrue(record["ok"], record["reasons"])
 
     def test_r1_gate_rejects_unverified_signature(self) -> None:
         record = self.run_gate(signature_verifier=lambda attestation: False)
@@ -1057,7 +1046,7 @@ class AdmissionGateInputTests(unittest.TestCase):
         self.assertTrue(errors)
         self.assertEqual(loaded, ())
 
-    def test_load_quorum_policy_binds_author_and_fixers(self) -> None:
+    def test_load_quorum_policy_is_reviewer_only(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "quorum.json"
             path.write_text(
@@ -1069,14 +1058,29 @@ class AdmissionGateInputTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            errors, policy = load_quorum_policy(
-                path, author="author", fixers=("fixer",)
-            )
+            errors, policy = load_quorum_policy(path)
 
         self.assertEqual(errors, [])
         self.assertIsNotNone(policy)
-        self.assertEqual(policy.author_principal, "author")
-        self.assertEqual(policy.fixer_principals, ("fixer",))
+        self.assertEqual(policy.required_seats, 1)
+        self.assertTrue(policy.require_distinct_vendor)
+
+    def test_load_quorum_policy_rejects_author_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "quorum.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "required_seats": 1,
+                        "author_principal": "author",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            errors, policy = load_quorum_policy(path)
+
+        self.assertTrue(errors)
+        self.assertIsNone(policy)
 
 
 class AdmissionMainGateTests(unittest.TestCase):

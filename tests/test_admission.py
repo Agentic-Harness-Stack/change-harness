@@ -12,9 +12,7 @@ from change_harness.admission import (
 )
 from change_harness.attestation import (
     APPROVE,
-    REASON_AUTHOR_SELF_ATTESTATION,
     REASON_DUPLICATE_PRINCIPAL,
-    REASON_FIXER_SELF_ATTESTATION,
     Attestation,
     QuorumPolicy,
     SeatBinding,
@@ -116,20 +114,13 @@ def make_profile() -> VerificationProfile:
     )
 
 
-def make_policy(
-    seats: int,
-    *,
-    author: str = "author",
-    fixers: tuple[str, ...] = ("fixer",),
-) -> QuorumPolicy:
+def make_policy(seats: int) -> QuorumPolicy:
     return QuorumPolicy(
         required_seats=seats,
         require_distinct_vendor=True,
         require_distinct_model_family=True,
         require_distinct_framework=True,
         require_distinct_context=True,
-        author_principal=author,
-        fixer_principals=fixers,
     )
 
 
@@ -149,8 +140,6 @@ def make_verification(**overrides: object) -> dict[str, object]:
 def make_request(**overrides: object) -> AdmissionRequest:
     values: dict[str, object] = {
         "risk": "R1",
-        "author": "author",
-        "fixers": ("fixer",),
         "base_sha": BASE,
         "head_sha": HEAD,
         "tree_sha": TREE,
@@ -296,7 +285,7 @@ class AdmissionR1GateInputTests(unittest.TestCase):
         self.assertFalse(decision.authorizes_merge)
         self.assertTrue(decision.authority_set_hash.startswith("sha256:"))
 
-    def test_r1_self_review_is_rejected(self) -> None:
+    def test_r1_accepts_registered_author_like_reviewer(self) -> None:
         author = make_attestation(
             attestation_id="att-author",
             seat="reviewer-author",
@@ -314,11 +303,10 @@ class AdmissionR1GateInputTests(unittest.TestCase):
             registry=make_registry(author),
         )
 
-        self.assertFalse(decision.ok)
+        self.assertTrue(decision.ok)
         self.assertIsNotNone(decision.quorum)
-        codes = [rejection.code for rejection in decision.quorum.rejections]
-        self.assertIn(REASON_AUTHOR_SELF_ATTESTATION, codes)
-        self.assertEqual(decision.quorum.accepted_principals, ())
+        self.assertEqual(decision.quorum.accepted_principals, ("author",))
+        self.assertEqual(decision.quorum.rejections, ())
 
     def test_duplicate_principal_is_rejected(self) -> None:
         alpha_one = make_attestation(
@@ -729,7 +717,7 @@ class AdmissionAttestationTests(unittest.TestCase):
                     [rejection.code for rejection in decision.quorum.rejections],
                 )
 
-    def test_author_and_fixer_are_excluded_from_quorum(self) -> None:
+    def test_author_and_fixer_like_principals_count_when_registered(self) -> None:
         author = make_attestation(
             attestation_id="att-author",
             seat="reviewer-author",
@@ -748,24 +736,20 @@ class AdmissionAttestationTests(unittest.TestCase):
             framework="framework-fixer",
             context="ctx-fixer",
         )
-        alpha = make_attestation(attestation_id="att-alpha")
         decision = decide(
             make_request(risk="R2"),
-            available_reviewers=(
-                make_reviewer("agent-alpha"),
-                make_reviewer("agent-beta"),
-            ),
-            attestations=(author, fixer, alpha),
+            available_reviewers=(make_reviewer("author"), make_reviewer("fixer")),
+            attestations=(author, fixer),
             quorum_policy=make_policy(2),
-            registry=make_registry(author, fixer, alpha),
+            registry=make_registry(author, fixer),
         )
 
-        self.assertFalse(decision.ok)
+        self.assertTrue(decision.ok)
         self.assertIsNotNone(decision.quorum)
-        self.assertEqual(decision.quorum.accepted_principals, ("agent-alpha",))
-        codes = [rejection.code for rejection in decision.quorum.rejections]
-        self.assertIn(REASON_AUTHOR_SELF_ATTESTATION, codes)
-        self.assertIn(REASON_FIXER_SELF_ATTESTATION, codes)
+        self.assertEqual(
+            decision.quorum.accepted_principals, ("author", "fixer")
+        )
+        self.assertEqual(decision.quorum.rejections, ())
 
 
 class AdmissionContractTests(unittest.TestCase):

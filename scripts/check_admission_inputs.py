@@ -164,15 +164,13 @@ def load_attestations(path: Path | str) -> tuple[Attestation, ...]:
     return tuple(items)
 
 
-def quorum_policy(required_seats: int, author_principal: str) -> QuorumPolicy:
+def quorum_policy(required_seats: int) -> QuorumPolicy:
     return QuorumPolicy(
         required_seats=required_seats,
         require_distinct_vendor=True,
         require_distinct_model_family=True,
         require_distinct_framework=True,
         require_distinct_context=True,
-        author_principal=author_principal,
-        fixer_principals=(),
     )
 
 
@@ -280,7 +278,6 @@ def evaluate(
     base_sha: str,
     head_sha: str,
     required_seats: int,
-    author_principal: str,
     registry_verifier: SignatureVerifier,
     attestation_signature_verifier: Callable[[Attestation], bool] | None = None,
     keyring: dict[str, Path] | None = None,
@@ -305,7 +302,7 @@ def evaluate(
     attestations = load_attestations(attestations_path)
     result = verify_quorum(
         attestations,
-        quorum_policy(required_seats, author_principal),
+        quorum_policy(required_seats),
         change_id=change_id,
         repo=repo,
         base_sha=base_sha,
@@ -347,7 +344,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--base", required=True, dest="base_sha")
     parser.add_argument("--head", required=True, dest="head_sha")
     parser.add_argument("--required-seats", required=True, type=int)
-    parser.add_argument("--author", required=True, dest="author_principal")
     parser.add_argument("--public-key", required=True, type=Path)
     parser.add_argument(
         "--agent-keys-dir",
@@ -376,7 +372,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             base_sha=args.base_sha,
             head_sha=args.head_sha,
             required_seats=args.required_seats,
-            author_principal=args.author_principal,
             registry_verifier=verify_raw,
             attestation_signature_verifier=attestation_verifier(verify_raw),
             keyring=keyring,

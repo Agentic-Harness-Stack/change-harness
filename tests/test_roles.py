@@ -43,7 +43,6 @@ class RoleRoutingTests(unittest.TestCase):
     def test_r0_has_no_reviewers_and_requires_automation_roles(self) -> None:
         plan = route_change(
             "R0",
-            author="author",
             available_reviewers=(make_reviewer("amy"),),
         )
 
@@ -55,7 +54,6 @@ class RoleRoutingTests(unittest.TestCase):
         self.assertTrue(plan.adjudicator_required)
         self.assertTrue(plan.merger_required)
         self.assertFalse(plan.root_required)
-        self.assertEqual(plan.feedback_target, "author")
         self.assertTrue(any("verifier" in reason for reason in plan.reasons))
         with self.assertRaises(FrozenInstanceError):
             plan.root_required = True
@@ -63,40 +61,16 @@ class RoleRoutingTests(unittest.TestCase):
     def test_r1_selects_one_reviewer(self) -> None:
         plan = route_change(
             "r1",
-            author="author",
             available_reviewers=(make_reviewer("zoe"), make_reviewer("amy")),
         )
 
         self.assertEqual(plan.risk, "R1")
         self.assertEqual(plan.required_reviewers, 1)
         self.assertEqual([reviewer.principal for reviewer in plan.selected_reviewers], ["amy"])
-        self.assertEqual(plan.feedback_target, "author")
-
-    def test_excludes_author(self) -> None:
-        plan = route_change(
-            "R1",
-            author="amy",
-            available_reviewers=(make_reviewer("amy"), make_reviewer("bob")),
-        )
-
-        self.assertEqual([reviewer.principal for reviewer in plan.selected_reviewers], ["bob"])
-        self.assertTrue(any("author" in reason for reason in plan.reasons))
-
-    def test_excludes_fixers(self) -> None:
-        plan = route_change(
-            "R1",
-            author="author",
-            fixers=("amy",),
-            available_reviewers=(make_reviewer("amy"), make_reviewer("bob")),
-        )
-
-        self.assertEqual([reviewer.principal for reviewer in plan.selected_reviewers], ["bob"])
-        self.assertTrue(any("fixer" in reason for reason in plan.reasons))
 
     def test_r2_returns_partial_plan_when_reviewers_are_insufficient(self) -> None:
         plan = route_change(
             "R2",
-            author="author",
             available_reviewers=(make_reviewer("amy"),),
         )
 
@@ -107,7 +81,6 @@ class RoleRoutingTests(unittest.TestCase):
     def test_rejects_same_vendor_reviewers(self) -> None:
         plan = route_change(
             "R2",
-            author="author",
             available_reviewers=(
                 make_reviewer("amy", vendor="shared"),
                 make_reviewer("bob", vendor="shared"),
@@ -130,7 +103,6 @@ class RoleRoutingTests(unittest.TestCase):
                 }
                 plan = route_change(
                     "R2",
-                    author="author",
                     available_reviewers=(
                         make_reviewer("amy", **values),
                         make_reviewer("bob", **values),
@@ -145,7 +117,6 @@ class RoleRoutingTests(unittest.TestCase):
     def test_r3_requires_root_approval(self) -> None:
         plan = route_change(
             "R3",
-            author="author",
             available_reviewers=(make_reviewer("amy"), make_reviewer("bob")),
         )
 
@@ -159,7 +130,6 @@ class RoleRoutingTests(unittest.TestCase):
     def test_c0_requires_root_and_never_auto_merges(self) -> None:
         plan = route_change(
             "C0",
-            author="author",
             available_reviewers=(make_reviewer("amy"), make_reviewer("bob")),
         )
 
@@ -178,10 +148,9 @@ class RoleRoutingTests(unittest.TestCase):
             make_reviewer("bob"),
         )
 
-        first = route_change("R2", author="author", available_reviewers=reviewers)
+        first = route_change("R2", available_reviewers=reviewers)
         second = route_change(
             "R2",
-            author="author",
             available_reviewers=tuple(reversed(reviewers)),
         )
 
@@ -194,7 +163,6 @@ class RoleRoutingTests(unittest.TestCase):
     def test_seats_are_informational(self) -> None:
         plan = route_change(
             "R1",
-            author="author",
             available_reviewers=(
                 make_reviewer("amy", seats=("unknown_seat",)),
                 make_reviewer("bob", seats=("primary_reviewer",)),
@@ -213,13 +181,11 @@ class RoleRoutingTests(unittest.TestCase):
 
         raised = route_change(
             "R1",
-            author="author",
             available_reviewers=reviewers,
             required_reviewers=2,
         )
         clamped = route_change(
             "R2",
-            author="author",
             available_reviewers=reviewers,
             required_reviewers=1,
         )
@@ -229,10 +195,25 @@ class RoleRoutingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             route_change(
                 "R0",
-                author="author",
                 available_reviewers=reviewers,
                 required_reviewers=1,
             )
+
+    def test_rejects_removed_author_and_fixer_inputs(self) -> None:
+        with self.assertRaises(TypeError):
+            route_change("R1", author="author", available_reviewers=())
+        with self.assertRaises(TypeError):
+            route_change("R1", fixers=("fixer",), available_reviewers=())
+
+    def test_author_like_principal_is_routable_when_independent(self) -> None:
+        plan = route_change(
+            "R1",
+            available_reviewers=(make_reviewer("author"), make_reviewer("bob")),
+        )
+
+        self.assertEqual(
+            [reviewer.principal for reviewer in plan.selected_reviewers], ["author"]
+        )
 
     def test_unknown_risk_and_invalid_inputs_raise(self) -> None:
         for risk in ("R4", "", " ", None, 1):
@@ -240,24 +221,19 @@ class RoleRoutingTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     route_change(
                         risk,
-                        author="author",
                         available_reviewers=(make_reviewer("amy"),),
                     )
 
         invalid_calls = (
-            {"author": "", "available_reviewers": ()},
-            {"author": "author", "available_reviewers": (object(),)},
+            {"available_reviewers": (object(),)},
             {
-                "author": "author",
                 "available_reviewers": (make_reviewer("amy"), make_reviewer("amy")),
             },
             {
-                "author": "author",
                 "available_reviewers": (make_reviewer("amy"),),
                 "required_reviewers": True,
             },
             {
-                "author": "author",
                 "available_reviewers": (make_reviewer("amy"),),
                 "required_reviewers": -1,
             },

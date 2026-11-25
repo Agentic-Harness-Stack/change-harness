@@ -138,7 +138,6 @@ class R1CeremonyEndToEndTests(unittest.TestCase):
             base_sha=BASE,
             head_sha=HEAD,
             required_seats=2,
-            author_principal="agent:author",
             registry_verifier=identity_verifier,
             keyring=keyring,
             verifier_for_key=lambda path: (lambda payload, signature: True),

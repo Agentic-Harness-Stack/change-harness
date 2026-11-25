@@ -41,8 +41,6 @@ EXPIRES = "2026-11-23T18:00:00Z"
 TEST_SIGNATURE = "test-only:valid"  # deliberately not a production signature
 REPO = "Agentic-Harness-Stack/change-harness"
 CHANGE = "42"
-AUTHOR = "author"
-FIXER = "fixer"
 REVIEWER_PRINCIPAL = "agent-alpha"
 
 POLICY = {
@@ -167,8 +165,6 @@ def make_quorum_policy(required_seats: int = 1) -> QuorumPolicy:
         require_distinct_model_family=False,
         require_distinct_framework=False,
         require_distinct_context=False,
-        author_principal=AUTHOR,
-        fixer_principals=(FIXER,),
     )
 
 
@@ -188,8 +184,6 @@ def make_request(
 
     return AdmissionRequest(
         risk=risk,
-        author=AUTHOR,
-        fixers=(FIXER,),
         base_sha=BASE,
         head_sha=HEAD,
         tree_sha=TREE,

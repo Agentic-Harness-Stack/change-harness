@@ -117,7 +117,7 @@ class AdmissionInputsTests(unittest.TestCase):
         payload = [item.__dict__ for item in items]
         self.attestations_path.write_text(json.dumps(payload), encoding="utf-8")
 
-    def evaluate(self, *, required_seats: int = 1, author: str = "agent:author", verifier=accept):
+    def evaluate(self, *, required_seats: int = 1, verifier=accept):
         return self.module.evaluate(
             registry_path=self.registry_path,
             attestations_path=self.attestations_path,
@@ -126,7 +126,6 @@ class AdmissionInputsTests(unittest.TestCase):
             base_sha=BASE,
             head_sha=HEAD,
             required_seats=required_seats,
-            author_principal=author,
             registry_verifier=verifier,
             attestation_signature_verifier=lambda item: accept(
                 self.module.canonical_attestation_bytes(item), item.signature
@@ -163,11 +162,12 @@ class AdmissionInputsTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertTrue(result["rejections"])
 
-    def test_author_attestation_does_not_count(self) -> None:
-        self.write_registry(binding())
-        self.write_attestations(attestation())
-        result = self.evaluate(author="agent:alpha")
-        self.assertFalse(result["ok"])
+    def test_author_like_registered_principal_counts(self) -> None:
+        self.write_registry(binding(principal="author"))
+        self.write_attestations(attestation(principal="author", key_id="key-author"))
+        result = self.evaluate()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["accepted_principals"], ["author"])
 
     def test_registry_signature_must_verify(self) -> None:
         self.write_registry(binding())
@@ -186,7 +186,6 @@ class AdmissionInputsTests(unittest.TestCase):
             base_sha=BASE,
             head_sha=HEAD,
             required_seats=1,
-            author_principal="agent:author",
             registry_verifier=accept,
             attestation_signature_verifier=lambda item: True,
             now=NOW + timedelta(days=30),
@@ -230,8 +229,6 @@ class AdmissionInputsTests(unittest.TestCase):
                 HEAD,
                 "--required-seats",
                 "1",
-                "--author",
-                "agent:author",
                 "--public-key",
                 str(self.root / "root.pem"),
             ]
@@ -326,7 +323,6 @@ class AgentKeyResolutionTests(unittest.TestCase):
             base_sha=BASE,
             head_sha=HEAD,
             required_seats=1,
-            author_principal="agent:author",
             registry_verifier=accept,
             keyring={key_id: path},
             verifier_for_key=lambda key_path: (lambda payload, signature: signature == SIGNATURE),
