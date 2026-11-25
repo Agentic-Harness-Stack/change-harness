@@ -9,6 +9,7 @@ first layout slice; ADR 0001 remains the long-term target.
 | `gate/admission-tests/` | Main-controlled admission tests (historically "hidden tests") executed by the verdict workflow against the PR head. | C0; never PR-editable `tests/`. |
 | `gate/github/` | Production Node merge gate, its package manifest, and its tests. | C0; pinned by `root/gates.lock`. |
 | `scripts/` | Pinned CI, gate, and root entrypoints. The flat layout is temporary until behavior extraction lands. | C0. |
+| `integrations/` | One manifest per third-party project, indexing its adapter, upstream pin, conformance, tools, examples, and docs. Never code and never authority. | R2 metadata; authority is always `none`. |
 | `tools/` | Developer and adopter utilities such as `r1` and `gh_aw`. Production gate code must not live here. | Non-gate workspace. |
 | `tests/` | PR-editable unit, contract, integration, and workflow tests. | R1; never the hidden oracle. |
 | `spec/` | Machine-readable contracts and conformance fixtures. | C0. |

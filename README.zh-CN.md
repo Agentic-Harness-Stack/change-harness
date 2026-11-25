@@ -113,6 +113,7 @@ upstream/    上游 pins 与兼容性记录
 src/         包、CLI 与结构校验器
 tests/       PR 可编辑测试；不承载 hidden oracle
 scripts/     待抽取到 src 的 pinned gate/CI 入口
+integrations/ 第三方项目注册表与扩展边界
 tools/       开发者与采用方工具（不是 gate 的家）
 policies/    规范 policy
 profiles/    验证 profile

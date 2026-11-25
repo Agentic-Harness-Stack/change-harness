@@ -122,6 +122,7 @@ upstream/    upstream pins and compatibility notes
 src/         package, CLI, and structural verifier
 tests/       PR-editable tests; never the hidden oracle
 scripts/     pinned gate/CI entrypoints pending extraction into src
+integrations/ third-party project registry and extension boundary
 tools/       developer and adopter utilities (never a gate home)
 policies/    canonical policy
 profiles/    verification profiles
