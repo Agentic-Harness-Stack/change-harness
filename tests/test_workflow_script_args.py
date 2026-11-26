@@ -114,12 +114,15 @@ class WorkflowScriptArgsTests(unittest.TestCase):
                     problems.append(f"{workflow}: scripts/{script}.py has no {flag} argument")
         self.assertEqual(problems, [], "\n".join(problems))
 
-    def test_verdict_inspect_step_binds_caller_and_reusable_identity(self) -> None:
+    def test_verdict_inspect_step_binds_self_run_identity(self) -> None:
         """Dropping the unknown flag is not enough: identity stays fail-closed.
 
-        ``inspect_artifact.inspect()`` refuses an OIDC token that has no
-        caller/reusable identity, so the fix must pass the vocabulary
-        ``gate/github/verify_oidc.mjs`` binds, not merely remove ``--workflow``.
+        ``verdict.yml`` is directly triggered (``on: workflow_run``), not a
+        reusable workflow, so there is no reusable identity to bind: the token's
+        ``workflow_ref``/``job_workflow_ref`` are the workflow's own ref path.
+        The inspect step must therefore select self-run mode explicitly and must
+        not pass a reusable ``--reusable-sha`` (which for a self-run was
+        ``github.workflow_sha`` and never matched ``job_workflow_ref``).
         """
 
         source = (WORKFLOWS / "verdict.yml").read_text(encoding="utf-8")
@@ -128,6 +131,48 @@ class WorkflowScriptArgsTests(unittest.TestCase):
         )
         words = line.split()
         self.assertNotIn("--workflow", words)
+        for flag in ("--repo", "--ref", "--run-id", "--caller-workflow", "--self-run"):
+            self.assertIn(flag, words, f"verdict.yml inspect step is missing {flag}")
+        for flag in ("--reusable-repo", "--reusable-workflow", "--reusable-sha"):
+            self.assertNotIn(flag, words, f"verdict.yml inspect step must not pass {flag}")
+
+    def test_verdict_inspect_step_binds_the_audited_run_not_itself(self) -> None:
+        """The token under verification belongs to the evidence run, not to us.
+
+        verdict.yml reads the ``evidence-raw`` artifact produced by the triggering
+        ``evidence`` run and verifies the token embedded in it. Expectations built
+        from this job's own ids (``github.run_id``, ``refs/heads/main``,
+        ``verdict.yml``) can therefore never match a pull-request evidence token
+        and, being wrong for the wrong reason, they hide whether a merge is real.
+        """
+
+        source = (WORKFLOWS / "verdict.yml").read_text(encoding="utf-8")
+        line = next(
+            line for line in source.splitlines() if "scripts/inspect_artifact.py" in line
+        )
+        # `${{ ... }}` contains spaces, so split on the flags themselves.
+        segments = re.split(r"\s+(?=--)", line)
+        flags = {}
+        for segment in segments:
+            parts = segment.split(None, 1)
+            if len(parts) == 2 and parts[0].startswith("--"):
+                flags[parts[0]] = parts[1].strip()
+        self.assertEqual(
+            flags.get("--run-id"), '"${{ github.event.workflow_run.id }}"'
+        )
+        self.assertNotIn("github.run_id", flags.get("--run-id", ""))
+        self.assertEqual(flags.get("--caller-workflow"), "evidence.yml")
+        self.assertIn("github.event.workflow_run", flags.get("--ref", ""))
+
+    def test_enforce_inspect_step_binds_caller_and_reusable_identity(self) -> None:
+        """The reusable caller path must keep its two-sided binding."""
+
+        source = (WORKFLOWS / "change-harness-enforce.yml").read_text(encoding="utf-8")
+        line = next(
+            line for line in source.splitlines() if "scripts/inspect_artifact.py" in line
+        )
+        words = line.split()
+        self.assertNotIn("--self-run", words)
         for flag in (
             "--repo",
             "--ref",
@@ -137,7 +182,7 @@ class WorkflowScriptArgsTests(unittest.TestCase):
             "--reusable-workflow",
             "--reusable-sha",
         ):
-            self.assertIn(flag, words, f"verdict.yml inspect step is missing {flag}")
+            self.assertIn(flag, words, f"enforce inspect step is missing {flag}")
 
 
 if __name__ == "__main__":

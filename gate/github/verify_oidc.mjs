@@ -8,8 +8,33 @@ import { pathToFileURL } from "node:url";
 // thin workflow_run caller), while job_workflow_ref/job_workflow_sha identify the
 // reusable workflow. Pin both ends so the privileged run is bound to the exact
 // consumer caller and to the audited change-harness reusable commit.
+//
+// A DIRECTLY-TRIGGERED workflow (e.g. this repository's own verdict.yml) has no
+// reusable workflow. There workflow_ref already identifies the workflow that
+// defines the job, and job_workflow_ref is the same string by definition
+// (GitHub contexts reference: "For jobs defined directly in a workflow file,
+// this is the same as github.workflow_ref"). It is NOT
+// `<repo>/.github/workflows/<file>@<commit sha>`: the trailing component of both
+// claims is the git *ref* that ran (`refs/heads/main`), not a SHA. So a self-run
+// is bound through workflow_ref/job_workflow_ref plus ref/run_id/repo, never by
+// inventing a reusable identity.
+export const REUSABLE = "reusable";
+export const SELF_RUN = "self-run";
+
 export function assertClaimBindings(payload, expected) {
-  const { repo, ref, runId, callerWorkflow, reusableRepo, reusableWorkflow, reusableSha } = expected;
+  const {
+    repo,
+    ref,
+    runId,
+    callerWorkflow,
+    reusableRepo,
+    reusableWorkflow,
+    reusableSha,
+    mode = REUSABLE,
+  } = expected;
+  if (mode !== REUSABLE && mode !== SELF_RUN) {
+    throw new Error("OIDC verification mode unknown");
+  }
   if (payload.repository !== repo || payload.ref !== ref || payload.event_name !== "workflow_run") {
     throw new Error("OIDC repository/ref/event mismatch");
   }
@@ -18,6 +43,25 @@ export function assertClaimBindings(payload, expected) {
   }
   if (payload.workflow_ref !== `${repo}/.github/workflows/${callerWorkflow}@${ref}`) {
     throw new Error("OIDC caller workflow_ref mismatch");
+  }
+  if (mode === SELF_RUN) {
+    // The trusted workflow is the one that ran: its own identity is the anchor,
+    // and job_workflow_ref must agree with it (it is the same value for jobs
+    // defined directly in a workflow file). A reusable-style SHA binding is
+    // rejected: a self-run token never names a reusable workflow by commit sha.
+    if (payload.job_workflow_ref !== payload.workflow_ref) {
+      throw new Error("OIDC self-run job_workflow_ref mismatch");
+    }
+    // `job_workflow_sha` is NOT a reusable identity here. GitHub emits it on
+    // workflow_run-triggered runs to name the audited run's workflow commit, so
+    // its presence is legitimate; only a sha suffix on job_workflow_ref (the
+    // reusable shape, checked above) is refused.
+    if (payload.job_workflow_sha !== undefined && payload.job_workflow_sha !== null) {
+      if (typeof payload.job_workflow_sha !== "string" || !/^[0-9a-f]{40}$/.test(payload.job_workflow_sha)) {
+        throw new Error("OIDC self-run job_workflow_sha malformed");
+      }
+    }
+    return;
   }
   if (payload.job_workflow_sha !== reusableSha) {
     throw new Error("OIDC reusable job_workflow_sha mismatch");
@@ -46,9 +90,21 @@ async function runCli() {
   const reusableRepo = value("--reusable-repo");
   const reusableWorkflow = value("--reusable-workflow");
   const reusableSha = value("--reusable-sha");
-  const expected = { repo, ref, runId, callerWorkflow, reusableRepo, reusableWorkflow, reusableSha };
+  const selfRun = args.includes("--self-run");
+  const reusableArgs = [reusableRepo, reusableWorkflow, reusableSha];
+  if (selfRun && reusableArgs.some((v) => v)) {
+    console.error("--self-run cannot be combined with reusable identity flags");
+    process.exit(2);
+  }
+  if (!selfRun && reusableArgs.some((v) => !v)) {
+    console.error("--reusable-repo, --reusable-workflow, --reusable-sha are required unless --self-run is set");
+    process.exit(2);
+  }
+  const expected = selfRun
+    ? { repo, ref, runId, callerWorkflow, mode: SELF_RUN }
+    : { repo, ref, runId, callerWorkflow, reusableRepo, reusableWorkflow, reusableSha, mode: REUSABLE };
   if (!tokenPath || Object.values(expected).some((v) => !v)) {
-    console.error("--token, --repo, --ref, --run-id, --caller-workflow, --reusable-repo, --reusable-workflow, --reusable-sha are required");
+    console.error("--token, --repo, --ref, --run-id, --caller-workflow are required");
     process.exit(2);
   }
   const token = fs.readFileSync(tokenPath, "utf8").trim();
