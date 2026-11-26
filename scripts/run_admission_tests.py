@@ -55,6 +55,7 @@ from change_harness.test_manifest import (
 )
 
 REPORT_SCHEMA = "change-harness/hidden-tests/v0.1"
+TRUSTED_POLICY_ENV = "CHANGE_HARNESS_POLICY_FILE"
 _ZERO_DIGEST = "sha256:" + "0" * 64
 _RUN_DIR_NAME = ".admission-tests"
 _FORBIDDEN_TEST_ROOTS = frozenset({"tests", ".git"})
@@ -188,6 +189,60 @@ def _resolve_tests_dir(repo_root: Path, tests_dir: str | Path) -> tuple[Path, st
     if not resolved.is_dir():
         raise HiddenTestsError(f"hidden tests path is not a directory: {resolved}")
     return resolved, relative.as_posix()
+
+
+def _resolve_trusted_src(repo_root: Path, trusted_src: str | Path | None) -> str | None:
+    """Resolve the trusted framework package directory inside ``repo_root``.
+
+    The hidden tests import the ``change_harness`` framework, which is trusted
+    main-controlled code and must be loaded from the privileged checkout rather
+    than from the untrusted head tree.
+    """
+
+    if trusted_src is None:
+        return None
+    candidate = Path(trusted_src)
+    if not candidate.is_absolute():
+        candidate = repo_root / candidate
+    resolved = candidate.resolve()
+    try:
+        relative = resolved.relative_to(repo_root)
+    except ValueError as exc:
+        raise HiddenTestsError(
+            f"trusted framework src is outside the provided root: {resolved}"
+        ) from exc
+    if relative == Path("."):
+        raise HiddenTestsError("trusted framework src must not be the repository root")
+    if not resolved.is_dir():
+        raise HiddenTestsError(f"trusted framework src is not a directory: {resolved}")
+    if not (resolved / "change_harness").is_dir():
+        raise HiddenTestsError(
+            f"trusted framework src does not contain change_harness: {resolved}"
+        )
+    return resolved.as_posix()
+
+
+POLICY_FILE_REL = Path("policies") / "change-harness.policy.json"
+
+
+def _resolve_trusted_policy(repo_root: Path, trusted_policy: str | Path | None) -> str | None:
+    """Resolve the trusted change-harness policy file inside ``repo_root``."""
+
+    if trusted_policy is None:
+        return None
+    candidate = Path(trusted_policy)
+    if not candidate.is_absolute():
+        candidate = repo_root / candidate
+    resolved = candidate.resolve()
+    try:
+        resolved.relative_to(repo_root)
+    except ValueError as exc:
+        raise HiddenTestsError(
+            f"trusted policy file is outside the provided root: {resolved}"
+        ) from exc
+    if not resolved.is_file():
+        raise HiddenTestsError(f"trusted policy file does not exist: {resolved}")
+    return resolved.as_posix()
 
 
 def _git(repo: Path, *args: str) -> bytes:
@@ -330,8 +385,10 @@ def _tampered():
     return [name for name, original in _CAPTURED.items() if current[name] is not original]
 
 
-def _path_additions(run_dir, head_src):
+def _path_additions(run_dir, head_src, trusted_src):
     expected = {run_dir, head_src}
+    if trusted_src:
+        expected.add(trusted_src)
     return [
         entry
         for entry in sys.path
@@ -378,6 +435,10 @@ def main():
     module_name = bootstrap["module"]
     run_dir = bootstrap["run_dir"]
     head_src = bootstrap["head_src"]
+    trusted_src = bootstrap.get("trusted_src")
+    trusted_policy = bootstrap.get("trusted_policy")
+    if trusted_policy:
+        os.environ["CHANGE_HARNESS_POLICY_FILE"] = trusted_policy
     record = {
         "nonce": bootstrap["nonce"],
         "test_id": expected_id,
@@ -400,6 +461,10 @@ def main():
     try:
         if run_dir not in sys.path:
             sys.path.insert(0, run_dir)
+        # The trusted framework package is inserted ahead of the head tree so a
+        # PR cannot supply a same-named ``change_harness`` package to shadow it.
+        if trusted_src and trusted_src not in sys.path:
+            sys.path.append(trusted_src)
         if head_src not in sys.path:
             sys.path.append(head_src)
         loader = _TEST_LOADER()
@@ -466,7 +531,7 @@ def main():
         record["outcome"] = "error"
         record["detail"] = _failure_detail(exc)
     record["tampered"] = _tampered()
-    record["path_additions"] = _path_additions(run_dir, head_src)
+    record["path_additions"] = _path_additions(run_dir, head_src, trusted_src)
     record["foreign_modules"] = _foreign_modules()
     _write_report(report_path, record)
     return 0 if record["outcome"] == "passed" else 1
@@ -547,6 +612,8 @@ def _run_case(
     test_id: str,
     module: str,
     timeout: float,
+    trusted_src: str | None,
+    trusted_policy: str | None,
 ) -> dict:
     report_path = report_dir / f"{nonce}.json"
     bootstrap = {
@@ -555,6 +622,8 @@ def _run_case(
         "module": module,
         "run_dir": str(worktree / _RUN_DIR_NAME),
         "head_src": str(worktree / "src"),
+        "trusted_src": trusted_src,
+        "trusted_policy": trusted_policy,
         "report_path": str(report_path),
     }
     argv = [python, "-I", "-S", "-B", "-P", "-c", _REPORTER_SOURCE, test_id]
@@ -626,8 +695,12 @@ def _execute(
     tests_rel: str,
     python: str,
     timeout: float,
+    trusted_src: str | None,
+    trusted_policy: str | None,
 ) -> None:
     report["tests_dir"] = tests_rel
+    report["trusted_src"] = trusted_src
+    report["trusted_policy"] = trusted_policy
     manifest = build_manifest(tests_resolved, root=repo_root)
     report["expected_ids"] = list(manifest.ids)
     report["expected_digest"] = manifest.digest
@@ -683,6 +756,8 @@ def _execute(
                 test_id=test_id,
                 module=module,
                 timeout=remaining,
+                trusted_src=trusted_src,
+                trusted_policy=trusted_policy,
             )
             logs.append(outcome["output"])
             if outcome["returncode"] is not None:
@@ -797,6 +872,8 @@ def run_hidden_tests(
     tests_dir: str | Path = "gate/admission-tests",
     python: str = sys.executable,
     timeout: float = 300.0,
+    trusted_src: str | Path | None = None,
+    trusted_policy: str | Path | None = None,
 ) -> dict:
     """Run hidden tests for ``head`` and write a fail-closed JSON report.
 
@@ -815,6 +892,8 @@ def run_hidden_tests(
         "head_input": str(head),
         "tree": "",
         "tests_dir": Path(tests_dir).as_posix(),
+        "trusted_src": None,
+        "trusted_policy": None,
         "expected_ids": [],
         "expected_digest": "",
         "actual_ids": [],
@@ -852,6 +931,8 @@ def run_hidden_tests(
         if not python:
             raise HiddenTestsError("python executable must not be empty")
         tests_resolved, tests_rel = _resolve_tests_dir(repo_root, tests_dir)
+        trusted_resolved = _resolve_trusted_src(repo_root, trusted_src)
+        policy_resolved = _resolve_trusted_policy(repo_root, trusted_policy)
         _execute(
             report,
             repo_root=repo_root,
@@ -860,6 +941,8 @@ def run_hidden_tests(
             tests_rel=tests_rel,
             python=str(python),
             timeout=timeout_seconds,
+            trusted_src=trusted_resolved,
+            trusted_policy=policy_resolved,
         )
     except Exception as exc:  # fail closed on any execution or validation error
         report["passed"] = 0
@@ -901,6 +984,21 @@ def main(argv: list[str] | None = None) -> int:
         default=300.0,
         help="seconds before the hidden test run is failed closed",
     )
+    parser.add_argument(
+        "--trusted-src",
+        dest="trusted_src",
+        default=None,
+        help=(
+            "trusted directory inside --repo that contains the change_harness"
+            " framework package (the privileged checkout)"
+        ),
+    )
+    parser.add_argument(
+        "--trusted-policy",
+        dest="trusted_policy",
+        default=None,
+        help="trusted change-harness policy file inside --repo",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -911,6 +1009,8 @@ def main(argv: list[str] | None = None) -> int:
             tests_dir=args.tests_dir,
             python=args.python,
             timeout=args.timeout,
+            trusted_src=args.trusted_src,
+            trusted_policy=args.trusted_policy,
         )
     except OSError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, indent=2))

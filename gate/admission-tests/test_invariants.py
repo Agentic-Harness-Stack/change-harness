@@ -8,6 +8,7 @@ runs. Only public package APIs are used.
 
 from __future__ import annotations
 
+import os
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -30,8 +31,20 @@ def _repository_root(start: Path) -> Path:
     raise RuntimeError("cannot locate the change-harness repository root")
 
 
-REPO_ROOT = _repository_root(Path(__file__).resolve().parent)
-POLICY = REPO_ROOT / "policies" / "change-harness.policy.json"
+def _policy_path() -> Path:
+    # The runner publishes the trusted policy file when tests execute in an
+    # extracted head tree that does not contain the factory layout.
+    env = os.environ.get("CHANGE_HARNESS_POLICY_FILE")
+    if env:
+        candidate = Path(env)
+        if candidate.is_file():
+            return candidate
+    root = _repository_root(Path(__file__).resolve().parent)
+    return root / "policies" / "change-harness.policy.json"
+
+
+POLICY = _policy_path()
+REPO_ROOT = POLICY.parents[1]
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 C0_ROOT_APPROVAL_ERROR = "C0 change requires root approval"
 
