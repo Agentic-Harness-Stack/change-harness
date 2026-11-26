@@ -76,12 +76,12 @@ def ensure_verbose(command: str) -> str:
     return shlex.join(argv)
 
 
-def _child_env(src_dir: Path) -> dict[str, str]:
+def _child_env(pythonpath_entries: list[Path]) -> dict[str, str]:
     """Build a minimal environment for the trusted test subprocess.
 
     Only allowlisted variables are inherited so GitHub/Actions/Runner secrets
     and arbitrary parent variables never reach PR-controlled test code. The
-    head ``src`` directory is supplied explicitly through ``PYTHONPATH``.
+    import path is supplied explicitly through ``PYTHONPATH``.
     """
 
     env = {
@@ -89,11 +89,54 @@ def _child_env(src_dir: Path) -> dict[str, str]:
         for key, value in os.environ.items()
         if key.upper() in _ENV_ALLOWLIST
     }
-    env["PYTHONPATH"] = str(src_dir)
+    env["PYTHONPATH"] = os.pathsep.join(str(entry) for entry in pythonpath_entries)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONHASHSEED"] = "0"
     return env
+
+
+def _validate_source_path(raw: str) -> str:
+    """Validate a repository-relative import path; fail closed on traversal."""
+
+    if not raw:
+        raise TrustedTestsError("source path is empty")
+    path = Path(raw)
+    if path.is_absolute() or ".." in path.parts:
+        raise TrustedTestsError(
+            f"source path must stay inside the repository: {raw!r}"
+        )
+    if not path.parts or not all(part.isidentifier() for part in path.parts):
+        raise TrustedTestsError(f"source path has an unsafe segment: {raw!r}")
+    return path.as_posix()
+
+
+def _trusted_site_packages() -> list[Path]:
+    """Return existing interpreter site-package dirs, excluding user site.
+
+    The child runs with ``-S``, so site never runs and third-party packages are
+    not added automatically. Publishing the system site directories explicitly
+    keeps dependencies importable without re-enabling sitecustomize.
+    """
+
+    import site
+
+    resolved: list[Path] = []
+    for raw in site.getsitepackages():
+        path = Path(raw)
+        if path.is_dir() and path not in resolved:
+            resolved.append(path)
+    return resolved
+
+
+def _pythonpath_entries(worktree: Path, source_paths: list[str]) -> list[Path]:
+    """Resolve the import path for both src and flat layouts."""
+
+    entries = [worktree]
+    if "src" in source_paths:
+        entries.append(worktree / "src")
+    entries.extend(_trusted_site_packages())
+    return entries
 
 
 def _harden_argv(argv: list[str]) -> list[str]:
@@ -394,10 +437,14 @@ def run_trusted_tests(
     head: str,
     command: str,
     *,
+    source_paths: list[str] | None = None,
     repo_root: str | Path | None = None,
     timeout: int = 300,
 ) -> tuple[dict, str]:
     root = Path(repo_root) if repo_root is not None else Path.cwd()
+    resolved_paths = [
+        _validate_source_path(path) for path in (source_paths or ["src"])
+    ]
     verbose_command = ensure_verbose(command)
     argv = _harden_argv(shlex.split(verbose_command, posix=os.name != "nt"))
     executed_command = _join_argv(argv)
@@ -410,16 +457,18 @@ def run_trusted_tests(
             text=True,
         )
         try:
-            archive = subprocess.run(
-                ["git", "-C", str(root), "archive", head, "src"],
-                check=True,
-                capture_output=True,
-            ).stdout
-            src_dir = worktree / "src"
-            if src_dir.exists():
-                shutil.rmtree(src_dir)
-            with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-                tar.extractall(worktree, filter="data")
+            for source_path in resolved_paths:
+                archive = subprocess.run(
+                    ["git", "-C", str(root), "archive", head, source_path],
+                    check=True,
+                    capture_output=True,
+                ).stdout
+                target_dir = worktree / source_path
+                if target_dir.exists():
+                    shutil.rmtree(target_dir)
+                with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+                    tar.extractall(worktree, filter="data")
+            pythonpath_entries = _pythonpath_entries(worktree, resolved_paths)
             expected_manifest = build_expected_manifest(worktree / "tests", root=worktree)
             expected_ids = list(expected_manifest.ids)
             expected_digest = manifest_digest(expected_manifest)
@@ -436,7 +485,7 @@ def run_trusted_tests(
                 encoding="utf-8",
                 errors="replace",
                 timeout=timeout,
-                env=_child_env(src_dir),
+                env=_child_env(pythonpath_entries),
             )
             output = result.stdout + result.stderr
             counts = parse_tests(output, result.returncode)
@@ -496,12 +545,27 @@ def main() -> int:
     parser.add_argument("--head", required=True)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--test-command", default="python3 -P -m unittest discover -s tests")
+    parser.add_argument(
+        "--source-paths",
+        default="",
+        help="Comma-separated repository-relative import paths; empty defaults to src.",
+    )
     parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Return a non-zero exit code when any test fails or an error occurs.",
+    )
     args = parser.parse_args()
+    source_paths = [path for path in args.source_paths.split(",") if path]
 
     try:
         tests, command = run_trusted_tests(
-            args.base, args.head, args.test_command, timeout=args.timeout
+            args.base,
+            args.head,
+            args.test_command,
+            source_paths=source_paths,
+            timeout=args.timeout,
         )
     except (ManifestError, TrustedTestsError, OSError, subprocess.SubprocessError) as exc:
         tests = {
@@ -532,7 +596,10 @@ def main() -> int:
         ),
         encoding="utf-8",
     )
-    print(json.dumps({"ok": not tests.get("failed"), "out": str(args.out)}, indent=2))
+    failed = bool(tests.get("failed"))
+    print(json.dumps({"ok": not failed, "out": str(args.out)}, indent=2))
+    if args.strict and failed:
+        return 1
     return 0
 
 

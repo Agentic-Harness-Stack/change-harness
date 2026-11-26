@@ -40,6 +40,11 @@ on:
         required: false
         type: string
         default: '["ubuntu-latest"]'
+      source_paths:
+        description: Comma-separated repository-relative import paths (e.g. src or a flat package name).
+        required: false
+        type: string
+        default: src
     secrets:
       mechanism_token:
         description: Optional read token for the private change-harness repository; empty falls back to github.token (public repositories).
@@ -173,7 +178,7 @@ jobs:
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         run: |
-          python3 .change-harness/scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --test-command "python3 -P -m unittest discover -s tests"
+          python3 .change-harness/scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --strict --source-paths "${{ inputs.source_paths }}" --test-command "python3 -P -m unittest discover -s tests"
       - name: Run main-controlled admission tests (no keys)
         env:
           PYTHONPATH: .change-harness/src
@@ -473,6 +478,20 @@ jobs:
             ${{ runner.temp }}/evidence.json
             ${{ runner.temp }}/evidence.bundle
           if-no-files-found: error
+      - name: Enforce verdict conclusion
+        if: always()
+        run: |
+          REPORT="$RUNNER_TEMP/report.json"
+          if [ ! -f "$REPORT" ]; then
+            echo "No verdict report was produced; failing closed." >&2
+            exit 1
+          fi
+          CONCLUSION=$(jq -r '.conclusion // empty' "$REPORT")
+          if [ "$CONCLUSION" != "success" ]; then
+            echo "Verdict conclusion is '${CONCLUSION:-missing}'; failing the job." >&2
+            exit 1
+          fi
+          echo "Verdict conclusion is success."
 
   merge:
     needs: verify

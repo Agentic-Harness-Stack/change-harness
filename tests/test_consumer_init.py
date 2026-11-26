@@ -254,6 +254,33 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertIn("pinned", steps)
         self.assertIn("GitHub", steps)
 
+    def test_flat_pyproject_package_is_detected_and_passed_to_caller(self) -> None:
+        import shutil
+
+        shutil.rmtree(self.root)
+        self.root.mkdir(parents=True)
+        write(self.root / "mylib/__init__.py", "")
+        write(self.root / "tests/test_mylib.py", "")
+        write(
+            self.root / "pyproject.toml",
+            '[build-system]\n'
+            'requires=["hatchling"]\n'
+            'build-backend="hatchling.build"\n\n'
+            '[tool.hatch.build.targets.wheel]\n'
+            'packages=["mylib"]\n',
+        )
+        write(self.root / ".github/workflows/ci.yml", "name: ci\non: [pull_request]\n")
+
+        result = self.init("--reviewers", "A")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertIn("mylib", data["detected"]["source_paths"])
+
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("source_paths: mylib", verdict)
+
     def test_second_run_is_idempotent(self) -> None:
         first = self.init("--reviewers", "A,B")
         self.assertEqual(first.returncode, 0, first.stderr)

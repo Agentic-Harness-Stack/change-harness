@@ -590,7 +590,7 @@ class BTests(unittest.TestCase):
             },
             clear=False,
         ):
-            env = helper(self.repo / "src")
+            env = helper([self.repo / "src"])
 
         self.assertEqual(env["PYTHONPATH"], str(self.repo / "src"))
         self.assertEqual(env["VIRTUAL_ENV"], "/venv")

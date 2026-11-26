@@ -181,6 +181,67 @@ def test_present() -> None:
 
         self.assertIn("escapes root", str(raised.exception))
 
+    def test_inherited_contract_tests_are_collected_per_subclass(self) -> None:
+        self.write(
+            "test_contract.py",
+            """
+import unittest
+
+
+class _Contract:
+    def test_shared(self) -> None:
+        pass
+
+    def test_other(self) -> None:
+        pass
+
+
+class MemoryContractTests(_Contract, unittest.TestCase):
+    pass
+
+
+class SqliteContractTests(_Contract, unittest.TestCase):
+    pass
+""",
+        )
+
+        manifest = self.build()
+
+        self.assertEqual(
+            manifest.ids,
+            (
+                "test_contract.MemoryContractTests.test_other",
+                "test_contract.MemoryContractTests.test_shared",
+                "test_contract.SqliteContractTests.test_other",
+                "test_contract.SqliteContractTests.test_shared",
+            ),
+        )
+
+    def test_subclass_override_replaces_inherited_method(self) -> None:
+        self.write(
+            "test_override.py",
+            """
+import unittest
+
+
+class _Contract:
+    def test_shared(self) -> None:
+        pass
+
+
+class ConcreteContractTests(_Contract, unittest.TestCase):
+    def test_shared(self) -> None:
+        pass
+""",
+        )
+
+        manifest = self.build()
+
+        self.assertEqual(
+            manifest.ids,
+            ("test_override.ConcreteContractTests.test_shared",),
+        )
+
 
 class CurrentTestsManifestTests(unittest.TestCase):
     def test_collects_current_tests_deterministically(self) -> None:
