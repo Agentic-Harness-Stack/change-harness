@@ -51,6 +51,7 @@ GATE_SCRIPT_FILES = (
     "scripts/policy_verify_report.py",
     "scripts/publish_check.py",
     "scripts/r1_doctor.py",
+    "scripts/run_profile.py",
     "scripts/shadow.py",
     "scripts/shadow_compare.py",
     "scripts/shadow_github.py",
@@ -113,6 +114,7 @@ GATE_R2_ALLOWLIST = (
 
 GATE_WORKFLOW_FILES = (
     ".github/workflows/change-harness-pr.yml",
+    ".github/workflows/change-harness-verify.yml",
     ".github/workflows/change-harness-verdict.yml",
     ".github/workflows/change-harness-enforce.yml",
     ".github/workflows/ci.yml",

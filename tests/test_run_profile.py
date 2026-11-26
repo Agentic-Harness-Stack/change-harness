@@ -1,0 +1,92 @@
+"""Tests for the generic non-test profile executor."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "scripts" / "run_profile.py"
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("run_profile_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+run_profile_module = load_module()
+
+
+def profile(command: str, *, risk: str = "docs") -> dict:
+    return {
+        "schema": "change-harness/verification-profile/v0.1",
+        "project": "fixture",
+        "phases": {
+            "docs": {"command": command, "timeout": 60},
+            "tests": {"command": command, "timeout": 60},
+        },
+        "cadences": {"verify": ["docs"], "merge": ["docs"]},
+        "risks": {"R0": ["docs"], "R1": ["tests"]},
+        "capability": {},
+        "autonomy_ceiling": "R0" if risk == "docs" else "R1",
+    }
+
+
+class RunProfileTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.profile = self.root / "profile.json"
+        self.phases = self.root / "phases.json"
+        self.report = self.root / "report.json"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _run(self, risk: str) -> dict:
+        return run_profile_module.run_profile(
+            root=self.root,
+            profile_path=self.profile,
+            cadence="verify",
+            risk=risk,
+            base="a" * 40,
+            head="b" * 40,
+            tree="c" * 40,
+            phase_results_out=self.phases,
+            report_out=self.report,
+        )
+
+    def test_r0_runs_non_test_phases_and_writes_a_non_authorizing_report(self) -> None:
+        self.profile.write_text(
+            json.dumps(
+                profile(f'"{sys.executable}" -c "print(\'ok\')"'),
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        report = self._run("R0")
+        self.assertTrue(report["passed"])
+        self.assertFalse(report["authorizes_merge"])
+        self.assertTrue(self.report.is_file())
+        phases = json.loads(self.phases.read_text(encoding="utf-8"))
+        self.assertTrue(phases["phases"]["docs"]["passed"])
+
+    def test_r1_tests_are_refused_until_trusted_evidence_is_generic(self) -> None:
+        self.profile.write_text(
+            json.dumps(profile(f'"{sys.executable}" -c "print(1)"', risk="tests")),
+            encoding="utf-8",
+        )
+        with self.assertRaises(run_profile_module.ProfileRunError):
+            self._run("R1")
+
+
+if __name__ == "__main__":
+    unittest.main()
