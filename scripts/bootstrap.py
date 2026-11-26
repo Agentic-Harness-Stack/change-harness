@@ -547,39 +547,59 @@ class Bootstrap:
             raise HttpStatusError(method, url, response.status)
         return response
 
+    def _environment_payload(self) -> dict[str, Any]:
+        # On private repositories the wait-timer, self-review and reviewer
+        # protection rules are gated by the billing plan; the API rejects
+        # them (even wait_timer=0 and reviewers=[]) with a 422. They are not
+        # needed for admission control, so configure only the admin-bypass
+        # and custom branch-policy rules the gate relies on, which apply on
+        # every plan.
+        return {
+            "can_admins_bypass": False,
+            "deployment_branch_policy": {
+                "protected_branches": False,
+                "custom_branch_policies": True,
+            },
+        }
+
+    @staticmethod
+    def _is_unconfigured_environment(body: Mapping[str, Any]) -> bool:
+        # A bare environment carries no protection rules or reviewers.
+        return body.get("protection_rules") in (None, []) and not body.get("reviewers")
+
+    def _configure_environment(self, environment_url: str, token: str, message: str) -> None:
+        response = self._request("PUT", environment_url, token, self._environment_payload())
+        self._expect(response, "PUT", environment_url, frozenset({200, 201, 204}))
+        self._emit(message)
+
     def _ensure_environment(self, environment_url: str, token: str) -> None:
         response = self._request("GET", environment_url, token)
         if response.status == 404:
-            payload = {
-                "wait_timer": 0,
-                "prevent_self_review": False,
-                "reviewers": [],
-                "can_admins_bypass": False,
-                "deployment_branch_policy": {
-                    "protected_branches": False,
-                    "custom_branch_policies": True,
-                },
-            }
-            response = self._request("PUT", environment_url, token, payload)
-            self._expect(response, "PUT", environment_url, frozenset({200, 201, 204}))
-            self._emit("environment created")
+            self._configure_environment(environment_url, token, "environment created")
             return
         self._expect(response, "GET", environment_url, frozenset({200}))
         body = response.payload or {}
         policy = body.get("deployment_branch_policy")
-        if not isinstance(policy, Mapping):
+        if isinstance(policy, Mapping):
+            if policy.get("protected_branches") is True:
+                raise BootstrapError(
+                    "existing environment uses protected-branches deployment; refusing to overwrite protection rules; configure an explicit custom main branch policy manually"
+                )
+            if policy.get("custom_branch_policies") is not True:
+                raise BootstrapError(
+                    "existing environment does not use custom deployment branch policies; refusing to overwrite protection rules; configure an explicit custom main branch policy manually"
+                )
+            self._emit("environment exists; preserving protection rules")
+            return
+        if not self._is_unconfigured_environment(body):
             raise BootstrapError(
-                "existing environment has no deployment branch policy; refusing to overwrite protection rules"
+                "existing environment has protection rules but no deployment branch policy; refusing to overwrite protection rules"
             )
-        if policy.get("protected_branches") is True:
-            raise BootstrapError(
-                "existing environment uses protected-branches deployment; refusing to overwrite protection rules; configure an explicit custom main branch policy manually"
-            )
-        if policy.get("custom_branch_policies") is not True:
-            raise BootstrapError(
-                "existing environment does not use custom deployment branch policies; refusing to overwrite protection rules; configure an explicit custom main branch policy manually"
-            )
-        self._emit("environment exists; preserving protection rules")
+        # The API can create the environment while rejecting a protection rule
+        # (e.g. a billing-plan 422), leaving a bare environment behind. Such an
+        # environment has no manual configuration to preserve, so take it over
+        # exactly like a missing one to keep bootstrap re-runnable.
+        self._configure_environment(environment_url, token, "environment configured")
 
     def _ensure_main_branch_policy(self, environment_url: str, token: str) -> None:
         policies_url = f"{environment_url}/deployment-branch-policies"
