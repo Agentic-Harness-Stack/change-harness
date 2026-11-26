@@ -76,15 +76,15 @@ change-harness 的 checkout ref 固定为 `github.job_workflow_sha`，即薄 cal
 
 ### D2 特权 job 通过 job 级 environment 访问消费者 secret
 
-verify、merge job 在 job 层声明：
+verify、merge job 在 job 层声明固定环境：
 
 ```
-environment: ${{ inputs.environment }}   # 默认 admission
+environment: admission
 ```
 
-依据 GitHub 官方机制：reusable workflow 的 job 声明 `environment` 时，使用该环境的 secret，而非 caller 显式传递的 secret；`on.workflow_call` 不支持 `environment` 关键字，环境 secret 不能也无需通过 caller 的 `secrets:` 传递。caller 薄 job 本身禁止声明 job 级 `environment`，环境名通过 `with:` 输入。
+依据 GitHub 官方机制：reusable workflow 的 job 声明 `environment` 时，使用该环境的 secret，而非 caller 显式传递的 secret；`on.workflow_call` 不支持 `environment` 关键字，环境 secret 不能也无需通过 caller 的 `secrets:` 传递。caller 薄 job 本身禁止声明 job 级 `environment`。
 
-新增 input `environment`（默认 `admission`）。job 内直接引用 `${{ secrets.CHANGE_HARNESS_* }}`，解析消费者仓库 admission 环境，即消费者独立 App 与签名密钥，不出现工厂 App 标识。
+环境名不暴露为 input，固定为 `admission`。两点理由：一是 R0 傻瓜接入由 `ch bootstrap` 统一创建 admission 标准环境，允许自定义环境名只会增加用户决策与出错面，违背零 GitHub 知识目标；二是 `check_workflow_boundaries` 静态校验特权 job 的 environment 必须是字面量 admission，动态表达式 `${{ inputs.environment }}` 无法在不削弱静态保证的前提下通过。job 内直接引用 `${{ secrets.CHANGE_HARNESS_* }}`，解析消费者仓库 admission 环境，即消费者独立 App 与签名密钥，不出现工厂 App 标识。
 
 ### D3 证据产生前置到 preflight，enforce 模式上传 evidence-raw
 
@@ -135,7 +135,6 @@ environment: ${{ inputs.environment }}   # 默认 admission
 on:
   workflow_call:
     inputs:
-      environment: { type: string, default: admission }
       profile:     { type: string, default: profiles/change-harness.json }
       runner:      { type: string, default: '["ubuntu-latest"]' }
 
@@ -147,13 +146,13 @@ jobs:
     # 无 secret：subject_evidence；policy.classify 确认 R0；
     # trusted_tests；run_admission_tests；R0 不产生 verification report
   verify:
-    environment: ${{ inputs.environment }}
+    environment: admission
     # check_lightweight_trust；物化 App/签名密钥；trusted_evidence 重算；
     # sign evidence；permit_issue（epoch 与 gate digest 取自 lightweight-policy）；sign permit；
     # cli consume/verify；adjudicator App 经 check_run.mjs 发布 verdict
   merge:
     needs: verify
-    environment: ${{ inputs.environment }}
+    environment: admission
     # 校验签名授权；物化 merger 密钥；merge_tree_check 预测；
     # merger App 经 merge_pr.mjs 合并并写 ledger
 ```
@@ -161,7 +160,7 @@ jobs:
 ### 薄 caller 生成（consumer_init 改造点）
 
 - `mode == shadow`：生成现有薄 caller，调用 `change-harness-verdict.yml`。
-- `mode == enforce`：verdict 薄 caller 的 `uses:` 改为 `change-harness-enforce.yml@<ref>`，并传入 `environment`；preflight 薄 caller 不变，由 reusable 侧根据 mode 增加 evidence-raw。
+- `mode == enforce`：verdict 薄 caller 的 `uses:` 改为 `change-harness-enforce.yml@<ref>`；preflight 薄 caller 不变，由 reusable 侧根据 mode 增加 evidence-raw。
 - mode 切换通过重新运行生成器完成，不手工编辑薄 caller。
 - 现有 `_validate_args` 中 enforce 强制要求 `--reviewers` 的校验，对 R0 无 reviewer 的自动合并不适用，需按 autonomy 分级调整（R0 enforce 不要求 reviewer，R1 仍要求）。
 

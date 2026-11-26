@@ -247,6 +247,37 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertIn("pinned", steps)
         self.assertIn("GitHub", steps)
 
+    def test_enforce_mode_points_verdict_caller_at_enforce_reusable(self) -> None:
+        ref = "0123456789abcdef0123456789abcdef01234567"
+        result = run(
+            self.root,
+            "--repo", "owner/doc-harness",
+            "--mode", "enforce",
+            "--ref", ref,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(encoding="utf-8")
+        self.assertIn(f"change-harness-enforce.yml@{ref}", verdict)
+        self.assertIn("name: change-harness-enforce", verdict)
+        self.assertNotIn("change-harness-verdict.yml@", verdict)
+        # The preflight caller still uses the pr reusable and carries enforce.
+        pr = (self.root / consumer_init.PR_WORKFLOW).read_text(encoding="utf-8")
+        self.assertIn(f"change-harness-pr.yml@{ref}", pr)
+        self.assertIn("mode: enforce", pr)
+
+    def test_shadow_mode_points_verdict_caller_at_verdict_reusable(self) -> None:
+        ref = "0123456789abcdef0123456789abcdef01234567"
+        result = run(
+            self.root,
+            "--repo", "owner/doc-harness",
+            "--mode", "shadow",
+            "--ref", ref,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(encoding="utf-8")
+        self.assertIn(f"change-harness-verdict.yml@{ref}", verdict)
+        self.assertNotIn("change-harness-enforce.yml@", verdict)
+
     def test_second_run_is_idempotent(self) -> None:
         first = self.init("--reviewers", "A,B")
         self.assertEqual(first.returncode, 0, first.stderr)
@@ -475,22 +506,35 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertNotIn("\nauthor:", config)
         self.assertIn("repo: owner/doc-harness", config)
 
-    def test_enforce_and_r1_require_reviewers(self) -> None:
-        for extra in (("--mode", "enforce"), ("--autonomy", "R1")):
+    def test_r1_requires_reviewers_r0_enforce_does_not(self) -> None:
+        # R1 (shadow or enforce) without reviewers is rejected.
+        for extra in (("--autonomy", "R1"), ("--mode", "enforce", "--autonomy", "R1")):
             with self.subTest(extra=extra):
                 result = run(self.root, "--repo", "owner/doc-harness", *extra)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("reviewers is required", result.stderr)
-        ok = run(
+        # R0 enforce auto-merges without a human reviewer.
+        r0_enforce = run(
             self.root,
             "--repo",
             "owner/doc-harness",
             "--mode",
             "enforce",
+        )
+        self.assertEqual(r0_enforce.returncode, 0, r0_enforce.stderr)
+        # R1 enforce still works once reviewers are supplied.
+        r1 = run(
+            self.root,
+            "--repo",
+            "owner/doc-harness",
+            "--mode",
+            "enforce",
+            "--autonomy",
+            "R1",
             "--reviewers",
             "A,B",
         )
-        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(r1.returncode, 0, r1.stderr)
         self.assertIn("reviewers:", (self.root / "change-harness.yaml").read_text(encoding="utf-8"))
 
     def test_parse_github_remote_forms(self) -> None:
