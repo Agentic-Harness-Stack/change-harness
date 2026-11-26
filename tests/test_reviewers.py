@@ -1,5 +1,6 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
+import inspect
 import sys
 import tempfile
 import unittest
@@ -9,11 +10,11 @@ from types import SimpleNamespace
 from typing import Any
 
 from change_harness import dsse
+from change_harness import reviewers
 from change_harness.reviewer_config import ReviewersConfig, ReviewerConfigError, ReviewerSpec
 from change_harness.reviewers import (
     APPROVE,
     REJECT,
-    REASON_AUTHOR,
     REASON_CALLBACK_FAILED,
     REASON_UNKNOWN_CLAIMS,
     CommandReviewerAdapter,
@@ -27,8 +28,6 @@ from change_harness.reviewers import (
     evaluate_independence,
     orchestrate_review,
     parse_reviewer_output,
-    reviewer_may_approve,
-    role_conflicts,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -277,24 +276,31 @@ class IndependenceTests(unittest.TestCase):
         self.assertTrue(result.independent)
         self.assertEqual(result.reasons, ())
 
-    def test_role_conflicts_cover_author_and_fixer_principal_and_seat(self) -> None:
-        reviewer = spec("a")
-        self.assertEqual(
-            role_conflicts(reviewer, author="agent:a"),
-            (REASON_AUTHOR,),
-        )
-        self.assertEqual(
-            role_conflicts(reviewer, author="agent:other", fixers=("agent:a",)),
-            ("REVIEWER_IS_FIXER",),
-        )
-        self.assertTrue(
-            role_conflicts(reviewer, author="agent:other", author_seat="a")
-        )
-        self.assertTrue(
-            role_conflicts(reviewer, author="agent:other", fixer_seats=("a",))
-        )
-        self.assertFalse(reviewer_may_approve(reviewer, author="agent:a"))
-        self.assertTrue(reviewer_may_approve(reviewer, author="agent:other"))
+    def test_author_only_conflict_helpers_are_gone(self) -> None:
+        # ADR 0009 decisions 4 and 5: author/fixer admission inputs are retired.
+        self.assertFalse(hasattr(reviewers, "role_conflicts"))
+        self.assertFalse(hasattr(reviewers, "reviewer_may_approve"))
+        for name in (
+            "REASON_AUTHOR",
+            "REASON_AUTHOR_SEAT",
+            "REASON_FIXER",
+            "REASON_FIXER_SEAT",
+        ):
+            self.assertFalse(hasattr(reviewers, name), name)
+
+    def test_orchestrate_review_rejects_legacy_author_arguments(self) -> None:
+        parameters = inspect.signature(orchestrate_review).parameters
+        for name in ("author", "fixers", "author_seat", "fixer_seats"):
+            self.assertNotIn(name, parameters)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(TypeError):
+                orchestrate_review(
+                    config=config(spec("a")),
+                    request=request(tmp),
+                    author="agent:a",
+                    adapter=FakeReviewerAdapter({"a": {"verdict": APPROVE}}),
+                    attestation_callback=RecordingCallback(),
+                )
 
 
 class OrchestrationTests(unittest.TestCase):
@@ -311,7 +317,6 @@ class OrchestrationTests(unittest.TestCase):
             session = orchestrate_review(
                 config=config(spec("a"), spec("b")),
                 request=request(tmp),
-                author="agent:author",
                 adapter=adapter,
                 attestation_callback=callback,
                 now=now,
@@ -333,29 +338,80 @@ class OrchestrationTests(unittest.TestCase):
         self.assertEqual(session.outcomes[0].status, "approved")
         self.assertEqual(session.outcomes[1].status, "approved")
 
-    def test_author_and_fixer_are_not_run_and_cannot_self_approve(self) -> None:
-        for kwargs, code in (
-            ({"author": "agent:a"}, REASON_AUTHOR),
-            ({"author": "agent:other", "fixers": ("agent:a",)}, "REVIEWER_IS_FIXER"),
-            ({"author": "agent:other", "author_seat": "a"}, "REVIEWER_SEAT_IS_AUTHOR"),
-            ({"author": "agent:other", "fixer_seats": ("a",)}, "REVIEWER_SEAT_IS_FIXER"),
-        ):
-            with self.subTest(code=code):
-                callback = RecordingCallback()
-                adapter = FakeReviewerAdapter({"a": {"verdict": APPROVE}})
-                with tempfile.TemporaryDirectory() as tmp:
-                    session = orchestrate_review(
-                        config=config(spec("a")),
-                        request=request(tmp),
-                        adapter=adapter,
-                        attestation_callback=callback,
-                        **kwargs,
-                    )
-                self.assertFalse(session.ok)
-                self.assertEqual(adapter.calls, [])
-                self.assertEqual(callback.drafts, [])
-                self.assertEqual(session.outcomes[0].status, "abstained")
-                self.assertIn(code, session.reasons)
+    def test_single_registered_reviewer_always_runs_and_counts(self) -> None:
+        # ADR 0009 decision 1/4: author identity is not an admission input, so
+        # no reviewer is skipped for being the author and none is abstained.
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+        callback = RecordingCallback()
+        adapter = FakeReviewerAdapter({"a": {"verdict": APPROVE}})
+        with tempfile.TemporaryDirectory() as tmp:
+            session = orchestrate_review(
+                config=config(spec("a")),
+                request=request(tmp),
+                adapter=adapter,
+                attestation_callback=callback,
+                now=now,
+            )
+
+        self.assertTrue(session.ok)
+        self.assertTrue(session.complete)
+        self.assertEqual(adapter.calls, [("a", HEAD)])
+        self.assertEqual([draft.reviewer.seat for draft in callback.drafts], ["a"])
+        self.assertEqual(session.outcomes[0].status, "approved")
+        self.assertEqual(session.counted_seats, ("a",))
+        self.assertEqual(session.counted_principals, ("agent:a",))
+        self.assertEqual(session.reasons, ())
+        # The review session has no notion of an author at all.
+        self.assertFalse(hasattr(session, "author"))
+        self.assertNotIn("author", session.attestations[0])
+
+    def test_two_reviewers_with_distinct_principal_and_seat_both_attest(self) -> None:
+        # Distinct principal+seat is the retained independence rule: both
+        # reviewers run and both receive an attestation.
+        now = datetime(2026, 1, 1, tzinfo=UTC)
+        callback = RecordingCallback()
+        adapter = FakeReviewerAdapter(
+            {"a": {"verdict": APPROVE}, "b": {"verdict": APPROVE}}
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            session = orchestrate_review(
+                config=config(spec("a"), spec("b")),
+                request=request(tmp),
+                adapter=adapter,
+                attestation_callback=callback,
+                now=now,
+            )
+
+        self.assertTrue(session.ok)
+        self.assertTrue(session.complete)
+        self.assertEqual(len(session.attestations), 2)
+        self.assertEqual([o.seat for o in session.outcomes], ["a", "b"])
+        self.assertEqual([o.principal for o in session.outcomes], ["agent:a", "agent:b"])
+        self.assertEqual(session.counted_seats, ("a", "b"))
+        self.assertTrue(all(o.counted for o in session.outcomes))
+        self.assertEqual(session.reasons, ())
+
+    def test_duplicate_principal_is_still_rejected(self) -> None:
+        # Retained rule (ADR 0009 decision 2): independence is among reviewers.
+        # Duplicate-principal is rejected twice over: the config layer refuses
+        # it outright, and evaluate_independence (which orchestrate_review uses
+        # to gate attestations) reports it for any accepted seat.
+        twin = spec(
+            "b",
+            principal="agent:a",
+            vendor="x-vendor",
+            model_family="x-model",
+            framework="x-framework",
+            context="x-context",
+        )
+        with self.assertRaises(ReviewerConfigError) as caught:
+            config(spec("a"), twin)
+        self.assertIn("duplicate reviewer principal", str(caught.exception))
+
+        result = evaluate_independence(twin, accepted=(spec("a"),))
+        self.assertFalse(result.independent)
+        self.assertEqual(result.reasons, ("DUPLICATE_PRINCIPAL: agent:a",))
+
 
     def test_unknown_claims_run_but_never_count(self) -> None:
         callback = RecordingCallback()
@@ -365,7 +421,6 @@ class OrchestrationTests(unittest.TestCase):
             session = orchestrate_review(
                 config=config(unknown),
                 request=request(tmp),
-                author="agent:author",
                 adapter=adapter,
                 attestation_callback=callback,
             )
@@ -389,7 +444,6 @@ class OrchestrationTests(unittest.TestCase):
             session = orchestrate_review(
                 config=config(first, second),
                 request=request(tmp),
-                author="agent:author",
                 adapter=adapter,
                 attestation_callback=callback,
             )
@@ -411,7 +465,6 @@ class OrchestrationTests(unittest.TestCase):
                     session = orchestrate_review(
                         config=config(spec("a")),
                         request=request(tmp),
-                        author="agent:author",
                         adapter=adapter,
                         attestation_callback=callback,
                     )
@@ -428,7 +481,6 @@ class OrchestrationTests(unittest.TestCase):
             session = orchestrate_review(
                 config=config(spec("a")),
                 request=request(tmp),
-                author="agent:author",
                 adapter=adapter,
                 attestation_callback=broken,
             )
@@ -454,7 +506,6 @@ class OrchestrationTests(unittest.TestCase):
             session = orchestrate_review(
                 config=config(spec("a")),
                 request=request(tmp),
-                author="agent:author",
                 adapter=adapter,
                 attestation_callback=callback,
                 attestation_verifier=verifier,
@@ -470,7 +521,6 @@ class OrchestrationTests(unittest.TestCase):
             session = orchestrate_review(
                 config=config(spec("a")),
                 request=request(tmp),
-                author="agent:author",
                 adapter=adapter,
                 attestation_callback=callback,
                 attestation_verifier=lambda document: False,
@@ -488,7 +538,6 @@ class OrchestrationTests(unittest.TestCase):
             session = orchestrate_review(
                 config=config(spec("b"), spec("a")),
                 request=request(tmp),
-                author="agent:author",
                 adapter=adapter,
                 attestation_callback=callback,
                 seats=("b", "a"),
@@ -499,7 +548,6 @@ class OrchestrationTests(unittest.TestCase):
                 orchestrate_review(
                     config=config(spec("a"), spec("b")),
                     request=request(tmp),
-                    author="agent:author",
                     adapter=adapter,
                     attestation_callback=callback,
                     seats=("a", "a"),
@@ -512,7 +560,6 @@ class OrchestrationTests(unittest.TestCase):
                 orchestrate_review(
                     config=config(spec("a")),
                     request=request(tmp),
-                    author="agent:author",
                     adapter=FakeReviewerAdapter({"a": {"verdict": APPROVE}}),
                     attestation_callback=callback,
                     seats=("missing",),
@@ -521,7 +568,6 @@ class OrchestrationTests(unittest.TestCase):
                 orchestrate_review(
                     config=ReviewersConfig(()),
                     request=request(tmp),
-                    author="agent:author",
                     adapter=FakeReviewerAdapter({}),
                     attestation_callback=callback,
                 )
@@ -536,7 +582,6 @@ class OrchestrationTests(unittest.TestCase):
             session = orchestrate_review(
                 config=config(spec("a")),
                 request=request(tmp),
-                author="agent:author",
                 adapter=BrokenAdapter(),
                 attestation_callback=callback,
             )

@@ -36,10 +36,6 @@ APPROVE = "APPROVE"
 REJECT = "REJECT"
 VERDICTS = frozenset({APPROVE, REJECT})
 
-REASON_AUTHOR = "REVIEWER_IS_AUTHOR"
-REASON_FIXER = "REVIEWER_IS_FIXER"
-REASON_AUTHOR_SEAT = "REVIEWER_SEAT_IS_AUTHOR"
-REASON_FIXER_SEAT = "REVIEWER_SEAT_IS_FIXER"
 REASON_DUPLICATE_SEAT = "DUPLICATE_SEAT"
 REASON_DUPLICATE_PRINCIPAL = "DUPLICATE_PRINCIPAL"
 REASON_UNKNOWN_CLAIMS = "UNKNOWN_INDEPENDENCE_CLAIMS"
@@ -650,52 +646,6 @@ def evaluate_independence(
     return IndependenceResult(not reasons, tuple(reasons), unknown)
 
 
-def role_conflicts(
-    reviewer: ReviewerSpec,
-    *,
-    author: str,
-    fixers: Iterable[str] = (),
-    author_seat: str | None = None,
-    fixer_seats: Iterable[str] = (),
-) -> tuple[str, ...]:
-    """Return reasons a reviewer violates author/fixer separation."""
-
-    if isinstance(fixers, str):
-        fixers = (fixers,)
-    if isinstance(fixer_seats, str):
-        fixer_seats = (fixer_seats,)
-    fixer_principals = frozenset(fixers)
-    fixer_seat_set = frozenset(fixer_seats)
-    reasons: list[str] = []
-    if reviewer.principal == author:
-        reasons.append(REASON_AUTHOR)
-    if reviewer.principal in fixer_principals:
-        reasons.append(REASON_FIXER)
-    if author_seat is not None and reviewer.seat == author_seat:
-        reasons.append(REASON_AUTHOR_SEAT)
-    if reviewer.seat in fixer_seat_set:
-        reasons.append(REASON_FIXER_SEAT)
-    return tuple(reasons)
-
-
-def reviewer_may_approve(
-    reviewer: ReviewerSpec,
-    *,
-    author: str,
-    fixers: Iterable[str] = (),
-    author_seat: str | None = None,
-    fixer_seats: Iterable[str] = (),
-) -> bool:
-    """True only when the reviewer is not the author or a fixer."""
-
-    return not role_conflicts(
-        reviewer,
-        author=author,
-        fixers=fixers,
-        author_seat=author_seat,
-        fixer_seats=fixer_seats,
-    )
-
 @dataclass(frozen=True)
 class ReviewerOutcome:
     seat: str
@@ -820,10 +770,6 @@ def orchestrate_review(
     *,
     config: ReviewersConfig,
     request: ReviewRequest,
-    author: str,
-    fixers: Iterable[str] = (),
-    author_seat: str | None = None,
-    fixer_seats: Iterable[str] = (),
     seats: Iterable[str] | None = None,
     adapter: ReviewerAdapter | None = None,
     attestation_callback: AttestationCallback,
@@ -834,23 +780,17 @@ def orchestrate_review(
 ) -> ReviewSession:
     """Run selected reviewers, enforce independence, and mint attestations.
 
-    A reviewer that is the author/fixer or shares a seat/principal is not run.
-    A reviewer with unknown claims or a duplicate independence dimension still
-    runs so its findings are available, but never receives an attestation.
+    Independence is enforced among reviewers only (ADR 0009): a reviewer that
+    shares a seat or principal with an earlier accepted reviewer is rejected.
+    Author identity is not an admission input, so a reviewer is never skipped
+    for being the author or a fixer. A reviewer with unknown claims or a
+    duplicate independence dimension still runs so its findings are available,
+    but never receives an attestation.
     """
 
     selected = _select_reviewers(config, seats)
     if not isinstance(request, ReviewRequest):
         raise ReviewerError("request must be a ReviewRequest")
-    author_principal = _text(author, "author")
-    if isinstance(fixers, str):
-        fixers = (fixers,)
-    fixer_principals = frozenset(_text(item, "fixer") for item in fixers)
-    if author_seat is not None:
-        author_seat = _text(author_seat, "author_seat")
-    if isinstance(fixer_seats, str):
-        fixer_seats = (fixer_seats,)
-    fixer_seat_set = frozenset(_text(item, "fixer_seat") for item in fixer_seats)
     if not callable(attestation_callback):
         raise ReviewerError("attestation_callback must be callable")
     if attestation_verifier is not None and not callable(attestation_verifier):
@@ -869,18 +809,6 @@ def orchestrate_review(
     complete = True
 
     for reviewer in selected:
-        conflicts = role_conflicts(
-            reviewer,
-            author=author_principal,
-            fixers=fixer_principals,
-            author_seat=author_seat,
-            fixer_seats=fixer_seat_set,
-        )
-        if conflicts:
-            reasons.extend(conflicts)
-            outcomes.append(_outcome(reviewer, status="abstained", reasons=conflicts))
-            complete = False
-            continue
         if reviewer.seat in seen_seats:
             reasons.append(f"{REASON_DUPLICATE_SEAT}: {reviewer.seat}")
             complete = False
@@ -1004,14 +932,10 @@ __all__ = [
     "FakeReviewerAdapter",
     "Finding",
     "IndependenceResult",
-    "REASON_AUTHOR",
-    "REASON_AUTHOR_SEAT",
     "REASON_CALLBACK_FAILED",
     "REASON_DUPLICATE_PRINCIPAL",
     "REASON_DUPLICATE_SEAT",
     "REASON_EXECUTION_FAILED",
-    "REASON_FIXER",
-    "REASON_FIXER_SEAT",
     "REASON_NO_REVIEWERS",
     "REASON_SHARED_DIMENSION",
     "REASON_UNKNOWN_CLAIMS",
@@ -1029,6 +953,4 @@ __all__ = [
     "evaluate_independence",
     "orchestrate_review",
     "parse_reviewer_output",
-    "reviewer_may_approve",
-    "role_conflicts",
 ]
