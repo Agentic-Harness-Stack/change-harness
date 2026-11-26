@@ -32,6 +32,10 @@ _RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in .*$", re.MULTILINE)
 _RESULT_LINE_WITH_SUFFIX = re.compile(
     r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)\s+\.\.\.\s*(?P<suffix>.*)$"
 )
+# The final unittest status line ("OK", "OK (skipped=1)", "FAILED (errors=1)",
+# ...). Its single-token parenthesised form would otherwise look like a result
+# line and yield a malformed id, so it is recognised and skipped explicitly.
+_SUMMARY_LINE = re.compile(r"^(?:OK|FAILED)(?:\s*\(.*\))?$")
 
 _ENV_ALLOWLIST = frozenset(
     {
@@ -135,6 +139,8 @@ def parse_verbose_test_ids(output: str) -> list[str]:
     for raw_line in output.splitlines():
         line = raw_line.strip()
         if not line:
+            continue
+        if _SUMMARY_LINE.match(line):
             continue
         match = _RESULT_LINE.match(line)
         if match is None:

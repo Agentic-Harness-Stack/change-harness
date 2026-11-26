@@ -68,6 +68,43 @@ class VerboseOutputParsingTests(unittest.TestCase):
             parse_skipped_ids(output), ["test_sample.SampleTests.test_skip"]
         )
 
+    def test_ok_summary_with_skips_is_not_parsed_as_id(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_alpha (test_sample.SampleTests.test_alpha) ... ok
+            test_skip (test_sample.SampleTests.test_skip) ... skipped 'reason'
+            ----------------------------------------------------------------------
+            Ran 2 tests in 0.123s
+
+            OK (skipped=1)
+            """
+        )
+
+        self.assertEqual(
+            parse_verbose_test_ids(output),
+            [
+                "test_sample.SampleTests.test_alpha",
+                "test_sample.SampleTests.test_skip",
+            ],
+        )
+        self.assertEqual(parse_actual_test_ids(output), parse_verbose_test_ids(output))
+
+    def test_failed_single_token_summary_is_not_parsed_as_id(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_alpha (test_sample.SampleTests.test_alpha) ... ERROR
+            ----------------------------------------------------------------------
+            Ran 1 tests in 0.123s
+
+            FAILED (errors=1)
+            """
+        )
+
+        self.assertEqual(
+            parse_verbose_test_ids(output),
+            ["test_sample.SampleTests.test_alpha"],
+        )
+
     def test_empty_output_fails_closed(self) -> None:
         with self.assertRaises(TestOutputError):
             parse_verbose_test_ids("Ran 0 tests in 0.000s\n\nOK\n")

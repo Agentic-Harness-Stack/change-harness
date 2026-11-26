@@ -21,7 +21,7 @@ from change_harness.verification_report import (
 )
 import trusted_evidence
 from trusted_evidence import verify_verification_report
-from tests.test_trusted_evidence import (
+from test_trusted_evidence import (
     CHANGE as TE_CHANGE,
     REPO as TE_REPO,
     SUBJECT_PATCH,
