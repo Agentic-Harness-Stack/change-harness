@@ -1,0 +1,24 @@
+{
+  "schema": "change-harness/agent-emails/v0.1",
+  "comment": [
+    "Principal-to-commit-email bindings for the advisory self-review check.",
+    "This file is C0: an agent that can edit its own row can also erase the",
+    "finding, which would make the check meaningless.",
+    "",
+    "Every entry must be an email that the corresponding agent sets via",
+    "`git config user.email` in its own workspace. The address does not need",
+    "to receive mail; it is an identity label.",
+    "",
+    "Limitation, stated here as well as in src/change_harness/self_review.py:",
+    "`git commit --author` and GIT_COMMITTER_* can forge this value. The check",
+    "raises the cost of an accidental self-review; it does not prove authorship.",
+    "See docs/adr/0009-author-agnostic-admission.md decision 4."
+  ],
+  "agents": {
+    "agent:kilo": "kilo@agents.local",
+    "agent:workbuddy": "workbuddy@agents.local",
+    "agent:qwen": "qwen@agents.local",
+    "agent:doubao": "doubao@agents.local",
+    "agent:openclaw": "openclaw@agents.local"
+  }
+}

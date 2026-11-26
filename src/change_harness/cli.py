@@ -18,6 +18,7 @@ from .ledger import LocalLedger
 from .policy import PolicyError
 from .report import build_report, write_report
 from .runtime import run_runtime
+from .self_review import check_self_review, load_agent_email_map
 from .signature import CosignVerifier
 from .verification import load_profile, plan as plan_verification
 from .verify_profile import run_profile
@@ -297,6 +298,32 @@ def build_parser() -> argparse.ArgumentParser:
     observe.add_argument("--profile", type=Path)
     observe.add_argument("--base")
     observe.add_argument("--head")
+
+    self_review = sub.add_parser(
+        "self-review",
+        help=(
+            "report commits whose author also reviewed the change "
+            "(advisory; see ADR 0009 decision 4)"
+        ),
+    )
+    self_review.add_argument(
+        "--agents",
+        required=True,
+        type=Path,
+        help="principal-to-email map, normally root/agent-emails.json",
+    )
+    self_review.add_argument(
+        "--commits",
+        required=True,
+        type=Path,
+        help="JSON list of {sha, email} from the forge commits API",
+    )
+    self_review.add_argument(
+        "--reviewers",
+        required=True,
+        help="comma-separated reviewer principals, e.g. agent:kilo,agent:workbuddy",
+    )
+    self_review.add_argument("--out", type=Path)
 
     runtime = sub.add_parser("runtime", help="collect adopter runtime evidence")
     runtime.add_argument("--command", dest="runtime_command", required=True)
@@ -590,6 +617,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         print(json.dumps(result, indent=2, sort_keys=True))
         return int(result["exit_code"])
+
+    if args.command == "self-review":
+        try:
+            agent_map = load_agent_email_map(args.agents)
+            payload = json.loads(args.commits.read_text(encoding="utf-8-sig"))
+            if isinstance(payload, dict):
+                payload = payload.get("commits", [])
+            if not isinstance(payload, list):
+                raise ValueError("commits file must be a JSON list or {\"commits\": [...]}")
+            reviewers = [r.strip() for r in args.reviewers.split(",") if r.strip()]
+            report = check_self_review(payload, reviewers, agent_map)
+        except (OSError, ValueError) as exc:
+            failed = error_document("self-review", str(exc))
+            print(json.dumps(failed, indent=2, sort_keys=True))
+            return 2
+        document = report.as_dict()
+        if args.out:
+            args.out.write_text(
+                json.dumps(document, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+        print(json.dumps(document, indent=2, sort_keys=True))
+        # Advisory: findings are reported, but a non-zero exit here must not be
+        # wired into a required check. See the module docstring.
+        return 0
 
     print(__version__)
     return 0
