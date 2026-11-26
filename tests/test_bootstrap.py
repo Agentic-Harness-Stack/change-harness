@@ -1268,6 +1268,45 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("GITHUB_TOKEN", stderr.getvalue())
         self.assertEqual(transport.calls, [])
 
+    def test_real_transport_returns_404_response(self):
+        # Regression for the production transport: a 404 must surface as an
+        # HttpResponse so the create-if-missing branch runs, instead of being
+        # raised as HttpStatusError. FakeTransport-only tests had hidden this.
+        body = b'{"message": "Not Found"}'
+        http_error = bootstrap.urllib_error.HTTPError(
+            ENV_URL, 404, "Not Found", {}, io.BytesIO(body)
+        )
+        transport = bootstrap.UrllibHttpTransport()
+        with mock.patch.object(
+            bootstrap.urllib_request, "urlopen", side_effect=http_error
+        ):
+            response = transport.request("GET", ENV_URL, TOKEN)
+        self.assertIsInstance(response, bootstrap.HttpResponse)
+        self.assertEqual(response.status, 404)
+        self.assertEqual(response.payload, {"message": "Not Found"})
+
+    def test_real_transport_empty_404_body_returns_none_payload(self):
+        http_error = bootstrap.urllib_error.HTTPError(
+            ENV_URL, 404, "Not Found", {}, io.BytesIO(b"")
+        )
+        transport = bootstrap.UrllibHttpTransport()
+        with mock.patch.object(
+            bootstrap.urllib_request, "urlopen", side_effect=http_error
+        ):
+            response = transport.request("GET", ENV_URL, TOKEN)
+        self.assertEqual(response.status, 404)
+        self.assertIsNone(response.payload)
+
+    def test_real_transport_network_error_raises_bootstrap_error(self):
+        transport = bootstrap.UrllibHttpTransport()
+        with mock.patch.object(
+            bootstrap.urllib_request,
+            "urlopen",
+            side_effect=bootstrap.urllib_error.URLError("boom"),
+        ):
+            with self.assertRaises(bootstrap.BootstrapError):
+                transport.request("GET", ENV_URL, TOKEN)
+
 
 if __name__ == "__main__":
     unittest.main()

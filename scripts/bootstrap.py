@@ -135,9 +135,14 @@ class UrllibHttpTransport:
                 body = response.read()
                 status = response.status
         except urllib_error.HTTPError as exc:
+            # An HTTPError is a real HTTP response carrying a status code and
+            # body (notably 404 for a missing environment). Return it so the
+            # create-if-missing logic and _expect can decide by status; only a
+            # transport-level failure is raised below. Mirrors the production
+            # transport in github_settings.py and the FakeTransport in tests.
             status = exc.code
+            body = exc.read()
             exc.close()
-            raise HttpStatusError(method, url, status) from None
         except (urllib_error.URLError, TimeoutError, OSError):
             # Do not include the request payload or token in the error.
             raise BootstrapError(f"network error for {method} {url}") from None
