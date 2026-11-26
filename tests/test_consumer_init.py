@@ -83,6 +83,9 @@ def build_fixture(
     if root_state == "existing":
         write(root / "root/trust-policy.json", "{}\n")
         write(root / "root/apps.yaml", "schema: change-harness/apps/v0.1\napps: []\n")
+    elif root_state == "lightweight":
+        write(root / "root/lightweight-policy.json", "{}\n")
+        write(root / "root/apps.yaml", "schema: change-harness/apps/v0.1\napps: []\n")
     elif root_state == "placeholder":
         write(
             root / "root/apps.yaml",
@@ -387,6 +390,16 @@ class ConsumerInitTests(unittest.TestCase):
         config = (root / "change-harness.yaml").read_text(encoding="utf-8")
         self.assertIn("root: existing", config)
         self.assertIn("app: existing", config)
+
+    def test_lightweight_root_is_detected_as_existing(self) -> None:
+        root = Path(self._tmp.name) / "lightweight-root"
+        root.mkdir()
+        build_fixture(root, root_state="lightweight")
+        result = run(root, "--repo", "owner/doc-harness", "--author", "agent-a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = (root / "change-harness.yaml").read_text(encoding="utf-8")
+        self.assertIn("root: existing", config)
+        self.assertNotIn("root ceremony", result.stdout + result.stderr)
 
     def test_root_and_app_defaults_detect_placeholders(self) -> None:
         root = Path(self._tmp.name) / "placeholder-root"
