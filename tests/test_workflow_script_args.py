@@ -136,6 +136,34 @@ class WorkflowScriptArgsTests(unittest.TestCase):
         for flag in ("--reusable-repo", "--reusable-workflow", "--reusable-sha"):
             self.assertNotIn(flag, words, f"verdict.yml inspect step must not pass {flag}")
 
+    def test_verdict_inspect_step_binds_the_audited_run_not_itself(self) -> None:
+        """The token under verification belongs to the evidence run, not to us.
+
+        verdict.yml reads the ``evidence-raw`` artifact produced by the triggering
+        ``evidence`` run and verifies the token embedded in it. Expectations built
+        from this job's own ids (``github.run_id``, ``refs/heads/main``,
+        ``verdict.yml``) can therefore never match a pull-request evidence token
+        and, being wrong for the wrong reason, they hide whether a merge is real.
+        """
+
+        source = (WORKFLOWS / "verdict.yml").read_text(encoding="utf-8")
+        line = next(
+            line for line in source.splitlines() if "scripts/inspect_artifact.py" in line
+        )
+        # `${{ ... }}` contains spaces, so split on the flags themselves.
+        segments = re.split(r"\s+(?=--)", line)
+        flags = {}
+        for segment in segments:
+            parts = segment.split(None, 1)
+            if len(parts) == 2 and parts[0].startswith("--"):
+                flags[parts[0]] = parts[1].strip()
+        self.assertEqual(
+            flags.get("--run-id"), '"${{ github.event.workflow_run.id }}"'
+        )
+        self.assertNotIn("github.run_id", flags.get("--run-id", ""))
+        self.assertEqual(flags.get("--caller-workflow"), "evidence.yml")
+        self.assertIn("github.event.workflow_run", flags.get("--ref", ""))
+
     def test_enforce_inspect_step_binds_caller_and_reusable_identity(self) -> None:
         """The reusable caller path must keep its two-sided binding."""
 
