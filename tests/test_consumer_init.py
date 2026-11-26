@@ -301,6 +301,36 @@ class ConsumerInitTests(unittest.TestCase):
         config = (root / "change-harness.yaml").read_text(encoding="utf-8")
         self.assertIn("codeowners: null", config)
         self.assertIn("codeowners: .github/CODEOWNERS", config)
+        for relative in (
+            consumer_init.DEPENDABOT_FILE,
+            consumer_init.PR_TEMPLATE_FILE,
+            f"{consumer_init.ISSUE_TEMPLATE_DIR}/bug.yml",
+            f"{consumer_init.ISSUE_TEMPLATE_DIR}/feature.yml",
+            f"{consumer_init.ISSUE_TEMPLATE_DIR}/config.yml",
+        ):
+            with self.subTest(relative=relative):
+                self.assertTrue((root / relative).is_file())
+        self.assertIn(
+            'package-ecosystem: "uv"',
+            (root / consumer_init.DEPENDABOT_FILE).read_text(encoding="utf-8"),
+        )
+        for forbidden in (
+            ".github/workflows/guardian.yml",
+            ".github/workflows/review-gate.yml",
+            ".github/reviewers.yml",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertFalse((root / forbidden).exists())
+
+    def test_existing_metadata_is_preserved(self) -> None:
+        root = Path(self._tmp.name) / "custom-github"
+        root.mkdir()
+        build_fixture(root, github=False, codeowners=False)
+        template = root / consumer_init.PR_TEMPLATE_FILE
+        write(template, "custom template\n")
+        result = run(root, "--repo", "owner/doc-harness", "--author", "agent-a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(template.read_text(encoding="utf-8"), "custom template\n")
 
     def test_explicit_existing_profile_is_used_and_preserved(self) -> None:
         write(

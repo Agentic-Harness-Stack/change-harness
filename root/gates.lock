@@ -31,5 +31,9 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
+<<<<<<< HEAD
   gate_scripts_digest: sha256:bc3530c4cdc1551d0447366756d5d9adf843d9108a83b27966ae53ffe60006d1
+=======
+  gate_scripts_digest: sha256:a86304d968fa70800ae5074fc08fb3ef0b8f25b4717c032071cc689f41fe5a92
+>>>>>>> cf99ebe (feat(bootstrap): generate default github metadata)
   gate_workflows_digest: sha256:04bc3d6c548db0b5da8c25d5d0d6578bda9c6ff2f05104db128fb8850c55a543
