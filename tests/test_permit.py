@@ -172,6 +172,32 @@ class PermitTests(unittest.TestCase):
         self.assertEqual(permit["expires_at"], "2026-11-22T00:00:30Z")
         self.assertEqual(permit["merge_group_ref"], "refs/heads/queue/x")
 
+    def test_ttl_ceiling_rejects_out_of_range_values(self) -> None:
+        bundle = make_bundle()
+        for ttl in (0, -1, 601, 86400, 999999999):
+            with self.subTest(ttl=ttl):
+                with self.assertRaisesRegex(ValueError, "ttl_seconds must be in"):
+                    build_permit(bundle, now=NOW, ttl_seconds=ttl)
+
+    def test_ttl_rejects_non_integer_and_bool(self) -> None:
+        bundle = make_bundle()
+        for ttl in (True, 1.5, "600", None):
+            with self.subTest(ttl=ttl):
+                with self.assertRaisesRegex(ValueError, "ttl_seconds must be an int"):
+                    build_permit(bundle, now=NOW, ttl_seconds=ttl)
+
+    def test_ttl_ceiling_is_configurable_from_trust_policy(self) -> None:
+        permit = build_permit(make_bundle(), now=NOW, ttl_seconds=300, max_ttl_seconds=300)
+        self.assertEqual(permit["expires_at"], "2026-11-22T00:05:00Z")
+        with self.assertRaises(ValueError):
+            build_permit(make_bundle(), now=NOW, ttl_seconds=301, max_ttl_seconds=300)
+        with self.assertRaisesRegex(ValueError, "max_ttl_seconds must be a positive int"):
+            build_permit(make_bundle(), now=NOW, max_ttl_seconds=0)
+
+    def test_default_ttl_ceiling_is_bound_to_ten_minutes(self) -> None:
+        with self.assertRaises(ValueError):
+            build_permit(make_bundle(), now=NOW, ttl_seconds=601)
+
     def test_optional_values_propagate(self) -> None:
         authority = "sha256:" + "a" * 64
         verification = "sha256:" + "b" * 64

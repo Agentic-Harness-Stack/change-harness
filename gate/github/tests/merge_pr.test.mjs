@@ -61,6 +61,7 @@ function makeReport(overrides = {}) {
 }
 
 function makePermit(overrides = {}) {
+  const issuedAt = Date.now();
   return {
     permit_id: PERMIT_ID,
     repo: REPO,
@@ -72,7 +73,8 @@ function makePermit(overrides = {}) {
     evidence_bundle_digest: EVIDENCE_DIGEST,
     policy_digest: POLICY_DIGEST,
     risk_class: "R0",
-    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    issued_at: new Date(issuedAt).toISOString(),
+    expires_at: new Date(issuedAt + 9 * 60 * 1000).toISOString(),
     ...overrides,
   };
 }
@@ -119,6 +121,30 @@ function expectRefusal(action, pattern) {
 
 test("accepts a consistent report and permit", () => {
   assert.doesNotThrow(() => validateReportAndPermit(makeReport(), makePermit(), { repo: REPO, pr: PR }));
+});
+
+test("rejects a permit whose TTL exceeds the policy maximum", () => {
+  const permit = makePermit({ expires_at: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString() });
+  expectRefusal(
+    () => validateReportAndPermit(makeReport(), permit, { repo: REPO, pr: PR }),
+    /permit TTL exceeds policy maximum/,
+  );
+});
+
+test("rejects a permit with no issued_at", () => {
+  const permit = makePermit({ issued_at: undefined });
+  expectRefusal(
+    () => validateReportAndPermit(makeReport(), permit, { repo: REPO, pr: PR }),
+    /permit issued_at is invalid/,
+  );
+});
+
+test("rejects a permit whose expiry precedes issuance", () => {
+  const permit = makePermit({ issued_at: new Date(Date.now() + 60 * 60 * 1000).toISOString() });
+  expectRefusal(
+    () => validateReportAndPermit(makeReport(), permit, { repo: REPO, pr: PR }),
+    /permit TTL is not positive/,
+  );
 });
 
 test("rejects a stale report head against the current PR head", () => {

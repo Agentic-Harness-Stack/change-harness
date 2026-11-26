@@ -30,6 +30,7 @@ def build_permit(
     *,
     now: datetime | None = None,
     ttl_seconds: int = 600,
+    max_ttl_seconds: int = 600,
     merge_group_ref: str | None = None,
     app_id: int | None = None,
     installation_id: int | None = None,
@@ -43,6 +44,14 @@ def build_permit(
     gate_digest: str | None = None,
     audit_required: bool = False,
 ) -> dict[str, Any]:
+    if not isinstance(ttl_seconds, int) or isinstance(ttl_seconds, bool):
+        raise ValueError("ttl_seconds must be an int")
+    if not isinstance(max_ttl_seconds, int) or isinstance(max_ttl_seconds, bool) or max_ttl_seconds < 1:
+        raise ValueError("max_ttl_seconds must be a positive int")
+    if not (1 <= ttl_seconds <= max_ttl_seconds):
+        raise ValueError(
+            f"ttl_seconds must be in [1, {max_ttl_seconds}], got {ttl_seconds}"
+        )
     current = now or datetime.now(UTC)
     subject = bundle["subject"]
     policy = bundle["policy"]

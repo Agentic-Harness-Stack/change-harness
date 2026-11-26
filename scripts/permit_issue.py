@@ -85,6 +85,27 @@ def validate_gate_bundle(bundle: dict) -> list[str]:
     return errors
 
 
+def max_permit_ttl(path: Path) -> int:
+    """Read the permit TTL ceiling from the live trust policy.
+
+    The ceiling is a trust-anchor value, not a CLI default: a signer must not
+    be able to widen its replay window by omitting the policy file. Python
+    (issuer) and Node (merger) both read the same constraint, and
+    ``check_trust_policy.py`` pins it to the value the merger enforces.
+    """
+
+    if not path.is_file():
+        raise ValueError(f"trust policy not found: {path}")
+    try:
+        policy = json.loads(path.read_text(encoding="utf-8-sig"))
+        value = policy["constraints"]["max_permit_ttl_seconds"]
+    except (KeyError, TypeError, ValueError, OSError) as exc:
+        raise ValueError(f"invalid max_permit_ttl_seconds in {path}: {exc}") from exc
+    if not isinstance(value, int) or isinstance(value, bool) or not (1 <= value <= 86400):
+        raise ValueError(f"invalid max_permit_ttl_seconds in {path}: {value!r}")
+    return value
+
+
 def _gates_digest(path: Path) -> str | None:
     if not path.is_file():
         return None
@@ -143,6 +164,7 @@ def main() -> int:
     parser.add_argument("--bundle", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--ttl-seconds", type=int, default=600)
+    parser.add_argument("--trust-policy", type=Path, default=Path("root/trust-policy.json"))
     parser.add_argument("--merge-group-ref")
     parser.add_argument("--app-id", type=int)
     parser.add_argument("--installation-id", type=int)
@@ -190,6 +212,7 @@ def main() -> int:
         permit = build_permit(
             bundle,
             ttl_seconds=args.ttl_seconds,
+            max_ttl_seconds=max_permit_ttl(args.trust_policy),
             merge_group_ref=args.merge_group_ref,
             audit_required=risk != "R0",
             **kwargs,

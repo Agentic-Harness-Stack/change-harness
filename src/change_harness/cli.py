@@ -22,12 +22,26 @@ from .self_review import check_self_review, load_agent_email_map
 from .signature import CosignVerifier
 from .verification import load_profile, plan as plan_verification
 from .verify_profile import run_profile
-from .verify import verify_documents
+from .verify import load_live_bindings, verify_documents
 
 
 def _read(path: Path) -> tuple[bytes, dict]:
     data = path.read_bytes()
     return data, json.loads(data.decode("utf-8-sig"))
+
+
+def _live_trust_bindings(args: argparse.Namespace) -> tuple[dict | None, list[str]]:
+    """Load the live anchors, failing closed as a verification error.
+
+    A missing or unreadable anchor set means the permit cannot be shown to be
+    current, so the report must carry that error rather than silently skipping
+    the comparison.
+    """
+
+    try:
+        return load_live_bindings(args.gates, args.revocations), []
+    except (ValueError, OSError) as exc:
+        return None, [f"live trust anchors unavailable: {exc}"]
 
 
 def _verify_signature(
@@ -273,6 +287,8 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument("--permit-public-key", type=Path)
     verify.add_argument("--permit-public-key-digest")
     verify.add_argument("--cosign", default="cosign")
+    verify.add_argument("--gates", type=Path, default=Path("root/gates.lock"))
+    verify.add_argument("--revocations", type=Path, default=Path("root/revocations.json"))
 
     why = sub.add_parser(
         "why", help="explain a decision without authorizing a merge"
@@ -362,6 +378,8 @@ def build_parser() -> argparse.ArgumentParser:
     consume.add_argument("--permit-public-key", required=True, type=Path)
     consume.add_argument("--permit-public-key-digest", required=True)
     consume.add_argument("--cosign", default="cosign")
+    consume.add_argument("--gates", type=Path, default=Path("root/gates.lock"))
+    consume.add_argument("--revocations", type=Path, default=Path("root/revocations.json"))
 
     consumer = sub.add_parser(
         "consumer-apply", help="plan or apply GitHub consumer settings"
@@ -430,7 +448,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "verify":
         bundle_bytes, bundle = _read(args.bundle)
         permit_bytes, permit = _read(args.permit)
-        errors = verify_documents(bundle, permit)
+        bindings, binding_errors = _live_trust_bindings(args)
+        errors = verify_documents(bundle, permit, live_bindings=bindings)
+        errors.extend(binding_errors)
         evidence_ok, evidence_errors = _verify_signature(
             bundle_bytes,
             args.signature_bundle,
@@ -475,7 +495,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "consume":
         bundle_bytes, bundle = _read(args.bundle)
         permit_bytes, permit = _read(args.permit)
-        errors = verify_documents(bundle, permit)
+        bindings, binding_errors = _live_trust_bindings(args)
+        errors = verify_documents(bundle, permit, live_bindings=bindings)
+        errors.extend(binding_errors)
         if permit.get("phase") != "consumption":
             errors.append("permit phase is not consumption")
         evidence_ok, evidence_errors = _verify_signature(

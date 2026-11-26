@@ -88,8 +88,10 @@ class MergePrCandidateGateTests(unittest.TestCase):
         permit_id = "permit-candidate-integration"
         evidence = "sha256:" + "1" * 64
         policy = "sha256:" + "2" * 64
+        issued = datetime.now(UTC)
+        issued_at = issued.isoformat().replace("+00:00", "Z")
         expires = (
-            datetime.now(UTC) + timedelta(minutes=10)
+            issued + timedelta(minutes=9)
         ).isoformat().replace("+00:00", "Z")
         inputs = {
             "repo": "example/repo",
@@ -123,6 +125,7 @@ class MergePrCandidateGateTests(unittest.TestCase):
             "evidence_bundle_digest": evidence,
             "policy_digest": policy,
             "risk_class": "R1",
+            "issued_at": issued_at,
             "expires_at": expires,
         }
         report_path = self.repo / "report.json"

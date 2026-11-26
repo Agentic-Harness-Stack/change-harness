@@ -6,7 +6,13 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from change_harness.verify import digest, verify_documents, verify_files
+from change_harness.verify import (
+    digest,
+    load_live_bindings,
+    live_binding_errors,
+    verify_documents,
+    verify_files,
+)
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 
@@ -708,6 +714,112 @@ class VerifyTests(unittest.TestCase):
         permit["admission_quorum_digest"] = "sha256:" + "0" * 64
         errors = verify_documents(bundle, permit, now=NOW)
         self.assertIn("bundle admission_quorum digest does not match permit", errors)
+
+
+class LiveBindingTests(unittest.TestCase):
+    """A signed permit must still match the anchors at consumption time."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.gates = self.root / "gates.lock"
+        self.gates.write_text(
+            "schema: change-harness/gates-lock/v0.1\nepoch: 1\n",
+            encoding="utf-8",
+        )
+        self.revocations = self.root / "revocations.json"
+        self.revocations.write_text(
+            json.dumps(
+                {"schema": "change-harness/revocations/v0.1", "revoked": []}
+            ),
+            encoding="utf-8",
+        )
+        self.bindings = load_live_bindings(self.gates, self.revocations)
+        self.bundle = make_bundle()
+        self.permit = make_permit(self.bundle)
+        # Simulate permit_issue.py copying the live anchors into the permit.
+        for field in ("epoch", "revocation_digest", "gate_digest"):
+            self.permit[field] = self.bindings[field]
+
+    def binding_errors(self, bindings: dict | None = None) -> list[str]:
+        errors = verify_documents(
+            self.bundle,
+            self.permit,
+            now=NOW,
+            live_bindings=bindings if bindings is not None else self.bindings,
+        )
+        return [e for e in errors if "live " in e or "trust anchor" in e]
+
+    def test_current_permit_matches_live_anchors(self) -> None:
+        self.assertEqual(self.binding_errors(), [])
+
+    def test_revoking_a_key_rejects_an_already_signed_permit(self) -> None:
+        doc = json.loads(self.revocations.read_text(encoding="utf-8"))
+        doc["revoked"].append(
+            {
+                "key_id": "compromised-key",
+                "reason": "key compromise",
+                "revoked_at": "2026-11-26T00:00:00Z",
+            }
+        )
+        self.revocations.write_text(json.dumps(doc), encoding="utf-8")
+        stale = load_live_bindings(self.gates, self.revocations)
+        self.assertIn(
+            "permit revocation_digest does not match the live trust anchor",
+            self.binding_errors(stale),
+        )
+
+    def test_advancing_epoch_rejects_an_already_signed_permit(self) -> None:
+        self.gates.write_text(
+            "schema: change-harness/gates-lock/v0.1\nepoch: 2\n",
+            encoding="utf-8",
+        )
+        stale = load_live_bindings(self.gates, self.revocations)
+        self.assertIn(
+            "permit epoch does not match the live trust anchor",
+            self.binding_errors(stale),
+        )
+
+    def test_changing_gate_scripts_rejects_an_already_signed_permit(self) -> None:
+        self.gates.write_text(
+            self.gates.read_text(encoding="utf-8") + "# gate scripts changed\n",
+            encoding="utf-8",
+        )
+        stale = load_live_bindings(self.gates, self.revocations)
+        self.assertIn(
+            "permit gate_digest does not match the live trust anchor",
+            self.binding_errors(stale),
+        )
+
+    def test_missing_live_anchor_value_is_rejected(self) -> None:
+        incomplete = dict(self.bindings)
+        del incomplete["epoch"]
+        self.assertIn("live epoch is unavailable", self.binding_errors(incomplete))
+
+    def test_non_object_bindings_are_rejected(self) -> None:
+        self.assertEqual(
+            live_binding_errors(self.permit, "not-a-dict"),
+            ["live trust bindings are not an object"],
+        )
+
+    def test_no_bindings_keeps_legacy_verification_behavior(self) -> None:
+        self.assertEqual(live_binding_errors(self.permit, None), [])
+        errors = verify_documents(self.bundle, self.permit, now=NOW)
+        self.assertFalse([e for e in errors if "trust anchor" in e])
+
+    def test_missing_anchor_files_fail_closed(self) -> None:
+        self.revocations.unlink()
+        with self.assertRaisesRegex(ValueError, "revocation list is missing"):
+            load_live_bindings(self.gates, self.revocations)
+        self.gates.unlink()
+        with self.assertRaisesRegex(ValueError, "gates lock is missing"):
+            load_live_bindings(self.gates, self.revocations)
+
+    def test_malformed_gates_lock_fails_closed(self) -> None:
+        self.gates.write_text("no epoch here\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "has no epoch"):
+            load_live_bindings(self.gates, self.revocations)
 
 
 if __name__ == "__main__":

@@ -156,6 +156,24 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
         target.write_bytes(target.read_bytes() + b"\n# tampered\n")
         self.assert_failed_with(run_check(self.root), "gate-scripts")
 
+    def test_permit_ttl_ceiling_must_match_merger_policy(self) -> None:
+        policy_path = self.root / "root/trust-policy.json"
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        policy["constraints"]["max_permit_ttl_seconds"] = 86400
+        policy_path.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+        result = run_check(self.root)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("max-permit-ttl", result.stdout + result.stderr)
+
+    def test_missing_permit_ttl_ceiling_fails(self) -> None:
+        policy_path = self.root / "root/trust-policy.json"
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        del policy["constraints"]["max_permit_ttl_seconds"]
+        policy_path.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+        result = run_check(self.root)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("max-permit-ttl", result.stdout + result.stderr)
+
     def test_modified_workflow_fails(self) -> None:
         target = self.root / ".github/workflows/ci.yml"
         target.write_bytes(target.read_bytes() + b"\n# tampered\n")

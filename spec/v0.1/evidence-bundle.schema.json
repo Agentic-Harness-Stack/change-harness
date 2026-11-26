@@ -251,17 +251,8 @@
     "created_at": {"type": "string", "format": "date-time"},
     "signatures": {
       "type": "array",
-      "minItems": 0,
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["key_id", "alg", "sig"],
-        "properties": {
-          "key_id": {"type": "string"},
-          "alg": {"type": "string"},
-          "sig": {"type": "string"}
-        }
-      }
+      "const": [],
+      "description": "Embedded signatures are NOT a trust input. Trust comes only from the external cosign bundle verified by cli.py / merge_pr.mjs; verify.py never reads this array. It MUST be empty so an in-band signature (for example alg=none) can never be mistaken for verification."
     },
     "upstreams": {
       "type": "object",
