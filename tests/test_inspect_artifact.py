@@ -40,7 +40,17 @@ class InspectTests(unittest.TestCase):
             encoding="utf-8",
         )
         try:
-            result = inspect(path, verifier, "x/y", "refs/pull/1/merge", "1")
+            result = inspect(
+                path,
+                verifier,
+                "x/y",
+                "refs/pull/1/merge",
+                "1",
+                caller_workflow="caller.yml",
+                reusable_repo="x/y",
+                reusable_workflow="reusable.yml",
+                reusable_sha="a" * 40,
+            )
             self.assertEqual(result["repo"], "x/y")
             self.assertTrue(result["ci_oidc"]["verified"])
             self.assertNotIn("token", result["ci_oidc"])
@@ -81,6 +91,16 @@ class InspectTests(unittest.TestCase):
         try:
             with self.assertRaises(SystemExit):
                 inspect(path)
+        finally:
+            tmp.cleanup()
+
+    def test_missing_identity_context_is_rejected(self) -> None:
+        tmp, path = self._zip([("evidence-raw.json", json.dumps(evidence()))])
+        verifier = Path(tmp.name) / "verifier.js"
+        verifier.write_text("console.log('{}')", encoding="utf-8")
+        try:
+            with self.assertRaises(SystemExit):
+                inspect(path, verifier, "x/y", "refs/pull/1/merge", "1")
         finally:
             tmp.cleanup()
 
