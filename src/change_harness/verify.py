@@ -233,12 +233,70 @@ def _parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
 
 
+def load_live_bindings(gates_path: Path, revocations_path: Path) -> dict[str, Any]:
+    """Read the live trust anchors a permit must still match at consumption.
+
+    Fails closed: without readable anchors a permit cannot be shown to be
+    current, and the caller must treat that as a verification error. The
+    digests here deliberately match ``scripts/permit_issue.py`` so the value
+    signed into the permit and the value checked at the gate are identical.
+    """
+
+    if not gates_path.is_file():
+        raise ValueError(f"live gates lock is missing: {gates_path}")
+    raw_gates = gates_path.read_bytes()
+    try:
+        gates_text = raw_gates.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"live gates lock is not UTF-8: {gates_path}") from exc
+    epoch_match = re.search(r"^epoch:\s*(\d+)\s*$", gates_text, re.MULTILINE)
+    if epoch_match is None:
+        raise ValueError(f"live gates lock has no epoch: {gates_path}")
+    if not revocations_path.is_file():
+        raise ValueError(f"live revocation list is missing: {revocations_path}")
+    try:
+        revocations = json.loads(revocations_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"live revocation list is unreadable: {exc}") from exc
+    return {
+        "epoch": int(epoch_match.group(1)),
+        "gate_digest": "sha256:" + hashlib.sha256(raw_gates).hexdigest(),
+        "revocation_digest": digest(revocations),
+    }
+
+
+def live_binding_errors(
+    permit: dict[str, Any], bindings: dict[str, Any] | None
+) -> list[str]:
+    """Reject a permit whose audit fields no longer match the live anchors.
+
+    ``permit_issue.py`` copies epoch / revocation_digest / gate_digest from the
+    trust anchors at signing time. Without this comparison, advancing an epoch
+    or revoking a key cannot invalidate an already-signed permit.
+    """
+
+    if bindings is None:
+        return []
+    if not isinstance(bindings, dict):
+        return ["live trust bindings are not an object"]
+    errors: list[str] = []
+    for field in ("epoch", "revocation_digest", "gate_digest"):
+        expected = bindings.get(field)
+        if expected is None:
+            errors.append(f"live {field} is unavailable")
+        elif permit.get(field) != expected:
+            errors.append(f"permit {field} does not match the live trust anchor")
+    return errors
+
+
 def verify_documents(
     bundle: dict[str, Any],
     permit: dict[str, Any],
     now: datetime | None = None,
+    live_bindings: dict[str, Any] | None = None,
 ) -> list[str]:
     errors: list[str] = []
+    errors.extend(live_binding_errors(permit, live_bindings))
     current = now or datetime.now(UTC)
 
     if bundle.get("schema") != "change-harness/evidence-bundle/v0.1":
@@ -426,7 +484,8 @@ def verify_files(
     bundle_path: Path,
     permit_path: Path,
     now: datetime | None = None,
+    live_bindings: dict[str, Any] | None = None,
 ) -> list[str]:
     bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
     permit = json.loads(permit_path.read_text(encoding="utf-8"))
-    return verify_documents(bundle, permit, now=now)
+    return verify_documents(bundle, permit, now=now, live_bindings=live_bindings)

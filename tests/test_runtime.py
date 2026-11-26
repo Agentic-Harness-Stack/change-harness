@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from change_harness.permit import build_permit
+from change_harness.verify import load_live_bindings
 from test_verify import add_complete_admission, make_bundle
 
 
@@ -37,7 +38,17 @@ class RuntimeSmokeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = make_bundle()
             add_complete_admission(bundle)
-            permit = build_permit(bundle, now=datetime.now(UTC), ttl_seconds=600)
+            bindings = load_live_bindings(
+                ROOT / "root/gates.lock", ROOT / "root/revocations.json"
+            )
+            permit = build_permit(
+                bundle,
+                now=datetime.now(UTC),
+                ttl_seconds=600,
+                epoch=bindings["epoch"],
+                revocation_digest=bindings["revocation_digest"],
+                gate_digest=bindings["gate_digest"],
+            )
             bundle_path = Path(tmp) / "bundle.json"
             permit_path = Path(tmp) / "permit.json"
             report_path = Path(tmp) / "report.json"
@@ -61,7 +72,17 @@ class RuntimeSmokeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = make_bundle()
             add_complete_admission(bundle)
-            permit = build_permit(bundle, now=datetime.now(UTC), ttl_seconds=600)
+            bindings = load_live_bindings(
+                ROOT / "root/gates.lock", ROOT / "root/revocations.json"
+            )
+            permit = build_permit(
+                bundle,
+                now=datetime.now(UTC),
+                ttl_seconds=600,
+                epoch=bindings["epoch"],
+                revocation_digest=bindings["revocation_digest"],
+                gate_digest=bindings["gate_digest"],
+            )
             bundle_path = Path(tmp) / "bundle.json"
             permit_path = Path(tmp) / "permit.json"
             bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
