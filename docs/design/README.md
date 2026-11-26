@@ -14,6 +14,7 @@
 - [Provisioning and onboarding](provisioning-and-onboarding.md)
 - [R1 live admission](r1-live-admission.md)
 - [gh-aw integration](gh-aw-integration.md)
+- [New-project bootstrap](new-project-bootstrap.md)
 - [Repository layout boundaries](repository-layout.md)
 - [Third-party integration registry](../integrations/README.md)
 
