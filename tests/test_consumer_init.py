@@ -281,6 +281,56 @@ class ConsumerInitTests(unittest.TestCase):
         )
         self.assertIn("source_paths: mylib", verdict)
 
+    def test_python_extras_auto_omits_integration_and_renders_in_caller(self) -> None:
+        write(
+            self.root / "pyproject.toml",
+            "[project]\n"
+            "name='fixture'\n"
+            "version='0.0.0'\n\n"
+            "[project.optional-dependencies]\n"
+            'api=["fastapi"]\n'
+            'tools=["PyYAML"]\n'
+            'adapters=["langgraph"]\n'
+            "dev=['pytest']\n",
+        )
+        result = self.init("--reviewers", "A")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertEqual(
+            data["detected"]["python_extras"], ["api", "dev", "tools"]
+        )
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('python_extras: "api,dev,tools"', verdict)
+        self.assertNotIn("adapters", verdict)
+
+    def test_explicit_python_extras_override(self) -> None:
+        write(
+            self.root / "pyproject.toml",
+            "[project]\n"
+            "name='fixture'\n"
+            "version='0.0.0'\n\n"
+            "[project.optional-dependencies]\n"
+            'tools=["PyYAML"]\n'
+            'adapters=["langgraph"]\n',
+        )
+        result = self.init(
+            "--reviewers", "A", "--python-extras", "tools,adapters"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertEqual(
+            data["detected"]["python_extras"], ["tools", "adapters"]
+        )
+
+    def test_undeclared_python_extra_is_rejected(self) -> None:
+        result = self.init(
+            "--reviewers", "A", "--python-extras", "missing"
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not declared", result.stderr)
+
     def test_second_run_is_idempotent(self) -> None:
         first = self.init("--reviewers", "A,B")
         self.assertEqual(first.returncode, 0, first.stderr)
