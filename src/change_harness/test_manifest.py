@@ -124,16 +124,42 @@ def _module_name(relative: Path, tests_dir: Path) -> str:
     return ".".join(parts)
 
 
+def _class_test_methods(
+    node: ast.ClassDef,
+    classes: dict[str, ast.ClassDef],
+    stack: tuple[str, ...] = (),
+) -> list[str]:
+    """Return test methods a class can run, including inherited ones.
+
+    Mirrors unittest inheritance: methods defined on in-module base classes are
+    inherited, later bases and the class itself override earlier names, and
+    external bases (e.g. ``unittest.TestCase``) contribute no user tests.
+    """
+
+    methods: dict[str, None] = {}
+    if node.name not in stack:
+        for base in node.bases:
+            name = _dotted_name(base)
+            if name is not None and name in classes:
+                for inherited in _class_test_methods(
+                    classes[name], classes, stack + (node.name,)
+                ):
+                    methods[inherited] = None
+        for child in node.body:
+            if isinstance(
+                child, (ast.FunctionDef, ast.AsyncFunctionDef)
+            ) and child.name.startswith("test"):
+                methods[child.name] = None
+    return sorted(methods)
+
+
 def _collect_ids(module: str, tree: ast.Module) -> list[str]:
     classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
     ids: list[str] = []
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and _is_test_class(node, classes):
-            for child in node.body:
-                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name.startswith(
-                    "test"
-                ):
-                    ids.append(f"{module}.{node.name}.{child.name}")
+            for method in _class_test_methods(node, classes):
+                ids.append(f"{module}.{node.name}.{method}")
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"):
             ids.append(f"{module}.{node.name}")
     return ids
