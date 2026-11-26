@@ -100,6 +100,63 @@ Change Harness uses those native mechanisms as the enforcement substrate and add
 
 **Not in v0.1:** GitLab/Gerrit implementation, auto-deploy/release, dashboard, multi-tenant SaaS, custom crypto/signing, custom merge queue.
 
+## What is declared but not yet enforced
+
+`root/authority.yaml` describes the intended authority model. **Every field in it is listed below with whether anything actually reads it.** If you are adopting this project, read this table before assuming a protection exists.
+
+Status key:
+
+- **Not implemented** — no code reads this field at all. It is aspiration.
+- **Declaration only** — something else enforces an equivalent outcome through a different mechanism. The named field itself is not what does it.
+
+| Item | Status | What actually enforces it |
+|---|---|---|
+| `autonomy.current_mode` | **Not implemented** | — |
+| `autonomy.target` | **Not implemented** | — |
+| `autonomy.current_risk_ceiling` | **Not implemented** | `policies/*.policy.json` `risk_ceiling` (different field name, see below) |
+| `autonomy.target_risk_ceiling` | **Not implemented** | — |
+| `autonomy.human_per_change` | **Not implemented** | — |
+| `red_mode.enabled` | **Not implemented** | — Red mode is not a runtime gate; it is a statement of project status |
+| `red_mode.experimental` | **Not implemented** | — |
+| `red_mode.expires_at` | **Not implemented** | — Nothing checks the date; red mode does not expire on its own |
+| `red_mode.no_blocking_launch_gate` | **Not implemented** | — Not a bypass flag; nothing reads it |
+| `red_mode.r3_allowlist` | **Not implemented** | — |
+| `red_mode.forbid_production_secret_repos` | **Not implemented** | — |
+| `red_mode.require_auto_freeze` | **Not implemented** | — |
+| `red_mode.require_budget_breaker` | **Not implemented** | — |
+| `red_mode.watermark_receipts` | **Not implemented** | — |
+| `risk.classes.R0.auto_merge` | **Declaration only** | `policies/*.policy.json` `risk_ceiling: "R0"` + `gate/github/merge_pr.mjs` |
+| `risk.classes.R1/R2/R3.auto_merge` | **Declaration only** | Same as R0 — the gate never consults this file |
+| `risk.classes.*.blocked_reason` | **Not implemented** | — Free text for humans |
+| `risk.classes.C0.requires_root` | **Declaration only** | `root/trust-policy.json` + `scripts/check_trust_policy.py` (doctor, not the merge gate) |
+| `seats.*.principals` | **Not implemented** | — The roster is never loaded. Individual attestation principals are checked by `attestation.py` against attestation input, not against this list |
+| `seats.*.write` | **Not implemented** | — |
+| `constraints.author_may_not_review` | **Not implemented** | — See the warning below |
+| `constraints.author_may_not_merge` | **Not implemented** | — |
+| `constraints.fixer_may_not_review_own_fix` | **Not implemented** | — |
+| `constraints.independent_review.*` (4 flags) | **Declaration only** | `attestation.py` `QuorumPolicy` enforces distinct vendor / model family / framework / context on attestation input |
+| `constraints.max_review_seats_per_change` | **Not implemented** | — |
+| Whole-file parsing | **Only existence + placeholder scan** | `scripts/doctor.py`, `scripts/pilot_preflight.py` |
+
+### ⚠️ Role separation is NOT enforced in v0.1
+
+`author_may_not_review`, `author_may_not_merge`, and `fixer_may_not_review_own_fix` are **the central claims of this product** — "merge agent-authored changes without handing agents the keys" means little if the same agent can author, review, and merge. **In v0.1 nothing checks them.** They are process conventions.
+
+If you adopt this today, enforce those three constraints yourself — in workflow permissions, in branch protection, or in review assignment — until the gate can check them.
+
+### The two files do not agree on field names
+
+`root/authority.yaml` and `policies/*.policy.json` describe the same concepts with **different key names**:
+
+| Concept | `authority.yaml` | `policies/*.policy.json` |
+|---|---|---|
+| Current autonomy level | `autonomy.current_mode` | `autonomy` |
+| Target autonomy level | `autonomy.target` | `autonomy_target` |
+| Current risk ceiling | `autonomy.current_risk_ceiling` | `risk_ceiling` |
+| Target risk ceiling | `autonomy.target_risk_ceiling` | `target_risk_ceiling` |
+
+**The two files are not cross-validated**, and a future cross-check keyed on field name would **silently skip** `current_mode`, `target`, and `current_risk_ceiling` — producing a check that passes without checking anything. Align the names before writing that check.
+
 ## Install
 
 Requires Python 3.11 or newer. The package has no runtime dependencies.

@@ -1,5 +1,36 @@
 # Persistent Merge Ledger
 
+> **Two different ledgers exist in v0.1. Know which one you are relying on.**
+>
+> | Path | Implementation | Where the record lives | Single-use across runners? |
+> |---|---|---|---|
+> | **Merge gate** (`gate/github/merge_pr.mjs`) | Append to `ledger/events.jsonl` on a `ledger` branch via the Contents API, with `sha` compare-and-swap and a 5-attempt retry | GitHub branch — **shared by every runner** | **Yes** — a `CONSUMED` event for a `permit_id` causes `refuse("permit was already consumed")` |
+> | **Manual CLI** (`src/change_harness/ledger.py` → `LocalLedger`) | Local files under a `root` directory you choose | Local filesystem — **one host only** | **No** — another host or temp directory has no visibility |
+>
+> If you admit changes through the merge gate, the permit replay defence holds.
+> If you admit changes by running the CLI on your own machine — or across
+> several machines — it does not. Pick the path you actually use before you
+> rely on "single-use".
+>
+> Separately: `LocalLedger.consume()` takes `request_id` from the **caller**,
+> not from the App at issuance time. On the CLI path any caller can present a
+> fresh `request_id`. The gate path does not depend on `request_id` for replay
+> protection; it keys on `permit_id` and the ledger branch contents.
+
+## The real gap on the gate path
+
+The gate-path replay defence is only as strong as the write protection on the
+`ledger` branch. **Until a ruleset is applied, `ledger/events.jsonl` can be
+written by anything holding `contents: write`**, which means:
+
+- a forged `MERGED` event can make a permit look consumed when it was not;
+- deleting a `CONSUMED` event re-opens a permit for replay;
+- the `prev` hash chain is **evidence of tampering after the fact**, not a
+  prevention mechanism — it cannot stop a write, only reveal one to a reader
+  who checks the chain.
+
+Applying that ruleset is the first item under "Remaining for stable" below.
+
 ## v0.1 preview baseline
 
 - Ledger is a protected `ledger` branch with `ledger/events.jsonl`.

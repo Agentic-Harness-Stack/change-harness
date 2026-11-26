@@ -1,20 +1,42 @@
 schema: change-harness/authority/v0.1
+
+# ---------------------------------------------------------------------------
+# ENFORCEMENT STATUS
+#
+# This file is a DECLARATION of the intended authority model. Not every field
+# below is consumed by code yet. Fields that are declaration-only are marked
+# with `# NOT ENFORCED` and are listed in README.md under
+# "What is declared but not yet enforced".
+#
+# What IS enforced today comes from a separate path:
+#   - policies/*.policy.json  (risk_ceiling, c0 globs, default_risk)
+#   - gate/github/merge_pr.mjs  (runtime risk-class checks)
+#
+# These two paths are NOT cross-validated against this file. Editing
+# `risk.classes.*.auto_merge` here has no effect on merge admission.
+# ---------------------------------------------------------------------------
+
 autonomy:
   current_mode: R0-only-preview
   target: L5-agent-native
   current_risk_ceiling: R0
   target_risk_ceiling: R3
   human_per_change: none for R0; R1-R3 blocked until quorum/standing-grant wiring
+
 red_mode:
   enabled: true
   experimental: true
   expires_at: "2027-02-28"
   no_blocking_launch_gate: true
   r3_allowlist: []
-  forbid_production_secret_repos: true
-  require_auto_freeze: true
-  require_budget_breaker: true
-  watermark_receipts: true
+  # ---- Roadmap: declared intent, NOT ENFORCED in v0.1 ----
+  # See README "What is declared but not yet enforced". Do not rely on these
+  # as active protections until they appear without the NOT ENFORCED marker.
+  forbid_production_secret_repos: true   # NOT ENFORCED (v0.2 target)
+  require_auto_freeze: true              # NOT ENFORCED (v0.2 target)
+  require_budget_breaker: true           # NOT ENFORCED (v0.2 target)
+  watermark_receipts: true               # NOT ENFORCED (v0.2 target)
+
 risk:
   classes:
     R0:
@@ -23,19 +45,26 @@ risk:
     R1:
       description: small non-protected code changes
       auto_merge: false
+      # NOT ENFORCED: enforcement lives in policies/*.policy.json risk_ceiling
+      # and gate/github/merge_pr.mjs, not in this field.
       blocked_reason: agent quorum not wired
     R2:
       description: ordinary product code, contracts, schema, migrations, deploy configuration
       auto_merge: false
+      # NOT ENFORCED: see note on R1.
       blocked_reason: agent quorum/verification not wired
     R3:
       description: security, auth, release, infrastructure
       auto_merge: false
+      # NOT ENFORCED: see note on R1.
       blocked_reason: standing grant + quorum not wired
     C0:
       description: constitutional changes to gate, policy, root, agent permissions, keys
       auto_merge: false
       requires_root: true
+      # requires_root is enforced via root/trust-policy.json +
+      # scripts/check_trust_policy.py (doctor), not by this field.
+
 seats:
   author:
     principals: [agent:implementer]
@@ -64,6 +93,7 @@ seats:
   root:
     principals: [human:ralf003]
     write: [c0, revoke, freeze, policy]
+
 constraints:
   author_may_not_review: true
   author_may_not_merge: true
@@ -72,5 +102,10 @@ constraints:
     require_distinct_vendor: true
     require_distinct_model_family: true
     require_distinct_framework: true
-    require_isolated_context: true
+    # NOTE: the implementing field in src/change_harness/attestation.py is
+    # named `require_distinct_context`. This key was previously spelled with
+    # "isolated" instead of "distinct", which no code reads. Names now agree.
+    require_distinct_context: true
+  # NOT ENFORCED: no code reads this key yet (grep: 0 hits in src/, scripts/,
+  # gate/, tools/). Declared intent only.
   max_review_seats_per_change: 2

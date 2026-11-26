@@ -72,5 +72,5 @@ constraints:
     require_distinct_vendor: true
     require_distinct_model_family: true
     require_distinct_framework: true
-    require_isolated_context: true
+    require_distinct_context: true
   max_review_seats_per_change: 2
