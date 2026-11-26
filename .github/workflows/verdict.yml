@@ -50,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "refs/heads/main" --workflow verdict.yml --run-id "${{ github.run_id }}"
+          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "refs/heads/main" --caller-workflow verdict.yml --reusable-repo "${{ github.repository }}" --reusable-workflow verdict.yml --reusable-sha "${{ github.workflow_sha }}" --run-id "${{ github.run_id }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: evidence-sanitized
