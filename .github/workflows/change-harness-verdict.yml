@@ -43,6 +43,10 @@ on:
         required: false
         type: string
         default: change-harness-verification
+    secrets:
+      mechanism_token:
+        description: Optional read token for the private change-harness repository; empty falls back to github.token (public repositories).
+        required: false
 
 permissions:
   contents: read
@@ -113,6 +117,7 @@ jobs:
           repository: Agentic-Harness-Stack/change-harness
           ref: ${{ github.job_workflow_sha }}
           path: .change-harness
+          token: ${{ secrets.mechanism_token || github.token }}
           persist-credentials: false
 
       - name: Require and verify the R1 verification report

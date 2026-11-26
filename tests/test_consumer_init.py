@@ -199,6 +199,10 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertNotIn("actions/checkout", pr)
         self.assertNotIn("\n      run:", verdict)
         self.assertNotIn("actions/checkout", verdict)
+        self.assertIn("secrets:", pr)
+        self.assertIn("mechanism_token: ${{ secrets.MECHANISM_TOKEN }}", pr)
+        self.assertIn("secrets:", verdict)
+        self.assertIn("mechanism_token: ${{ secrets.MECHANISM_TOKEN }}", verdict)
 
         config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
         for expected in (
