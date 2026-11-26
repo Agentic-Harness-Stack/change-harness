@@ -5,7 +5,7 @@
 # factory's non-reusable verdict.yml, adapted to the lightweight layout:
 #
 #   * dual checkout: the consumer tree (main only; PR head is never checked out
-#     in a privileged job) plus Change Harness pinned to github.job_workflow_sha
+#     in a privileged job) plus Change Harness pinned to job.workflow_sha
 #     under .change-harness;
 #   * privileged jobs declare a job-level environment so the consumer's own
 #     environment secrets are used without passing them through the caller;
@@ -65,10 +65,25 @@ jobs:
         with:
           ref: main
           persist-credentials: false
+      - name: TEMP DIAGNOSE workflow identity contexts
+        env:
+          JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
+          JOB_WORKFLOW_SHA: ${{ job.workflow_sha }}
+          JOB_WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          JOB_WORKFLOW_FILE_PATH: ${{ job.workflow_file_path }}
+          GH_JOB_WORKFLOW_REF: ${{ github.job_workflow_ref }}
+          GH_JOB_WORKFLOW_SHA: ${{ github.job_workflow_sha }}
+        run: |
+          echo "job.workflow_ref=$JOB_WORKFLOW_REF"
+          echo "job.workflow_sha=$JOB_WORKFLOW_SHA"
+          echo "job.workflow_repository=$JOB_WORKFLOW_REPOSITORY"
+          echo "job.workflow_file_path=$JOB_WORKFLOW_FILE_PATH"
+          echo "github.job_workflow_ref=$GH_JOB_WORKFLOW_REF"
+          echo "github.job_workflow_sha=$GH_JOB_WORKFLOW_SHA"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: Agentic-Harness-Stack/change-harness
-          ref: ${{ github.job_workflow_sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .change-harness
           token: ${{ secrets.mechanism_token || github.token }}
           persist-credentials: false
@@ -92,7 +107,7 @@ jobs:
         env:
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          python3 .change-harness/scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier .change-harness/gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "refs/heads/main" --caller-workflow change-harness-verdict.yml --reusable-repo "Agentic-Harness-Stack/change-harness" --reusable-workflow change-harness-enforce.yml --reusable-sha "${{ github.job_workflow_sha }}" --run-id "${{ github.run_id }}"
+          python3 .change-harness/scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier .change-harness/gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "refs/heads/main" --caller-workflow change-harness-verdict.yml --reusable-repo "${{ job.workflow_repository }}" --reusable-workflow change-harness-enforce.yml --reusable-sha "${{ job.workflow_sha }}" --run-id "${{ github.run_id }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: evidence-sanitized
@@ -113,8 +128,8 @@ jobs:
           fetch-depth: 0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: Agentic-Harness-Stack/change-harness
-          ref: ${{ github.job_workflow_sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .change-harness
           token: ${{ secrets.mechanism_token || github.token }}
           persist-credentials: false
@@ -239,8 +254,8 @@ jobs:
           fetch-depth: 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: Agentic-Harness-Stack/change-harness
-          ref: ${{ github.job_workflow_sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .change-harness
           token: ${{ secrets.mechanism_token || github.token }}
           persist-credentials: false
@@ -260,7 +275,7 @@ jobs:
             --trustees-public root/trustees.public.pem \
             --evidence-pub root/trusted-evidence.pub \
             --permit-pub root/trusted-permit.pub \
-            --workflow-sha "${{ github.job_workflow_sha }}" \
+            --workflow-sha "${{ job.workflow_sha }}" \
             --adjudicator-app-id "${{ secrets.CHANGE_HARNESS_APP_ID }}" \
             --merger-app-id "${{ secrets.CHANGE_HARNESS_MERGER_APP_ID }}" \
             --cosign /tmp/cosign
@@ -462,8 +477,8 @@ jobs:
           fetch-depth: 0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: Agentic-Harness-Stack/change-harness
-          ref: ${{ github.job_workflow_sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .change-harness
           token: ${{ secrets.mechanism_token || github.token }}
           persist-credentials: false
