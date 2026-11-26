@@ -94,13 +94,13 @@ def run_profile(
     planned = plan(profile, cadence, risk)
     if not planned.ok:
         raise ProfileRunError(planned.reason or "verification plan is blocked")
-    if "tests" in planned.selected:
+    if "tests" in planned.required:
         raise ProfileRunError(
             "generic verify does not yet support the tests phase; "
             "use the trusted admission-test path for R1"
         )
     results: dict[str, PhaseResult] = {}
-    for name in planned.selected:
+    for name in planned.required:
         phase = profile.phases[name]
         result = _run_phase(phase.command, phase.timeout, root)
         results[name] = PhaseResult(name, result.passed, result.detail)
