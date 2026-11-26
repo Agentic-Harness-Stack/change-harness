@@ -36,7 +36,7 @@ change-harness 要解决的本质问题始终没变：让写码者（且写码�
 - `check_trust_policy.py` 要求 `GATE_SCRIPT_FILES`（70+ 项）、`GATE_WORKFLOW_FILES`、`spec/v0.1/*`、`src/change_harness/verify.py` 全部存在，消费者树天然不满足，无法在轻量路径运行。
 - 运行时真正从 `root/gates.lock` 读取的字段只有：`epoch`、`evidence_public_key_digest`、`permit_public_key_digest`，以及文件自身的 digest（`permit_issue.py` 的 `gate_digest`）。其余 pin 字段在 enforce 运行时不被读取。
 
-差距：轻量路径只建到 shadow（advisory）。能产生可合并 required verdict、并以独立 App 身份执行合并的 reusable 工作流尚不存在；配套的轻量 lock 与轻量信任校验也不存在。
+差距：轻量路径只建到 shadow（advisory）。能产生可合并 required verdict、并以独立 App 身份执行合并的 reusable 工作流尚不存在；配套的 root 签名轻量权威文档与轻量信任校验也不存在。
 
 ## 核心架构：机制与身份分离
 
@@ -66,7 +66,7 @@ change-harness 的 checkout ref 固定为 `github.job_workflow_sha`，即薄 cal
 
 1. **机制版本 pin**：薄 caller 的 `uses:` 固定到审计 SHA，reusable 内 `job_workflow_sha` 保证实际运行的 gate 代码就是该版本。机制完整性由 change-harness 自身的 `gates.lock` 在其仓库内保护，消费者不重复 pin。
 2. **秘密物化 pin**：签名私钥与 App 私钥只在声明 `environment: admission` 的 job 内物化，受 admission 部署保护规则约束；无 secret 的 job 不接触这些材料。
-3. **身份锚 pin**：消费者 `root/gates.lock`（轻量版）记录 verifier 公钥 digest、root fingerprint、App 标识，运行时校验实际公钥与声明一致，防止身份被替换。
+3. **身份锚 pin**：消费者 root 签名的 `lightweight-policy.json` 记录 verifier 公钥 digest、root fingerprint、App 标识，运行时校验实际公钥与声明一致，防止身份被替换。
 
 ## 设计决策
 
@@ -92,27 +92,28 @@ environment: ${{ inputs.environment }}   # 默认 admission
 
 `ci_evidence.py` 调用时 `--repo .`（消费者代码）、`--policy .change-harness/policies/change-harness.policy.json`，测试在消费者 worktree 上执行。
 
-### D4 轻量 gates.lock 只保留运行时必需字段
+### D4 用一个 root 签名的轻量权威文档替代 trust-policy + gates.lock
 
-新增轻量 schema `change-harness/lightweight-gates-lock/v0.1`，字段：
+完整自托管路径把 root 签名的 `trust-policy.json` 与不签名的 `gates.lock` 分开，是因为 `gates.lock` 随 gate 脚本频繁变动，不想每次都动用 root 重签，改由 `check_trust_policy` 交叉验证。这个分离成立的前提是本地存在需要 pin 的 gate 脚本、workflow、schema。
 
-- `schema`、`epoch`
-- `root.fingerprint`
-- `reuse.ref`：change-harness pin SHA，与薄 caller `uses:` 一致
-- `apps`：adjudicator 与 merger 的 `app_id`、`installation_id`
-- `evidence_public_key_digest`、`permit_public_key_digest`
+轻量路径没有这些文件，`gates.lock` 里那些会频繁变动的 pin 全部消失；剩下的 epoch、root fingerprint、verifier 公钥 digest、App 标识、reuse SHA 都是相对稳定的身份信息，不再有「频繁变动又不想重签」的内容。因此本设计把它们合并进一个 root 签名的轻量权威文档 `root/lightweight-policy.json`（配套 `.bundle`），schema 为 `change-harness/lightweight-policy/v0.1`：
 
-移除完整自托管模板中的 `gate_scripts_digest`、`gate_workflows_digest`、`schemas/*`、`verifier_digest`：这些机制在 change-harness 仓库侧保护，消费者树没有对应文件，pin 它们只会留下无法计算的占位。当前 Zeren `root/gates.lock` 是完整自托管模板（含 `REPLACE_WITH_*` 占位），在切换点替换为轻量版。
+- `schema`、`epoch`、`root_fingerprint`、`valid_from`、`valid_until`
+- `reuse.repository`、`reuse.ref`：change-harness pin SHA，与薄 caller `uses:` 一致
+- `apps.adjudicator`、`apps.merger`：各自的 `app_id`、`installation_id`
+- `evidence.public_key`、`evidence.digest`、`permit.public_key`、`permit.digest`
+
+任何身份字段的变更都需要 root 重新签名，这是比「不签名 lock + 交叉验证」更强而非更弱的控制，同时信任链少一个中间层。移除 `gate_scripts_digest`、`gate_workflows_digest`、`schemas/*`、`verifier_digest`：这些机制在 change-harness 仓库侧由其自身的 `gates.lock` 保护。当前 Zeren `root/gates.lock` 是完整自托管模板（含 `REPLACE_WITH_*` 占位），在切换点删除并由轻量权威文档取代。
 
 ### D5 新增轻量信任校验，替代 check_trust_policy
 
-新增 gate 脚本（如 `check_lightweight_trust.py`），在 verify job 签名前执行，校验：
+新增 gate 脚本 `check_lightweight_trust.py`，在 verify job 签名前执行，先验证文档自身的 root 签名，再校验：
 
-1. 消费者 `root/trusted-evidence.pub`、`trusted-permit.pub` 的实际 digest 与轻量 lock 声明一致；
-2. evidence 公钥与 permit 公钥不同；
-3. `root/trustees.public.pem` 的 fingerprint 与 lock、`trustees.yaml` 一致；
+1. 文档在 `valid_from` / `valid_until` 有效期内；
+2. 消费者 `root/trusted-evidence.pub`、`trusted-permit.pub` 的实际 digest 与文档声明一致，且两者不同；
+3. `root/trustees.public.pem` 的 fingerprint 与文档、`root/trustees.yaml` 一致；
 4. `reuse.ref` 与 `github.job_workflow_sha` 一致；
-5. 环境中实际使用的 App ID 与 lock 声明一致。
+5. 环境中实际使用的 adjudicator / merger App ID 与文档声明一致。
 
 不校验 gate 脚本与 workflow 完整性：那是 change-harness 仓库内 `check_trust_policy.py` 的职责。校验失败即 fail-closed，不签发 permit。
 
@@ -148,7 +149,7 @@ jobs:
   verify:
     environment: ${{ inputs.environment }}
     # check_lightweight_trust；物化 App/签名密钥；trusted_evidence 重算；
-    # sign evidence；permit_issue（--gates 轻量 lock）；sign permit；
+    # sign evidence；permit_issue（epoch 与 gate digest 取自 lightweight-policy）；sign permit；
     # cli consume/verify；adjudicator App 经 check_run.mjs 发布 verdict
   merge:
     needs: verify
@@ -171,12 +172,12 @@ jobs:
 1. admission 的 deployment branch policy 当前配置为 custom branch、仅 main。`workflow_run` 触发的 reusable job 部署到 admission 时，该 branch policy 是否放行，需实测；若拦截，需在不削弱保护的前提下调整部署策略。
 2. 官方文档与第三方资料在「是否需要 `secrets: inherit`」上表述存在出入。本设计以 GitHub 官方文档为准（job 级 environment 直接使用环境 secret），canary 必须实测确认环境 secret 在无显式 inherit 时可用；若实测需要，再补 caller inherit 并评估其暴露面。
 3. reusable 工作流跨仓库 checkout change-harness 依赖 GITHUB_TOKEN 具备对同组织私有仓库的读取能力，需确认调用方 token 权限足够。
-4. 轻量 lock 与新 gate 脚本本身属于 change-harness 的 gate-critical 变更，落地时按 change-harness 自身规则重算 pin 并走 root 自举通道，不豁免质量门。
+4. 轻量权威文档与新 gate 脚本本身属于 change-harness 的 gate-critical 变更，落地时按 change-harness 自身规则重算 pin 并走 root 自举通道，不豁免质量门。
 
 ## 实施顺序与任务映射
 
 1. 本设计成文并评审（任务 #32）。
 2. doctor 增加 `--root-dir`，使消费者树本地校验指向正确 root（任务 #31）。
-3. 确定并实现轻量 lock schema 与轻量信任校验（任务 #33，对应 D4、D5）。
+3. 确定并实现轻量权威文档 schema 与轻量信任校验（任务 #33，对应 D4、D5）。
 4. 实现 `change-harness-enforce.yml` 与 preflight evidence 扩展，补单元测试，走 root 自举合并（D1–D3、D6）。
-5. 受控切换：替换 Zeren 薄 caller 与轻量 lock、删除旧 review-gate、ruleset required check 切换、建 ledger 分支，docs-only canary 验证 R0 自动合并并确认 ledger CONSUMED/MERGED（任务 #34，对应 D7）。
+5. 受控切换：替换 Zeren 薄 caller 与轻量权威文档、删除旧 review-gate、ruleset required check 切换、建 ledger 分支，docs-only canary 验证 R0 自动合并并确认 ledger CONSUMED/MERGED（任务 #34，对应 D7）。

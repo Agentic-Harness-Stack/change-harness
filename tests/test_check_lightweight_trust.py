@@ -1,0 +1,299 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "scripts" / "check_lightweight_trust.py"
+
+# Fixed public-key PEMs (public material, safe to commit). Using constants
+# instead of generating keys keeps the tests runnable under the hardened
+# ``-S -P`` interpreter, which has no third-party crypto packages.
+ROOT_PEM = (
+    "-----BEGIN PUBLIC KEY-----\n"
+    "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqCNkav5IVjgaEzvxAYZl\n"
+    "tbHpeVfwgQQi8o6pGUQffpCuQ5Pce7jWnZSvzceqaEuQuvNfCEgVNC+OTNAF3v2L\n"
+    "wP9UITW9f48rYsQFkq2fCTAVR5wR0MDrdIroIrT4GmXKGCvOxn3WGAJkpeOmH0lQ\n"
+    "Ev9udbTnuyJO0kKwAta1654zwAf6ORL+XTZDH9XEObAHG+tjc+Yuz7B+9ST69MFq\n"
+    "dvSOPhFc7LHTTPXdAgUo3P/AmidqMZRARIt1YjgDwRN3svDry2M+ZAr5YxDpDOwI\n"
+    "6EXfBVAmGYn2cb9RuhWFs2fucMrdxDxLcW0tlP6dQnQkG8N+vAXKOO0LDRWQrMIl\n"
+    "FwIDAQAB\n"
+    "-----END PUBLIC KEY-----\n"
+)
+EVIDENCE_PEM = (
+    "-----BEGIN PUBLIC KEY-----\n"
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEyI1DJO71IX1PpVWErETgBJUplBok\n"
+    "Xp3NsumafK7upHvwwui06EJ/q0C29rdwSgltUeliYPBsrPTXnAviqICTCA==\n"
+    "-----END PUBLIC KEY-----\n"
+)
+PERMIT_PEM = (
+    "-----BEGIN PUBLIC KEY-----\n"
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6kxIKvh2YbuIYTz6/XR8p+eXoq6j\n"
+    "404SVvrJeHeuwLfyEjPX4ZG3fvLDVt+plUhMD5lrZ+vSDks+R2oD7oWhrA==\n"
+    "-----END PUBLIC KEY-----\n"
+)
+ROOT_FINGERPRINT = (
+    "50:dc:87:4d:f6:8d:1b:ac:2a:06:a8:7e:71:4c:d8:09:"
+    "83:4c:68:76:63:bc:5b:2d:31:4f:53:22:45:ef:ab:e9"
+)
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location("check_lightweight_trust_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+class LightweightTrustTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_module()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "consumer"
+        self.root_dir = self.root / "root"
+        self.root_dir.mkdir(parents=True)
+
+        (self.root_dir / "trustees.public.pem").write_text(ROOT_PEM, encoding="utf-8")
+        (self.root_dir / "trusted-evidence.pub").write_text(EVIDENCE_PEM, encoding="utf-8")
+        (self.root_dir / "trusted-permit.pub").write_text(PERMIT_PEM, encoding="utf-8")
+
+        self.evidence_digest = self.module.file_digest(
+            self.root_dir / "trusted-evidence.pub"
+        )
+        self.permit_digest = self.module.file_digest(
+            self.root_dir / "trusted-permit.pub"
+        )
+
+        self.workflow_sha = "a" * 40
+        self.adjudicator_id = "5929643"
+        self.merger_id = "5929680"
+        self.now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
+
+        self.write_trustees_yaml()
+        self.write_policy()
+        (self.root_dir / "lightweight-policy.bundle").write_text("{}", encoding="utf-8")
+
+        self.cosign_calls: list[list[str]] = []
+        self.cosign_returncode = 0
+
+    def cosign_runner(self, argv, **kwargs):
+        self.cosign_calls.append(list(argv))
+        return SimpleNamespace(returncode=self.cosign_returncode, stderr="", stdout="")
+
+    def write_trustees_yaml(self) -> None:
+        (self.root_dir / "trustees.yaml").write_text(
+            "schema: change-harness/root-trustees/v0.1\n"
+            "fingerprint: " + ROOT_FINGERPRINT + "\n",
+            encoding="utf-8",
+        )
+
+    def write_policy(self) -> None:
+        policy = {
+            "schema": self.module.POLICY_SCHEMA,
+            "epoch": 1,
+            "root_fingerprint": ROOT_FINGERPRINT,
+            "valid_from": "2026-11-01T00:00:00Z",
+            "valid_until": "2027-02-28T00:00:00Z",
+            "reuse": {
+                "repository": "owner/change-harness",
+                "ref": self.workflow_sha,
+            },
+            "apps": {
+                "adjudicator": {
+                    "app_id": int(self.adjudicator_id),
+                    "installation_id": 185958043,
+                },
+                "merger": {
+                    "app_id": int(self.merger_id),
+                    "installation_id": 185958794,
+                },
+            },
+            "evidence": {
+                "public_key": "root/trusted-evidence.pub",
+                "digest": self.evidence_digest,
+            },
+            "permit": {
+                "public_key": "root/trusted-permit.pub",
+                "digest": self.permit_digest,
+            },
+        }
+        (self.root_dir / "lightweight-policy.json").write_text(
+            json.dumps(policy, indent=2), encoding="utf-8"
+        )
+
+    def evaluate(self, **overrides):
+        params = dict(
+            root=self.root,
+            policy_path=self.root_dir / "lightweight-policy.json",
+            bundle_path=self.root_dir / "lightweight-policy.bundle",
+            evidence_pub=self.root_dir / "trusted-evidence.pub",
+            permit_pub=self.root_dir / "trusted-permit.pub",
+            trustees=self.root_dir / "trustees.yaml",
+            trustees_public=self.root_dir / "trustees.public.pem",
+            workflow_sha=self.workflow_sha,
+            adjudicator_app_id=self.adjudicator_id,
+            merger_app_id=self.merger_id,
+            cosign="cosign",
+            now=self.now,
+            runner=self.cosign_runner,
+        )
+        params.update(overrides)
+        return self.module.evaluate_policy(**params)
+
+    def test_valid_policy_passes(self) -> None:
+        result = self.evaluate()
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(all(result["checks"].values()))
+        self.assertEqual(result["root_fingerprint"], ROOT_FINGERPRINT)
+        self.assertEqual(len(self.cosign_calls), 1)
+        argv = self.cosign_calls[0]
+        self.assertIn("verify-blob", argv)
+        self.assertIn("--bundle", argv)
+        self.assertIn("--insecure-ignore-tlog=true", argv)
+
+    def test_root_signature_failure_is_fail_closed(self) -> None:
+        self.cosign_returncode = 1
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("root-signature", result["failed"])
+
+    def test_expired_policy_fails(self) -> None:
+        result = self.evaluate(now=datetime(2027, 3, 1, tzinfo=UTC))
+        self.assertFalse(result["ok"])
+        self.assertIn("validity-window", result["failed"])
+
+    def test_not_yet_valid_policy_fails(self) -> None:
+        result = self.evaluate(now=datetime(2026, 10, 1, tzinfo=UTC))
+        self.assertFalse(result["ok"])
+        self.assertIn("validity-window", result["failed"])
+
+    def test_evidence_digest_mismatch_fails(self) -> None:
+        policy = json.loads((self.root_dir / "lightweight-policy.json").read_text())
+        policy["evidence"]["digest"] = "sha256:" + "0" * 64
+        (self.root_dir / "lightweight-policy.json").write_text(json.dumps(policy))
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("evidence-digest", result["failed"])
+
+    def test_permit_digest_mismatch_fails(self) -> None:
+        policy = json.loads((self.root_dir / "lightweight-policy.json").read_text())
+        policy["permit"]["digest"] = "sha256:" + "0" * 64
+        (self.root_dir / "lightweight-policy.json").write_text(json.dumps(policy))
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("permit-digest", result["failed"])
+
+    def test_identical_verifier_keys_fail(self) -> None:
+        (self.root_dir / "trusted-permit.pub").write_text(EVIDENCE_PEM, encoding="utf-8")
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("keys-differ", result["failed"])
+
+    def test_root_fingerprint_mismatch_fails(self) -> None:
+        policy = json.loads((self.root_dir / "lightweight-policy.json").read_text())
+        policy["root_fingerprint"] = "00:" * 31 + "00"
+        (self.root_dir / "lightweight-policy.json").write_text(json.dumps(policy))
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("root-fingerprint", result["failed"])
+
+    def test_trustees_yaml_fingerprint_mismatch_fails(self) -> None:
+        (self.root_dir / "trustees.yaml").write_text(
+            "fingerprint: " + "11:" * 31 + "11\n", encoding="utf-8"
+        )
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("root-fingerprint", result["failed"])
+
+    def test_reuse_sha_mismatch_fails(self) -> None:
+        result = self.evaluate(workflow_sha="b" * 40)
+        self.assertFalse(result["ok"])
+        self.assertIn("reuse-sha", result["failed"])
+
+    def test_adjudicator_app_mismatch_fails(self) -> None:
+        result = self.evaluate(adjudicator_app_id="1111111")
+        self.assertFalse(result["ok"])
+        self.assertIn("adjudicator-app", result["failed"])
+
+    def test_merger_app_mismatch_fails(self) -> None:
+        result = self.evaluate(merger_app_id="2222222")
+        self.assertFalse(result["ok"])
+        self.assertIn("merger-app", result["failed"])
+
+    def test_wrong_schema_fails(self) -> None:
+        policy = json.loads((self.root_dir / "lightweight-policy.json").read_text())
+        policy["schema"] = "change-harness/other/v0.1"
+        (self.root_dir / "lightweight-policy.json").write_text(json.dumps(policy))
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("policy-schema", result["failed"])
+
+    def test_unreadable_policy_fails(self) -> None:
+        (self.root_dir / "lightweight-policy.json").write_text("not json")
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("policy-document", result["failed"])
+
+
+class LightweightTrustCliTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_module()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "consumer"
+        self.root.mkdir()
+
+    def test_path_outside_root_is_rejected(self) -> None:
+        outside = Path(self._tmp.name) / "outside.json"
+        outside.write_text("{}", encoding="utf-8")
+        argv = [
+            "--root-dir", str(self.root),
+            "--policy", str(outside),
+            "--bundle", str(outside),
+            "--trustees", str(outside),
+            "--trustees-public", str(outside),
+            "--evidence-pub", str(outside),
+            "--permit-pub", str(outside),
+            "--workflow-sha", "a" * 40,
+            "--adjudicator-app-id", "1",
+            "--merger-app-id", "2",
+        ]
+        with self.assertRaises(SystemExit) as caught:
+            self.module.main(argv)
+        self.assertIn("outside root-dir", str(caught.exception))
+
+    def test_missing_root_dir_is_rejected(self) -> None:
+        placeholder = self.root / "placeholder.json"
+        placeholder.write_text("{}", encoding="utf-8")
+        argv = [
+            "--root-dir", str(self.root / "missing"),
+            "--policy", str(placeholder),
+            "--bundle", str(placeholder),
+            "--trustees", str(placeholder),
+            "--trustees-public", str(placeholder),
+            "--evidence-pub", str(placeholder),
+            "--permit-pub", str(placeholder),
+            "--workflow-sha", "a" * 40,
+            "--adjudicator-app-id", "1",
+            "--merger-app-id", "2",
+        ]
+        with self.assertRaises(SystemExit) as caught:
+            self.module.main(argv)
+        self.assertIn("not a directory", str(caught.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()

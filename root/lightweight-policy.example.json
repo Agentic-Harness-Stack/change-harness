@@ -1,0 +1,29 @@
+{
+  "schema": "change-harness/lightweight-policy/v0.1",
+  "epoch": 1,
+  "root_fingerprint": "REPLACE_WITH_ROOT_FINGERPRINT",
+  "valid_from": "REPLACE_WITH_ISO8601_TIMESTAMP",
+  "valid_until": "REPLACE_WITH_ISO8601_TIMESTAMP",
+  "reuse": {
+    "repository": "REPLACE_WITH_CHANGE_HARNESS_REPOSITORY",
+    "ref": "REPLACE_WITH_CHANGE_HARNESS_SHA"
+  },
+  "apps": {
+    "adjudicator": {
+      "app_id": 0,
+      "installation_id": 0
+    },
+    "merger": {
+      "app_id": 0,
+      "installation_id": 0
+    }
+  },
+  "evidence": {
+    "public_key": "root/trusted-evidence.pub",
+    "digest": "sha256:REPLACE_WITH_COMPUTED_DIGEST"
+  },
+  "permit": {
+    "public_key": "root/trusted-permit.pub",
+    "digest": "sha256:REPLACE_WITH_COMPUTED_DIGEST"
+  }
+}
