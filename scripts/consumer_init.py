@@ -905,10 +905,19 @@ def _resolve_profile(root: Path, repo: str, value: str) -> Path:
     return (root / DEFAULT_PROFILE).resolve()
 
 
+def _has_root_authority(root: Path) -> bool:
+    root_dir = root / "root"
+    return (
+        (root_dir / "trust-policy.json").is_file()
+        or (root_dir / "gates.lock").is_file()
+        or (root_dir / "lightweight-policy.json").is_file()
+    )
+
+
 def _resolve_root_mode(root: Path, value: str | None) -> tuple[str, str]:
     if value is not None:
         return value, "flag"
-    if (root / "root" / "trust-policy.json").is_file() or (root / "root" / "gates.lock").is_file():
+    if _has_root_authority(root):
         return "existing", "detected"
     return "create", "detected"
 
@@ -999,9 +1008,9 @@ def _warnings(
         )
     if not detection.make_targets and not detection.languages:
         warnings.append("no build or test command detected; the profile contains placeholders")
-    if root_mode == "existing" and not (root / "root" / "trust-policy.json").is_file():
+    if root_mode == "existing" and not _has_root_authority(root):
         warnings.append(
-            "--root existing but root/trust-policy.json is missing; use --root create or finish the root ceremony"
+            "--root existing but no root authority (trust-policy.json, gates.lock, or lightweight-policy.json) is present; use --root create or finish the root ceremony"
         )
     apps = root / "root" / "apps.yaml"
     if app_mode == "existing" and (not apps.is_file() or "REPLACE_WITH" in _read_text(apps)):
@@ -1062,7 +1071,7 @@ def _next_commands(
         )
     else:
         steps.append(
-            "Confirm root/trust-policy.json, root/gates.lock, and root/apps.yaml already belong to this repository."
+            "Confirm the existing root authority (trust-policy.json/gates.lock, or lightweight-policy.json) and root/apps.yaml already belong to this repository."
         )
     if app_mode == "create":
         steps.append(
