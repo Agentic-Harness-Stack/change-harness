@@ -307,7 +307,7 @@ class OnboardingCliTests(unittest.TestCase):
 
 class ReusableWorkflowTests(unittest.TestCase):
     def test_reusable_workflows_are_callable_and_cover_inputs(self) -> None:
-        for name in ("change-harness-pr.yml", "change-harness-verdict.yml"):
+        for name in ("change-harness-pr.yml", "change-harness-verdict.yml", "change-harness-enforce.yml"):
             path = REPO / ".github/workflows" / name
             with self.subTest(name=name):
                 self.assertTrue(path.is_file())

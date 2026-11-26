@@ -114,6 +114,7 @@ GATE_R2_ALLOWLIST = (
 GATE_WORKFLOW_FILES = (
     ".github/workflows/change-harness-pr.yml",
     ".github/workflows/change-harness-verdict.yml",
+    ".github/workflows/change-harness-enforce.yml",
     ".github/workflows/ci.yml",
     ".github/workflows/evidence.yml",
     ".github/workflows/policy-shadow.yml",
