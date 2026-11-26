@@ -515,3 +515,4 @@ jobs:
         run: |
           REPORT="$RUNNER_TEMP/verdict-report/report.json"
           node gate/github/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT" --permit "$RUNNER_TEMP/verdict-report/permit.json"
+
