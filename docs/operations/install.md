@@ -182,3 +182,15 @@ make install INSTALL_ARGS=--no-build-isolation
   `python -m pip show -f change-harness` and confirm the
   `share/change-harness/...` entries. A source checkout still has the
   authoritative files under `policies/`, `profiles/`, and `spec/`.
+## Next
+
+`ch --help` confirms the package works; it does not yet wire anything into a
+repository. The next step scaffolds that wiring:
+
+- **[bootstrap.md](bootstrap.md)** — `ch bootstrap` writes the consumer files
+  (workflows, profile, ownership) without calling GitHub or touching keys.
+- **[../operations/README.md](../operations/README.md)** — the full adopter
+  order, starting with the install you just finished.
+
+If you only want to see what the tool does before changing a repository, run
+`ch bootstrap --dry-run` in a scratch checkout first.

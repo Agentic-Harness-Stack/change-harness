@@ -8,6 +8,27 @@ notes, or the active findings registry.
 required or planned capability that is not implemented; no target item below should
 be read as available automation.
 
+## New adopter: read in this order
+
+If you are adopting Change Harness in a repository of your own, this is the path.
+Skip the runbook table below until step 4.
+
+| # | Step | Read |
+|---|---|---|
+| 0 | Install the package and confirm `ch` runs | [install.md](install.md) |
+| 1 | Scaffold the consumer wiring (`ch bootstrap`) | [bootstrap.md](bootstrap.md) |
+| 2 | Create the two GitHub Apps and record their IDs | [github-app-setup.md](github-app-setup.md) |
+| 3 | Create your deployment's root and fill the placeholders | [consumer-root.md](consumer-root.md) |
+| 4 | Run the readiness check and fix what it reports | [doctor.md](doctor.md) |
+
+After step 4 you have a working **shadow** setup: it reports, it does not block.
+Everything past that point is about raising autonomy, and the runbook table below
+is the right place to look.
+
+What the order is *not*: steps 2 and 3 are independent of each other and can be
+done in either order or in parallel. Step 0 must come first because every later
+command needs `ch`. Step 4 last, because it checks the output of 1–3.
+
 ## Runbook index
 
 | Area | Current document | Current state | Target (not implemented unless noted) |
