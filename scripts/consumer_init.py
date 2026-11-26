@@ -824,6 +824,8 @@ def render_pr_workflow(args: argparse.Namespace, profile_rel: str) -> str:
         f"      autonomy: {_yaml_scalar(args.autonomy)}",
         f"      profile: {_yaml_scalar(profile_rel)}",
         f"      runner: {_runner_input(args.runner)}",
+        "    secrets:",
+        "      mechanism_token: ${{ secrets.MECHANISM_TOKEN }}",
     ]
     return "\n".join(lines) + "\n"
 
@@ -868,6 +870,8 @@ def render_verdict_workflow(args: argparse.Namespace, profile_rel: str) -> str:
         f"      autonomy: {_yaml_scalar(args.autonomy)}",
         f"      profile: {_yaml_scalar(profile_rel)}",
         f"      runner: {_runner_input(args.runner)}",
+        "    secrets:",
+        "      mechanism_token: ${{ secrets.MECHANISM_TOKEN }}",
     ]
     return "\n".join(lines) + "\n"
 
