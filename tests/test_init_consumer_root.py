@@ -106,6 +106,33 @@ class InitConsumerRootTests(unittest.TestCase):
         self.assertIn("root/trustees.yaml", payload["created"])
         self.assertTrue(any("root_ceremony" in step for step in payload["next_steps"]))
 
+    def test_lightweight_scaffold_creates_lightweight_policy(self) -> None:
+        result = self.scaffold("--mode", "lightweight")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["mode"], "lightweight")
+        for relative in (
+            "root/trustees.yaml",
+            "root/apps.yaml",
+            "root/authority.yaml",
+            "root/lightweight-policy.json",
+        ):
+            with self.subTest(relative=relative):
+                self.assertTrue((self.out / relative).is_file(), relative)
+        policy_text = (self.out / "root/lightweight-policy.json").read_text(encoding="utf-8")
+        self.assertIn("change-harness/lightweight-policy/v0.1", policy_text)
+        self.assertIn("REPLACE_WITH_ROOT_FINGERPRINT", policy_text)
+
+    def test_lightweight_scaffold_omits_gates_lock_and_r1_templates(self) -> None:
+        self.assertEqual(self.scaffold("--mode", "lightweight").returncode, 0)
+        for relative in (
+            "root/gates.lock",
+            "root/seat-registry.example.json",
+            "root/standing-grants.example.json",
+        ):
+            with self.subTest(relative=relative):
+                self.assertFalse((self.out / relative).exists(), relative)
+
 
 if __name__ == "__main__":
     unittest.main()
