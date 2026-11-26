@@ -117,6 +117,7 @@ class DoctorTests(unittest.TestCase):
         token: str | None = TOKEN,
         profile: Path | None = None,
         error: Exception | None = None,
+        root_dir: Path | None = None,
     ):
         transport = FakeTransport(responses or self.base_responses(), error=error)
         result = self.module.run_doctor(
@@ -126,6 +127,7 @@ class DoctorTests(unittest.TestCase):
             token=token,
             token_env="GITHUB_TOKEN",
             transport=transport,
+            root_dir=root_dir,
         )
         return result, transport
 
@@ -617,6 +619,89 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("PASS environment:", text)
         self.assertIn("RESULT: PASS", text)
         self.assertNotIn(TOKEN, text)
+
+    def build_consumer_tree(self) -> Path:
+        consumer = self.root / "consumer"
+        root_dir = consumer / "root"
+        root_dir.mkdir(parents=True)
+        # Live root files carry this deployment's own identity, never factory tokens.
+        (root_dir / "apps.yaml").write_text("app_id: 123456\n", encoding="utf-8")
+        (root_dir / "trustees.yaml").write_text("id: consumer-root\n", encoding="utf-8")
+        (root_dir / "authority.yaml").write_text("mode: consumer\n", encoding="utf-8")
+        # A clean placeholder template keeps the template-identity check at PASS.
+        (root_dir / "apps.example.yaml").write_text(
+            "app_id: REPLACE_WITH_YOUR_APP_ID\n", encoding="utf-8"
+        )
+        return consumer
+
+    def test_root_dir_runs_local_checks_against_consumer_tree(self) -> None:
+        consumer = self.build_consumer_tree()
+
+        result, _ = self.run_doctor(root_dir=consumer)
+
+        self.assertTrue(result["ok"])
+        for name in ("root-instance", "template-identity", "live-root-identity"):
+            check = self.check(result, name)
+            self.assertEqual(check["status"], "PASS", check["reason"])
+        self.assertIn("consumer", self.check(result, "root-instance")["reason"])
+
+    def test_root_dir_detects_self_hosted_marker(self) -> None:
+        consumer = self.root / "selfhost"
+        root_dir = consumer / "root"
+        root_dir.mkdir(parents=True)
+        marker = {
+            "schema": "change-harness/self-hosted-root/v0.1",
+            "kind": "self-hosting",
+            "decision": "docs/decision.md",
+            "onboarding": "docs/onboarding.md",
+        }
+        (root_dir / "self-hosted.json").write_text(json.dumps(marker), encoding="utf-8")
+        (consumer / "docs").mkdir(parents=True)
+        (consumer / "docs" / "decision.md").write_text("x\n", encoding="utf-8")
+        (consumer / "docs" / "onboarding.md").write_text("x\n", encoding="utf-8")
+
+        result, _ = self.run_doctor(root_dir=consumer)
+
+        check = self.check(result, "root-instance")
+        self.assertEqual(check["status"], "PASS", check["reason"])
+        self.assertIn("self-hosting", check["reason"])
+
+    def test_relative_profile_resolves_against_root_dir(self) -> None:
+        consumer = self.root / "consumer"
+        (consumer / "profiles").mkdir(parents=True)
+        rel_profile = consumer / "profiles" / "change-harness.json"
+        rel_profile.write_text(json.dumps(profile_data()), encoding="utf-8")
+
+        resolved = self.module._resolve_profile("profiles/change-harness.json", consumer)
+
+        self.assertEqual(resolved.resolve(), rel_profile.resolve())
+
+    def test_cli_root_dir_targets_consumer_tree(self) -> None:
+        consumer = self.build_consumer_tree()
+        (consumer / "profiles").mkdir(parents=True)
+        consumer_profile = consumer / "profiles" / "change-harness.json"
+        consumer_profile.write_text(json.dumps(profile_data()), encoding="utf-8")
+        transport = FakeTransport(self.base_responses())
+        stdout = io.StringIO()
+        with mock.patch.object(self.module, "urllib_transport", transport):
+            with mock.patch.dict(os.environ, {"DOCTOR_TOKEN": TOKEN}, clear=False):
+                with contextlib.redirect_stdout(stdout):
+                    code = self.module.main(
+                        [
+                            "--repo",
+                            REPO,
+                            "--root-dir",
+                            str(consumer),
+                            "--token-env",
+                            "DOCTOR_TOKEN",
+                            "--json",
+                        ]
+                    )
+
+        self.assertEqual(code, 0)
+        data = json.loads(stdout.getvalue())
+        self.assertTrue(data["ok"])
+        self.assertEqual(self.check(data, "root-instance")["status"], "PASS")
 
 
 class RootDeploymentChecksTests(unittest.TestCase):

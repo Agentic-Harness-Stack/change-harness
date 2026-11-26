@@ -26,7 +26,9 @@ API_BASE = "https://api.github.com"
 SCHEMA = "change-harness/doctor/v0.1"
 DEFAULT_ENVIRONMENT = "admission"
 DEFAULT_TOKEN_ENV = "GITHUB_TOKEN"
-DEFAULT_PROFILE = REPO_ROOT / "profiles" / "change-harness.json"
+# Repository-relative default profile. It is resolved against the tree under
+# inspection (--root-dir), not against this tool's own repository.
+DEFAULT_PROFILE_REL = Path("profiles") / "change-harness.json"
 
 REQUIRED_ENVIRONMENT_SECRETS = (
     "CHANGE_HARNESS_APP_ID",
@@ -149,9 +151,9 @@ def _add(checks: list[dict[str, str]], name: str, status: str, reason: str) -> N
     checks.append({"name": name, "status": status, "reason": reason})
 
 
-def _profile_display(path: Path) -> str:
+def _profile_display(path: Path, root: Path) -> str:
     try:
-        return path.resolve().relative_to(REPO_ROOT).as_posix()
+        return path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return str(path)
 
@@ -439,9 +441,13 @@ def run_doctor(
     token: str | None,
     token_env: str = DEFAULT_TOKEN_ENV,
     transport: Transport | None = None,
+    root_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     checks: list[dict[str, str]] = []
     profile = Path(profile_path)
+    # The local tree checks target the tree under inspection. Defaulting to
+    # REPO_ROOT keeps the historical behavior when no --root-dir is supplied.
+    root = Path(root_dir).resolve() if root_dir is not None else REPO_ROOT
 
     status, reason = check_profile(profile)
     _add(checks, "profile", status, reason)
@@ -451,7 +457,7 @@ def run_doctor(
         ("template-identity", check_template_identity),
         ("live-root-identity", check_live_root_identity),
     ):
-        status, reason = check(REPO_ROOT)
+        status, reason = check(root)
         _add(checks, name, status, reason)
 
     owner, separator, name = repo.partition("/")
@@ -482,7 +488,7 @@ def run_doctor(
             "schema": SCHEMA,
             "repository": repo,
             "environment": environment,
-            "profile": _profile_display(profile),
+            "profile": _profile_display(profile, root),
             "status": overall,
             "ok": not failed,
             "counts": {"pass": len(checks) - len(failed) - len(warned), "warn": len(warned), "fail": len(failed)},
@@ -549,14 +555,17 @@ def render_human(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _resolve_profile(value: str | None) -> Path:
+def _resolve_profile(value: str | None, root: Path) -> Path:
     if value is None:
-        return DEFAULT_PROFILE
+        return root / DEFAULT_PROFILE_REL
     path = Path(value)
-    if not path.is_absolute() and not path.exists():
-        candidate = REPO_ROOT / path
-        if candidate.exists():
-            return candidate
+    if path.is_absolute():
+        return path
+    # A relative profile is part of the tree under inspection, so resolve it
+    # against that root rather than the caller's current working directory.
+    candidate = root / path
+    if candidate.exists():
+        return candidate
     return path
 
 
@@ -573,7 +582,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--profile",
-        help=f"verification profile path (default: {DEFAULT_PROFILE.relative_to(REPO_ROOT).as_posix()})",
+        help=f"verification profile path (default: {DEFAULT_PROFILE_REL.as_posix()})",
+    )
+    parser.add_argument(
+        "--root-dir",
+        type=Path,
+        help=(
+            "root of the consumer tree to inspect; local root checks and relative "
+            "profile paths resolve against it (default: this tool's own repository)"
+        ),
     )
     parser.add_argument(
         "--token-env",
@@ -583,13 +600,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", dest="json_output", help="emit deterministic JSON")
     args = parser.parse_args(argv)
 
+    root = args.root_dir.resolve() if args.root_dir is not None else REPO_ROOT
     token = os.environ.get(args.token_env)
     result = run_doctor(
         args.repo,
         args.environment,
-        _resolve_profile(args.profile),
+        _resolve_profile(args.profile, root),
         token=token,
         token_env=args.token_env,
+        root_dir=root,
     )
     if args.json_output:
         print(json.dumps(result, indent=2, sort_keys=True))
