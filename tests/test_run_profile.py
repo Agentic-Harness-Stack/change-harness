@@ -79,6 +79,15 @@ class RunProfileTests(unittest.TestCase):
         phases = json.loads(self.phases.read_text(encoding="utf-8"))
         self.assertTrue(phases["phases"]["docs"]["passed"])
 
+    def test_r0_ignores_tests_in_the_verify_cadence(self) -> None:
+        payload = profile(f'"{sys.executable}" -c "print(\'ok\')"')
+        payload["cadences"]["verify"] = ["docs", "tests"]
+        self.profile.write_text(json.dumps(payload), encoding="utf-8")
+        self._run("R0")
+        phases = json.loads(self.phases.read_text(encoding="utf-8"))
+        self.assertIn("docs", phases["phases"])
+        self.assertNotIn("tests", phases["phases"])
+
     def test_r1_tests_are_refused_until_trusted_evidence_is_generic(self) -> None:
         self.profile.write_text(
             json.dumps(profile(f'"{sys.executable}" -c "print(1)"', risk="tests")),
