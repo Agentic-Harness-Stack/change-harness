@@ -123,6 +123,7 @@ jobs:
       - name: Require and verify the R1 verification report
         if: inputs.mode == 'shadow' && inputs.autonomy == 'R1'
         env:
+          PYTHONPATH: .change-harness/src
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           HEAD_SHA: ${{ steps.target.outputs.head }}
