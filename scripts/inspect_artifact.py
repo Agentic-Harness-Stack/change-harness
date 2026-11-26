@@ -31,6 +31,7 @@ def inspect(
     reusable_repo: str | None = None,
     reusable_workflow: str | None = None,
     reusable_sha: str | None = None,
+    self_run: bool = False,
 ) -> dict:
     with zipfile.ZipFile(zip_path) as archive:
         infos = archive.infolist()
@@ -66,25 +67,36 @@ def inspect(
         token = evidence.get("ci_oidc", {}).get("token")
         if not token:
             fail("OIDC token is missing")
-        if not oidc_verifier or not repo or not ref or not run_id:
+        if not oidc_verifier or not repo or not ref or not run_id or not caller_workflow:
             fail("OIDC token present without verifier context")
-        if not caller_workflow or not reusable_repo or not reusable_workflow or not reusable_sha:
+        if self_run:
+            if reusable_repo or reusable_workflow or reusable_sha:
+                fail("OIDC token present with both self-run and reusable identity context")
+        elif not reusable_repo or not reusable_workflow or not reusable_sha:
             fail("OIDC token present without caller/reusable identity context")
         with tempfile.NamedTemporaryFile(delete=False, suffix=".jwt", mode="w", encoding="utf-8") as handle:
             handle.write(token)
             token_path = Path(handle.name)
+        verifier_args = [
+            "--repo", repo,
+            "--ref", ref,
+            "--run-id", run_id,
+            "--caller-workflow", caller_workflow,
+        ]
+        if self_run:
+            verifier_args.append("--self-run")
+        else:
+            verifier_args.extend([
+                "--reusable-repo", reusable_repo,
+                "--reusable-workflow", reusable_workflow,
+                "--reusable-sha", reusable_sha,
+            ])
         try:
             result = subprocess.run(
                 [
                     "node", str(oidc_verifier),
                     "--token", str(token_path),
-                    "--repo", repo,
-                    "--ref", ref,
-                    "--run-id", run_id,
-                    "--caller-workflow", caller_workflow,
-                    "--reusable-repo", reusable_repo,
-                    "--reusable-workflow", reusable_workflow,
-                    "--reusable-sha", reusable_sha,
+                    *verifier_args,
                 ],
                 check=False,
                 capture_output=True,
@@ -122,6 +134,7 @@ def main() -> int:
     parser.add_argument("--ref")
     parser.add_argument("--run-id")
     parser.add_argument("--caller-workflow")
+    parser.add_argument("--self-run", action="store_true")
     parser.add_argument("--reusable-repo")
     parser.add_argument("--reusable-workflow")
     parser.add_argument("--reusable-sha")
@@ -138,6 +151,7 @@ def main() -> int:
         args.reusable_repo,
         args.reusable_workflow,
         args.reusable_sha,
+        args.self_run,
     )
     args.out.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": True, "out": str(args.out)}, indent=2))
