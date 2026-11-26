@@ -1,0 +1,10 @@
+name: ch-selfrun-probe
+# temporary probe workflow: creates an `evidence` run (the first step of the
+# verdict.yml trigger chain) on a branch, without touching the ci workflow.
+on: [push]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo probe
