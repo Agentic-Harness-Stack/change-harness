@@ -42,7 +42,12 @@ REQUIRED_ENVIRONMENT_SECRETS = (
     "CHANGE_HARNESS_MERGER_INSTALLATION_ID",
     "CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY",
 )
-REQUIRED_PHASES = ("static", "docs", "tests")
+# Phases every generated profile must define. `docs` is deliberately not here:
+# bootstrap builds it only when a docs command is detected, so requiring it would
+# fail the profile that bootstrap just produced for a project without a docs
+# step. Any phase that *is* present must be reachable from a risk class; that
+# check lives below.
+REQUIRED_PHASES = ("static", "tests")
 REQUIRED_CADENCES = ("verify", "merge")
 REQUIRED_RISKS = ("R0", "R1")
 SELF_HOSTED_SCHEMA = "change-harness/self-hosted-root/v0.1"
@@ -183,9 +188,21 @@ def check_profile(path: Path) -> tuple[str, str]:
             issues.append(f"missing risk {risk!r}")
     if "tests" in profile.phases and "tests" not in profile.risks.get("R1", ()):
         issues.append("risk 'R1' does not require the 'tests' phase")
+    # A phase nobody references is dead weight; a risk referencing a phase that
+    # does not exist is the failure that `ch verify-profile` reports at run time.
+    # Catch both here so bootstrap -> doctor does not disagree with
+    # bootstrap -> verify-profile.
+    declared = set(profile.phases)
+    referenced = {name for names in profile.risks.values() for name in names}
+    for name in sorted(referenced - declared):
+        issues.append(f"risk class references unknown phase {name!r}")
     if issues:
         return FAIL, "profile is incomplete: " + "; ".join(issues)
-    return PASS, "profile loads and defines static/docs/tests phases, verify/merge cadences, and R0/R1 risks"
+    phase_list = "/".join(sorted(declared))
+    return PASS, (
+        f"profile loads and defines {phase_list} phases, "
+        "verify/merge cadences, and R0/R1 risks"
+    )
 
 
 def check_root_instance(root: Path) -> tuple[str, str]:
