@@ -1,0 +1,96 @@
+name: change-harness-verify
+
+on:
+  workflow_call:
+    inputs:
+      profile:
+        description: Consumer verification profile path
+        required: true
+        type: string
+      runner:
+        description: JSON runner labels
+        required: false
+        default: '["ubuntu-latest"]'
+        type: string
+      python-version:
+        description: Python version used to run the profile executor
+        required: false
+        default: "3.12"
+        type: string
+      risk:
+        description: Risk class for this verify pass
+        required: false
+        default: R0
+        type: string
+      setup:
+        description: Optional shell setup command
+        required: false
+        default: ""
+        type: string
+      harness-ref:
+        description: Audited change-harness ref
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout consumer head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Checkout change-harness
+        uses: actions/checkout@v4
+        with:
+          repository: Agentic-Harness-Stack/change-harness
+          ref: ${{ inputs.harness-ref }}
+          path: .change-harness
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Consumer setup
+        if: inputs.setup != ''
+        shell: bash
+        run: ${{ inputs.setup }}
+
+      - name: Run profile
+        shell: bash
+        env:
+          PROFILE: ${{ inputs.profile }}
+          RISK: ${{ inputs.risk }}
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.pull_request.base.sha }}"
+          HEAD="${{ github.event.pull_request.head.sha }}"
+          TREE="$(git rev-parse HEAD^{tree})"
+          python3 .change-harness/scripts/run_profile.py \
+            --root . \
+            --profile "$PROFILE" \
+            --cadence verify \
+            --risk "$RISK" \
+            --base "$BASE" \
+            --head "$HEAD" \
+            --tree "$TREE" \
+            --phase-results-out "$RUNNER_TEMP/change-harness-phases.json" \
+            --report-out "$RUNNER_TEMP/change-harness-verification.json"
+
+      - name: Upload verification artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: change-harness-verification
+          path: |
+            ${{ runner.temp }}/change-harness-verification.json
+            ${{ runner.temp }}/change-harness-phases.json
+          if-no-files-found: error
+          retention-days: 14
