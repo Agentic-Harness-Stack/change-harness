@@ -25,15 +25,18 @@ def load_module():
 run_profile_module = load_module()
 
 
-def profile(command: str, *, risk: str = "docs") -> dict:
+def profile(command: str, *, risk: str = "docs", junit: str | None = None) -> dict:
+    tests = {"command": command, "timeout": 60}
+    if junit is not None:
+        tests["junit"] = junit
     return {
         "schema": "change-harness/verification-profile/v0.1",
         "project": "fixture",
         "phases": {
             "docs": {"command": command, "timeout": 60},
-            "tests": {"command": command, "timeout": 60},
+            "tests": tests,
         },
-        "cadences": {"verify": ["docs"], "merge": ["docs"]},
+        "cadences": {"verify": ["docs", "tests"], "merge": ["docs", "tests"]},
         "risks": {"R0": ["docs"], "R1": ["tests"]},
         "capability": {},
         "autonomy_ceiling": "R0" if risk == "docs" else "R1",
@@ -88,7 +91,28 @@ class RunProfileTests(unittest.TestCase):
         self.assertIn("docs", phases["phases"])
         self.assertNotIn("tests", phases["phases"])
 
-    def test_r1_tests_are_refused_until_trusted_evidence_is_generic(self) -> None:
+    def test_r1_parses_junit_and_binds_test_counts(self) -> None:
+        (self.root / ".junit.xml").write_text(
+            '<testsuite tests="2" failures="0" errors="0" skipped="0"></testsuite>',
+            encoding="utf-8",
+        )
+        self.profile.write_text(
+            json.dumps(
+                profile(
+                    f'"{sys.executable}" -c "pass"',
+                    risk="tests",
+                    junit=".junit.xml",
+                ),
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        report = self._run("R1")
+        self.assertTrue(report["passed"])
+        phases = json.loads(self.phases.read_text(encoding="utf-8"))
+        self.assertTrue(phases["phases"]["tests"]["passed"])
+
+    def test_tests_phase_without_junit_declaration_is_refused(self) -> None:
         self.profile.write_text(
             json.dumps(profile(f'"{sys.executable}" -c "print(1)"', risk="tests")),
             encoding="utf-8",

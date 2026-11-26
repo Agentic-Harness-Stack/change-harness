@@ -1,9 +1,9 @@
-"""Execute the non-test phases of a consumer verification profile.
+"""Execute a consumer verification profile.
 
-This is the generic capability runner used by the reusable consumer verify
-workflow. It deliberately refuses the ``tests`` phase until the trusted-test
-evidence path is generalized; a generic runner must not present a shell exit
-code as trusted test evidence.
+The non-test phases run directly. A tests phase must declare a JUnit path in
+the profile; the runner parses that report into the trusted-test counts consumed
+by the verification report. A shell exit code alone is never accepted as test
+evidence.
 
 The command runs with a minimal environment. It never reads secrets and never
 writes a merge permit.
@@ -18,6 +18,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -78,6 +79,27 @@ def _run_phase(command: str, timeout: int, root: Path) -> PhaseResult:
     return PhaseResult("phase", result.returncode == 0, detail)
 
 
+def _junit_counts(path: Path) -> dict[str, int]:
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError) as exc:
+        raise ProfileRunError(f"cannot read JUnit report: {exc}") from exc
+    suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+    if not suites:
+        raise ProfileRunError("JUnit report contains no testsuite")
+    tests = failures = errors = skipped = 0
+    for suite in suites:
+        tests += int(suite.get("tests", "0"))
+        failures += int(suite.get("failures", "0"))
+        errors += int(suite.get("errors", "0"))
+        skipped += int(suite.get("skipped", "0"))
+    return {
+        "collected": tests,
+        "failed": failures + errors,
+        "skipped": skipped,
+    }
+
+
 def run_profile(
     *,
     root: Path,
@@ -94,18 +116,42 @@ def run_profile(
     planned = plan(profile, cadence, risk)
     if not planned.ok:
         raise ProfileRunError(planned.reason or "verification plan is blocked")
-    if "tests" in planned.required:
-        raise ProfileRunError(
-            "generic verify does not yet support the tests phase; "
-            "use the trusted admission-test path for R1"
-        )
     results: dict[str, PhaseResult] = {}
     for name in planned.required:
+        if name == "tests":
+            continue
         phase = profile.phases[name]
         result = _run_phase(phase.command, phase.timeout, root)
         results[name] = PhaseResult(name, result.passed, result.detail)
         if not result.passed:
             break
+
+    trusted_payload: dict[str, Any] = {
+        "base_sha": base,
+        "head_sha": head,
+        "failed": 0,
+        "collected": 1,
+        "skipped": 0,
+    }
+    if "tests" in planned.required:
+        phase = profile.phases["tests"]
+        if phase.junit is None:
+            raise ProfileRunError("tests phase must declare a junit path")
+        result = _run_phase(phase.command, phase.timeout, root)
+        junit_path = root / phase.junit
+        if not junit_path.is_file():
+            raise ProfileRunError(f"tests phase did not produce {junit_path}")
+        counts = _junit_counts(junit_path)
+        trusted_payload.update(counts)
+        tests_passed = (
+            result.passed
+            and counts["failed"] == 0
+            and counts["collected"] > 0
+            and counts["skipped"] == 0
+        )
+        detail = result.detail or f"JUnit: {counts}"
+        results["tests"] = PhaseResult("tests", tests_passed, detail)
+
     phase_payload = {
         "schema": "change-harness/profile-results/v0.1",
         "cadence": cadence,
@@ -117,17 +163,15 @@ def run_profile(
     }
     phase_bytes = json.dumps(phase_payload, sort_keys=True).encode("utf-8")
     phase_results_out.write_bytes(phase_bytes + b"\n")
-    artifact_digest = "sha256:" + hashlib.sha256(phase_bytes + b"\n").hexdigest()
+    trusted_bytes = json.dumps(trusted_payload, sort_keys=True).encode("utf-8")
+    artifact_digest = "sha256:" + hashlib.sha256(phase_bytes + trusted_bytes).hexdigest()
     fd, trusted_name = tempfile.mkstemp(
         prefix="change-harness-trusted-", suffix=".json"
     )
     os.close(fd)
     trusted = Path(trusted_name)
     try:
-        trusted.write_text(
-            json.dumps({"failed": 0, "collected": 1, "skipped": 0}),
-            encoding="utf-8",
-        )
+        trusted.write_bytes(trusted_bytes)
         report = build_report(
             profile_path=profile_path,
             cadence=cadence,
@@ -137,7 +181,11 @@ def run_profile(
             head=head,
             tree=tree,
             artifact_digest=artifact_digest,
-            phase_results={name: result.passed for name, result in results.items()},
+            phase_results={
+                name: result.passed
+                for name, result in results.items()
+                if name != "tests"
+            },
         )
     finally:
         trusted.unlink(missing_ok=True)
