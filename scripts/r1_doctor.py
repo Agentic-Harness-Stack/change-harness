@@ -53,6 +53,7 @@ APP_MODES = ("existing", "create")
 REQUIRED_CHECK = "change-harness/verdict"
 R1_CEILING = "R1"
 TRUST_POLICY_SCHEMA = "change-harness/trust-policy/v0.1"
+LIGHTWEIGHT_POLICY_SCHEMA = "change-harness/lightweight-policy/v0.1"
 ENV_NAME = re.compile(r"[A-Za-z0-9._-]+\Z")
 
 
@@ -563,31 +564,47 @@ def check_root_readiness(
     root_mode = info["root"]
     issues: list[str] = []
     trust_path = base / "root" / "trust-policy.json"
-    if trust_path.is_file():
+    lightweight_path = base / "root" / "lightweight-policy.json"
+    policy_path = trust_path if trust_path.is_file() else lightweight_path
+    if policy_path.is_file():
         try:
-            policy = json.loads(trust_path.read_text(encoding="utf-8-sig"))
+            policy = json.loads(policy_path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError) as exc:
-            issues.append(f"root/trust-policy.json is unreadable: {exc}")
+            issues.append(f"root/{policy_path.name} is unreadable: {exc}")
         else:
+            expected = (
+                TRUST_POLICY_SCHEMA
+                if policy_path == trust_path
+                else LIGHTWEIGHT_POLICY_SCHEMA
+            )
             if not isinstance(policy, dict):
-                issues.append("root/trust-policy.json must be a JSON object")
+                issues.append(f"root/{policy_path.name} must be a JSON object")
             else:
-                if policy.get("schema") != TRUST_POLICY_SCHEMA:
-                    issues.append(
-                        f"root/trust-policy.json schema must be {TRUST_POLICY_SCHEMA}"
-                    )
+                if policy.get("schema") != expected:
+                    issues.append(f"root/{policy_path.name} schema must be {expected}")
                 fingerprint = policy.get("root_fingerprint")
                 if not isinstance(fingerprint, str) or not fingerprint.strip():
-                    issues.append("root/trust-policy.json requires a root_fingerprint")
+                    issues.append(
+                        f"root/{policy_path.name} requires a root_fingerprint"
+                    )
+            if policy_path == lightweight_path:
+                for relative in (
+                    "root/lightweight-policy.bundle",
+                    "root/trustees.public.pem",
+                    "root/trusted-evidence.pub",
+                    "root/trusted-permit.pub",
+                ):
+                    if not (base / relative).is_file():
+                        issues.append(f"lightweight root is missing {relative}")
     if root_mode == "existing":
         if loaded is None or loaded.signature_key_id is None:
             issues.append(
                 "root is 'existing' but the seat registry carries no root signature envelope"
             )
-    elif not trust_path.is_file():
+    elif not trust_path.is_file() and not lightweight_path.is_file():
         issues.append(
-            "root is 'create' but root/trust-policy.json is absent; create and sign "
-            "the root before R1"
+            "root is 'create' but no root/trust-policy.json or "
+            "root/lightweight-policy.json is present; create and sign the root before R1"
         )
     if issues:
         return FAIL, "; ".join(issues)
@@ -596,10 +613,14 @@ def check_root_readiness(
             PASS,
             f"root: existing; the registry is signed by root key {loaded.signature_key_id}",
         )
+    if lightweight_path.is_file() and not trust_path.is_file():
+        return PASS, "root: create; the signed lightweight policy is present"
     return PASS, "root: create; the local trust policy is present and well formed"
 
 
-def check_app_readiness(info: dict[str, Any] | None) -> tuple[str, str]:
+def check_app_readiness(
+    info: dict[str, Any] | None, base: Path | None = None
+) -> tuple[str, str]:
     if info is None:
         return FAIL, "config is unavailable; cannot check App readiness"
     app = info["app"]
@@ -609,6 +630,24 @@ def check_app_readiness(info: dict[str, Any] | None) -> tuple[str, str]:
         for name in ("app_id", "installation_id", "slug", "client_id")
         if app.get(name) not in (None, "")
     ]
+    if not configured and base is not None:
+        apps_path = base / "root" / "apps.yaml"
+        if apps_path.is_file():
+            try:
+                document = load_document(apps_path)
+            except Exception:
+                document = None
+            entries = document.get("apps") if isinstance(document, dict) else None
+            if isinstance(entries, list):
+                configured = sorted(
+                    {
+                        str(entry.get("app_id"))
+                        for entry in entries
+                        if isinstance(entry, dict)
+                        and entry.get("app_id")
+                        and entry.get("installation_id")
+                    }
+                )
     if mode == "create":
         return (
             FAIL,
@@ -755,7 +794,7 @@ def run_doctor(
     status, reason = check_root_readiness(info, loaded, deployment_path)
     _add(checks, "root-readiness", status, reason)
 
-    status, reason = check_app_readiness(info)
+    status, reason = check_app_readiness(info, deployment_path)
     _add(checks, "app-readiness", status, reason)
 
     status, reason = check_environment_readiness(info)
