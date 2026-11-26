@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import contextlib
 from pathlib import Path
 
+from unittest import mock
+
+from change_harness import cli
 from change_harness.verification import load_profile, plan
 
 REPO = Path(__file__).resolve().parents[1]
@@ -721,6 +727,124 @@ class ConsumerInitTests(unittest.TestCase):
         for token in ("import urllib", "import requests", "import socket", "api.github.com"):
             with self.subTest(token=token):
                 self.assertNotIn(token, source)
+
+
+class BootstrapWithoutDocsChainTests(unittest.TestCase):
+    """bootstrap -> doctor chain for a project that has no docs command (#291).
+
+    #291 changed doctor.REQUIRED_PHASES and added the ``risks`` reference check,
+    but shipped no test: ``git show --name-only 141e5aa`` lists only
+    ``root/gates.lock`` and ``scripts/doctor.py``. test_doctor.py exercises
+    ``run_doctor`` with hand-written profiles, so nothing ever fed a
+    bootstrap-generated profile to doctor, and ``check_profile`` had no coverage
+    for a risk class naming a phase outside ``phases``. These tests drive the
+    real ``ch bootstrap`` and the real ``ch doctor`` in the same tree.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        # A pytest project with no docs command: no Makefile, so
+        # ``consumer_init._docs_command`` returns None and bootstrap writes a
+        # profile without a ``docs`` phase. That is the exact shape #291 fixed.
+        write(
+            self.root / "pyproject.toml",
+            "[project]\nname='docfix'\nversion='0.0.0'\n\n"
+            "[tool.pytest.ini_options]\ntestpaths=['tests']\n",
+        )
+        write(self.root / "src/docfix/__init__.py", "")
+        write(self.root / "tests/test_smoke.py", "def test_smoke():\n    assert True\n")
+        self.profile = self.root / "profiles" / "change-harness.json"
+
+    def bootstrap(self) -> dict:
+        with contextlib.chdir(self.root):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = cli.main(
+                    ["bootstrap", "--repo", "acme/doc-harness", "--ref", "main"]
+                )
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertTrue(self.profile.is_file())
+        return json.loads(out.getvalue())
+
+    def doctor(self) -> tuple[int, dict]:
+        """Run ``ch doctor`` with no token: the token check fails by design."""
+        with contextlib.chdir(self.root):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with contextlib.redirect_stdout(out):
+                    code = cli.main(
+                        ["doctor", "--repo", "acme/doc-harness", "--token-env", "CH_ABSENT", "--json"]
+                    )
+        return code, json.loads(out.getvalue())
+
+    @staticmethod
+    def check(result: dict, name: str) -> dict:
+        return next(item for item in result["checks"] if item["name"] == name)
+
+    def test_bootstrap_without_docs_phase_passes_doctor(self) -> None:
+        self.bootstrap()
+        generated = json.loads(self.profile.read_text(encoding="utf-8"))
+        # Precondition: this is the docs-less profile #291 is about.
+        self.assertNotIn("docs", generated["phases"])
+        self.assertEqual(generated["risks"]["R0"], [])
+
+        code, result = self.doctor()
+
+        profile_check = self.check(result, "profile")
+        self.assertEqual(profile_check["status"], "PASS", profile_check["reason"])
+        self.assertNotIn("missing phase", profile_check["reason"])
+        self.assertNotIn("unknown phase", profile_check["reason"])
+        # The only expected failure is the absent token; exit code follows it.
+        self.assertEqual(code, 1)
+        failed = [item["name"] for item in result["checks"] if item["status"] == "FAIL"]
+        self.assertEqual(failed, ["token"])
+
+    def test_doctor_rejects_risk_class_referencing_unknown_phase(self) -> None:
+        self.bootstrap()
+        generated = json.loads(self.profile.read_text(encoding="utf-8"))
+        generated["risks"]["R0"] = ["docs"]
+        self.profile.write_text(json.dumps(generated, indent=2) + "\n", encoding="utf-8")
+
+        _code, result = self.doctor()
+
+        # docs is absent from phases, so the profile must not be accepted: either
+        # the loader rejects the dangling risk reference, or check_profile's own
+        # scan reports it. Both mean "a risk class names a phase that does not
+        # exist" and neither may be a PASS.
+        profile_check = self.check(result, "profile")
+        self.assertEqual(profile_check["status"], "FAIL")
+        self.assertIn("R0", profile_check["reason"])
+        self.assertIn("unknown phase", profile_check["reason"])
+        self.assertIn("docs", profile_check["reason"])
+
+    def test_check_profile_reports_unknown_phase_when_the_loader_accepts(self) -> None:
+        """The #291 branch itself, independent of the loader's stricter pass."""
+        module = cli._load_script("doctor")
+        self.assertFalse(self.profile.exists())
+        self.bootstrap()
+
+        class FakeProfile:
+            phases = {"static": None, "tests": None}
+            cadences = {
+                "verify": ("static", "tests"),
+                "merge": ("static", "tests"),
+            }
+            risks = {"R0": ("docs",), "R1": ("static", "tests")}
+
+        with mock.patch(
+            "change_harness.verification.load_profile", return_value=FakeProfile()
+        ):
+            status, reason = module.check_profile(self.profile)
+
+        self.assertEqual(status, "FAIL")
+        self.assertIn("risk class references unknown phase 'docs'", reason)
+
+    def test_the_check_this_covers_is_the_one_that_broke(self) -> None:
+        """Sanity pin: doctor must only require phases bootstrap always writes."""
+        module = cli._load_script("doctor")
+        self.assertEqual(tuple(module.REQUIRED_PHASES), ("static", "tests"))
 
 
 if __name__ == "__main__":
