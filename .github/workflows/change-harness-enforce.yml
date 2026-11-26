@@ -195,7 +195,7 @@ jobs:
           if [ -f uv.lock ]; then
             python3 -m pip install --disable-pip-version-check --no-input "uv==$UV_VERSION"
             uv export --locked --no-emit-project "${extras[@]}" -o "$RUNNER_TEMP/test-deps.txt"
-            uv pip install --system --no-input -r "$RUNNER_TEMP/test-deps.txt"
+            uv pip install --system --no-progress -r "$RUNNER_TEMP/test-deps.txt"
           elif compgen -G "requirements*.txt" > /dev/null; then
             python3 -m pip install --disable-pip-version-check --no-input -r requirements.txt
           elif [ -f pyproject.toml ]; then
