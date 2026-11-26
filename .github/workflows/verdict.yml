@@ -321,6 +321,12 @@ jobs:
               --require-verification-report-signature
             )
           fi
+          # The admission inputs are the main-controlled tests only (R1 is
+          # tests-only), so every check must see the same evidence. Pass the
+          # sanitized copy: inspect_artifact already verified its OIDC binding
+          # (--ref/--run-id above). Letting trusted_evidence re-verify the raw
+          # file would re-derive those expectations from this job's own run and
+          # fail closed on a binding that was validated one step earlier.
           PYTHONPATH=src python3 scripts/trusted_evidence.py \
             --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
             --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
