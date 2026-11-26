@@ -43,9 +43,6 @@ ENV_SECRETS_URL = f"{ENV_URL}/secrets"
 REPO_SECRETS_URL = f"{API}/repos/{REPO}/actions/secrets"
 PUBLIC_KEY = "cHVibGljLWtleQ=="
 EXPECTED_ENVIRONMENT_PAYLOAD = {
-    "wait_timer": 0,
-    "prevent_self_review": False,
-    "reviewers": [],
     "can_admins_bypass": False,
     "deployment_branch_policy": {
         "protected_branches": False,
@@ -214,6 +211,55 @@ class BootstrapTests(unittest.TestCase):
                     self.existing_environment(
                         protected_branches=True, custom_branch_policies=False
                     ),
+                )
+            }
+        )
+
+        with self.assertRaises(bootstrap.BootstrapError) as raised:
+            self.run_ok(transport=transport)
+
+        self.assertIn("refusing to overwrite protection rules", str(raised.exception))
+        self.assertEqual(
+            [call for call in transport.calls if call[0] in {"PUT", "POST", "DELETE"}],
+            [],
+        )
+
+    def test_bare_environment_is_taken_over(self) -> None:
+        # Regression: a failed create can leave a bare environment (no rules,
+        # no policy). Re-running bootstrap must take it over instead of failing.
+        transport = FakeTransport(
+            {
+                ("GET", ENV_URL): bootstrap.HttpResponse(
+                    200,
+                    {
+                        "name": ENV,
+                        "can_admins_bypass": True,
+                        "protection_rules": [],
+                        "deployment_branch_policy": None,
+                    },
+                )
+            }
+        )
+
+        transport, _, output = self.run_ok(transport=transport)
+
+        environment_calls = [call for call in transport.calls if call[1] == ENV_URL]
+        self.assertEqual(
+            [(call[0], call[3]) for call in environment_calls],
+            [("GET", None), ("PUT", EXPECTED_ENVIRONMENT_PAYLOAD)],
+        )
+        self.assertTrue(any("environment configured" in line for line in output))
+
+    def test_environment_with_rules_but_no_policy_fails_before_writes(self) -> None:
+        transport = FakeTransport(
+            {
+                ("GET", ENV_URL): bootstrap.HttpResponse(
+                    200,
+                    {
+                        "name": ENV,
+                        "protection_rules": [{"type": "wait_timer"}],
+                        "deployment_branch_policy": None,
+                    },
                 )
             }
         )
