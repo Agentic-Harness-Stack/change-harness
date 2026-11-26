@@ -68,6 +68,7 @@ GATE_SCRIPT_FILES = (
     "gate/github/merge_pr.mjs",
     "gate/github/package.json",
     "gate/github/tests/merge_pr.test.mjs",
+    "gate/github/tests/verify_oidc.test.mjs",
     "gate/github/verify_oidc.mjs",
     "gate/admission-tests/test_invariants.py",
     "gate/admission-tests/test_r1_guards.py",
