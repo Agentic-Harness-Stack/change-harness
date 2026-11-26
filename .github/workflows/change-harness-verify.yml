@@ -32,6 +32,10 @@ on:
         required: false
         default: main
         type: string
+    secrets:
+      mechanism_token:
+        description: Read token for the private change-harness repository
+        required: false
 
 permissions:
   contents: read
@@ -53,6 +57,7 @@ jobs:
           repository: Agentic-Harness-Stack/change-harness
           ref: ${{ inputs.harness-ref }}
           path: .change-harness
+          token: ${{ secrets.mechanism_token || github.token }}
           persist-credentials: false
 
       - uses: actions/setup-python@v5

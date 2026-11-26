@@ -953,6 +953,8 @@ def render_pr_workflow(
         f"      risk: {_yaml_scalar(args.autonomy)}",
         f"      harness-ref: {_yaml_scalar(args.ref)}",
         f"      setup: {_yaml_scalar(setup)}",
+        "    secrets:",
+        "      mechanism_token: ${{ secrets.MECHANISM_TOKEN }}",
     ]
     return "\n".join(lines) + "\n"
 
