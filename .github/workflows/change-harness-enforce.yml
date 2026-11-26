@@ -50,6 +50,11 @@ on:
         required: false
         type: string
         default: ""
+      python_version:
+        description: Python version provisioned via actions/setup-python; this interpreter is writable and used for both dependency install and trusted tests.
+        required: false
+        type: string
+        default: "3.12"
     secrets:
       mechanism_token:
         description: Optional read token for the private change-harness repository; empty falls back to github.token (public repositories).
@@ -143,6 +148,10 @@ jobs:
           path: .change-harness
           token: ${{ secrets.mechanism_token || github.token }}
           persist-credentials: false
+      - name: Set up writable Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ inputs.python_version }}
       - name: Fetch PR commits
         env:
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
