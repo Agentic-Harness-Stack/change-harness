@@ -1,6 +1,10 @@
 {
   "schema": "change-harness/agent-emails/v0.1",
   "comment": [
+    "THIS DEPLOYMENT ONLY. Not a consumer-onboarding template: adopters that",
+    "accept contributions from anyone have no use for this file, and",
+    "ch bootstrap does not generate it.",
+    "",
     "Principal-to-commit-email bindings for the advisory self-review check.",
     "This file is C0: an agent that can edit its own row can also erase the",
     "finding, which would make the check meaningless.",

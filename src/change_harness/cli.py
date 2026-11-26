@@ -310,7 +310,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--agents",
         required=True,
         type=Path,
-        help="principal-to-email map, normally root/agent-emails.json",
+        help=(
+            "principal-to-email map; this deployment's own policy file, "
+            "not part of consumer onboarding"
+        ),
     )
     self_review.add_argument(
         "--commits",
