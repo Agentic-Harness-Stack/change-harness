@@ -186,6 +186,23 @@ class SchemaTests(unittest.TestCase):
             self.assertEqual(document["type"], "object")
             self.assertIn("title", document)
 
+    def test_in_band_signatures_are_not_a_trust_input(self) -> None:
+        """A forged in-band signature must never satisfy the schema.
+
+        The permit/evidence schemas used to allow ``minItems: 0`` with an
+        arbitrary ``alg`` string, so a document carrying ``alg=none`` was
+        schema-valid even though verify.py never reads this array and all
+        trust comes from the external cosign bundle.
+        """
+        fake = [{"key_id": "attacker-key", "alg": "none", "sig": "AAAA"}]
+        for name in ("merge-permit.schema.json", "evidence-bundle.schema.json"):
+            with self.subTest(schema=name):
+                subschema = load_schema(name)["properties"]["signatures"]
+                self.assertEqual(subschema.get("const"), [])
+                validate([], subschema)
+                with self.assertRaises(ValidationError):
+                    validate(fake, subschema)
+
 
 def _attestation_document(*, omit: tuple[str, ...] = ()) -> dict[str, Any]:
     from agent_attest import Signature, build_attestation
