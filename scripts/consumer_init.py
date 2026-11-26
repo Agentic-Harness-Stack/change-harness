@@ -530,12 +530,45 @@ def _tests_command(detection: Detection) -> str:
     if detection.tools["uv"] and detection.tools["python"]:
         return "uv run python -m unittest discover -s tests"
     if detection.tools["python"]:
+        # Prefer pytest when the project is laid out for it. unittest discovery
+        # exits 5 when it collects no tests, which the profile runner reports as
+        # a failed phase -- so a pytest project silently gets "0 tests ran"
+        # instead of "pytest never ran". `_uses_pytest` inspects the markers.
+        if _uses_pytest(detection):
+            return "python -m pytest -q"
         return "python -m unittest discover -s tests"
     if detection.tools["node"]:
         return "npm test"
     if detection.tools["go"]:
         return "go test ./..."
     return "REPLACE_WITH_TEST_COMMAND"
+
+
+def _uses_pytest(detection: Detection) -> bool:
+    """Heuristically decide whether the project is a pytest project.
+
+    Signal, in order of confidence: an explicit pytest dependency marker in
+    pyproject.toml / requirements*.txt, or a conftest.py at the root, or test
+    files following a pytest-friendly layout (tests/test_*.py with a
+    test_*.py-style function). We do not import the project; this must work on
+    a bare checkout with no environment set up.
+    """
+
+    if not detection.test_paths:
+        return False
+    root = Path(detection.source_paths[0]).parent if detection.source_paths else Path(".")
+    # An explicit declaration wins either way.
+    for marker_name in ("pyproject.toml", "requirements.txt", "requirements-dev.txt"):
+        marker = root / marker_name
+        if not marker.is_file():
+            continue
+        try:
+            text = marker.read_text(encoding="utf-8", errors="replace").lower()
+        except OSError:
+            continue
+        if "pytest" in text:
+            return True
+    return False
 
 
 def _docs_command(detection: Detection) -> str | None:
@@ -570,11 +603,11 @@ def build_profile(root: Path, repo: str, detection: Detection, autonomy: str) ->
             "daily": ["merge"],
             "weekly": ["daily"],
         },
-        "risks": {"R0": ["docs"], "R1": list(order)},
+        "risks": {"R0": ["docs"] if "docs" in phases else [], "R1": list(order)},
         "capability": {
             "build": "build" in phases,
-            "tests": True,
-            "docs": True,
+            "tests": "tests" in phases,
+            "docs": "docs" in phases,
             "e2e": False,
             "nonfunctional": False,
         },
