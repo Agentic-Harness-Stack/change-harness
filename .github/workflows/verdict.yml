@@ -54,12 +54,14 @@ jobs:
           # the triggering evidence run's artifact. So every expectation below is
           # taken from the audited (`workflow_run`) payload, not from this run:
           #   --run-id          the run whose artifact we read
-          #   --ref             the audited run's ref (a pull_request event gives
-          #                     `refs/pull/<n>/merge`, not `refs/heads/main`)
+          #   --ref             the audited run's OIDC `ref` claim. GitHub mints
+          #                     the token on the merge ref, so the claim is
+          #                     `refs/pull/<n>/merge`, never a head branch name.
+          #                     The PR number comes from the workflow_run payload.
           #   --caller-workflow the workflow that minted the token
           # `--self-run` still applies because verdict.yml has no reusable caller / 
           # reusable workflow pair of its own.
-          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "${{ github.event.workflow_run.head_branch && format('refs/heads/{0}', github.event.workflow_run.head_branch) || '' }}" --caller-workflow evidence.yml --self-run --run-id "${{ github.event.workflow_run.id }}"
+          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "${{ format('refs/pull/{0}/merge', github.event.workflow_run.pull_requests[0].number) }}" --caller-workflow evidence.yml --self-run --run-id "${{ github.event.workflow_run.id }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: evidence-sanitized
