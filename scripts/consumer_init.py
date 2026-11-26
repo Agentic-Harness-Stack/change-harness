@@ -538,11 +538,13 @@ def _tests_command(detection: Detection) -> str:
     return "REPLACE_WITH_TEST_COMMAND"
 
 
-def _docs_command(detection: Detection) -> str:
+def _docs_command(detection: Detection) -> str | None:
     command = _make_command(detection.make_targets, ("docs-check", "docs", "validate"))
     if command:
         return command
-    return "REPLACE_WITH_DOCS_CHECK_COMMAND"
+    if "check" in detection.make_targets:
+        return "make check"
+    return None
 
 
 def build_profile(root: Path, repo: str, detection: Detection, autonomy: str) -> dict[str, Any]:
@@ -554,7 +556,9 @@ def build_profile(root: Path, repo: str, detection: Detection, autonomy: str) ->
     if build:
         phases["build"] = {"command": build, "timeout": 600}
     phases["tests"] = {"command": _tests_command(detection), "timeout": 900}
-    phases["docs"] = {"command": _docs_command(detection), "timeout": 300}
+    docs = _docs_command(detection)
+    if docs:
+        phases["docs"] = {"command": docs, "timeout": 300}
     order = list(phases)
     return {
         "schema": SCHEMA_PROFILE,
@@ -1092,6 +1096,36 @@ def _validate_args(
     return repo, repo_source, author, reviewers, runner
 
 
+def _profile_is_usable(path: Path) -> bool:
+    """Preserve an existing profile only when it is a usable contract.
+
+    A forced bootstrap may change mode/autonomy, but it must not replace a
+    real profile with a detected skeleton containing placeholders.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+        data = json.loads(text)
+    except (OSError, ValueError):
+        return False
+    if "REPLACE_WITH_" in text:
+        return False
+    if data.get("schema") != SCHEMA_PROFILE:
+        return False
+    phases = data.get("phases")
+    if not isinstance(phases, dict) or not phases:
+        return False
+    for phase in phases.values():
+        if not isinstance(phase, dict):
+            return False
+        command = phase.get("command")
+        if not isinstance(command, str) or not command.strip():
+            return False
+    for key in ("cadences", "risks", "autonomy_ceiling"):
+        if key not in data:
+            return False
+    return True
+
+
 def _warnings(
     root: Path,
     detection: Detection,
@@ -1222,7 +1256,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         OWNERSHIP_FILE: render_ownership(args, detection, root),
     }
     profile_exists = profile_path.is_file()
-    profile_preserved = profile_exists and not args.force
+    profile_preserved = profile_exists and _profile_is_usable(profile_path)
     generated_profile = json.dumps(
         build_profile(root, repo, detection, args.autonomy), indent=2
     ) + "\n"

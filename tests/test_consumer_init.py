@@ -347,6 +347,44 @@ class ConsumerInitTests(unittest.TestCase):
         plan_by_path = {entry["path"]: entry for entry in data["files"]}
         self.assertEqual(plan_by_path["profiles/custom.json"]["action"], "unchanged")
 
+    def test_force_preserves_a_usable_profile(self) -> None:
+        write(
+            self.root / "profiles/change-harness.json",
+            json.dumps(valid_profile("fixture"), indent=2) + "\n",
+        )
+        original = (self.root / "profiles/change-harness.json").read_bytes()
+        result = self.init("--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (self.root / "profiles/change-harness.json").read_bytes(), original
+        )
+
+    def test_force_regenerates_a_placeholder_profile(self) -> None:
+        write(
+            self.root / "profiles/change-harness.json",
+            json.dumps(
+                {
+                    **valid_profile("fixture"),
+                    "phases": {
+                        "docs": {
+                            "command": "REPLACE_WITH_DOCS_CHECK_COMMAND",
+                            "timeout": 30,
+                        }
+                    },
+                    "cadences": {"verify": ["docs"]},
+                    "risks": {"R0": ["docs"], "R1": ["docs"]},
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        result = self.init("--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        repaired = (self.root / "profiles/change-harness.json").read_text(
+            encoding="utf-8"
+        )
+        self.assertNotIn("REPLACE_WITH_DOCS_CHECK_COMMAND", repaired)
+
     def test_missing_explicit_profile_generates_skeleton(self) -> None:
         result = self.init("--profile", "profiles/custom.json")
         self.assertEqual(result.returncode, 0, result.stderr)
