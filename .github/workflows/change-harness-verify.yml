@@ -74,7 +74,7 @@ jobs:
           BASE="${{ github.event.pull_request.base.sha }}"
           HEAD="${{ github.event.pull_request.head.sha }}"
           TREE="$(git rev-parse HEAD^{tree})"
-          python3 .change-harness/scripts/run_profile.py \
+          python .change-harness/scripts/run_profile.py \
             --root . \
             --profile "$PROFILE" \
             --cadence verify \
