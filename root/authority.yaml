@@ -95,9 +95,17 @@ seats:
     write: [c0, revoke, freeze, policy]
 
 constraints:
-  author_may_not_review: true
-  author_may_not_merge: true
-  fixer_may_not_review_own_fix: true
+  # ---- Roadmap: declared intent, NOT ENFORCED in v0.1 ----
+  # These three are the product's central claim ("merge agent-authored changes
+  # without handing agents the keys"). Nothing in the v0.1 merge path checks
+  # them. The logic exists in reviewers.py (role_conflicts, line 653) but the
+  # only caller (orchestrate_review, line 819) has zero production call sites --
+  # admission goes through verify_quorum (attestation.py:361), which takes no
+  # author argument at all. Until that wiring exists, enforce role separation
+  # yourself via workflow permissions or branch protection.
+  author_may_not_review: true            # NOT ENFORCED (implementation exists, not wired)
+  author_may_not_merge: true             # NOT ENFORCED (implementation exists, not wired)
+  fixer_may_not_review_own_fix: true     # NOT ENFORCED (implementation exists, not wired)
   independent_review:
     require_distinct_vendor: true
     require_distinct_model_family: true
