@@ -140,9 +140,22 @@ Status key:
 
 ### ⚠️ Role separation is NOT enforced in v0.1
 
-`author_may_not_review`, `author_may_not_merge`, and `fixer_may_not_review_own_fix` are **the central claims of this product** — "merge agent-authored changes without handing agents the keys" means little if the same agent can author, review, and merge. **In v0.1 nothing checks them.** They are process conventions.
+`author_may_not_review`, `author_may_not_merge`, and `fixer_may_not_review_own_fix` are **the central claims of this product** — "merge agent-authored changes without handing agents the keys" means little if the same agent can author, review, and merge. **In v0.1 nothing checks them.**
 
-If you adopt this today, enforce those three constraints yourself — in workflow permissions, in branch protection, or in review assignment — until the gate can check them.
+**"Nothing checks them" does not mean "nothing was written".** This is the more dangerous of the two, so be precise about what exists:
+
+| Layer | State |
+|---|---|
+| `reviewers.py` `role_conflicts()` (line 653) | **Implemented and correct** — checks reviewer≠author, reviewer∉fixers, by principal and by seat |
+| `reviewers.py` `orchestrate_review()` (line 819) | The only caller of `role_conflicts`. **Zero production call sites** — 14 of 16 references are in tests; the other two are the definition and the `__all__` export |
+| `admission.py` → `attestation.verify_quorum()` (line 361) | This **is** the production admission path. **It takes no `author` argument** — `grep author src/change_harness/admission.py` returns nothing |
+| `gate/github/merge_pr.mjs` | Does not read `pr.user.login` — the gate has no notion of who authored the PR |
+
+So the correct statement is not "role separation was never written" — it is **"role separation was written, on a path the merge flow never walks, and the production path has no way to receive an author identity at all."** A reviewer reading only the source would reasonably conclude the check runs. It does not.
+
+If you adopt this today, enforce those three constraints yourself — in workflow permissions, in branch protection, or in review assignment — until the wiring exists.
+
+> **Wiring this up is harder than adding a parameter.** `verify_quorum` cannot receive an author it was never given, and the gate never establishes one. Any fix needs a trustworthy author source first — the plausible candidate is the OIDC caller binding added in `9bb1d9d`.
 
 ### The two files do not agree on field names
 
