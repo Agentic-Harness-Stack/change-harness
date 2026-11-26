@@ -154,10 +154,26 @@ test("self-run rejects a different workflow file in job_workflow_ref", () => {
   assert.throws(() => assertClaimBindings(claims, selfExpected), /self-run job_workflow_ref/);
 });
 
-test("self-run rejects a reusable job_workflow_sha claim", () => {
+test("self-run accepts job_workflow_sha naming the audited run's workflow commit", () => {
+  // GitHub emits job_workflow_sha on workflow_run-triggered runs even though
+  // they have no reusable workflow. It is the audited run's commit, not a
+  // reusable identity of this job, so it must not be refused.
   const claims = selfClaims();
   claims.job_workflow_sha = SHA;
-  assert.throws(() => assertClaimBindings(claims, selfExpected), /self-run must not carry/);
+  assert.doesNotThrow(() => assertClaimBindings(claims, selfExpected));
+});
+
+test("self-run rejects a malformed job_workflow_sha claim", () => {
+  const claims = selfClaims();
+  claims.job_workflow_sha = "not-a-sha";
+  assert.throws(() => assertClaimBindings(claims, selfExpected), /job_workflow_sha malformed/);
+});
+
+test("self-run still rejects the reusable shape even with a valid sha claim", () => {
+  const claims = selfClaims();
+  claims.job_workflow_sha = SHA;
+  claims.job_workflow_ref = `${SELF}/.github/workflows/verdict.yml@${SHA}`;
+  assert.throws(() => assertClaimBindings(claims, selfExpected), /self-run job_workflow_ref/);
 });
 
 test("self-run rejects a caller workflow_ref on a non-main ref", () => {

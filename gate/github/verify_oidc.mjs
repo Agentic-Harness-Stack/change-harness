@@ -47,13 +47,19 @@ export function assertClaimBindings(payload, expected) {
   if (mode === SELF_RUN) {
     // The trusted workflow is the one that ran: its own identity is the anchor,
     // and job_workflow_ref must agree with it (it is the same value for jobs
-    // defined directly in a workflow file). Any reusable-style SHA binding is
-    // rejected: a self-run token never carries a commit sha in these claims.
+    // defined directly in a workflow file). A reusable-style SHA binding is
+    // rejected: a self-run token never names a reusable workflow by commit sha.
     if (payload.job_workflow_ref !== payload.workflow_ref) {
       throw new Error("OIDC self-run job_workflow_ref mismatch");
     }
+    // `job_workflow_sha` is NOT a reusable identity here. GitHub emits it on
+    // workflow_run-triggered runs to name the audited run's workflow commit, so
+    // its presence is legitimate; only a sha suffix on job_workflow_ref (the
+    // reusable shape, checked above) is refused.
     if (payload.job_workflow_sha !== undefined && payload.job_workflow_sha !== null) {
-      throw new Error("OIDC self-run must not carry a reusable job_workflow_sha");
+      if (typeof payload.job_workflow_sha !== "string" || !/^[0-9a-f]{40}$/.test(payload.job_workflow_sha)) {
+        throw new Error("OIDC self-run job_workflow_sha malformed");
+      }
     }
     return;
   }

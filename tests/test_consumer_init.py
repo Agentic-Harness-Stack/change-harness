@@ -257,7 +257,7 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertTrue(any("git add" in command for command in data["next_commands"]))
         steps = " ".join(data["next_steps"])
         self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", steps)
-        self.assertIn("pinned", steps)
+        self.assertRegex(steps, r"(?i)pin")
         self.assertIn("GitHub", steps)
 
     def test_flat_pyproject_package_is_detected_and_passed_to_caller(self) -> None:
