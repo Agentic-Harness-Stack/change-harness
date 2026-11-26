@@ -256,8 +256,21 @@ def extra_gate_files(
     return sorted(path for path in extras if policy_is_c0(path, policy))
 
 
+# Python (issuer) and Node (merger) must enforce the same permit lifetime.
+# A mismatch would let the issuer sign a permit the merger accepts for longer
+# than the trust policy allows, so this value is pinned here and asserted below.
+MAX_PERMIT_TTL_SECONDS = 600
+
+
 def parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def valid_max_permit_ttl(policy: dict[str, Any]) -> bool:
+    constraints = policy.get("constraints")
+    if not isinstance(constraints, dict):
+        return False
+    return constraints.get("max_permit_ttl_seconds") == MAX_PERMIT_TTL_SECONDS
 
 
 def gate_digest(text: str, name: str) -> str:
@@ -342,6 +355,7 @@ def main() -> int:
         "gate-scripts-extra": not scripts_extra,
         "gate-workflows-extra": not workflows_extra,
         "gate-r2-allowlist-safe": not r2_allowlist_c0,
+        "max-permit-ttl": valid_max_permit_ttl(policy),
         "gate-scripts": not scripts_missing
         and gate_digest(gates, "gate_scripts_digest") == directory_digest(repo, GATE_SCRIPT_FILES),
         "gate-workflows": not workflows_missing

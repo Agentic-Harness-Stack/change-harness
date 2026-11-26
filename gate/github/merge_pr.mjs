@@ -7,6 +7,11 @@ import { fileURLToPath } from "node:url";
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
 
+// Must equal MAX_PERMIT_TTL_SECONDS in scripts/check_trust_policy.py and
+// constraints.max_permit_ttl_seconds in root/trust-policy.json. The trust
+// policy check fails CI if either side drifts from this value.
+export const MAX_PERMIT_TTL_SECONDS = 600;
+
 export const RISK_CLASS_R0 = "R0";
 export const KNOWN_RISK_CLASSES = Object.freeze(["R0", "R1", "R2", "R3", "C0"]);
 
@@ -264,8 +269,14 @@ export function validateReportAndPermit(report, permit, { repo, pr }) {
   if (permit.head_tree_sha !== report.inputs?.head_tree_sha) refuse("permit head tree does not match report");
   if (permit.evidence_bundle_digest !== report.inputs?.evidence_bundle_digest) refuse("permit evidence digest does not match");
   if (permit.policy_digest !== report.inputs?.policy_digest) refuse("permit policy digest does not match");
+  const issuedAt = Date.parse(permit.issued_at);
+  if (!Number.isFinite(issuedAt)) refuse("permit issued_at is invalid");
   const expiresAt = Date.parse(permit.expires_at);
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) refuse("permit is expired");
+  if (expiresAt <= issuedAt) refuse("permit TTL is not positive");
+  if (expiresAt - issuedAt > MAX_PERMIT_TTL_SECONDS * 1000) {
+    refuse("permit TTL exceeds policy maximum");
+  }
   return { head, candidateTreeSha: permit.result_tree_sha, riskClass };
 }
 
