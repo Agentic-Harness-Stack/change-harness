@@ -1,4 +1,4 @@
-"""Resolve every workflow's ``python3`` script arguments against the script's argv.
+﻿"""Resolve every workflow's ``python3`` script arguments against the script's argv.
 
 A workflow that calls a script with a flag the script's argparse does not accept
 fails only at runtime, inside a job nobody watches: the ``verdict.yml``
@@ -159,6 +159,3 @@ class WorkflowScriptArgsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-# probe marker e28efbcf-3e62-4c1e-945d-950f4564c476
-
