@@ -87,14 +87,30 @@ jobs:
         run: |
           if [ -z "$BASE" ] || [ -z "$HEAD" ]; then echo "PR base/head missing"; exit 1; fi
           git fetch --no-tags --force origin "$BASE" "$HEAD"
+          # The audited diff is merge_base(base, head)..head. #341 landing in main
+          # while another PR sat open once widened every subject to include
+          # files that PR never touched. A merge base is only computable once
+          # both sides share enough history, so deepen until git finds one.
+          # Never fall back to "base..head": that audits other people's code.
+          MERGE_BASE=""
+          for DEPTH in $(seq 1 10); do
+            MERGE_BASE=$(git merge-base "$BASE" "$HEAD" 2>/dev/null || true)
+            [ -n "$MERGE_BASE" ] && break
+            git fetch --no-tags --deepen=$((10 ** DEPTH)) origin
+          done
+          if [ -z "$MERGE_BASE" ]; then echo "no merge base for $BASE and $HEAD"; exit 1; fi
+          test "$(git cat-file -t "$MERGE_BASE")" = commit
           test "$(git cat-file -t "$BASE")" = commit
           test "$(git cat-file -t "$HEAD")" = commit
+          echo "DIFF_BASE=$MERGE_BASE" >> "$GITHUB_ENV"
+          echo "merge base $MERGE_BASE (base $BASE, head $HEAD)"
       - name: Compute subject evidence (no keys)
         env:
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          DIFF_BASE: ${{ env.DIFF_BASE }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         run: |
-          python3 scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/subject-evidence.json"
+          if [ -z "$DIFF_BASE" ]; then echo "merge base missing"; exit 1; fi
+          python3 scripts/subject_evidence.py --repo . --base "$DIFF_BASE" --head "$HEAD" --out "$RUNNER_TEMP/subject-evidence.json"
       - name: Resolve risk and head tree for verification
         id: verify_inputs
         env:
@@ -121,10 +137,15 @@ jobs:
       - name: Run trusted tests (no keys)
         env:
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          DIFF_BASE: ${{ env.DIFF_BASE }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
           PYTHONPATH: src
         run: |
-          python3 scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --test-command "python3 -P -m unittest discover -s tests"
+          # Base test IDs come from the merge base, not the moving base tip:
+          # the comparison asks what this PR removed, so later landings in main
+          # must not read as tests this PR dropped.
+          if [ -z "$DIFF_BASE" ]; then echo "merge base missing"; exit 1; fi
+          python3 scripts/trusted_tests.py --base "$DIFF_BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --test-command "python3 -P -m unittest discover -s tests"
       - name: Run main-controlled admission tests (no keys)
         env:
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
@@ -136,12 +157,13 @@ jobs:
         env:
           RISK: ${{ steps.verify_inputs.outputs.risk }}
           TREE: ${{ steps.verify_inputs.outputs.tree }}
-          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          DIFF_BASE: ${{ env.DIFF_BASE }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
           TRUSTED: ${{ runner.temp }}/trusted-tests.json
           HIDDEN: ${{ runner.temp }}/hidden-tests.json
           PYTHONPATH: src
         run: |
+          if [ -z "$DIFF_BASE" ]; then echo "merge base missing"; exit 1; fi
           ARTIFACT=$(python3 - <<'PY'
           import json
           import os
@@ -170,7 +192,7 @@ jobs:
             --cadence verify \
             --risk "$RISK" \
             --trusted-tests "$TRUSTED" \
-            --base "$BASE" \
+            --base "$DIFF_BASE" \
             --head "$HEAD" \
             --tree "$TREE" \
             --artifact-digest "$ARTIFACT" \
@@ -255,6 +277,17 @@ jobs:
             echo "subject evidence base/head mismatch"
             exit 1
           fi
+          # The diff base must be exactly this PR's merge base with the current
+          # base. A different value means the subject was computed over some
+          # other range, which would let the file-count agreement below be
+          # satisfied by two wrong but equal ranges.
+          DIFF_BASE=$(jq -r '.diff_base_sha // empty' "$SUBJECT")
+          if [ -z "$DIFF_BASE" ]; then echo "subject evidence has no diff base"; exit 1; fi
+          MERGE_BASE=$(git merge-base "$BASE" "$PR_HEAD") || { echo "cannot compute merge base"; exit 1; }
+          if [ "$DIFF_BASE" != "$MERGE_BASE" ]; then
+            echo "subject diff base is not the PR merge base: $DIFF_BASE != $MERGE_BASE"
+            exit 1
+          fi
           LOGICAL_FILES=$(jq '.files | length' "$SUBJECT")
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '.changed_files')
           if [ "$LOGICAL_FILES" -ne "$CHANGED_FILES" ] || [ "$LOGICAL_FILES" -ge 3000 ]; then
@@ -265,6 +298,7 @@ jobs:
           echo "head=$PR_HEAD" >> "$GITHUB_OUTPUT"
           echo "PR=$PR" >> "$GITHUB_ENV"
           echo "BASE=$BASE" >> "$GITHUB_ENV"
+          echo "DIFF_BASE=$DIFF_BASE" >> "$GITHUB_ENV"
           echo "PR_HEAD_SHA=$PR_HEAD" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -326,7 +360,7 @@ jobs:
             --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
             --repo "${{ github.repository }}" \
             --pr "$PR" \
-            --base "$BASE" \
+            --base "$DIFF_BASE" \
             --head "$PR_HEAD_SHA" \
             --policy policies/change-harness.policy.json \
             --test-evidence "$RUNNER_TEMP/trusted-tests/trusted-tests.json" \

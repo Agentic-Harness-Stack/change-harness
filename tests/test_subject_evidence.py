@@ -17,6 +17,7 @@ from subject_evidence import (  # noqa: E402
     build_subject_evidence,
     parse_name_status,
     resolve_commit,
+    resolve_merge_base,
 )
 
 
@@ -228,6 +229,111 @@ class SubjectEvidenceTests(unittest.TestCase):
                 for marker in ("secret", "token", "password", "credential")
             )
         )
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+class MergeBaseScopeTests(unittest.TestCase):
+    """The subject must describe the PR, not what landed since it opened.
+
+    Regression for the false red on run 45961609699 (head 474056f): #341
+    landed in main while another PR sat open, so ``base..head`` counted
+    files that PR never touched and the file-count check failed.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        git(self.root, "init", "-q")
+        git(self.root, "config", "user.name", "Merge Base Test")
+        git(self.root, "config", "user.email", "mergebase@example.test")
+        git(self.root, "config", "commit.gpgsign", "false")
+
+        def write(name: str) -> None:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"{name}\n", encoding="utf-8")
+            git(self.root, "add", "-A")
+            git(self.root, "commit", "-q", "-m", f"touch {name}")
+
+        write("docs/base.txt")
+        self.fork_point = git(self.root, "rev-parse", "HEAD").stdout.decode().strip()
+
+        # The PR branch: two files of its own.
+        for name in ("docs/pr-one.txt", "docs/pr-two.txt"):
+            write(name)
+        self.head = git(self.root, "rev-parse", "HEAD").stdout.decode().strip()
+
+        # Meanwhile main moves on: five files that are not the PR's.
+        git(self.root, "checkout", "-q", "-b", "main-moving", self.fork_point)
+        for index in range(5):
+            write(f"docs/landed-{index}.txt")
+        self.base_tip = git(self.root, "rev-parse", "HEAD").stdout.decode().strip()
+        git(self.root, "checkout", "-q", "--detach", self.head)
+
+    def test_resolve_merge_base_ignores_later_base_commits(self) -> None:
+        self.assertEqual(
+            resolve_merge_base(self.root, self.base_tip, self.head),
+            self.fork_point,
+        )
+
+    def test_merge_base_scope_counts_only_the_pull_request(self) -> None:
+        evidence = build_subject_evidence(self.root, self.base_tip, self.head)
+        paths = sorted(entry["path"] for entry in evidence["files"])
+
+        self.assertEqual(evidence["base_sha"], self.base_tip)
+        self.assertEqual(evidence["diff_base_sha"], self.fork_point)
+        self.assertEqual(paths, ["docs/pr-one.txt", "docs/pr-two.txt"])
+
+        # The old behaviour, diffed against the moving base tip: 7 files
+        # for a 2-file pull request.
+        old = git(
+            self.root,
+            "diff",
+            "--name-status",
+            "-z",
+            "--find-renames",
+            "--no-ext-diff",
+            self.base_tip,
+            self.head,
+        ).stdout
+        self.assertEqual(len(parse_name_status(old)), 7)
+
+    def test_base_tip_inside_head_history_still_uses_an_ancestor_diff(
+        self,
+    ) -> None:
+        # If the PR merged main into itself, main's tip is reachable from
+        # the head and is a valid (narrower) merge base than the fork point.
+        git(self.root, "checkout", "-q", "-b", "merged", self.head)
+        git(self.root, "merge", "-q", "--no-ff", "-m", "merge main", "main-moving")
+        head = git(self.root, "rev-parse", "HEAD").stdout.decode().strip()
+        evidence = build_subject_evidence(self.root, self.base_tip, head)
+        self.assertEqual(evidence["diff_base_sha"], self.base_tip)
+        self.assertEqual(
+            sorted(entry["path"] for entry in evidence["files"]),
+            ["docs/pr-one.txt", "docs/pr-two.txt"],
+        )
+
+    def test_no_merge_base_fails_closed(self) -> None:
+        other = self.root / "unrelated"
+        other.mkdir()
+        git(other, "init", "-q")
+        git(other, "config", "user.name", "Unrelated")
+        git(other, "config", "user.email", "unrelated@example.test")
+        git(other, "config", "commit.gpgsign", "false")
+        (other / "only.txt").write_text("unrelated\n", encoding="utf-8")
+        git(other, "add", "-A")
+        git(other, "commit", "-q", "-m", "unrelated")
+        unrelated = git(other, "rev-parse", "HEAD").stdout.decode().strip()
+        git(self.root, "fetch", "-q", str(other), unrelated)
+
+        with self.assertRaises(SubjectEvidenceError):
+            resolve_merge_base(self.root, unrelated, self.head)
+
+        with self.assertRaises(SubjectEvidenceError):
+            build_subject_evidence(self.root, unrelated, self.head)
 
 
 if __name__ == "__main__":

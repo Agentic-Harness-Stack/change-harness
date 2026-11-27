@@ -22,7 +22,7 @@ from pathlib import Path
 
 SCHEMA = "change-harness/subject-evidence/v0.1"
 TOOL = "subject-evidence"
-VERSION = "0.1"
+VERSION = "0.2"
 
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _STATUS_RE = re.compile(r"^[ACDMRTUXB](?:\d+)?$")
@@ -125,8 +125,37 @@ def _patch(repo: Path, base: str, head: str) -> bytes:
     return _git(repo, "diff", "--binary", "--no-ext-diff", base, head)
 
 
+def resolve_merge_base(repo: Path | str, base: str, head: str) -> str:
+    """Return the merge base of ``base`` and ``head``, or fail closed.
+
+    A pull request's diff belongs to ``merge_base(base, head)..head``, not to
+    ``base..head``. ``base`` keeps moving as other pull requests land; diffing
+    against the current base tip drags every one of those later commits into
+    the subject and audits code this pull request never touched. The merge base
+    is the newest commit reachable from both sides, so the diff holds only this
+    pull request's own changes -- the same scope GitHub's ``changed_files``
+    reports.
+
+    There is no fallback: an absent merge base (unrelated histories, or a clone
+    without enough history) raises. Quietly diffing against the wrong commit
+    would widen the audited scope while looking successful.
+    """
+
+    raw = _git(Path(repo), "merge-base", base, head)
+    value = raw.decode("ascii", "replace").strip()
+    if not _SHA_RE.fullmatch(value):
+        raise SubjectEvidenceError(f"no merge base for {base!r} and {head!r}")
+    return value
+
+
 def build_subject_evidence(repo: Path | str, base: str, head: str) -> dict:
-    """Return deterministic subject evidence for ``base..head``.
+    """Return deterministic subject evidence for the pull request ``base``..``head``.
+
+    ``base_sha`` is the caller's base commit (the pull request's base, which the
+    permit records). The file list and patch digest are taken over
+    ``merge_base(base_sha, head_sha)..head_sha`` so they describe only the pull
+    request's own changes; ``diff_base_sha`` records that commit explicitly so
+    the artifact stays self-describing.
 
     The returned mapping contains only commit/tree ids, the binary patch digest,
     NUL-safe file records, and command metadata. It carries no secrets and does
@@ -137,13 +166,15 @@ def build_subject_evidence(repo: Path | str, base: str, head: str) -> dict:
     base_sha = resolve_commit(repo_path, base)
     head_sha = resolve_commit(repo_path, head)
     tree_sha = resolve_tree(repo_path, head_sha)
-    files = parse_name_status(_name_status(repo_path, base_sha, head_sha))
+    diff_base = resolve_merge_base(repo_path, base_sha, head_sha)
+    files = parse_name_status(_name_status(repo_path, diff_base, head_sha))
     patch_digest = "sha256:" + hashlib.sha256(
-        _patch(repo_path, base_sha, head_sha)
+        _patch(repo_path, diff_base, head_sha)
     ).hexdigest()
     return {
         "schema": SCHEMA,
         "base_sha": base_sha,
+        "diff_base_sha": diff_base,
         "head_sha": head_sha,
         "tree_sha": tree_sha,
         "patch_digest": patch_digest,
@@ -156,7 +187,7 @@ def build_subject_evidence(repo: Path | str, base: str, head: str) -> dict:
                 "diff",
                 "--binary",
                 "--no-ext-diff",
-                base_sha,
+                diff_base,
                 head_sha,
             ],
             "name_status": [
@@ -166,7 +197,7 @@ def build_subject_evidence(repo: Path | str, base: str, head: str) -> dict:
                 "-z",
                 "--find-renames",
                 "--no-ext-diff",
-                base_sha,
+                diff_base,
                 head_sha,
             ],
         },
@@ -195,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ok": True,
                 "out": str(args.out),
                 "base_sha": evidence["base_sha"],
+                "diff_base_sha": evidence["diff_base_sha"],
                 "head_sha": evidence["head_sha"],
             },
             indent=2,
