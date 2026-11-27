@@ -21,4 +21,4 @@ ADR status is authoritative only when the implementation and truth documents agr
 
 - [ADR 0011: Third-party integrations are adapters and a registry](0011-third-party-integrations.md)
 
-- [ADR 0013: An executable per-change C0 approval path](0013-c0-change-approval-path.md) (Proposed)
+- [ADR 0013: The C0 approval path](0013-c0-change-approval-path.md) (Proposed)
