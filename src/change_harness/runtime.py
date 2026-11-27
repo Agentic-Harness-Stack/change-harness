@@ -147,8 +147,11 @@ def _windows_taskkill_tree(pid: int) -> bool:
 
 def _posix_kill_tree(pid: int) -> bool:
     # start_new_session=True makes the shell the session and process-group leader.
+    # Kill the whole process group so descendants do not outlive the shell.
     try:
-        os.killpg(pid, signal.SIGKILL)
+        # ``killpg``/``SIGKILL`` only exist on POSIX; this branch is unreachable
+        # on Windows (``os.name == "nt"`` is handled by the caller).
+        os.killpg(pid, signal.SIGKILL)  # type: ignore[attr-defined]
         return True
     except ProcessLookupError:
         return True
@@ -276,7 +279,7 @@ def run_runtime(
     started = time.monotonic()
     exit_code, stdout, stderr, timed_out, killed_tree = _execute(command, workdir, timeout)
     duration_ms = int((time.monotonic() - started) * 1000)
-    junit_result = None
+    junit_result: dict[str, Any] | None = None
     if junit is not None:
         if not junit.is_file():
             junit_result = {"error": "junit file is missing"}
