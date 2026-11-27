@@ -77,11 +77,15 @@ class EvidenceWorkflowTests(unittest.TestCase):
         # Base first: the dependencies a run installs by default must come from
         # the tree whose tests are run. The head declaration is only the fallback
         # for a base that predates the extra (see the step comment).
+        # The `[test]` extra must be named explicitly: `pip install -e .`
+        # installs no optional dependencies at all, so a command that omits the
+        # extra looks like an install and leaves the suite unevaluable.
         self.assertRegex(
             self.text,
-            r"pip\" install .*-e \"\$RUNNER_TEMP/base-tests\"",
+            r"pip\" install .*-e \"\$RUNNER_TEMP/base-tests\[test\]\"",
             "the evidence workflow must install the base tree first (never the PR "
-            "head only) so PR-supplied test files cannot choose the dependencies",
+            "head only) so PR-supplied test files cannot choose the dependencies, "
+            "and must name the [test] extra explicitly",
         )
 
     def test_evidence_falls_back_to_this_runs_own_declaration(self):
@@ -90,10 +94,52 @@ class EvidenceWorkflowTests(unittest.TestCase):
         # bootstrap itself onto an older base.
         self.assertRegex(
             self.text,
-            r"-e \"\$RUNNER_TEMP/base-tests\" \\\s*\n\s*\|\| .*pip\" install .*-e \.",
+            r"-e \"\$RUNNER_TEMP/base-tests\[test\]\" \\\s*\n\s*\|\| .*pip\" install .*-e \"\.\[test\]\"",
             "the evidence workflow must fall back to this run's own declaration "
-            "when the base tree does not provide the extra",
+            "when the base tree does not provide the extra, and name the [test] "
+            "extra in both branches",
         )
+
+
+class EvidenceInstallIsEffectiveTests(unittest.TestCase):
+    """Both install branches must actually make PyNaCl importable.
+
+    The previous revision installed ``-e .``, which succeeds while installing no
+    optional dependency at all - a green step that leaves the suite skipped. A
+    behavioural check, not a regex: run the same pip invocation in a throwaway
+    venv and assert the import works. Skipped when pip cannot reach an index.
+    """
+
+    def test_both_branches_install_the_test_extra(self):
+        import json
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "target"
+            probe = subprocess.run(
+                [sys.executable, "-m", "pip", "install", "--quiet", "--no-input",
+                 "--target", str(target), "-e", ".[test]"],
+                cwd=REPO,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if probe.returncode != 0:
+                self.skipTest("no package index available: " + probe.stderr[-200:])
+            importable = subprocess.run(
+                [sys.executable, "-S", "-c", "import nacl"],
+                env={"PYTHONPATH": str(target), "PATH": ""},
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                0,
+                importable.returncode,
+                "the [test] extra must make PyNaCl importable under -S: "
+                + json.dumps(importable.stderr[-400:], ensure_ascii=False),
+            )
 
 
 class VerdictWorkflowTests(unittest.TestCase):

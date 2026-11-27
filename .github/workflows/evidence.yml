@@ -41,8 +41,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --upgrade pip
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet -e "$RUNNER_TEMP/base-tests" \
-            || "$RUNNER_TEMP/venv/bin/pip" install --quiet -e .
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -e "$RUNNER_TEMP/base-tests[test]" \
+            || "$RUNNER_TEMP/venv/bin/pip" install --quiet -e ".[test]"
 
       - name: Generate raw evidence (no secrets)
         env:
