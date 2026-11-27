@@ -145,7 +145,17 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   -O` strips every assertion, so an invariant check implemented with `assert`
   silently disappears and a broken invariant becomes a `None` value instead of
   an error. Use an ordinary `if ... is None: raise <ModuleError>(...)` branch,
-  or a narrowing helper such as `consumer_config._require_text`.
-  `tests/test_no_runtime_asserts.py` is the ratchet and exercises the guards
-  under `-O`. ``assert`` inside ``tests/`` is fine: unittest assertions are
-  method calls, not statements guarded by the optimizer.
+  a narrowing helper such as `consumer_config._require_text`, or `typing.cast`
+  for pure static type narrowing. `tests/test_no_runtime_asserts.py` is a
+  zero-tolerance ratchet (no exception set) and exercises the guards under
+  `-O`. ``assert`` inside ``tests/`` is fine: unittest assertions are method
+  calls, not statements guarded by the optimizer.
+- **`docs/plan.json` evidence paths must resolve at HEAD.** An `evidence`
+  entry shaped like a repository path is checked by
+  `tools/check_docs_integrity.py`; the plan-reference baseline is empty, so any
+  new dangling path fails closed. Historical artifacts no longer in the tree
+  stay as descriptive notes (exact filename plus a pointer to
+  `docs/reports/README.md`), never as path-shaped strings. `./` prefixes and
+  `#fragment` suffixes are normalised before the check, so they cannot bypass
+  it. Zero baselines are the intended end state of a ratchet, not a gap in
+  coverage.

@@ -99,7 +99,12 @@ class DocsIntegrityTests(unittest.TestCase):
         for key in KEYS:
             with self.subTest(key=key):
                 self.assertEqual(payload[key], sorted(set(payload[key])))
-                self.assertGreater(len(payload[key]), 0)
+        # Zero is the intended end state for a debt class, not a missing
+        # entry: the plan-reference debt has been paid off, the other two are
+        # still open. Pin that explicitly so it cannot silently grow back.
+        self.assertEqual(payload["plan_missing_refs"], [])
+        self.assertGreater(len(payload["docs_root_files"]), 0)
+        self.assertGreater(len(payload["duplicate_basenames"]), 0)
 
     def test_list_baseline_without_json_is_an_argument_error(self) -> None:
         completed = run_tool(None, "--list-baseline")
@@ -160,6 +165,66 @@ class DocsIntegrityTests(unittest.TestCase):
             result = json.loads(completed.stdout)
             self.assertIn(
                 "docs/reviews/does-not-exist.md",
+                result["drift"]["plan_missing_refs"]["added"],
+            )
+
+    def test_plan_reference_baseline_is_zero_tolerance(self) -> None:
+        """The v0.1 retired snapshots were fixed; no dangling ref is allowed."""
+        result = report(REPO)
+        self.assertEqual(result["baseline"]["plan_missing_refs"], [])
+        self.assertEqual(result["observed"]["plan_missing_refs"], [])
+        self.assertTrue(result["ok"])
+
+    def test_retired_snapshot_evidence_is_descriptive_and_traceable(self) -> None:
+        """Fixing the refs must not erase the historical evidence identity.
+
+        The exact snapshot filenames stay in docs/plan.json as descriptive
+        notes, and docs/reports/README.md still catalogues them by name.
+        """
+        plan_text = PLAN.read_text(encoding="utf-8")
+        catalog = (REPO / "docs" / "reports" / "README.md").read_text(
+            encoding="utf-8"
+        )
+        for name in (
+            "2026-11-22-final-audit.md",
+            "2026-11-22-trusted-verifier-p0.md",
+        ):
+            with self.subTest(name=name):
+                self.assertIn(name, plan_text)
+                self.assertIn(name, catalog)
+        # Rewritten as descriptive notes: they are no longer path references.
+        self.assertNotIn("docs/reviews/2026-11-22-final-audit.md", plan_text)
+        self.assertNotIn(
+            "docs/reviews/2026-11-22-trusted-verifier-p0.md", plan_text
+        )
+
+    def test_dangling_evidence_dot_prefix_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_tree(tmp, baseline())
+            plan_path = root / "docs" / "plan.json"
+            data = json.loads(plan_path.read_text(encoding="utf-8"))
+            data["nodes"][0]["evidence"].append("./docs/reviews/gone.md")
+            plan_path.write_text(json.dumps(data), encoding="utf-8")
+            completed = run_tool(root, "--json")
+            self.assertEqual(completed.returncode, 1)
+            result = json.loads(completed.stdout)
+            self.assertIn(
+                "./docs/reviews/gone.md",
+                result["drift"]["plan_missing_refs"]["added"],
+            )
+
+    def test_dangling_evidence_fragment_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_tree(tmp, baseline())
+            plan_path = root / "docs" / "plan.json"
+            data = json.loads(plan_path.read_text(encoding="utf-8"))
+            data["nodes"][0]["evidence"].append("docs/reviews/gone.md#L1")
+            plan_path.write_text(json.dumps(data), encoding="utf-8")
+            completed = run_tool(root, "--json")
+            self.assertEqual(completed.returncode, 1)
+            result = json.loads(completed.stdout)
+            self.assertIn(
+                "docs/reviews/gone.md#L1",
                 result["drift"]["plan_missing_refs"]["added"],
             )
 

@@ -6,6 +6,13 @@
 configuration parser / verifier instead of an error. Those checks are now
 ordinary runtime branches raising the module's own error type.
 
+#354 briefly reintroduced three type-narrowing asserts in ``admission.py``;
+#361 removed them at the source (explicit re-checks), so ``src/`` is back to
+zero asserts and this module is a plain zero-tolerance ratchet again. The
+behavioural test below still proves that ``python -O`` cannot open a
+fail-open path in the quorum prechecks, which also guards the later
+``typing.cast`` refinement.
+
 These tests are CLI/subprocess driven and stdlib-only: no sys.path bootstrap,
 no importlib loader stubs, no test-to-test imports.
 """
@@ -48,11 +55,30 @@ def src_asserts() -> list[tuple[str, int]]:
 
 class NoRuntimeAssertsTests(unittest.TestCase):
     def test_src_has_no_assert_statements(self) -> None:
-        # A ratchet: any new `assert` used as a runtime guard fails here.
+        # Zero tolerance: any `assert` in src/ fails here. #361 removed the
+        # three type-narrowing asserts at the source, so no exceptions remain.
         self.assertEqual(
             src_asserts(), [],
             "src/ must not rely on assert: python -O removes it",
         )
+
+    def test_quorum_prechecks_stay_fail_closed_under_O(self) -> None:
+        # Behavioural proof that -O still rejects bad inputs: _run_quorum's
+        # explicit prechecks fire before any type narrowing, so the
+        # fail-closed path never depends on an assert (or on a cast). This
+        # also guards the later typing.cast refinement of the same function.
+        completed = run_python(
+            "from types import SimpleNamespace\n"
+            "from change_harness import admission as a\n"
+            "req = SimpleNamespace(risk='R1')\n"
+            "res, failures = a._run_quorum(\n"
+            "    req, None, (), None, None, None, '2026-01-01')\n"
+            "guarded = (res is None and len(failures) >= 3\n"
+            "           and 'quorum policy is required' in failures)\n"
+            "print('GUARDED:' + str(guarded))\n"
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("GUARDED:True", completed.stdout)
 
     def test_python_O_really_strips_asserts(self) -> None:
         # Evidence that the threat is real, not theoretical.
