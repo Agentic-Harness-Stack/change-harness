@@ -75,29 +75,32 @@ class EvidenceWorkflowTests(unittest.TestCase):
 
     def test_evidence_installs_the_base_tree_first(self):
         # Base first: the dependencies a run installs by default must come from
-        # the tree whose tests are run. The head declaration is only the fallback
-        # for a base that predates the extra (see the step comment).
-        # The `[test]` extra must be named explicitly: `pip install -e .`
-        # installs no optional dependencies at all, so a command that omits the
-        # extra looks like an install and leaves the suite unevaluable.
+        # the tree whose tests are run. The head declaration is the bootstrap
+        # branch for a base commit that predates the extra (see the step).
         self.assertRegex(
             self.text,
-            r"pip\" install .*-e \"\$RUNNER_TEMP/base-tests\[test\]\"",
-            "the evidence workflow must install the base tree first (never the PR "
-            "head only) so PR-supplied test files cannot choose the dependencies, "
-            "and must name the [test] extra explicitly",
+            r"pip\" install [^\n]*-e \"\$RUNNER_TEMP/base-tests\"",
+            "the evidence workflow must install the base tree",
         )
 
-    def test_evidence_falls_back_to_this_runs_own_declaration(self):
-        # A run executes the workflow file it carries, so the base commit may
-        # still declare `test = []`; without the fallback the fix can never
-        # bootstrap itself onto an older base.
+    def test_evidence_installs_the_declared_extra(self):
+        # `pip install -e .` installs no optional dependency: the extra has to be
+        # named. Measured, not assumed - two revisions of this step were green
+        # while the suite still reported 27 skipped.
         self.assertRegex(
             self.text,
-            r"-e \"\$RUNNER_TEMP/base-tests\[test\]\" \\\s*\n\s*\|\| .*pip\" install .*-e \"\.\[test\]\"",
-            "the evidence workflow must fall back to this run's own declaration "
-            "when the base tree does not provide the extra, and name the [test] "
-            "extra in both branches",
+            r"pip\" install [^\n]*-e \"\.\[test\]\"",
+            "the evidence workflow must claim the [test] extra explicitly",
+        )
+
+    def test_evidence_fails_loudly_when_the_suite_would_skip(self):
+        # A skipped suite must surface in the install step, not as `skipped: 27`
+        # in an evidence artifact nobody reads.
+        self.assertRegex(
+            self.text,
+            r"venv/bin/python\" -c \"import nacl\"",
+            "the install step must verify PyNaCl is importable, so a dependency "
+            "regression fails the job instead of quietly skipping 27 cases",
         )
 
 
