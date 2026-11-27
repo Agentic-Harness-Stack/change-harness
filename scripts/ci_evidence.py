@@ -71,7 +71,9 @@ def main() -> int:
     policy = load_policy(args.policy)
     decision = classify(paths, policy)
     test_files = [path for path in paths if path.startswith("tests/")]
-    command = shlex.split(args.test_command)
+    # POSIX splitting strips backslashes, which breaks Windows interpreter paths
+    # such as C:\...\python.exe into one mangled executable name.
+    command = shlex.split(args.test_command, posix=(os.name != "nt"))
     test_cwd = (args.test_cwd or args.repo).resolve()
     # The hardened test command uses -P, so the working directory is never
     # implicitly trusted on sys.path. The tests legitimately import in-repo
