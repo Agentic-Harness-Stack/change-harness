@@ -11,8 +11,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "permit_issue.py"
 
-sys.path.insert(0, str(REPO / "tests"))
-from test_verify import make_bundle  # noqa: E402
+# `python -m unittest tests.test_<name>` loads this module as part of the
+# `tests` package, where `tests/` is not on sys.path. This bounded
+# bootstrap lets the shared `helpers` module resolve in BOTH discovery
+# and package-style runs (CI `test` job / `make runtime`). See #317 for
+# the layering change that would remove it entirely.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import make_bundle  # noqa: E402
 
 GATES = """schema: change-harness/gates-lock/v0.1
 epoch: 5
