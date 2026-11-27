@@ -70,7 +70,20 @@
     "README.md"
   ],
   "r2": [
-    "src/**",
+    "src/change_harness/__init__.py",
+    "src/change_harness/audit.py",
+    "src/change_harness/cli.py",
+    "src/change_harness/forge.py",
+    "src/change_harness/github_forge.py",
+    "src/change_harness/gitlab_forge.py",
+    "src/change_harness/report.py",
+    "src/change_harness/consumer_config.py",
+    "src/change_harness/gh_aw.py",
+    "src/change_harness/github_settings.py",
+    "src/change_harness/reviewer_config.py",
+    "src/change_harness/reviewers.py",
+    "src/change_harness/self_review.py",
+    "src/change_harness/verification_report.py",
     "docs/rfc/**",
     "integrations/*.json"
   ],

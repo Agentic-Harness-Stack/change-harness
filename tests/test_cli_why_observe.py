@@ -454,8 +454,13 @@ class ObserveTests(unittest.TestCase):
     def test_observe_policy_ceiling_blocks_undefined_profile_risk(self) -> None:
         repo = self.directory / "repo"
         init_repo(repo)
+        # Use an explicitly allowlisted R2 product module. An arbitrary new
+        # src/change_harness/*.py now fails closed to C0 (see
+        # test_policy.PolicyTests.test_change_unknown_src_module_fails_closed_to_c0),
+        # which takes the "C0 requires root approval" branch instead of the
+        # "risk not defined in profile" branch this test is about.
         commit_change(
-            repo, "src/change_harness/ordinary.py", "value = 1\n", "change"
+            repo, "src/change_harness/cli.py", "value = 1\n", "change"
         )
         profile = restricted_profile(self.directory)
         code, result = run_cli(
