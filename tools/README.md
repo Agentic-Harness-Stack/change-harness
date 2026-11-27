@@ -20,6 +20,24 @@ technical debt to shrink, not an allowlist to grow. The declared baseline
 lives in [`.editorconfig`](../.editorconfig) and
 [`.gitattributes`](../.gitattributes).
 
+`live_pins.py` is a **read-only** preflight for the two live pins in
+`root/gates.lock`. Both digests are computed over the file sets
+`GATE_SCRIPT_FILES` / `GATE_WORKFLOW_FILES`, so a pin that is correct on a PR
+branch goes stale when another change to a pinned file lands first, even when
+`root/gates.lock` merges without a textual conflict. Run it on the **final
+merged tree** (a detached worktree holding `main` plus every PR you intend to
+land) before merging:
+
+```bash
+python3 tools/live_pins.py --root . --json            # current tree
+python3 tools/live_pins.py --root /tmp/merged --json  # simulated merge tree
+python3 tools/live_pins.py --list-inputs --json        # which paths are pinned
+```
+
+It exits `1` on drift and prints the exact digests to write back; it never
+writes and never authorizes a merge. See the "Pins are live bindings" rules in
+[`docs/design/repository-layout.md`](../docs/design/repository-layout.md).
+
 See:
 
 - [`r1/README.md`](r1/README.md)
