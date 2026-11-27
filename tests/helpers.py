@@ -9,7 +9,20 @@ that coupling without changing any fixture behaviour.
 
 from __future__ import annotations
 
+from change_harness.test_manifest import TestManifest, manifest_digest
 from change_harness.verify import digest
+
+# Evidence-fixture constants shared by the trusted-evidence and verification
+# report gate suites (issue #322, phase 2). They used to live in
+# test_trusted_evidence.py and were pulled into another test module through a
+# fragile test-to-test import.
+BASE = "a" * 40
+HEAD = "b" * 40
+TREE = "c" * 40
+REPO = "Agentic-Harness-Stack/change-harness"
+CHANGE = "42"
+SUBJECT_SCHEMA = "change-harness/subject-evidence/v0.1"
+SUBJECT_PATCH = "sha256:" + "e" * 64
 
 
 def make_bundle() -> dict:
@@ -183,5 +196,60 @@ def make_permit(bundle: dict) -> dict:
     if quorum is not None:
         permit["admission_quorum_digest"] = digest(quorum)
     return permit
+
+
+def expected_manifest(ids: list[str]) -> TestManifest:
+    return TestManifest(
+        ids=tuple(sorted(ids)),
+        digest="sha256:" + "0" * 64,
+        file_count=0,
+        files=(),
+    )
+
+
+def test_evidence(expected: list[str], actual: list[str], **overrides: object) -> dict:
+    expected_ids = sorted(expected)
+    actual_ids = sorted(actual)
+    manifest = expected_manifest(expected_ids)
+    tests = {
+        "ran_on_head": True,
+        "trusted_test_set": True,
+        "collected": len(expected_ids),
+        "passed": len(expected_ids),
+        "failed": 0,
+        "skipped": 0,
+        "expected_ids": expected_ids,
+        "expected_digest": manifest_digest(manifest),
+        "actual_ids": actual_ids,
+        "missing_ids": [item for item in expected_ids if item not in actual_ids],
+        "unexpected_ids": [item for item in actual_ids if item not in expected_ids],
+        "base_test_ids": expected_ids,
+        "head_test_ids": expected_ids,
+        "removed_test_ids": [],
+        "weakened_test_ids": [],
+    }
+    tests.update(overrides)
+    return {"base_sha": BASE, "head_sha": HEAD, "command": "python -m unittest", "tests": tests}
+
+
+def subject_evidence(**overrides: object) -> dict:
+    data = {
+        "schema": SUBJECT_SCHEMA,
+        "base_sha": BASE,
+        "head_sha": HEAD,
+        "tree_sha": TREE,
+        "patch_digest": SUBJECT_PATCH,
+        "files": [
+            {"path": "docs/a.md", "status": "M"},
+            {
+                "path": "docs/new.md",
+                "status": "R100",
+                "previous_filename": "docs/old.md",
+            },
+        ],
+        "command": {"tool": "subject-evidence", "version": "0.1"},
+    }
+    data.update(overrides)
+    return data
 
 
