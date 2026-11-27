@@ -17,7 +17,9 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from change_harness.test_manifest import ManifestError, TestManifest, manifest_digest
 from trusted_tests import (
     TestOutputError,
+    TrustedTestsError,
     _core_id_command,
+    _normalize_setup,
     _split_core_manifest,
     build_expected_manifest,
     ensure_verbose,
@@ -675,6 +677,188 @@ class BTests(unittest.TestCase):
             "PYTHONHASHSEED",
         }
         self.assertLessEqual({key.upper() for key in env}, allowed)
+
+
+class TrustedTestsSetupHookTests(unittest.TestCase):
+    """Issue #295: consumers must be able to install dependencies, key-free.
+
+    The hook runs before the trusted suite in the assembled base worktree. It
+    must be (a) declarable, (b) irrevocably key-free, and (c) reported as a
+    distinct ``setup_failed`` reason that cannot be masked as a green run.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.repo = self.root / "repo"
+        (self.repo / "src").mkdir(parents=True)
+        (self.repo / "src" / "placeholder.py").write_text("VALUE = 1\n", encoding="utf-8")
+        self.git("init", "-q")
+        self.git("config", "user.email", "tests@example.invalid")
+        self.git("config", "user.name", "Trusted Tests")
+
+    def git(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(self.repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+
+    def write(self, relative: str, text: str) -> None:
+        path = self.repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def commit(self, message: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def write_passing_tests(self) -> None:
+        self.write("tests/test_ok.py", textwrap.dedent("""\
+            import unittest
+
+            class OkTests(unittest.TestCase):
+                def test_ok(self) -> None:
+                    self.assertEqual(1, 1)
+            """))
+
+    def _proxied_installer(self, module: str, *, argv: str = "0") -> str:
+        """Commit a proxy package so `python -m <module>` works without pip.
+
+        The developer/CI interpreter need not have pip, uv, or tox installed, so
+        a one-line proxy is written into ``src``, which is already on the trusted
+        child's import path. The command keeps the ``python -m <installer>``
+        shape, which is what the validation is about.
+        """
+
+        package = self.repo / "src" / module
+        package.mkdir(parents=True, exist_ok=True)
+        (package / "__init__.py").write_text("", encoding="utf-8")
+        (package / "__main__.py").write_text(
+            f"import sys\n\nsys.exit({argv})\n", encoding="utf-8"
+        )
+        self.commit(f"proxy {module}")
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def run_with_proxy(self, module: str, *, argv: str = "0", **kwargs):
+        sha = self._proxied_installer(module, argv=argv)
+        return run_trusted_tests(
+            sha,
+            sha,
+            f"{sys.executable} -m unittest discover -s tests",
+            repo_root=self.repo,
+            setup_command=f"{sys.executable} -m {module}",
+            **kwargs,
+        )
+
+    # ---- validation of the setup command -------------------------------------
+
+    def test_setup_command_rejects_non_python_installer(self) -> None:
+        for command in (
+            "bash scripts/install.sh",
+            "uv sync",
+            "pip install -e .",
+            "npm install",
+        ):
+            with self.subTest(command=command):
+                with self.assertRaises(TrustedTestsError):
+                    _normalize_setup(command)
+
+    def test_setup_command_rejects_bare_script_invocation(self) -> None:
+        """`python script.py` would run PR code in the installer slot."""
+
+        with self.assertRaises(TrustedTestsError):
+            _normalize_setup("python3 scripts/setup.py")
+        with self.assertRaises(TrustedTestsError):
+            _normalize_setup(f"{sys.executable} -c \"print('hi')\"")
+
+    def test_setup_command_rejects_unknown_module(self) -> None:
+        with self.assertRaises(TrustedTestsError):
+            _normalize_setup("python3 -m evil_module install")
+
+    def test_setup_command_accepts_documented_shapes(self) -> None:
+        for command in (
+            "python3 -m pip install -e .",
+            "python -m pip install --break-system-packages -r requirements.txt",
+            "python3 -m uv pip install -e .",
+            "python3 -m poetry install",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNotNone(_normalize_setup(command))
+
+    def test_empty_setup_command_disables_the_hook(self) -> None:
+        self.assertIsNone(_normalize_setup(None))
+
+    # ---- end to end ----------------------------------------------------------
+
+    def test_setup_hook_runs_and_evidence_records_success(self) -> None:
+        self.write_passing_tests()
+        result, _ = self.run_with_proxy("build", argv="0")
+
+        setup = result.get("setup")
+        self.assertIsInstance(setup, dict, result)
+        assert isinstance(setup, dict)
+        self.assertTrue(setup.get("ok"), setup)
+        self.assertFalse(result.get("setup_failed"), result)
+        self.assertEqual(result["failed"], 0, result)
+
+    def test_failing_setup_fails_closed_with_a_distinct_reason(self) -> None:
+        self.write_passing_tests()
+        # The proxy exits nonzero, which is exactly what a broken install looks
+        # like to the harness; the point is the distinct fail-closed reason.
+        result, _ = self.run_with_proxy("build", argv="3", setup_timeout=120)
+
+        self.assertTrue(result.get("setup_failed"), result)
+        self.assertEqual(result["collected"], 0, result)
+        self.assertGreaterEqual(result["failed"], 1, result)
+        self.assertEqual(result["actual_ids"], [])
+        setup = result.get("setup")
+        self.assertIsInstance(setup, dict, result)
+        assert isinstance(setup, dict)
+        self.assertFalse(setup.get("ok"), setup)
+        self.assertNotEqual(setup.get("exit_code"), 0, setup)
+        self.assertIn("stderr_tail", setup, setup)
+
+    def test_setup_hook_never_sees_signing_keys(self) -> None:
+        self.write_passing_tests()
+
+        import trusted_tests as module
+
+        with mock.patch.dict(
+            os.environ,
+            {
+                "CHANGE_HARNESS_SIGNING_KEY": "-----BEGIN PRIVATE KEY-----",
+                "GITHUB_TOKEN": "ghp_secret",
+                "HARNESS_EVIDENCE_KEY": "evidence-key",
+            },
+            clear=False,
+        ):
+            # Setup and tests share one sanitized env builder, so proving the
+            # builder drops the keys is the same proof for both.
+            env = module._child_env([self.repo / "src"])
+            self.assertNotIn("CHANGE_HARNESS_SIGNING_KEY", env)
+            self.assertNotIn("GITHUB_TOKEN", env)
+            self.assertNotIn("HARNESS_EVIDENCE_KEY", env)
+
+            with mock.patch.object(module.subprocess, "run", wraps=module.subprocess.run) as spy:
+                self.run_with_proxy("build", argv="0")
+
+        setup_calls = [
+            call
+            for call in spy.call_args_list
+            if call.args and call.args[0][1:3] == ["-m", "build"]
+        ]
+        self.assertTrue(setup_calls, "setup hook never ran")
+        setup_env = setup_calls[0].kwargs.get("env")
+        self.assertIsInstance(setup_env, dict)
+        assert isinstance(setup_env, dict)
+        self.assertNotIn("CHANGE_HARNESS_SIGNING_KEY", setup_env)
+        self.assertNotIn("GITHUB_TOKEN", setup_env)
+        self.assertNotIn("HARNESS_EVIDENCE_KEY", setup_env)
 
 
 if __name__ == "__main__":
