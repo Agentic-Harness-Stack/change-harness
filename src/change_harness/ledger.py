@@ -122,6 +122,8 @@ class LocalLedger:
 
 EVENT_TYPES = ("CONSUMED", "MERGED", "FAILED")
 LINK_FIELDS = ("repo", "pr", "base_sha", "head_sha", "result_tree_sha")
+SIGNATURE_ALGORITHMS = ("ed25519", "ecdsa-sha256", "rsa-sha256")
+SIGNATURE_FIELDS = ("key_id", "alg", "sig")
 LEGACY_MAX_SEQ = 6
 LEGACY_LINE_SHA256 = (
     "4b6d5249bb960b0123e4f91dc9ab31431967fffc4df127333beea832f997a595",
@@ -184,6 +186,30 @@ def parse_events(text: str) -> list[tuple[int, dict[str, Any], str]]:
     return events
 
 
+def signature_shape_errors(value: Any) -> list[str]:
+    """Return errors for a ledger event's optional ``signature`` block.
+
+    The block is optional because the ledger branch still holds unsigned
+    legacy events. But if an event *claims* a signature, it must name a real
+    algorithm and a key: an ``alg: none`` / empty ``sig`` / unknown field
+    document must not become a schema-valid second trust path the way the
+    permit and evidence schemas once allowed. Verifying the cryptographic
+    signature itself needs a root-pinned ledger key and is a follow-up.
+    """
+    if not isinstance(value, dict):
+        return ["signature is not an object"]
+    errors: list[str] = []
+    extra = set(value) - set(SIGNATURE_FIELDS)
+    if extra:
+        errors.append(f"signature has unknown fields: {', '.join(sorted(extra))}")
+    for field in SIGNATURE_FIELDS:
+        if not isinstance(value.get(field), str) or not value[field]:
+            errors.append(f"signature.{field} is missing or not a non-empty string")
+    if isinstance(value.get("alg"), str) and value["alg"] not in SIGNATURE_ALGORITHMS:
+        errors.append(f"signature.alg {value['alg']!r} is not an allowed algorithm")
+    return errors
+
+
 def check_ledger_text(text: str) -> tuple[list[str], int]:
     """Verify the append-only ledger's chain and event linkage.
 
@@ -218,6 +244,11 @@ def check_ledger_text(text: str) -> tuple[list[str], int]:
             continue
         if event.get("schema") != "change-harness/ledger-event/v0.1":
             errors.append(f"line {index} has an unknown schema")
+        if "signature" in event:
+            errors.extend(
+                f"line {index} {message}"
+                for message in signature_shape_errors(event["signature"])
+            )
         if type(event.get("seq")) is not int or event.get("seq") != index:
             errors.append(f"line {index} has seq {event.get('seq')!r}, expected {index}")
         if event.get("prev") != _sha256_text(running):

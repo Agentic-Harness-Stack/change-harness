@@ -5,6 +5,7 @@
   "description": "One hash-chained event appended to ledger/events.jsonl by gate/github/merge_pr.mjs. The type-specific fields are required by the allOf rules below.",
   "type": "object",
   "additionalProperties": false,
+  "description": "One hash-chained event appended to ledger/events.jsonl by gate/github/merge_pr.mjs. The type-specific fields are required by the allOf rules below. `signature` is optional for now because the ledger branch still holds unsigned legacy events; when present it must name a real algorithm and key, and check_ledger_text re-validates the shape. Making it mandatory requires a root-pinned ledger verification key and a legacy migration, tracked as a follow-up.",
   "required": [
     "schema",
     "seq",
@@ -38,7 +39,17 @@
     "at": {"type": "string", "format": "date-time"},
     "consumed_seq": {"type": "integer", "minimum": 1},
     "merge_commit_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "reason": {"type": "string", "minLength": 1}
+    "reason": {"type": "string", "minLength": 1},
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key_id", "alg", "sig"],
+      "properties": {
+        "key_id": {"type": "string", "minLength": 1},
+        "alg": {"enum": ["ed25519", "ecdsa-sha256", "rsa-sha256"]},
+        "sig": {"type": "string", "minLength": 1}
+      }
+    }
   },
   "allOf": [
     {

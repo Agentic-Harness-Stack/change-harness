@@ -86,7 +86,13 @@ def verify_anchors(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="check-ledger")
     parser.add_argument("--events", required=True, type=Path)
-    parser.add_argument("--repo", type=Path, help="repository to anchor merge events against")
+    parser.add_argument(
+        "--repo",
+        required=True,
+        type=Path,
+        help="repository to anchor merge events against (mandatory: a chain "
+        "check without git anchors must never report success)",
+    )
     parser.add_argument("--branch", default="origin/main")
     parser.add_argument("--repo-name")
     parser.add_argument("--git", default="git")
@@ -97,18 +103,19 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": f"cannot read ledger: {exc}"}, indent=2), file=sys.stderr)
         return 2
     errors, legacy = check_ledger_text(text)
-    anchors = "skipped"
-    if args.repo is not None:
-        anchors = "checked"
-        errors.extend(
-            verify_anchors(
-                text,
-                repo=args.repo,
-                branch=args.branch,
-                repo_name=args.repo_name,
-                git=args.git,
-            )
+    # Anchors are unconditional now that --repo is required. Previously the
+    # output could say {"ok": true, "anchors": "skipped"}, which let a caller
+    # treat an unverified chain as valid; that state no longer exists.
+    anchors = "checked"
+    errors.extend(
+        verify_anchors(
+            text,
+            repo=args.repo,
+            branch=args.branch,
+            repo_name=args.repo_name,
+            git=args.git,
         )
+    )
     events = len([line for line in text.splitlines() if line.strip()])
     print(
         json.dumps(
