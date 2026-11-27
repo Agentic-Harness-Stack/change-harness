@@ -1268,9 +1268,12 @@ def _validate_args(
     )
     if any("\n" in item or "\r" in item for item in reviewers):
         raise BootstrapError("--reviewers must not contain newlines")
-    if (args.mode == "enforce" or args.autonomy == "R1") and not reviewers:
+    # Reviewers are an autonomy (human-in-the-loop) requirement, not a mode
+    # requirement. R0 is allowed to merge with zero reviewers; R1 always needs
+    # at least one registered reviewer regardless of shadow/enforce mode.
+    if args.autonomy == "R1" and not reviewers:
         raise BootstrapError(
-            "--reviewers is required when --mode enforce or --autonomy R1"
+            "--reviewers is required when --autonomy is R1"
         )
     runner = (args.runner or "").strip()
     if runner != "github-hosted" and not SELF_HOSTED_RE.fullmatch(runner):
@@ -1551,7 +1554,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--reviewers",
         default="",
-        help="comma-separated reviewer identities (required for enforce/R1)",
+        help="comma-separated reviewer identities (required for R1)",
     )
     parser.add_argument(
         "--profile",
