@@ -1,8 +1,8 @@
-"""Keep test-to-test imports from creeping back (issue #322).
+"""Keep test-to-test imports out of the suite (issue #322).
 
-Fixture builders now live in ``helpers.py`` (a non-test module) instead of at
-the top of ``test_verify.py``. These tests lock that in and keep the one
-remaining cross-import as an explicit, shrink-only exception.
+All shared fixtures now live in ``helpers.py`` (a non-test module). Phase 2
+moved the last five symbols out of ``test_trusted_evidence.py`` as well, so the
+suite is free of test-to-test imports and no allowance list remains.
 """
 
 from __future__ import annotations
@@ -17,16 +17,17 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 TESTS = REPO / "tests"
 
-# Phase 2 still pending: test_verification_report_gate.py pulls five symbols
-# out of test_trusted_evidence.py. That file also receives a BOM cleanup in
-# PR #327, so the two changes are deliberately separated to avoid a cross-PR
-# conflict. Remove this entry once phase 2 lands.
-KNOWN_CROSS_IMPORTS: dict[str, frozenset[str]] = {
-    "test_verification_report_gate.py": frozenset({"test_trusted_evidence"}),
-}
-
 _CROSS_IMPORT = re.compile(
     r"^\s*(?:from|import)\s+(test_[A-Za-z0-9_]+)", re.MULTILINE
+)
+
+# `python -m unittest tests.test_<name>` loads a module as part of the
+# `tests` package, where `tests/` is NOT on sys.path. While `scripts/` is not
+# an importable package (#317), one bounded bootstrap per helpers importer is
+# still required. Match the exact form so the ratchet cannot be satisfied by
+# one of the unrelated `src/`/`scripts/` path tweaks those modules also carry.
+_TESTS_BOOTSTRAP = re.compile(
+    r"sys\.path\.insert\(0,\s*str\(Path\(__file__\)\.resolve\(\)\.parent\)\)"
 )
 
 _EXPECTED_FIXTURES = (
@@ -36,6 +37,16 @@ _EXPECTED_FIXTURES = (
     "make_quorum",
     "add_complete_admission",
     "make_permit",
+    "expected_manifest",
+    "test_evidence",
+    "subject_evidence",
+)
+
+# Anchored at line start so the assertion strings in this very module do not
+# count as redefinitions.
+_DUPLICATE_FIXTURE = re.compile(
+    r"^def (_test_evidence|_subject_evidence|_expected_manifest)\(",
+    re.MULTILINE,
 )
 
 
@@ -48,20 +59,32 @@ class HelpersContractTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn("def %s(" % name, text)
 
-    def test_no_unapproved_test_to_test_imports(self) -> None:
+    def test_suite_has_zero_test_to_test_imports(self) -> None:
+        # Zero tolerance, no allowlist. Any `from test_X import ...` loads
+        # another module's TestCase classes and regresses #322 (both phases).
         violations: list[tuple[str, str]] = []
         for path in sorted(TESTS.glob("*.py")):
             text = path.read_text(encoding="utf-8", errors="replace")
-            allowed = KNOWN_CROSS_IMPORTS.get(path.name, frozenset())
-            for module in set(_CROSS_IMPORT.findall(text)) - set(allowed):
+            for module in set(_CROSS_IMPORT.findall(text)):
                 violations.append((path.name, module))
         self.assertEqual(
-            violations, [], "unapproved test-to-test imports: %s" % violations
+            violations, [], "test-to-test imports: %s" % violations
         )
 
+    def test_evidence_fixtures_are_not_redefined_in_test_modules(self) -> None:
+        # Phase 2 removed the private copies from test_trusted_evidence.py.
+        # Ratchet against reintroducing duplicate builders in a test module.
+        for path in sorted(TESTS.glob("test_*.py")):
+            with self.subTest(name=path.name):
+                text = path.read_text(encoding="utf-8", errors="replace")
+                self.assertIsNone(
+                    _DUPLICATE_FIXTURE.search(text),
+                    "%s redefines a shared evidence fixture" % path.name,
+                )
+
     def test_former_importers_no_longer_import_test_verify(self) -> None:
-        # The actual debt #322 removes: importing another *test* module, which
-        # silently loads its TestCase classes.
+        # The phase 1 debt: importing another *test* module, which silently
+        # loads its TestCase classes.
         for name in (
             "test_cli_why_observe.py",
             "test_permit_issue_audit.py",
@@ -84,25 +107,20 @@ class HelpersContractTests(unittest.TestCase):
         return importers
 
     def test_every_helpers_importer_has_one_bounded_bootstrap(self) -> None:
-        # `python -m unittest tests.test_<name>` loads a module as part of the
-        # `tests` package, where `tests/` is NOT on sys.path. Every module that
-        # imports `helpers` therefore needs exactly one bootstrap, placed
-        # *before* the import, pointing at the tests directory. Ratchet the
-        # whole importer set instead of a hand-maintained allowlist: a new
-        # importer that forgets the bootstrap fails here immediately, and the
-        # workaround cannot spread or multiply. Removing it entirely is part
-        # of the #317 layering work.
+        # Ratchet the whole importer set instead of a hand-maintained list: a
+        # new importer that forgets the bootstrap fails immediately, and the
+        # workaround cannot spread or multiply. Removing it entirely is part of
+        # the #317 layering work.
         importers = self._helpers_importers()
         self.assertTrue(importers, "no helpers importers found")
         for name, text in importers:
             with self.subTest(name=name):
                 self.assertEqual(
-                    text.count("sys.path.insert"), 1,
-                    "%s must have exactly one bounded bootstrap" % name,
+                    len(_TESTS_BOOTSTRAP.findall(text)), 1,
+                    "%s must have exactly one tests-directory bootstrap" % name,
                 )
-                self.assertIn("resolve().parent", text)
                 self.assertLess(
-                    text.index("sys.path.insert"),
+                    _TESTS_BOOTSTRAP.search(text).start(),
                     text.index("from helpers import"),
                     "%s bootstrap must precede the helpers import" % name,
                 )
@@ -129,14 +147,6 @@ class HelpersContractTests(unittest.TestCase):
                     "%s failed package-style import:\n%s" % (
                         module, result.stderr),
                 )
-
-    def test_known_exception_is_still_real(self) -> None:
-        # Ratchet: if phase 2 removes the last cross-import, this fails on
-        # purpose so the exception entry above gets deleted too.
-        text = (TESTS / "test_verification_report_gate.py").read_text(
-            encoding="utf-8-sig"
-        )
-        self.assertIn("test_trusted_evidence", text)
 
 
 if __name__ == "__main__":

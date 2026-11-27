@@ -11,6 +11,23 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
+# `python -m unittest tests.test_<name>` loads this module as part of the
+# `tests` package, where `tests/` is not on sys.path. This bounded
+# bootstrap lets the shared `helpers` module resolve in BOTH discovery
+# and package-style runs. See #317 for the layering change that would
+# remove it entirely.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import (  # noqa: E402
+    BASE,
+    CHANGE,
+    HEAD,
+    REPO,
+    SUBJECT_PATCH,
+    TREE,
+    expected_manifest as _expected_manifest,
+    subject_evidence as _subject_evidence,
+    test_evidence as _test_evidence,
+)
 
 import permit_issue
 import trusted_evidence
@@ -22,7 +39,7 @@ from change_harness.attestation import (
     SeatRegistry,
 )
 from change_harness.policy import load_policy
-from change_harness.test_manifest import TestManifest, manifest_digest
+from change_harness.test_manifest import manifest_digest
 from change_harness.verify import digest
 from trusted_evidence import (
     ADMISSION_SCHEMA,
@@ -46,12 +63,7 @@ from trusted_evidence import (
     validate_raw_subject,
 )
 
-BASE = "a" * 40
-HEAD = "b" * 40
-TREE = "c" * 40
 NOW = datetime(2026, 11, 23, 12, 0, 0, tzinfo=UTC)
-REPO = "Agentic-Harness-Stack/change-harness"
-CHANGE = "42"
 
 
 class TrustedEvidenceTests(unittest.TestCase):
@@ -162,40 +174,6 @@ class AdmissionShadowTests(unittest.TestCase):
         self.assertFalse(shadow["authorizes_merge"])
         self.assertEqual(shadow["authority_set_hash"], "")
         self.assertFalse(shadow["verification_passed"])
-
-
-def _expected_manifest(ids: list[str]) -> TestManifest:
-    return TestManifest(
-        ids=tuple(sorted(ids)),
-        digest="sha256:" + "0" * 64,
-        file_count=0,
-        files=(),
-    )
-
-
-def _test_evidence(expected: list[str], actual: list[str], **overrides: object) -> dict:
-    expected_ids = sorted(expected)
-    actual_ids = sorted(actual)
-    manifest = _expected_manifest(expected_ids)
-    tests = {
-        "ran_on_head": True,
-        "trusted_test_set": True,
-        "collected": len(expected_ids),
-        "passed": len(expected_ids),
-        "failed": 0,
-        "skipped": 0,
-        "expected_ids": expected_ids,
-        "expected_digest": manifest_digest(manifest),
-        "actual_ids": actual_ids,
-        "missing_ids": [item for item in expected_ids if item not in actual_ids],
-        "unexpected_ids": [item for item in actual_ids if item not in expected_ids],
-        "base_test_ids": expected_ids,
-        "head_test_ids": expected_ids,
-        "removed_test_ids": [],
-        "weakened_test_ids": [],
-    }
-    tests.update(overrides)
-    return {"base_sha": BASE, "head_sha": HEAD, "command": "python -m unittest", "tests": tests}
 
 
 class TestEvidenceValidationTests(unittest.TestCase):
@@ -582,31 +560,6 @@ class R1OracleGateTests(unittest.TestCase):
             any("moves a test file out of tests" in error for error in errors),
             errors,
         )
-
-
-SUBJECT_SCHEMA = "change-harness/subject-evidence/v0.1"
-SUBJECT_PATCH = "sha256:" + "e" * 64
-
-
-def _subject_evidence(**overrides: object) -> dict:
-    data = {
-        "schema": SUBJECT_SCHEMA,
-        "base_sha": BASE,
-        "head_sha": HEAD,
-        "tree_sha": TREE,
-        "patch_digest": SUBJECT_PATCH,
-        "files": [
-            {"path": "docs/a.md", "status": "M"},
-            {
-                "path": "docs/new.md",
-                "status": "R100",
-                "previous_filename": "docs/old.md",
-            },
-        ],
-        "command": {"tool": "subject-evidence", "version": "0.1"},
-    }
-    data.update(overrides)
-    return data
 
 
 class SubjectEvidenceValidationTests(unittest.TestCase):

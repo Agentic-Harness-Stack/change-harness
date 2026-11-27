@@ -12,6 +12,12 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
+# `python -m unittest tests.test_<name>` loads this module as part of the
+# `tests` package, where `tests/` is not on sys.path. This bounded
+# bootstrap lets the shared `helpers` module resolve in BOTH discovery
+# and package-style runs. See #317 for the layering change that would
+# remove it entirely.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from change_harness.verification import load_profile
 from change_harness.verification_report import (
@@ -21,12 +27,12 @@ from change_harness.verification_report import (
 )
 import trusted_evidence
 from trusted_evidence import verify_verification_report
-from test_trusted_evidence import (
+from helpers import (  # noqa: E402
     CHANGE as TE_CHANGE,
     REPO as TE_REPO,
     SUBJECT_PATCH,
-    _subject_evidence,
-    _test_evidence,
+    subject_evidence as _subject_evidence,
+    test_evidence as _test_evidence,
 )
 from verification_report import main as report_main
 
