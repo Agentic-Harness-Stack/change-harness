@@ -12,6 +12,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CI_EVIDENCE = REPO_ROOT / "scripts" / "ci_evidence.py"
 SRC = REPO_ROOT / "src"
 
+sys.path.insert(0, str(SRC))
+
+from change_harness.verify import verify_documents  # noqa: E402
+
 MINIMAL_POLICY = {
     "schema": "change-harness/policy/v0.1",
     "default_risk": "C0",
@@ -190,6 +194,75 @@ class CiEvidenceTests(unittest.TestCase):
             evidence["policy_block"],
             {"risk_class": "C0", "reason": "C0 change requires root approval"},
         )
+        # The bundle must quote the same sentence the gate refuses with;
+        # a reworded constant here would silently stop matching the gate.
+        bundle = {
+            "schema": "change-harness/evidence-bundle/v0.1",
+            "policy": {"risk_class": "C0", "bundle_digest": "sha256:" + "0" * 64},
+        }
+        permit = {
+            "schema": "change-harness/merge-permit/v0.1",
+            "risk_class": "C0",
+            "policy_digest": bundle["policy"]["bundle_digest"],
+        }
+        self.assertIn(
+            evidence["policy_block"]["reason"],
+            verify_documents(bundle, permit),
+        )
+
+    def test_c0_with_failing_tests_keeps_both_reasons(self) -> None:
+        # A C0 change that also has a red suite must name both facts rather
+        # than letting the policy block mask the failing test.
+        (self.repo / "CI").mkdir()
+        (self.repo / "CI" / "ci.yml").write_text("name: ci\n", encoding="utf-8")
+        (self.repo / "tests" / "test_broken.py").write_text(
+            "import unittest\n"
+            "class BrokenTests(unittest.TestCase):\n"
+            "    def test_break(self):\n"
+            "        self.fail('intentional')\n",
+            encoding="utf-8",
+        )
+        policy = dict(MINIMAL_POLICY)
+        policy["c0"] = ["CI/**"]
+        self.policy.write_text(json.dumps(policy), encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "c0 path with failing test")
+        head = git(self.repo, "rev-parse", "HEAD")
+        out_file = self.repo / "evidence.json"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(CI_EVIDENCE),
+                "--repo",
+                str(self.repo),
+                "--slug",
+                "Agentic-Harness-Stack/example",
+                "--pr",
+                "1",
+                "--base",
+                self.base,
+                "--head",
+                head,
+                "--policy",
+                str(self.policy),
+                "--out",
+                str(out_file),
+                "--test-cwd",
+                str(self.repo),
+                "--test-command",
+                f"{sys.executable} -P -m unittest discover -s tests",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        evidence = json.loads(out_file.read_text(encoding="utf-8"))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(evidence["verdict"], "FAIL")
+        reasons = " ".join(evidence["gate_verdict"]["reasons"])
+        self.assertIn("failed", reasons, "the failing test must stay visible")
 
     def test_external_tests_are_filtered_from_core_set(self) -> None:
         # A module that cannot run in the gate is declared external; the

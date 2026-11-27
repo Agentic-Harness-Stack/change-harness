@@ -15,6 +15,10 @@ from pathlib import Path
 from change_harness.policy import classify, load_policy
 from change_harness.verify import digest
 
+# One spelling for the reason this bundle is refused. It mirrors the message
+# ``verify_documents`` uses for a C0 permit; a test pins the two together.
+C0_ROOT_APPROVAL_REASON = "C0 change requires root approval"
+
 
 def git(repo: Path, *args: str) -> bytes:
     result = subprocess.run(["git", "-C", str(repo), *args], check=False, capture_output=True)
@@ -206,7 +210,7 @@ def main() -> int:
         # Name the actual blocker. Otherwise a green test run would produce a
         # PASS bundle for a C0 change and the refusal would only surface three
         # jobs later, looking like a binding failure instead of a policy block.
-        reasons.append("C0 change requires root approval")
+        reasons.append(C0_ROOT_APPROVAL_REASON)
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     evidence = {
         "schema": "change-harness/evidence-bundle/v0.1",
@@ -267,7 +271,7 @@ def main() -> int:
     if policy_blocked:
         evidence["policy_block"] = {
             "risk_class": "C0",
-            "reason": "C0 change requires root approval",
+            "reason": C0_ROOT_APPROVAL_REASON,
         }
     args.out.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": tests_ok, "risk": decision["risk"], "out": str(args.out)}, indent=2))
