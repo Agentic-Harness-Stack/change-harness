@@ -50,16 +50,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
-          # The token we verify is NOT this job's token: it is the one embedded in
-          # the triggering evidence run's artifact. So every expectation below is
-          # taken from the audited (`workflow_run`) payload, not from this run:
-          #   --run-id          the run whose artifact we read
-          #   --ref             the audited run's ref (a pull_request event gives
-          #                     `refs/pull/<n>/merge`, not `refs/heads/main`)
-          #   --caller-workflow the workflow that minted the token
-          # `--self-run` still applies because verdict.yml has no reusable caller / 
-          # reusable workflow pair of its own.
-          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "${{ github.event.workflow_run.head_branch && format('refs/heads/{0}', github.event.workflow_run.head_branch) || '' }}" --caller-workflow evidence.yml --self-run --run-id "${{ github.event.workflow_run.id }}"
+          # Two separate facts, two separate checks:
+          #   1. the OIDC token proves THIS job's identity (verdict.yml on the
+          #      branch that ran it);
+          #   2. the artifact must describe the run we were asked to audit
+          #      (`--audited-*` rejects any bundle whose recorded claims name a
+          #      different run, ref, workflow or head sha).
+          #
+          # The old form verified this job's token *against the audited run's
+          # identity* (`--run-id <audited run>`, `--ref` = its branch,
+          # `--caller-workflow evidence.yml`), which no token this job can obtain
+          # will ever satisfy. That is why every verdict run failed.
+          python3 scripts/inspect_artifact.py --zip "$RUNNER_TEMP/evidence.zip" --out "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" --oidc-verifier gate/github/verify_oidc.mjs --oidc-token-file "$RUNNER_TEMP/oidc.jwt" --repo "${{ github.repository }}" --ref "${{ github.ref }}" --caller-workflow verdict.yml --self-run --run-id "${{ github.run_id }}" --audited-run-id "${{ github.event.workflow_run.id }}" --audited-ref "refs/pull/${{ github.event.workflow_run.pull_requests[0].number }}/merge" --audited-workflow evidence.yml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: evidence-sanitized
