@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 
-from change_harness.forge import ChangeRef, Commit, ForgePort
+from change_harness.forge import ChangeRef, Commit
 
 DEFAULT_API_BASE = "https://api.github.com"
 

@@ -1,0 +1,18 @@
+# change-harness lint baseline (issue #320).
+#
+# The rule set is pinned explicitly on purpose. ruff's implicit default grew
+# extra families in 0.17 (I/TRY/FURB/BLE/SIM/...), which would make `make lint`
+# change behaviour on a tool upgrade without any repository change. Pinning
+# keeps the gate deterministic; new families are opted into one at a time,
+# only after the tree is clean under them.
+#
+# Current enforced scope is `src/change_harness` (see `make lint`). `tests/`,
+# `scripts/` and `gate/admission-tests/` still carry 34 E402 sys.path
+# bootstraps and 15 F401s from the #317 layering debt. They are NOT hidden by
+# blanket ignores here - they get their own PR once #317 is addressed.
+target-version = "py312"
+line-length = 100
+extend-exclude = ["upstream", "gate/github/node_modules"]
+
+[lint]
+select = ["E4", "E7", "E9", "F"]

@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 from urllib.parse import quote
 
-from change_harness.forge import ChangeRef, Commit, ForgePort
+from change_harness.forge import ChangeRef, Commit
 
 DEFAULT_API_BASE = "https://gitlab.com/api/v4"
 

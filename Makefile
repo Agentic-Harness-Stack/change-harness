@@ -5,17 +5,21 @@
 PYTHON ?= python3
 PIP ?= $(PYTHON) -m pip
 INSTALL_ARGS ?=
+RUFF ?= ruff
+MYPY ?= mypy
 
-.PHONY: help install test runtime validate lint type upstream-check
+.PHONY: help install test runtime validate check lint type upstream-check
 
 help:
 	@echo "install  - editable install into the current Python 3.12+ environment"
 	@echo "test     - install then run the full stdlib unittest suite"
 	@echo "runtime  - install then run the runtime smoke tests"
 	@echo "validate - install then run the schema tests"
-	@echo "lint     - dependency-free syntax check (compileall)"
-	@echo "type     - dependency-free compile check; no external type checker pinned"
-	@echo "Override PYTHON, for example: make test PYTHON=python"
+	@echo "check    - dependency-free syntax check (compileall)"
+	@echo "lint     - ruff over src/change_harness (requires: pip install ruff)"
+	@echo "type     - mypy over src/change_harness (requires: pip install mypy)"
+	@echo "           NOTE: 48 known diagnostics, see issue #329 and mypy.ini"
+	@echo "Override PYTHON / RUFF / MYPY, for example: make test PYTHON=python"
 
 install:
 	$(PIP) install -e . $(INSTALL_ARGS)
@@ -29,12 +33,16 @@ runtime: install
 validate: install
 	$(PYTHON) -m unittest tests.test_schemas -v
 
+check:
+	$(PYTHON) -m compileall -q src tests scripts gate tools
+
 lint:
-	$(PYTHON) -m compileall -q src tests scripts gate
+	@command -v $(RUFF) >/dev/null 2>&1 || { echo "ruff not found: python3 -m pip install ruff"; exit 1; }
+	$(RUFF) check --config ruff.toml src/change_harness
 
 type:
-	@echo "type: no external type checker is pinned; install mypy separately and run it against src/."
-	$(PYTHON) -m compileall -q src
+	@command -v $(MYPY) >/dev/null 2>&1 || { echo "mypy not found: python3 -m pip install mypy"; exit 1; }
+	$(MYPY) --config-file mypy.ini
 
 upstream-check:
 	$(PYTHON) upstream/upstream_check.py
