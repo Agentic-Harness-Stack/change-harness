@@ -285,6 +285,18 @@ jobs:
             echo "subject evidence baseline commit is missing"
             exit 1
           fi
+          # Reachability is now a stated precondition, not a lucky one. A full
+          # clone happens to carry PR heads via their upstream branch refs, but
+          # that disappears if the branch is deleted, the head lives on a fork,
+          # or the refspec is narrowed. Fetch both commits explicitly, the way
+          # the `test` job already does, so `git merge-base` below is guaranteed
+          # to have its objects.
+          git fetch --no-tags --force origin "$SUBJECT_BASE_INPUT" "$PR_HEAD"
+          if [ "$(git cat-file -t "$SUBJECT_BASE_INPUT")" != "commit" ] \
+            || [ "$(git cat-file -t "$PR_HEAD")" != "commit" ]; then
+            echo "PR base/head not reachable for the merge-base binding"
+            exit 1
+          fi
           # Under the merge-base baseline nothing above pins `.base_sha`: it only
           # has to be non-empty. Recompute the merge-base here and require the
           # evidence to name exactly that commit, so a forged base cannot pick a

@@ -160,19 +160,26 @@ class BaseShaBindingTests(unittest.TestCase):
     def test_forged_base_sha_with_the_same_file_count_is_rejected(self) -> None:
         """The attack: repoint base_sha at another commit with an equal count.
 
-        The fixture's whole point is that the genuine diff is 1 file while the
-        stale-base diff is 4, so here we reproduce the *close* case: the
-        forgery must not be caught by ``len(files) == changed_files`` alone.
+        Two independent reasons the forgery is rejected, and this case pins the
+        second one:
+
+        * ``files``/``patch_digest`` are still the genuine ones, computed from
+          ``(base, head)``; they are not recomputed against the forged commit.
+          So ``len(files)`` happens to stay 1 here — but that is a property of
+          this payload, not something the test arranged.
+        * the ``merge-base(base_input_sha, head_sha) == base_sha`` binding,
+          which is the only check a *self-consistent* forgery (one that also
+          rewrites ``files`` and ``patch_digest``) cannot satisfy, because it
+          would still be missing a key that lets it predict the merge-base.
         """
 
         genuine = self._evidence()
         self.assertEqual(genuine["base_sha"], self.shas["root"])
         self.assertEqual(len(genuine["files"]), 1)
 
-        # A *real ancestor* of the head that also changes exactly one file.
-        # Pointing base_sha at it keeps ``len(files) == 1``, so the count
-        # cross-check cannot distinguish the forged payload from the genuine
-        # one -- only the merge-base binding can.
+        # A *real ancestor* of the head, closer to it than the merge-base.
+        # The forged payload keeps the genuine ``files`` (1 entry), so the count
+        # cross-check sees nothing wrong; only the binding rejects it.
         git(self.root_dir, "checkout", "-q", self.head)
         ancestor = write_and_commit(
             self.root_dir, "one more file before the pr", {"src/earlier.py": "e\n"}
@@ -185,6 +192,9 @@ class BaseShaBindingTests(unittest.TestCase):
         evidence = self._evidence()
         forged = dict(evidence)
         forged["base_sha"] = ancestor
+        # ``files`` was not recomputed against ``ancestor``; the count check
+        # still passes, which is exactly why the binding has to exist.
+        self.assertEqual(forged["files"], evidence["files"])
         self.assertEqual(len(forged["files"]), 1)  # count check passes
         self.assertTrue(
             is_ancestor(self.root_dir, ancestor, head2),
