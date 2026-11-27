@@ -144,7 +144,7 @@ jobs:
             "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" \
             -o "$RUNNER_TEMP/verification.zip"
           unzip -q -o "$RUNNER_TEMP/verification.zip" -d "$RUNNER_TEMP/verification"
-          REPORT=$(find "$RUNNER_TEMP/verification" -type f -name '*.json' | sort | head -1)
+          REPORT=$(find "$RUNNER_TEMP/verification" -type f -name 'change-harness-verification.json' | sort | head -1)
           if [ -z "$REPORT" ]; then
             echo "the verification report artifact contains no JSON report" >&2
             exit 1
