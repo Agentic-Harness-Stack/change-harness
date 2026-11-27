@@ -49,7 +49,7 @@ fall back to `default_risk: C0`.
 | `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — 6 schema digests in the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
 | `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: 21 modules in `GATE_SCRIPT_FILES` (C0), 7 on `GATE_R2_ALLOWLIST`, the rest R2 under policy | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | `tests/` | PR-editable unit, contract, integration and workflow tests. Never the hidden oracle. | Python | R1; PR authors | No | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
-| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard). Production gate code must not live here. | Python / Markdown | Non-gate workspace | No — deliberately outside `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .` |
+| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight). Production gate code must not live here. | Python / Markdown | Non-gate workspace | No — deliberately outside `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json` |
 | `upstream/` | Upstream pin, registry and conformance checker. | Python / JSON / YAML | C0; root principal | No | `python3 upstream/upstream_check.py` |
 
 Top-level files are not directories but still carry authority:
@@ -125,6 +125,16 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   any concurrent change to a pinned file. Recompute **both** digests on the
   final merged tree and require `check_trust_policy ok:true` immediately before
   merging; a clean text merge of `root/gates.lock` is not sufficient.
+- **The binding is also live across concurrently open PRs, not only against
+  `main`.** Two PRs that each recompute their pins correctly on their own tip
+  still conflict semantically: whichever lands second inherits stale digests,
+  because the first landing changed the pinned file set underneath it, and the
+  correct final value is the same for either merge order. Agree a merge order,
+  then recompute both digests on the combined tree with
+  `python3 tools/live_pins.py --root <merged-worktree> --json` and require
+  `check_trust_policy ok:true` before the second PR lands. GitHub's
+  `mergeable=MERGEABLE` only rules out textual conflicts; it does not prove
+  the trust chain is self-consistent.
 - `scripts/{ci,ops/root,dev}` and `tests/{unit,contract,integration,...}` are
   later destinations, not empty placeholders. Create each directory only when
   a real target moves there.

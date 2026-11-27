@@ -1,0 +1,194 @@
+"""Contract tests for ``tools/live_pins.py`` (cross-PR live pins preflight).
+
+CLI-driven and stdlib-only, like ``test_encoding_baseline.py``: no sys.path
+bootstrap, no importlib loader stubs and no test-to-test imports. The tool is
+exercised through its real exit codes and JSON contract, so a regression in the
+preflight itself cannot hide behind an in-process import.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+TOOL = REPO / "tools" / "live_pins.py"
+GATES = REPO / "root" / "gates.lock"
+KEYS = ("gate_scripts_digest", "gate_workflows_digest")
+FAKE = "sha256:" + "0" * 64
+_SHA256 = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def run_tool(root: Path | None = None, *extra: str) -> subprocess.CompletedProcess[str]:
+    command = [sys.executable, str(TOOL)]
+    if root is not None:
+        command += ["--root", str(root)]
+    command += list(extra)
+    return subprocess.run(
+        command, cwd=REPO, capture_output=True, text=True, check=False,
+    )
+
+
+def report(root: Path | None = None) -> dict[str, object]:
+    completed = run_tool(root, "--json")
+    if completed.returncode not in (0, 1):
+        raise AssertionError("unexpected exit: %s\n%s" % (
+            completed.returncode, completed.stdout + completed.stderr))
+    return json.loads(completed.stdout)
+
+
+def pinned_paths() -> list[str]:
+    completed = run_tool(None, "--list-inputs", "--json")
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(completed.stdout)
+    groups = payload["groups"]
+    assert isinstance(groups, dict)
+    paths: list[str] = []
+    for key in KEYS:
+        paths.extend(groups[key]["files"])
+    return paths
+
+
+def make_tree(tmp: str, scripts_pin: str, workflows_pin: str) -> Path:
+    """Materialise a minimal but *complete* pinned file set under a temp root."""
+    root = Path(tmp)
+    for relative in pinned_paths():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+    gates = root / "root" / "gates.lock"
+    gates.parent.mkdir(parents=True, exist_ok=True)
+    write_pins(gates, scripts_pin, workflows_pin)
+    return root
+
+
+def write_pins(path: Path, scripts_pin: str, workflows_pin: str) -> None:
+    path.write_text(
+        "epoch: 1\n  gate_scripts_digest: %s\n  gate_workflows_digest: %s\n"
+        % (scripts_pin, workflows_pin),
+        encoding="utf-8",
+    )
+
+
+class LivePinsTests(unittest.TestCase):
+    def test_current_repository_has_no_drift(self) -> None:
+        result = report(REPO)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["drift"], {})
+        self.assertEqual(result["missing"], [])
+
+    def test_json_report_has_the_documented_shape(self) -> None:
+        result = report(REPO)
+        self.assertEqual(
+            set(result),
+            {"root", "ok", "declared", "expected", "drift", "missing", "input_counts"},
+        )
+        for key in KEYS:
+            self.assertIn(key, result["declared"])
+            self.assertIn(key, result["expected"])
+        counts = result["input_counts"]
+        self.assertGreater(counts["gate_scripts_files"], 0)
+        self.assertGreater(counts["gate_workflows_files"], 0)
+
+    def test_expected_digests_are_full_sha256_values(self) -> None:
+        result = report(REPO)
+        expected = result["expected"]
+        for key in KEYS:
+            with self.subTest(key=key):
+                self.assertRegex(expected[key], _SHA256)
+                self.assertEqual(result["declared"][key], expected[key])
+
+    def test_list_inputs_is_deterministic_and_consistent(self) -> None:
+        first = run_tool(None, "--list-inputs", "--json")
+        second = run_tool(None, "--list-inputs", "--json")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(first.stdout, second.stdout, "input listing must be deterministic")
+        payload = json.loads(first.stdout)
+        groups = payload["groups"]
+        total = 0
+        for key in KEYS:
+            self.assertEqual(len(groups[key]["files"]), groups[key]["count"])
+            self.assertEqual(groups[key]["files"], sorted(set(groups[key]["files"])))
+            total += groups[key]["count"]
+        self.assertEqual(payload["total"], total)
+        self.assertIn("final merged tree", payload["note"])
+
+    def test_drift_is_detected_with_exact_expected_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_tree(tmp, FAKE, FAKE)
+            completed = run_tool(root, "--json")
+            self.assertEqual(completed.returncode, 1)
+            result = json.loads(completed.stdout)
+            self.assertFalse(result["ok"])
+            self.assertEqual(set(result["drift"]), set(KEYS))
+            for key in KEYS:
+                with self.subTest(key=key):
+                    self.assertEqual(result["drift"][key]["declared"], FAKE)
+                    self.assertRegex(result["expected"][key], _SHA256)
+
+    def test_reported_expected_pins_repair_the_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_tree(tmp, FAKE, FAKE)
+            expected = report(root)["expected"]
+            write_pins(
+                root / "root" / "gates.lock",
+                expected[KEYS[0]],
+                expected[KEYS[1]],
+            )
+            completed = run_tool(root, "--json")
+            self.assertEqual(completed.returncode, 0, completed.stdout)
+            self.assertTrue(json.loads(completed.stdout)["ok"])
+
+    def test_missing_pinned_input_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_tree(tmp, FAKE, FAKE)
+            victim = root / pinned_paths()[0]
+            victim.unlink()
+            completed = run_tool(root, "--json")
+            self.assertEqual(completed.returncode, 1)
+            result = json.loads(completed.stdout)
+            self.assertFalse(result["ok"])
+            self.assertIn(victim.relative_to(root).as_posix(), result["missing"])
+            stale_group = (
+                "gate_scripts_digest" if victim.relative_to(root).as_posix()
+                in json.loads(run_tool(None, "--list-inputs", "--json").stdout)
+                ["groups"]["gate_scripts_digest"]["files"]
+                else "gate_workflows_digest"
+            )
+            self.assertIsNone(result["expected"][stale_group])
+
+    def test_bad_root_is_an_argument_error(self) -> None:
+        absent = REPO / "this-tree-does-not-exist"
+        completed = run_tool(absent, "--json")
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("not a usable tree", completed.stderr)
+
+    def test_tool_never_writes_the_pins_file(self) -> None:
+        before = GATES.read_bytes()
+        run_tool(REPO, "--json")
+        run_tool(REPO)
+        run_tool(None, "--list-inputs", "--json")
+        self.assertEqual(GATES.read_bytes(), before, "preflight must be read-only")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_tree(tmp, FAKE, FAKE)
+            drifted = (root / "root" / "gates.lock").read_bytes()
+            run_tool(root, "--json")
+            self.assertEqual((root / "root" / "gates.lock").read_bytes(), drifted)
+
+    def test_human_output_flags_drift_and_names_the_fix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = make_tree(tmp, FAKE, FAKE)
+            completed = run_tool(root)
+            self.assertEqual(completed.returncode, 1)
+            self.assertIn("DRIFT", completed.stdout)
+            self.assertIn("expected", completed.stdout)
+            self.assertIn("root/gates.lock", completed.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
