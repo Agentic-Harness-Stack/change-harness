@@ -48,19 +48,21 @@ def _fail(path: str, message: str) -> ReviewerClaimError:
     return ReviewerClaimError(f"{path}: {message}")
 
 
-def _require_mapping(value: object, path: str) -> Mapping[object, object]:
+def _require_mapping(value: object, path: str) -> Mapping[str, object]:
     if not isinstance(value, Mapping):
         raise _fail(path, "must be an object")
+    # Every caller validates keys via _check_keys; do it once here so the
+    # returned mapping is honestly typed as string-keyed.
+    for key in value:
+        if not isinstance(key, str):
+            raise _fail(path, "object keys must be strings")
     return value
 
 
 def _check_keys(
-    mapping: Mapping[object, object], allowed: frozenset[str], path: str
+    mapping: Mapping[str, object], allowed: frozenset[str], path: str
 ) -> None:
-    for key in mapping:
-        if not isinstance(key, str):
-            raise _fail(path, "object keys must be strings")
-    unknown = sorted(set(mapping) - allowed)  # type: ignore[arg-type]
+    unknown = sorted(set(mapping) - allowed)
     if unknown:
         raise _fail(path, "unexpected field(s): " + ", ".join(unknown))
 
@@ -373,7 +375,7 @@ def _parse_findings(value: object) -> tuple[Finding, ...]:
         path = f"findings[{index}]"
         mapping = _require_mapping(raw, path)
         _check_keys(mapping, _FINDING_FIELDS, path)
-        _require_fields(mapping, _FINDING_REQUIRED_FIELDS, path)  # type: ignore[arg-type]
+        _require_fields(mapping, _FINDING_REQUIRED_FIELDS, path)
         values: dict[str, object] = {
             "severity": mapping["severity"],
             "file": mapping["file"],

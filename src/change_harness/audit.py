@@ -637,6 +637,9 @@ def observe_repo(
             )
         )
     if over_ceiling:
+        # over_ceiling is only set in the branch that successfully loaded the
+        # policy; assert the invariant instead of a silent None dereference.
+        assert policy is not None
         reasons.append(
             _reason(
                 "policy.risk_over_ceiling",

@@ -135,20 +135,20 @@ def validate_report(
         elif value:
             errors.append(f"verification report has {name} phases")
 
-    for name, expected in (
+    for phase_name, expected_phases in (
         ("required", planned.required),
         ("selected", planned.selected),
     ):
-        value = report.get(name)
+        value = report.get(phase_name)
         if value is None:
-            errors.append(f"verification report is missing {name} phases")
+            errors.append(f"verification report is missing {phase_name} phases")
             continue
         names = _names(value)
         if names is None:
-            errors.append(f"verification report {name} phases are malformed")
-        elif sorted(names) != sorted(expected) or len(set(names)) != len(names):
+            errors.append(f"verification report {phase_name} phases are malformed")
+        elif sorted(names) != sorted(expected_phases) or len(set(names)) != len(names):
             errors.append(
-                f"verification report {name} phases do not match the profile plan"
+                f"verification report {phase_name} phases do not match the profile plan"
             )
 
     phase_results = report.get("phase_results")
