@@ -9,10 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from change_harness.permit import build_permit
 from change_harness.verify import load_live_bindings
-from test_verify import add_complete_admission, make_bundle
+from helpers import add_complete_admission, make_bundle
 
 
 def run_cli(*args: str) -> subprocess.CompletedProcess[str]:

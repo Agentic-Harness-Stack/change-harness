@@ -7,7 +7,7 @@ from pathlib import Path
 
 from change_harness.permit import build_permit
 from change_harness.verify import digest
-from test_verify import make_admission, make_bundle
+from helpers import make_admission, make_bundle
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 

@@ -1,0 +1,187 @@
+"""Shared evidence/permit fixtures for the unittest suite (issue #322).
+
+These builders used to live at the top of ``test_verify.py`` and were imported
+by five other test modules via ``from test_verify import ...``. Test-to-test
+imports are fragile: they silently load another module's TestCase classes and
+force sys.path bootstraps. Keeping the fixtures in a non-test module removes
+that coupling without changing any fixture behaviour.
+"""
+
+from __future__ import annotations
+
+from change_harness.verify import digest
+
+
+def make_bundle() -> dict:
+    return {
+        "schema": "change-harness/evidence-bundle/v0.1",
+        "bundle_id": "bundle-1",
+        "repo": "Agentic-Harness-Stack/change-harness",
+        "change_id": "1",
+        "contract_digest": "sha256:" + "1" * 64,
+        "nonce": "n" * 16,
+        "subject": {
+            "base_sha": "a" * 40,
+            "head_sha": "b" * 40,
+            "tree_sha": "c" * 40,
+            "patch_digest": "sha256:" + "2" * 64,
+        },
+        "policy": {
+            "bundle_digest": "sha256:" + "3" * 64,
+            "engine_version": "test",
+            "risk_class": "R1",
+        },
+        "producer": {
+            "seat": "primary_reviewer",
+            "principal": "agent:kilo",
+            "vendor": "kilo",
+            "model": "test",
+            "framework": "kilo",
+        },
+        "verifier": {
+            "id": "ci",
+            "version": "1",
+            "kind": "ci",
+            "independence": "test",
+        },
+        "execution": {
+            "runner_id": "runner-1",
+            "started_at": "2026-11-22T00:00:00Z",
+            "ended_at": "2026-11-22T00:01:00Z",
+            "commands": [{"argv": ["test"], "exit_code": 0}],
+        },
+        "ci_oidc": {
+            "issuer": "https://token.actions.githubusercontent.com",
+            "subject": "repo:test",
+            "repo_id": "1",
+            "run_id": "1",
+            "attempt": 1,
+            "workflow_ref": "Agentic-Harness-Stack/change-harness/.github/workflows/verdict.yml@refs/heads/main",
+            "ref": "refs/heads/main",
+            "sha": "d" * 40,
+            "repository": "Agentic-Harness-Stack/change-harness",
+            "event_name": "workflow_run",
+            "verified": True,
+        },
+        "gate_verdict": {"verdict": "PASS", "computed_at": "2026-11-22T00:01:00Z"},
+        "tests": {
+            "ran_on_head": True,
+            "trusted_test_set": True,
+            "collected": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0,
+            "test_files_changed": False,
+        },
+        "verdict": "PASS",
+        "signatures": [],
+        "created_at": "2026-11-22T00:01:00Z",
+    }
+
+
+def make_admission(
+    ok: bool = True,
+    *,
+    risk: str = "R0",
+    authority: str = "",
+) -> dict:
+    return {
+        "schema": "change-harness/admission-shadow/v0.1",
+        "ok": ok,
+        "risk": risk,
+        "selected": ["docs"],
+        "required": ["docs"],
+        "missing": [],
+        "reasons": [] if ok else ["verification report did not pass"],
+        "authorizes_merge": False,
+        "authority_set_hash": authority,
+        "verification_passed": ok,
+    }
+
+
+def make_verification(**overrides: object) -> dict:
+    values: dict[str, object] = {
+        "report_digest": "sha256:" + "7" * 64,
+        "cadence": "verify",
+        "risk": "R1",
+        "passed": True,
+        "artifact_digest": "sha256:" + "8" * 64,
+    }
+    values.update(overrides)
+    return values
+
+
+def make_quorum(authority: str | None = None, **overrides: object) -> dict:
+    values: dict[str, object] = {
+        "verdict_digest": "sha256:" + "b" * 64,
+        "authority_set_hash": authority or ("sha256:" + "a" * 64),
+        "attestation_set_digest": "sha256:" + "c" * 64,
+        "registry_digest": "sha256:" + "d" * 64,
+        "registry_version": 1,
+        "registry_epoch": 1,
+        "registry_signature_key_id": "root-key",
+        "accepted_principals": ["agent:alpha"],
+        "required_seats": 1,
+    }
+    values.update(overrides)
+    return values
+
+
+def add_complete_admission(bundle: dict) -> str:
+    authority = "sha256:" + "a" * 64
+    bundle["admission"] = make_admission(
+        ok=True,
+        risk=bundle["policy"]["risk_class"],
+        authority=authority,
+    )
+    if not isinstance(bundle.get("verification"), dict):
+        bundle["verification"] = make_verification(
+            risk=bundle["policy"]["risk_class"]
+        )
+    bundle["admission_quorum"] = make_quorum(authority)
+    return authority
+
+
+def make_permit(bundle: dict) -> dict:
+    permit = {
+        "schema": "change-harness/merge-permit/v0.1",
+        "permit_id": "permit-1",
+        "phase": "consumption",
+        "nonce": "p" * 16,
+        "repo": bundle["repo"],
+        "change_id": bundle["change_id"],
+        "contract_digest": bundle["contract_digest"],
+        "base_sha": bundle["subject"]["base_sha"],
+        "head_sha": bundle["subject"]["head_sha"],
+        "head_tree_sha": bundle["subject"]["tree_sha"],
+        "result_tree_sha": bundle["subject"]["tree_sha"],
+        "merge_group_ref": "refs/heads/gh-readonly-queue/main/pr-1",
+        "policy_digest": bundle["policy"]["bundle_digest"],
+        "gate_digest": "sha256:" + "4" * 64,
+        "evidence_bundle_digest": digest(bundle),
+        "authority_set_hash": "sha256:" + "5" * 64,
+        "risk_class": "R1",
+        "epoch": 1,
+        "revocation_digest": "sha256:" + "6" * 64,
+        "ledger_seq": 1,
+        "issued_at": "2026-11-22T00:02:00Z",
+        "expires_at": "2026-11-22T00:12:00Z",
+        "consumption_slot": "slot-1",
+        "app_id": 1,
+        "installation_id": 1,
+        "check_run_id": 1,
+        "ci_oidc": bundle["ci_oidc"],
+        "verification_digest": bundle.get("verification", {}).get("report_digest", ""),
+        "artifact_digest": bundle.get("verification", {}).get("artifact_digest", ""),
+        "signatures": [{"key_id": "test", "alg": "test", "sig": "test"}],
+    }
+    admission = bundle.get("admission")
+    if admission is not None:
+        permit["admission_digest"] = digest(admission)
+        permit["admission_ok"] = admission.get("ok") is True
+    quorum = bundle.get("admission_quorum")
+    if quorum is not None:
+        permit["admission_quorum_digest"] = digest(quorum)
+    return permit
+
+

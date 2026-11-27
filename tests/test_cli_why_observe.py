@@ -6,7 +6,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,8 +14,7 @@ from change_harness.cli import main
 from change_harness.policy import load_policy
 from change_harness.verify import digest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_verify import make_bundle, make_permit  # noqa: E402
+from helpers import make_bundle, make_permit
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "policies" / "change-harness.policy.json"

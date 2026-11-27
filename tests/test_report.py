@@ -4,7 +4,7 @@ import unittest
 from datetime import UTC, datetime
 
 from change_harness.report import build_report, conclusion_for
-from test_verify import make_bundle, make_permit
+from helpers import make_bundle, make_permit
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 

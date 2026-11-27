@@ -11,8 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "permit_issue.py"
 
-sys.path.insert(0, str(REPO / "tests"))
-from test_verify import make_bundle  # noqa: E402
+from helpers import make_bundle
 
 GATES = """schema: change-harness/gates-lock/v0.1
 epoch: 5
