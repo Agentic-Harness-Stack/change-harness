@@ -150,12 +150,46 @@ def _trusted_site_packages() -> list[Path]:
     return resolved
 
 
-def _pythonpath_entries(worktree: Path, source_paths: list[str]) -> list[Path]:
-    """Resolve the import path for both src and flat layouts."""
+def _validate_deps_dir(raw: str | Path) -> Path:
+    """Resolve an isolated dependency directory; fail closed when missing.
+
+    ``--deps-dir`` is how a consumer on an externally managed runner gets its
+    dependencies importable without writing into the runner's system
+    site-packages (which the hosted runner user does not own). The directory is
+    populated by the caller, so it must already exist: silently dropping a
+    missing path would turn "the installer never ran" into "the pull request
+    broke imports" (#295).
+    """
+
+    path = Path(raw)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    path = path.resolve()
+    if not path.is_dir():
+        raise TrustedTestsError(
+            f"deps dir does not exist or is not a directory: {raw!r}"
+        )
+    return path
+
+
+def _pythonpath_entries(
+    worktree: Path,
+    source_paths: list[str],
+    deps_dir: Path | None = None,
+) -> list[Path]:
+    """Resolve the import path for both src and flat layouts.
+
+    An isolated ``deps_dir`` (if any) is placed after the repository source but
+    before the system site directories, so a consumer's pinned dependencies win
+    over whatever the runner image already ships while the base worktree still
+    wins over both.
+    """
 
     entries = [worktree]
     if "src" in source_paths:
         entries.append(worktree / "src")
+    if deps_dir is not None and deps_dir not in entries:
+        entries.append(deps_dir)
     entries.extend(_trusted_site_packages())
     return entries
 
@@ -653,8 +687,10 @@ def run_trusted_tests(
     timeout: int = 300,
     setup_command: str | None = None,
     setup_timeout: int = 300,
+    deps_dir: str | Path | None = None,
 ) -> tuple[dict, str]:
     root = Path(repo_root) if repo_root is not None else Path.cwd()
+    resolved_deps = _validate_deps_dir(deps_dir) if deps_dir is not None else None
     resolved_paths = [
         _validate_source_path(path) for path in (source_paths or ["src"])
     ]
@@ -679,7 +715,9 @@ def run_trusted_tests(
                     shutil.rmtree(target_dir)
                 with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
                     tar.extractall(worktree, filter="data")
-            pythonpath_entries = _pythonpath_entries(worktree, resolved_paths)
+            pythonpath_entries = _pythonpath_entries(
+                worktree, resolved_paths, resolved_deps
+            )
             setup = _normalize_setup(setup_command)
             setup_evidence = run_setup_command(
                 setup,
@@ -842,6 +880,16 @@ def main() -> int:
         help="Timeout in seconds for --setup-command.",
     )
     parser.add_argument(
+        "--deps-dir",
+        default="",
+        help=(
+            "Optional directory of pre-installed dependencies (for example a "
+            "`pip install --target` prefix). Appended to PYTHONPATH so imports "
+            "resolve without installing into the runner's system "
+            "site-packages. Must exist when given."
+        ),
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
         help="Return a non-zero exit code when any test fails or an error occurs.",
@@ -860,6 +908,7 @@ def main() -> int:
             timeout=args.timeout,
             setup_command=args.setup_command or None,
             setup_timeout=args.setup_timeout,
+            deps_dir=args.deps_dir or None,
         )
     except (ManifestError, TrustedTestsError, OSError, subprocess.SubprocessError) as exc:
         tests = {

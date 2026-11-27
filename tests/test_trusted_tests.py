@@ -20,7 +20,9 @@ from trusted_tests import (
     TrustedTestsError,
     _core_id_command,
     _normalize_setup,
+    _pythonpath_entries,
     _split_core_manifest,
+    _validate_deps_dir,
     build_expected_manifest,
     ensure_verbose,
     parse_actual_test_ids,
@@ -859,6 +861,193 @@ class TrustedTestsSetupHookTests(unittest.TestCase):
         self.assertNotIn("CHANGE_HARNESS_SIGNING_KEY", setup_env)
         self.assertNotIn("GITHUB_TOKEN", setup_env)
         self.assertNotIn("HARNESS_EVIDENCE_KEY", setup_env)
+
+
+class TrustedTestsDepsDirTests(unittest.TestCase):
+    """Issue #295 round 3: deps must be installable without system writes.
+
+    The hosted runner user cannot write the interpreter's system
+    site-packages, so `--system` + `--break-system-packages` fails closed with
+    EACCES. Dependencies therefore go into an isolated prefix that is only
+    published through PYTHONPATH: no root, no PEP 668 bypass, and the `-S`
+    semantics of the trusted child are unchanged.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.repo = self.root / "repo"
+        (self.repo / "src" / "placeholder").mkdir(parents=True)
+        (self.repo / "src" / "placeholder" / "__init__.py").write_text(
+            "VALUE = 1\n", encoding="utf-8"
+        )
+        self.git("init", "-q")
+        self.git("config", "user.email", "tests@example.invalid")
+        self.git("config", "user.name", "Trusted Tests")
+
+    def git(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "-C", str(self.repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+
+    def write(self, relative: str, text: str) -> None:
+        path = self.repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def commit(self, message: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    # ---- validation of the isolated prefix -----------------------------------
+
+    def test_missing_deps_dir_fails_closed(self) -> None:
+        """A prefix the installer never created must not be silently ignored.
+
+        Dropping a missing path would convert "the install never ran" into
+        "the pull request broke imports", which is exactly the #295 misreport.
+        """
+
+        with self.assertRaises(TrustedTestsError):
+            _validate_deps_dir(self.root / "does-not-exist")
+
+    def test_deps_dir_must_be_a_directory_not_a_file(self) -> None:
+        path = self.root / "afile"
+        path.write_text("x", encoding="utf-8")
+        with self.assertRaises(TrustedTestsError):
+            _validate_deps_dir(path)
+
+    def test_deps_dir_precedes_system_site_packages(self) -> None:
+        """Pinned consumer deps must win over whatever the image ships."""
+
+        deps = self.root / "ch-deps"
+        deps.mkdir()
+        worktree = self.root / "worktree"
+        worktree.mkdir()
+
+        entries = _pythonpath_entries(worktree, ["src"], deps)
+
+        self.assertEqual(entries[0], worktree)
+        self.assertEqual(entries[1], worktree / "src")
+        self.assertEqual(entries.index(deps), 2, entries)
+
+    def test_deps_dir_is_not_duplicated(self) -> None:
+        deps = self.root / "ch-deps"
+        deps.mkdir()
+        worktree = self.root / "worktree"
+        worktree.mkdir()
+        self.assertEqual(
+            _pythonpath_entries(worktree, ["src"], deps).count(deps), 1
+        )
+
+    def test_no_deps_dir_keeps_the_previous_import_path(self) -> None:
+        worktree = self.root / "worktree"
+        worktree.mkdir()
+        self.assertEqual(
+            _pythonpath_entries(worktree, ["src", "pkg"], None),
+            _pythonpath_entries(worktree, ["src", "pkg"]),
+        )
+
+    # ---- end to end ----------------------------------------------------------
+
+    def test_installed_package_is_importable_from_deps_dir(self) -> None:
+        """A package that exists only in the isolated prefix must import.
+
+        This is the actual #295 round 3 scenario: the runner's system
+        site-packages is read-only, so a dependency is only visible if the
+        harness puts a writable prefix on the child's import path.
+        """
+
+        self.write(
+            "tests/test_uses_dep.py",
+            textwrap.dedent(
+                """\
+                import unittest
+
+                import chfixture
+
+                class UsesDepTests(unittest.TestCase):
+                    def test_dep_imports(self) -> None:
+                        self.assertEqual(chfixture.VALUE, 42)
+                """
+            ),
+        )
+        sha = self.commit("tests need a third-party dependency")
+
+        # Stand in for `pip install --target`: the only artifact of a target
+        # install the child can observe is a directory of modules.
+        deps = self.root / "ch-deps"
+        deps.mkdir()
+        (deps / "chfixture.py").write_text("VALUE = 42\n", encoding="utf-8")
+
+        result, _ = run_trusted_tests(
+            sha,
+            sha,
+            f"{sys.executable} -m unittest discover -s tests",
+            repo_root=self.repo,
+            deps_dir=deps,
+        )
+
+        self.assertEqual(result.get("error"), None, result)
+        self.assertGreaterEqual(result["collected"], 1, result)
+        self.assertEqual(result["failed"], 0, result)
+        self.assertEqual(result["passed"], result["collected"], result)
+
+    def test_dependency_absent_from_deps_dir_still_fails(self) -> None:
+        """The prefix must not make a missing dependency look present."""
+
+        self.write(
+            "tests/test_uses_dep.py",
+            textwrap.dedent(
+                """\
+                import unittest
+
+                import chfixture
+
+                class UsesDepTests(unittest.TestCase):
+                    def test_dep_imports(self) -> None:
+                        self.assertTrue(chfixture.VALUE)
+                """
+            ),
+        )
+        sha = self.commit("tests need an absent dependency")
+        deps = self.root / "ch-deps"
+        deps.mkdir()
+
+        result, _ = run_trusted_tests(
+            sha,
+            sha,
+            f"{sys.executable} -m unittest discover -s tests",
+            repo_root=self.repo,
+            deps_dir=deps,
+        )
+
+        self.assertGreaterEqual(result["failed"], 1, result)
+
+    def test_deps_dir_never_carries_signing_keys(self) -> None:
+        import trusted_tests as module
+
+        deps = self.root / "ch-deps"
+        deps.mkdir()
+        with mock.patch.dict(
+            os.environ,
+            {
+                "CHANGE_HARNESS_SIGNING_KEY": "-----BEGIN PRIVATE KEY-----",
+                "GITHUB_TOKEN": "ghp_secret",
+            },
+            clear=False,
+        ):
+            env = module._child_env([self.repo, deps])
+
+        self.assertNotIn("CHANGE_HARNESS_SIGNING_KEY", env)
+        self.assertNotIn("GITHUB_TOKEN", env)
+        self.assertIn(str(deps), env["PYTHONPATH"].split(os.pathsep))
 
 
 if __name__ == "__main__":
