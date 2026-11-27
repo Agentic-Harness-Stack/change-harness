@@ -479,6 +479,18 @@ def _text(value: Any, name: str, *, required: bool = False) -> str | None:
     return value.strip()
 
 
+def _require_text(value: str | None, name: str) -> str:
+    """Narrow a ``_text`` result without relying on ``assert``.
+
+    ``assert`` is stripped by ``python -O``. A fail-closed configuration
+    parser must never let ``None`` continue as if it were a validated value,
+    so this check has to be an ordinary runtime branch, not an assertion.
+    """
+    if value is None:
+        raise ConsumerConfigError(f"{name} is required")
+    return value
+
+
 def _optional_text(value: Any, name: str) -> str | None:
     if value is None:
         return None
@@ -532,8 +544,7 @@ def _normalize_command(value: Any, name: str = "command") -> tuple[str, ...]:
 def _enum(value: Any, name: str, allowed: Sequence[str], default: str) -> str:
     if value is None:
         return default
-    text = _text(value, name)
-    assert text is not None
+    text = _require_text(_text(value, name), name)
     if text not in allowed:
         raise ConsumerConfigError(f"{name} must be one of {', '.join(allowed)}")
     return text
@@ -917,8 +928,7 @@ def _check_profile(profile: str) -> None:
 def _profile(value: Any) -> str:
     if value is None:
         return DEFAULT_PROFILE
-    text = _text(value, "profile")
-    assert text is not None
+    text = _require_text(_text(value, "profile"), "profile")
     _check_profile(text)
     return text
 
@@ -926,8 +936,7 @@ def _profile(value: Any) -> str:
 def _runner(value: Any) -> str:
     if value is None:
         return DEFAULT_RUNNER
-    text = _text(value, "runner")
-    assert text is not None
+    text = _require_text(_text(value, "runner"), "runner")
     if text != DEFAULT_RUNNER and _SELF_HOSTED_PATTERN.fullmatch(text) is None:
         raise ConsumerConfigError(
             "runner must be github-hosted or self-hosted:LABEL"
@@ -961,14 +970,13 @@ def _parse_paths(value: Any, name: str) -> tuple[str, ...]:
     if value is None:
         return ()
     if isinstance(value, str):
-        text = _text(value, name)
-        assert text is not None
+        text = _require_text(_text(value, name), name)
         return (text,)
     if isinstance(value, (list, tuple)):
         paths: list[str] = []
         for index, item in enumerate(value):
-            text = _text(item, f"{name}[{index}]", required=True)
-            assert text is not None
+            label = f"{name}[{index}]"
+            text = _require_text(_text(item, label, required=True), label)
             if text not in paths:
                 paths.append(text)
         return tuple(paths)
@@ -982,8 +990,8 @@ def _parse_required_checks(value: Any) -> tuple[str, ...]:
         raise ConsumerConfigError("required_checks must be a list of check names")
     checks: list[str] = []
     for index, item in enumerate(value):
-        check = _text(item, f"required_checks[{index}]", required=True)
-        assert check is not None
+        label = f"required_checks[{index}]"
+        check = _require_text(_text(item, label, required=True), label)
         if check not in checks:
             checks.append(check)
     if REQUIRED_CHECK not in checks:
@@ -1000,8 +1008,9 @@ def _parse_environment(value: Any, branch: str) -> tuple[str, str, bool]:
     if value is None:
         return environment, deployment_branch, can_admins_bypass
     if isinstance(value, str):
-        text = _text(value, "environment", required=True)
-        assert text is not None
+        text = _require_text(
+            _text(value, "environment", required=True), "environment"
+        )
         environment = text
     elif isinstance(value, Mapping):
         _reject_unknown(
@@ -1129,8 +1138,9 @@ def _parse_reviewers(value: Any) -> tuple[ConsumerReviewer, ...]:
     entries: list[ConsumerReviewer] = []
     if isinstance(value, Mapping):
         for seat, item in value.items():
-            seat_text = _text(seat, "reviewers key")
-            assert seat_text is not None
+            seat_text = _require_text(
+                _text(seat, "reviewers key"), "reviewers key"
+            )
             entries.append(
                 _reviewer_from_mapping(
                     item, seat=seat_text, label=f"reviewers[{seat_text}]"
@@ -1139,8 +1149,8 @@ def _parse_reviewers(value: Any) -> tuple[ConsumerReviewer, ...]:
     elif isinstance(value, (list, tuple)):
         for index, item in enumerate(value):
             if isinstance(item, str):
-                seat = _text(item, f"reviewers[{index}]")
-                assert seat is not None
+                label = f"reviewers[{index}]"
+                seat = _require_text(_text(item, label), label)
                 entries.append(ConsumerReviewer(seat=seat))
             elif isinstance(item, Mapping):
                 entries.append(

@@ -163,7 +163,8 @@ def load_config(path: Path | str) -> SettingsConfig:
         config = consumer_config.load_config(path)
     except consumer_config.ConsumerConfigError as exc:
         raise ConfigError(str(exc)) from None
-    assert config.repository is not None
+    if config.repository is None:
+        raise ConfigError("repository is required")
     return SettingsConfig(
         repository=config.repository,
         branch=config.branch,
@@ -511,7 +512,10 @@ class GitHubSettingsClient:
                 raise GitHubSettingsError(
                     f"cannot apply manual action: {action.summary}"
                 )
-            assert action.method is not None and action.url is not None
+            if action.method is None or action.url is None:
+                raise GitHubSettingsError(
+                    f"cannot apply action without method/url: {action.summary}"
+                )
             response = self._request(
                 action.method,
                 action.url,
@@ -884,7 +888,10 @@ class GitHubSettingsClient:
             desired_payload = _merge_ruleset_payload(managed_detail, self._config)
             current_payload = _writable_ruleset(managed_detail)
             if desired_payload != current_payload:
-                assert managed_id is not None
+                if managed_id is None:
+                    raise GitHubSettingsError(
+                        "managed ruleset id is required to update a ruleset"
+                    )
                 actions.append(
                     SettingsAction(
                         kind="update-ruleset",

@@ -141,3 +141,11 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
 - Every new top-level directory or `.github/workflows/*.yml` file must add its
   contract row in this document in the same change; the layout test fails
   otherwise.
+- **`src/change_harness/` must never use `assert` as a runtime guard.** `python
+  -O` strips every assertion, so an invariant check implemented with `assert`
+  silently disappears and a broken invariant becomes a `None` value instead of
+  an error. Use an ordinary `if ... is None: raise <ModuleError>(...)` branch,
+  or a narrowing helper such as `consumer_config._require_text`.
+  `tests/test_no_runtime_asserts.py` is the ratchet and exercises the guards
+  under `-O`. ``assert`` inside ``tests/`` is fine: unittest assertions are
+  method calls, not statements guarded by the optimizer.
