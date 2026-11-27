@@ -21,6 +21,7 @@ from trusted_tests import (
     _core_id_command,
     _normalize_setup,
     _pythonpath_entries,
+    _refresh_gates_lock,
     _split_core_manifest,
     _validate_deps_dir,
     build_expected_manifest,
@@ -345,6 +346,69 @@ class TrustedTestsRunTests(unittest.TestCase):
             text=True,
             encoding="utf-8",
         )
+
+    def test_gates_lock_refresh_changes_only_the_pin_lines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "root").mkdir()
+            (root / "scripts" / "check_trust_policy.py").write_text(
+                "GATE_SCRIPT_FILES = ()\nGATE_WORKFLOW_FILES = ()\n"
+                "def directory_digest(root, files):\n"
+                "    return 'sha256:' + 'cd' * 32\n",
+                encoding="utf-8",
+            )
+            original = (
+                "schema: change-harness/gates-lock/v0.1\n"
+                "epoch: 1\n"
+                "trust:\n"
+                "  evidence_public_key_digest: sha256:" + "11" * 32 + "\n"
+                "pins:\n"
+                "  gate_scripts_digest: sha256:" + "22" * 32 + "\n"
+                "  gate_workflows_digest: sha256:" + "33" * 32 + "\n"
+            )
+            lock = root / "root" / "gates.lock"
+            lock.write_text(original, encoding="utf-8")
+
+            _refresh_gates_lock(root, ["src"], "HEAD")
+
+            updated = lock.read_text(encoding="utf-8")
+            expected = (
+                original.replace("22" * 32, "cd" * 32).replace("33" * 32, "cd" * 32)
+            )
+            self.assertEqual(updated, expected)
+            self.assertIn("epoch: 1", updated)
+            self.assertIn("sha256:" + "11" * 32, updated)
+
+    def test_gates_lock_pin_refresh_skips_trees_without_the_pin_tooling(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "src").mkdir()
+            (root / "root").mkdir()
+            lock = root / "root" / "gates.lock"
+            lock.write_text("epoch: 1\n", encoding="utf-8")
+            _refresh_gates_lock(root, ["src"], "HEAD")
+            self.assertEqual(lock.read_text(encoding="utf-8"), "epoch: 1\n")
+
+    def test_gates_lock_pin_refresh_fails_closed_when_the_gate_cannot_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "root").mkdir()
+            (root / "scripts" / "check_trust_policy.py").write_text(
+                "GATE_SCRIPT_FILES = ()\n", encoding="utf-8"
+            )
+            lock = root / "root" / "gates.lock"
+            original = (
+                "pins:\n"
+                "  gate_scripts_digest: sha256:" + "22" * 32 + "\n"
+                "  gate_workflows_digest: sha256:" + "33" * 32 + "\n"
+            )
+            lock.write_text(original, encoding="utf-8")
+            with self.assertRaises(TrustedTestsError):
+                _refresh_gates_lock(root, ["src"], "HEAD")
+            self.assertEqual(lock.read_text(encoding="utf-8"), original)
 
 
 def make_manifest(files: list[str], ids: list[str]) -> TestManifest:

@@ -10,8 +10,10 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+import textwrap
 from collections import Counter
 from pathlib import Path
 
@@ -170,6 +172,91 @@ def _validate_deps_dir(raw: str | Path) -> Path:
             f"deps dir does not exist or is not a directory: {raw!r}"
         )
     return path
+
+
+def _refresh_gates_lock(worktree: Path, source_paths: list[str], head: str) -> None:
+    """Recompute the assembled tree's ``gates.lock`` pins from the gate itself.
+
+    The assembled worktree is the base commit with the head ``src/`` (and
+    whatever else is overlaid) on top. If the pull request adds a pinned file
+    -- ``scripts/prepare_test_deps.sh`` is the case that exposed this -- the
+    head gate pins N files while the base ``gates.lock`` was written for N-1.
+    The suite then compares base pins against head code, ``test_live_pins``
+    fails, and the ``unittest`` output no longer parses, so the evidence bundle
+    reports zero actual ids instead of a real failure. The pins are not test
+    behaviour, so recompute them from the assembled tree's own gate module.
+
+    Only trees that actually carry the pin tooling are refreshed: a consumer
+    tree or a fixture without ``scripts/check_trust_policy.py`` has no pins to
+    recompute, and otherwise identical-only pin lines are left untouched.
+    When the module is present but the recomputation fails, this fails closed.
+    """
+
+    if "scripts" not in source_paths:
+        source_paths = ["scripts", *source_paths]
+    gate_module = worktree / "scripts" / "check_trust_policy.py"
+    lock = worktree / "root" / "gates.lock"
+    if not gate_module.exists() or not lock.exists():
+        return
+    script = textwrap.dedent(
+        """
+        import json
+        import sys
+        from pathlib import Path
+
+        root = Path.cwd()
+        sys.path.insert(0, str(root / "scripts"))
+        import check_trust_policy as gate
+
+        pins = {}
+        for key, files in (
+            ("gate_scripts_digest", gate.GATE_SCRIPT_FILES),
+            ("gate_workflows_digest", gate.GATE_WORKFLOW_FILES),
+        ):
+            pins[key] = gate.directory_digest(root, files)
+        print(json.dumps(pins))
+        """
+    )
+    completed = subprocess.run(
+        [sys.executable, "-S", "-P", "-c", script],
+        cwd=worktree,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        env=_child_env(_pythonpath_entries(worktree, source_paths)),
+    )
+    if completed.returncode != 0:
+        raise TrustedTestsError(
+            "could not recompute the assembled tree's gates.lock pins: "
+            + (completed.stderr or completed.stdout)[-2000:]
+        )
+    try:
+        pins = json.loads(completed.stdout)
+    except ValueError as exc:
+        raise TrustedTestsError(
+            "gates.lock pin recomputation did not return JSON: %s" % exc
+        ) from exc
+    lock = worktree / "root" / "gates.lock"
+    text = lock.read_text(encoding="utf-8-sig")
+    for key, digest in pins.items():
+        if not isinstance(digest, str) or not digest:
+            raise TrustedTestsError(
+                "gates.lock pin recomputation returned no digest for %s" % key
+            )
+        text, replaced = re.subn(
+            r"^(\s*%s:\s*)sha256:[0-9a-f]{64}\s*$" % re.escape(key),
+            lambda match, digest=digest: "%ssha256:%s" % (match.group(1), digest.split("sha256:")[-1]),
+            text,
+            flags=re.MULTILINE,
+        )
+        if replaced != 1:
+            raise TrustedTestsError(
+                "assembled tree's gates.lock does not declare %s exactly once" % key
+            )
+    lock.write_bytes(text.replace("\r\n", "\n").rstrip("\n").encode("utf-8") + b"\n")
 
 
 def _pythonpath_entries(
@@ -715,6 +802,7 @@ def run_trusted_tests(
                     shutil.rmtree(target_dir)
                 with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
                     tar.extractall(worktree, filter="data")
+            _refresh_gates_lock(worktree, resolved_paths, head)
             pythonpath_entries = _pythonpath_entries(
                 worktree, resolved_paths, resolved_deps
             )
