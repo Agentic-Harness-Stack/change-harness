@@ -55,6 +55,9 @@ EXIT_CODES = {VERDICT_OK: 0, VERDICT_MISMATCH: 2, VERDICT_UNAVAILABLE: 3}
 
 Signer = Callable[[bytes], str]
 Verifier = Callable[[bytes, str], bool]
+# Maps the raw bytes of a root document to the exact bytes that get signed and
+# verified. ``None`` means "sign the file as-is".
+BindPayload = Callable[[bytes], bytes]
 
 
 class RootSignError(RuntimeError):
@@ -186,6 +189,7 @@ def verify_root_document(
     *,
     verifier: Verifier | None,
     known_key_ids: set[str] | None = None,
+    signed_payload: BindPayload | None = None,
 ) -> VerifyResult:
     """Verify ``bundle`` against ``document`` and classify the result.
 
@@ -235,7 +239,13 @@ def verify_root_document(
         key_id=envelope["key_id"],
         fingerprint=envelope["fingerprint"],
     )
-    actual = document_fingerprint(data)
+    # The fingerprint in the bundle is only a claim, so it is recomputed from
+    # the exact bytes handed to the verifier (`signed_payload`). Scripts that
+    # call this module pass a normaliser (the root CLI signs and verifies the
+    # canonical text), which keeps the signed bytes and the fingerprinted bytes
+    # the same object instead of two independent reads of the same file.
+    verified_at = signed_payload(data) if signed_payload is not None else data
+    actual = document_fingerprint(verified_at)
     if actual != envelope["fingerprint"]:
         return VerifyResult(
             VERDICT_MISMATCH,
@@ -255,7 +265,7 @@ def verify_root_document(
             **identity,
         )
     try:
-        accepted = verifier(data, envelope["signature"]) is True
+        accepted = verifier(verified_at, envelope["signature"]) is True
     except Exception as exc:  # noqa: BLE001 - injected port; never mask as ok
         return VerifyResult(VERDICT_UNAVAILABLE, f"signature check failed: {exc}", **identity)
     if not accepted:

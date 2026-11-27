@@ -290,6 +290,80 @@ class TestCorruptBundle(unittest.TestCase):
         self.assertEqual(result.verdict, root_sign.VERDICT_UNAVAILABLE)
         self.assertIn("not valid JSON", result.detail)
 
+    def test_verifier_does_not_run_on_an_unusable_bundle(self) -> None:
+        """No verdict about the signature may be produced without a bundle."""
+        document = write_document(self.root / "trust-policy.json")
+        bundle = self.root / "broken.bundle"
+        bundle.write_text("not json at all", encoding="utf-8")
+        seen: list[bytes] = []
+
+        def recording_verifier(payload: bytes, signature: str) -> bool:
+            seen.append(payload)
+            return True
+
+        result = root_sign.verify_root_document(document, bundle, verifier=recording_verifier)
+        self.assertEqual(result.verdict, root_sign.VERDICT_UNAVAILABLE)
+        self.assertEqual(seen, [], "verifier must not run on an unusable bundle")
+
+    def test_verifier_receives_parsed_document_bytes(self) -> None:
+        document = write_document(self.root / "trust-policy.json")
+        bundle = self.root / "sig.bundle"
+        envelope = {
+            "schema": root_sign.ROOT_SIGNATURE_SCHEMA,
+            "document": document.name,
+            "key_id": "root:alice",
+            "fingerprint": root_sign.document_fingerprint(document.read_bytes()),
+            "signature": "c2lnbmF0dXJl",
+        }
+        bundle.write_text(json.dumps(envelope), encoding="utf-8")
+        seen: list[bytes] = []
+
+        def recording_verifier(payload: bytes, signature: str) -> bool:
+            seen.append(payload)
+            return True
+
+        result = root_sign.verify_root_document(document, bundle, verifier=recording_verifier)
+        self.assertEqual(result.verdict, root_sign.VERDICT_OK)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(root_sign.document_fingerprint(seen[0]), envelope["fingerprint"])
+
+    def test_verifier_receives_the_normalised_payload_not_the_raw_file(self) -> None:
+        """With a normaliser, the verified bytes must be the normalised ones.
+
+        Signing and verifying normalised text while fingerprinting the raw file
+        would leave a window where the two disagree; this pins them together.
+        """
+        document = self.root / "trust-policy.json"
+        document.write_text('{"epoch":1}', encoding="utf-8")
+        normalised = b'{"epoch": 1}\n'
+        bundle = self.root / "sig.bundle"
+        bundle.write_text(
+            json.dumps(
+                {
+                    "schema": root_sign.ROOT_SIGNATURE_SCHEMA,
+                    "document": document.name,
+                    "key_id": "root:alice",
+                    "fingerprint": root_sign.document_fingerprint(normalised),
+                    "signature": "c2lnbmF0dXJl",
+                }
+            ),
+            encoding="utf-8",
+        )
+        seen: list[bytes] = []
+
+        def recording_verifier(payload: bytes, signature: str) -> bool:
+            seen.append(payload)
+            return True
+
+        result = root_sign.verify_root_document(
+            document,
+            bundle,
+            verifier=recording_verifier,
+            signed_payload=lambda raw: normalised,
+        )
+        self.assertEqual(result.verdict, root_sign.VERDICT_OK)
+        self.assertEqual(seen, [normalised])
+
     def test_cli_reports_unavailable_with_exit_code_without_traceback(self) -> None:
         document = write_document(self.root / "trust-policy.json")
         bundle = self.root / "broken.bundle"
