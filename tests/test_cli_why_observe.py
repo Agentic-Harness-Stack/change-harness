@@ -14,7 +14,14 @@ from change_harness.cli import main
 from change_harness.policy import load_policy
 from change_harness.verify import digest
 
-from helpers import make_bundle, make_permit
+# `python -m unittest tests.test_<name>` loads this module as part of the
+# `tests` package, where `tests/` is not on sys.path. This bounded
+# bootstrap lets the shared `helpers` module resolve in BOTH discovery
+# and package-style runs (CI `test` job / `make runtime`). See #317 for
+# the layering change that would remove it entirely.
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import make_bundle, make_permit  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "policies" / "change-harness.policy.json"

@@ -11,7 +11,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 from change_harness.permit import build_permit
 from change_harness.verify import load_live_bindings
-from helpers import add_complete_admission, make_bundle
+# `python -m unittest tests.test_<name>` loads this module as part of the
+# `tests` package, where `tests/` is not on sys.path. This bounded
+# bootstrap lets the shared `helpers` module resolve in BOTH discovery
+# and package-style runs (CI `test` job / `make runtime`). See #317 for
+# the layering change that would remove it entirely.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import add_complete_admission, make_bundle  # noqa: E402
 
 
 def run_cli(*args: str) -> subprocess.CompletedProcess[str]:

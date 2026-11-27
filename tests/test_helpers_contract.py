@@ -56,17 +56,40 @@ class HelpersContractTests(unittest.TestCase):
             violations, [], "unapproved test-to-test imports: %s" % violations
         )
 
-    def test_no_sys_path_bootstrap_in_former_importers(self) -> None:
-        # The three redundant sys.path.insert calls existed only to make
-        # `from test_verify import ...` resolvable.
+    def test_former_importers_no_longer_import_test_verify(self) -> None:
+        # The actual debt #322 removes: importing another *test* module, which
+        # silently loads its TestCase classes.
         for name in (
             "test_cli_why_observe.py",
             "test_permit_issue_audit.py",
+            "test_permit.py",
+            "test_report.py",
             "test_runtime.py",
+            "test_verify.py",
         ):
             with self.subTest(name=name):
                 text = (TESTS / name).read_text(encoding="utf-8")
-                self.assertNotIn("sys.path.insert", text)
+                self.assertNotIn("from test_verify import", text)
+                self.assertNotIn("import test_verify", text)
+
+    def test_sys_path_bootstrap_is_bounded(self) -> None:
+        # `python -m unittest tests.test_runtime -v` (the CI `test` job and
+        # `make runtime`) loads the module as part of the `tests` package,
+        # where `tests/` is NOT on sys.path. One explicit bootstrap per former
+        # importer is still required for `helpers` to resolve in that mode.
+        # Ratchet it: exactly one, pointing at the tests directory, so the
+        # workaround cannot spread or multiply. Removing it entirely is part
+        # of the #317 layering work.
+        bounded = (
+            "test_cli_why_observe.py",
+            "test_permit_issue_audit.py",
+            "test_runtime.py",
+        )
+        for name in bounded:
+            with self.subTest(name=name):
+                text = (TESTS / name).read_text(encoding="utf-8")
+                self.assertEqual(text.count("sys.path.insert"), 1)
+                self.assertIn("resolve().parent", text)
 
     def test_known_exception_is_still_real(self) -> None:
         # Ratchet: if phase 2 removes the last cross-import, this fails on
