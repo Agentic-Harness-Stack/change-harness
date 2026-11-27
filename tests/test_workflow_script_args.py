@@ -137,32 +137,36 @@ class WorkflowScriptArgsTests(unittest.TestCase):
             self.assertNotIn(flag, words, f"verdict.yml inspect step must not pass {flag}")
 
     def test_verdict_inspect_step_binds_the_audited_run_not_itself(self) -> None:
-        """The token under verification belongs to the evidence run, not to us.
+        """Verdict proves its own identity and *checks* the audited run.
 
-        verdict.yml reads the ``evidence-raw`` artifact produced by the triggering
-        ``evidence`` run and verifies the token embedded in it. Expectations built
-        from this job's own ids (``github.run_id``, ``refs/heads/main``,
-        ``verdict.yml``) can therefore never match a pull-request evidence token
-        and, being wrong for the wrong reason, they hide whether a merge is real.
+        Regression for the 2026-11-27 outage: the step verified its own OIDC
+        token against the audited run's identity (`--run-id` = the audited run,
+        `--ref` = the audited branch, `--caller-workflow` = `evidence.yml`). No
+        token a verdict job can obtain satisfies that, so every verdict run
+        failed with `OIDC repository/ref/event mismatch` regardless of the
+        artifact. The token now names this job, and the link to the audited run
+        is asserted separately from the bundle's recorded claims.
         """
 
         source = (WORKFLOWS / "verdict.yml").read_text(encoding="utf-8")
         line = next(
             line for line in source.splitlines() if "scripts/inspect_artifact.py" in line
         )
-        # `${{ ... }}` contains spaces, so split on the flags themselves.
+        # Expressions contain spaces, so split on the flags themselves.
         segments = re.split(r"\s+(?=--)", line)
         flags = {}
         for segment in segments:
             parts = segment.split(None, 1)
             if len(parts) == 2 and parts[0].startswith("--"):
                 flags[parts[0]] = parts[1].strip()
-        self.assertEqual(
-            flags.get("--run-id"), '"${{ github.event.workflow_run.id }}"'
-        )
-        self.assertNotIn("github.run_id", flags.get("--run-id", ""))
-        self.assertEqual(flags.get("--caller-workflow"), "evidence.yml")
-        self.assertIn("github.event.workflow_run", flags.get("--ref", ""))
+        self.assertIn("github.run_id", flags.get("--run-id", ""), "the token is this job's")
+        self.assertNotIn("workflow_run.id", flags.get("--run-id", ""))
+        self.assertEqual(flags.get("--caller-workflow"), "verdict.yml")
+        self.assertNotIn("github.event.workflow_run", flags.get("--ref", "refs/heads/main"))
+        self.assertIn("workflow_run.id", flags.get("--audited-run-id", ""))
+        self.assertIn("refs/pull/", flags.get("--audited-ref", ""))
+        self.assertIn("pull_requests[0].number", flags.get("--audited-ref", ""))
+        self.assertEqual(flags.get("--audited-workflow"), "evidence.yml")
 
     def test_enforce_inspect_step_binds_caller_and_reusable_identity(self) -> None:
         """The reusable caller path must keep its two-sided binding."""
