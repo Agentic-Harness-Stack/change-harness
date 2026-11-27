@@ -133,6 +133,95 @@ class CiEvidenceTests(unittest.TestCase):
         self.assertEqual(evidence["verdict"], "FAIL")
         self.assertEqual(evidence["tests"]["failed"], 1)
 
+    def test_external_tests_are_filtered_from_core_set(self) -> None:
+        # A module that cannot run in the gate is declared external; the
+        # preflight must run only the core ids and still reach zero skips.
+        (self.repo / "tests" / "test_external.py").write_text(
+            "import unittest\n"
+            "class ExternalTests(unittest.TestCase):\n"
+            "    def test_external(self):\n"
+            "        self.assertEqual(1, 1)\n",
+            encoding="utf-8",
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "add external")
+        head = git(self.repo, "rev-parse", "HEAD")
+        out_file = self.repo / "evidence.json"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(CI_EVIDENCE),
+                "--repo",
+                str(self.repo),
+                "--slug",
+                "Agentic-Harness-Stack/example",
+                "--pr",
+                "1",
+                "--base",
+                self.base,
+                "--head",
+                head,
+                "--policy",
+                str(self.policy),
+                "--out",
+                str(out_file),
+                "--test-cwd",
+                str(self.repo),
+                "--test-command",
+                f"{sys.executable} -P -m unittest discover -s tests",
+                "--external-tests",
+                "test_external",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        evidence = json.loads(out_file.read_text(encoding="utf-8"))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(evidence["verdict"], "PASS")
+        self.assertEqual(evidence["tests"]["skipped"], 0)
+        # Only the core SampleTests.test_value remains; the external module is gone.
+        self.assertEqual(evidence["tests"]["collected"], 1)
+        self.assertEqual(evidence["tests"]["passed"], 1)
+
+    def test_unknown_external_entry_fails_closed(self) -> None:
+        out_file = self.repo / "evidence.json"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(CI_EVIDENCE),
+                "--repo",
+                str(self.repo),
+                "--slug",
+                "Agentic-Harness-Stack/example",
+                "--pr",
+                "1",
+                "--base",
+                self.base,
+                "--head",
+                self.head,
+                "--policy",
+                str(self.policy),
+                "--out",
+                str(out_file),
+                "--test-cwd",
+                str(self.repo),
+                "--test-command",
+                f"{sys.executable} -P -m unittest discover -s tests",
+                "--external-tests",
+                "test_does_not_exist",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
