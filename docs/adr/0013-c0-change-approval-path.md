@@ -43,12 +43,15 @@ representation of a legitimate root approval at all, so "root approved this" and
 
 ### What already exists and can be reused
 
-- `ch root sign` / `ch root verify` (PR #365) signs a JSON document with the offline
-  root key on the operator's machine and writes a sidecar `<document>.bundle`
-  (`schema: change-harness/root-signature/v0.1`) that binds the exact bytes by
-  fingerprint. It refuses to sign non-JSON, refuses private material in the signature,
-  requires interactive confirmation, and never reads the key itself: cosign does.
-  It is already the mechanism used to sign `root/trust-policy.json`.
+- `ch root sign` / `ch root verify` (**PR #365 — not on `main` yet**) signs a JSON
+  document with the offline root key on the operator's machine and writes a sidecar
+  `<document>.bundle` (`schema: change-harness/root-signature/v0.1`) that binds the exact
+  bytes by fingerprint. It refuses to sign non-JSON, refuses private material in the
+  signature, requires interactive confirmation, and never reads the key itself: cosign
+  does. As of this writing `git grep verify_root_document origin/main` returns nothing,
+  so **every use of it below is contingent on #365 merging first**. This ADR does not
+  depend on the function name or the module path; it depends on the envelope schema and
+  on cosign verifying the bytes, both of which are what #365 implements.
 - `CosignVerifier` (`src/change_harness/signature.py`) already verifies a cosign
   signature against a public key **pinned by digest** and fails closed when the key,
   the digest, or cosign is missing.
@@ -98,21 +101,32 @@ Every field exists to stop a specific abuse:
 | `risk_class` | Downgrading the record of what was approved |
 | `c0_paths_digest` | The approval silently covering a C0 set that was edited in the same PR |
 | `policy_digest` | Approving under one policy version and consuming under another |
-| `epoch` | Using an approval after revocation bumped the epoch |
+| `epoch` | Using an approval after revocation bumped the epoch (`epoch` here means the
+  **revocation epoch** in `root/revocations.json`, not the `epoch` in `root/gates.lock` or
+  `root/trust-policy.json`; see Known gaps 3) |
 | `root_key_id` | Presenting a signature by a key that is not the pinned root key |
 | `nonce` | Replay within the TTL window after the original run |
 | `expires_at` | Approvals that outlive the change they cover |
 
-`files_digest` is defined as:
+`files_digest` is defined once, here, and the definition is normative:
 
 ```text
-sha256( "\n".join( f"{status} {path} {blob_sha}" for each changed file )+"\n" )
+line(status, path_for_hash, blob_sha) = f"{status} {path_for_hash} {blob_sha}"
+files_digest = sha256( "\n".join(sorted(lines)) + "\n" )
 ```
 
-with `status ∈ {A,M,D,R}`, `path` being the head-side path (the pre-image path for `R`
-recorded as `R old new`), sorted by path byte order, and `blob_sha` the head-side git
-object id (for `D`, the base-side id). The verifier recomputes it from the base and head
-trees it already checks out; it never trusts a list supplied by the submitter.
+with `status ∈ {A,M,D,R}` and `blob_sha` the head-side git object id (`D` uses the
+base-side id). `path_for_hash` is, for every status, **the head-side path**, except for
+`D`, where it is the base-side path. For `R` the digest uses **only the head-side
+(new) path**; the old path is recorded in the git-visible detail but does not enter the
+hash. Sorting is Python `sorted()` on the assembled line strings (code-point order),
+not on paths — both sides must use the same rule, and that rule is this one. The
+verifier recomputes the value from the base and head trees it already checks out; it
+never trusts a list supplied by the submitter.
+
+The ADR ships three test vectors (A/M, D, and R) in the implementation PR; a vector that
+does not reproduce byte-for-byte means the two sides disagree and the approval must
+fail closed.
 
 The document is produced by a small, typed serializer, not by hand-editing. The
 serializer takes only the facts above, reads them from git (`merge-base`, `diff
@@ -133,8 +147,13 @@ ADR specifies:
 ```powershell
 # 0. on the offline/owner machine, inside a checkout of the PR branch (not on the PR itself)
 $PR = 364
-$BASE = git merge-base origin/main (git rev-parse HEAD)
+$BASE = git merge-base origin/main (git rev-parse HEAD)   # one line: $BASE = (git merge-base origin/main (git rev-parse HEAD))
 $HEAD = git rev-parse HEAD
+
+# If the inline form above errors in Windows PowerShell 5.1, use this explicit form:
+#   $MB = git merge-base origin/main $(git rev-parse HEAD)
+#   $BASE = $MB
+#   $HEAD = git rev-parse HEAD
 
 # 1. build the approval body (serializer reads git itself; refuses if HEAD is not the branch tip)
 python scripts/build_change_approval.py `
@@ -358,9 +377,13 @@ further manual verification is needed for later C0 PRs.
    binding currently rests on the `key_id` string plus the pinned PEM digest, which is
    weaker than pinning the fingerprint.
 2. There is no durable nonce store for approvals; see the decision above.
-3. `root/revocations.json` has no `epoch` field in the current tree (only a revocation
-   list). Until it does, item 8 of the verifier change reads the epoch from
-   `root/trust-policy.json` and the ADR must be amended when revocation epochs land.
+3. **Three different `epoch` fields carry the same name.** `root/gates.lock` has
+   `epoch: 1` (the lock's own revision), `root/trust-policy.json` has `"epoch": 1` (the
+   trust-policy revision), and `root/revocations.json` has `"epoch": 0` (the revocation
+   epoch). Item 8 of the verifier change means **the revocation epoch**, and only that
+   one. The approval document's `epoch` field must be documented as the revocation epoch
+   and renamed in the schema to `revocation_epoch` before implementation, so that a
+   future reader cannot bind the approval to the lock's revision by mistake.
 4. `scripts/build_change_approval.py` and `scripts/attach_change_approval.py` do not
    exist; they are the concrete deliverables of the first implementation PR, which is
    itself C0.
