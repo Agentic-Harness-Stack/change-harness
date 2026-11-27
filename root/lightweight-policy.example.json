@@ -25,5 +25,7 @@
   "permit": {
     "public_key": "root/trusted-permit.pub",
     "digest": "sha256:REPLACE_WITH_COMPUTED_DIGEST"
-  }
+  },
+  "external_tests": [],
+  "boundary_allowlist": []
 }
