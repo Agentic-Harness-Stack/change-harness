@@ -42,6 +42,27 @@ def parse_tests(output: str, returncode: int) -> dict:
     return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": skipped}
 
 
+def select_core_test_command(
+    test_cwd: Path, external_entries: list[str]
+) -> tuple[list[str], list[str]]:
+    """Build an explicit, external-filtered unittest invocation.
+
+    Returns the hardened argv and the extra PYTHONPATH entries (the tests
+    directory). Reuses the same manifest partition as the verdict path so the
+    preflight and verdict test scopes cannot drift apart.
+    """
+    import trusted_tests
+
+    tests_dir = test_cwd / "tests"
+    full_manifest = trusted_tests.build_expected_manifest(tests_dir, root=test_cwd)
+    core_manifest, _ = trusted_tests._split_core_manifest(
+        full_manifest, external_entries
+    )
+    return shlex.split(
+        trusted_tests._core_id_command(core_manifest), posix=(os.name != "nt")
+    ), [str(tests_dir)]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="ci-evidence")
     parser.add_argument("--repo", required=True, type=Path)
@@ -54,6 +75,12 @@ def main() -> int:
     parser.add_argument("--test-command", default="python -m unittest discover -s tests")
     parser.add_argument("--test-cwd", type=Path)
     parser.add_argument("--oidc-token-file", type=Path)
+    parser.add_argument(
+        "--external-tests",
+        default="",
+        help="Comma-separated test modules/case ids excluded from the gate; "
+        "empty runs the supplied full command.",
+    )
     args = parser.parse_args()
 
     base = args.base
@@ -74,18 +101,24 @@ def main() -> int:
     except Exception as exc:  # fail closed: an unevaluated tree must never look green
         decision = {"risk": "unknown", "error": f"classification failed: {exc}"}
     test_files = [path for path in paths if path.startswith("tests/")]
-    # POSIX splitting strips backslashes, which breaks Windows interpreter paths
-    # such as C:\...\python.exe into one mangled executable name.
-    command = shlex.split(args.test_command, posix=(os.name != "nt"))
     test_cwd = (args.test_cwd or args.repo).resolve()
+    external_entries = [entry.strip() for entry in args.external_tests.split(",") if entry.strip()]
+    extra_pythonpath: list[str] = []
+    if external_entries:
+        # Bound the preflight to the same external-filtered core set as the
+        # verdict, so the zero-skip rule is measured over runnable tests only.
+        command, extra_pythonpath = select_core_test_command(test_cwd, external_entries)
+    else:
+        # POSIX splitting strips backslashes, which breaks Windows interpreter
+        # paths such as C:\...\python.exe into one mangled executable name.
+        command = shlex.split(args.test_command, posix=(os.name != "nt"))
     # The hardened test command uses -P, so the working directory is never
-    # implicitly trusted on sys.path. The tests legitimately import in-repo
-    # packages, so the repository root is supplied explicitly rather than
-    # relying on the caller's PYTHONPATH to happen to contain it.
+    # implicitly trusted on sys.path. The repository root (and the tests
+    # directory for explicit core ids) are supplied explicitly instead.
     child_env = dict(os.environ)
     existing_path = child_env.get("PYTHONPATH", "")
     child_env["PYTHONPATH"] = os.pathsep.join(
-        [str(test_cwd)] + ([existing_path] if existing_path else [])
+        [str(test_cwd), *extra_pythonpath] + ([existing_path] if existing_path else [])
     )
     test = subprocess.run(
         command,
