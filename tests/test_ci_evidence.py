@@ -133,6 +133,64 @@ class CiEvidenceTests(unittest.TestCase):
         self.assertEqual(evidence["verdict"], "FAIL")
         self.assertEqual(evidence["tests"]["failed"], 1)
 
+    def test_c0_change_never_reports_pass(self) -> None:
+        # A C0 change is a constitutional change: `verify_documents` refuses
+        # every C0 permit ("C0 change requires root approval"). The preflight
+        # must say so itself instead of uploading `verdict: PASS` for a change
+        # the verdict job will refuse on policy grounds.
+        (self.repo / "CI").mkdir()
+        (self.repo / "CI" / "ci.yml").write_text("name: ci\n", encoding="utf-8")
+        policy = dict(MINIMAL_POLICY)
+        policy["c0"] = ["CI/**"]
+        self.policy.write_text(json.dumps(policy), encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "c0 path")
+        head = git(self.repo, "rev-parse", "HEAD")
+        out_file = self.repo / "evidence.json"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(CI_EVIDENCE),
+                "--repo",
+                str(self.repo),
+                "--slug",
+                "Agentic-Harness-Stack/example",
+                "--pr",
+                "1",
+                "--base",
+                self.base,
+                "--head",
+                head,
+                "--policy",
+                str(self.policy),
+                "--out",
+                str(out_file),
+                "--test-cwd",
+                str(self.repo),
+                "--test-command",
+                f"{sys.executable} -P -m unittest discover -s tests",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        evidence = json.loads(out_file.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["policy"]["risk_class"], "C0")
+        self.assertEqual(evidence["tests"]["failed"], 0)
+        self.assertNotEqual(result.returncode, 0, msg=evidence)
+        self.assertEqual(evidence["verdict"], "FAIL")
+        self.assertEqual(evidence["gate_verdict"]["verdict"], "FAIL")
+        self.assertIn(
+            "C0 change requires root approval",
+            evidence["gate_verdict"]["reasons"],
+        )
+        self.assertEqual(
+            evidence["policy_block"],
+            {"risk_class": "C0", "reason": "C0 change requires root approval"},
+        )
+
     def test_external_tests_are_filtered_from_core_set(self) -> None:
         # A module that cannot run in the gate is declared external; the
         # preflight must run only the core ids and still reach zero skips.
