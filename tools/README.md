@@ -13,6 +13,13 @@ require a `GATE_SCRIPT_FILES` update and a root-owned `root/gates.lock`
 regeneration. Do not copy gate-critical tools into or out of `scripts/` without
 that ceremony.
 
+`check_encoding.py` is the repository-wide UTF-8 BOM guard (issue #319). Run
+`python3 tools/check_encoding.py --root .` before pushing. It fails closed on
+any BOM that is not a declared, documented exception; the exception set is
+technical debt to shrink, not an allowlist to grow. The declared baseline
+lives in [`.editorconfig`](../.editorconfig) and
+[`.gitattributes`](../.gitattributes).
+
 See:
 
 - [`r1/README.md`](r1/README.md)

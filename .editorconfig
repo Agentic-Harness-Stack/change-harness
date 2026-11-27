@@ -1,0 +1,31 @@
+# change-harness encoding & whitespace baseline (issue #319).
+#
+# `charset = utf-8` means UTF-8 *without* a BOM (EditorConfig uses
+# `utf-8-bom` for the BOM variant). Gate-critical inputs are pinned by
+# SHA-256 digest in root/gates.lock, so a stray BOM is not cosmetic: it
+# changes pinned bytes and breaks ast.parse under both 3.11 and 3.12.
+#
+# tools/check_encoding.py enforces the BOM rule fail-closed today. The
+# remaining rules are the declared target and are being converged gradually.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml,json,toml,ini,cfg,md}]
+indent_size = 2
+
+# Markdown hard line breaks rely on two trailing spaces.
+[*.md]
+trim_trailing_whitespace = false
+
+[Makefile]
+indent_style = tab
+
+[*.{ps1,mjs,js}]
+indent_size = 2
