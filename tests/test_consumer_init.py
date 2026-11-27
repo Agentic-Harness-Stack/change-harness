@@ -672,16 +672,30 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertNotIn("\nauthor:", config)
         self.assertIn("repo: owner/doc-harness", config)
 
-    def test_enforce_and_r1_require_reviewers(self) -> None:
-        for extra in (("--mode", "enforce"), ("--autonomy", "R1")):
+    def test_reviewers_follow_autonomy_not_mode(self) -> None:
+        # R0 enforce may run with zero reviewers (human-out-of-the-loop merge).
+        r0_enforce = run(
+            self.root,
+            "--repo",
+            "owner/doc-harness",
+            "--mode",
+            "enforce",
+        )
+        self.assertEqual(r0_enforce.returncode, 0, r0_enforce.stderr)
+
+        # R1 requires reviewers in both shadow and enforce mode.
+        for extra in (("--autonomy", "R1"), ("--autonomy", "R1", "--mode", "enforce")):
             with self.subTest(extra=extra):
                 result = run(self.root, "--repo", "owner/doc-harness", *extra)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("reviewers is required", result.stderr)
+
         ok = run(
             self.root,
             "--repo",
             "owner/doc-harness",
+            "--autonomy",
+            "R1",
             "--mode",
             "enforce",
             "--reviewers",
