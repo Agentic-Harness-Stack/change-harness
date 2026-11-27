@@ -207,11 +207,16 @@ def _run_quorum(
         failures.append("signature verifier is required")
     if failures:
         return None, failures
-    # All three are now known-good; narrow for the type checker without changing
-    # runtime behaviour.
-    assert isinstance(quorum_policy, QuorumPolicy)
-    assert isinstance(registry, SeatRegistry)
-    assert callable(signature_verifier)
+    # `assert` disappears under `python -O`, which would let an unchecked
+    # `None` reach the verifier in a fail-closed path (see
+    # tests/test_no_runtime_asserts.py). Re-check with ordinary branches so the
+    # failed state stays an explicit, observable rejection.
+    if not isinstance(quorum_policy, QuorumPolicy):
+        return None, ["quorum policy is required"]
+    if not isinstance(registry, SeatRegistry):
+        return None, ["seat registry is required for quorum"]
+    if not callable(signature_verifier):
+        return None, ["signature verifier is required"]
 
     required_seats = max(quorum_policy.required_seats, role_plan.required_reviewers)
     policy = replace(quorum_policy, required_seats=required_seats)
