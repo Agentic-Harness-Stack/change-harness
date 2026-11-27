@@ -91,10 +91,19 @@ jobs:
           test "$(git cat-file -t "$HEAD")" = commit
       - name: Compute subject evidence (no keys)
         env:
+          # Diff against merge-base(BASE, HEAD), not the PR's base sha: once any
+          # other PR lands, `.base.sha` is behind HEAD's parent and
+          # `git diff BASE HEAD` counts that other PR's files too. GitHub's
+          # `.changed_files` is `base...head`, i.e. merge-base based, so the two
+          # only agree when the baseline is the merge-base.
+          #
+          # scripts/subject_evidence.py resolves the merge-base itself and
+          # fails closed when it cannot, so there is no fallback to the stale
+          # base sha.
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         run: |
-          python3 scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/subject-evidence.json"
+          python3 scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --baseline merge-base --out "$RUNNER_TEMP/subject-evidence.json"
       - name: Resolve risk and head tree for verification
         id: verify_inputs
         env:
@@ -251,8 +260,25 @@ jobs:
           if [ "$PR_HEAD_REPO" != "${{ github.repository }}" ]; then echo "fork PR; refusing auto-merge"; exit 1; fi
           SUBJECT_BASE=$(jq -r '.base_sha // empty' "$SUBJECT")
           SUBJECT_HEAD=$(jq -r '.head_sha // empty' "$SUBJECT")
-          if [ "$SUBJECT_BASE" != "$BASE" ] || [ "$SUBJECT_HEAD" != "$PR_HEAD" ]; then
+          SUBJECT_BASE_INPUT=$(jq -r '.base_input_sha // empty' "$SUBJECT")
+          SUBJECT_BASELINE=$(jq -r '.baseline // empty' "$SUBJECT")
+          # Two separate facts, two separate assertions:
+          #   * the subject was computed from THIS PR's base and head (inputs);
+          #   * it used the merge-base baseline, so `.base_sha` is the
+          #     merge-base commit and deliberately NOT the PR base sha.
+          # Comparing `.base_sha` to the PR base sha is what broke run
+          # 45961609699: for a PR audited after another PR merged, those commits
+          # differ by design and a two-dot diff over-counts the other PR.
+          if [ "$SUBJECT_BASE_INPUT" != "$BASE" ] || [ "$SUBJECT_HEAD" != "$PR_HEAD" ]; then
             echo "subject evidence base/head mismatch"
+            exit 1
+          fi
+          if [ "$SUBJECT_BASELINE" != "merge-base" ]; then
+            echo "subject evidence not computed from the merge-base baseline: '$SUBJECT_BASELINE'"
+            exit 1
+          fi
+          if [ -z "$SUBJECT_BASE" ]; then
+            echo "subject evidence baseline commit is missing"
             exit 1
           fi
           LOGICAL_FILES=$(jq '.files | length' "$SUBJECT")
