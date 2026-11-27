@@ -8,7 +8,8 @@ Four structural smells are easy to reintroduce and are not covered by
 2. the same Markdown basename living in two docs directories (for example
    ``docs/r0-smoke.md`` and ``docs/design/r0-smoke.md``);
 3. ``evidence`` entries in ``docs/plan.json`` that name repository paths which
-   do not exist;
+   do not exist (zero tolerance since the two v0.1 retired snapshots were
+   rewritten as descriptive, catalogued notes);
 4. unreferenced Markdown documents (reported, not blocking - many ADRs are
    legitimately standalone).
 
@@ -16,6 +17,8 @@ The first three are held to a **declared baseline**. A baseline is technical
 debt to shrink, not an allowlist to grow: adding a file, a duplicate name or a
 dangling plan reference fails closed, and so does silently removing one (the
 baseline must then be tightened in this file). This is a ratchet, not a lint.
+An empty baseline for a class is the intended end state - it means the debt
+was actually paid off, and any new occurrence now fails closed immediately.
 
 This tool never writes anything and never authorizes a merge.
 
@@ -58,12 +61,12 @@ DOCS_ROOT_BASELINE: tuple[str, ...] = (
 # Basenames that currently exist under two different docs/ directories.
 DUPLICATE_BASENAME_BASELINE: tuple[str, ...] = ("r0-smoke.md",)
 
-# plan.json "evidence" paths that do not exist on disk. These are historical
-# review artifacts referenced by the v0.1 plan; they must not grow.
-PLAN_MISSING_REF_BASELINE: tuple[str, ...] = (
-    "docs/reviews/2026-11-22-final-audit.md",
-    "docs/reviews/2026-11-22-trusted-verifier-p0.md",
-)
+# plan.json "evidence" paths that do not exist on disk. The two historical
+# 2026-11-22 review snapshots were rewritten in the v0.1 plan as descriptive,
+# catalogued notes (see docs/reports/README.md), so this debt is now zero.
+# An EMPTY baseline here means zero tolerance: any new dangling path reference
+# fails closed, including "./"-prefixed and "#fragment" spellings.
+PLAN_MISSING_REF_BASELINE: tuple[str, ...] = ()
 
 BASELINE_KEYS = ("docs_root_files", "duplicate_basenames", "plan_missing_refs")
 
@@ -121,6 +124,24 @@ def _evidence_strings(node: Any) -> list[str]:
     return found
 
 
+def _evidence_path(item: str) -> str | None:
+    """Return a normalised repo path when an evidence string names one.
+
+    Descriptive evidence (tags, PR numbers, retired-snapshot notes) is left
+    alone. A leading ``./`` and a trailing ``#fragment`` are stripped so those
+    spellings cannot smuggle a dangling path past the zero-tolerance ratchet.
+    """
+    candidate = item.strip()
+    if candidate.startswith("http"):
+        return None
+    if candidate.startswith("./"):
+        candidate = candidate[2:]
+    candidate = candidate.split("#", 1)[0]
+    if not _REPO_PATH.fullmatch(candidate):
+        return None
+    return candidate
+
+
 def plan_missing_refs(root: Path) -> list[str]:
     plan = root / "docs" / "plan.json"
     if not plan.is_file():
@@ -129,11 +150,15 @@ def plan_missing_refs(root: Path) -> list[str]:
         data = json.loads(plan.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise ValueError("docs/plan.json is not valid JSON: %s" % exc) from exc
-    refs = {
-        item for item in _evidence_strings(data)
-        if _REPO_PATH.fullmatch(item) and not item.startswith("http")
+    # Report the original evidence string, not the normalised path, so drift
+    # points straight at the line that has to be fixed in docs/plan.json.
+    dangling = {
+        item
+        for item in _evidence_strings(data)
+        if (path := _evidence_path(item)) is not None
+        and not (root / path).exists()
     }
-    return sorted(ref for ref in refs if not (root / ref).exists())
+    return sorted(dangling)
 
 
 def unreferenced_docs(root: Path) -> list[str]:

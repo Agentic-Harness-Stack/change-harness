@@ -48,6 +48,16 @@ allowlist to grow: a new loose file, a new duplicate name or a new dangling
 plan reference exits `1`, and so does silently deleting a declared file (the
 baseline must then be tightened in the tool itself).
 
+`docs/plan.json`'s `evidence` arrays are deliberately mixed: a tag, a PR
+number or a retired-snapshot note is descriptive text, while a repository path
+must resolve to a file that exists at HEAD. The two 2026-11-22 review snapshots
+were removed from HEAD by the authors and are now recorded as descriptive
+notes that keep the exact filename and point at the catalogue in
+[`docs/reports/README.md`](../docs/reports/README.md). Never turn a retired
+snapshot back into a path. The plan-reference baseline is now **empty** (zero
+tolerance), and the detector also normalises `./` prefixes and `#fragment`
+suffixes, so no dangling evidence reference can be smuggled in.
+
 ```bash
 python3 tools/check_docs_integrity.py --root .                # human report
 python3 tools/check_docs_integrity.py --root . --json          # machine report
