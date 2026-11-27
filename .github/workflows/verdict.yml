@@ -223,7 +223,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
-          fetch-depth: 1
+          # The subject-evidence binding resolves `git merge-base "$BASE" "$PR_HEAD"`
+          # here. A shallow (depth 1) checkout has neither the PR base nor the PR
+          # head in the object database, so the binding would fail closed on every
+          # PR. Full history costs little on a repository this size.
+          fetch-depth: 0
 
       - name: Install pinned cosign
         run: |
