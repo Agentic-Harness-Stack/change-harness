@@ -154,7 +154,7 @@ def _normalize_results(results: object) -> list[dict[str, Any]]:
     if isinstance(results, (str, bytes, bytearray)):
         raise JunitError("results must be an iterable of test cases")
     try:
-        iterator = iter(results)  # type: ignore[arg-type]
+        iterator = iter(results)  # type: ignore[call-overload]
     except TypeError as exc:
         raise JunitError("results must be an iterable of test cases") from exc
 
@@ -311,7 +311,7 @@ def _case_record(case: ET.Element) -> dict[str, Any]:
             status = ERROR
         else:
             status = SKIPPED
-        message = outcome.text or outcome.get("message", "")
+        message = outcome.text or outcome.get("message") or ""
     raw_time = case.get("time")
     if raw_time is None or not raw_time.strip():
         duration = 0.0
@@ -419,7 +419,7 @@ def parse_junit(
     if duplicates:
         raise JunitError("duplicate test ids: " + ", ".join(duplicates))
 
-    expected_totals = [
+    expected_totals: list[int] = [
         value
         for value in (total_count, expected_total, expected_count)
         if value is not None
@@ -437,13 +437,11 @@ def parse_junit(
     if expected_ids is not None:
         if isinstance(expected_ids, (str, bytes)):
             raise JunitError("expected_ids must be an iterable of test ids")
-        expected = list(expected_ids)
-        if not all(isinstance(item, str) for item in expected):
-            raise JunitError("expected_ids must contain strings")
-        if len(set(expected)) != len(expected):
+        expected_id_list: list[str] = list(expected_ids)
+        if len(set(expected_id_list)) != len(expected_id_list):
             raise JunitError("expected_ids must be unique")
-        missing = sorted(set(expected) - set(ids))
-        unexpected = sorted(set(ids) - set(expected))
+        missing = sorted(set(expected_id_list) - set(ids))
+        unexpected = sorted(set(ids) - set(expected_id_list))
         if missing or unexpected:
             details = []
             if missing:

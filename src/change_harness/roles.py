@@ -70,9 +70,14 @@ class RolePlan:
             raise ValueError("required_reviewers must be an integer")
         if self.required_reviewers < 0:
             raise ValueError("required_reviewers must be non-negative")
-        selected = _items(self.selected_reviewers, "selected_reviewers")
-        if not all(isinstance(reviewer, Reviewer) for reviewer in selected):
+        selected_items = _items(self.selected_reviewers, "selected_reviewers")
+        if not all(isinstance(reviewer, Reviewer) for reviewer in selected_items):
             raise ValueError("selected_reviewers must contain Reviewer instances")
+        selected: tuple[Reviewer, ...] = tuple(
+            reviewer
+            for reviewer in selected_items
+            if isinstance(reviewer, Reviewer)
+        )
         if len({reviewer.principal for reviewer in selected}) != len(selected):
             raise ValueError("selected_reviewers must have distinct principals")
         if len(selected) > self.required_reviewers:

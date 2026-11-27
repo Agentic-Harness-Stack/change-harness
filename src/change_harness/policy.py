@@ -370,16 +370,22 @@ def _path_risk(path: str, policy: dict[str, Any]) -> str | None:
         return package_risk
 
     source_paths = policy.get("source_paths") or []
-    if isinstance(source_paths, (list, tuple)) and _matches_any(path, source_paths):
+    if isinstance(source_paths, (list, tuple)) and _matches_any(
+        path, [str(item) for item in source_paths]
+    ):
         return str(policy.get("source_risk", "R2"))
 
     test_paths = policy.get("test_paths") or []
-    if isinstance(test_paths, (list, tuple)) and _matches_any(path, test_paths):
+    if isinstance(test_paths, (list, tuple)) and _matches_any(
+        path, [str(item) for item in test_paths]
+    ):
         return str(policy.get("test_risk", "R1"))
 
     for key in RISK_ORDER:
         patterns = policy.get(key) or []
-        if isinstance(patterns, (list, tuple)) and _matches(path, patterns):
+        if isinstance(patterns, (list, tuple)) and _matches(
+            path, [str(item) for item in patterns]
+        ):
             return RISK_LABELS[key]
     return None
 
