@@ -1,4 +1,4 @@
-﻿"""Validate verification reports against the profile, risk, and subject they claim.
+"""Validate verification reports against the profile, risk, and subject they claim.
 
 The builder lives in ``scripts/verification_report.py`` so it stays passive and
 never executes pull-request code.  This module holds the shared profile digest

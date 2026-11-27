@@ -1,4 +1,4 @@
-﻿# C0 Standing Grants and Reviewer Quorum
+# C0 Standing Grants and Reviewer Quorum
 
 Goal: minimize human involvement. Root signs the constitution and scoped grants; agents execute within those grants.
 

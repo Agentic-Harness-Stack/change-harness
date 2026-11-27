@@ -1,0 +1,23 @@
+# change-harness pins gate-critical inputs by SHA-256 digest in root/gates.lock.
+# Git must never rewrite those bytes via line-ending normalization, so the
+# digest-pinned inputs are marked -text below. Specific rules come last because
+# later matches override the generic `* text=auto eol=lf` rule.
+* text=auto eol=lf
+
+root/*.lock          -text
+root/*.pem           -text
+root/*.pub           -text
+root/*.yaml          -text
+root/*.json          -text
+policies/*.json      -text
+spec/**              -text
+
+# Compiled artefacts are never text.
+*.pyc binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
