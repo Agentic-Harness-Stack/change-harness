@@ -1100,6 +1100,11 @@ def render_pr_workflow(
         f"      profile: {_yaml_scalar(profile_rel)}",
         f"      runner: {_runner_input(args.runner)}",
         f"      python_extras: {_yaml_scalar(','.join(detection.python_extras))}",
+        *(
+            [f"      risk_policy: {_yaml_scalar(args.risk_policy)}"]
+            if args.risk_policy
+            else []
+        ),
         "    secrets:",
         "      mechanism_token: ${{ secrets.MECHANISM_TOKEN }}",
         "  change-harness-verify:",
@@ -1183,6 +1188,11 @@ def render_verdict_workflow(
         f"      source_paths: {_yaml_scalar(source_paths)}",
         f"      python_extras: {_yaml_scalar(python_extras)}",
         f"      external_tests: {_yaml_scalar(external_tests)}",
+        *(
+            [f"      risk_policy: {_yaml_scalar(args.risk_policy)}"]
+            if args.risk_policy
+            else []
+        ),
         "    secrets:",
         "      mechanism_token: ${{ secrets.MECHANISM_TOKEN }}",
     ]
@@ -1696,6 +1706,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "comma-separated modules/case ids excluded from the gate and covered by "
             "dedicated jobs; recorded in the root-signed policy, never auto-detected"
+        ),
+    )
+    parser.add_argument(
+        "--risk-policy",
+        default="",
+        help=(
+            "repository-relative path to a consumer policy overlay binding the consumer's "
+            "own paths to risk classes; empty uses the factory policy"
         ),
     )
     parser.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
