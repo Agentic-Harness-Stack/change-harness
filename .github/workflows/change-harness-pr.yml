@@ -41,6 +41,11 @@ on:
         required: false
         type: string
         default: "3.12"
+      risk_policy:
+        description: Repository-relative path to a consumer policy overlay that binds the consumer's own paths to risk classes. Empty uses the factory policy.
+        required: false
+        type: string
+        default: ""
     outputs:
       result:
         description: preflight result
@@ -158,15 +163,17 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
           set -euo pipefail
+          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
           PYTHONPATH=.change-harness/src python3 .change-harness/scripts/ci_evidence.py \
             --repo . \
             --slug "${{ github.repository }}" \
             --pr "$PR_NUMBER" \
             --base "$BASE" \
             --head "$HEAD" \
-            --policy .change-harness/policies/change-harness.policy.json \
+            --policy "$POLICY_FILE" \
             --out "$RUNNER_TEMP/evidence-raw.json" \
             --test-cwd . \
             --test-command "python3 -P -m unittest discover -s tests" || true

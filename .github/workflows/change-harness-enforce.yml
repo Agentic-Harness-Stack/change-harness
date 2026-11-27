@@ -60,6 +60,11 @@ on:
         required: false
         type: string
         default: ""
+      risk_policy:
+        description: Repository-relative path to a consumer policy overlay that binds the consumer's own paths to risk classes. Empty uses the factory policy.
+        required: false
+        type: string
+        default: ""
     secrets:
       mechanism_token:
         description: Optional read token for the private change-harness repository; empty falls back to github.token (public repositories).
@@ -159,12 +164,15 @@ jobs:
           python3 .change-harness/scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/subject-evidence.json"
       - name: Resolve risk and head tree for verification
         id: verify_inputs
+        env:
+          RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
           PYTHONPATH=.change-harness/src python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json
           import os
           from change_harness.policy import classify, load_policy
 
+          policy_path = os.environ["RISK_POLICY"].strip() or ".change-harness/policies/change-harness.policy.json"
           subject = json.load(open(os.environ["RUNNER_TEMP"] + "/subject-evidence.json", encoding="utf-8"))
           paths = []
           for item in subject.get("files", []):
@@ -172,7 +180,7 @@ jobs:
                   value = item.get(key)
                   if isinstance(value, str) and value:
                       paths.append(value)
-          decision = classify(paths, load_policy(".change-harness/policies/change-harness.policy.json"))
+          decision = classify(paths, load_policy(policy_path))
           print("risk=" + decision["risk"])
           print("tree=" + subject["tree_sha"])
           PY
@@ -252,8 +260,10 @@ jobs:
         env:
           PYTHONPATH: .change-harness/src
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
-          python3 .change-harness/scripts/run_admission_tests.py --tests-dir .change-harness/gate/admission-tests --repo . --head "$HEAD" --trusted-src .change-harness/src --trusted-policy .change-harness/policies/change-harness.policy.json --out "$RUNNER_TEMP/hidden-tests.json"
+          TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
+          python3 .change-harness/scripts/run_admission_tests.py --tests-dir .change-harness/gate/admission-tests --repo . --head "$HEAD" --trusted-src .change-harness/src --trusted-policy "$TRUSTED_POLICY" --out "$RUNNER_TEMP/hidden-tests.json"
       - name: Build the R1 verification report
         if: steps.verify_inputs.outputs.risk != 'R0' && steps.verify_inputs.outputs.risk != 'C0'
         env:
@@ -427,8 +437,10 @@ jobs:
         env:
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
           RISK: ${{ needs.test.outputs.risk }}
+          RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
           set -euo pipefail
+          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
           REPORT_ARGS=()
           if [ "$RISK" != "R0" ] && [ "$RISK" != "C0" ]; then
             REPORT="$RUNNER_TEMP/verification-report/verification.json"
@@ -452,7 +464,7 @@ jobs:
             --pr "$PR" \
             --base "$BASE" \
             --head "$PR_HEAD_SHA" \
-            --policy .change-harness/policies/change-harness.policy.json \
+            --policy "$POLICY_FILE" \
             --test-evidence "$RUNNER_TEMP/trusted-tests/trusted-tests.json" \
             --hidden-tests "$RUNNER_TEMP/hidden-tests/hidden-tests.json" \
             --out-evidence "$RUNNER_TEMP/evidence.json" \
