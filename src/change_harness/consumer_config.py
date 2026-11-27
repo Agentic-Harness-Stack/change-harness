@@ -26,7 +26,7 @@ import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 SCHEMA_CONSUMER = "change-harness/consumer/v0.1"
 SUPPORTED_SCHEMAS = frozenset(
@@ -523,7 +523,10 @@ def _normalize_command(value: Any, name: str = "command") -> tuple[str, ...]:
         raise ConsumerConfigError(f"{name} must be a string or a list of strings")
     if not parts:
         raise ConsumerConfigError(f"{name} must not be empty")
-    return tuple(_text(part, f"{name} arg") for part in parts)
+    # `_text` returns None only for a None element. That legacy behaviour is
+    # preserved verbatim here (the cast keeps the declared tuple[str, ...]
+    # contract); tightening it into an explicit error is tracked separately.
+    return tuple(cast(str, _text(part, f"{name} arg")) for part in parts)
 
 
 def _enum(value: Any, name: str, allowed: Sequence[str], default: str) -> str:
@@ -1083,12 +1086,12 @@ def _parse_app(value: Any) -> AppConfig:
     if value is None:
         return AppConfig(mode=DEFAULT_APP)
     if isinstance(value, str):
-        mode = value.strip()
-        if mode not in APP_MODES:
+        str_mode = value.strip()
+        if str_mode not in APP_MODES:
             raise ConsumerConfigError(
                 f"app must be one of {', '.join(APP_MODES)} or a mapping"
             )
-        return AppConfig(mode=mode)
+        return AppConfig(mode=str_mode)
     mapping = _mapping(value, "app")
     _reject_unknown(
         mapping,

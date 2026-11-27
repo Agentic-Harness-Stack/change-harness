@@ -350,10 +350,10 @@ def parse_reviewer_output(document: str | Mapping[str, Any] | list[Any]) -> Revi
             ) from exc
         return parse_reviewer_output(parsed)
     if isinstance(document, list):
-        findings = tuple(_json_finding(item) for item in document)
+        json_findings = tuple(_json_finding(item) for item in document)
         return ReviewerOutput(
-            verdict=_verdict_from_findings(findings),
-            findings=findings,
+            verdict=_verdict_from_findings(json_findings),
+            findings=json_findings,
             format="json",
         )
     if not isinstance(document, Mapping):
@@ -386,14 +386,14 @@ def parse_reviewer_output(document: str | Mapping[str, Any] | list[Any]) -> Revi
         raw_findings = document.get("findings", [])
         if not isinstance(raw_findings, list):
             raise ReviewerOutputError("findings must be a list")
-        findings = tuple(_json_finding(item) for item in raw_findings)
+        document_findings = tuple(_json_finding(item) for item in raw_findings)
         if "verdict" in document and document["verdict"] is not None:
             verdict = _normalize_verdict(document["verdict"])
         else:
-            verdict = _verdict_from_findings(findings)
+            verdict = _verdict_from_findings(document_findings)
         return ReviewerOutput(
             verdict=verdict,
-            findings=findings,
+            findings=document_findings,
             comments=_comments(document),
             format="json",
         )

@@ -255,9 +255,11 @@ def _run_doctor(args: argparse.Namespace) -> int:
     token = os.environ.get(args.token_env)
     module = _load_script("doctor")
     # scripts/doctor.py is gate-pinned; override its checkout root for the
-    # consumer instead of editing the pinned script.
-    previous_root = module.REPO_ROOT
-    module.REPO_ROOT = root
+    # consumer instead of editing the pinned script. The module is loaded
+    # dynamically, so getattr/setattr express the same runtime behaviour
+    # without mypy assuming ModuleType has a REPO_ROOT attribute.
+    previous_root = getattr(module, "REPO_ROOT")
+    setattr(module, "REPO_ROOT", root)
     try:
         result = module.run_doctor(
             repo,
@@ -267,7 +269,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
             token_env=args.token_env,
         )
     finally:
-        module.REPO_ROOT = previous_root
+        setattr(module, "REPO_ROOT", previous_root)
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
@@ -592,7 +594,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "runtime":
         try:
-            result = run_runtime(
+            runtime_result = run_runtime(
                 args.runtime_command,
                 out=args.out,
                 cwd=args.cwd,
@@ -603,8 +605,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (OSError, ValueError) as exc:
             print(json.dumps({"ok": False, "error": str(exc)}))
             return 2
-        print(json.dumps({"ok": True, "passed": result["passed"], "out": str(args.out)}, indent=2))
-        return 0 if result["passed"] else 1
+        print(json.dumps({"ok": True, "passed": runtime_result["passed"], "out": str(args.out)}, indent=2))
+        return 0 if runtime_result["passed"] else 1
 
     if args.command == "bootstrap":
         return _run_bootstrap(args)
@@ -632,7 +634,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "why":
         try:
-            result = explain_decision(
+            why_result = explain_decision(
                 args.change,
                 policy_path=args.policy,
                 bundle_path=args.bundle,
@@ -648,12 +650,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             failed = error_document("why", str(exc))
             print(json.dumps(failed, indent=2, sort_keys=True))
             return 2
-        print(json.dumps(result, indent=2, sort_keys=True))
-        return int(result["exit_code"])
+        print(json.dumps(why_result, indent=2, sort_keys=True))
+        return int(why_result["exit_code"])
 
     if args.command == "observe":
         try:
-            result = observe_repo(
+            observe_result = observe_repo(
                 args.repo,
                 policy_path=args.policy,
                 profile_path=args.profile,
@@ -664,8 +666,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             failed = error_document("observe", str(exc))
             print(json.dumps(failed, indent=2, sort_keys=True))
             return 2
-        print(json.dumps(result, indent=2, sort_keys=True))
-        return int(result["exit_code"])
+        print(json.dumps(observe_result, indent=2, sort_keys=True))
+        return int(observe_result["exit_code"])
 
     if args.command == "self-review":
         try:
@@ -676,12 +678,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             if not isinstance(payload, list):
                 raise ValueError("commits file must be a JSON list or {\"commits\": [...]}")
             reviewers = [r.strip() for r in args.reviewers.split(",") if r.strip()]
-            report = check_self_review(payload, reviewers, agent_map)
+            review_report = check_self_review(payload, reviewers, agent_map)
         except (OSError, ValueError) as exc:
             failed = error_document("self-review", str(exc))
             print(json.dumps(failed, indent=2, sort_keys=True))
             return 2
-        document = report.as_dict()
+        document = review_report.as_dict()
         if args.out:
             args.out.write_text(
                 json.dumps(document, indent=2, sort_keys=True) + "\n",

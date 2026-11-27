@@ -198,6 +198,24 @@ class VerificationReportGateTests(unittest.TestCase):
 
         self.assertTrue(any("profile_digest" in error for error in errors), errors)
 
+    def test_phase_mismatch_names_the_offending_phase(self) -> None:
+        # Regression guard for the loop-variable rename in validate_report:
+        # the error must name `required`, not a stale `failed` from the loop
+        # above it.
+        report = self.build()
+        report["required"] = ["__mismatch_phase__"]
+
+        errors = self.validate(report)
+
+        self.assertTrue(
+            any("required phases do not match the profile plan" in error for error in errors),
+            errors,
+        )
+        self.assertFalse(
+            any("failed phases do not match the profile plan" in error for error in errors),
+            errors,
+        )
+
     def test_malformed_report_is_rejected(self) -> None:
         for document in ({}, [], "not-a-report", {"schema": REPORT_SCHEMA}):
             with self.subTest(document=document):
