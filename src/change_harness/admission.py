@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from .artifact import ArtifactManifest
 from .attestation import (
@@ -208,10 +208,12 @@ def _run_quorum(
     if failures:
         return None, failures
     # All three are now known-good; narrow for the type checker without changing
-    # runtime behaviour.
-    assert isinstance(quorum_policy, QuorumPolicy)
-    assert isinstance(registry, SeatRegistry)
-    assert callable(signature_verifier)
+    # runtime behaviour. ``cast`` is static only: the guards above already
+    # enforce the same invariants at runtime (``assert`` would be stripped by
+    # ``python -O``, see tests/test_no_runtime_asserts.py).
+    quorum_policy = cast(QuorumPolicy, quorum_policy)
+    registry = cast(SeatRegistry, registry)
+    signature_verifier = cast(Callable[[Attestation], bool], signature_verifier)
 
     required_seats = max(quorum_policy.required_seats, role_plan.required_reviewers)
     policy = replace(quorum_policy, required_seats=required_seats)
