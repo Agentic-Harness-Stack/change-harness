@@ -154,3 +154,8 @@ Trusted provenance: signed evidence now rebuilds producer/verifier/execution/sub
 
 Admission shadow binding: when evidence carries an admission shadow, the signed permit carries its canonical digest and ok flag; verify requires a matching digest and a passing admission. Admission remains non-authorizing and never permits a merge.
 Expected test IDs wired into trusted tests; admission authority bound into permit; R1 profile defined but ceiling remains R0.
+
+## Verdict self-proof fix (2026-11-27)
+
+`verdict.yml` now verifies the presenting job's own OIDC claims instead of
+forwarding its token as if it belonged to the audited evidence run. See #315.
