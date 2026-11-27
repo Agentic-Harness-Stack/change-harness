@@ -104,6 +104,32 @@ jobs:
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         run: |
           python3 scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --baseline merge-base --out "$RUNNER_TEMP/subject-evidence.json"
+      - name: Bind base_sha to the merge-base
+        env:
+          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          SUBJECT: ${{ runner.temp }}/subject-evidence.json
+        run: |
+          # Under the merge-base baseline .base_sha is the merge-base commit,
+          # not the PR base sha, so the verify job cannot pin it by comparison.
+          # The verify job must not touch git objects at all (see
+          # tests/test_trusted_evidence.py::VerdictWorkflowBoundaryTests).
+          # Bind it here instead, where the full history and both commits are
+          # already present: a forged artifact that names some other ancestor
+          # would otherwise slip past the file-count check whenever the counts
+          # happen to match.
+          SUBJECT_BASE=$(jq -r '.base_sha // empty' "$SUBJECT")
+          if [ -z "$SUBJECT_BASE" ]; then
+            echo "subject evidence baseline commit is missing"; exit 1
+          fi
+          EXPECTED_MERGE_BASE=$(git merge-base "$BASE" "$HEAD")
+          if [ -z "$EXPECTED_MERGE_BASE" ]; then
+            echo "no merge-base for $BASE and $HEAD"; exit 1
+          fi
+          if [ "$EXPECTED_MERGE_BASE" != "$SUBJECT_BASE" ]; then
+            echo "subject evidence base_sha is not merge-base(base, head): $SUBJECT_BASE vs $EXPECTED_MERGE_BASE"
+            exit 1
+          fi
       - name: Resolve risk and head tree for verification
         id: verify_inputs
         env:
@@ -283,31 +309,6 @@ jobs:
           fi
           if [ -z "$SUBJECT_BASE" ]; then
             echo "subject evidence baseline commit is missing"
-            exit 1
-          fi
-          # Reachability is now a stated precondition, not a lucky one. A full
-          # clone happens to carry PR heads via their upstream branch refs, but
-          # that disappears if the branch is deleted, the head lives on a fork,
-          # or the refspec is narrowed. Fetch both commits explicitly, the way
-          # the `test` job already does, so `git merge-base` below is guaranteed
-          # to have its objects.
-          git fetch --no-tags --force origin "$SUBJECT_BASE_INPUT" "$PR_HEAD"
-          if [ "$(git cat-file -t "$SUBJECT_BASE_INPUT")" != "commit" ] \
-            || [ "$(git cat-file -t "$PR_HEAD")" != "commit" ]; then
-            echo "PR base/head not reachable for the merge-base binding"
-            exit 1
-          fi
-          # Under the merge-base baseline nothing above pins `.base_sha`: it only
-          # has to be non-empty. Recompute the merge-base here and require the
-          # evidence to name exactly that commit, so a forged base cannot pick a
-          # different parent (and therefore a different file set) for the diff.
-          EXPECTED_MERGE_BASE=$(git merge-base "$SUBJECT_BASE_INPUT" "$PR_HEAD")
-          if [ "$EXPECTED_MERGE_BASE" != "$SUBJECT_BASE" ]; then
-            echo "subject evidence base_sha is not merge-base(base, head): $SUBJECT_BASE vs $EXPECTED_MERGE_BASE"
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor "$SUBJECT_BASE" "$PR_HEAD"; then
-            echo "subject evidence base_sha is not an ancestor of the PR head"
             exit 1
           fi
           LOGICAL_FILES=$(jq '.files | length' "$SUBJECT")
