@@ -272,35 +272,88 @@ class LedgerIntegrityTests(unittest.TestCase):
         self.assertTrue(any("second terminal" in error for error in errors), errors)
 
     def test_cli_exit_codes(self) -> None:
-        builder = LedgerBuilder()
-        builder.add("CONSUMED")
-        builder.add("MERGED", consumed_seq=1)
+        # --repo is mandatory now, so the happy path needs a real git anchor.
         with tempfile.TemporaryDirectory() as tmp:
-            good = Path(tmp) / "events.jsonl"
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            git(repo, "init", "-q", "-b", "main")
+            git(repo, "config", "user.email", "tests@example.invalid")
+            git(repo, "config", "user.name", "Ledger Tests")
+            (repo / "file.txt").write_text("one\n", encoding="utf-8")
+            git(repo, "add", ".")
+            git(repo, "commit", "-q", "-m", "one")
+            sha = git(repo, "rev-parse", "HEAD")
+            tree = git(repo, "rev-parse", "HEAD^{tree}")
+            anchor = ["--repo", str(repo), "--branch", "main"]
+
+            builder = LedgerBuilder()
+            builder.add("CONSUMED", result_tree_sha=tree)
+            builder.add(
+                "MERGED",
+                consumed_seq=1,
+                result_tree_sha=tree,
+                merge_commit_sha=sha,
+            )
+            good = root / "events.jsonl"
             good.write_bytes(builder.text.encode("utf-8"))
             ok = subprocess.run(
-                [sys.executable, str(SCRIPT), "--events", str(good)],
+                [sys.executable, str(SCRIPT), "--events", str(good), *anchor],
                 capture_output=True,
                 text=True,
                 check=False,
             )
             self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
-            bad = Path(tmp) / "bad.jsonl"
+            self.assertIn('"anchors": "checked"', ok.stdout)
+            bad = root / "bad.jsonl"
             bad.write_bytes(builder.text.replace("MERGED", "BROKEN", 1).encode("utf-8"))
             failed = subprocess.run(
-                [sys.executable, str(SCRIPT), "--events", str(bad)],
+                [sys.executable, str(SCRIPT), "--events", str(bad), *anchor],
                 capture_output=True,
                 text=True,
                 check=False,
             )
             self.assertEqual(failed.returncode, 1)
             missing = subprocess.run(
-                [sys.executable, str(SCRIPT), "--events", str(Path(tmp) / "absent.jsonl")],
+                [sys.executable, str(SCRIPT), "--events", str(root / "absent.jsonl"), *anchor],
                 capture_output=True,
                 text=True,
                 check=False,
             )
             self.assertEqual(missing.returncode, 2)
+            # A chain check without git anchors must not even start.
+            no_repo = subprocess.run(
+                [sys.executable, str(SCRIPT), "--events", str(good)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(no_repo.returncode, 2)
+            self.assertIn("--repo", no_repo.stderr)
+
+    def test_forged_signature_is_rejected_by_the_chain_check(self) -> None:
+        """A claimed signature with alg=none must not become a trust path."""
+        from change_harness.ledger import signature_shape_errors
+
+        self.assertEqual(
+            signature_shape_errors(
+                {"key_id": "ledger-key-1", "alg": "ed25519", "sig": "AAAA"}
+            ),
+            [],
+        )
+        for forged in (
+            {"key_id": "attacker", "alg": "none", "sig": "AAAA"},
+            {"key_id": "attacker", "alg": "ed25519", "sig": ""},
+            {"key_id": "attacker", "alg": "ed25519", "sig": "AAAA", "extra": 1},
+            "ed25519:AAAA",
+        ):
+            with self.subTest(forged=forged):
+                self.assertTrue(signature_shape_errors(forged))
+
+        builder = LedgerBuilder()
+        builder.add("CONSUMED", signature={"key_id": "k", "alg": "none", "sig": "AAAA"})
+        errors, _ = check_ledger_text(builder.text)
+        self.assertTrue(any("signature.alg" in error for error in errors), errors)
 
 
 if __name__ == "__main__":

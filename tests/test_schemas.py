@@ -186,6 +186,29 @@ class SchemaTests(unittest.TestCase):
             self.assertEqual(document["type"], "object")
             self.assertIn("title", document)
 
+    def test_ledger_event_signature_slot_rejects_forgeries(self) -> None:
+        """The optional ledger signature slot must not accept alg=none.
+
+        The slot is optional (legacy events are unsigned), but a document
+        that does claim a signature has to name a real algorithm/key. An
+        unconstrained alg string would recreate the in-band signature hole
+        the permit/evidence schemas had.
+        """
+        subschema = load_schema("ledger-event.schema.json")["properties"]["signature"]
+        self.assertNotIn("signature", load_schema("ledger-event.schema.json")["required"])
+        validate(
+            {"key_id": "ledger-key-1", "alg": "ed25519", "sig": "AAAA"},
+            subschema,
+        )
+        for forged in (
+            {"key_id": "k", "alg": "none", "sig": "AAAA"},
+            {"key_id": "k", "alg": "ed25519"},
+            {"key_id": "k", "alg": "ed25519", "sig": "AAAA", "extra": 1},
+        ):
+            with self.subTest(forged=forged):
+                with self.assertRaises(ValidationError):
+                    validate(forged, subschema)
+
     def test_in_band_signatures_are_not_a_trust_input(self) -> None:
         """A forged in-band signature must never satisfy the schema.
 
