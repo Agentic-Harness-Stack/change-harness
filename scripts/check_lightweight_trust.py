@@ -27,6 +27,10 @@ from typing import Any, Callable
 
 POLICY_SCHEMA = "change-harness/lightweight-policy/v0.1"
 
+# Must equal MAX_PERMIT_TTL_SECONDS in gate/github/merge_pr.mjs; the lightweight
+# policy carries the same ceiling the old trust-policy.json used to pin.
+MAX_PERMIT_TTL_SECONDS = 600
+
 Runner = Callable[..., Any]
 
 
@@ -216,6 +220,16 @@ def _validate_boundary_allowlist(
     return approved_ids == _boundary_case_ids(root)
 
 
+def _validate_permit_ttl(document: dict[str, Any]) -> bool:
+    """Bind the permit TTL ceiling to the value the merger enforces."""
+
+    constraints = document.get("constraints")
+    if not isinstance(constraints, dict):
+        return False
+    value = constraints.get("max_permit_ttl_seconds")
+    return value == MAX_PERMIT_TTL_SECONDS
+
+
 def evaluate_policy(
     *,
     root: Path,
@@ -297,6 +311,7 @@ def evaluate_policy(
 
     checks["external-tests-shape"] = _validate_external_tests(root, document)
     checks["boundary-allowlist-shape"] = _validate_boundary_allowlist(root, document, moment)
+    checks["permit-ttl"] = _validate_permit_ttl(document)
 
     failed = sorted(name for name, ok in checks.items() if not ok)
     result: dict[str, Any] = {
