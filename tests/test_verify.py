@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from change_harness.verify import (
@@ -15,7 +16,13 @@ from change_harness.verify import (
     verify_files,
 )
 
-from helpers import (
+# `python -m unittest tests.test_<name>` loads this module as part of the
+# `tests` package, where `tests/` is not on sys.path. This bounded
+# bootstrap lets the shared `helpers` module resolve in BOTH discovery
+# and package-style runs. See #317 for the layering change that would
+# remove it entirely.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from helpers import (  # noqa: E402
     add_complete_admission,
     make_admission,
     make_bundle,

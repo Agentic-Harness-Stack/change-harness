@@ -7,7 +7,10 @@ remaining cross-import as an explicit, shrink-only exception.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -72,24 +75,60 @@ class HelpersContractTests(unittest.TestCase):
                 self.assertNotIn("from test_verify import", text)
                 self.assertNotIn("import test_verify", text)
 
-    def test_sys_path_bootstrap_is_bounded(self) -> None:
-        # `python -m unittest tests.test_runtime -v` (the CI `test` job and
-        # `make runtime`) loads the module as part of the `tests` package,
-        # where `tests/` is NOT on sys.path. One explicit bootstrap per former
-        # importer is still required for `helpers` to resolve in that mode.
-        # Ratchet it: exactly one, pointing at the tests directory, so the
+    def _helpers_importers(self) -> list[tuple[str, str]]:
+        importers: list[tuple[str, str]] = []
+        for path in sorted(TESTS.glob("test_*.py")):
+            text = path.read_text(encoding="utf-8")
+            if re.search(r"^\s*from helpers import", text, re.MULTILINE):
+                importers.append((path.name, text))
+        return importers
+
+    def test_every_helpers_importer_has_one_bounded_bootstrap(self) -> None:
+        # `python -m unittest tests.test_<name>` loads a module as part of the
+        # `tests` package, where `tests/` is NOT on sys.path. Every module that
+        # imports `helpers` therefore needs exactly one bootstrap, placed
+        # *before* the import, pointing at the tests directory. Ratchet the
+        # whole importer set instead of a hand-maintained allowlist: a new
+        # importer that forgets the bootstrap fails here immediately, and the
         # workaround cannot spread or multiply. Removing it entirely is part
         # of the #317 layering work.
-        bounded = (
-            "test_cli_why_observe.py",
-            "test_permit_issue_audit.py",
-            "test_runtime.py",
-        )
-        for name in bounded:
+        importers = self._helpers_importers()
+        self.assertTrue(importers, "no helpers importers found")
+        for name, text in importers:
             with self.subTest(name=name):
-                text = (TESTS / name).read_text(encoding="utf-8")
-                self.assertEqual(text.count("sys.path.insert"), 1)
+                self.assertEqual(
+                    text.count("sys.path.insert"), 1,
+                    "%s must have exactly one bounded bootstrap" % name,
+                )
                 self.assertIn("resolve().parent", text)
+                self.assertLess(
+                    text.index("sys.path.insert"),
+                    text.index("from helpers import"),
+                    "%s bootstrap must precede the helpers import" % name,
+                )
+
+    def test_helpers_importers_are_importable_as_package_modules(self) -> None:
+        # Static shape checks are not enough: prove the package-style import
+        # that CI uses (`python -m unittest tests.test_runtime -v`) also works
+        # for every other helpers consumer. A missing bootstrap surfaces here
+        # as a real ModuleNotFoundError instead of a silent gap.
+        env = dict(os.environ)
+        env["PYTHONPATH"] = (
+            str(REPO / "src") + os.pathsep + env.get("PYTHONPATH", "")
+        )
+        for name, _text in self._helpers_importers():
+            module = "tests." + name[: -len(".py")]
+            with self.subTest(module=module):
+                result = subprocess.run(
+                    [sys.executable, "-c",
+                     "import importlib; importlib.import_module(%r)" % module],
+                    cwd=REPO, env=env, capture_output=True, text=True,
+                )
+                self.assertEqual(
+                    result.returncode, 0,
+                    "%s failed package-style import:\n%s" % (
+                        module, result.stderr),
+                )
 
     def test_known_exception_is_still_real(self) -> None:
         # Ratchet: if phase 2 removes the last cross-import, this fails on
