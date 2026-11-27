@@ -1,28 +1,133 @@
 # Repository layout boundaries
 
-Change Harness uses directory boundaries to make authority visible. This note records the
-first layout slice; ADR 0001 remains the long-term target.
+Change Harness uses directory boundaries to make authority visible. This note is
+the **current, machine-checked contract** for the polyglot tree; ADR 0001
+remains the long-term target. `tests/test_layout_contract.py` enforces the two
+tables below, so a new top-level directory or a new workflow cannot land
+without a contract row. Structural gate invariants (admission-test location,
+C0 classification) live separately in `tests/test_repository_layout.py`.
 
-| Path | Role | Owner / risk |
+## Runtime map
+
+Three runtimes coexist by design; each directory declares its own in the
+contract table.
+
+| Runtime | Where | Toolchain / entrypoint |
 |---|---|---|
-| `src/change_harness/` | Installable package, CLI, verifier, and application code. | Product source; C0 modules are listed explicitly in policy. |
-| `gate/admission-tests/` | Main-controlled admission tests (historically "hidden tests") executed by the verdict workflow against the PR head. | C0; never PR-editable `tests/`. |
-| `gate/github/` | Production Node merge gate, its package manifest, and its tests. | C0; pinned by `root/gates.lock`. |
-| `scripts/` | Pinned CI, gate, and root entrypoints. The flat layout is temporary until behavior extraction lands. | C0. |
-| `integrations/` | One manifest per third-party project, indexing its adapter, upstream pin, conformance, tools, examples, and docs. Never code and never authority. | R2 metadata; authority is always `none`. |
-| `tools/` | Developer and adopter utilities such as `r1` and `gh_aw`. Production gate code must not live here. | Non-gate workspace. |
-| `tests/` | PR-editable unit, contract, integration, and workflow tests. | R1; never the hidden oracle. |
-| `spec/` | Machine-readable contracts and conformance fixtures. | C0. |
-| `root/` | Root-owned trust anchors, authority, policy, and gate pins. | C0. |
+| Python 3.11 + 3.12 | `src/`, `scripts/*.py`, `tests/`, `tools/`, `gate/admission-tests/`, `upstream/` | `pyproject.toml` (`requires-python >=3.12`), CI matrix in `ci.yml`, `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
+| Node ESM (no package manager) | `gate/github/*.mjs`, `gate/github/tests/*.test.mjs`, `scripts/root_decrypt_key.mjs`, `scripts/root_keygen.mjs` | `node --test`; **zero third-party dependencies** (see below) |
+| PowerShell | `scripts/root_ceremony.ps1`, `scripts/root_sign_grants.ps1`, `scripts/root_sign_policy.ps1` | Offline root ceremony only; never executed in CI |
+
+The mixed runtime is intentional and bounded: Node owns the GitHub merge gate,
+PowerShell owns the offline key ceremony, Python owns everything else.
+`scripts/` is still a flat mix of `.py` / `.ps1` / `.mjs`; isolating the
+non-Python ceremony scripts into `scripts/ceremony/` is a later phase, because
+two of the `.mjs` files are inside `GATE_SCRIPT_FILES` and moving any pinned
+file needs a root `root/gates.lock` regeneration.
+
+## Top-level directory contract
+
+Every tracked top-level directory has exactly one row. `Pinned` records whether
+files under the path are digest-pinned by `root/gates.lock` — pinning is
+**file-level**, via the explicit `GATE_SCRIPT_FILES` / `GATE_WORKFLOW_FILES`
+tuples in `scripts/check_trust_policy.py`, not a blanket directory rule. The
+`Risk` column follows `policies/change-harness.policy.json`; unmatched paths
+fall back to `default_risk: C0`.
+
+| Path | Role | Runtime | Risk / owner | Pinned | Verification entrypoint |
+|---|---|---|---|---|---|
+| `.github/` | CI workflows, issue/PR templates, `CODEOWNERS`, dependabot config. | YAML | C0; root principal | Yes — all 8 workflows via `gate_workflows_digest` | `python3 scripts/check_workflow_boundaries.py --root . --environment admission` |
+| `deploy/` | Deployment assets (systemd unit + README). | Config / Markdown | C0 by default | No | Manual review; no CI job |
+| `docs/` | Design contracts, ADRs, RFCs, reviews, reports, operations notes, plan. | Markdown / JSON | R0 (`**/*.md`); `docs/design/**` is R3 | No | `tests.test_docs_layout` (zero broken links, no duplicate dirs) |
+| `examples/` | Example consumer configs and manifests; documentation only, never authority. | JSON / YAML / Markdown | R0 for Markdown | No | No CI entrypoint; consumed by hand |
+| `gate/` | Main-controlled gate: `gate/admission-tests/` (Python hidden oracle) and `gate/github/` (Node merge/verdict gate + tests). | Python + Node ESM | C0; root principal | Yes — all 8 files under `gate/` are in `GATE_SCRIPT_FILES` | `node --test gate/github/tests/*.test.mjs` (manual; see Node gate boundaries) |
+| `integrations/` | One manifest per third-party project; indexes adapter, upstream pin, conformance, tools, examples, docs. Never code, never authority. | JSON / Markdown | R2 metadata; authority `none` | No | Schema tests in `tests/` |
+| `policies/` | Risk classification policy and trust inputs consumed by the gate. | JSON / Markdown | C0; root principal | No — read at runtime, not digest-pinned | `scripts/policy_parity.py` |
+| `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | C0; root principal | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
+| `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal, never PR-editable | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
+| `scripts/` | Pinned CI, gate and root entrypoints; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | C0; root principal | Yes — 43 `.py` + 2 `.mjs` are in `GATE_SCRIPT_FILES`; the 3 `.ps1` ceremony scripts are not | `python3 -P -m unittest discover -s tests` |
+| `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — 6 schema digests in the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
+| `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: 21 modules in `GATE_SCRIPT_FILES` (C0), 7 on `GATE_R2_ALLOWLIST`, the rest R2 under policy | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
+| `tests/` | PR-editable unit, contract, integration and workflow tests. Never the hidden oracle. | Python | R1; PR authors | No | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
+| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard). Production gate code must not live here. | Python / Markdown | Non-gate workspace | No — deliberately outside `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .` |
+| `upstream/` | Upstream pin, registry and conformance checker. | Python / JSON / YAML | C0; root principal | No | `python3 upstream/upstream_check.py` |
+
+Top-level files are not directories but still carry authority:
+`Makefile`, `pyproject.toml`, `SECURITY.md`, `.gitattributes`, `.editorconfig`,
+`.pre-commit-config.yaml`, `ruff.toml`, `mypy.ini` are C0 or toolchain inputs;
+`README.md`, `README.zh-CN.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
+`GOVERNANCE.md`, `MAINTAINERS.md`, `CODE_OF_CONDUCT.md`, `LICENSE` are
+documentation (R0). `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
+`uv.lock`, `requirements*.txt` are listed as **both C0 and dependency_paths** —
+adding one is not a neutral formatting change.
+
+## Workflow index
+
+Eight workflows; the four `change-harness-*.yml` files are reusable
+(`workflow_call`) and are called by consumer repositories pinned to a SHA.
+There is deliberately no in-repo `uses:` reference to them — consumers check
+out `.change-harness/` and pass `--reusable-sha` themselves. `verdict.yml` is
+the only `workflow_run` workflow and is triggered by a completed
+`evidence.yml` run.
+
+| Workflow | Trigger | Required check | Role |
+|---|---|---|---|
+| `ci.yml` | `pull_request`, `push(main)` | `test`, `test-311`, `ledger-integrity` (main protection ruleset) | Full Python suite, 3.11 matrix, ledger chain, clean-env package install, ceremony dry run, trust policy check |
+| `evidence.yml` | `pull_request` | No | Builds the raw evidence artifact consumed by `verdict.yml` |
+| `policy-shadow.yml` | `pull_request` | No | Advisory policy shadow / parity comparison |
+| `verdict.yml` | `workflow_run` (`evidence` completed) | Publishes `change-harness/verdict` | Privileged adjudication: `inspect` -> `test` -> `verify` -> `merge`; publishes the check via `gate/github/check_run.mjs` |
+| `change-harness-pr.yml` | `workflow_call` | No | Reusable preflight for consumer PRs |
+| `change-harness-verify.yml` | `workflow_call` | No | Reusable verification stage |
+| `change-harness-verdict.yml` | `workflow_call` | No | Reusable verdict stage (also publishes the advisory `change-harness/verdict`) |
+| `change-harness-enforce.yml` | `workflow_call` | No | Reusable enforce stage: `inspect` -> `test` -> `verify` -> `merge` |
+
+The `main protection` ruleset additionally requires linear history and strict
+up-to-date branches; `ledger protection` guards the ledger branch. Adding a
+workflow changes `gate_workflows_digest` and needs a root pin regeneration.
+
+## Node gate boundaries
+
+The Node gate is a **zero-dependency ES module**, not an under-managed package:
+
+- Every import in `gate/github/*.mjs` and `gate/github/tests/*.test.mjs` is
+  either a `node:*` builtin or a relative path. `gate/github/package.json`
+  declares no `dependencies` / `devDependencies` / `optionalDependencies` /
+  `peerDependencies`.
+- `gate/github/package.json` has a single `test` script:
+  `node --test tests/merge_pr.test.mjs tests/verify_oidc.test.mjs`. Both
+  targets exist. `tests/test_layout_contract.py` locks all three facts.
+- Therefore **no lockfile is correct here**. `package-lock.json`,
+  `pnpm-lock.yaml` and `yarn.lock` are C0 + `dependency_paths` in the policy;
+  committing an empty one would enlarge the C0 surface and add a digest-pinned
+  file with no reproducibility benefit. The original ticket's "no lockfile"
+  item is a false positive and is closed as such.
+- The real gap is that these tests are **manual only**: no CI job runs
+  `node --test`. At the walkthrough baseline (`e979a90`) the ticket cited 53
+  cases; a fresh run on Node 22.13.1 reports **52 passing**. Adding a CI job
+  touches `.github/workflows/**` (C0) and needs the `workflow` OAuth scope,
+  so it stays staged rather than being faked with a local-only script.
 
 ## Rules
 
-- The admission tests are a main-controlled gate control, not an ordinary test suite. They live under
-  `gate/admission-tests/` so `unittest discover -s tests` cannot include them. "Hidden tests"
-  remains the historical term for the same control.
-- Gate files under `gate/**` are pinned. Do not add documentation or unpinned files there;
-  put boundary notes in `docs/`.
-- Moving gate files, editing the verdict workflow, and regenerating `root/gates.lock` must land
-  in one change. A split change leaves the gate pin stale.
-- `scripts/{ci,ops/root,dev}` and `tests/{unit,contract,integration,...}` are later destinations,
-  not empty placeholders. Create each directory only when a real target moves there.
+- The admission tests are a main-controlled gate control, not an ordinary test
+  suite. They live under `gate/admission-tests/` so `unittest discover -s tests`
+  cannot include them. "Hidden tests" remains the historical term for the same
+  control.
+- Gate files under `gate/**` are pinned. Do not add documentation or unpinned
+  files there; put boundary notes in `docs/`.
+- Moving gate files, editing the verdict workflow, and regenerating
+  `root/gates.lock` must land in one change. A split change leaves the gate pin
+  stale.
+- **Pins are live bindings over a file set, not a snapshot of one tree.**
+  `gate_scripts_digest` and `gate_workflows_digest` are computed with
+  `directory_digest` over `GATE_SCRIPT_FILES` / `GATE_WORKFLOW_FILES`. When
+  several agents work in parallel, a pin computed on one tree is invalidated by
+  any concurrent change to a pinned file. Recompute **both** digests on the
+  final merged tree and require `check_trust_policy ok:true` immediately before
+  merging; a clean text merge of `root/gates.lock` is not sufficient.
+- `scripts/{ci,ops/root,dev}` and `tests/{unit,contract,integration,...}` are
+  later destinations, not empty placeholders. Create each directory only when
+  a real target moves there.
+- Every new top-level directory or `.github/workflows/*.yml` file must add its
+  contract row in this document in the same change; the layout test fails
+  otherwise.
