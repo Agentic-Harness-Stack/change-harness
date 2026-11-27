@@ -135,12 +135,18 @@ def _patch(repo: Path, base: str, head: str) -> bytes:
     return _git(repo, "diff", "--binary", "--no-ext-diff", base, head)
 
 
-def resolve_baseline(repo: Path | str, base: str, head: str, mode: str) -> str:
+def resolve_baseline(
+    repo: Path | str, base: str, head: str, mode: str, base_sha: str | None = None
+) -> str:
     """Return the commit the diff must be taken against, or fail closed.
 
     ``mode="given"`` returns ``base`` itself (legacy behaviour).
     ``mode="merge-base"`` returns ``git merge-base base head`` so only the PR's
     own commits count.
+
+    ``base_sha`` is the already-resolved commit id for ``base``. Callers that
+    have just run :func:`resolve_commit` pass it so this function does not
+    resolve ``base`` a second time; callers that have not may omit it.
 
     A merge-base that cannot be resolved is an error, never a silent fallback to
     ``base``: falling back would silently reintroduce the stale-base over-count
@@ -150,7 +156,10 @@ def resolve_baseline(repo: Path | str, base: str, head: str, mode: str) -> str:
     if mode not in BASELINE_MODES:
         raise SubjectEvidenceError(f"unknown baseline mode: {mode!r}")
     repo_path = Path(repo)
-    base_sha = resolve_commit(repo_path, base)
+    if base_sha is None:
+        base_sha = resolve_commit(repo_path, base)
+    elif not _SHA_RE.fullmatch(base_sha):
+        raise SubjectEvidenceError(f"not a commit: {base_sha!r}")
     if mode == "given":
         return base_sha
     head_sha = resolve_commit(repo_path, head)
@@ -183,7 +192,8 @@ def build_subject_evidence(
 
     repo_path = Path(repo)
     base_input_sha = resolve_commit(repo_path, base)
-    base_sha = resolve_baseline(repo_path, base, head, baseline)
+    # ``base`` was just resolved; reuse it instead of resolving it twice.
+    base_sha = resolve_baseline(repo_path, base, head, baseline, base_sha=base_input_sha)
     head_sha = resolve_commit(repo_path, head)
     tree_sha = resolve_tree(repo_path, head_sha)
     files = parse_name_status(_name_status(repo_path, base_sha, head_sha))

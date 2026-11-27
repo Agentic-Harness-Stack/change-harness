@@ -281,6 +281,19 @@ jobs:
             echo "subject evidence baseline commit is missing"
             exit 1
           fi
+          # Under the merge-base baseline nothing above pins `.base_sha`: it only
+          # has to be non-empty. Recompute the merge-base here and require the
+          # evidence to name exactly that commit, so a forged base cannot pick a
+          # different parent (and therefore a different file set) for the diff.
+          EXPECTED_MERGE_BASE=$(git merge-base "$SUBJECT_BASE_INPUT" "$PR_HEAD")
+          if [ "$EXPECTED_MERGE_BASE" != "$SUBJECT_BASE" ]; then
+            echo "subject evidence base_sha is not merge-base(base, head): $SUBJECT_BASE vs $EXPECTED_MERGE_BASE"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$SUBJECT_BASE" "$PR_HEAD"; then
+            echo "subject evidence base_sha is not an ancestor of the PR head"
+            exit 1
+          fi
           LOGICAL_FILES=$(jq '.files | length' "$SUBJECT")
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '.changed_files')
           if [ "$LOGICAL_FILES" -ne "$CHANGED_FILES" ] || [ "$LOGICAL_FILES" -ge 3000 ]; then
