@@ -41,6 +41,12 @@ bootstrap = ["PyNaCl>=1.5"]
 # uploader signs anything, and a consumer install must not pull in a signer.
 # Leaving it out of this extra is what made every CI run report 26 skipped
 # cases, which the gate reads as a skipped (not passed) suite.
+#
+# ``ruff`` gates one lint-clean check (``skipUnless(which("ruff"))``). It is kept
+# out of this extra on purpose: each package here becomes a network dependency
+# of the merge gate, and the CI evidence run deliberately installs only what the
+# suite cannot run without. That single static skip is declared, not an
+# environment gap.
 test = ["PyNaCl>=1.5"]
 # Developer tooling is intentionally not pinned here. Use the base package plus
 # the standard-library tests, or install your own linter/type checker separately.
