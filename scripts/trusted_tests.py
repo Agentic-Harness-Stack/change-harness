@@ -54,6 +54,27 @@ _PYTHON_EXECUTABLE = re.compile(
     r"^(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.exe)?$", re.IGNORECASE
 )
 
+# The setup hook is the consumer's own install step. It runs in the same
+# sanitized, key-free environment as the tests, so it may use a package manager
+# (`python -m pip`, `uv`, `pip install -e .`) but may never be an arbitrary
+# program: accepting a shell or a bare script path would let the profile run
+# code in the trusted step before the manifest is even built.
+_SETUP_EXECUTABLES = _PYTHON_EXECUTABLE
+# After the interpreter the first argument must name an installer/tool. Listing
+# them explicitly keeps the accepted surface small and auditable.
+_SETUP_MODULES = (
+    "pip",
+    "uv",
+    "poetry",
+    "pdm",
+    "hatch",
+    "pipx",
+    "build",
+    "tox",
+    "nox",
+)
+_STDERR_TAIL_LIMIT = 4000
+
 
 class TrustedTestsError(RuntimeError):
     """Raised when trusted test evidence cannot be produced safely."""
@@ -164,6 +185,109 @@ def _join_argv(argv: list[str]) -> str:
     if os.name == "nt":
         return " ".join(argv)
     return shlex.join(argv)
+
+
+def _normalize_setup(command: str | None) -> list[str] | None:
+    """Validate the consumer-supplied setup command; fail closed on anything odd.
+
+    The setup hook exists so a consumer can install its own dependencies into the
+    interpreter before the trusted suite runs (issue #295). It executes in the
+    assembled base worktree with the same allowlisted environment as the tests,
+    so it cannot see signing keys or runner secrets.
+    """
+
+    if command is None:
+        return None
+    if not isinstance(command, str) or not command.strip():
+        raise TrustedTestsError("setup command is empty")
+    argv = shlex.split(command, posix=os.name != "nt")
+    if not argv:
+        raise TrustedTestsError("setup command is empty")
+    executable = argv[0].strip("'\"")
+    if not _SETUP_EXECUTABLES.fullmatch(Path(executable).name):
+        raise TrustedTestsError(
+            "setup command must start with a python interpreter "
+            "(for example: python3 -m pip install -e .); got: "
+            f"{argv[0]!r}"
+        )
+    rest = argv[1:]
+    # Accept the documented `python -m <installer> ...` shape only. A bare
+    # `python script.py` would let a script named in the profile run arbitrary
+    # code inside the trusted step's process tree before the manifest exists,
+    # so it is rejected outright.
+    if len(rest) < 2 or rest[0] not in {"-m", "--module"}:
+        raise TrustedTestsError(
+            "setup command must use `python -m <installer> ...` "
+            "(for example: python3 -m pip install -e .)"
+        )
+    module = rest[1]
+    if module not in _SETUP_MODULES:
+        raise TrustedTestsError(
+            "setup command module must be one of "
+            + ", ".join(_SETUP_MODULES)
+            + f"; got: {module!r}"
+        )
+    return list(argv)
+
+
+def _tail(text: str) -> str:
+    text = text.strip()
+    if len(text) <= _STDERR_TAIL_LIMIT:
+        return text
+    return text[-_STDERR_TAIL_LIMIT:]
+
+
+def run_setup_command(
+    argv: list[str] | None,
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    timeout: int = 300,
+) -> dict | None:
+    """Run the dependency-install hook and record what happened.
+
+    Returns ``None`` when no hook was configured, so a consumer that already has
+    its dependencies provisioned keeps the previous evidence shape. When a hook
+    is configured, the returned record always carries ``ok`` plus the exit code
+    and the tail of stderr, which is what makes a failure diagnosable from the
+    uploaded evidence instead of an empty log section (issue #295).
+    """
+
+    if argv is None:
+        return None
+    record: dict = {
+        "command": _join_argv(argv),
+        "exit_code": None,
+        "ok": False,
+    }
+    try:
+        completed = subprocess.run(
+            argv,
+            cwd=cwd,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        record["error"] = f"setup command timed out after {timeout}s"
+        record["stderr_tail"] = _tail(
+            str(exc.stderr or "") + str(exc.stdout or "")
+        )
+        return record
+    except OSError as exc:
+        record["error"] = f"setup command could not start: {exc}"
+        return record
+    record["exit_code"] = completed.returncode
+    record["ok"] = completed.returncode == 0
+    combined = (completed.stderr or "") + (completed.stdout or "")
+    # Always present the tail key: an empty output is a fact worth recording, and
+    # its absence would make "no output" indistinguishable from "field dropped".
+    record["stderr_tail"] = _tail(combined)
+    return record
 
 
 def _valid_test_id(test_id: str) -> bool:
@@ -512,6 +636,12 @@ def _head_test_integrity(
     return head_ids, removed, weakened, None
 
 
+def _setup_only_command(setup_evidence: dict) -> str:
+    """The command string to report when the run stopped at the setup hook."""
+
+    return str(setup_evidence.get("command") or "")
+
+
 def run_trusted_tests(
     base: str,
     head: str,
@@ -521,6 +651,8 @@ def run_trusted_tests(
     external_tests: list[str] | None = None,
     repo_root: str | Path | None = None,
     timeout: int = 300,
+    setup_command: str | None = None,
+    setup_timeout: int = 300,
 ) -> tuple[dict, str]:
     root = Path(repo_root) if repo_root is not None else Path.cwd()
     resolved_paths = [
@@ -548,6 +680,41 @@ def run_trusted_tests(
                 with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
                     tar.extractall(worktree, filter="data")
             pythonpath_entries = _pythonpath_entries(worktree, resolved_paths)
+            setup = _normalize_setup(setup_command)
+            setup_evidence = run_setup_command(
+                setup,
+                cwd=worktree,
+                env=_child_env(pythonpath_entries),
+                timeout=setup_timeout,
+            )
+            if setup_evidence is not None and not setup_evidence["ok"]:
+                # Fail closed under a distinct reason. A runner that cannot
+                # install the consumer's dependencies is not the same fact as
+                # "the pull request is broken" (issue #295), so it must never be
+                # reported as `tests failed` and must never run any test code.
+                return (
+                    {
+                        "collected": 0,
+                        "passed": 0,
+                        "failed": 1,
+                        "skipped": 0,
+                        "setup_failed": True,
+                        "setup": setup_evidence,
+                        "error": "setup command failed",
+                        "expected_ids": [],
+                        "expected_digest": "",
+                        "actual_ids": [],
+                        "missing_ids": [],
+                        "unexpected_ids": [],
+                        "skipped_ids": [],
+                        "base_test_ids": [],
+                        "head_test_ids": [],
+                        "removed_test_ids": [],
+                        "weakened_test_ids": [],
+                        "test_files_changed": False,
+                    },
+                    _setup_only_command(setup_evidence),
+                )
             full_manifest = build_expected_manifest(worktree / "tests", root=worktree)
             if external:
                 core_manifest, excluded_ids = _split_core_manifest(full_manifest, external)
@@ -586,6 +753,10 @@ def run_trusted_tests(
             )
             output = result.stdout + result.stderr
             counts = parse_tests(output, result.returncode)
+            if setup_evidence is not None:
+                # Recorded even on success so a consumer can tell "installed
+                # fine" apart from "no hook configured" (#295).
+                counts["setup"] = setup_evidence
             counts["skipped_ids"] = parse_skipped_ids(output)
             counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()
             counts["expected_ids"] = expected_ids
@@ -655,6 +826,22 @@ def main() -> int:
     )
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument(
+        "--setup-command",
+        default="",
+        help=(
+            "Optional dependency-install hook, run in the assembled base worktree "
+            "with the sanitized child environment before the trusted tests. Only "
+            "`python -m <pip|uv|poetry|pdm|hatch|pipx|build|tox|nox> ...` is "
+            "accepted. It never receives signing keys. Empty disables the hook."
+        ),
+    )
+    parser.add_argument(
+        "--setup-timeout",
+        type=int,
+        default=300,
+        help="Timeout in seconds for --setup-command.",
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
         help="Return a non-zero exit code when any test fails or an error occurs.",
@@ -671,6 +858,8 @@ def main() -> int:
             source_paths=source_paths,
             external_tests=external_tests,
             timeout=args.timeout,
+            setup_command=args.setup_command or None,
+            setup_timeout=args.setup_timeout,
         )
     except (ManifestError, TrustedTestsError, OSError, subprocess.SubprocessError) as exc:
         tests = {
@@ -692,6 +881,17 @@ def main() -> int:
             "error": str(exc),
         }
         command = args.test_command
+        if args.setup_command:
+            # A malformed/unsafe setup command is a setup failure, not a test
+            # failure: the suite never ran, so reporting `tests failed` would
+            # blame the pull request for the runner's configuration (#295).
+            tests["setup_failed"] = True
+            tests["setup"] = {
+                "command": args.setup_command,
+                "exit_code": None,
+                "ok": False,
+                "error": str(exc),
+            }
 
     tests.update({"ran_on_head": True, "trusted_test_set": True, "test_files_changed": False})
     args.out.write_text(
