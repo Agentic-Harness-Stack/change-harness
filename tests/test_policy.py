@@ -153,6 +153,51 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(policy["default_risk"], "C0")
         self.assertEqual(policy["risk_ceiling"], "R0")
 
+    def test_change_unknown_src_module_fails_closed_to_c0(self) -> None:
+        """A new verifier/audit module must not inherit an R2 by default.
+
+        Regression for the ``r2: ["src/**"]`` catch-all: it classified every
+        newly added ``src/change_harness/*.py`` as ordinary R2, so a module
+        that can influence admission could be added without root/C0 review.
+        With the catch-all removed, unlisted paths fall back to default_risk
+        (C0).
+        """
+        policy = load_policy(CHANGE_POLICY)
+        self.assertNotIn("src/**", policy["r2"])
+        for module in (
+            "evil_verifier",
+            "new_audit_module",
+            "shadow_gate",
+            "unregistered_checker",
+        ):
+            with self.subTest(module=module):
+                result = classify([f"src/change_harness/{module}.py"], policy)
+                self.assertEqual(result["risk"], "C0")
+                self.assertTrue(result["c0"])
+                self.assertEqual(result["decision"], "ESCALATE")
+
+    def test_change_tracked_src_modules_are_c0_or_explicitly_r2(self) -> None:
+        """Keep the R2 allowlist and the real source tree from drifting.
+
+        Any tracked module under ``src/change_harness/`` that is not named by
+        an explicit R2 path must classify as C0. This turns "a new module was
+        added and silently became R2" into a failing test instead of a gate
+        bypass.
+        """
+        repo = CHANGE_POLICY.resolve().parents[1]
+        policy = load_policy(CHANGE_POLICY)
+        r2_exact = {p for p in policy["r2"] if p.endswith(".py") and "*" not in p}
+        tracked = sorted((repo / "src" / "change_harness").glob("*.py"))
+        self.assertTrue(tracked)
+        for path in tracked:
+            relative = path.relative_to(repo).as_posix()
+            with self.subTest(path=relative):
+                result = classify([relative], policy)
+                if relative in r2_exact:
+                    self.assertEqual(result["risk"], "R2")
+                else:
+                    self.assertEqual(result["risk"], "C0")
+
 
 if __name__ == "__main__":
     unittest.main()
