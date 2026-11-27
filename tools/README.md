@@ -38,6 +38,25 @@ It exits `1` on drift and prints the exact digests to write back; it never
 writes and never authorizes a merge. See the "Pins are live bindings" rules in
 [`docs/design/repository-layout.md`](../docs/design/repository-layout.md).
 
+`check_docs_integrity.py` is a **read-only** ratchet over three documentation
+structure smells that link checking does not cover: loose files directly under
+`docs/`, the same Markdown basename in two docs directories, and `evidence`
+entries in `docs/plan.json` that name missing repository paths. It also reports
+unreferenced Markdown as information only (many ADRs are legitimately
+standalone). The declared baseline is technical debt to shrink, not an
+allowlist to grow: a new loose file, a new duplicate name or a new dangling
+plan reference exits `1`, and so does silently deleting a declared file (the
+baseline must then be tightened in the tool itself).
+
+```bash
+python3 tools/check_docs_integrity.py --root .                # human report
+python3 tools/check_docs_integrity.py --root . --json          # machine report
+python3 tools/check_docs_integrity.py --list-baseline --json  # declared debt
+```
+
+`tests/test_docs_layout.py` owns relative Markdown link resolution; this tool
+deliberately does not duplicate that check.
+
 See:
 
 - [`r1/README.md`](r1/README.md)

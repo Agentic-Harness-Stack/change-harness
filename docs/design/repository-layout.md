@@ -49,7 +49,7 @@ fall back to `default_risk: C0`.
 | `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — 6 schema digests in the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
 | `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: 21 modules in `GATE_SCRIPT_FILES` (C0), 7 on `GATE_R2_ALLOWLIST`, the rest R2 under policy | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | `tests/` | PR-editable unit, contract, integration and workflow tests. Never the hidden oracle. | Python | R1; PR authors | No | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
-| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight). Production gate code must not live here. | Python / Markdown | Non-gate workspace | No — deliberately outside `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json` |
+| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight, docs-integrity ratchet). Production gate code must not live here. | Python / Markdown | Non-gate workspace | No — deliberately outside `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json`; `python3 tools/check_docs_integrity.py --root .` |
 | `upstream/` | Upstream pin, registry and conformance checker. | Python / JSON / YAML | C0; root principal | No | `python3 upstream/upstream_check.py` |
 
 Top-level files are not directories but still carry authority:
