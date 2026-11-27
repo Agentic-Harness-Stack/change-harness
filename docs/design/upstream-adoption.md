@@ -30,7 +30,7 @@
 | `docs/design/ledger.md` | persistent merge ledger branch；`CONSUMED` pre-merge receipt 仍是 remaining |
 | `docs/design/merger-identity.md` | adjudicator/merger 分离；merge preconditions；report/ledger residual |
 | `docs/design/root-ceremony.md` | freeze token 不依赖 offline key；rotation 是 C0；1-of-1 |
-| `docs/review/0001-findings.md` §11 | v0.1 只保留实际使用的 upstream；single tested tuple；recorded fixtures；drop experimental channel |
+| `docs/reviews/0001-findings.md` §11 | v0.1 只保留实际使用的 upstream；single tested tuple；recorded fixtures；drop experimental channel |
 | `docs/roadmap.md` | M5 才是 upstream absorption；M4 是 agent seats；M6 release |
 | `docs/plan.json` | 目前没有 upstream 节点；H1 exit 未包含 upstream |
 | `upstream/pins.yaml` | 当前全部 pending；`github-merge-queue` 是假 pin |
@@ -174,7 +174,7 @@
 
 ### 2.7 v0.1 的 upstream 范围
 
-`docs/review/0001-findings.md:170-172` 明确：
+`docs/reviews/0001-findings.md:170-172` 明确：
 
 - compatibility.json 在 v0.1 是 **single tested tuple**，不是组合矩阵；
 - recorded fixtures 是默认；live canary 只用于 cosign 和 GitHub API version header；
@@ -384,7 +384,7 @@ post-v0.1 再扩展为矩阵。不要现在就做组合爆炸。
 | LedgerPort | CAS/replay/crash/concurrent；local + branch |
 | AgentPort | 不在 v0.1 gate；M4 做 RuntimeManifest/attestation |
 
-`docs/review/0001-findings.md:171`：recorded fixtures 默认；live canary 只用于 cosign 和 GitHub API version header。不要为每个组件做 live canary。
+`docs/reviews/0001-findings.md:171`：recorded fixtures 默认；live canary 只用于 cosign 和 GitHub API version header。不要为每个组件做 live canary。
 
 ### 7.4 CI/Profile 接入
 

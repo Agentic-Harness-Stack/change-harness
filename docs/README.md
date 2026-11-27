@@ -4,7 +4,6 @@ Canonical current status: [`program-status.md`](program-status.md). `status.md` 
 
 - [Roadmap](roadmap.md)
 - [Plan](plan.json)
-- [Architecture charter](00-program/architecture-charter.md)
 - [ADRs](adr/README.md)
 - [Active design contracts](design/README.md)
 - [RFCs](rfc/)

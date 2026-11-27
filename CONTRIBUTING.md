@@ -1,6 +1,6 @@
 # Contributing
 
-Change Harness is in design phase. Read `docs/rfc/0001-change-harness.md` and `docs/review/0001-findings.md` before proposing changes.
+Change Harness is in design phase. Read `docs/rfc/0001-change-harness.md` and `docs/reviews/0001-findings.md` before proposing changes.
 
 ## Rules
 

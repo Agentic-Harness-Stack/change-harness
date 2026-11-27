@@ -62,7 +62,6 @@
   ],
   "r3": [
     "docs/design/**",
-    "docs/review/**",
     "docs/reviews/**",
     "docs/status.md",
     "docs/plan.json",
