@@ -7,6 +7,7 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,9 +59,13 @@ def select_core_test_command(
     core_manifest, _ = trusted_tests._split_core_manifest(
         full_manifest, external_entries
     )
-    return shlex.split(
+    command = shlex.split(
         trusted_tests._core_id_command(core_manifest), posix=(os.name != "nt")
-    ), [str(tests_dir)]
+    )
+    # The helper renders a portable "python3" placeholder; run the interpreter
+    # that is executing this script so Windows (no python3 alias) also works.
+    command[0] = sys.executable
+    return command, [str(tests_dir)]
 
 
 def main() -> int:
