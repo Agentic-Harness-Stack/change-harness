@@ -31,6 +31,16 @@ on:
         required: false
         type: string
         default: '["ubuntu-latest"]'
+      python_extras:
+        description: Comma-separated optional dependency extras needed to run the test suite (e.g. dev,tools,api). Empty means no extras.
+        required: false
+        type: string
+        default: ""
+      python_version:
+        description: Python version provisioned via actions/setup-python; this interpreter is writable and used for both dependency install and raw evidence.
+        required: false
+        type: string
+        default: "3.12"
     outputs:
       result:
         description: preflight result
@@ -106,6 +116,42 @@ jobs:
           fi
           PYTHONPATH=.change-harness/src python3 .change-harness/scripts/check_workflow_boundaries.py --root . --environment admission
 
+      - name: Set up writable Python
+        if: inputs.mode == 'enforce'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ inputs.python_version }}
+      - name: Prepare Python dependencies
+        if: inputs.mode == 'enforce'
+        env:
+          PYTHON_EXTRAS: ${{ inputs.python_extras }}
+          UV_VERSION: "0.12.17"
+        run: |
+          set -euo pipefail
+          extras=()
+          if [ -n "$PYTHON_EXTRAS" ]; then
+            IFS=',' read -ra raw_extras <<< "$PYTHON_EXTRAS"
+            for item in "${raw_extras[@]}"; do
+              item="${item#"${item%%[![:space:]]*}"}"
+              item="${item%"${item##*[![:space:]]}"}"
+              if [ -n "$item" ]; then extras+=("--extra" "$item"); fi
+            done
+          fi
+          if [ -f uv.lock ]; then
+            python3 -m pip install --break-system-packages --disable-pip-version-check --no-input "uv==$UV_VERSION"
+            uv export --locked --no-emit-project "${extras[@]}" -o "$RUNNER_TEMP/test-deps.txt"
+            uv pip install --system --break-system-packages --no-progress -r "$RUNNER_TEMP/test-deps.txt"
+          elif compgen -G "requirements*.txt" > /dev/null; then
+            python3 -m pip install --break-system-packages --disable-pip-version-check --no-input -r requirements.txt
+          elif [ -f pyproject.toml ]; then
+            if [ -n "$PYTHON_EXTRAS" ]; then
+              python3 -m pip install --break-system-packages --disable-pip-version-check --no-input -e ".[${PYTHON_EXTRAS//[[:space:]]/}]"
+            else
+              python3 -m pip install --break-system-packages --disable-pip-version-check --no-input -e .
+            fi
+          else
+            echo "No Python dependency manifest found; skipping dependency installation."
+          fi
       - name: Generate raw evidence in enforce mode (no secrets)
         if: inputs.mode == 'enforce'
         env:

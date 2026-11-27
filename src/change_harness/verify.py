@@ -265,6 +265,37 @@ def load_live_bindings(gates_path: Path, revocations_path: Path) -> dict[str, An
     }
 
 
+def load_live_bindings_lightweight(policy_path: Path) -> dict[str, Any]:
+    """Read the live anchors for a consumer's root-signed lightweight policy.
+
+    The lightweight layout has no gates.lock and no standalone revocation list:
+    the signed policy is the single trust anchor. Its file hash is the gate
+    digest, its epoch is the policy epoch, and the absence of a revocation
+    document means the empty revocation set whose digest ``permit_issue`` also
+    writes. Fails closed if the policy is missing or unreadable, so a changed
+    or re-signed policy still invalidates every permit issued against the old
+    one.
+    """
+
+    if not policy_path.is_file():
+        raise ValueError(f"live lightweight policy is missing: {policy_path}")
+    raw = policy_path.read_bytes()
+    try:
+        policy = json.loads(raw.decode("utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"live lightweight policy is unreadable: {exc}") from exc
+    epoch = policy.get("epoch")
+    if not isinstance(epoch, int) or isinstance(epoch, bool):
+        raise TypeError(
+            f"live lightweight policy has no valid epoch: {policy_path}"
+        )
+    return {
+        "epoch": int(epoch),
+        "gate_digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
+        "revocation_digest": digest({"revoked": []}),
+    }
+
+
 def live_binding_errors(
     permit: dict[str, Any], bindings: dict[str, Any] | None
 ) -> list[str]:
@@ -294,6 +325,7 @@ def verify_documents(
     permit: dict[str, Any],
     now: datetime | None = None,
     live_bindings: dict[str, Any] | None = None,
+    expected_workflow_path: str = ".github/workflows/verdict.yml",
 ) -> list[str]:
     errors: list[str] = []
     errors.extend(live_binding_errors(permit, live_bindings))
@@ -442,7 +474,9 @@ def verify_documents(
             errors.append("CI OIDC event is not workflow_run")
         if ci_oidc.get("ref") != "refs/heads/main":
             errors.append("CI OIDC ref is not the protected main ref")
-        expected_workflow = f"{bundle.get('repo')}/.github/workflows/verdict.yml@refs/heads/main"
+        expected_workflow = (
+            f"{bundle.get('repo')}/{expected_workflow_path}@refs/heads/main"
+        )
         if ci_oidc.get("workflow_ref") != expected_workflow:
             errors.append("CI OIDC workflow is not the main verdict workflow")
 

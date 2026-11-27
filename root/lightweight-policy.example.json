@@ -26,6 +26,9 @@
     "public_key": "root/trusted-permit.pub",
     "digest": "sha256:REPLACE_WITH_COMPUTED_DIGEST"
   },
+  "constraints": {
+    "max_permit_ttl_seconds": 600
+  },
   "external_tests": [],
   "boundary_allowlist": []
 }
