@@ -310,6 +310,11 @@ class ConsumerInitTests(unittest.TestCase):
         )
         self.assertIn('python_extras: "api,dev,tools"', verdict)
         self.assertNotIn("adapters", verdict)
+        preflight = (self.root / consumer_init.PR_WORKFLOW).read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('python_extras: "api,dev,tools"', preflight)
+        self.assertNotIn("adapters", preflight)
 
     def test_external_tests_rendered_in_caller(self) -> None:
         result = self.init(

@@ -69,9 +69,14 @@ def main() -> int:
     tree_sha = git(args.repo, "rev-parse", f"{head}^{{tree}}").decode().strip()
     patch = git(args.repo, "diff", base, head)
     policy = load_policy(args.policy)
-    decision = classify(paths, policy)
+    try:
+        decision = classify(paths, policy)
+    except Exception as exc:  # fail closed: an unevaluated tree must never look green
+        decision = {"risk": "unknown", "error": f"classification failed: {exc}"}
     test_files = [path for path in paths if path.startswith("tests/")]
-    command = shlex.split(args.test_command)
+    # POSIX splitting strips backslashes, which breaks Windows interpreter paths
+    # such as C:\...\python.exe into one mangled executable name.
+    command = shlex.split(args.test_command, posix=(os.name != "nt"))
     test_cwd = (args.test_cwd or args.repo).resolve()
     # The hardened test command uses -P, so the working directory is never
     # implicitly trusted on sys.path. The tests legitimately import in-repo
@@ -92,13 +97,23 @@ def main() -> int:
         encoding="utf-8",
     )
     counts = parse_tests(test.stdout + test.stderr, test.returncode)
-    tests_ok = test.returncode == 0 and counts["failed"] == 0 and counts["collected"] > 0
+    collected_zero = counts["collected"] == 0 or (test.returncode == 0 and counts["failed"] != 0)
+    tests_ok = (
+        test.returncode == 0
+        and counts["failed"] == 0
+        and counts["collected"] > 0
+        # Zero-skip rule (issue #304): a skipped test asserts nothing, so a suite
+        # that proves itself by skipping is not evidence of a green tree.
+        and counts["skipped"] == 0
+    )
     test_set_digest = digest({"tests": sorted(test_files)}) if test_files else ""
     contract = {
         "intent": f"CI evidence for {args.slug} PR {args.pr}",
         "risk_class": decision["risk"],
         "paths": paths,
     }
+    # Unverified claims: every field here is read from the runner's own env, so
+    # they are recorded under `claimed` and must never be read as verified.
     ci_oidc = {
         "issuer": "https://token.actions.githubusercontent.com",
         "subject": f"repo:{args.slug}:ref:{os.environ.get('GITHUB_REF', 'refs/heads/main')}",
@@ -109,11 +124,15 @@ def main() -> int:
         "ref": os.environ.get("GITHUB_REF", "refs/heads/main"),
         "sha": head,
     }
+    ci_oidc = {"verified": False, "claimed": ci_oidc}
     if args.oidc_token_file:
         token = args.oidc_token_file.read_text(encoding="utf-8").strip()
         part = token.split(".")[1]
         payload = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-        ci_oidc = {
+        # The token is parsed only to surface the claims it carries; deciding
+        # whether it is genuinely ours is inspect_artifact.py / verify_oidc.mjs's
+        # job. Marking it "verified" here would let this file grade its own exam.
+        claimed = {
             "issuer": payload["iss"],
             "subject": payload["sub"],
             "repo_id": str(payload.get("repository_id", "0")),
@@ -121,9 +140,23 @@ def main() -> int:
             "attempt": int(payload.get("run_attempt", 1)),
             "workflow_ref": payload.get("workflow_ref", "local"),
             "ref": payload.get("ref", "refs/heads/main"),
+            "event_name": payload.get("event_name", ""),
             "sha": payload.get("sha", head),
-            "token": token,
         }
+        ci_oidc = {"verified": False, "claimed": claimed, "token": token}
+    reasons: list[str] = []
+    if not tests_ok:
+        if test.returncode != 0:
+            reasons.append(f"tests failed (exit {test.returncode})")
+        if counts["failed"] != 0:
+            reasons.append(f"{counts['failed']} failed")
+        if counts["collected"] == 0:
+            reasons.append("no tests collected")
+        # Zero-skip rule (issue #304): a skipped test asserts nothing, so a suite
+        # that proves itself by skipping is not evidence of a green tree.
+        if counts["skipped"] != 0:
+            reasons.append(f"{counts['skipped']} skipped")
+        reasons = reasons or ["tests failed"]
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     evidence = {
         "schema": "change-harness/evidence-bundle/v0.1",
@@ -168,7 +201,7 @@ def main() -> int:
         "gate_verdict": {
             "verdict": "PASS" if tests_ok else "FAIL",
             "computed_at": now,
-            "reasons": [] if tests_ok else ["tests failed"],
+            "reasons": reasons,
         },
         "tests": {
             "ran_on_head": True,

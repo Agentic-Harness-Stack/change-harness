@@ -129,6 +129,9 @@ class LightweightTrustTests(unittest.TestCase):
                 "public_key": "root/trusted-permit.pub",
                 "digest": self.permit_digest,
             },
+            "constraints": {
+                "max_permit_ttl_seconds": self.module.MAX_PERMIT_TTL_SECONDS,
+            },
         }
         (self.root_dir / "lightweight-policy.json").write_text(
             json.dumps(policy, indent=2), encoding="utf-8"
@@ -246,6 +249,22 @@ class LightweightTrustTests(unittest.TestCase):
         result = self.evaluate()
         self.assertFalse(result["ok"])
         self.assertIn("policy-document", result["failed"])
+
+    def test_permit_ttl_mismatch_fails(self) -> None:
+        policy = json.loads((self.root_dir / "lightweight-policy.json").read_text())
+        policy["constraints"]["max_permit_ttl_seconds"] = 601
+        (self.root_dir / "lightweight-policy.json").write_text(json.dumps(policy))
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("permit-ttl", result["failed"])
+
+    def test_missing_permit_constraints_fails(self) -> None:
+        policy = json.loads((self.root_dir / "lightweight-policy.json").read_text())
+        del policy["constraints"]
+        (self.root_dir / "lightweight-policy.json").write_text(json.dumps(policy))
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("permit-ttl", result["failed"])
 
     def write_test_file(self, module: str, body: str) -> None:
         path = self.root / "tests" / (module.replace(".", "/") + ".py")
