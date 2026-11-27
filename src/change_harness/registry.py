@@ -140,7 +140,7 @@ def _binding(raw: object, index: int) -> tuple[SeatBinding, str | None]:
         raise SeatRegistryError(
             f"binding {index} has unknown fields: {', '.join(sorted(unknown))}"
         )
-    values = {
+    required_values = {
         name: _text(raw.get(name), f"binding {index} {name}")
         for name in _BINDING_FIELDS
     }
@@ -154,9 +154,19 @@ def _binding(raw: object, index: int) -> tuple[SeatBinding, str | None]:
         raise SeatRegistryError(
             f"binding {index} must declare exactly one of key_id or identity"
         )
-    values["key_id"] = key_id
-    values["identity"] = identity
-    return SeatBinding(**values), key_id
+    return (
+        SeatBinding(
+            seat=required_values["seat"],
+            principal=required_values["principal"],
+            vendor=required_values["vendor"],
+            model_family=required_values["model_family"],
+            framework=required_values["framework"],
+            context=required_values["context"],
+            key_id=key_id,
+            identity=identity,
+        ),
+        key_id,
+    )
 
 
 def _signature_envelope(raw: object) -> dict[str, str]:

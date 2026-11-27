@@ -53,11 +53,14 @@ class AdmissionRequest:
     """
 
     risk: str
-    base_sha: str = _MISSING
-    head_sha: str = _MISSING
-    tree_sha: str = _MISSING
-    policy_digest: str = _MISSING
-    evidence_bundle_digest: str = _MISSING
+    # These five are required at runtime: the sentinel default lets instances
+    # exist long enough for ``__post_init__`` to reject a missing value with a
+    # clear message, while the declared type stays ``str`` for callers.
+    base_sha: str = _MISSING  # type: ignore[assignment]
+    head_sha: str = _MISSING  # type: ignore[assignment]
+    tree_sha: str = _MISSING  # type: ignore[assignment]
+    policy_digest: str = _MISSING  # type: ignore[assignment]
+    evidence_bundle_digest: str = _MISSING  # type: ignore[assignment]
     grant_id: str | None = None
     paths: tuple[str, ...] = ()
     verification: dict[str, Any] | None = None
@@ -73,21 +76,33 @@ class AdmissionRequest:
         ):
             if getattr(self, name) is _MISSING:
                 raise ValueError(f"{name} is required")
-        risk = _text(self.risk, "risk").upper()
-        if risk not in RISKS:
+        # Each helper returns a validated, normalised ``str``; assigning the
+        # result to a name first keeps that narrowed type visible to checkers
+        # without a cast and without changing what gets stored.
+        normalised_risk = _text(self.risk, "risk").upper()
+        if normalised_risk not in RISKS:
             raise ValueError(f"unknown risk: {self.risk!r}")
-        object.__setattr__(self, "risk", risk)
-        object.__setattr__(self, "base_sha", _sha(self.base_sha, "base_sha"))
-        object.__setattr__(self, "head_sha", _sha(self.head_sha, "head_sha"))
-        object.__setattr__(self, "tree_sha", _sha(self.tree_sha, "tree_sha"))
-        object.__setattr__(
-            self, "policy_digest", _text(self.policy_digest, "policy_digest")
+        object.__setattr__(self, "risk", normalised_risk)
+        #
+        # The ``type: ignore`` comments are needed because the field defaults are
+        # the ``_MISSING`` sentinel above. The loop at the top of this method
+        # already replaced any sentinel with a hard error, so by this point each
+        # value really is the ``str`` the helper validates.
+        normalised_base = _sha(self.base_sha, "base_sha")  # type: ignore[arg-type]
+        normalised_head = _sha(self.head_sha, "head_sha")  # type: ignore[arg-type]
+        normalised_tree = _sha(self.tree_sha, "tree_sha")  # type: ignore[arg-type]
+        normalised_policy = _text(
+            self.policy_digest, "policy_digest"  # type: ignore[arg-type]
         )
-        object.__setattr__(
-            self,
+        normalised_evidence = _text(
+            self.evidence_bundle_digest,  # type: ignore[arg-type]
             "evidence_bundle_digest",
-            _text(self.evidence_bundle_digest, "evidence_bundle_digest"),
         )
+        object.__setattr__(self, "base_sha", normalised_base)
+        object.__setattr__(self, "head_sha", normalised_head)
+        object.__setattr__(self, "tree_sha", normalised_tree)
+        object.__setattr__(self, "policy_digest", normalised_policy)
+        object.__setattr__(self, "evidence_bundle_digest", normalised_evidence)
         if self.grant_id is not None:
             object.__setattr__(self, "grant_id", _text(self.grant_id, "grant_id"))
         object.__setattr__(
@@ -192,13 +207,20 @@ def _run_quorum(
         failures.append("signature verifier is required")
     if failures:
         return None, failures
+    # All three are now known-good; narrow for the type checker without changing
+    # runtime behaviour.
+    assert isinstance(quorum_policy, QuorumPolicy)
+    assert isinstance(registry, SeatRegistry)
+    assert callable(signature_verifier)
 
     required_seats = max(quorum_policy.required_seats, role_plan.required_reviewers)
     policy = replace(quorum_policy, required_seats=required_seats)
     change_id, repo = _subject(attestations, request.head_sha)
     try:
         result = verify_quorum(
-            attestations,
+            # ``verify_quorum`` filters non-attestations into rejections itself;
+            # the wider parameter documents the untrusted input it accepts.
+            attestations,  # type: ignore[arg-type]
             policy,
             change_id=change_id,
             repo=repo,
@@ -417,7 +439,9 @@ def admit(
                 "quorum_ok": quorum_ok,
             }
             try:
-                granted = grant_verifier(request.grant_id, context)
+                # Verifiers may accept an optional scope context; the one-argument
+                # form is the documented fallback (see tests/test_admission.py).
+                granted = grant_verifier(request.grant_id, context)  # type: ignore[call-arg]
             except TypeError:
                 granted = grant_verifier(request.grant_id)
             if granted is not True:
