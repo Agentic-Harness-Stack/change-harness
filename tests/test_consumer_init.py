@@ -340,6 +340,100 @@ class ConsumerInitTests(unittest.TestCase):
         )
         self.assertIn("external_tests: \"\"", verdict)
 
+    def test_profile_external_tests_reach_generated_caller(self) -> None:
+        profile = valid_profile("fixture")
+        profile["external_tests"] = [
+            "test_postgres_integration",
+            "test_auth_tenant.ProductionMTLSTests",
+        ]
+        write(
+            self.root / "profiles/fixture.json",
+            json.dumps(profile, indent=2) + "\n",
+        )
+        result = self.init("--reviewers", "A", "--profile", "profiles/fixture.json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'external_tests: "test_postgres_integration,'
+            'test_auth_tenant.ProductionMTLSTests"',
+            verdict,
+        )
+        data = payload(result)
+        self.assertTrue(data["warnings"])
+
+    def test_profile_external_tests_merge_with_flag(self) -> None:
+        profile = valid_profile("fixture")
+        profile["external_tests"] = ["test_postgres_integration"]
+        write(
+            self.root / "profiles/fixture.json",
+            json.dumps(profile, indent=2) + "\n",
+        )
+        result = self.init(
+            "--reviewers",
+            "A",
+            "--profile",
+            "profiles/fixture.json",
+            "--external-tests",
+            "test_nats_broker,test_postgres_integration",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'external_tests: "test_postgres_integration,test_nats_broker"',
+            verdict,
+        )
+        data = payload(result)
+        self.assertTrue(
+            any("only in the generated workflow" in item for item in data["warnings"])
+        )
+
+    def test_malformed_profile_external_tests_is_not_preserved(self) -> None:
+        profile = valid_profile("fixture")
+        profile["external_tests"] = "test_postgres_integration"
+        write(
+            self.root / "profiles/fixture.json",
+            json.dumps(profile, indent=2) + "\n",
+        )
+        result = self.init("--reviewers", "A", "--profile", "profiles/fixture.json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        plan_by_path = {entry["path"]: entry for entry in data["files"]}
+        # A profile whose external_tests is a bare string is not a usable
+        # contract, so it is not preserved as-is.
+        self.assertNotEqual(
+            plan_by_path["profiles/fixture.json"]["action"], "unchanged"
+        )
+        # Nothing reaches the gate: the malformed value is never rendered as a
+        # declaration that those tests may be skipped.
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('external_tests: ""', verdict)
+
+    def test_malformed_profile_external_tests_is_dropped_when_forced(self) -> None:
+        profile = valid_profile("fixture")
+        profile["external_tests"] = "test_postgres_integration"
+        write(
+            self.root / "profiles/fixture.json",
+            json.dumps(profile, indent=2) + "\n",
+        )
+        result = self.init(
+            "--reviewers",
+            "A",
+            "--profile",
+            "profiles/fixture.json",
+            "--force",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rewritten = json.loads(
+            (self.root / "profiles/fixture.json").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("external_tests", rewritten)
+
     def test_explicit_python_extras_override(self) -> None:
         write(
             self.root / "pyproject.toml",

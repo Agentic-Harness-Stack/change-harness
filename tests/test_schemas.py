@@ -470,6 +470,38 @@ class VerificationProfileSchemaTests(unittest.TestCase):
         document["phases"]["tests"].pop("command")
         assert_invalid("verification-profile.schema.json", document)
 
+    def test_external_tests_accepts_modules_and_case_ids(self) -> None:
+        document = json.loads(
+            (REPO_ROOT / "profiles" / "change-harness.json").read_text(
+                encoding="utf-8-sig"
+            )
+        )
+        document["external_tests"] = [
+            "test_postgres_integration",
+            "test_nats_broker",
+            "test_auth_tenant.ProductionMTLSTests",
+            "tests.test_optional_adapter",
+        ]
+        assert_valid("verification-profile.schema.json", document)
+
+    def test_external_tests_rejects_a_bare_string(self) -> None:
+        document = json.loads(
+            (REPO_ROOT / "profiles" / "change-harness.json").read_text(
+                encoding="utf-8-sig"
+            )
+        )
+        document["external_tests"] = "test_postgres_integration"
+        assert_invalid("verification-profile.schema.json", document)
+
+    def test_external_tests_rejects_a_non_identifier(self) -> None:
+        document = json.loads(
+            (REPO_ROOT / "profiles" / "change-harness.json").read_text(
+                encoding="utf-8-sig"
+            )
+        )
+        document["external_tests"] = ["tests/test_postgres.py"]
+        assert_invalid("verification-profile.schema.json", document)
+
 
 class PolicyProfileSchemaTests(unittest.TestCase):
     def test_repository_policies_validate_and_load(self) -> None:
