@@ -33,3 +33,80 @@ intentionally not part of the R1 merge authority, so a missing or advisory
 static/docs phase cannot block an otherwise passing tests-only R1 report. A
 profile that wants those checks to be binding must list them in the risk it
 admits (for example `R2`/`R3`), not rely on the cadence alone.
+
+## Tests that need an external environment
+
+The trusted-tests gate runs the repository's test suites keyless and rejects a
+result that skips any case. That is deliberate: a skip is indistinguishable
+from a test that would have caught the change. It is also unworkable for a
+suite whose integration tests skip themselves when Postgres, a message broker,
+an mTLS certificate, or an optional adapter dependency is absent — the gate
+would reject every PR for a reason that has nothing to do with the change.
+
+The fix is not to tolerate skips. It is to declare those tests out of the core
+gate and hand them to a job that provides the environment:
+
+```json
+{
+  "schema": "change-harness/verification-profile/v0.1",
+  "project": "zeren",
+  "phases": {
+    "unit": {"command": "make test", "timeout": 600}
+  },
+  "external_tests": [
+    "test_postgres_integration",
+    "test_nats_broker",
+    "test_auth_tenant.ProductionMTLSTests"
+  ],
+  "cadences": {"verify": ["unit"], "merge": ["unit"], "daily": ["merge"], "weekly": ["daily"]},
+  "risks": {"R0": ["unit"], "R1": ["unit"]},
+  "autonomy_ceiling": "R1"
+}
+```
+
+`ch bootstrap` reads `external_tests` from the profile it preserves and passes
+it as `--external-tests` to the generated verdict caller, so the list stays
+visible and editable in `.github/workflows/change-harness-verdict.yml`. The
+`--external-tests` flag remains available as an override when the profile is
+not yours to edit; entries given only on the command line are reported in the
+bootstrap warnings so they do not silently disappear on the next run.
+
+An entry names either a module (`test_postgres_integration`) or a single case
+id (`test_auth_tenant.ProductionMTLSTests`). Modules are matched by their
+`tests/`-relative path with dots; the optional leading `tests.` is accepted.
+
+### Why this does not weaken the gate
+
+`scripts/trusted_tests.py` partitions the collected manifest, and every
+invariant fails closed:
+
+- **Only existing tests can be excluded.** Each entry must name a module or
+  case id that is present in the manifest the gate derived itself. A typo
+  rejects the run (`external_tests name unknown modules/ids: ...`) instead of
+  silently shrinking the trusted set.
+- **The core set cannot be emptied.** Declaring the whole suite external fails
+  with `core test set is empty after applying external_tests`.
+- **The core set still demands zero skips.** Everything left after the
+  exclusion keeps the original strictness, so a newly skipping core test is
+  still a failure.
+- **The exclusion is evidence, not silence.** The excluded ids are recorded in
+  the trusted-tests report, so a reviewer can see exactly what left the gate.
+
+### What you owe in return
+
+Excluding a test from the gate is a claim that another job proves it. Add or
+keep a dedicated workflow job with the real environment (a service container
+for Postgres, a broker, the certificates) and make it a required check. If no
+such job exists, the test is no longer verified at all — move the test back
+into the core set or give it the environment instead.
+
+### Choosing what belongs here
+
+Put a test in `external_tests` when it cannot pass in a bare, keyless runner
+and the missing thing is infrastructure, not the change under review:
+database or broker round-trips, cross-service mTLS, cloud or hosted-API calls,
+optional adapter dependencies that are intentionally not installed. Do not put
+tests here to silence a real failure, to work around a flaky unit test, or to
+avoid writing the dedicated job — in each of those cases the correct fix is in
+the test or the job, and marking it external only moves the problem out of
+sight.

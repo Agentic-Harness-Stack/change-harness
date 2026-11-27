@@ -23,6 +23,15 @@
         }
       }
     },
+    "external_tests": {
+      "description": "Test modules or case ids that require an external environment (database, broker, certificates, optional adapter) and are therefore excluded from the trusted-tests gate, covered instead by a dedicated job. Each entry must name a test that actually exists; scripts/trusted_tests.py fails closed on an unknown entry and on a core set that would become empty.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string",
+        "pattern": "^(tests\\.)?[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+      }
+    },
     "cadences": {
       "type": "object",
       "additionalProperties": false,

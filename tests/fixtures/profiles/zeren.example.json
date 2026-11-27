@@ -48,6 +48,11 @@
       "timeout": 600
     }
   },
+  "external_tests": [
+    "test_postgres_integration",
+    "test_nats_broker",
+    "test_auth_tenant.ProductionMTLSTests"
+  ],
   "cadences": {
     "verify": [
       "static",
