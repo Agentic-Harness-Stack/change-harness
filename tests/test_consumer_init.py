@@ -798,6 +798,30 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertEqual(ok.returncode, 0, ok.stderr)
         self.assertIn("reviewers:", (self.root / "change-harness.yaml").read_text(encoding="utf-8"))
 
+    def test_risk_policy_overlay_is_rendered_only_when_supplied(self) -> None:
+        # Without --risk-policy the thin callers stay byte-clean (factory policy).
+        baseline = run(self.root, "--repo", "owner/doc-harness", "--mode", "enforce")
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        for name in ("change-harness-pr.yml", "change-harness-verdict.yml"):
+            text = (self.root / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertNotIn("risk_policy", text)
+
+        # With --risk-policy both thin callers pass the overlay path through.
+        overlay = run(
+            self.root,
+            "--repo",
+            "owner/doc-harness",
+            "--mode",
+            "enforce",
+            "--risk-policy",
+            "root/risk-policy.overlay.json",
+            "--force",
+        )
+        self.assertEqual(overlay.returncode, 0, overlay.stderr)
+        for name in ("change-harness-pr.yml", "change-harness-verdict.yml"):
+            text = (self.root / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("risk_policy: root/risk-policy.overlay.json", text)
+
     def test_parse_github_remote_forms(self) -> None:
         cases = {
             "https://github.com/owner/name.git": "owner/name",

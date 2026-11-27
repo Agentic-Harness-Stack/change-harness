@@ -31,5 +31,5 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-  gate_scripts_digest: sha256:1bb671c81325f723af9f9994d758bdd4457b26c776ff6bf3d65d0243e1e57981
-  gate_workflows_digest: sha256:1e36d9d9370ba0654a81aa665a3e43c6e0a66126b45f73c760d4452ac9c10825
+  gate_scripts_digest: sha256:95f1ff5846b768ce0ccb24e4679d641b3e28b3be1098fa9131c1862457d486f7
+  gate_workflows_digest: sha256:8fde96e8d507efa062c8b6088676310b6e66f8a415cfa6296b5df5bc09ed71c1
