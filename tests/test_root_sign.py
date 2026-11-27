@@ -252,9 +252,54 @@ class TestVerdictVocabulary(TempDirCase):
     def test_ok_requires_both_signature_and_digest(self) -> None:
         document = write_document(self.root / "trust-policy.json")
         bundle = Path(self.sign(document)["bundle"])
-        other = write_document(self.root / "other.json", {**DOCUMENT, "schema": "x"})
-        self.assertEqual(self.verify(other, bundle).verdict, root_sign.VERDICT_MISMATCH)
+        # Same file name, different bytes: the digest is what must catch it.
+        # A different *name* is refused earlier as `unavailable` (see
+        # test_bundle_for_another_document_is_unavailable).
+        tampered = write_document(self.root / "tampered" / "trust-policy.json", {**DOCUMENT, "epoch": 7})
+        self.assertEqual(self.verify(tampered, bundle).verdict, root_sign.VERDICT_MISMATCH)
         self.assertEqual(self.verify(document, bundle).verdict, root_sign.VERDICT_OK)
+
+    def test_bundle_for_another_document_is_unavailable(self) -> None:
+        document = write_document(self.root / "trust-policy.json")
+        bundle = Path(self.sign(document)["bundle"])
+        other = write_document(self.root / "other.json", {**DOCUMENT, "schema": "x"})
+        result = self.verify(other, bundle)
+        self.assertEqual(result.verdict, root_sign.VERDICT_UNAVAILABLE)
+        self.assertIn("names a different document", result.detail)
+
+
+class TestCorruptBundle(unittest.TestCase):
+    """A bundle that is not JSON must degrade to `unavailable`, never raise."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def run_cli(self, argv: list[str]) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_truncated_bundle_is_unavailable(self) -> None:
+        document = write_document(self.root / "trust-policy.json")
+        bundle = self.root / "broken.bundle"
+        bundle.write_text('{"schema": "change-harness/root-signature/v0.1",', encoding="utf-8")
+        result = root_sign.verify_root_document(document, bundle, verifier=fake_verifier)
+        self.assertEqual(result.verdict, root_sign.VERDICT_UNAVAILABLE)
+        self.assertIn("not valid JSON", result.detail)
+
+    def test_cli_reports_unavailable_with_exit_code_without_traceback(self) -> None:
+        document = write_document(self.root / "trust-policy.json")
+        bundle = self.root / "broken.bundle"
+        bundle.write_text("not json at all", encoding="utf-8")
+        code, out, err = self.run_cli(
+            ["root", "verify", "--document", str(document), "--bundle", str(bundle), "--json"]
+        )
+        self.assertEqual(code, root_sign.EXIT_CODES[root_sign.VERDICT_UNAVAILABLE])
+        self.assertIn(root_sign.VERDICT_UNAVAILABLE, out)
+        self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":

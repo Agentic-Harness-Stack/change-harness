@@ -202,8 +202,32 @@ def verify_root_document(
         envelope = parse_bundle(json.loads(bundle.read_text(encoding="utf-8-sig")))
     except OSError as exc:
         return VerifyResult(VERDICT_UNAVAILABLE, f"cannot read signature bundle: {exc}", str(document), bundle=str(bundle))
+    # `json.JSONDecodeError` subclasses `ValueError`, so a truncated or
+    # non-JSON bundle is classified here instead of escaping as a traceback.
+    # The CLI contract is one verdict JSON plus a stable exit code; a corrupt
+    # bundle is exactly the input `unavailable` exists for.
+    except ValueError as exc:
+        return VerifyResult(
+            VERDICT_UNAVAILABLE,
+            f"signature bundle is not valid JSON: {exc}",
+            str(document),
+            bundle=str(bundle),
+        )
     except RootSignError as exc:
         return VerifyResult(VERDICT_UNAVAILABLE, f"signature bundle is unusable: {exc}", str(document), bundle=str(bundle))
+
+    # The `document` field binds a bundle to one file name. Without this check
+    # a bundle signed for another root document with the same shape could be
+    # replayed against this one.
+    if envelope["document"] != document.name:
+        return VerifyResult(
+            VERDICT_UNAVAILABLE,
+            f"signature bundle names a different document: {envelope['document']!r} != {document.name!r}",
+            str(document),
+            bundle=str(bundle),
+            key_id=envelope["key_id"],
+            fingerprint=envelope["fingerprint"],
+        )
 
     identity = dict(
         document=str(document),
