@@ -311,6 +311,30 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertIn('python_extras: "api,dev,tools"', verdict)
         self.assertNotIn("adapters", verdict)
 
+    def test_external_tests_rendered_in_caller(self) -> None:
+        result = self.init(
+            "--reviewers",
+            "A",
+            "--external-tests",
+            "test_nats_publisher,test_conformance.ConformanceTests.test_x",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            'external_tests: "test_nats_publisher,test_conformance.ConformanceTests.test_x"',
+            verdict,
+        )
+
+    def test_empty_external_tests_renders_empty_scalar(self) -> None:
+        result = self.init("--reviewers", "A")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("external_tests: \"\"", verdict)
+
     def test_explicit_python_extras_override(self) -> None:
         write(
             self.root / "pyproject.toml",

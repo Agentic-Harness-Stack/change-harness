@@ -14,9 +14,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from change_harness.test_manifest import ManifestError, manifest_digest
+from change_harness.test_manifest import ManifestError, TestManifest, manifest_digest
 from trusted_tests import (
     TestOutputError,
+    _core_id_command,
+    _split_core_manifest,
     build_expected_manifest,
     ensure_verbose,
     parse_actual_test_ids,
@@ -295,6 +297,65 @@ class TrustedTestsRunTests(unittest.TestCase):
             encoding="utf-8",
         )
 
+
+def make_manifest(files: list[str], ids: list[str]) -> TestManifest:
+    placeholder = TestManifest(
+        ids=tuple(ids),
+        digest="sha256:" + "0" * 64,
+        file_count=len(files),
+        files=tuple(files),
+    )
+    return TestManifest(
+        ids=placeholder.ids,
+        digest=manifest_digest(placeholder),
+        file_count=placeholder.file_count,
+        files=placeholder.files,
+    )
+
+
+class CoreManifestSplitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.manifest = make_manifest(
+            ["test_a.py", "test_b.py"],
+            ["test_a.AlphaTests.test_one", "test_b.BetaTests.test_two"],
+        )
+
+    def test_module_level_exclusion(self) -> None:
+        core, excluded = _split_core_manifest(self.manifest, ["test_b"])
+        self.assertEqual(core.ids, ("test_a.AlphaTests.test_one",))
+        self.assertEqual(core.files, ("test_a.py",))
+        self.assertEqual(excluded, ["test_b.BetaTests.test_two"])
+
+    def test_method_level_exclusion_keeps_module_file(self) -> None:
+        core, excluded = _split_core_manifest(
+            self.manifest, ["test_b.BetaTests.test_two"]
+        )
+        self.assertEqual(core.ids, ("test_a.AlphaTests.test_one",))
+        self.assertEqual(core.files, ("test_a.py",))
+        self.assertEqual(excluded, ["test_b.BetaTests.test_two"])
+
+    def test_tests_prefix_is_normalised(self) -> None:
+        core, _ = _split_core_manifest(self.manifest, ["tests.test_b"])
+        self.assertEqual(core.ids, ("test_a.AlphaTests.test_one",))
+
+    def test_unknown_module_fails_closed(self) -> None:
+        with self.assertRaises(ManifestError):
+            _split_core_manifest(self.manifest, ["test_ghost"])
+
+    def test_unknown_case_id_fails_closed(self) -> None:
+        with self.assertRaises(ManifestError):
+            _split_core_manifest(self.manifest, ["test_b.BetaTests.test_ghost"])
+
+    def test_empty_core_set_fails_closed(self) -> None:
+        with self.assertRaises(ManifestError):
+            _split_core_manifest(self.manifest, ["test_a", "test_b"])
+
+    def test_core_id_command_lists_every_core_id(self) -> None:
+        core, _ = _split_core_manifest(self.manifest, ["test_b"])
+        command = _core_id_command(core)
+        self.assertTrue(command.startswith("python3 -P -m unittest "))
+        self.assertIn("test_a.AlphaTests.test_one", command)
+        self.assertNotIn("test_b", command)
 
 
 def forging_sitecustomize(marker: Path, test_ids: list[str]) -> str:

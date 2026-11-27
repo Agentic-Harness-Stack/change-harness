@@ -55,6 +55,11 @@ on:
         required: false
         type: string
         default: "3.12"
+      external_tests:
+        description: Comma-separated test modules excluded from the gate (covered by dedicated jobs); empty runs the full suite with zero skips.
+        required: false
+        type: string
+        default: ""
     secrets:
       mechanism_token:
         description: Optional read token for the private change-harness repository; empty falls back to github.token (public repositories).
@@ -222,7 +227,7 @@ jobs:
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         run: |
-          python3 .change-harness/scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --strict --source-paths "${{ inputs.source_paths }}" --test-command "python3 -P -m unittest discover -s tests"
+          python3 .change-harness/scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --strict --source-paths "${{ inputs.source_paths }}" --external-tests "${{ inputs.external_tests }}" --test-command "python3 -P -m unittest discover -s tests"
       - name: Run main-controlled admission tests (no keys)
         env:
           PYTHONPATH: .change-harness/src

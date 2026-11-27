@@ -305,6 +305,86 @@ def build_expected_manifest(
     )
 
 
+def _module_for_file(relative: str) -> str:
+    return _module_name(Path(relative), Path("tests"))
+
+
+def _normalise_external_entry(raw: str) -> str:
+    """Normalise one external entry; accept a module or a full case id.
+
+    Both ``test_x``/``tests.test_x`` (module level) and a full dotted case id
+    (method level) are accepted; the real module name carries no ``tests.``
+    prefix because discovery puts the tests directory on the import path.
+    """
+
+    return raw[len("tests."):] if raw.startswith("tests.") else raw
+
+
+def _is_excluded(test_id: str, entry: str, known_modules: set[str]) -> bool:
+    if test_id == entry:
+        return True
+    if entry in known_modules and test_id.startswith(entry + "."):
+        return True
+    return False
+
+
+def _split_core_manifest(
+    full: TestManifest, external_tests: list[str]
+) -> tuple[TestManifest, list[str]]:
+    """Partition the full manifest into a core manifest and excluded IDs.
+
+    Every external entry must name a real module or a real case id from the
+    full manifest, and the core set must remain non-empty. Both invariants
+    fail closed rather than letting a typo silently shrink the trusted set.
+    """
+
+    entries = {_normalise_external_entry(raw) for raw in external_tests}
+    known_modules = {_module_for_file(relative) for relative in full.files}
+    known_ids = set(full.ids)
+    unknown = sorted(
+        entry
+        for entry in entries
+        if entry not in known_modules and entry not in known_ids
+    )
+    if unknown:
+        raise ManifestError(
+            "external_tests name unknown modules/ids: " + ", ".join(unknown)
+        )
+    core_ids = [
+        test_id
+        for test_id in full.ids
+        if not any(_is_excluded(test_id, entry, known_modules) for entry in entries)
+    ]
+    if not core_ids:
+        raise ManifestError("core test set is empty after applying external_tests")
+    core_modules = {test_id.split(".")[0] for test_id in core_ids}
+    core_files = tuple(
+        relative
+        for relative in full.files
+        if _module_for_file(relative) in core_modules
+    )
+    placeholder = TestManifest(
+        ids=tuple(core_ids),
+        digest="sha256:" + "0" * 64,
+        file_count=len(core_files),
+        files=core_files,
+    )
+    core_manifest = TestManifest(
+        ids=placeholder.ids,
+        digest=manifest_digest(placeholder),
+        file_count=placeholder.file_count,
+        files=placeholder.files,
+    )
+    excluded_ids = sorted(set(full.ids) - set(core_ids))
+    return core_manifest, excluded_ids
+
+
+def _core_id_command(core_manifest: TestManifest) -> str:
+    """Build an explicit unittest invocation for every core case id."""
+
+    return "python3 -P -m unittest " + " ".join(core_manifest.ids)
+
+
 def _test_module_names(manifest: TestManifest) -> list[tuple[str, str]]:
     return [
         (_module_name(Path(relative), Path("tests")), relative)
@@ -438,6 +518,7 @@ def run_trusted_tests(
     command: str,
     *,
     source_paths: list[str] | None = None,
+    external_tests: list[str] | None = None,
     repo_root: str | Path | None = None,
     timeout: int = 300,
 ) -> tuple[dict, str]:
@@ -445,9 +526,7 @@ def run_trusted_tests(
     resolved_paths = [
         _validate_source_path(path) for path in (source_paths or ["src"])
     ]
-    verbose_command = ensure_verbose(command)
-    argv = _harden_argv(shlex.split(verbose_command, posix=os.name != "nt"))
-    executed_command = _join_argv(argv)
+    external = external_tests or []
     with tempfile.TemporaryDirectory() as tmp:
         worktree = Path(tmp) / "base-tests"
         subprocess.run(
@@ -469,12 +548,30 @@ def run_trusted_tests(
                 with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
                     tar.extractall(worktree, filter="data")
             pythonpath_entries = _pythonpath_entries(worktree, resolved_paths)
-            expected_manifest = build_expected_manifest(worktree / "tests", root=worktree)
-            expected_ids = list(expected_manifest.ids)
-            expected_digest = manifest_digest(expected_manifest)
-            base_counts = _assertion_counts(worktree / "tests", expected_manifest)
+            full_manifest = build_expected_manifest(worktree / "tests", root=worktree)
+            if external:
+                core_manifest, excluded_ids = _split_core_manifest(full_manifest, external)
+                selected_command = _core_id_command(core_manifest)
+                tests_entry = worktree / "tests"
+                if tests_entry not in pythonpath_entries:
+                    pythonpath_entries = [
+                        pythonpath_entries[0],
+                        tests_entry,
+                        *pythonpath_entries[1:],
+                    ]
+            else:
+                core_manifest = full_manifest
+                excluded_ids = []
+                selected_command = command
+            verbose_command = ensure_verbose(selected_command)
+            argv = _harden_argv(shlex.split(verbose_command, posix=os.name != "nt"))
+            executed_command = _join_argv(argv)
+            expected_ids = list(core_manifest.ids)
+            expected_digest = manifest_digest(core_manifest)
+            full_ids = list(full_manifest.ids)
+            base_counts = _assertion_counts(worktree / "tests", full_manifest)
             head_ids, removed_ids, weakened_ids, integrity_error = _head_test_integrity(
-                root, head, expected_ids, base_counts, Path(tmp)
+                root, head, full_ids, base_counts, Path(tmp)
             )
             result = subprocess.run(
                 argv,
@@ -493,7 +590,8 @@ def run_trusted_tests(
             counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()
             counts["expected_ids"] = expected_ids
             counts["expected_digest"] = expected_digest
-            counts["base_test_ids"] = expected_ids
+            counts["base_test_ids"] = full_ids
+            counts["excluded_ids"] = excluded_ids
             counts["head_test_ids"] = head_ids
             counts["removed_test_ids"] = removed_ids
             counts["weakened_test_ids"] = weakened_ids
@@ -517,8 +615,8 @@ def run_trusted_tests(
                     }
                 )
                 return counts, executed_command
-            missing = list(missing_expected(actual_ids, expected_manifest))
-            unexpected = list(unexpected_ids(actual_ids, expected_manifest))
+            missing = list(missing_expected(actual_ids, core_manifest))
+            unexpected = list(unexpected_ids(actual_ids, core_manifest))
             counts.update(
                 {
                     "actual_ids": actual_ids,
@@ -550,6 +648,11 @@ def main() -> int:
         default="",
         help="Comma-separated repository-relative import paths; empty defaults to src.",
     )
+    parser.add_argument(
+        "--external-tests",
+        default="",
+        help="Comma-separated test modules excluded from the gate and covered by dedicated jobs.",
+    )
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument(
         "--strict",
@@ -558,6 +661,7 @@ def main() -> int:
     )
     args = parser.parse_args()
     source_paths = [path for path in args.source_paths.split(",") if path]
+    external_tests = [path for path in args.external_tests.split(",") if path]
 
     try:
         tests, command = run_trusted_tests(
@@ -565,6 +669,7 @@ def main() -> int:
             args.head,
             args.test_command,
             source_paths=source_paths,
+            external_tests=external_tests,
             timeout=args.timeout,
         )
     except (ManifestError, TrustedTestsError, OSError, subprocess.SubprocessError) as exc:
@@ -579,6 +684,7 @@ def main() -> int:
             "missing_ids": [],
             "unexpected_ids": [],
             "base_test_ids": [],
+            "excluded_ids": [],
             "head_test_ids": [],
             "removed_test_ids": [],
             "weakened_test_ids": [],

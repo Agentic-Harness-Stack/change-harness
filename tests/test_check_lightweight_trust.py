@@ -247,6 +247,96 @@ class LightweightTrustTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("policy-document", result["failed"])
 
+    def write_test_file(self, module: str, body: str) -> None:
+        path = self.root / "tests" / (module.replace(".", "/") + ".py")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+
+    BOUNDARY_BODY = (
+        "import unittest\n\n\n"
+        "class MTLSBoundaryTests(unittest.TestCase):\n"
+        "    def test_real_mtls_spiffe_svid_verification(self) -> None:\n"
+        "        pass\n"
+    )
+    BOUNDARY_ID = (
+        "boundary.test_mtls_boundary.MTLSBoundaryTests."
+        "test_real_mtls_spiffe_svid_verification"
+    )
+
+    def boundary_entry(self, **overrides) -> dict:
+        entry = {
+            "id": self.BOUNDARY_ID,
+            "reason": "requires real TLS termination and SPIFFE SVID",
+            "path": "tests/boundary/test_mtls_boundary.py",
+            "expires_at": "2027-06-30T00:00:00Z",
+            "approved_by": "root",
+        }
+        entry.update(overrides)
+        return entry
+
+    def set_policy_scope(self, *, external=None, allowlist=None) -> None:
+        policy = json.loads((self.root_dir / "lightweight-policy.json").read_text())
+        policy["external_tests"] = [] if external is None else external
+        policy["boundary_allowlist"] = [] if allowlist is None else allowlist
+        (self.root_dir / "lightweight-policy.json").write_text(json.dumps(policy))
+
+    def test_external_module_entry_with_real_file_passes(self) -> None:
+        self.write_test_file("test_external", "import unittest\n")
+        self.set_policy_scope(external=["test_external"])
+        result = self.evaluate()
+        self.assertTrue(result["ok"], result)
+
+    def test_external_entry_with_tests_prefix_is_normalised(self) -> None:
+        self.write_test_file("test_external", "import unittest\n")
+        self.set_policy_scope(external=["tests.test_external"])
+        result = self.evaluate()
+        self.assertTrue(result["ok"], result)
+
+    def test_external_entry_missing_file_fails(self) -> None:
+        self.set_policy_scope(external=["test_ghost"])
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("external-tests-shape", result["failed"])
+
+    def test_approved_boundary_allowlist_passes(self) -> None:
+        self.write_test_file("boundary.test_mtls_boundary", self.BOUNDARY_BODY)
+        self.set_policy_scope(allowlist=[self.boundary_entry()])
+        result = self.evaluate()
+        self.assertTrue(result["ok"], result)
+
+    def test_expired_boundary_allowlist_fails(self) -> None:
+        self.write_test_file("boundary.test_mtls_boundary", self.BOUNDARY_BODY)
+        entry = self.boundary_entry(expires_at="2026-01-01T00:00:00Z")
+        self.set_policy_scope(allowlist=[entry])
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("boundary-allowlist-shape", result["failed"])
+
+    def test_boundary_allowlist_path_outside_boundary_fails(self) -> None:
+        self.write_test_file("boundary.test_mtls_boundary", self.BOUNDARY_BODY)
+        entry = self.boundary_entry(path="tests/test_other.py")
+        self.set_policy_scope(allowlist=[entry])
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("boundary-allowlist-shape", result["failed"])
+
+    def test_unapproved_physical_boundary_case_fails(self) -> None:
+        self.write_test_file("boundary.test_mtls_boundary", self.BOUNDARY_BODY)
+        self.set_policy_scope(allowlist=[])
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("boundary-allowlist-shape", result["failed"])
+
+    def test_boundary_allowlist_unknown_id_fails(self) -> None:
+        self.write_test_file("boundary.test_mtls_boundary", self.BOUNDARY_BODY)
+        entry = self.boundary_entry(
+            id="boundary.test_mtls_boundary.MTLSBoundaryTests.test_ghost"
+        )
+        self.set_policy_scope(allowlist=[entry])
+        result = self.evaluate()
+        self.assertFalse(result["ok"])
+        self.assertIn("boundary-allowlist-shape", result["failed"])
+
 
 class LightweightTrustCliTests(unittest.TestCase):
     def setUp(self) -> None:
