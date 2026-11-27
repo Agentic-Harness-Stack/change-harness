@@ -9,6 +9,7 @@ from pathlib import Path
 from change_harness.verify import (
     digest,
     load_live_bindings,
+    load_live_bindings_lightweight,
     live_binding_errors,
     verify_documents,
     verify_files,
@@ -820,6 +821,93 @@ class LiveBindingTests(unittest.TestCase):
         self.gates.write_text("no epoch here\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "has no epoch"):
             load_live_bindings(self.gates, self.revocations)
+
+
+class LightweightBindingTests(unittest.TestCase):
+    """The signed lightweight policy is the single anchor on a consumer tree."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.policy = self.root / "lightweight-policy.json"
+        self.policy.write_text(
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1",
+                        "epoch": 1}),
+            encoding="utf-8",
+        )
+        self.bindings = load_live_bindings_lightweight(self.policy)
+        self.bundle = make_bundle()
+        # The lightweight canary is a documentation-only R0 change.
+        self.bundle["policy"]["risk_class"] = "R0"
+        # On a consumer tree the OIDC subject is the thin workflow_run caller,
+        # not the factory's standalone verdict.yml.
+        self.bundle["ci_oidc"]["workflow_ref"] = (
+            "Agentic-Harness-Stack/change-harness/"
+            ".github/workflows/change-harness-verdict.yml@refs/heads/main"
+        )
+        self.permit = make_permit(self.bundle)
+        self.permit["risk_class"] = "R0"
+        for field in ("epoch", "revocation_digest", "gate_digest"):
+            self.permit[field] = self.bindings[field]
+
+    def test_current_policy_matches(self) -> None:
+        errors = verify_documents(
+            self.bundle, self.permit, now=NOW,
+            live_bindings=self.bindings,
+            expected_workflow_path=".github/workflows/change-harness-verdict.yml",
+        )
+        self.assertEqual(errors, [])
+
+    def test_empty_revocation_digest_is_the_known_constant(self) -> None:
+        self.assertEqual(self.bindings["revocation_digest"],
+                         digest({"revoked": []}))
+
+    def test_re_signing_the_policy_rejects_the_permit(self) -> None:
+        self.policy.write_text(
+            self.policy.read_text(encoding="utf-8").replace(
+                '"epoch": 1', '"epoch": 1, "note": "rotated"'),
+            encoding="utf-8",
+        )
+        rotated = load_live_bindings_lightweight(self.policy)
+        errors = verify_documents(
+            self.bundle, self.permit, now=NOW, live_bindings=rotated,
+            expected_workflow_path=".github/workflows/change-harness-verdict.yml",
+        )
+        self.assertIn(
+            "permit gate_digest does not match the live trust anchor", errors)
+
+    def test_advancing_epoch_rejects_the_permit(self) -> None:
+        self.policy.write_text(
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1",
+                        "epoch": 2}),
+            encoding="utf-8",
+        )
+        stale = load_live_bindings_lightweight(self.policy)
+        errors = verify_documents(
+            self.bundle, self.permit, now=NOW, live_bindings=stale,
+            expected_workflow_path=".github/workflows/change-harness-verdict.yml",
+        )
+        self.assertIn(
+            "permit epoch does not match the live trust anchor", errors)
+
+    def test_missing_policy_fails_closed(self) -> None:
+        self.policy.unlink()
+        with self.assertRaisesRegex(ValueError, "policy is missing"):
+            load_live_bindings_lightweight(self.policy)
+
+    def test_malformed_policy_fails_closed(self) -> None:
+        self.policy.write_text("not json", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unreadable"):
+            load_live_bindings_lightweight(self.policy)
+
+    def test_policy_without_epoch_fails_closed(self) -> None:
+        self.policy.write_text(
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1"}),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(TypeError, "no valid epoch"):
+            load_live_bindings_lightweight(self.policy)
 
 
 if __name__ == "__main__":
