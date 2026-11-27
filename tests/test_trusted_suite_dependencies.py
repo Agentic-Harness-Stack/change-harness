@@ -73,12 +73,26 @@ class EvidenceWorkflowTests(unittest.TestCase):
             "was installed from the base tree's declared extras",
         )
 
-    def test_evidence_installs_the_base_tree(self):
+    def test_evidence_installs_the_base_tree_first(self):
+        # Base first: the dependencies a run installs by default must come from
+        # the tree whose tests are run. The head declaration is only the fallback
+        # for a base that predates the extra (see the step comment).
         self.assertRegex(
             self.text,
             r"pip\" install .*-e \"\$RUNNER_TEMP/base-tests\"",
-            "the evidence workflow must install the base tree (never the PR head) "
-            "so PR-supplied test files cannot choose the dependencies",
+            "the evidence workflow must install the base tree first (never the PR "
+            "head only) so PR-supplied test files cannot choose the dependencies",
+        )
+
+    def test_evidence_falls_back_to_this_runs_own_declaration(self):
+        # A run executes the workflow file it carries, so the base commit may
+        # still declare `test = []`; without the fallback the fix can never
+        # bootstrap itself onto an older base.
+        self.assertRegex(
+            self.text,
+            r"-e \"\$RUNNER_TEMP/base-tests\" \\\s*\n\s*\|\| .*pip\" install .*-e \.",
+            "the evidence workflow must fall back to this run's own declaration "
+            "when the base tree does not provide the extra",
         )
 
 
