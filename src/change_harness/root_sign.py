@@ -1,0 +1,467 @@
+"""Sign and verify a consumer root document (``ch root sign`` / ``ch root verify``).
+
+Design constraints, taken from the repository's own decisions:
+
+* ADR 0007: the root of trust belongs to each deployment, so these commands take
+  explicit paths and never infer a repository root.
+* ADR 0012 / ``docs/design/signature-choice.md``: the signature stack is
+  cosign over the canonical bytes of the document. This module performs no
+  cryptography itself; signing and verification are injected ports, exactly like
+  :mod:`change_harness.registry`. The private key is handled by cosign on the
+  offline machine and is never read, copied, or logged here.
+* The verdict is three-valued and never ambiguous: ``ok`` means the signature
+  verified *and* the signed bytes still match the file on disk, ``mismatch``
+  means the cryptography is unavailable but the bytes provably changed since the
+  signature was produced, and ``unavailable`` means we could not establish
+  either fact (missing key, missing file, unknown key id, no usable signature).
+  A fourth state would be needed to say "signature fine, document changed"; we
+  refuse to invent one and report ``mismatch`` only when the digest differs.
+
+Envelope shape (a sidecar ``<document>.bundle`` next to the document)::
+
+    {
+      "schema": "change-harness/root-signature/v0.1",
+      "document": "trust-policy.json",
+      "key_id": "<root key id>",
+      "fingerprint": "sha256:<hex of the document bytes>",
+      "signature": "<opaque signature returned by the injected signer>"
+    }
+
+``bundle_bytes`` held the exact bytes cosign signed; the fingerprint binds them
+to the document, so tampering with either side is detectable without cosign.
+"""
+
+from __future__ import annotations
+
+import base64
+import ctypes
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+ROOT_SIGNATURE_SCHEMA = "change-harness/root-signature/v0.1"
+VERDICT_OK = "ok"
+VERDICT_MISMATCH = "mismatch"
+VERDICT_UNAVAILABLE = "unavailable"
+VERDICTS = (VERDICT_OK, VERDICT_MISMATCH, VERDICT_UNAVAILABLE)
+EXIT_CODES = {VERDICT_OK: 0, VERDICT_MISMATCH: 2, VERDICT_UNAVAILABLE: 3}
+
+Signer = Callable[[bytes], str]
+Verifier = Callable[[bytes, str], bool]
+
+
+class RootSignError(RuntimeError):
+    """The root document cannot be signed; nothing usable was written."""
+
+
+class RootSignRefused(RootSignError):
+    """The operator did not confirm, or the environment is not interactive."""
+
+
+def default_bundle_path(document: Path) -> Path:
+    """Sidecar bundle path: ``root/trust-policy.json`` -> ``root/trust-policy.bundle``."""
+
+    return document.with_suffix("").with_suffix(".bundle")
+
+
+def document_fingerprint(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _text(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise RootSignError(f"{name} must be a non-empty string")
+    return value
+
+
+def _reject_private_material(value: str, name: str) -> None:
+    upper = value.upper()
+    if "PRIVATE" in upper or "BEGIN " in upper:
+        raise RootSignError(f"{name} must not contain private key material")
+
+
+def _signer_value(signer: Signer, payload: bytes) -> str:
+    value = signer(payload)
+    if hasattr(value, "signature"):
+        value = value.signature
+    if not isinstance(value, str) or not value.strip():
+        raise RootSignError("signer must return a non-empty signature string")
+    _reject_private_material(value, "signature")
+    return value
+
+
+def validate_document(data: bytes) -> None:
+    """Refuse to sign bytes that are not a JSON object.
+
+    A root document is the trust policy or the gate root; both are JSON objects.
+    Signing arbitrary bytes would make ``verify`` useless as a trust statement.
+    """
+
+    if not data.strip():
+        raise RootSignError("document is empty")
+    try:
+        parsed = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise RootSignError(f"document is not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise RootSignError("document must be a JSON object")
+
+
+def build_bundle(
+    data: bytes,
+    *,
+    document_name: str,
+    key_id: str,
+    signer: Signer,
+) -> dict[str, Any]:
+    """Return the signature envelope for ``data``. Pure: no disk, no key material."""
+
+    key_id = _text(key_id, "key_id")
+    _reject_private_material(key_id, "key_id")
+    validate_document(data)
+    return {
+        "schema": ROOT_SIGNATURE_SCHEMA,
+        "document": _text(document_name, "document"),
+        "key_id": key_id,
+        "fingerprint": document_fingerprint(data),
+        "signature": _signer_value(signer, data),
+    }
+
+
+def parse_bundle(payload: object) -> dict[str, str]:
+    if not isinstance(payload, dict):
+        raise RootSignError("signature bundle must be a JSON object")
+    expected = {"schema", "document", "key_id", "fingerprint", "signature"}
+    unknown = set(payload) - expected
+    if unknown:
+        raise RootSignError(f"signature bundle has unknown fields: {', '.join(sorted(unknown))}")
+    missing = expected - set(payload)
+    if missing:
+        raise RootSignError(f"signature bundle is missing fields: {', '.join(sorted(missing))}")
+    if payload["schema"] != ROOT_SIGNATURE_SCHEMA:
+        raise RootSignError("unexpected signature bundle schema")
+    envelope = {name: _text(payload[name], name) for name in expected - {"schema"}}
+    _reject_private_material(envelope["key_id"], "key_id")
+    _reject_private_material(envelope["signature"], "signature")
+    if not envelope["fingerprint"].startswith("sha256:"):
+        raise RootSignError("fingerprint must be sha256:<hex>")
+    return envelope
+
+
+@dataclass(frozen=True)
+class VerifyResult:
+    verdict: str
+    detail: str
+    document: str = ""
+    bundle: str = ""
+    key_id: str = ""
+    fingerprint: str = ""
+
+    @property
+    def exit_code(self) -> int:
+        return EXIT_CODES[self.verdict]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "verdict": self.verdict,
+            "ok": self.verdict == VERDICT_OK,
+            "detail": self.detail,
+            "document": self.document,
+            "bundle": self.bundle,
+            "key_id": self.key_id,
+            "fingerprint": self.fingerprint,
+        }
+
+
+def verify_root_document(
+    document: Path,
+    bundle: Path,
+    *,
+    verifier: Verifier | None,
+    known_key_ids: set[str] | None = None,
+) -> VerifyResult:
+    """Verify ``bundle`` against ``document`` and classify the result.
+
+    Order matters: file presence first (``unavailable``), then the digest
+    comparison (a changed document is ``mismatch`` even without cosign), then
+    the cryptographic check (``unavailable`` when no verifier exists).
+    """
+
+    try:
+        data = document.read_bytes()
+    except OSError as exc:
+        return VerifyResult(VERDICT_UNAVAILABLE, f"cannot read document: {exc}", str(document), bundle=str(bundle))
+    try:
+        envelope = parse_bundle(json.loads(bundle.read_text(encoding="utf-8-sig")))
+    except OSError as exc:
+        return VerifyResult(VERDICT_UNAVAILABLE, f"cannot read signature bundle: {exc}", str(document), bundle=str(bundle))
+    except RootSignError as exc:
+        return VerifyResult(VERDICT_UNAVAILABLE, f"signature bundle is unusable: {exc}", str(document), bundle=str(bundle))
+
+    identity = dict(
+        document=str(document),
+        bundle=str(bundle),
+        key_id=envelope["key_id"],
+        fingerprint=envelope["fingerprint"],
+    )
+    actual = document_fingerprint(data)
+    if actual != envelope["fingerprint"]:
+        return VerifyResult(
+            VERDICT_MISMATCH,
+            f"document fingerprint {actual} does not match the signed {envelope['fingerprint']}",
+            **identity,
+        )
+    if known_key_ids is not None and envelope["key_id"] not in known_key_ids:
+        return VerifyResult(
+            VERDICT_UNAVAILABLE,
+            f"signing key_id {envelope['key_id']} is not trusted",
+            **identity,
+        )
+    if verifier is None:
+        return VerifyResult(
+            VERDICT_UNAVAILABLE,
+            "no public key supplied, so the signature was not checked",
+            **identity,
+        )
+    try:
+        accepted = verifier(data, envelope["signature"]) is True
+    except Exception as exc:  # noqa: BLE001 - injected port; never mask as ok
+        return VerifyResult(VERDICT_UNAVAILABLE, f"signature check failed: {exc}", **identity)
+    if not accepted:
+        return VerifyResult(
+            VERDICT_UNAVAILABLE,
+            "signature did not verify with the supplied public key",
+            **identity,
+        )
+    return VerifyResult(VERDICT_OK, "signature verified and document matches", **identity)
+
+
+def cosign_signer(cosign: str, key: Path, runner: Callable[..., Any] | None = None) -> Signer:
+    """Sign bytes with cosign ``sign-blob`` and return the raw signature."""
+
+    def sign(payload: bytes) -> str:
+        run = runner or subprocess.run
+        with tempfile.TemporaryDirectory() as tmp:
+            payload_path = Path(tmp) / "payload"
+            bundle_path = Path(tmp) / "signature.bundle"
+            payload_path.write_bytes(payload)
+            completed = run(
+                [
+                    cosign,
+                    "sign-blob",
+                    "--key",
+                    str(key),
+                    "--yes",
+                    "--bundle",
+                    str(bundle_path),
+                    str(payload_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if completed.returncode != 0 or not bundle_path.is_file():
+                raise RootSignError(f"cosign sign-blob failed: {completed.stderr.strip()[:500]}")
+            try:
+                document = json.loads(bundle_path.read_text(encoding="utf-8"))
+                signature = document["messageSignature"]["signature"]
+            except (ValueError, KeyError, TypeError) as exc:
+                raise RootSignError(f"cosign bundle is not usable: {exc}") from exc
+            return _signer_value(lambda _: signature, payload)
+
+    return sign
+
+
+def cosign_verifier(cosign: str, public_key: Path, runner: Callable[..., Any] | None = None) -> Verifier:
+    """Verify a raw signature against ``public_key`` with cosign ``verify-blob``."""
+
+    def verify(payload: bytes, signature: str) -> bool:
+        try:
+            raw = base64.b64decode(signature, validate=True)
+        except ValueError:
+            return False
+        if not raw:
+            return False
+        run = runner or subprocess.run
+        with tempfile.TemporaryDirectory() as tmp:
+            payload_path = Path(tmp) / "payload"
+            signature_path = Path(tmp) / "signature"
+            payload_path.write_bytes(payload)
+            signature_path.write_bytes(raw)
+            completed = run(
+                [
+                    cosign,
+                    "verify-blob",
+                    "--key",
+                    str(public_key),
+                    "--signature",
+                    str(signature_path),
+                    "--insecure-ignore-tlog=true",
+                    str(payload_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        return completed.returncode == 0
+
+    return verify
+
+
+def operator_confirmed(
+    prompt: str,
+    *,
+    stdin_is_tty: bool | None = None,
+    read_line: Callable[[], str] | None = None,
+    out: Any = None,
+) -> bool:
+    """Ask a yes/no question; refuse (raise) when stdin is not a terminal.
+
+    A signature that can be produced unattended is a signature an agent can
+    produce, which defeats the point of the ceremony. There is deliberately no
+    ``--yes`` flag: non-interactive signing is not supported.
+    """
+
+    stream = out or sys.stdout
+    is_tty = sys.stdin.isatty() if stdin_is_tty is None else stdin_is_tty
+    if not is_tty:
+        raise RootSignRefused(
+            "refusing to sign: stdin is not a terminal (this command requires an "
+            "interactive ceremony; there is no --yes bypass)"
+        )
+    stream.write(prompt)
+    stream.flush()
+    read = read_line or (lambda: sys.stdin.readline())
+    answer = read().strip().lower()
+    return answer in {"y", "yes"}
+
+
+def sign_document(
+    document: Path,
+    *,
+    key_id: str,
+    signer: Signer,
+    out: Path | None = None,
+    confirm: Callable[[str], bool] | None = None,
+    force: bool = False,
+    out_stream: Any = None,
+) -> dict[str, Any]:
+    """Sign ``document`` and write the sidecar bundle atomically.
+
+    ``confirm`` receives a human-readable summary and must return ``True``. When
+    ``out`` already exists it is only replaced with ``force``; a partially
+    written bundle is removed so a failure never leaves a half-signed file.
+    """
+
+    stream = out_stream or sys.stdout
+    target = out or default_bundle_path(document)
+    try:
+        data = document.read_bytes()
+    except OSError as exc:
+        raise RootSignError(f"cannot read document: {exc}") from exc
+    validate_document(data)
+    if target.exists() and not force:
+        raise RootSignError(f"{target} already exists; pass --force to replace it")
+    summary = "\n".join(
+        (
+            f"document:    {document}",
+            f"fingerprint: {document_fingerprint(data)}",
+            f"bytes:       {len(data)}",
+            f"key id:      {key_id}",
+            f"signature:   {target}",
+        )
+    )
+    if confirm is not None:
+        stream.write(summary + "\n")
+        stream.flush()
+        if confirm(summary) is not True:
+            raise RootSignRefused("signature was not confirmed; nothing was written")
+
+    envelope = build_bundle(
+        data,
+        document_name=document.name,
+        key_id=key_id,
+        signer=signer,
+    )
+    text = json.dumps(envelope, indent=2, sort_keys=True) + "\n"
+    temp: Path | None = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        handle = tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            newline="\n",
+            dir=target.parent,
+            prefix=target.name + ".",
+            suffix=".tmp",
+            delete=False,
+        )
+        temp = Path(handle.name)
+        try:
+            handle.write(text)
+        finally:
+            handle.close()
+        os.replace(temp, target)
+        temp = None
+    except OSError as exc:
+        raise RootSignError(f"cannot write {target}: {exc}") from exc
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
+    return {
+        "document": str(document),
+        "bundle": str(target),
+        "fingerprint": envelope["fingerprint"],
+        "key_id": envelope["key_id"],
+    }
+
+
+def _enable_windows_ansi(stream: Any) -> None:
+    """Turn on VT processing so the ceremony colours render on Windows consoles."""
+
+    if os.name != "nt":
+        return
+    try:
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        mode = ctypes.c_uint32()
+        handle = kernel32.GetStdHandle(-11)
+        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)) == 0:
+            return
+        kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+    except (AttributeError, OSError):
+        return
+
+
+def render_human(result: VerifyResult, stream: Any = None) -> str:
+    """Human-readable one-screen verdict; never contradicts the JSON verdict."""
+
+    out = stream or sys.stdout
+    _enable_windows_ansi(out)
+    colors = {
+        VERDICT_OK: "\033[32m",
+        VERDICT_MISMATCH: "\033[31m",
+        VERDICT_UNAVAILABLE: "\033[33m",
+    }
+    labels = {
+        VERDICT_OK: "OK — signature verified, document matches",
+        VERDICT_MISMATCH: "MISMATCH — the document changed after signing",
+        VERDICT_UNAVAILABLE: "UNAVAILABLE — trust could not be established",
+    }
+    reset = "\033[0m" if getattr(out, "isatty", lambda: False)() else ""
+    lines = [
+        f"{colors[result.verdict]}{labels[result.verdict]}{reset}",
+        f"  verdict:     {result.verdict}",
+        f"  detail:      {result.detail}",
+        f"  document:    {result.document}",
+        f"  bundle:      {result.bundle}",
+        f"  key id:      {result.key_id}",
+        f"  fingerprint: {result.fingerprint}",
+    ]
+    return "\n".join(lines)
