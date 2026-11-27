@@ -185,70 +185,13 @@ jobs:
           print("tree=" + subject["tree_sha"])
           PY
       - name: Prepare Python dependencies
+        # Single implementation shared with the factory verdict workflow
+        # (scripts/prepare_test_deps.sh). Two copies is what let verdict run
+        # without the extras and skip the PyNaCl-gated attestation tests.
         env:
           PYTHON_EXTRAS: ${{ inputs.python_extras }}
           UV_VERSION: "0.12.17"
-        run: |
-          set -euo pipefail
-          DEPS_DIR=""
-          extras=()
-          if [ -n "$PYTHON_EXTRAS" ]; then
-            IFS=',' read -ra raw_extras <<< "$PYTHON_EXTRAS"
-            for item in "${raw_extras[@]}"; do
-              item="${item#"${item%%[![:space:]]*}"}"
-              item="${item%"${item##*[![:space:]]}"}"
-              if [ -n "$item" ]; then extras+=("--extra" "$item"); fi
-            done
-          fi
-          if [ -f uv.lock ]; then
-            # Install into an isolated prefix, never into the runner's system
-            # site-packages. The hosted runner user does not own
-            # /usr/local/lib/python*/dist-packages, so `--system` +
-            # `--break-system-packages` fails closed with EACCES no matter
-            # which interpreter setup-python provides (#295, round 3).
-            # `--target` does not trip PEP 668 either, so neither root nor a
-            # bypass flag is needed.
-            DEPS_DIR="$RUNNER_TEMP/ch-deps"
-            rm -rf "$DEPS_DIR" "$RUNNER_TEMP/uv-tool"
-            mkdir -p "$DEPS_DIR"
-            python3 -m pip install --disable-pip-version-check --no-input \
-              --quiet --target "$RUNNER_TEMP/uv-tool" "uv==$UV_VERSION"
-            UV="$(command -v uv || true)"
-            if [ -z "$UV" ]; then UV="$RUNNER_TEMP/uv-tool/bin/uv"; fi
-            "$UV" export --locked --no-emit-project "${extras[@]}" \
-              -o "$RUNNER_TEMP/test-deps.txt"
-            "$UV" pip install --target "$DEPS_DIR" --no-progress \
-              -r "$RUNNER_TEMP/test-deps.txt"
-          elif compgen -G "requirements*.txt" > /dev/null; then
-            DEPS_DIR="$RUNNER_TEMP/ch-deps"
-            rm -rf "$DEPS_DIR"
-            mkdir -p "$DEPS_DIR"
-            python3 -m pip install --disable-pip-version-check --no-input \
-              --target "$DEPS_DIR" -r requirements.txt
-          elif [ -f pyproject.toml ]; then
-            DEPS_DIR="$RUNNER_TEMP/ch-deps"
-            rm -rf "$DEPS_DIR"
-            mkdir -p "$DEPS_DIR"
-            if [ -n "$PYTHON_EXTRAS" ]; then
-              python3 -m pip install --disable-pip-version-check --no-input \
-                --target "$DEPS_DIR" ".[${PYTHON_EXTRAS//[[:space:]]/}]"
-            else
-              python3 -m pip install --disable-pip-version-check --no-input \
-                --target "$DEPS_DIR" .
-            fi
-          else
-            echo "No Python dependency manifest found; continuing without deps."
-          fi
-          # Fail closed, never skip silently: if a manifest exists but the
-          # installer left nothing behind, the job must fail here instead of
-          # letting the trusted step report import errors as a bad PR (#295).
-          if [ -f uv.lock ] || compgen -G "requirements*.txt" > /dev/null || [ -f pyproject.toml ]; then
-            if [ ! -d "$DEPS_DIR" ] || [ -z "$(ls -A "$DEPS_DIR" 2>/dev/null)" ]; then
-              echo "dependency install left $DEPS_DIR missing or empty" >&2
-              exit 1
-            fi
-            echo "DEPS_DIR=$DEPS_DIR" >> "$GITHUB_ENV"
-          fi
+        run: bash .change-harness/scripts/prepare_test_deps.sh
       - name: Run trusted tests (no keys)
         env:
           PYTHONPATH: .change-harness/src

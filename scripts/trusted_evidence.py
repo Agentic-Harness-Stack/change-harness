@@ -610,16 +610,36 @@ def validate_test_evidence(test_evidence: dict, *, base: str, head: str) -> list
         errors.append("trusted test evidence is not bound to head")
     if tests.get("failed") or tests.get("collected", 0) == 0:
         errors.append("trusted tests failed")
-    if tests.get("skipped", 0):
-        skipped_ids = tests.get("skipped_ids") or []
-        if isinstance(skipped_ids, list) and skipped_ids:
-            errors.append(
-                "trusted tests skipped cases: "
-                + ", ".join(str(item) for item in skipped_ids)
-            )
-        else:
-            errors.append("trusted tests skipped cases")
-
+    # Skip evidence: the zero-skip rule, tightened so the count can no longer
+    # stand in for the ids. `skipped` must be derivable from `skipped_ids`, and
+    # any named skip blocks the run on its own -- a bundle that reports
+    # `skipped: 0` while listing skipped ids is internally inconsistent and
+    # must fail closed instead of being read as "nothing was skipped".
+    skipped_ids = tests.get("skipped_ids")
+    if skipped_ids is None:
+        errors.append("trusted test evidence is missing skipped_ids")
+        skipped_ids = []
+    elif not isinstance(skipped_ids, list) or not all(
+        isinstance(item, str) and item for item in skipped_ids
+    ):
+        errors.append("trusted test evidence skipped_ids must be a list of test ids")
+        skipped_ids = []
+    else:
+        skipped_ids = list(skipped_ids)
+    reported_skipped = tests.get("skipped", 0)
+    if isinstance(reported_skipped, bool) or not isinstance(reported_skipped, int):
+        errors.append("trusted test evidence skipped must be an integer")
+        reported_skipped = 0
+    if reported_skipped != len(skipped_ids):
+        # Fail closed on the ambiguity itself, not only on the skips it hides.
+        errors.append(
+            "trusted tests skipped count does not match skipped_ids "
+            f"({reported_skipped} vs {len(skipped_ids)})"
+        )
+    if skipped_ids:
+        errors.append(
+            "trusted tests skipped cases: " + ", ".join(str(item) for item in skipped_ids)
+        )
     expected_ids = _id_list(tests, "expected_ids", errors)
     actual_ids = _id_list(tests, "actual_ids", errors)
     reported_missing = _id_list(tests, "missing_ids", errors)

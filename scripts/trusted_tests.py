@@ -795,7 +795,16 @@ def run_trusted_tests(
                 # Recorded even on success so a consumer can tell "installed
                 # fine" apart from "no hook configured" (#295).
                 counts["setup"] = setup_evidence
+            # `skipped` and `skipped_ids` used to be two fields with two
+            # meanings: the count came from the `OK (skipped=N)` summary line,
+            # the ids from per-test `... skipped '...'` lines. A summary line
+            # that is absent (or a harness that suppresses it) left
+            # `skipped: 0` next to 27 populated `skipped_ids`, so a gate reading
+            # only the count saw "nothing skipped" -- one value, two meanings.
+            # The ids are the only source of truth now, and the count is derived
+            # from them, so the two can never disagree again.
             counts["skipped_ids"] = parse_skipped_ids(output)
+            counts["skipped"] = len(counts["skipped_ids"])
             counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()
             counts["expected_ids"] = expected_ids
             counts["expected_digest"] = expected_digest

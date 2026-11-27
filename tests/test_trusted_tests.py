@@ -291,6 +291,51 @@ class TrustedTestsRunTests(unittest.TestCase):
             self.assertTrue(result["expected_digest"].startswith("sha256:"))
             self.assertIn("-v", command.split())
 
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_run_derives_skipped_count_from_skipped_ids(self) -> None:
+        """The count must follow the ids, so a summary line cannot hide skips."""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "src").mkdir()
+            (repo / "src" / "placeholder.py").write_text("VALUE = 1\n", encoding="utf-8")
+            tests_dir = repo / "tests"
+            tests_dir.mkdir()
+            (tests_dir / "test_skip.py").write_text(
+                textwrap.dedent(
+                    """\
+                    import unittest
+
+
+                    class SkipTests(unittest.TestCase):
+                        def test_runs(self) -> None:
+                            pass
+
+                        @unittest.skip("not applicable here")
+                        def test_skips(self) -> None:
+                            pass
+                    """
+                ),
+                encoding="utf-8",
+            )
+            self.git(repo, "init", "-q")
+            self.git(repo, "config", "user.email", "test@example.invalid")
+            self.git(repo, "config", "user.name", "Trusted Test")
+            self.git(repo, "add", ".")
+            self.git(repo, "commit", "-q", "-m", "fixture")
+            sha = self.git(repo, "rev-parse", "HEAD").stdout.strip()
+
+            result, _ = run_trusted_tests(
+                sha,
+                sha,
+                f"{sys.executable} -m unittest discover -s tests",
+                repo_root=repo,
+            )
+
+            self.assertEqual(result["skipped_ids"], ["test_skip.SkipTests.test_skips"])
+            self.assertEqual(result["skipped"], len(result["skipped_ids"]))
+            self.assertEqual(result["skipped"], 1)
+
     @staticmethod
     def git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
