@@ -74,8 +74,28 @@ def main() -> int:
     except Exception as exc:  # fail closed: an unevaluated tree must never look green
         decision = {"risk": "unknown", "error": f"classification failed: {exc}"}
     test_files = [path for path in paths if path.startswith("tests/")]
-    command = shlex.split(args.test_command)
-    test = subprocess.run(command, cwd=args.test_cwd or args.repo, check=False, capture_output=True, text=True, encoding="utf-8")
+    # POSIX splitting strips backslashes, which breaks Windows interpreter paths
+    # such as C:\...\python.exe into one mangled executable name.
+    command = shlex.split(args.test_command, posix=(os.name != "nt"))
+    test_cwd = (args.test_cwd or args.repo).resolve()
+    # The hardened test command uses -P, so the working directory is never
+    # implicitly trusted on sys.path. The tests legitimately import in-repo
+    # packages, so the repository root is supplied explicitly rather than
+    # relying on the caller's PYTHONPATH to happen to contain it.
+    child_env = dict(os.environ)
+    existing_path = child_env.get("PYTHONPATH", "")
+    child_env["PYTHONPATH"] = os.pathsep.join(
+        [str(test_cwd)] + ([existing_path] if existing_path else [])
+    )
+    test = subprocess.run(
+        command,
+        cwd=test_cwd,
+        env=child_env,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
     counts = parse_tests(test.stdout + test.stderr, test.returncode)
     collected_zero = counts["collected"] == 0 or (test.returncode == 0 and counts["failed"] != 0)
     tests_ok = (

@@ -21,6 +21,30 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 
+# The probe suite the fixture runs as the "test command": two passing tests and
+# one skipped one. It prints the `Ran N tests` line unittest itself emits, so the
+# evidence parser counts 3 collected / 2 passed / 1 skipped and the zero-skip
+# rule must fail closed.
+_PROBE_SUITE = '''\
+import unittest
+
+
+class Probe(unittest.TestCase):
+    def test_ok_1(self):
+        pass
+
+    def test_ok_2(self):
+        pass
+
+    @unittest.skip("probe")
+    def test_skipped(self):
+        pass
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
 
 def _load_ci_evidence():
     spec = importlib.util.spec_from_file_location("ci_evidence_under_test", REPO / "scripts" / "ci_evidence.py")
@@ -33,6 +57,12 @@ def _load_ci_evidence():
 def _b64(obj: dict) -> str:
     raw = json.dumps(obj, separators=(",", ":")).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+# `-v` is the only flag: unittest's own flags are forwarded to the probe suite,
+# so the argument list has to stay short and free of anything a splitter could
+# rewrite (forward slashes, no quotes, no spaces).
+_RUNNER = "-v"
 
 
 class RecordedClaimsTests(unittest.TestCase):
@@ -57,26 +87,38 @@ class RecordedClaimsTests(unittest.TestCase):
         self.policy = self.root / "policy.json"
         self.policy.write_text((REPO / "policies" / "change-harness.policy.json").read_text(encoding="utf-8"), encoding="utf-8")
         self.out = self.root / "evidence.json"
+        # ci_evidence.py runs the test command with cwd=repo, so the probe suite
+        # has to live in the fixture repo, not in the checkout under test.
+        self.probe = self.repo / "probe_claims_suite.py"
+        self.probe.write_text(_PROBE_SUITE, encoding="utf-8", newline="\n")
 
     def _git(self, *args: str) -> str:
         return subprocess.run(
             ["git", *args], cwd=self.repo, check=True, capture_output=True, text=True
         ).stdout
 
+    @staticmethod
+    def _as_posix(path: str | Path) -> str:
+        """Spell a Windows path with forward slashes, so neither splitting mode rewrites it.
+
+        shlex.split(posix=True) eats backslashes and shlex.split(posix=False)
+        keeps quotes, so a Windows path may be neither backslashed nor quoted.
+        A path that still needs quotes (it has spaces) cannot be carried here.
+        """
+        spelled = Path(path).as_posix()
+        if " " in spelled or '"' in spelled:
+            raise AssertionError(f"path needs quoting and cannot survive shlex splitting: {path!r}")
+        return spelled
+
     def _run(self, *extra: str, env: dict | None = None) -> dict:
+        interpreter = self._as_posix(sys.executable)
         # The default test command is delivered as ONE argv entry: ci_evidence.py
         # shlex-splits --test-command, so the program and its flags must arrive
-        # as a single string, all overrides included.
-        interpreter = sys.executable
-        if os.sep == "\\":
-            # shlex.split runs in POSIX mode, where an unquoted Windows path loses
-            # its backslashes (`D:...python.exe`) -> FileNotFoundError.
-            interpreter = f'"{interpreter}"'
-        default_command = f'{interpreter} -c "print(\'Ran 1 test in 0.1s\'); print(\'OK\')"'
-        if "--test-command" in extra:
-            test_command = extra[extra.index("--test-command") + 1].replace(sys.executable, interpreter, 1)
-        else:
-            test_command = default_command
+        # as a single string, all overrides included. Both the interpreter and
+        # the suite path are spelled with forward slashes: POSIX splitting would
+        # eat backslashes, and non-POSIX splitting would keep quotes.
+        suite = self._as_posix(self.probe)
+        test_command = f"{interpreter} {suite} {_RUNNER}"
         cmd = [
             sys.executable,
             str(REPO / "scripts" / "ci_evidence.py"),
@@ -168,10 +210,8 @@ class RecordedClaimsTests(unittest.TestCase):
         self.assertEqual(oidc["token"], token)
 
     def test_suite_with_skips_is_not_green(self) -> None:
-        bundle = self._run(
-            "--test-command",
-            f'{sys.executable} -c "print(\'Ran 3 tests in 0.1s\'); print(\'OK (skipped=1)\')"',
-        )
+        # The default command already runs the probe suite (2 passing, 1 skipped).
+        bundle = self._run()
         self.assertEqual(bundle["tests"]["skipped"], 1)
         self.assertEqual(bundle["tests"]["collected"], 3)
         self.assertIn(bundle["gate_verdict"]["verdict"], ("FAIL", "fail"), "skipped tests must fail closed")

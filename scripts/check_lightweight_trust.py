@@ -15,6 +15,7 @@ failure is fail-closed; the caller must not issue a permit afterwards.
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
 import hashlib
 import json
@@ -89,6 +90,130 @@ def _trustees_fingerprint(trustees_text: str) -> str | None:
         if stripped.startswith(marker):
             return stripped[len(marker):].strip().strip('"').strip("'")
     return None
+
+
+BOUNDARY_DIR = "tests/boundary"
+
+
+def _is_dotted_identifier(value: str) -> bool:
+    return bool(value) and all(part.isidentifier() for part in value.split("."))
+
+
+def _module_test_path(module: str) -> Path:
+    """Map a dotted module (no ``tests`` prefix) to its file under tests."""
+
+    return Path("tests") / (module.replace(".", "/") + ".py")
+
+
+def _case_defines_id(root: Path, case_id: str) -> bool:
+    """Check a full case id's module/class/method exist via AST."""
+
+    parts = case_id.split(".")
+    if len(parts) < 3:
+        return False
+    module, class_name, method_name = ".".join(parts[:-2]), parts[-2], parts[-1]
+    path = root / _module_test_path(module)
+    if not path.is_file():
+        return False
+    try:
+        tree = ast.parse(path.read_bytes())
+    except (SyntaxError, ValueError):
+        return False
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == class_name:
+            if any(
+                isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and child.name == method_name
+                for child in node.body
+            ):
+                return True
+    return False
+
+
+def _entry_exists(root: Path, entry: str) -> bool:
+    """A module entry needs its file; a method entry needs its case defined."""
+
+    if (root / _module_test_path(entry)).is_file():
+        return True
+    return _case_defines_id(root, entry)
+
+
+def _normalise_entry(item: str) -> str:
+    return item[len("tests."):] if item.startswith("tests.") else item
+
+
+def _validate_external_tests(root: Path, document: dict[str, Any]) -> bool:
+    external = document.get("external_tests", [])
+    if not isinstance(external, list):
+        return False
+    for item in external:
+        if not isinstance(item, str) or not _is_dotted_identifier(item):
+            return False
+        if not _entry_exists(root, _normalise_entry(item)):
+            return False
+    return True
+
+
+def _boundary_case_ids(root: Path) -> set[str]:
+    """Collect every case id physically present under tests/boundary."""
+
+    boundary = root / BOUNDARY_DIR
+    ids: set[str] = set()
+    if not boundary.is_dir():
+        return ids
+    for path in sorted(boundary.glob("test_*.py")):
+        module = ".".join(path.relative_to(root / "tests").with_suffix("").parts)
+        try:
+            tree = ast.parse(path.read_bytes())
+        except (SyntaxError, ValueError):
+            continue
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            for child in node.body:
+                if (
+                    isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and child.name.startswith("test")
+                ):
+                    ids.add(f"{module}.{node.name}.{child.name}")
+    return ids
+
+
+def _validate_boundary_allowlist(
+    root: Path, document: dict[str, Any], moment: datetime
+) -> bool:
+    allowlist = document.get("boundary_allowlist", [])
+    if not isinstance(allowlist, list):
+        return False
+    required = ("id", "reason", "path", "expires_at", "approved_by")
+    approved_ids: set[str] = set()
+    for entry in allowlist:
+        if not isinstance(entry, dict):
+            return False
+        if not all(
+            isinstance(entry.get(field), str) and entry.get(field).strip()
+            for field in required
+        ):
+            return False
+        case_id, path = entry["id"], entry["path"]
+        if not _is_dotted_identifier(case_id):
+            return False
+        if ".." in Path(path).parts or not path.startswith(BOUNDARY_DIR + "/"):
+            return False
+        module = ".".join(case_id.split(".")[:-2])
+        if path != _module_test_path(module).as_posix():
+            return False
+        if not _case_defines_id(root, case_id):
+            return False
+        try:
+            expiry = _parse_time(entry["expires_at"])
+        except (ValueError, TypeError):
+            return False
+        if expiry <= moment:
+            return False
+        approved_ids.add(case_id)
+    # Two-way binding: every physical boundary case must be approved, and vice versa.
+    return approved_ids == _boundary_case_ids(root)
 
 
 def evaluate_policy(
@@ -169,6 +294,9 @@ def evaluate_policy(
     checks["merger-app"] = (
         str(apps.get("merger", {}).get("app_id", "")) == str(merger_app_id)
     )
+
+    checks["external-tests-shape"] = _validate_external_tests(root, document)
+    checks["boundary-allowlist-shape"] = _validate_boundary_allowlist(root, document, moment)
 
     failed = sorted(name for name, ok in checks.items() if not ok)
     result: dict[str, Any] = {
