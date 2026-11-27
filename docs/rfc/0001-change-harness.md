@@ -4,7 +4,7 @@
 - Date: 2026-11-22
 - Owners: ralf003
 - Related: Agentic Harness Stack, zeren, doc-harness
-- Review fixes: [docs/review/0001-findings.md](../review/0001-findings.md)
+- Review fixes: [docs/reviews/0001-findings.md](../reviews/0001-findings.md)
 - C0/root design: [docs/design/c0-and-root.md](../design/c0-and-root.md)
 
 ## 1. Summary
@@ -116,7 +116,7 @@ The first review found several load-bearing gaps. These are mandatory:
 - Cost caps include merge-queue amplification, retries, evidence regeneration, and storage.
 - Red mode is explicitly not production-safe and carries `experimental: true` on receipts.
 
-See [review findings](../review/0001-findings.md) and [C0/root design](../design/c0-and-root.md).
+See [review findings](../reviews/0001-findings.md) and [C0/root design](../design/c0-and-root.md).
 
 ## 6. Domain model
 

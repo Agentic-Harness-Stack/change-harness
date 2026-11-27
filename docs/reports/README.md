@@ -21,9 +21,10 @@ approval. Active findings remain only in
 
 ## Current vs target layout
 
-**Current:** reports are split across `docs/shadow/`, date-stamped files in
-`docs/reviews/`, and smoke files under `docs/` and `docs/design/`. No report has
-been moved.
+**Current:** active reports live in `docs/shadow/` and under `docs/`.
+The date-stamped audit/incident snapshots that used to sit in `docs/reviews/`
+were removed in an earlier cleanup; their names are retained below for
+traceability, but they are no longer linkable files at this HEAD.
 
 **Target:** new point-in-time reports land here as `YYYY-MM-DD-<slug>.md`. Existing
 paths stay valid until a dedicated move change updates their links. The active
@@ -44,18 +45,19 @@ registry stays at [docs/reviews/README.md](../reviews/README.md) and is not a re
 - [R0 verdict smoke, 2026-11-22](../design/r0-smoke.md) - explicitly historical
   pre-split verdict smoke with run and check IDs.
 
-## Date-stamped audit and incident snapshots (existing, not moved)
+## Date-stamped audit and incident snapshots (names retained; files removed from HEAD)
 
-These files currently live under `docs/reviews/` beside the active registry. They
-are listed here for discovery; their open/closed status is governed only by
+These snapshots previously lived under `docs/reviews/` beside the active
+registry. They are no longer present at HEAD, so they are listed as plain names
+rather than broken links. Open/closed status is governed only by
 [docs/reviews/README.md](../reviews/README.md).
 
-- [2026-11-22 final audit](../reviews/2026-11-22-final-audit.md)
-- [2026-11-22 key rotation](../reviews/2026-11-22-key-rotation.md)
-- [2026-11-22 trusted verifier P0](../reviews/2026-11-22-trusted-verifier-p0.md)
-- [2026-11-23 exact-diff incident](../reviews/2026-11-23-exact-diff-incident.md)
-- [2026-11-23 OIDC provenance](../reviews/2026-11-23-oidc-provenance.md)
-- [2026-11-23 review response](../reviews/2026-11-23-review-response.md)
+- `2026-11-22-final-audit.md`
+- `2026-11-22-key-rotation.md`
+- `2026-11-22-trusted-verifier-p0.md`
+- `2026-11-23-exact-diff-incident.md`
+- `2026-11-23-oidc-provenance.md`
+- `2026-11-23-review-response.md`
 
 ## Boundaries
 

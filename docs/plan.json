@@ -9,7 +9,7 @@
       "status": "done",
       "depends_on": [],
       "exit": ["RFC published", "schemas parse", "review findings recorded"],
-      "evidence": ["docs/rfc/0001-change-harness.md", "docs/review/0001-findings.md", "spec/v0.1", "PR #3"]
+      "evidence": ["docs/rfc/0001-change-harness.md", "docs/reviews/0001-findings.md", "spec/v0.1", "PR #3"]
     },
     {
       "id": "T0",
