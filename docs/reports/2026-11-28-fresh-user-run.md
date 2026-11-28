@@ -1,8 +1,9 @@
 # A fresh user actually ran it: what worked, what stopped them
 
-Status: measured on `main` at `464cba7` (2026-11-28 23:5x – 2026-11-29 00:1x, Asia/Shanghai).
+Status: measured on `main` at `464cba7` (2026-11-28, Asia/Shanghai).
 Scope: one person who had never used Change Harness, following only
-[`install.md`](install.md) and [`consumer-root.md`](consumer-root.md), on Windows
+[`install.md`](../operations/install.md) and
+[`consumer-root.md`](../operations/consumer-root.md), on Windows
 PowerShell with Python 3.12.14, network through a proxy, no cosign, no GitHub token.
 This document records what was actually executed and what actually happened. Every
 claim below has the command and its output next to it. Nothing here is a plan.
@@ -21,9 +22,9 @@ docs only.
 
 ```
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -e "D:\project\wt-t7-report[test]"
+.venv\Scripts\python.exe -m pip install -e "<path to the checkout>[test]"
 .venv\Scripts\ch.exe version        # 0.1.0.dev0
-.venv\Scripts\ch.exe --help         # exit -1, see finding R-1
+.venv\Scripts\ch.exe --help         # exit 0
 ```
 
 `pip install` exited 0 and pulled `PyNaCl`, `cffi`, `pycparser`, `PyYAML`, `ruff`.
@@ -81,8 +82,11 @@ With a failing test added to `tests/`, `R0` refuses to run at all:
 
 ```
 "blocked": true, "reason": "risk R1 exceeds autonomy ceiling R0",
-"missing": ["static", "tests"], "passed": false, "exit": 1
+"missing": ["static", "tests"], "passed": false
 ```
+
+The process exit code was 1; `exit` is not a field of
+`change-harness/verification-report/v0.1`.
 
 That is correct fail-closed behaviour, and it is the behaviour a fresh user meets by
 default, because `ch bootstrap` writes `autonomy_ceiling: "R0"`. The trap is R-2.
@@ -113,23 +117,25 @@ Three-valued verdict, `unavailable` distinguished from `mismatch`, exit 3. This 
 Severity is assigned with the charter's rule: P0 blocks a criterion, P1 corrodes
 credibility, P2 is hygiene.
 
-### R-1 (P1) `install.md` does not say that `ch --help` exits non-zero
+### R-1 (withdrawn) `ch --help` exit code
 
-`install.md` tells the reader to run `ch --help` as the first smoke test. On this
-machine it exits **-1** (0xFFFFFFFF) while printing correct usage. A fresh user
-following a troubleshooting-oriented doc reads a non-zero exit as "install is broken".
-Either the exit code is a bug in the CLI or the doc must say "a non-zero exit from
-`--help` is expected". Both cannot stay as they are.
+An earlier draft of this report recorded `ch --help` exiting `-1` and raised it as a
+P1. That measurement did not hold under re-test: invoked directly, and through
+`subprocess`, `ch --help` exits **0**, `ch version` exits **0**, and an unknown
+subcommand exits **2**. `cli.py` has no `return -1` path. The `-1` was a measurement
+artefact on this machine, not a defect. Withdrawn; nothing to fix.
 
-### R-2 (P1) The bootstrap default is un-runnable and nothing says so
+### R-2 (P1) The bootstrap default leaves no zero-edit path to a green verification
 
-`ch bootstrap` writes `autonomy_ceiling: "R0"` and `risks.R0: []`. `R0` selects no
-phases, so `R1` (the only class that runs `static` + `tests`) is refused with
-`risk R1 exceeds autonomy ceiling R0`, and there is no zero-edit path to a green
-verification. A fresh user's first `verify-profile` either runs nothing meaningful or
-fails on a ceiling they never chose. Either the scaffold should choose the ceiling from
-the detected project, or `bootstrap`'s `next_commands` should include the one command
-that raises it. Today it includes neither.
+`ch bootstrap` writes `autonomy_ceiling: "R0"` and `risks.R0: []`. Every phase is
+selected through `risks.<class>`, and only `R1` lists `static` + `tests`; `R0` selects
+none of them, and its empty list also keeps those phase failures out of `passed`. So a
+fresh user's first `verify-profile` either runs at `R0` and proves nothing, or asks for
+`R1` and is refused with `risk R1 exceeds autonomy ceiling R0` — a ceiling they never
+chose and were not told about. There is no zero-edit path to a run that both executes
+tests and counts them. Either the scaffold should pick the ceiling from the detected
+project, or `bootstrap`'s `next_commands` should include the one command that raises
+it. Today it includes neither.
 
 ### R-3 (P2) "no project detected" fires on a detected-looking tree
 
@@ -140,8 +146,10 @@ tree. Wording only; behaviour (placeholder profile) is correct.
 ### R-4 (P2) `consumer-root.md` step 6 and `init_consumer_root.py` disagree about `trust-policy.example.json`
 
 The doc says `cp root/trust-policy.example.json root/trust-policy.json`; the scaffolder
-did not write `root/trust-policy.example.json` at all (only `seat-registry.example.json`
-and `standing-grants.example.json`). The doc does warn that no step creates the policy,
+did not write `root/trust-policy.example.json` at all in the `full` layout (it wrote
+`seat-registry.example.json` and `standing-grants.example.json`; the `lightweight`
+layout ships `lightweight-policy.example.json` instead). The doc does warn that no step
+creates the policy,
 and the file may live only in the change-harness checkout (`root/*.example.*`), but a
 fresh user in *their* repository will hit a missing file at step 6. This needs one
 sentence: "copy it from the harness checkout".
@@ -158,18 +166,17 @@ files come from.
 
 | Criterion | Status after this run | Basis |
 |---|---|---|
-| ① Fresh user deploys in one go | **PASS with P1 caveats** | steps 1–6 executed end to end; two P1 documentation/UX gaps (R-1, R-2) |
+| ① Fresh user deploys in one go | **PASS with one P1 caveat** | steps 1–6 executed end to end; R-2 leaves no zero-edit path to a meaningful verification |
 | ② `ch` CLI covers the whole flow | **PARTIAL** | bootstrap / doctor / verify-profile / root verify all exercised; `root sign` and the GitHub App + ceremony steps still require the harness checkout |
 | ③ One real project runs | PASS (unchanged) | prior real-repository run; this run reproduces the same path on a fourth tree |
-| ④ Docs match reality | **improved, 2 gaps open** | R-1, R-4 are doc/behaviour mismatches; R-2 is a default that the docs do not disclose |
+| ④ Docs match reality | **improved, 2 gaps open** | R-4 is a doc/behaviour mismatch; R-2 is a default that the docs do not disclose |
 
 ## Recommended next actions, in order
 
-1. Decide R-1: fix the `--help` exit code, or document it. One line either way.
-2. R-2: make `bootstrap`'s `next_commands` name the ceiling raise, so a fresh user's
+1. R-2: make `bootstrap`'s `next_commands` name the ceiling raise, so a fresh user's
    second command can actually verify something.
-3. R-4: one sentence in `consumer-root.md` step 6 about where the template lives.
-4. R-3 / R-5: wording, next time the docs are edited.
+2. R-4: one sentence in `consumer-root.md` step 6 about where the template lives.
+3. R-3 / R-5: wording, next time the docs are edited.
 
 None of R-2…R-5 requires touching `root/`, `scripts/`, or `.github/`, so a fix can land
 without a gate re-pin.
