@@ -27,12 +27,22 @@ jobs:
           rm -rf "$RUNNER_TEMP/base-tests/src"
           cp -R src "$RUNNER_TEMP/base-tests/src"
 
+      - name: Install test dependencies (no secrets)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --upgrade pip
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -e ".[test]"
+          # The suite shells out to `ruff` by name, so the console script has to
+          # be on PATH. The venv's bin is not on PATH by default in a step that
+          # did not `source .../activate`.
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
       - name: Generate raw evidence (no secrets)
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          PYTHONPATH=src python3 scripts/ci_evidence.py \
+          PYTHONPATH=src "$RUNNER_TEMP/venv/bin/python" scripts/ci_evidence.py \
             --repo . \
             --slug "${{ github.repository }}" \
             --pr "${{ github.event.pull_request.number }}" \
@@ -41,7 +51,7 @@ jobs:
             --policy policies/change-harness.policy.json \
             --out "$RUNNER_TEMP/evidence-raw.json" \
             --test-cwd "$RUNNER_TEMP/base-tests" \
-            --test-command "python3 -P -m unittest discover -s tests" || true
+            --test-command "$RUNNER_TEMP/venv/bin/python -P -m unittest discover -s tests" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: evidence-raw
