@@ -138,7 +138,8 @@ def build(args: argparse.Namespace) -> tuple[dict, dict[str, object]]:
         # consumer tree never carries this file (onboarding treats `policies`
         # as root-owned), so the usual cause is a missing `--base-repo`.
         raise RootApprovalError(
-            f"base-tree policy is missing: {policy_path}\n"
+            f"base-tree policy is missing: {policy_path} "
+            "(policies/change-harness.policy.json)\n"
             "A consumer checkout does not create this file; the risk policy "
             "lives in the harness checkout that owns the root. Point at it "
             "with --base-repo <path to the change-harness checkout>, or place "

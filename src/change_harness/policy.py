@@ -119,7 +119,57 @@ def _validate_risk(value: Any, field: str) -> str:
     return value
 
 
-def _merge_packages(base: Any, overlay: Any) -> dict[str, Any]:
+_TIGHTEN_ONLY_FIELDS = frozenset({"default_risk", "risk_ceiling", "autonomy"})
+
+
+def _strictest_risk(base: Any, overlay: Any, field: str) -> str:
+    """Higher-ranked of two risk labels.
+
+    Used where the overlay may not loosen at all: `default_risk` is the only
+    backstop for paths the policy has never heard of, so lowering it turns every
+    unknown path into R0 and the C0 gate stops applying.
+    """
+    base_risk = _validate_risk(base, field) if base is not None else None
+    overlay_risk = _validate_risk(overlay, field)
+    if base_risk is None:
+        return overlay_risk
+    if RISK_RANK[overlay_risk] > RISK_RANK[base_risk]:
+        return overlay_risk
+    return base_risk
+
+
+def _declared_demotions(document: dict[str, Any]) -> set[str]:
+    """Field keys the overlay explicitly says it is lowering.
+
+    A demotion is a considered exception, so it has to be written where a
+    reviewer will see it rather than hidden inside an ordinary field.
+    """
+    raw = document.get("demotions", [])
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        raise PolicyError("policy field demotions must be a list of field names")
+    return set(raw)
+
+
+def _overlay_risk(
+    base: Any, overlay: Any, field: str, *, demotions: set[str], key: str
+) -> str:
+    """Risk for a field that may be lowered, but only when declared.
+
+    Undeclared demotions take the stricter value, so silence tightens rather than
+    loosens - the same outcome as before, with the exception spelled out.
+    """
+    base_risk = _validate_risk(base, field) if base is not None else None
+    overlay_risk = _validate_risk(overlay, field)
+    if base_risk is None or RISK_RANK[overlay_risk] >= RISK_RANK[base_risk]:
+        return overlay_risk
+    if key in demotions:
+        return overlay_risk
+    return base_risk
+
+
+def _merge_packages(
+    base: Any, overlay: Any, demotions: set[str] | None = None
+) -> dict[str, Any]:
     if base is None:
         merged: dict[str, Any] = {}
     elif isinstance(base, dict):
@@ -128,6 +178,7 @@ def _merge_packages(base: Any, overlay: Any) -> dict[str, Any]:
         raise PolicyError("policy field packages must be an object")
     if not isinstance(overlay, dict):
         raise PolicyError("policy field packages must be an object")
+    demotions = demotions or set()
     for key, value in overlay.items():
         if key in _PACKAGE_LIST_FIELDS:
             current = merged.get(key, [])
@@ -135,7 +186,13 @@ def _merge_packages(base: Any, overlay: Any) -> dict[str, Any]:
             value = _validate_string_list(value, f"packages.{key}")
             merged[key] = _merge_unique(current, value)
         elif key in _PACKAGE_RISK_FIELDS:
-            merged[key] = _validate_risk(value, f"packages.{key}")
+            merged[key] = _overlay_risk(
+                merged.get(key),
+                value,
+                f"packages.{key}",
+                demotions=demotions,
+                key=f"packages.{key}",
+            )
         else:
             merged[key] = copy.deepcopy(value)
     return merged
@@ -143,6 +200,7 @@ def _merge_packages(base: Any, overlay: Any) -> dict[str, Any]:
 
 def _merge_policy(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
     merged = copy.deepcopy(base)
+    demotions = _declared_demotions(overlay)
     for key, value in overlay.items():
         if key in {"schema", "extends"}:
             continue
@@ -161,12 +219,24 @@ def _merge_policy(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, An
             for pattern, risk in value.items():
                 if not isinstance(pattern, str) or not pattern:
                     raise PolicyError("risk_overrides keys must be path patterns")
-                overrides[pattern] = _validate_risk(
-                    risk, f"risk_overrides[{pattern!r}]"
+                overrides[pattern] = _overlay_risk(
+                    current.get(pattern),
+                    risk,
+                    f"risk_overrides[{pattern!r}]",
+                    demotions=demotions,
+                    key=f"risk_overrides[{pattern}]",
                 )
             merged["risk_overrides"] = overrides
         elif key == "packages":
-            merged["packages"] = _merge_packages(merged.get("packages"), value)
+            merged["packages"] = _merge_packages(
+                merged.get("packages"), value, demotions
+            )
+        elif key in _TIGHTEN_ONLY_FIELDS:
+            merged[key] = (
+                _strictest_risk(merged.get(key), value, key)
+                if key == "default_risk"
+                else copy.deepcopy(value)
+            )
         else:
             merged[key] = copy.deepcopy(value)
     return merged
