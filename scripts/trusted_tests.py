@@ -892,15 +892,12 @@ def run_trusted_tests(
             # that is absent (or a harness that suppresses it) left
             # `skipped: 0` next to 27 populated `skipped_ids`, so a gate reading
             # only the count saw "nothing skipped" -- one value, two meanings.
-            # The ids are the only source of truth now, and the count is derived
-            # from them, so the two can never disagree again.
-            # The ids ARE the source of truth, so they must leave the
-            # subprocess with the counts: evidence_raw rebuilds `skipped` from
-            # the trusted suite's summary line only, and lost every name. A run
-            # whose skips came from the trusted suite then reached #412 as
-            # `skipped: 3` with `skipped_ids` absent, so the blocked names lived
-            # only in the blog text and could not be traced back to this
-            # artifact (Q4, night board round 17).
+            # The ids are the only source of truth now and the count is derived
+            # from them, so the two can never disagree. They also have to leave
+            # this subprocess together: the downstream evidence builder rebuilt
+            # the count from the summary line but had no ids to carry, so a run
+            # blocked on "skipped cases" named tests that existed in no artifact
+            # (night board Q4, round 17).
             counts["skipped_ids"] = parse_skipped_ids(output)
             counts["skipped"] = len(counts["skipped_ids"])
             counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()
