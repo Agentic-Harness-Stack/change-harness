@@ -151,28 +151,37 @@ class CiEvidenceTests(unittest.TestCase):
         self.assertEqual(ci_evidence._absolutise_path_entry("", self.repo), "")
 
     def test_relative_pythonpath_entry_reaches_the_test_child_env(self) -> None:
-        # Behavioural half: a child that can only import its package through
-        # the inherited relative entry must import it. If the entry is dropped,
-        # the child raises ModuleNotFoundError and the run records failures.
+        # Behavioural half, and it must fail without the fix. The child's cwd is
+        # not on sys.path under -P, so the only way to reach the package is the
+        # inherited relative entry. That entry points at a sibling of the child,
+        # not at "" and not at the repo, so resolving it against the wrong base
+        # (or dropping it) makes the import fail. Passing {"."} would prove
+        # nothing: the child's cwd is the test-cwd and would be found anyway.
         base = Path(tempfile.mkdtemp())
         self.addCleanup(lambda: __import__("shutil").rmtree(base, ignore_errors=True))
-        child = base / "child-cwd"
-        child.mkdir()
-        (child / "tests").mkdir()
-        (child / "samplepkg").mkdir()
-        (child / "samplepkg" / "__init__.py").write_text("VALUE = 7\n", encoding="utf-8")
+        # The test-cwd is a *child* of the repository, the shape a consumer repo
+        # uses when it runs the suite from a nested directory. The package the
+        # child imports lives in a sibling of that cwd and nowhere else, so the
+        # only way in is the inherited relative entry, resolved against --repo.
+        child = self.repo / "consumer"
+        (child / "tests").mkdir(parents=True)
         (child / "tests" / "test_sample.py").write_text(
             "import unittest\n"
-            "import samplepkg\n"
+            "import siblingpkg\n"
             "class SampleTests(unittest.TestCase):\n"
             "    def test_value(self):\n"
-            "        self.assertEqual(samplepkg.VALUE, 7)\n",
+            "        self.assertEqual(siblingpkg.VALUE, 7)\n",
             encoding="utf-8",
         )
+        sibling = self.repo / "vendor"
+        (sibling / "siblingpkg").mkdir(parents=True)
+        (sibling / "siblingpkg" / "__init__.py").write_text("VALUE = 7\n", encoding="utf-8")
 
         out_file = self.repo / "evidence.json"
         env = dict(os.environ)
-        env["PYTHONPATH"] = str(SRC) + os.pathsep + "."
+        # The relative entry is the one under test; the harness src is appended
+        # absolutely so `ci_evidence` itself can start in the child process.
+        env["PYTHONPATH"] = os.pathsep.join(["vendor", str(SRC)])
         subprocess.run(
             [
                 sys.executable,
