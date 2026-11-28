@@ -19,12 +19,19 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
 
+# helpers.py is not importable as a package module, and tests/ is off sys.path
+# when CI loads this file as part of the `tests` package. One bootstrap, which
+# test_helpers_contract.py pins to appear exactly once and ahead of that import.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from change_harness import root_approval, root_sign
 from change_harness.verify import C0_APPROVAL_ERROR, verify_documents
+from helpers import make_c0_case
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_DIR = REPO_ROOT.parent
@@ -62,7 +69,6 @@ class RealKeyC0ApprovalTests(unittest.TestCase):
         """Build the C0 fixture, then replace the mock signature with a real one."""
 
         from change_harness.policy import load_policy
-        from helpers import make_c0_case
 
         bundle, permit, document, envelope = make_c0_case()
         # The fixture carries the changed paths out-of-band; remove them before
