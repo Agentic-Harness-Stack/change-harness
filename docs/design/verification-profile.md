@@ -22,17 +22,22 @@ Profiles are JSON in this MVP because the repository is dependency-free. YAML lo
 ## R1 tests-only boundary
 
 For the self-hosted Change Harness profile, `R1` is tests-only: the `tests`
-phase is the only merge authority. `evaluate()` fails a report only on the
-phases named in `risks.R1`; other phases in the cadence are recorded as
-`optional_failed` or `optional_not_run` and never make an R1 report fail.
+phase is the only merge authority for the *merge decision*. Optionality never
+excuses a failure: a phase that the cadence selected and that ran and failed
+always lands in `failed` and always fails the report, whether or not the risk
+requires it. Optionality only means "this risk does not require the phase to
+run"; a selected-but-not-run optional phase is recorded in `optional_not_run`
+and stays advisory. The legacy `optional_failed` field remains in the report
+schema but is always empty — failed phases are reported only in `failed`.
 `R0` keeps its docs phase, while `R2` and `R3` require the stronger
 `static`/`docs`/`tests` set and remain ceiling-blocked.
 
 Static analysis and docs are separate CI/R0 checks for an R1 change. They are
-intentionally not part of the R1 merge authority, so a missing or advisory
-static/docs phase cannot block an otherwise passing tests-only R1 report. A
-profile that wants those checks to be binding must list them in the risk it
-admits (for example `R2`/`R3`), not rely on the cadence alone.
+intentionally not part of the R1 merge authority, so a *missing* static/docs
+phase cannot block an otherwise passing tests-only R1 report. A static/docs
+phase that actually runs under an R1 verification and fails is a real failure
+and does fail the report; if that is not what you want, remove the phase from
+the cadence instead of relying on optionality to swallow it.
 
 ## Tests that need an external environment
 
