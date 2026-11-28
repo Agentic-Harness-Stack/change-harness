@@ -335,12 +335,19 @@ class ReusableWorkflowTests(unittest.TestCase):
                 env=script_env(),
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            for name in ("change-harness-pr.yml", "change-harness-verdict.yml"):
+            # The verdict caller keeps its historical file name but now targets
+            # the reusable enforce workflow, which also owns the ADR 0013
+            # upload half.
+            expected = {
+                "change-harness-pr.yml": "change-harness-pr.yml",
+                "change-harness-verdict.yml": "change-harness-enforce.yml",
+            }
+            for name, target_name in expected.items():
                 caller = root / ".github/workflows" / name
                 text = caller.read_text(encoding="utf-8")
                 target = (
                     "Agentic-Harness-Stack/change-harness/.github/workflows/"
-                    f"{name}@main"
+                    f"{target_name}@main"
                 )
                 self.assertIn(target, text)
                 self.assertTrue((REPO / ".github/workflows" / name).is_file())

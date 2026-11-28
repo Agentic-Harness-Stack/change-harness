@@ -194,7 +194,7 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertRegex(
             verdict,
             r"uses: Agentic-Harness-Stack/change-harness/\.github/workflows/"
-            r"change-harness-verdict\.yml@[A-Za-z0-9._/-]+",
+            r"change-harness-enforce\.yml@[A-Za-z0-9._/-]+",
         )
         self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", pr)
         self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", verdict)
@@ -204,6 +204,19 @@ class ConsumerInitTests(unittest.TestCase):
         self.assertIn("pull_request:", pr)
         self.assertIn("workflow_run:", verdict)
         self.assertIn('workflows: ["change-harness-pr"]', verdict)
+        # ADR 0013 upload half: the caller owns the dispatch trigger and a
+        # separate upload job; both jobs are gated on the event name.
+        self.assertIn("workflow_dispatch:", verdict)
+        self.assertIn("root-approval-upload:", verdict)
+        self.assertIn("root_approval_upload: true", verdict)
+        self.assertIn(
+            "if: github.event_name == 'workflow_run' && "
+            "github.event.workflow_run.conclusion == 'success'",
+            verdict,
+        )
+        self.assertIn(
+            "if: github.event_name == 'workflow_dispatch'", verdict
+        )
         self.assertIn("permissions:", pr)
         self.assertNotIn("\n      run:", pr)
         self.assertNotIn("actions/checkout", pr)
@@ -865,7 +878,7 @@ class ConsumerInitTests(unittest.TestCase):
         pr = (self.root / consumer_init.PR_WORKFLOW).read_text(encoding="utf-8")
         verdict = (self.root / consumer_init.VERDICT_WORKFLOW).read_text(encoding="utf-8")
         self.assertIn(f"change-harness-pr.yml@{ref}", pr)
-        self.assertIn(f"change-harness-verdict.yml@{ref}", verdict)
+        self.assertIn(f"change-harness-enforce.yml@{ref}", verdict)
         self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", pr)
         self.assertNotIn("REPLACE_WITH_PINNED_COMMIT_SHA", verdict)
         config = (self.root / "change-harness.yaml").read_text(encoding="utf-8")
