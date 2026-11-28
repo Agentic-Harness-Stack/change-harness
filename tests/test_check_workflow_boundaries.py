@@ -29,6 +29,47 @@ jobs:
         run: echo materialize
 '''
 
+NEGATED_EXPRESSION = '''\
+name: negated
+on:
+  workflow_run:
+    workflows: [evidence]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  ordinary:
+    if: !inputs.root_approval_upload
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+  privileged:
+    if: !inputs.root_approval_upload
+    runs-on: ubuntu-latest
+    steps:
+      - name: materialize
+        env:
+          APP_KEY: ${{ secrets.CHANGE_HARNESS_APP_PRIVATE_KEY }}
+        run: echo materialize
+'''
+
+ANCHORED = '''\
+name: anchored
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults: &base
+      shell: bash
+    steps:
+      - uses: actions/checkout@v4
+'''
+
 MISSING_ENVIRONMENT = '''\
 name: missing
 on:
@@ -378,6 +419,36 @@ class WorkflowBoundaryTests(unittest.TestCase):
             self.assertIn('cannot parse workflow safely', result.stdout)
             self.assertIn('PyYAML', result.stdout)
 
+
+    def test_negated_expression_is_not_read_as_a_yaml_tag(self) -> None:
+        """`if: !inputs.x` is a GitHub expression, not an alias or tag.
+
+        A guard that fails closed on `!` rejects the whole file, so a real
+        negated condition in a tracked workflow would block every PR that
+        touches it. The step still has to be judged on its own merits, so
+        the expected result here is the unrelated missing-environment
+        finding, not a parse failure.
+        """
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_workflow(root, 'negated.yml', NEGATED_EXPRESSION)
+            result = run_checker(root)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('FAIL .github/workflows/negated.yml:16:', result.stdout)
+            self.assertIn("expected 'admission'", result.stdout)
+            self.assertNotIn('cannot parse workflow safely', result.stdout)
+
+    def test_yaml_anchor_still_fails_closed(self) -> None:
+        """Dropping `!` from the reserved set must not open the anchor door."""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_workflow(root, 'anchored.yml', ANCHORED)
+            result = run_checker(root)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('FAIL .github/workflows/anchored.yml:9:', result.stdout)
+            self.assertIn('anchors and aliases are unsupported', result.stdout)
     def test_multiple_jobs_are_checked_independently(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

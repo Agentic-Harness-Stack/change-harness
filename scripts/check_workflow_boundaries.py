@@ -225,8 +225,12 @@ def _parse_key(text: str, line: int) -> str:
         raise YamlError(line, 'YAML merge keys are unsupported; failing closed')
     if text.startswith('? '):
         raise YamlError(line, 'explicit mapping keys are unsupported; failing closed')
-    if text[0] in ('&', '*', '!'):
-        raise YamlError(line, 'YAML anchors, aliases, and tags are unsupported; failing closed')
+    # '!' is not an anchor, alias or tag indicator in a key position.
+    # GitHub expressions written `key: !inputs.x` start with it, and the
+    # line-aware subset parser must still read them. Only '&' and '*'
+    # remain reserved, which is what the message has always claimed.
+    if text[0] in ('&', '*'):
+        raise YamlError(line, 'YAML anchors and aliases are unsupported; failing closed')
     return text
 
 
@@ -242,8 +246,11 @@ def _parse_scalar(text: str, line: int) -> Any:
     text = text.strip()
     if not text:
         return None
-    if text[0] in ('&', '*', '!'):
-        raise YamlError(line, 'YAML anchors, aliases, and tags are unsupported; failing closed')
+    # Same key-position rule as the plain key parser: '!' opens a GitHub
+    # expression (`: !inputs.x`), not a YAML tag. Only '&' and '*' are
+    # anchors/aliases and still fail closed.
+    if text[0] in ('&', '*'):
+        raise YamlError(line, 'YAML anchors and aliases are unsupported; failing closed')
     if text[0] in (_DQ, _SQ):
         return _unquote(text, line)
     if text[0] == '[':
