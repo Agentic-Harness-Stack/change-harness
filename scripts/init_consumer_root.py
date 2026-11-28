@@ -14,6 +14,15 @@ Two layouts are supported:
 
 It also refuses to scaffold over the Change Harness repository's own root: a tree
 that carries ``root/self-hosted.json`` is a deployment instance, not a consumer.
+
+In ``lightweight`` mode the scaffold also writes the verification profile the
+enforce layout reads (``profiles/change-harness.json`` by default). Before this,
+the lightweight path wrote only ``root/*``, so a fresh consumer that followed
+only the lightweight runbook had an overlay that pointed at a profile nothing had
+created (``ch verify-profile`` then failed with ``profile not found``). The
+profile is a placeholder skeleton: it declares the ``static``/``tests`` phases
+and ``verify``/``merge`` cadences the reusable workflows require, but every
+command is a ``REPLACE_WITH_`` placeholder the adopter must fill before enforce.
 """
 
 from __future__ import annotations
@@ -43,6 +52,15 @@ LIGHTWEIGHT_TEMPLATES = {
 }
 
 TEMPLATE_INFIX = ".example."
+
+# The lightweight enforce layout reads one verification profile. Mirrors
+# ``DEFAULT_PROFILE`` in ``consumer_init`` and the default in the reusable
+# ``change-harness-pr.yml`` caller so the three never disagree.
+DEFAULT_PROFILE = "profiles/change-harness.json"
+# Shared with the bootstrap skeletons so a placeholder is recognisable by the
+# same marker every other generator uses.
+PROFILE_PLACEHOLDER = "REPLACE_WITH_"
+PROFILE_SCHEMA = "change-harness/verification-profile/v0.1"
 
 FULL_NEXT_STEPS = (
     "Review root/trustees.yaml, root/apps.yaml, and root/authority.yaml; replace every placeholder.",
@@ -88,6 +106,28 @@ def templates_for(mode: str) -> dict[str, str]:
     return LIGHTWEIGHT_TEMPLATES if mode == "lightweight" else FULL_TEMPLATES
 
 
+def render_profile(repo_name: str) -> str:
+    """Build the placeholder verification profile the lightweight layout reads.
+
+    Only phases and cadences the reusable callers validate are declared, so the
+    profile loads and plans a verify run out of the box; the commands are
+    placeholders that fail loud if enforce is enabled before they are filled.
+    """
+    profile = {
+        "schema": PROFILE_SCHEMA,
+        "project": repo_name,
+        "phases": {
+            "static": {"command": f"{PROFILE_PLACEHOLDER}STATIC_COMMAND", "timeout": 300},
+            "tests": {"command": f"{PROFILE_PLACEHOLDER}TEST_COMMAND", "timeout": 900},
+        },
+        "cadences": {"verify": ["static", "tests"], "merge": ["static", "tests"]},
+        "risks": {"R0": ["static"], "R1": ["static", "tests"]},
+        "capability": {},
+        "autonomy_ceiling": "R0",
+    }
+    return json.dumps(profile, indent=2) + "\n"
+
+
 def plan_files(out: Path, mode: str) -> list[tuple[Path, Path]]:
     templates = templates_for(mode)
     missing = [name for name in templates if not (TEMPLATE_DIR / name).is_file()]
@@ -105,7 +145,7 @@ def conflicts(plan: list[tuple[Path, Path]]) -> list[str]:
     return [str(target) for _, target in plan if target.exists()]
 
 
-def scaffold(out: Path, force: bool, mode: str) -> dict:
+def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> dict:
     plan = plan_files(out, mode)
     existing = conflicts(plan)
     if existing and not force:
@@ -115,11 +155,37 @@ def scaffold(out: Path, force: bool, mode: str) -> dict:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         created.append(target.relative_to(out).as_posix())
-    next_steps = LIGHTWEIGHT_NEXT_STEPS if mode == "lightweight" else FULL_NEXT_STEPS
+    # Lightweight onboarding previously wrote only root/*, so the overlay it
+    # could not complete pointed at a profile nobody created. Write the
+    # placeholder profile so a fresh lightweight consumer is verifiable as-is.
+    profile_rel: str | None = None
+    if mode == "lightweight":
+        profile_rel = profile or DEFAULT_PROFILE
+        target = (out / profile_rel).resolve()
+        try:
+            target.relative_to(out.resolve())
+        except ValueError as exc:
+            raise ScaffoldError(
+                f"--profile must resolve inside the repository root: {profile_rel}"
+            ) from exc
+        if target.exists() and not force:
+            raise ScaffoldError(f"refusing to overwrite existing file: {profile_rel}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(render_profile(out.name), encoding="utf-8", newline="\n")
+        created.append(profile_rel)
+    next_steps = list(
+        LIGHTWEIGHT_NEXT_STEPS if mode == "lightweight" else FULL_NEXT_STEPS
+    )
+    if profile_rel is not None:
+        next_steps.append(
+            f"Replace every {PROFILE_PLACEHOLDER} command in {profile_rel} with your real "
+            "static and test commands before enabling enforce."
+        )
     return {
         "mode": mode,
         "created": sorted(created),
-        "next_steps": list(next_steps),
+        "profile": profile_rel,
+        "next_steps": next_steps,
     }
 
 
@@ -133,11 +199,19 @@ def main(argv: list[str] | None = None) -> int:
         default="full",
         help="root layout (default: full)",
     )
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help=(
+            "lightweight only: repository-relative path for the generated "
+            f"verification profile (default: {DEFAULT_PROFILE})"
+        ),
+    )
     args = parser.parse_args(argv)
     try:
         out = resolve_out(args.out)
         check_not_self_hosted(out)
-        result = scaffold(out, args.force, args.mode)
+        result = scaffold(out, args.force, args.mode, args.profile)
     except ScaffoldError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
         return 1
