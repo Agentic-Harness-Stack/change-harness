@@ -46,8 +46,10 @@ from change_harness.policy import load_policy
 from change_harness.root_approval_upload import (
     ARTIFACT_NAME,
     BUNDLE_NAME,
-    DEFAULT_PR_REF,
+    DEFAULT_REF,
     VERDICT_WORKFLOW,
+    UploadError,
+    dispatch_plan,
 )
 from change_harness.root_approval import PR_BINDING_NAME
 from change_harness.verify import C0_APPROVAL_ERROR, digest, verify_documents
@@ -235,7 +237,10 @@ class UploadPathTests(unittest.TestCase):
             self.document_path, self.bundle_path, pr=364, dispatch=transport
         )
         self.assertEqual(calls, [(VERDICT_WORKFLOW, plan.payload())])
-        self.assertEqual(plan.ref, DEFAULT_PR_REF.format(pr=364))
+        # The default is a dispatchable ref. `refs/pull/364/merge` would be a
+        # 422 at the API (see DispatchRefTests); the approved commit is bound
+        # by the document's head_sha, not by the ref.
+        self.assertEqual(plan.ref, DEFAULT_REF)
         sent = calls[0][1]["inputs"]
         self.assertEqual(sent["pr"], "364")
         self.assertEqual(
@@ -462,6 +467,60 @@ class UploadRefusalTests(unittest.TestCase):
         self.assertEqual(
             plan["endpoint"], f"repos/o/r/actions/workflows/{VERDICT_WORKFLOW}/dispatches"
         )
+
+
+class DispatchRefTests(unittest.TestCase):
+    """``workflow_dispatch`` accepts branch/tag refs only; the plan must not lie.
+
+    Measured, not assumed: dispatching ``verdict.yml`` with
+    ``ref: refs/pull/416/merge`` is rejected by the GitHub API with 422
+    ("No ref found"), because a pull/merge ref is neither a branch nor a tag.
+    The approved commit travels in the document's ``head_sha`` and is checked
+    against the PR's live head by the upload job, so the ref carries no
+    authority -- but a plan that cannot be dispatched wastes a full
+    build-and-sign cycle before the owner learns that.
+    """
+
+    def test_default_ref_is_the_default_branch_not_a_pull_ref(self) -> None:
+        self.assertEqual(DEFAULT_REF, "main")
+        self.assertFalse(DEFAULT_REF.startswith("refs/pull/"))
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        directory = Path(self.tmp.name)
+        document = {
+            "schema": "change-harness/root-approval/v0.1",
+            "head_sha": "a" * 40,
+        }
+        # A pair the shape check accepts: the ref is decided before any of the
+        # signed content matters, which is the point -- a pull ref is
+        # undispatchable no matter what the document says.
+        self.document_path, self.bundle_path = _write_pair(
+            directory, document, {"document": "root-approval.json"}
+        )
+
+    def test_plan_without_a_ref_uses_the_default_branch(self) -> None:
+        plan = dispatch_plan(
+            self.document_path, self.bundle_path, pr=416
+        )
+        self.assertEqual(plan.ref, DEFAULT_REF)
+
+    def test_pull_refs_are_refused_with_the_reason(self) -> None:
+        for ref in ("refs/pull/416/merge", "refs/pull/416/head"):
+            with self.subTest(ref=ref):
+                with self.assertRaises(UploadError) as caught:
+                    dispatch_plan(
+                        self.document_path, self.bundle_path, pr=416, ref=ref
+                    )
+                self.assertIn("422", str(caught.exception))
+                self.assertIn(DEFAULT_REF, str(caught.exception))
+
+    def test_an_explicit_branch_ref_is_kept(self) -> None:
+        plan = dispatch_plan(
+            self.document_path, self.bundle_path, pr=416, ref=" release/1.0 "
+        )
+        self.assertEqual(plan.ref, "release/1.0")
 
 
 class FailClosedInvariantTests(unittest.TestCase):

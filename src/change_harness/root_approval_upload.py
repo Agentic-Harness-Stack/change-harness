@@ -60,10 +60,21 @@ BUNDLE_NAME = root_sign.default_bundle_path(Path(DOCUMENT_NAME)).name
 #: allowed to touch it, so there is one writer and one reader.
 VERDICT_WORKFLOW = "verdict.yml"
 
-#: Workflow dispatch names the ref, not a sha. The approval binds ``head_sha``
-#: on its own, so the ref only has to exist and reach the same commit; anything
-#: else is caught by the verifier, not by this convenience shell.
-DEFAULT_PR_REF = "refs/pull/{pr}/merge"
+#: Workflow dispatch names the ref, not a sha. GitHub only accepts
+#: ``workflow_dispatch`` on a *branch* or *tag* ref, and ``refs/pull/<n>/merge``
+#: is neither (it fails with 422 "No ref found"), so the approval cannot be
+#: offered on the PR's own ref. The approved commit does not travel in the ref
+#: at all: it travels inside the signed document as ``head_sha``, and the upload
+#: job refuses a document that is not the PR's live head. That is why the
+#: default here is the repository's default branch -- ``main`` is the only ref
+#: this workflow is guaranteed to exist on, and it is where the workflow file is
+#: read from.
+#:
+#: The consequence that must not be papered over: the dispatched run's check
+#: suite and check runs land on ``main``'s head, not on the PR. A green
+#: ``root-approval-upload`` therefore says "the pair was stored", never "this PR
+#: is approved" -- the run summary says so too.
+DEFAULT_REF = "main"
 
 
 class UploadError(RuntimeError):
@@ -159,7 +170,7 @@ def dispatch_plan(
             )
     return DispatchPlan(
         pr=pr,
-        ref=ref or DEFAULT_PR_REF.format(pr=pr),
+        ref=_resolve_ref(ref),
         inputs={
             # base64 so the JSON body can carry the bytes unchanged and the
             # workflow can decode without depending on multi-line input support.
@@ -168,6 +179,29 @@ def dispatch_plan(
             "root_approval_bundle_b64": base64.b64encode(bundle).decode("ascii"),
         },
     )
+
+
+def _resolve_ref(ref: str | None) -> str:
+    """The ref the dispatch runs on, refusing the one GitHub cannot accept.
+
+    ``workflow_dispatch`` validates its ``ref`` against branches and tags. A
+    pull/merge ref passes local review and fails at the API with 422, three
+    steps after the owner built and signed a document. Refusing it here turns a
+    cycle of CI red into one message, and the message names the fix.
+    """
+
+    if ref is None or not str(ref).strip():
+        return DEFAULT_REF
+    candidate = str(ref).strip()
+    if candidate.startswith("refs/pull/"):
+        raise UploadError(
+            f"ref {candidate!r} cannot host a workflow_dispatch: GitHub accepts "
+            "only branch and tag refs, so pull/*/merge and pull/*/head are "
+            f"rejected with 422. The approved commit travels in the signed "
+            f"document's head_sha, not in the ref; leave --ref unset to use "
+            f"{DEFAULT_REF!r}."
+        )
+    return candidate
 
 
 #: ``(workflow_file, body) -> None``. In practice a one-line ``gh api`` or a

@@ -220,7 +220,17 @@ Success is JSON with `"ok": true` and `"note": "plan only; nothing was
 dispatched"`, plus:
 
 - `endpoint`: `repos/<OWNER/REPO>/actions/workflows/verdict.yml/dispatches`
-- `body.ref`: `refs/pull/<PR>/merge`
+- `body.ref`: `main` (the repository's default branch). It is **not**
+  `refs/pull/<PR>/merge`: `workflow_dispatch` accepts only branch and tag refs,
+  and a pull/merge ref is rejected by the API with 422 "No ref found". The
+  approved commit does not travel in the ref at all -- it travels as the signed
+  document's `head_sha`, which the upload job compares to the PR's live head.
+  `ch root upload-approval` refuses a `--ref` under `refs/pull/` and says so
+  instead of letting the API reject it a cycle later.
+
+  Consequence, stated plainly: the dispatched run's check suite lands on
+  `main`'s head, not on the PR. A green `root-approval-upload` means "the pair
+  was stored and bound to this PR", never "this PR is approved" (see §7).
 - `body.inputs`: exactly three keys, `pr`, `root_approval_b64`,
   `root_approval_bundle_b64`
 - `binding`: `{"pr": <N>}`, the file the run writes beside the pair so the
