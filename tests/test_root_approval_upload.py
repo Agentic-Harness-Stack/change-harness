@@ -472,13 +472,16 @@ class UploadRefusalTests(unittest.TestCase):
 class DispatchRefTests(unittest.TestCase):
     """``workflow_dispatch`` accepts branch/tag refs only; the plan must not lie.
 
-    Measured, not assumed: dispatching ``verdict.yml`` with
-    ``ref: refs/pull/416/merge`` is rejected by the GitHub API with 422
-    ("No ref found"), because a pull/merge ref is neither a branch nor a tag.
-    The approved commit travels in the document's ``head_sha`` and is checked
-    against the PR's live head by the upload job, so the ref carries no
-    authority -- but a plan that cannot be dispatched wastes a full
-    build-and-sign cycle before the owner learns that.
+    GitHub documents dispatch ``ref`` as a git reference resolved against
+    branches and tags; ``refs/pull/<n>/merge`` is a generated ref in neither
+    namespace. What is *not* established is whether the old default was ever
+    dispatched (this repository has five accepted dispatch runs from
+    2026-11-22, and they do not record the ref they were sent with), so these
+    tests assert the documented-valid shape and the refusal, not a failure
+    that was observed. The approved commit travels in the document's
+    ``head_sha`` and is checked against the PR's live head by the upload job,
+    so the ref carries no authority -- a plan that cannot be dispatched would
+    waste a full build-and-sign cycle before the owner learns that.
     """
 
     def test_default_ref_is_the_default_branch_not_a_pull_ref(self) -> None:
@@ -513,7 +516,7 @@ class DispatchRefTests(unittest.TestCase):
                     dispatch_plan(
                         self.document_path, self.bundle_path, pr=416, ref=ref
                     )
-                self.assertIn("422", str(caught.exception))
+                self.assertIn("branches and tags", str(caught.exception))
                 self.assertIn(DEFAULT_REF, str(caught.exception))
 
     def test_an_explicit_branch_ref_is_kept(self) -> None:

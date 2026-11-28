@@ -221,12 +221,12 @@ dispatched"`, plus:
 
 - `endpoint`: `repos/<OWNER/REPO>/actions/workflows/verdict.yml/dispatches`
 - `body.ref`: `main` (the repository's default branch). It is **not**
-  `refs/pull/<PR>/merge`: `workflow_dispatch` accepts only branch and tag refs,
-  and a pull/merge ref is rejected by the API with 422 "No ref found". The
-  approved commit does not travel in the ref at all -- it travels as the signed
-  document's `head_sha`, which the upload job compares to the PR's live head.
-  `ch root upload-approval` refuses a `--ref` under `refs/pull/` and says so
-  instead of letting the API reject it a cycle later.
+  `refs/pull/<PR>/merge`: GitHub resolves a dispatch `ref` against branches and
+  tags, and a pull/merge ref is in neither namespace. The approved commit does
+  not travel in the ref at all -- it travels as the signed document's
+  `head_sha`, which the upload job compares to the PR's live head.
+  `ch root upload-approval` refuses a `--ref` under `refs/pull/` and says why,
+  instead of leaving the owner to read an API rejection a cycle later.
 
   Consequence, stated plainly: the dispatched run's check suite lands on
   `main`'s head, not on the PR. A green `root-approval-upload` means "the pair

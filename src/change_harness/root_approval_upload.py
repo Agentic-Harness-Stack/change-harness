@@ -60,15 +60,19 @@ BUNDLE_NAME = root_sign.default_bundle_path(Path(DOCUMENT_NAME)).name
 #: allowed to touch it, so there is one writer and one reader.
 VERDICT_WORKFLOW = "verdict.yml"
 
-#: Workflow dispatch names the ref, not a sha. GitHub only accepts
-#: ``workflow_dispatch`` on a *branch* or *tag* ref, and ``refs/pull/<n>/merge``
-#: is neither (it fails with 422 "No ref found"), so the approval cannot be
-#: offered on the PR's own ref. The approved commit does not travel in the ref
-#: at all: it travels inside the signed document as ``head_sha``, and the upload
-#: job refuses a document that is not the PR's live head. That is why the
-#: default here is the repository's default branch -- ``main`` is the only ref
-#: this workflow is guaranteed to exist on, and it is where the workflow file is
-#: read from.
+#: Workflow dispatch names the ref, not a sha. GitHub documents ``ref`` for
+#: ``workflow_dispatch`` as "the git reference for the workflow", resolved
+#: against branches and tags; ``refs/pull/<n>/merge`` is a generated ref in
+#: neither namespace, so it is not a supported target. (This repository's own
+#: dispatch history has five accepted runs from 2026-11-22, but those runs do
+#: not record which ref was sent, so the previous default's behaviour is
+#: unestablished rather than proven broken. The change does not need it proven:
+#: a ref that is documented-valid costs nothing and removes the question.)
+#:
+#: The approved commit does not travel in the ref at all: it travels inside the
+#: signed document as ``head_sha``, and the upload job refuses a document that
+#: is not the PR's live head. Hence the default is the default branch -- ``main``
+#: is where this workflow is guaranteed to exist.
 #:
 #: The consequence that must not be papered over: the dispatched run's check
 #: suite and check runs land on ``main``'s head, not on the PR. A green
@@ -195,11 +199,11 @@ def _resolve_ref(ref: str | None) -> str:
     candidate = str(ref).strip()
     if candidate.startswith("refs/pull/"):
         raise UploadError(
-            f"ref {candidate!r} cannot host a workflow_dispatch: GitHub accepts "
-            "only branch and tag refs, so pull/*/merge and pull/*/head are "
-            f"rejected with 422. The approved commit travels in the signed "
-            f"document's head_sha, not in the ref; leave --ref unset to use "
-            f"{DEFAULT_REF!r}."
+            f"ref {candidate!r} is not a workflow_dispatch target: GitHub "
+            "resolves dispatch refs against branches and tags, and pull/*/merge "
+            "and pull/*/head are in neither namespace. The approved commit "
+            "travels in the signed document's head_sha, not in the ref; leave "
+            f"--ref unset to use {DEFAULT_REF!r}."
         )
     return candidate
 
