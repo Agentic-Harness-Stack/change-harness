@@ -15,6 +15,11 @@ from typing import Any
 
 _SENSITIVE = re.compile(r"(?i)(key|token|secret|password|credential)")
 _HEX40 = re.compile(r"[0-9a-fA-F]{40}")
+# Markers every generator uses for a command the adopter has not filled in yet
+# (``scripts/consumer_init.py`` and ``scripts/init_consumer_root.py``). Such a
+# command is a placeholder, not a program: running it yields a shell error that
+# looks like a failing build. Callers fail closed and point at the file instead.
+PLACEHOLDER_PREFIXES = ("REPLACE_WITH_",)
 _BLOCKED_ENV_PREFIXES = ("GITHUB_", "ACTIONS_", "RUNNER_")
 _BLOCKED_ENV_NAMES = frozenset(
     {
@@ -35,6 +40,22 @@ def _digest(data: bytes) -> str:
 def _blocked_env_name(name: str) -> bool:
     upper = name.upper()
     return upper in _BLOCKED_ENV_NAMES or upper.startswith(_BLOCKED_ENV_PREFIXES)
+
+
+def is_placeholder_command(command: str) -> bool:
+    """Return True when a phase command is an unfilled generator placeholder."""
+    text = (command or "").strip()
+    return any(text.startswith(prefix) for prefix in PLACEHOLDER_PREFIXES)
+
+
+def placeholder_error(phase: str, command: str, profile: Path) -> str:
+    """Explain which profile field holds a placeholder, in operator terms."""
+    return (
+        f"phase '{phase}' has an unfilled placeholder command ({command.strip()}); "
+        f"refusing to execute it. Edit phases.{phase}.command in {profile} "
+        f"and replace the '{command.strip()}' value with the real command, "
+        "then rerun. Nothing was executed."
+    )
 
 
 def _clean_env() -> dict[str, str]:
@@ -261,6 +282,10 @@ def run_runtime(
     """Execute an adopter command in a scrubbed environment and record evidence."""
     if not command.strip():
         raise ValueError("command must be non-empty")
+    if is_placeholder_command(command):
+        raise ValueError(
+            f"refusing to execute placeholder command: {command.strip()}"
+        )
     if timeout <= 0:
         raise ValueError("timeout must be positive")
     if head_sha is not None and not _HEX40.fullmatch(head_sha):

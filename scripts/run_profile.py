@@ -28,6 +28,7 @@ for path in (_REPO_SRC, _SCRIPTS):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
+from change_harness.runtime import is_placeholder_command, placeholder_error
 from change_harness.verification import PhaseResult, load_profile, plan
 from change_harness.verification_report import REPORT_SCHEMA
 from verification_report import build_report, write_report
@@ -116,6 +117,23 @@ def run_profile(
     planned = plan(profile, cadence, risk)
     if not planned.ok:
         raise ProfileRunError(planned.reason or "verification plan is blocked")
+    # Sweep every selected phase before running any of them. A placeholder is a
+    # to-do left by the profile generator, and the previous per-phase check only
+    # noticed it when its turn came: a real ``static`` command ran and wrote
+    # its output before ``tests`` was rejected, so a half-executed run reported
+    # "Nothing was executed". Nothing may run once any selected phase is unfilled.
+    unfilled = [
+        (name, profile.phases[name].command)
+        for name in planned.required
+        if is_placeholder_command(profile.phases[name].command)
+    ]
+    if unfilled:
+        raise ProfileRunError(
+            " ".join(
+                placeholder_error(name, command, Path(profile_path))
+                for name, command in unfilled
+            )
+        )
     results: dict[str, PhaseResult] = {}
     for name in planned.required:
         if name == "tests":
