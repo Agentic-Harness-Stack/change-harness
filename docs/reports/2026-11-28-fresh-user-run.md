@@ -125,17 +125,22 @@ P1. That measurement did not hold under re-test: invoked directly, and through
 subcommand exits **2**. `cli.py` has no `return -1` path. The `-1` was a measurement
 artefact on this machine, not a defect. Withdrawn; nothing to fix.
 
-### R-2 (P1) The bootstrap default leaves no zero-edit path to a green verification
+### R-2 (P1) The bootstrap default leaves no zero-edit path to a verification that requires tests
 
-`ch bootstrap` writes `autonomy_ceiling: "R0"` and `risks.R0: []`. The ceiling is
+`ch bootstrap` writes `autonomy_ceiling: "R0"` and, when no `docs` phase is detected,
+`risks.R0: []`. The ceiling is
 the trap, not the empty list: asking for `R1` — the class that actually requires
 `static` + `tests` — is refused outright with `risk R1 exceeds autonomy ceiling R0`,
 a ceiling the user never chose and was never told about. `R0` itself is not unsafe: it
 still selects the cadence's phases, still runs them, and still counts a failure in
 `failed` and `passed: false` (measured, and pinned by a regression test). It just
 demands no phase be *present*, so a green `R0` report says "nothing that ran,
-failed" rather than "the tests passed". Either way a fresh user has no zero-edit
-path to a verification that both runs tests and requires them: the scaffold should
+failed" rather than "the tests passed". What is missing is narrower than "a green
+report": a fresh user has no zero-edit path to a report that both runs the tests and
+fails without them. `ch verify-profile --risk R0` at step 5 *is* zero-edit and does run
+the phases — but it demands none of them, so its green means only that nothing it ran
+failed, and a project whose tests never run at all would look the same. The scaffold
+should
 pick the ceiling from the detected project, or `bootstrap`'s `next_commands` should
 include the one command that raises it. Today it includes neither.
 
@@ -168,7 +173,7 @@ files come from.
 
 | Criterion | Status after this run | Basis |
 |---|---|---|
-| ① Fresh user deploys in one go | **PASS with one P1 caveat** | steps 1–6 executed end to end; R-2 leaves no zero-edit path to a verification that requires tests |
+| ① Fresh user deploys in one go | **PASS with one P1 caveat** | steps 1–6 executed end to end; R-2 leaves no zero-edit path to a verification that requires tests, only to one whose ceiling refuses the risk that does |
 | ② `ch` CLI covers the whole flow | **PARTIAL** | bootstrap / doctor / verify-profile / root verify all exercised; `root sign` and the GitHub App + ceremony steps still require the harness checkout |
 | ③ One real project runs | PASS (unchanged) | prior real-repository run; this run reproduces the same path on a fourth tree |
 | ④ Docs match reality | **improved, 2 gaps open** | R-4 is a doc/behaviour mismatch; R-2 is a default that the docs do not disclose |
