@@ -195,6 +195,10 @@ jobs:
         # pass the same --deps-dir, so the two cannot drift again.
         env:
           UV_VERSION: "0.12.17"
+          # Ask the shared script for this checkout's `test` extra. Without it
+          # the prefix it exports holds no PyNaCl, and the trusted suite runs
+          # with -S, so the 26 attestation cases would silently skip again.
+          PYTHON_EXTRAS: test
         run: bash scripts/prepare_test_deps.sh
 
       - name: Run trusted tests (no keys)
