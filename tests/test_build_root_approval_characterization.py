@@ -34,6 +34,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -459,7 +460,7 @@ class BuildGuardTests(_Base):
         original = bra.RootApprovalError("low-level: policy.json missing")
         with self.assertRaises(bra.RootApprovalError) as caught:
             self._build(load_policy_from_tree=mock.Mock(side_effect=original))
-        message = str(caught.exception)
+        message = str(caught.exception).replace(os.sep, "/")
         self.assertIn("base-tree policy is missing", message)
         self.assertIn("policies/change-harness.policy.json", message)
         self.assertIn("--base-repo <path to the change-harness checkout>", message)
@@ -610,8 +611,8 @@ class BuildDocumentTests(_Base):
         self.assertEqual(summary["changed_paths"], 2)
         self.assertEqual(summary["c0_paths"], 1)
         self.assertEqual(
-            summary["base_policy"],
-            str(self.base / "harness" / bra.POLICY_RELATIVE),
+            Path(summary["base_policy"]).resolve(),
+            (self.base / "harness" / bra.POLICY_RELATIVE).resolve(),
         )
 
     def test_c0_count_follows_classifier_output(self) -> None:
