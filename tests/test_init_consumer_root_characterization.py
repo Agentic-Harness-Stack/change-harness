@@ -28,6 +28,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -341,8 +342,8 @@ class PlanTests(_Base):
         found = te.conflicts(plan)
         self.assertEqual(len(found), 2)
         self.assertTrue(all(isinstance(item, str) for item in found))
-        self.assertTrue(any(item.endswith("root/trustees.yaml") for item in found))
-        self.assertTrue(any(item.endswith("root/apps.yaml") for item in found))
+        self.assertTrue(any(item.endswith("root/trustees.yaml") or item.endswith("root" + os.sep + "trustees.yaml") for item in found))
+        self.assertTrue(any(item.endswith("root/apps.yaml") or item.endswith("root" + os.sep + "apps.yaml") for item in found))
 
     def test_conflicts_returns_absolute_path_strings(self) -> None:
         plan = te.plan_files(self.out, "full")
@@ -433,7 +434,7 @@ class ScaffoldTests(_Base):
         with self.assertRaises(te.ScaffoldError) as ctx:
             te.scaffold(self.out, False, "full")
         self.assertIn("refusing to overwrite existing files:", str(ctx.exception))
-        self.assertIn("root/trustees.yaml", str(ctx.exception))
+        self.assertIn("root/trustees.yaml", str(ctx.exception).replace(os.sep, "/"))
         self.assertEqual(keeper.read_text(encoding="utf-8"), "mine\n")
         self.assertFalse((self.out / "root" / "apps.yaml").exists())
 
