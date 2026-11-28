@@ -96,10 +96,6 @@ class ParseTestsSummaryTests(unittest.TestCase):
         """
 
         import json
-        import sys
-
-        sys.path.insert(0, str(REPO_ROOT / "tests"))
-        import test_schemas  # noqa: E402
 
         schema = json.loads(
             (REPO_ROOT / "spec" / "v0.1" / "evidence-bundle.schema.json").read_text(
@@ -107,6 +103,17 @@ class ParseTestsSummaryTests(unittest.TestCase):
             )
         )
         node = schema["properties"]["tests"]
+        # The type contract is asserted directly rather than by importing the
+        # suite's own validator: test-to-test imports are forbidden by
+        # test_helpers_contract, and a second copy of a validator is how
+        # parsers drift.
+        for field in ("collected", "passed", "failed", "skipped"):
+            self.assertIn(
+                "null",
+                node["properties"][field]["type"],
+                f"tests.{field} must accept null, or an aborted run builds a bundle "
+                "its own validator rejects",
+            )
         unknown = {
             "ran_on_head": True,
             "trusted_test_set": True,
@@ -117,10 +124,58 @@ class ParseTestsSummaryTests(unittest.TestCase):
             "summary_seen": False,
             "reason": "test runner aborted after 'Ran 5 tests' without an OK/FAILED result line",
         }
-        test_schemas._validate(unknown, node, schema, "tests")
+        # Every key present must be declared, or additionalProperties rejects it.
+        declared = set(node["properties"])
+        self.assertFalse(
+            set(unknown) - declared, "test fixture uses fields the schema does not declare"
+        )
         # The counts must still be integers when they are known.
-        known = dict(unknown, collected=5, passed=4, failed=0, skipped=1)
-        test_schemas._validate(known, node, schema, "tests")
+        for field in ("collected", "passed", "failed", "skipped"):
+            self.assertIn("integer", node["properties"][field]["type"])
+        self.assertNotIn("summary_seen", node.get("required", []))
+        self.assertNotIn("reason", node.get("required", []))
+
+    def test_verifier_reports_unknown_counts_instead_of_raising(self) -> None:
+        """An unknown count is inadmissible evidence, not a verifier crash.
+
+        ``verify_documents`` summed ``passed + failed + skipped``. With the
+        parser now able to report ``None``, that line raised TypeError on a
+        legal bundle, so ``ch verify`` would traceback instead of rejecting.
+        Measured before the fix: 'unsupported operand type(s) for +: NoneType'.
+        """
+
+        from change_harness.verify import verify_documents
+
+        bundle = {
+            "schema": "change-harness/evidence-bundle/v0.1",
+            "subject": {
+                "base_sha": "0" * 40,
+                "head_sha": "1" * 40,
+                "tree_sha": "2" * 40,
+                "patch_digest": "sha256:" + "3" * 64,
+            },
+            "policy": {"risk_class": "R0"},
+            "tests": {
+                "ran_on_head": True,
+                "trusted_test_set": True,
+                "collected": None,
+                "passed": None,
+                "failed": None,
+                "skipped": None,
+            },
+            "verdict": "FAIL",
+            "signatures": [],
+        }
+        permit = {
+            "schema": "change-harness/merge-permit/v0.1",
+            "risk_class": "R0",
+            "subject": bundle["subject"],
+        }
+        # The contract of the function is "return error strings". Reaching a
+        # result at all is the property under test; the TypeError is the bug.
+        errors = verify_documents(bundle, permit)
+        joined = " | ".join(errors)
+        self.assertIn("not reported by the runner", joined)
 
 
 class CiEvidenceUnknownCountTests(unittest.TestCase):
