@@ -44,6 +44,7 @@ sys.path.insert(0, str(REPO / "src"))
 from change_harness.root_approval import (  # noqa: E402
     DOCUMENT_NAME,
     MAX_TTL,
+    RootApprovalError,
     c0_paths_digest,
     default_classifier,
     load_policy_from_tree,
@@ -128,7 +129,22 @@ def build(args: argparse.Namespace) -> tuple[dict, dict[str, object]]:
 
     base_repo = args.base_repo.resolve() if args.base_repo else repo
     policy_path = base_repo / POLICY_RELATIVE
-    policy = load_policy_from_tree(base_repo)
+    try:
+        policy = load_policy_from_tree(base_repo)
+    except RootApprovalError as exc:
+        if policy_path.is_file():
+            raise
+        # The path in the low-level message is right but not actionable: a
+        # consumer tree never carries this file (onboarding treats `policies`
+        # as root-owned), so the usual cause is a missing `--base-repo`.
+        raise RootApprovalError(
+            f"base-tree policy is missing: {policy_path}\n"
+            "A consumer checkout does not create this file; the risk policy "
+            "lives in the harness checkout that owns the root. Point at it "
+            "with --base-repo <path to the change-harness checkout>, or place "
+            "a policy for this tree at that path if the consumer is meant to "
+            "own its own classification."
+        ) from exc
     classify = default_classifier(policy)
     paths = _changed_paths(repo, args.base, args.head)
 
@@ -197,7 +213,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--base-repo", type=Path, default=None,
-        help="checkout of the base tree (default: --repo-dir)",
+        help=(
+            "checkout of the base tree (default: --repo-dir). It must contain "
+            "policies/change-harness.policy.json, which a consumer checkout "
+            "does not create; pass the harness checkout instead."
+        ),
     )
     parser.add_argument("--main", default="origin/main", help="main ref (default: origin/main)")
     parser.add_argument("--gates", type=Path, required=True)
