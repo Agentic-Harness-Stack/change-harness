@@ -279,8 +279,13 @@ class OnboardingCliTests(unittest.TestCase):
                     code = cli.main(
                         ["doctor", "--repo", REPO_SLUG, "--token-env", "CH_ABSENT"]
                     )
-        self.assertEqual(code, 1)
-        self.assertIn("FAIL token", out.getvalue())
+        # The tree is clean and no token was supplied: this is the new-person
+        # success case, so the local layer decides and the remote one is skipped.
+        self.assertEqual(code, 0)
+        # No token: the remote layer is skipped, so nothing is printed as a
+        # passed or failed token check, and the run reports the layers.
+        self.assertIn("LAYERS: local=WARN remote=SKIP", out.getvalue())
+        self.assertNotIn("token:", out.getvalue())
         self.assertEqual(snapshot(self.root), before)
 
         with contextlib.chdir(self.root):
@@ -290,8 +295,11 @@ class OnboardingCliTests(unittest.TestCase):
                     code = cli.main(
                         ["doctor", "--repo", "not-a-slug", "--token-env", "CH_ABSENT"]
                     )
+        # A malformed slug is a local failure even with no token, so the run
+        # fails on the local layer while the remote layer is skipped.
         self.assertEqual(code, 1)
         self.assertIn("repository must be owner/name", out.getvalue())
+        self.assertIn("LAYERS: local=FAIL remote=SKIP", out.getvalue())
 
         (self.root / "profiles" / "change-harness.json").unlink()
         with contextlib.chdir(self.root):

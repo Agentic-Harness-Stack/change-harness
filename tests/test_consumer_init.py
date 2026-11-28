@@ -946,7 +946,7 @@ class BootstrapWithoutDocsChainTests(unittest.TestCase):
         return json.loads(out.getvalue())
 
     def doctor(self) -> tuple[int, dict]:
-        """Run ``ch doctor`` with no token: the token check fails by design."""
+        """Run ``ch doctor`` with no token: the remote layer is skipped."""
         with contextlib.chdir(self.root):
             out = io.StringIO()
             with mock.patch.dict(os.environ, {}, clear=True):
@@ -973,10 +973,18 @@ class BootstrapWithoutDocsChainTests(unittest.TestCase):
         self.assertEqual(profile_check["status"], "PASS", profile_check["reason"])
         self.assertNotIn("missing phase", profile_check["reason"])
         self.assertNotIn("unknown phase", profile_check["reason"])
-        # The only expected failure is the absent token; exit code follows it.
-        self.assertEqual(code, 1)
+        # Nothing in the tree is wrong and no token was supplied, so the remote
+        # layer is skipped: this is the success case for a person who has not
+        # set a token up yet.
+        self.assertEqual(code, 0)
         failed = [item["name"] for item in result["checks"] if item["status"] == "FAIL"]
-        self.assertEqual(failed, ["token"])
+        self.assertEqual(failed, [])
+        # bootstrap writes no root/ templates, so template-identity is WARN
+        # here; that is a warning, not a failure, and the layer still passes.
+        self.assertEqual(result["local_status"], "WARN")
+        self.assertTrue(result["local_ok"])
+        self.assertEqual(result["remote_status"], "SKIP")
+        self.assertFalse(result["remote_ok"])
 
     def test_doctor_rejects_risk_class_referencing_unknown_phase(self) -> None:
         self.bootstrap()

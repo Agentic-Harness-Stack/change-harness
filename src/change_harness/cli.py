@@ -277,7 +277,10 @@ def _run_doctor(args: argparse.Namespace) -> int:
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
         print(module.render_human(result))
-    return 0 if result["ok"] else 1
+    # Exit on the worst layer that ran, through the same helper the script
+    # uses. A SKIP remote layer (no token) is not a failure; a FAIL in either
+    # layer is. This keeps `ch doctor` and scripts/doctor.py in agreement.
+    return module.exit_code(result)
 
 
 def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
