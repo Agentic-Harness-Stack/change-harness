@@ -24,7 +24,7 @@ from .runtime import run_runtime
 from .self_review import check_self_review, load_agent_email_map
 from .signature import CosignVerifier
 from .verification import load_profile, plan as plan_verification
-from .verify_profile import run_profile
+from .verify_profile import failure_errors, run_profile
 from .verify import (
     load_live_bindings,
     load_live_bindings_lightweight,
@@ -75,6 +75,16 @@ def _verify_signature(
 
 _SCRIPT_MODULES: dict[str, ModuleType] = {}
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
+# verify-profile defaults: the file bootstrap writes and a report beside it.
+# They are resolved at execution time against the working directory, so the
+# familiar `ch verify-profile --risk R0` runs in a bootstrapped consumer.
+DEFAULT_PROFILE_PATH = "profiles/change-harness.json"
+DEFAULT_REPORT_PATH = "verification-report.json"
+# Printed with a usage error so the fix is one copy, not a documentation hunt.
+VERIFY_PROFILE_EXAMPLE = (
+    "ch verify-profile --file profiles/change-harness.json "
+    "--cadence verify --risk R0 --out verification-report.json"
+)
 
 
 def _scripts_dir(name: str) -> Path:
@@ -514,12 +524,29 @@ def build_parser() -> argparse.ArgumentParser:
     profile.add_argument("--risk", required=True)
 
     execute = sub.add_parser("verify-profile", help="execute a verification profile")
-    execute.add_argument("--file", required=True, type=Path)
-    execute.add_argument("--cadence", required=True)
-    execute.add_argument("--risk", required=True)
+    # Defaults make the intuitive invocation work: the profile path that
+    # bootstrap writes, the cadence a pull request uses, and a report path
+    # beside the profile. Everything a run needs beyond that is optional.
+    execute.add_argument(
+        "--file",
+        type=Path,
+        default=Path(DEFAULT_PROFILE_PATH),
+        help=f"verification profile (default: ./{DEFAULT_PROFILE_PATH})",
+    )
+    execute.add_argument(
+        "--cadence",
+        default="verify",
+        help="cadence to run (default: verify)",
+    )
+    execute.add_argument("--risk", required=True, help="risk class, for example R0")
     execute.add_argument("--workdir", default=".")
     execute.add_argument("--head")
-    execute.add_argument("--out", required=True, type=Path)
+    execute.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help=f"report path (default: ./{DEFAULT_REPORT_PATH})",
+    )
     execute.add_argument("--artifact", action="append", default=[], type=Path)
 
     consume = sub.add_parser("consume", help="verify and consume a permit")
@@ -826,7 +853,17 @@ def _verify_root(args: argparse.Namespace):
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        # A usage error already printed the complaint. Add one complete,
+        # executable command so the reader does not have to assemble the
+        # flags from --help or from a design document.
+        if exc.code not in (0, None):
+            print(f"try: {VERIFY_PROFILE_EXAMPLE}", file=sys.stderr)
+        raise
+    if args.command == "verify-profile" and args.out is None:
+        args.out = Path(DEFAULT_REPORT_PATH)
 
     if args.command == "verify":
         bundle_bytes, bundle = _read(args.bundle)
@@ -957,9 +994,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                 profile_path=args.file,
             )
         except (OSError, ValueError) as exc:
-            print(json.dumps({"ok": False, "error": str(exc)}))
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
             return 2
-        print(json.dumps({"ok": report["passed"], "out": str(args.out)}, indent=2))
+        payload: dict[str, object] = {"ok": report["passed"], "out": str(args.out)}
+        if not report["passed"]:
+            # A red result must say why on stdout; the report file is the
+            # record, not the only place the reason exists.
+            payload["errors"] = failure_errors(report)
+        print(json.dumps(payload, indent=2))
         return 0 if report["passed"] else 1
 
     if args.command == "runtime":

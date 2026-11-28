@@ -166,6 +166,19 @@ class DocHarnessQuickstartTests(unittest.TestCase):
             with self.subTest(heading=heading):
                 self.assertIn(heading, self.text)
 
+    def test_quickstart_shows_a_runnable_verify_profile(self) -> None:
+        # E: the reader must be able to copy one command that runs as written,
+        # and see both a red and a green result with real CLI output.
+        self.assertIn("## Running the profile locally before you open a pull request", self.text)
+        self.assertIn("ch verify-profile --risk R0", self.text)
+        self.assertIn('"ok": true', self.text)
+        self.assertIn('"errors": [', self.text)
+        self.assertIn("blocked: risk R1 exceeds autonomy ceiling R0", self.text)
+        self.assertIn(
+            "../design/verification-profile.md#a-complete-consumer-example-with-real-output",
+            self.text,
+        )
+
     def test_quickstart_uses_the_documented_commands(self) -> None:
         for command in (
             "consumer_init.py --mode shadow --autonomy R0 --profile auto",
