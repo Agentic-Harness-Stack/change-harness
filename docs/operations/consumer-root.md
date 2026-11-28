@@ -27,6 +27,7 @@ the working directory.
 | `root/authority.yaml` | your root principal | yes | your seats, autonomy ceiling, risk classes |
 | `root/apps.yaml` | your root principal | yes | your adjudicator/merger App ids |
 | `root/gates.lock` | your root principal | yes | pins over your gate scripts, workflows, schemas, keys |
+| `root/trust-policy.example.json` | the shipped template | yes | placeholder copy this step fills in; it is not signable |
 | `root/trusted-evidence.pub`, `root/trusted-permit.pub` | your CI | yes (public only) | verifier keys; private halves in the `admission` environment |
 | `root/trust-policy.json` + `root/trust-policy.bundle` | your root principal | yes | root-signed trust policy |
 | `root/self-hosted.json` | nobody | **no** | factory marker; must be absent from your tree |
@@ -59,7 +60,9 @@ root/standing-grants.example.json    → root/standing-grants.example.json
 ```
 
 It never generates, reads, or writes key material, never creates a trust policy, and
-never produces a signed artifact. It refuses to overwrite existing files without
+never produces a signed artifact. In particular it does **not** write
+`root/trust-policy.json` — the template `root/trust-policy.example.json` ships with the
+repository and you copy it yourself in step 6. It refuses to overwrite existing files without
 `--force`, and it refuses any tree that already contains `root/self-hosted.json` — that
 is a deployment instance, including this project's own repository.
 
@@ -141,7 +144,37 @@ Copy only the `.pub` files into `root/trusted-evidence.pub` and
 them with your own operator session; `scripts/bootstrap.py` expects the documented
 `CHANGE_HARNESS_*` names and fails on unknown entries.
 
-## Step 6: recompute gate pins
+## Step 6: create the trust policy from the template
+
+No step so far creates `root/trust-policy.json`: the scaffolder does not write it and
+no script generates it. Copy the shipped template, then fill in every placeholder with
+values you have already produced:
+
+```bash
+cp root/trust-policy.example.json root/trust-policy.json
+```
+
+In `root/trust-policy.json`:
+
+- `root_fingerprint`: the fingerprint printed by the ceremony in step 2, identical to
+  `trustees[].fingerprint` in `root/trustees.yaml`;
+- `valid_from` / `valid_until`: the validity window you intend, as ISO-8601 UTC
+  (`2026-11-22T00:00:00Z`);
+- `evidence.digest` / `permit.digest`: `sha256:` plus the SHA-256 of
+  `root/trusted-evidence.pub` / `root/trusted-permit.pub`. You can compute them up front;
+  a wrong value is reported by the check in step 8 as failed `evidence-policy` /
+  `permit-policy` and as the computed `evidence` / `permit` digests in its `ok` output.
+- `constraints.max_permit_ttl_seconds`: leave at `600`. The check pins that value, so a
+  different number fails closed by design.
+
+The template is a placeholder file: committing it unchanged is safe (it is not read by
+any check), but `root/trust-policy.json` must never be committed while it still carries
+`REPLACE_WITH_…` text. If you run step 7 before filling `valid_from` / `valid_until`,
+the check stops with a `ValueError: Invalid isoformat string:
+'REPLACE_WITH_ISO8601_TIMESTAMP'` — that means the window is still a placeholder, not a
+bug in the check.
+
+## Step 7: recompute gate pins
 
 `root/gates.lock` must describe **your** tree. Run the check and read the computed
 values from its output:
@@ -159,15 +192,33 @@ python3 scripts/check_trust_policy.py \
 Copy the reported `gate_scripts`, `gate_workflows`, `verifier_digest`, and schema
 digests into `root/gates.lock`, together with your evidence and permit public key
 digests. It fails until every value matches; that failure is the check working.
+`digest mismatch` for the evidence or permit key means the digest in
+`root/trust-policy.json` is stale: copy the reported `evidence` / `permit` values back
+into the policy (step 6) and re-run. A *placeholder* digest cannot be repaired that
+way — a failed `evidence-policy` / `permit-policy` pair with `sha256:REPLACE_WITH_…`
+still in the file means step 6 was skipped.
 
-## Step 7: sign the trust policy
+## Step 8: sign the trust policy
 
 `root/trust-policy.json` must carry your root fingerprint and your verifier key digests.
 Sign it with your offline root key:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/root_sign_policy.ps1
+powershell -ExecutionPolicy Bypass -File scripts/root_sign_policy.ps1 `
+  -Repo . `
+  -RootKey <path to the encrypted root key from step 2>
 ```
+
+Both PowerShell scripts take parameters instead of assuming a machine layout:
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `-Repo` | current directory | checkout of your repository |
+| `-KeyOut` (ceremony only) | `$HOME\change-harness-root.pem` | where the encrypted private key is written; must be outside the repository |
+| `-RootKey` (signing only) | `$HOME\change-harness-root.pem` | the encrypted private key to sign with |
+| `-Cosign` | `cosign` on `PATH` | cosign executable |
+
+Pass `-Cosign` explicitly if `cosign` is not on `PATH`.
 
 Verify before pushing:
 
@@ -176,7 +227,7 @@ cosign verify-blob --key root/trustees.public.pem \
   --bundle root/trust-policy.bundle --insecure-ignore-tlog=true root/trust-policy.json
 ```
 
-## Step 8: rulesets and environment
+## Step 9: rulesets and environment
 
 - Required checks: `test` and `<your-adjudicator-slug>/verdict`.
 - Required linear history; block force-push and branch deletion.
@@ -202,7 +253,8 @@ cosign verify-blob --key root/trustees.public.pem \
 |---|---|
 | `root-fingerprint` check fails | `trust-policy.json` and `trustees.yaml` disagree; re-sign after editing |
 | `evidence-policy` / `permit-policy` fails | trust policy digest does not match the committed `.pub` files |
-| `gate-scripts` / `gate-workflows` fails | pins were copied from another tree; recompute (step 6) |
+| `gate-scripts` / `gate-workflows` fails | pins were copied from another tree; recompute (step 7) |
+| `root_fingerprint` in the policy is still `REPLACE_WITH_ROOT_FINGERPRINT` (or the evidence/permit digest is `sha256:REPLACE_WITH_COMPUTED_DIGEST`) | step 6 was skipped or only half-filled; copy `root/trust-policy.example.json` and replace every placeholder before running the check |
 | `unknown secret source entry` | stray key files in the secret directory; only the ten documented names are accepted |
 | verdict check `action_required` | signatures verified but the permit was not consumed |
 

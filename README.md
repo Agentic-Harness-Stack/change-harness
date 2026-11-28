@@ -172,7 +172,7 @@ If you adopt this today, enforce those three constraints yourself — in workflo
 
 ## Install
 
-Requires Python 3.11 or newer. The package has no runtime dependencies.
+Requires Python 3.12 or newer (`requires-python = ">=3.12"` in `pyproject.toml`; a 3.11 interpreter is rejected at install time). The package has no runtime dependencies.
 
 ```bash
 pip install .
