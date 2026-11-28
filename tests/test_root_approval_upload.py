@@ -36,7 +36,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
-import yaml
+try:  # PyYAML is optional in this repository; the guard below is too.
+    import yaml
+except ModuleNotFoundError:  # pragma: no cover - exercised on a bare runner
+    yaml = None
 
 from change_harness import cli
 from change_harness.policy import load_policy
@@ -216,6 +219,8 @@ class UploadPathTests(unittest.TestCase):
         )
 
         # 3. The workflow agrees: declared inputs, decode, artifact name, path.
+        if yaml is None:
+            self.skipTest("PyYAML is not installed; workflow shape not checked here")
         source = VERDICT_WORKFLOW_FILE.read_text(encoding="utf-8")
         workflow = yaml.safe_load(source)
         on = workflow.get("on") or workflow.get(True)
@@ -409,6 +414,8 @@ class FailClosedInvariantTests(unittest.TestCase):
     """The upload channel cannot be a bypass, and the consumer can now see the pair."""
 
     def test_upload_job_runs_no_verifier_and_holds_no_secret(self) -> None:
+        if yaml is None:
+            self.skipTest("PyYAML is not installed; workflow shape not checked here")
         workflow = yaml.safe_load(VERDICT_WORKFLOW_FILE.read_text(encoding="utf-8"))
         job = workflow["jobs"]["root-approval-upload"]
         self.assertEqual(job["if"], "github.event_name == 'workflow_dispatch'")
@@ -418,6 +425,8 @@ class FailClosedInvariantTests(unittest.TestCase):
             self.assertNotIn(forbidden, text, f"upload job must not use {forbidden}")
 
     def test_verify_job_is_untouched_by_the_dispatch_trigger(self) -> None:
+        if yaml is None:
+            self.skipTest("PyYAML is not installed; workflow shape not checked here")
         workflow = yaml.safe_load(VERDICT_WORKFLOW_FILE.read_text(encoding="utf-8"))
         for name in ("inspect", "test", "verify", "merge"):
             condition = workflow["jobs"][name]["if"]
