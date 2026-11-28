@@ -378,3 +378,30 @@ class TestCorruptBundle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class PrivateMaterialGuardTests(unittest.TestCase):
+    """The guard must catch key material even without a PEM marker."""
+
+    def test_bare_base64_private_seed_is_rejected(self) -> None:
+        import base64
+
+        seed = base64.b64encode(b"\x00" * 32).decode()
+        with self.assertRaises(root_sign.RootSignError):
+            root_sign._reject_private_material(seed, "signature")
+
+    def test_bare_base64_private_blob_is_rejected(self) -> None:
+        import base64
+
+        blob = base64.b64encode(b"\x01" * 64).decode()
+        with self.assertRaises(root_sign.RootSignError):
+            root_sign._reject_private_material(blob, "key_id")
+
+    def test_pem_text_is_rejected_as_before(self) -> None:
+        with self.assertRaises(root_sign.RootSignError):
+            root_sign._reject_private_material(
+                "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----", "document"
+            )
+
+    def test_ordinary_values_still_pass(self) -> None:
+        for value in ("cosign-key-1", "sha256:" + "a" * 64, "some/relative/path.json"):
+            root_sign._reject_private_material(value, "key_id")
