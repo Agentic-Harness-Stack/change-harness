@@ -1,11 +1,19 @@
+param(
+    [string]$Repo = (Get-Location).Path,
+    [string]$RootKey = "$HOME\change-harness-root.pem",
+    [string]$Policy,
+    [string]$RootPub,
+    [string]$Bundle,
+    [string]$Cosign = "cosign"
+)
+
 $ErrorActionPreference = "Stop"
 
-$Repo = "E:\source_code\change-harness"
-$RootKey = "D:\secure\offline\change-harness-root-2026.pem"
-$RootPub = Join-Path $Repo "root\trustees.public.pem"
-$Policy = Join-Path $Repo "root\trust-policy.json"
-$Bundle = Join-Path $Repo "root\trust-policy.bundle"
-$Cosign = "C:\Users\ADMINI~1\AppData\Local\Temp\kilo\cosign\cosign.exe"
+$Repo = (Resolve-Path -LiteralPath $Repo).Path
+if (-not $Policy) { $Policy = Join-Path $Repo "root\trust-policy.json" }
+if (-not $RootPub) { $RootPub = Join-Path $Repo "root\trustees.public.pem" }
+if (-not $Bundle) { $Bundle = Join-Path $Repo "root\trust-policy.bundle" }
+$RootKey = [System.IO.Path]::GetFullPath($RootKey)
 $TempDir = Join-Path $env:TEMP ("change-harness-root-sign-" + [guid]::NewGuid().ToString("N"))
 $PlainKey = Join-Path $TempDir "plain.key"
 $CosignKey = Join-Path $TempDir "cosign-root.key"
@@ -21,9 +29,14 @@ function ConvertFrom-SecureStringPlain([Security.SecureString]$Value) {
     }
 }
 
-if (-not (Test-Path -LiteralPath $RootKey)) { throw "Root key not found: $RootKey" }
-if (-not (Test-Path -LiteralPath $Policy)) { throw "Trust policy not found: $Policy" }
-if (-not (Test-Path -LiteralPath $Cosign)) { throw "cosign not found: $Cosign" }
+if (-not (Test-Path -LiteralPath $RootKey)) { throw "Root key not found: $RootKey (pass -RootKey)" }
+if (-not (Test-Path -LiteralPath $Policy)) {
+    throw "Trust policy not found: $Policy (create it from root/trust-policy.example.json, see docs/operations/consumer-root.md step 6)"
+}
+if (-not (Test-Path -LiteralPath $RootPub)) { throw "Trustee public key not found: $RootPub (pass -RootPub)" }
+if (-not (Get-Command $Cosign -ErrorAction SilentlyContinue)) {
+    throw "cosign not found: $Cosign (pass -Cosign with the path to cosign)"
+}
 
 New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
 & $Cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out $SigningConfig 2>$null
