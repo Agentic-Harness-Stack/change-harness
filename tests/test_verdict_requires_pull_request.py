@@ -130,6 +130,58 @@ class VerdictRequiresPullRequestTests(unittest.TestCase):
                 self.assertNotIn("pull_requests", body)
                 self.assertIn("inputs.pr", body)
 
+    def test_upload_job_actually_uses_the_pr_input(self) -> None:
+        """`inputs.pr` must reach a check and a file, not just a shape test.
+
+        Background: the upload job validated the dispatch `pr` ("is it a
+        number?") and then never read it again, so the artifact carried no PR
+        number and the verdict run had nothing to compare against. A shape test
+        that only asserts "the job mentions inputs.pr" passes on that bug. These
+        assertions fail on it: the number must be written into the artifact, and
+        the PR's live head must be read from the API and compared to the
+        approval's `head_sha`.
+        """
+        body = "\n".join(self.jobs["root-approval-upload"])
+        # The value is turned into the file the verifier compares against.
+        self.assertRegex(
+            body,
+            re.compile(r"\$PR_INPUT.*>\s*\"?\$OUT/pr\.json""?", re.S),
+            "the upload job does not write inputs.pr into the artifact",
+        )
+        # The PR's live head is read (an API call naming the PR) ...
+        self.assertRegex(
+            body,
+            re.compile(r"api\.github\.com/repos/[^\s\"]+/pulls/\$PR_INPUT"),
+            "the upload job does not read the PR's live head",
+        )
+        # ... and the document's head_sha is compared to it, refusing on mismatch.
+        self.assertIn('head\"][\"sha\"]', body)
+        self.assertRegex(
+            body,
+            re.compile(r"head\.strip\(\)\.lower\(\)\s*!=\s*live_head"),
+            "the upload job does not compare head_sha to the live head",
+        )
+        # The binding travels with the pair, or the verifier never sees it.
+        self.assertRegex(
+            body,
+            re.compile(r"root-approval/pr\.json"),
+            "the binding file is not shipped in the artifact",
+        )
+
+    def test_verify_job_passes_the_pr_and_requires_the_binding(self) -> None:
+        """The download side must compare the binding, not silently ignore it."""
+        body = "\n".join(self.jobs["verify"])
+        self.assertIn(
+            '--root-approval-pr "$PR"',
+            body,
+            "the verify job does not tell the verifier which PR it is deciding",
+        )
+        self.assertRegex(
+            body,
+            re.compile(r"\$RUNNER_TEMP/root-approval/pr\.json"),
+            "the verify job does not require the PR binding file",
+        )
+
     def test_guard_is_not_inverted(self) -> None:
         """``== ''`` / ``!`` would let exactly the runs we must skip through."""
         for job in GUARDED_JOBS:

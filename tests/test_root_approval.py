@@ -319,6 +319,109 @@ class RootApprovalModuleTests(unittest.TestCase):
         with self.assertRaises(root_approval.RootApprovalError):
             root_approval._schema_errors({}, schema)
 
+    def test_missing_cosign_names_the_tool_and_the_remedy(self) -> None:
+        """② `unavailable` must not read as "trust could not be established".
+
+        `ch root verify` with no cosign used to print `unavailable` plus a raw
+        ``[WinError 2]``/``FileNotFoundError``. A newcomer cannot tell "this
+        machine has no cosign" from "the trust chain is broken". The verdict
+        stays fail-closed -- still unavailable, still not ok -- but the detail
+        names the missing tool and one thing to do about it.
+        """
+
+        from unittest import mock
+
+        bundle, permit, document, envelope = make_c0_case()
+        errors = root_approval.inspect(
+            document_path=None,
+            bundle_path=None,
+            target={},
+            base_tree=REPO_ROOT,
+            epoch=1,
+            root_key_id=KEY_ID,
+            public_key=None,
+            public_key_digest=None,
+        )
+        self.assertEqual(errors, ["root-approval document was not supplied"])
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = Path(tmp.name)
+        document_path = directory / "root-approval.json"
+        document_path.write_bytes(_signing_bytes(document))
+        bundle_path = directory / "root-approval.bundle"
+        bundle_path.write_text(json.dumps(envelope), encoding="utf-8")
+        # The key digest is real, so the failure is reached at the cosign step.
+        pem = REPO_ROOT / "root" / "trustees.public.pem"
+        if not pem.is_file():  # pragma: no cover - the tree always ships it
+            self.skipTest("root/trustees.public.pem is not in this tree")
+        digest_hex = "sha256:" + hashlib.sha256(pem.read_bytes()).hexdigest()
+        target = {
+            "repo": permit["repo"],
+            "base_sha": permit["base_sha"],
+            "head_sha": permit["head_sha"],
+            "result_tree_sha": permit["result_tree_sha"],
+        }
+        with mock.patch("shutil.which", return_value=None):
+            errors = root_approval.inspect(
+                document_path=document_path,
+                bundle_path=bundle_path,
+                target=target,
+                base_tree=REPO_ROOT,
+                epoch=1,
+                root_key_id=KEY_ID,
+                public_key=pem,
+                public_key_digest=digest_hex,
+                cosign="cosign-does-not-exist-anywhere",
+                now=NOW,
+                changed_paths=[C0_PATH, NON_C0_PATH],
+            )
+        self.assertTrue(
+            any("cosign is not on PATH" in item for item in errors),
+            f"the missing cosign is not named: {errors}",
+        )
+        self.assertTrue(
+            any("--cosign" in item for item in errors),
+            f"no remedy is offered: {errors}",
+        )
+
+    def test_verify_result_for_a_missing_cosign_is_still_unavailable(self) -> None:
+        """`ch root verify` path: FileNotFoundError becomes an explained unavailable."""
+
+        from change_harness import root_sign
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = Path(tmp.name)
+        _, _, document, envelope = make_c0_case()
+        document_path = directory / "root-approval.json"
+        document_path.write_bytes(_signing_bytes(document))
+        bundle_path = directory / "root-approval.bundle"
+        bundle_path.write_text(
+            json.dumps(
+                dict(
+                    envelope,
+                    fingerprint="sha256:"
+                    + hashlib.sha256(document_path.read_bytes()).hexdigest(),
+                )
+            ),
+            encoding="utf-8",
+        )
+
+        def boom(payload, signature):
+            raise FileNotFoundError(2, "The system cannot find the file specified")
+
+        result = root_sign.verify_root_document(
+            document_path,
+            bundle_path,
+            verifier=boom,
+        )
+        # Fail-closed is unchanged: a missing tool is still unavailable, and
+        # unavailable is still not ok. Only the detail is allowed to change.
+        self.assertEqual(result.verdict, root_sign.VERDICT_UNAVAILABLE)
+        self.assertIn("cosign is not on PATH", result.detail)
+        self.assertIn("--cosign", result.detail)
+
     def test_build_script_document_shape(self) -> None:
         """The builder's output is what the verifier expects, field for field."""
 

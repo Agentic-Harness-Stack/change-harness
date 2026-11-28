@@ -40,7 +40,12 @@ from pathlib import Path
 from typing import Any
 
 from . import root_sign
-from .root_approval import DOCUMENT_NAME, RootApprovalError, read_document
+from .root_approval import (
+    DOCUMENT_NAME,
+    PR_BINDING_NAME,
+    RootApprovalError,
+    read_document,
+)
 
 #: The artifact name ``verdict.yml`` downloads for a C0 change, and the name the
 #: upload path mints. One string, two files, both halves required.
@@ -130,12 +135,28 @@ def dispatch_plan(
     *,
     pr: int,
     ref: str | None = None,
+    live_head: str | None = None,
 ) -> DispatchPlan:
-    """Build the dispatch for ``pr`` from an already-signed pair."""
+    """Build the dispatch for ``pr`` from an already-signed pair.
+
+    ``live_head`` is the PR's head commit as the forge reports it right now. When
+    it is given, an approval for any other head is refused before the dispatch:
+    a head that has moved under an approval is the one case where a green
+    verdict would be certifying a commit the owner never saw. When it is ``None``
+    (no forge read was made) the check is skipped here and still enforced by the
+    verdict run against the live head and the permit's ``result_tree_sha``.
+    """
 
     if isinstance(pr, bool) or not isinstance(pr, int) or pr <= 0:
         raise UploadError("PR number must be a positive integer")
-    _, data, bundle = load_pair(document_path, bundle_path)
+    document, data, bundle = load_pair(document_path, bundle_path)
+    if live_head is not None:
+        approved_head = document.get("head_sha")
+        if str(approved_head).lower() != str(live_head).lower():
+            raise UploadError(
+                f"root approval is for head {approved_head}, but PR #{pr} head is "
+                f"{live_head}; the PR moved after the approval was built"
+            )
     return DispatchPlan(
         pr=pr,
         ref=ref or DEFAULT_PR_REF.format(pr=pr),
@@ -153,6 +174,23 @@ def dispatch_plan(
 #: ``urllib`` POST; injected so the tests never touch the network.
 DispatchFn = Callable[[str, Mapping[str, Any]], None]
 
+#: ``(repo, pr) -> live head sha``. In practice ``gh api repos/<repo>/pulls/<pr>
+#: --jq .head.sha``; injected so ``--print-plan`` and the tests never read a forge.
+HeadFn = Callable[[str, int], str]
+
+
+def pr_binding_bytes(pr: int) -> bytes:
+    """The binding file's exact bytes, written beside the pair in the artifact.
+
+    The document schema is frozen and every C0 path is classified from the base
+    tree, so the PR number cannot live in the signed document. It lives next to
+    it instead, and the verdict run compares it to the PR it is verifying: a
+    pair offered for PR A and picked up while verifying PR B is a refusal, not a
+    silently ignored input.
+    """
+
+    return (json.dumps({"pr": int(pr)}, sort_keys=True) + "\n").encode("utf-8")
+
 
 def upload(
     document_path: Path,
@@ -162,10 +200,28 @@ def upload(
     dispatch: DispatchFn,
     ref: str | None = None,
     workflow: str = VERDICT_WORKFLOW,
+    repo: str | None = None,
+    head: HeadFn | None = None,
+    live_head: str | None = None,
 ) -> DispatchPlan:
-    """Offer the pair to the verdict workflow. Returns the plan that was sent."""
+    """Offer the pair to the verdict workflow. Returns the plan that was sent.
 
-    plan = dispatch_plan(document_path, bundle_path, pr=pr, ref=ref)
+    The head an approval must name comes from ``live_head`` when the caller
+    already knows it (``ch root upload-approval --head``), else from ``head(repo,
+    pr)`` when both ``repo`` and ``head`` are supplied. An approval for any other
+    commit is refused before anything is dispatched.
+    """
+
+    if live_head is None and head is not None and repo is not None:
+        live_head = head(repo, pr)
+    if live_head is not None:
+        live_head = live_head.strip().lower()
+        if not _is_commit_sha(live_head):
+            raise UploadError(
+                f"PR #{pr} head is not a commit id: {live_head!r}; refusing to "
+                "upload an approval that cannot be checked against it"
+            )
+    plan = dispatch_plan(document_path, bundle_path, pr=pr, ref=ref, live_head=live_head)
     try:
         dispatch(workflow, plan.payload())
     except Exception as exc:  # noqa: BLE001 - the caller reports one error shape
@@ -173,21 +229,26 @@ def upload(
     return plan
 
 
+def _is_commit_sha(value: str) -> bool:
+    return len(value) == 40 and all(char in "0123456789abcdef" for char in value)
+
+
 def artifact_files(directory: Path) -> list[Path]:
     """The files a dispatched run must produce for the verdict job to read them.
 
-    Both halves or neither: ``verify_documents`` treats a missing bundle as the
-    same C0 error as a missing document, so a half-upload is a red PR with a
-    confusing reason. This is what the workflow re-encodes from the inputs and
-    what the tests assert on.
+    All three or none: ``verify_documents`` treats a missing bundle as the same
+    C0 error as a missing document, and the verdict run refuses a pair with no
+    PR binding. A half-upload is a red PR with a confusing reason, so this is
+    what the workflow re-encodes from the inputs and what the tests assert on.
     """
 
     document = directory / DOCUMENT_NAME
     bundle = directory / BUNDLE_NAME
-    missing = [path.name for path in (document, bundle) if not path.is_file()]
+    binding = directory / PR_BINDING_NAME
+    missing = [path.name for path in (document, bundle, binding) if not path.is_file()]
     if missing:
         raise UploadError(
             "root-approval artifact would be incomplete, missing: "
             + ", ".join(sorted(missing))
         )
-    return [document, bundle]
+    return [document, bundle, binding]
