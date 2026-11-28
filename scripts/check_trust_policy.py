@@ -328,6 +328,22 @@ def main() -> int:
     permit_digest = file_digest(args.permit_pub)
     if evidence_digest == permit_digest:
         raise SystemExit("evidence and permit keys must differ")
+    # The root public-key digest (sha256 of the root signing key) is pinned at
+    # ``root.public_key_digest``. Verify it against the actual key file so the
+    # pin is a live binding, not a dangling scalar: a stale or mistyped value
+    # would otherwise silently disable C0 root-approval verification.
+    root_public_key_digest = gate_digest(gates, "public_key_digest")
+    root_public_key_rel = re.search(
+        r"^root:\n(?:[ \t]+\S+:.*\n)*?[ \t]+public_key:\s*(\S+)\s*$", gates, re.MULTILINE
+    )
+    if root_public_key_rel is None:
+        raise SystemExit("missing root.public_key in gates.lock")
+    root_public_key_path = repo / root_public_key_rel.group(1)
+    if not root_public_key_path.is_file():
+        raise SystemExit(f"root public key is missing: {root_public_key_path}")
+    root_public_key_actual = "sha256:" + hashlib.sha256(
+        root_public_key_path.read_bytes()
+    ).hexdigest()
     trustees = args.trustees.read_text(encoding="utf-8")
     root_fingerprint = re.search(r"fingerprint:\s*\"?([0-9a-f:]+)\"?", trustees)
 
@@ -360,6 +376,7 @@ def main() -> int:
         "evidence-gates": gate_digest(gates, "evidence_public_key_digest") == evidence_digest,
         "permit-gates": gate_digest(gates, "permit_public_key_digest") == permit_digest,
         "root-fingerprint": bool(root_fingerprint) and root_fingerprint.group(1) == policy["root_fingerprint"],
+        "root-public-key-digest": root_public_key_digest == root_public_key_actual,
         "verifier-pin": gate_digest(gates, "verifier_digest") == file_digest(repo / "src/change_harness/verify.py"),
         "gate-scripts-present": not scripts_missing,
         "gate-workflows-present": not workflows_missing,
