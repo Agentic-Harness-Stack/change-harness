@@ -118,7 +118,22 @@ def map_trusted_tests(
         reasons.append(f"trusted tests reported {counts['failed']} failure(s)")
     if "collected" in counts and counts["collected"] <= 0:
         reasons.append("trusted tests collected no tests")
-    if "skipped" in counts and counts["skipped"] != 0:
+    # `skipped` and `skipped_ids` must agree; either one showing work is enough
+    # to fail, and disagreement fails on its own. Reading the count alone is how
+    # a bundle with `skipped: 0` next to 27 skipped ids was reported green.
+    skipped_ids, skipped_error = _string_list(tests, "skipped_ids")
+    if skipped_error is not None:
+        reasons.append(skipped_error)
+    elif skipped_ids:
+        reasons.append(
+            "trusted tests skipped cases: " + ", ".join(skipped_ids)
+        )
+    if "skipped" in counts and skipped_ids is not None and counts["skipped"] != len(skipped_ids):
+        reasons.append(
+            "trusted tests skipped count does not match skipped_ids "
+            f"({counts['skipped']} vs {len(skipped_ids)})"
+        )
+    if "skipped" in counts and counts["skipped"] != 0 and not skipped_ids:
         reasons.append(f"trusted tests skipped {counts['skipped']} test(s)")
 
     missing_ids, missing_error = _string_list(tests, "missing_ids")

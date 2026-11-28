@@ -158,10 +158,35 @@ jobs:
           test "$(git cat-file -t "$HEAD")" = commit
       - name: Compute subject evidence (no keys)
         env:
+          # Same baseline as verdict.yml: diff against merge-base(BASE, HEAD),
+          # never the PR's stale base sha. Without this the auto-merge path
+          # counts every other PR that landed on main after this PR opened,
+          # so the enforce file count can never match the API's
+          # `.changed_files` (which is base...head).
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         run: |
-          python3 .change-harness/scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/subject-evidence.json"
+          python3 .change-harness/scripts/subject_evidence.py --repo . --base "$BASE" --head "$HEAD" --baseline merge-base --out "$RUNNER_TEMP/subject-evidence.json"
+      - name: Bind base_sha to the merge-base
+        env:
+          BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
+          HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          SUBJECT: ${{ runner.temp }}/subject-evidence.json
+        run: |
+          # Mirrors verdict.yml: bind here, where the full history and both
+          # commits are present, rather than in the verify job.
+          SUBJECT_BASE=$(jq -r '.base_sha // empty' "$SUBJECT")
+          if [ -z "$SUBJECT_BASE" ]; then
+            echo "subject evidence baseline commit is missing"; exit 1
+          fi
+          EXPECTED_MERGE_BASE=$(git merge-base "$BASE" "$HEAD")
+          if [ -z "$EXPECTED_MERGE_BASE" ]; then
+            echo "no merge-base for $BASE and $HEAD"; exit 1
+          fi
+          if [ "$EXPECTED_MERGE_BASE" != "$SUBJECT_BASE" ]; then
+            echo "subject evidence base_sha is not merge-base(base, head): $SUBJECT_BASE vs $EXPECTED_MERGE_BASE"
+            exit 1
+          fi
       - name: Resolve risk and head tree for verification
         id: verify_inputs
         env:
@@ -185,70 +210,13 @@ jobs:
           print("tree=" + subject["tree_sha"])
           PY
       - name: Prepare Python dependencies
+        # Single implementation shared with the factory verdict workflow
+        # (scripts/prepare_test_deps.sh). Two copies is what let verdict run
+        # without the extras and skip the PyNaCl-gated attestation tests.
         env:
           PYTHON_EXTRAS: ${{ inputs.python_extras }}
           UV_VERSION: "0.12.17"
-        run: |
-          set -euo pipefail
-          DEPS_DIR=""
-          extras=()
-          if [ -n "$PYTHON_EXTRAS" ]; then
-            IFS=',' read -ra raw_extras <<< "$PYTHON_EXTRAS"
-            for item in "${raw_extras[@]}"; do
-              item="${item#"${item%%[![:space:]]*}"}"
-              item="${item%"${item##*[![:space:]]}"}"
-              if [ -n "$item" ]; then extras+=("--extra" "$item"); fi
-            done
-          fi
-          if [ -f uv.lock ]; then
-            # Install into an isolated prefix, never into the runner's system
-            # site-packages. The hosted runner user does not own
-            # /usr/local/lib/python*/dist-packages, so `--system` +
-            # `--break-system-packages` fails closed with EACCES no matter
-            # which interpreter setup-python provides (#295, round 3).
-            # `--target` does not trip PEP 668 either, so neither root nor a
-            # bypass flag is needed.
-            DEPS_DIR="$RUNNER_TEMP/ch-deps"
-            rm -rf "$DEPS_DIR" "$RUNNER_TEMP/uv-tool"
-            mkdir -p "$DEPS_DIR"
-            python3 -m pip install --disable-pip-version-check --no-input \
-              --quiet --target "$RUNNER_TEMP/uv-tool" "uv==$UV_VERSION"
-            UV="$(command -v uv || true)"
-            if [ -z "$UV" ]; then UV="$RUNNER_TEMP/uv-tool/bin/uv"; fi
-            "$UV" export --locked --no-emit-project "${extras[@]}" \
-              -o "$RUNNER_TEMP/test-deps.txt"
-            "$UV" pip install --target "$DEPS_DIR" --no-progress \
-              -r "$RUNNER_TEMP/test-deps.txt"
-          elif compgen -G "requirements*.txt" > /dev/null; then
-            DEPS_DIR="$RUNNER_TEMP/ch-deps"
-            rm -rf "$DEPS_DIR"
-            mkdir -p "$DEPS_DIR"
-            python3 -m pip install --disable-pip-version-check --no-input \
-              --target "$DEPS_DIR" -r requirements.txt
-          elif [ -f pyproject.toml ]; then
-            DEPS_DIR="$RUNNER_TEMP/ch-deps"
-            rm -rf "$DEPS_DIR"
-            mkdir -p "$DEPS_DIR"
-            if [ -n "$PYTHON_EXTRAS" ]; then
-              python3 -m pip install --disable-pip-version-check --no-input \
-                --target "$DEPS_DIR" ".[${PYTHON_EXTRAS//[[:space:]]/}]"
-            else
-              python3 -m pip install --disable-pip-version-check --no-input \
-                --target "$DEPS_DIR" .
-            fi
-          else
-            echo "No Python dependency manifest found; continuing without deps."
-          fi
-          # Fail closed, never skip silently: if a manifest exists but the
-          # installer left nothing behind, the job must fail here instead of
-          # letting the trusted step report import errors as a bad PR (#295).
-          if [ -f uv.lock ] || compgen -G "requirements*.txt" > /dev/null || [ -f pyproject.toml ]; then
-            if [ ! -d "$DEPS_DIR" ] || [ -z "$(ls -A "$DEPS_DIR" 2>/dev/null)" ]; then
-              echo "dependency install left $DEPS_DIR missing or empty" >&2
-              exit 1
-            fi
-            echo "DEPS_DIR=$DEPS_DIR" >> "$GITHUB_ENV"
-          fi
+        run: bash .change-harness/scripts/prepare_test_deps.sh
       - name: Run trusted tests (no keys)
         env:
           PYTHONPATH: .change-harness/src
@@ -341,7 +309,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
-          fetch-depth: 1
+          # Same reason as verdict.yml: the merge-base binding needs both commits.
+          fetch-depth: 0
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ job.workflow_repository }}
@@ -393,8 +362,20 @@ jobs:
           if [ "$PR_HEAD_REPO" != "${{ github.repository }}" ]; then echo "fork PR; refusing auto-merge"; exit 1; fi
           SUBJECT_BASE=$(jq -r '.base_sha // empty' "$SUBJECT")
           SUBJECT_HEAD=$(jq -r '.head_sha // empty' "$SUBJECT")
-          if [ "$SUBJECT_BASE" != "$BASE" ] || [ "$SUBJECT_HEAD" != "$PR_HEAD" ]; then
+          SUBJECT_BASE_INPUT=$(jq -r '.base_input_sha // empty' "$SUBJECT")
+          SUBJECT_BASELINE=$(jq -r '.baseline // empty' "$SUBJECT")
+          # Mirrors verdict.yml: two separate facts, two separate assertions:
+          #   * the subject was computed from THIS PR's base and head (inputs);
+          #   * it used the merge-base baseline, so `.base_sha` is the
+          #     merge-base commit and deliberately NOT the PR base sha.
+          if [ "$SUBJECT_BASE_INPUT" != "$BASE" ] || [ "$SUBJECT_HEAD" != "$PR_HEAD" ]; then
             echo "subject evidence base/head mismatch"; exit 1
+          fi
+          if [ "$SUBJECT_BASELINE" != "merge-base" ]; then
+            echo "subject evidence not computed from the merge-base baseline: '$SUBJECT_BASELINE'"; exit 1
+          fi
+          if [ -z "$SUBJECT_BASE" ]; then
+            echo "subject evidence baseline commit is missing"; exit 1
           fi
           LOGICAL_FILES=$(jq '.files | length' "$SUBJECT")
           CHANGED_FILES=$(echo "$PR_JSON" | jq -r '.changed_files')
