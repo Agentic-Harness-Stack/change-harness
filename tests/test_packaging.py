@@ -99,11 +99,12 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertNotIn("PYTHONPATH", text)
         self.assertIn("PYTHON ?= python3", text)
         self.assertIn("install:", text)
-        # #375 made `make install` pull the test extra in, because `make test`
-        # depends on it and a bare `-e .` left the suite skipping nacl-gated
-        # cases. The assertion tracks that contract: an editable install, with
-        # the test extra, and still no PYTHONPATH.
+        # `make install` must install this checkout in editable mode *with the
+        # test extra*: the suite gates 26 cases behind skipUnless(HAVE_NACL), so
+        # a bare `-e .` leaves `make test` at 26 skips - the same unevaluable
+        # state the gate rejects. Keep this strict: no `-e .` without `[test]`.
         self.assertIn('$(PIP) install -e ".[test]"', text)
+        self.assertNotIn("$(PIP) install -e . ", text)
         self.assertRegex(text, r"(?m)^test: install$")
         for target in ("lint:", "type:"):
             self.assertIn(target, text)
