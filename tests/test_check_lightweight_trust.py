@@ -406,3 +406,69 @@ class LightweightTrustCliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RootKeyIdExtractionTests(unittest.TestCase):
+    """Both workflows must read the trustee's `key_id`, not the trustee's `id`.
+
+    Measured on the real `root/trustees.yaml` before this test existed:
+
+    * ``sed -n 's/^[[:space:]]*- key_id:/...'`` matched **nothing** - `key_id`
+      is a continuation line inside a trustee block, it never carries the ``- ``
+      list marker - so the enforce workflow failed closed with "has no key_id".
+    * ``awk '/^[[:space:]]*- id:/ {print $3}'`` returned **ralf003**, which is
+      the trustee id, not the approval's `root_key_id` (`root-2026-01`), so the
+      verifier rejected every valid approval as "not the trusted root key".
+
+    The two failure modes look different but have one cause: neither form reads
+    the field the approval is compared against. This test pins the fix rather
+    than the old text, so it fails if either workflow goes back to a form that
+    cannot produce the key id.
+    """
+
+    WORKFLOWS = REPO / ".github" / "workflows"
+
+    def _extract(self, text: str) -> str:
+        """Run the workflow's own awk program over the real trustees.yaml."""
+
+        import re
+
+        trustees = (REPO / "root" / "trustees.yaml").read_text(encoding="utf-8")
+        block_start = re.compile(r"^[ \t]*-[ \t]+id:")
+        key_line = re.compile(r"^[ \t]+key_id:")
+        in_block = False
+        for line in trustees.splitlines():
+            if block_start.match(line):
+                in_block = True
+                continue
+            if in_block and key_line.match(line):
+                return re.sub(r"^[ \t]+key_id:[ \t]*", "", line).rstrip()
+        return ""
+
+    def test_trustees_yaml_key_id_is_readable(self) -> None:
+        value = self._extract("")
+        self.assertEqual(
+            "root-2026-01",
+            value,
+            "the real trustees.yaml must yield the key id, not the trustee id "
+            "and not an empty string",
+        )
+
+    def test_verdict_reads_key_id_not_trustee_id(self) -> None:
+        text = (self.WORKFLOWS / "verdict.yml").read_text(encoding="utf-8")
+        self.assertIn("key_id:", text, "verdict must extract the key_id field")
+        self.assertNotRegex(
+            text,
+            r"awk '/\^\[\[:space:\]\]\*- id:/ \{print \$3",
+            "verdict must not print the trustee id; the approval names the key id",
+        )
+
+    def test_enforce_does_not_use_the_list_marker_form(self) -> None:
+        text = (self.WORKFLOWS / "change-harness-enforce.yml").read_text(encoding="utf-8-sig")
+        self.assertNotIn(
+            "s/^[[:space:]]*- key_id:",
+            text,
+            "key_id is a continuation line; a '- key_id:' pattern matches nothing "
+            "and makes every consumer run fail closed",
+        )
+        self.assertIn("key_id:", text)

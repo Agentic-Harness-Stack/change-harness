@@ -461,9 +461,22 @@ jobs:
         run: |
           set -euo pipefail
           REPORT_ARGS=()
-          ROOT_KEY_ID=$(awk '/^[[:space:]]*- id:/ {print $3; exit}' root/trustees.yaml)
+          # The approval must name the trustee's *key* id (`key_id:`), not the
+          # trustee id. `key_id` is a continuation line inside the first trustee
+          # block, so it is matched without the leading "- " that marks the
+          # block itself; `id:` is what a list-entry match would return, and it
+          # is a different field.
+          ROOT_KEY_ID=$(awk '
+            /^[[:space:]]*-[[:space:]]+id:/ { in_block = 1; next }
+            in_block && /^[[:space:]]+key_id:/ {
+              sub(/^[[:space:]]+key_id:[[:space:]]*/, "");
+              gsub(/[[:space:]]+$/, "");
+              print; exit
+            }
+            in_block && /^[[:space:]]*-[[:space:]]+id:/ { in_block = 0 }
+          ' root/trustees.yaml)
           if [ -z "$ROOT_KEY_ID" ]; then
-            echo "root/trustees.yaml has no trustee id; refusing" >&2
+            echo "root/trustees.yaml has no key_id for the first trustee; refusing" >&2
             exit 1
           fi
           # ADR 0013: R1/R2/R3 need the signed verification report. C0 needs the
