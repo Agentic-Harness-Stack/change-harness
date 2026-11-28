@@ -79,7 +79,7 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | RFC、威胁模型、C0/root 设计、review findings | 已写 |
 | contract/evidence/permit/decision/receipt/root-approval JSON Schema | 已写 |
 | `ch verify` 结构报告（head/tree/digest/tests） | 可用 |
-| `ch why`、`ch observe` | 未实现 |
+| `ch why`、`ch observe` | 可用：只读决策审计；`why` 解释单次决策，`observe` 导出仓库决策轨迹；二者都不授权合并 |
 | cosign evidence/permit/report 验证 | 可用 |
 | Schema/verifier/report/ledger 测试、CI | 可用 |
 | GitHub App 安装与 check-run 写入 | 已用 adjudicator app 验证 |
@@ -98,7 +98,7 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | GitHub ref permit ledger、append-only receipts | 未实现；当前 per-run local ledger |
 | zeren / doc-harness 试点、自动合并 | 未开始 |
 
-**v0.1 目标**：GitHub.com、L5 全风险自动合并（R0-R3）、C0 仅 root、无自动 deploy/release、实验性 red mode、无阻塞式上线门禁。
+**v0.1 范围**：GitHub.com，仅 R0 自动合并收敛；C0 仅 root；R1-R3 需评审 quorum 与独立证明后才启用；无自动 deploy/release；实验性 red mode；无阻塞式上线门禁。
 
 **v0.1 不做**：GitLab/Gerrit 实现、自动 deploy/release、dashboard、多租户 SaaS、自定义 crypto/signing、自定义 merge queue。
 
@@ -142,7 +142,7 @@ profiles/    验证 profile
 
 ## 参与方式
 
-这是设计阶段，还没有安装路径。最有价值的参与方式是读 RFC 和 review findings，然后挑战威胁模型。
+这是设计阶段，但已有安装路径：`python3.12 -m venv .venv` → `python -m pip install -e .` → `ch --help`（详见 [install.md](docs/operations/install.md)）。执行门禁仍是预览态（仅 R0 自动合并）。最有价值的参与方式是读 RFC 和 review findings，然后挑战威胁模型。
 
 欢迎报这些 issue：
 
