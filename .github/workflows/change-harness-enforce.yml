@@ -233,7 +233,7 @@ jobs:
           TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
           python3 .change-harness/scripts/run_admission_tests.py --tests-dir .change-harness/gate/admission-tests --repo . --head "$HEAD" --trusted-src .change-harness/src --trusted-policy "$TRUSTED_POLICY" --out "$RUNNER_TEMP/hidden-tests.json"
       - name: Build the R1 verification report
-        if: steps.verify_inputs.outputs.risk != 'R0' && steps.verify_inputs.outputs.risk != 'C0'
+        if: steps.verify_inputs.outputs.risk == 'R1' || steps.verify_inputs.outputs.risk == 'R2' || steps.verify_inputs.outputs.risk == 'R3'
         env:
           PYTHONPATH: .change-harness/src
           RISK: ${{ steps.verify_inputs.outputs.risk }}
@@ -287,7 +287,7 @@ jobs:
           path: ${{ runner.temp }}/subject-evidence.json
           if-no-files-found: warn
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && steps.verify_inputs.outputs.risk != 'R0' && steps.verify_inputs.outputs.risk != 'C0'
+        if: steps.verify_inputs.outputs.risk == 'R1' || steps.verify_inputs.outputs.risk == 'R2' || steps.verify_inputs.outputs.risk == 'R3'
         with:
           name: verification-report
           path: ${{ runner.temp }}/verification.json
@@ -400,7 +400,7 @@ jobs:
           name: hidden-tests
           path: ${{ runner.temp }}/hidden-tests
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: needs.test.outputs.risk != 'R0' && needs.test.outputs.risk != 'C0'
+        if: needs.test.outputs.risk == 'R1' || needs.test.outputs.risk == 'R2' || needs.test.outputs.risk == 'R3'
         with:
           name: verification-report
           path: ${{ runner.temp }}/verification-report
@@ -423,21 +423,32 @@ jobs:
           set -euo pipefail
           POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
           REPORT_ARGS=()
-          if [ "$RISK" != "R0" ] && [ "$RISK" != "C0" ]; then
-            REPORT="$RUNNER_TEMP/verification-report/verification.json"
-            if [ ! -f "$REPORT" ]; then echo "R1 verification report is missing; refusing to compute evidence" >&2; exit 1; fi
-            EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
-            EVIDENCE_DIGEST=$(jq -r '.evidence.digest' root/lightweight-policy.json)
-            /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/verification-signing-config.json" >/dev/null
-            COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/verification.bundle" --signing-config "$RUNNER_TEMP/verification-signing-config.json" "$REPORT"
-            REPORT_ARGS=(
-              --verification-report "$REPORT"
-              --verification-report-signature-bundle "$RUNNER_TEMP/verification.bundle"
-              --verification-report-public-key root/trusted-evidence.pub
-              --verification-report-public-key-digest "$EVIDENCE_DIGEST"
-              --require-verification-report-signature
-            )
-          fi
+          case "$RISK" in
+            R1|R2|R3)
+              REPORT="$RUNNER_TEMP/verification-report/verification.json"
+              if [ ! -f "$REPORT" ]; then echo "R1 verification report is missing; refusing to compute evidence" >&2; exit 1; fi
+              EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
+              EVIDENCE_DIGEST=$(jq -r '.evidence.digest' root/lightweight-policy.json)
+              /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/verification-signing-config.json" >/dev/null
+              COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/verification.bundle" --signing-config "$RUNNER_TEMP/verification-signing-config.json" "$REPORT"
+              REPORT_ARGS=(
+                --verification-report "$REPORT"
+                --verification-report-signature-bundle "$RUNNER_TEMP/verification.bundle"
+                --verification-report-public-key root/trusted-evidence.pub
+                --verification-report-public-key-digest "$EVIDENCE_DIGEST"
+                --require-verification-report-signature
+              )
+              ;;
+            C0)
+              # ADR 0013: C0 needs the evidence bundle and a permit, but not
+              # an R1 verification report. Its authority is the root approval,
+              # which `ch verify` checks in the Sign/consume step below.
+              ;;
+            *)
+              echo "risk '$RISK' has no evidence path in the enforce workflow; refusing" >&2
+              exit 1
+              ;;
+          esac
           PYTHONPATH=.change-harness/src python3 .change-harness/scripts/trusted_evidence.py \
             --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
             --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
@@ -462,6 +473,11 @@ jobs:
           PERMIT_PASSWORD=$(printf '%s' "$PERMIT_PASSWORD" | tr -d '\r\n')
           EVIDENCE_DIGEST=$(jq -r '.evidence.digest' root/lightweight-policy.json)
           PERMIT_DIGEST=$(jq -r '.permit.digest' root/lightweight-policy.json)
+          # ADR 0013: the trustee record names the only key id an
+          # approval may use. A missing record is a fail-closed error,
+          # not an empty default.
+          ROOT_KEY_ID=$(sed -n 's/^[[:space:]]*- key_id:[[:space:]]*//p' root/trustees.yaml | head -1)
+          if [ -z "$ROOT_KEY_ID" ]; then echo "root/trustees.yaml has no key_id; refusing" >&2; exit 1; fi
           POLICY_EPOCH=$(jq -r '.epoch' root/lightweight-policy.json)
           export PYTHONPATH=.change-harness/src
           if [ -f "$RUNNER_TEMP/report.json" ]; then exit 0; fi
@@ -479,10 +495,13 @@ jobs:
             --epoch "$POLICY_EPOCH" \
             "${APP_ARGS[@]}"
           COSIGN_PASSWORD="$PERMIT_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/permit.key" --bundle "$RUNNER_TEMP/permit.bundle" --signing-config "$RUNNER_TEMP/signing-config.json" "$RUNNER_TEMP/permit.json"
-          if python3 -m change_harness.cli consume --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --request-id "$GITHUB_RUN_ID" --ledger-dir "$RUNNER_TEMP/ledger" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml; then
-            python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --ledger-dir "$RUNNER_TEMP/ledger" --request-id "$GITHUB_RUN_ID" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" || true
+          if python3 -m change_harness.cli consume --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --request-id "$GITHUB_RUN_ID" --ledger-dir "$RUNNER_TEMP/ledger" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml \
+              --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID"; then
+            python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --ledger-dir "$RUNNER_TEMP/ledger" --request-id "$GITHUB_RUN_ID" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" \
+              --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" || true
           else
-            python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" || true
+            python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" \
+              --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" || true
           fi
       - name: Publish App-owned verdict
         env:
@@ -516,7 +535,7 @@ jobs:
           } > "$RUNNER_TEMP/comment.md"
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: needs.test.outputs.risk != 'R0' && needs.test.outputs.risk != 'C0'
+        if: needs.test.outputs.risk == 'R1' || needs.test.outputs.risk == 'R2' || needs.test.outputs.risk == 'R3'
         with:
           name: verification-report-signed
           path: |
@@ -623,8 +642,16 @@ jobs:
           PERMIT="$RUNNER_TEMP/verdict-report/permit.json"
           RISK=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("risk_class",""))' "$PERMIT")
           if [ "$RISK" = "R0" ]; then exit 0; fi
+          if [ "$RISK" = "C0" ]; then
+            # ADR 0013: a C0 change has no R1 verification report to bind. Its
+            # authority is the root approval, which `ch verify` in the verify
+            # job already checked against this permit. Requiring the R1 report
+            # here kept C0 unmergeable even with a valid approval.
+            echo "C0 change: approval checked in the verify job; no R1 report to bind"
+            exit 0
+          fi
           REPORT="$RUNNER_TEMP/verification-report-signed/verification.json"
-          if [ ! -f "$REPORT" ]; then echo "R1 verdict has no signed verification report; refusing to merge" >&2; exit 1; fi
+          if [ ! -f "$REPORT" ]; then echo "$RISK verdict has no signed verification report; refusing to merge" >&2; exit 1; fi
           BASE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["base_sha"])' "$PERMIT")
           HEAD_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["head_sha"])' "$PERMIT")
           TREE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["head_tree_sha"])' "$PERMIT")

@@ -220,7 +220,7 @@ jobs:
         run: |
           python3 scripts/run_admission_tests.py --tests-dir gate/admission-tests --repo . --head "$HEAD" --trusted-src src --trusted-policy policies/change-harness.policy.json --out "$RUNNER_TEMP/hidden-tests.json"
       - name: Build the R1 verification report
-        if: steps.verify_inputs.outputs.risk != 'R0' && steps.verify_inputs.outputs.risk != 'C0'
+        if: steps.verify_inputs.outputs.risk == 'R1' || steps.verify_inputs.outputs.risk == 'R2' || steps.verify_inputs.outputs.risk == 'R3'
         env:
           RISK: ${{ steps.verify_inputs.outputs.risk }}
           TREE: ${{ steps.verify_inputs.outputs.tree }}
@@ -280,7 +280,7 @@ jobs:
           path: ${{ runner.temp }}/subject-evidence.json
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: steps.verify_inputs.outputs.risk != 'R0' && steps.verify_inputs.outputs.risk != 'C0'
+        if: steps.verify_inputs.outputs.risk == 'R1' || steps.verify_inputs.outputs.risk == 'R2' || steps.verify_inputs.outputs.risk == 'R3'
         with:
           name: verification-report
           path: ${{ runner.temp }}/verification.json
@@ -391,10 +391,23 @@ jobs:
           name: hidden-tests
           path: ${{ runner.temp }}/hidden-tests
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: needs.test.outputs.risk != 'R0' && needs.test.outputs.risk != 'C0'
+        if: needs.test.outputs.risk == 'R1' || needs.test.outputs.risk == 'R2' || needs.test.outputs.risk == 'R3'
         with:
           name: verification-report
           path: ${{ runner.temp }}/verification-report
+
+      # ADR 0013 §4b/§6 step 6: the owner uploads the one approval pair to the
+      # `root-approval` artifact of this run. It is not in git, so it cannot be
+      # written by the agent that authored the change. The download is
+      # conditional on C0; the files' absence is not an error here, because the
+      # verifier turns a missing pair into the C0 error below.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        id: root-approval-artifact
+        if: needs.test.outputs.risk == 'C0'
+        continue-on-error: true
+        with:
+          name: root-approval
+          path: ${{ runner.temp }}/root-approval
 
       - name: Materialize verifier secrets
         env:
@@ -414,24 +427,41 @@ jobs:
         run: |
           set -euo pipefail
           REPORT_ARGS=()
-          if [ "$RISK" != "R0" ] && [ "$RISK" != "C0" ]; then
-            REPORT="$RUNNER_TEMP/verification-report/verification.json"
-            if [ ! -f "$REPORT" ]; then
-              echo "R1 verification report is missing; refusing to compute evidence" >&2
-              exit 1
-            fi
-            EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
-            EVIDENCE_DIGEST=$(awk '/evidence_public_key_digest:/ {print $2}' root/gates.lock)
-            /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/verification-signing-config.json" >/dev/null
-            COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/verification.bundle" --signing-config "$RUNNER_TEMP/verification-signing-config.json" "$REPORT"
-            REPORT_ARGS=(
-              --verification-report "$REPORT"
-              --verification-report-signature-bundle "$RUNNER_TEMP/verification.bundle"
-              --verification-report-public-key root/trusted-evidence.pub
-              --verification-report-public-key-digest "$EVIDENCE_DIGEST"
-              --require-verification-report-signature
-            )
+          ROOT_KEY_ID=$(awk '/^[[:space:]]*- id:/ {print $3; exit}' root/trustees.yaml)
+          if [ -z "$ROOT_KEY_ID" ]; then
+            echo "root/trustees.yaml has no trustee id; refusing" >&2
+            exit 1
           fi
+          # ADR 0013: R1/R2/R3 need the signed verification report. C0 needs the
+          # root approval instead, which is checked by `ch verify`/`ch consume`
+          # below. Every other risk is refused here rather than silently
+          # computing evidence without either authority.
+          case "$RISK" in
+            R1|R2|R3)
+              REPORT="$RUNNER_TEMP/verification-report/verification.json"
+              if [ ! -f "$REPORT" ]; then
+                echo "R1 verification report is missing; refusing to compute evidence" >&2
+                exit 1
+              fi
+              EVIDENCE_PASSWORD=$(printf '%s' "$EVIDENCE_PASSWORD" | tr -d '\r\n')
+              EVIDENCE_DIGEST=$(awk '/evidence_public_key_digest:/ {print $2}' root/gates.lock)
+              /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/verification-signing-config.json" >/dev/null
+              COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/verification.bundle" --signing-config "$RUNNER_TEMP/verification-signing-config.json" "$REPORT"
+              REPORT_ARGS=(
+                --verification-report "$REPORT"
+                --verification-report-signature-bundle "$RUNNER_TEMP/verification.bundle"
+                --verification-report-public-key root/trusted-evidence.pub
+                --verification-report-public-key-digest "$EVIDENCE_DIGEST"
+                --require-verification-report-signature
+              )
+              ;;
+            C0)
+              ;;
+            *)
+              echo "risk '$RISK' has no evidence path in verdict.yml; refusing" >&2
+              exit 1
+              ;;
+          esac
           PYTHONPATH=src python3 scripts/trusted_evidence.py \
             --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
             --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
@@ -445,6 +475,10 @@ jobs:
             --out-evidence "$RUNNER_TEMP/evidence.json" \
             --out-report "$RUNNER_TEMP/report.json" \
             "${REPORT_ARGS[@]}" || true
+          echo "ROOT_KEY_ID=$ROOT_KEY_ID" >> "$GITHUB_ENV"
+          if [ -d "$RUNNER_TEMP/root-approval" ]; then
+            echo "ROOT_APPROVAL_DIR=$RUNNER_TEMP/root-approval" >> "$GITHUB_ENV"
+          fi
 
       - name: Sign, consume, verify
         env:
@@ -458,6 +492,35 @@ jobs:
           EVIDENCE_DIGEST=$(awk '/evidence_public_key_digest:/ {print $2}' root/gates.lock)
           PERMIT_DIGEST=$(awk '/permit_public_key_digest:/ {print $2}' root/gates.lock)
           export PYTHONPATH=src
+          # ADR 0013 §4b: the approval pair and its trust anchors are passed only
+          # for a C0 change. For any other risk the arguments are omitted, so
+          # the verifier never reads an approval it does not need.
+          ROOT_APPROVAL_ARGS=()
+          if [ "${RISK:-}" = "C0" ]; then
+            APPROVAL_DIR="${ROOT_APPROVAL_DIR:-$RUNNER_TEMP/root-approval}"
+            # The base tree must be a real checkout so the digests are
+            # recomputed from it, not from the PR tree the approval covers.
+            git worktree add --detach "$RUNNER_TEMP/base-tree" "$BASE" >/dev/null
+            # A rename only reports the new name and keeps the old one in
+            # `previous_filename`; both sides must reach the C0 recomputation or
+            # a C0 file could be moved out of the C0 set without touching it.
+            # NUL-separated so a path with a newline survives intact.
+            : > "$RUNNER_TEMP/c0-paths.txt"
+            jq -r '.files[] | .path, (.previous_filename // empty)' \
+              "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
+              > "$RUNNER_TEMP/c0-paths.txt"
+            while IFS= read -r -d '' CHANGE_PATH; do
+              ROOT_APPROVAL_ARGS+=(--root-approval-paths "$CHANGE_PATH")
+            done < <(tr '\n' '\0' < "$RUNNER_TEMP/c0-paths.txt")
+            ROOT_APPROVAL_ARGS+=(
+              --root-approval "$APPROVAL_DIR/root-approval.json"
+              --root-approval-bundle "$APPROVAL_DIR/root-approval.json.bundle"
+              --base-tree "$RUNNER_TEMP/base-tree"
+              --root-key-id "$ROOT_KEY_ID"
+              --root-public-key root/trustees.public.pem
+              --root-public-key-digest "$(awk '/^  public-key:/ {print $2}' root/gates.lock)"
+            )
+          fi
           if [ -f "$RUNNER_TEMP/report.json" ]; then
             exit 0
           fi
@@ -469,10 +532,10 @@ jobs:
           fi
           python3 scripts/permit_issue.py --bundle "$RUNNER_TEMP/evidence.json" --out "$RUNNER_TEMP/permit.json" --gates root/gates.lock "${APP_ARGS[@]}"
           COSIGN_PASSWORD="$PERMIT_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/permit.key" --bundle "$RUNNER_TEMP/permit.bundle" --signing-config "$RUNNER_TEMP/signing-config.json" "$RUNNER_TEMP/permit.json"
-          if python3 -m change_harness.cli consume --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --request-id "$GITHUB_RUN_ID" --ledger-dir "$RUNNER_TEMP/ledger" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign; then
-            python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --ledger-dir "$RUNNER_TEMP/ledger" --request-id "$GITHUB_RUN_ID" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --report-out "$RUNNER_TEMP/report.json" || true
+          if python3 -m change_harness.cli consume --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --request-id "$GITHUB_RUN_ID" --ledger-dir "$RUNNER_TEMP/ledger" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign "${ROOT_APPROVAL_ARGS[@]}"; then
+            python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --ledger-dir "$RUNNER_TEMP/ledger" --request-id "$GITHUB_RUN_ID" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --report-out "$RUNNER_TEMP/report.json" "${ROOT_APPROVAL_ARGS[@]}" || true
           else
-            python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --report-out "$RUNNER_TEMP/report.json" || true
+            python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --report-out "$RUNNER_TEMP/report.json" "${ROOT_APPROVAL_ARGS[@]}" || true
           fi
 
       - name: Publish App-owned verdict
@@ -510,7 +573,7 @@ jobs:
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: needs.test.outputs.risk != 'R0' && needs.test.outputs.risk != 'C0'
+        if: needs.test.outputs.risk == 'R1' || needs.test.outputs.risk == 'R2' || needs.test.outputs.risk == 'R3'
         with:
           name: verification-report-signed
           path: |
@@ -599,9 +662,20 @@ jobs:
           if [ "$RISK" = "R0" ]; then
             exit 0
           fi
+          if [ "$RISK" = "C0" ]; then
+            # ADR 0013 §4a: a C0 change has no R1 verification report. Its
+            # authority is the root approval, which `ch verify` in the verify
+            # job already checked against this permit's head/tree/policy. What is
+            # required here instead is proof that the approval was checked,
+            # which is exactly a green verdict report. Requiring the R1 report
+            # here kept C0 unmergeable even with a valid approval -- that is the
+            # upstream bug this branch handles.
+            echo "C0 change: root approval checked in the verify job; no R1 report to bind."
+            exit 0
+          fi
           REPORT="$RUNNER_TEMP/verification-report-signed/verification.json"
           if [ ! -f "$REPORT" ]; then
-            echo "R1 verdict has no signed verification report; refusing to merge" >&2
+            echo "$RISK verdict has no signed verification report; refusing to merge" >&2
             exit 1
           fi
           BASE_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["base_sha"])' "$PERMIT")
