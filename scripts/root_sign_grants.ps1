@@ -1,11 +1,30 @@
+param(
+    [string]$Repo = $(if ($env:CHANGE_HARNESS_REPO) { $env:CHANGE_HARNESS_REPO } else { (Get-Location).Path }),
+    [string]$RootKey,
+    [string]$RootPub,
+    [string]$Policy,
+    [string]$Bundle,
+    [string]$Cosign = "cosign"
+)
+
 $ErrorActionPreference = "Stop"
 
-$Repo = "E:\source_code\change-harness"
-$RootKey = "D:\secure\offline\change-harness-root-2026.pem"
-$RootPub = Join-Path $Repo "root\trustees.public.pem"
-$Policy = Join-Path $Repo "root\standing-grants.json"
-$Bundle = Join-Path $Repo "root\standing-grants.bundle"
-$Cosign = "C:\Users\ADMINI~1\AppData\Local\Temp\kilo\cosign\cosign.exe"
+# Every path resolves from -Repo (or CHANGE_HARNESS_REPO, or the current
+# directory) plus an explicit override, so no machine layout is baked in and a
+# missing value fails closed with a message that names the parameter to pass.
+$Repo = (Resolve-Path -LiteralPath $Repo).Path
+if (-not $RootKey) {
+    if ($env:CHANGE_HARNESS_ROOT_KEY) {
+        $RootKey = $env:CHANGE_HARNESS_ROOT_KEY
+    }
+    else {
+        throw "Root key not given: pass -RootKey or set CHANGE_HARNESS_ROOT_KEY (the encrypted root key from the ceremony)"
+    }
+}
+$RootKey = [System.IO.Path]::GetFullPath($RootKey)
+if (-not $RootPub) { $RootPub = Join-Path $Repo "root\trustees.public.pem" }
+if (-not $Policy) { $Policy = Join-Path $Repo "root\standing-grants.json" }
+if (-not $Bundle) { $Bundle = Join-Path $Repo "root\standing-grants.bundle" }
 $TempDir = Join-Path $env:TEMP ("change-harness-root-sign-" + [guid]::NewGuid().ToString("N"))
 $PlainKey = Join-Path $TempDir "plain.key"
 $CosignKey = Join-Path $TempDir "cosign-root.key"
@@ -21,9 +40,14 @@ function ConvertFrom-SecureStringPlain([Security.SecureString]$Value) {
     }
 }
 
-if (-not (Test-Path -LiteralPath $RootKey)) { throw "Root key not found: $RootKey" }
-if (-not (Test-Path -LiteralPath $Policy)) { throw "Trust policy not found: $Policy" }
-if (-not (Test-Path -LiteralPath $Cosign)) { throw "cosign not found: $Cosign" }
+if (-not (Test-Path -LiteralPath $RootKey)) { throw "Root key not found: $RootKey (pass -RootKey)" }
+if (-not (Test-Path -LiteralPath $Policy)) {
+    throw "Standing grants not found: $Policy (pass -Policy; run init_consumer_root.py --mode full to scaffold root/standing-grants.example.json)"
+}
+if (-not (Test-Path -LiteralPath $RootPub)) { throw "Trustee public key not found: $RootPub (pass -RootPub)" }
+if (-not (Get-Command $Cosign -ErrorAction SilentlyContinue)) {
+    throw "cosign not found: $Cosign (pass -Cosign with the path to cosign)"
+}
 
 New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
 & $Cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out $SigningConfig 2>$null
@@ -39,10 +63,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "root key import failed" }
 
     & $Cosign sign-blob --key $CosignKey --bundle $Bundle --signing-config $SigningConfig $Policy
-    if ($LASTEXITCODE -ne 0) { throw "root policy signing failed" }
+    if ($LASTEXITCODE -ne 0) { throw "root grant signing failed" }
 
     & $Cosign verify-blob --key $RootPub --bundle $Bundle --insecure-ignore-tlog=true $Policy
-    if ($LASTEXITCODE -ne 0) { throw "root policy verification failed" }
+    if ($LASTEXITCODE -ne 0) { throw "root grant verification failed" }
 }
 finally {
     Remove-Item Env:COSIGN_PASSWORD -ErrorAction SilentlyContinue

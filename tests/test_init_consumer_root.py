@@ -133,6 +133,51 @@ class InitConsumerRootTests(unittest.TestCase):
             with self.subTest(relative=relative):
                 self.assertFalse((self.out / relative).exists(), relative)
 
+    def test_lightweight_scaffold_writes_a_usable_profile(self) -> None:
+        """Gap fix: the lightweight overlay points at profiles/change-harness.json,
+        so the scaffold must create it or the consumer fails ``ch verify-profile``."""
+        result = self.scaffold("--mode", "lightweight")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["profile"], "profiles/change-harness.json")
+        profile_path = self.out / "profiles/change-harness.json"
+        self.assertTrue(profile_path.is_file())
+        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+        self.assertEqual(profile["schema"], "change-harness/verification-profile/v0.1")
+        self.assertEqual(profile["project"], self.out.name)
+        self.assertEqual(set(profile["phases"]), {"static", "tests"})
+        self.assertEqual(set(profile["cadences"]), {"verify", "merge"})
+        self.assertEqual(set(profile["risks"]), {"R0", "R1"})
+        # A placeholder command must be recognisable as unfilled, not silently "pass".
+        for phase in profile["phases"].values():
+            self.assertIn("REPLACE_WITH_", phase["command"])
+
+    def test_lightweight_profile_honours_explicit_path(self) -> None:
+        result = self.scaffold("--mode", "lightweight", "--profile", "profiles/zeren.json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.out / "profiles/zeren.json").is_file())
+        self.assertFalse((self.out / "profiles/change-harness.json").exists())
+
+    def test_lightweight_profile_refuses_to_escape_the_root(self) -> None:
+        result = self.scaffold("--mode", "lightweight", "--profile", "../escape.json")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("inside the repository root", result.stderr)
+
+    def test_full_scaffold_writes_no_profile(self) -> None:
+        self.assertEqual(self.scaffold().returncode, 0)
+        self.assertFalse((self.out / "profiles").exists())
+
+    def test_lightweight_profile_default_matches_the_other_generators(self) -> None:
+        """The three places that name the default profile must not drift."""
+        sys.path.insert(0, str(REPO / "scripts"))
+        self.addCleanup(sys.path.remove, str(REPO / "scripts"))
+        import consumer_init  # noqa: E402
+        import init_consumer_root  # noqa: E402
+
+        workflow = (REPO / ".github/workflows/change-harness-pr.yml").read_text(encoding="utf-8")
+        self.assertEqual(init_consumer_root.DEFAULT_PROFILE, consumer_init.DEFAULT_PROFILE)
+        self.assertIn(f"default: {init_consumer_root.DEFAULT_PROFILE}", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

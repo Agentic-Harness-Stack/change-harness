@@ -99,7 +99,11 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertNotIn("PYTHONPATH", text)
         self.assertIn("PYTHON ?= python3", text)
         self.assertIn("install:", text)
-        self.assertIn("$(PIP) install -e .", text)
+        # #375 made `make install` pull the test extra in, because `make test`
+        # depends on it and a bare `-e .` left the suite skipping nacl-gated
+        # cases. The assertion tracks that contract: an editable install, with
+        # the test extra, and still no PYTHONPATH.
+        self.assertIn('$(PIP) install -e ".[test]"', text)
         self.assertRegex(text, r"(?m)^test: install$")
         for target in ("lint:", "type:"):
             self.assertIn(target, text)
