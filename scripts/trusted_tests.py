@@ -180,8 +180,18 @@ def _validate_deps_dir(raw: str | Path) -> Path:
     populated by the caller, so it must already exist: silently dropping a
     missing path would turn "the installer never ran" into "the pull request
     broke imports" (#295).
+
+    An empty value is rejected rather than resolved against the working
+    directory. ``prepare_test_deps.sh`` writes ``DEPS_DIR=`` (empty) on the
+    JSON-only consumer path, and this directory is now *also* prepended to the
+    tested process's PATH - so ``Path('')`` -> cwd would let a pull request put
+    ``bin/ch`` (not gitignored) at the front of its own discovery path.
     """
 
+    if raw is None or str(raw).strip() == "":
+        raise TrustedTestsError(
+            "deps dir must not be empty: refusing to resolve it against the working directory"
+        )
     path = Path(raw)
     if not path.is_absolute():
         path = Path.cwd() / path
