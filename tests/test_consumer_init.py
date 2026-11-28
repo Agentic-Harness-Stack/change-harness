@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1379,6 +1380,131 @@ class DryRunWithoutRemoteTests(unittest.TestCase):
         result = run(self.root, "--repo", "not-a-slug", "--dry-run")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("--repo must be owner/name", result.stderr)
+
+
+class CeilingRaiseTests(unittest.TestCase):
+    """R-2: a fresh consumer had no green path at its default ceiling.
+
+    ``ch bootstrap`` writes ``autonomy_ceiling: R0``, and every shipped risk
+    map puts a file-changing plan in R1, so the first ``ch verify-profile
+    --risk R1`` a new user runs is refused with "risk R1 exceeds autonomy
+    ceiling R0" and nothing runs. Bootstrap still does not widen the ceiling
+    on its own; it prints the one command that does, so the choice stays with
+    the consumer instead of being made for them.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        build_fixture(self.root)
+
+    def bootstrap(self, *extra: str) -> dict:
+        result = run(self.root, "--repo", "owner/probe", "--author", "agent-a", *extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return payload(result)
+
+    def test_default_ceiling_is_still_r0(self) -> None:
+        """The safe default is not widened by this fix."""
+
+        self.bootstrap()
+        profile = load_profile(self.root / "profiles/change-harness.json")
+        self.assertEqual(profile.autonomy_ceiling, "R0")
+        self.assertTrue(plan(profile, "verify", "R1").blocked)
+        self.assertIn("autonomy ceiling R0", plan(profile, "verify", "R1").reason)
+
+    def test_next_commands_carry_the_ceiling_raise(self) -> None:
+        data = self.bootstrap()
+        raise_commands = [
+            command for command in data["next_commands"] if "autonomy_ceiling" in command
+        ]
+        self.assertEqual(len(raise_commands), 1, data["next_commands"])
+        self.assertIn("'R1'", raise_commands[0])
+        self.assertIn("profiles/change-harness.json", raise_commands[0])
+
+    def test_next_steps_explain_why_the_ceiling_matters(self) -> None:
+        data = self.bootstrap()
+        steps = " ".join(data["next_steps"])
+        self.assertIn("--autonomy R1", steps)
+        self.assertIn("autonomy ceiling R0", steps)
+        self.assertIn("R1", steps)
+
+    def test_printing_the_raise_command_makes_r1_green(self) -> None:
+        """Paste the printed command verbatim; R1 must then be selectable."""
+
+        data = self.bootstrap()
+        command = next(
+            entry for entry in data["next_commands"] if "autonomy_ceiling" in entry
+        )
+        completed = subprocess.run(
+            command,
+            cwd=self.root,
+            shell=True,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr or completed.stdout)
+        profile = load_profile(self.root / "profiles/change-harness.json")
+        self.assertEqual(profile.autonomy_ceiling, "R1")
+        self.assertTrue(plan(profile, "verify", "R1").ok)
+
+    def test_printing_the_raise_command_keeps_the_profile_valid(self) -> None:
+        data = self.bootstrap()
+        command = next(
+            entry for entry in data["next_commands"] if "autonomy_ceiling" in entry
+        )
+        subprocess.run(command, cwd=self.root, shell=True, check=True, capture_output=True)
+        # Raw bytes: ``read_text`` translates newlines, so a text-level
+        # assertion could not tell LF from CRLF and would pass either way.
+        raw = (self.root / "profiles/change-harness.json").read_bytes()
+        self.assertNotIn(b"\r\n", raw, "the raise command rewrote line endings")
+        self.assertTrue(raw.endswith(b"\n"))
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), "the raise command added a BOM")
+        json.loads(raw.decode("utf-8"))
+
+    def test_explicit_r1_gets_no_raise_command(self) -> None:
+        """A consumer who already chose R1 is not told to choose it again."""
+
+        data = self.bootstrap("--autonomy", "R1", "--reviewers", "A,B")
+        self.assertFalse(
+            any("autonomy_ceiling" in command for command in data["next_commands"])
+        )
+        steps = " ".join(data["next_steps"])
+        self.assertNotIn("autonomy_ceiling R0", steps)
+
+    def test_preserved_profile_gets_no_raise_command(self) -> None:
+        """A profile bootstrap did not write is not offered for rewriting."""
+
+        profile = valid_profile("fixture")
+        write(
+            self.root / "profiles/change-harness.json",
+            json.dumps(profile, indent=2) + "\n",
+        )
+        data = self.bootstrap()
+        self.assertFalse(
+            any("autonomy_ceiling" in command for command in data["next_commands"])
+        )
+
+    def test_repo_without_tests_still_gets_the_explanation(self) -> None:
+        """The ceiling is not a test-only concern; the hint is never withheld.
+
+        A repository with no detected test command gets R1 phases that select
+        nothing extra, but the step and the command are still the ones that
+        make ``--risk R1`` selectable, and an operator who later adds tests
+        needs the same two lines. Withholding them on a guess about the
+        detected toolchain is how the original report became a dead end.
+        """
+
+        shutil.rmtree(self.root)
+        self.root.mkdir(parents=True)
+        write(self.root / "README.md", "# docs only\n")
+        data = self.bootstrap()
+        self.assertTrue(
+            any("autonomy_ceiling" in command for command in data["next_commands"])
+        )
+        steps = " ".join(data["next_steps"])
+        self.assertIn("autonomy ceiling R0", steps)
+
 
 if __name__ == "__main__":
     unittest.main()
