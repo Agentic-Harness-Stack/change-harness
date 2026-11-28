@@ -1032,5 +1032,127 @@ class BootstrapWithoutDocsChainTests(unittest.TestCase):
         self.assertEqual(tuple(module.REQUIRED_PHASES), ("static", "tests"))
 
 
+class SingleModuleProjectTests(unittest.TestCase):
+    """Zeren P0-B: a repo whose whole program is one hello.py is a Python project.
+
+    Before this, ``_has_python`` only swept src/, tests/ and packages/, so a
+    fresh repository with a single top-level module was detected as "no
+    languages" and every profile command came out as a placeholder.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        write(self.root / "README.md", "# hello\n")
+        write(self.root / "hello.py", "def hello():\n    return 'hello'\n")
+
+    def test_single_top_level_module_is_detected_as_python(self) -> None:
+        detection = consumer_init.detect_repository(self.root)
+        self.assertTrue(detection.tools["python"], detection.as_dict())
+        self.assertIn("python", detection.languages)
+        self.assertEqual(detection.source_paths, (".",))
+
+    def test_profile_commands_are_not_placeholders(self) -> None:
+        detection = consumer_init.detect_repository(self.root)
+        profile = consumer_init.build_profile(self.root, "owner/probe", detection, "R0")
+        commands = {name: phase["command"] for name, phase in profile["phases"].items()}
+        for name, command in commands.items():
+            self.assertNotIn("REPLACE_WITH_", command, f"{name} is still a placeholder")
+        # The exact broken value Zeren saw in the generated profile.
+        self.assertNotEqual(commands["static"], "REPLACE_WITH_STATIC_COMMAND")
+        self.assertNotEqual(commands["tests"], "REPLACE_WITH_TEST_COMMAND")
+        self.assertIn("python", commands["static"])
+
+    def test_generated_profile_is_loadable_and_runnable_by_the_cli(self) -> None:
+        detection = consumer_init.detect_repository(self.root)
+        profile = consumer_init.build_profile(self.root, "owner/probe", detection, "R0")
+        path = self.root / "profiles/change-harness.json"
+        write(path, json.dumps(profile, indent=2) + "\n")
+        loaded = load_profile(path)
+        planned = plan(loaded, "verify", "R0")
+        self.assertTrue(planned.ok, planned)
+        report = cli.run_profile(
+            loaded,
+            cadence="verify",
+            risk="R0",
+            workdir=self.root,
+            out=self.root / "report.json",
+            profile_path=path,
+        )
+        # No "unfilled placeholder" refusal, and no "no tests ran" exit 5.
+        self.assertTrue(report["passed"], report.get("runtime"))
+
+    def test_virtualenv_files_do_not_make_a_repo_python(self) -> None:
+        """A committed .venv must not be what decides the language."""
+        root = Path(self._tmp.name) / "js-app"
+        write(root / "package.json", json.dumps({"name": "x"}))
+        write(root / "app.js", "console.log('hi')\n")
+        write(root / ".gitignore", ".venv/\n")
+        write(root / ".venv/lib/site-packages/dep/__init__.py", "")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+        detection = consumer_init.detect_repository(root)
+        self.assertNotIn("python", detection.languages, detection.as_dict())
+        self.assertIn("node", detection.languages)
+
+
+class BootstrapRootPointerTests(unittest.TestCase):
+    """Zeren P0-A: bootstrap left the consumer with no root/ and no way to get it.
+
+    The fix points at the shipped scaffold instead of generating trust: the
+    root of trust is per deployment (ADR 0007), so only templates are copied.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        build_fixture(self.root)
+
+    def bootstrap(self, *extra: str) -> dict:
+        result = run(self.root, "--repo", "owner/probe", "--author", "agent-a", *extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return payload(result)
+
+    def test_fresh_consumer_gets_an_actionable_root_step(self) -> None:
+        data = self.bootstrap()
+        self.assertEqual(data["resolved"]["root"], "create")
+        steps = "\n".join(data["next_steps"])
+        self.assertIn("python scripts/init_consumer_root.py --out .", steps)
+        self.assertIn(str(consumer_init.ROOT_TEMPLATE_DIR), steps)
+        self.assertIn("docs/operations/consumer-root.md", steps)
+
+    def test_copy_command_is_first_command_and_real(self) -> None:
+        data = self.bootstrap()
+        self.assertEqual(
+            data["next_commands"][0], "python scripts/init_consumer_root.py --out ."
+        )
+        self.assertTrue(
+            (consumer_init.HARNESS_REPO_ROOT / "scripts/init_consumer_root.py").is_file()
+        )
+        self.assertTrue(
+            (consumer_init.HARNESS_REPO_ROOT / "root/trustees.example.yaml").is_file()
+        )
+
+    def test_next_steps_do_not_claim_bootstrap_generated_trust(self) -> None:
+        data = self.bootstrap()
+        steps = "\n".join(data["next_steps"])
+        self.assertIn("wrote no keys", steps)
+        self.assertIn("ADR 0007", steps)
+
+    def test_existing_root_gets_no_copy_step(self) -> None:
+        self._tmp2 = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp2.cleanup)
+        root = Path(self._tmp2.name)
+        build_fixture(root, root_state="existing")
+        result = run(root, "--repo", "owner/probe", "--author", "agent-a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertEqual(data["resolved"]["root"], "existing")
+        self.assertNotIn(
+            "python scripts/init_consumer_root.py --out .", data["next_commands"]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

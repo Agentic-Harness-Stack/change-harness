@@ -28,6 +28,7 @@ for path in (_REPO_SRC, _SCRIPTS):
     if str(path) not in sys.path:
         sys.path.insert(0, str(path))
 
+from change_harness.runtime import is_placeholder_command, placeholder_error
 from change_harness.verification import PhaseResult, load_profile, plan
 from change_harness.verification_report import REPORT_SCHEMA
 from verification_report import build_report, write_report
@@ -121,6 +122,10 @@ def run_profile(
         if name == "tests":
             continue
         phase = profile.phases[name]
+        if is_placeholder_command(phase.command):
+            raise ProfileRunError(
+                placeholder_error(name, phase.command, Path(profile_path))
+            )
         result = _run_phase(phase.command, phase.timeout, root)
         results[name] = PhaseResult(name, result.passed, result.detail)
         if not result.passed:
@@ -137,6 +142,10 @@ def run_profile(
         phase = profile.phases["tests"]
         if phase.junit is None:
             raise ProfileRunError("tests phase must declare a junit path")
+        if is_placeholder_command(phase.command):
+            raise ProfileRunError(
+                placeholder_error("tests", phase.command, Path(profile_path))
+            )
         result = _run_phase(phase.command, phase.timeout, root)
         junit_path = root / phase.junit
         if not junit_path.is_file():

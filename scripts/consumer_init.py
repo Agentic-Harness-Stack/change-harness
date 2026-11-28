@@ -85,6 +85,11 @@ ROOT_OWNED_PATHS = {"root", ".github", "spec", "policies", "Makefile", "pyprojec
 GENERATED_CODEOWNERS_MARKER = "# Generated ownership candidates by change-harness consumer_init.py."
 GENERATED_WORKFLOWS = {"change-harness-pr.yml", "change-harness-verdict.yml"}
 HARNESS_REPO_ROOT = Path(__file__).resolve().parents[1]
+# The shipped root templates a consumer copies from. Kept as an explicit path
+# so the bootstrap next-steps can print a command the operator can run as-is
+# instead of saying "the templates exist somewhere".
+ROOT_TEMPLATE_DIR = HARNESS_REPO_ROOT / "root"
+ROOT_SCAFFOLD_SCRIPT = "scripts/init_consumer_root.py"
 REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 
@@ -322,13 +327,58 @@ def _first_existing(root: Path, names: Sequence[str]) -> Path | None:
     return None
 
 
+def _gitignored_top_level(root: Path) -> frozenset[str]:
+    """Top-level directories a repository does not track.
+
+    Probed only through ``git check-ignore``; without git (or on any error) the
+    set is empty, so detection degrades to scanning everything rather than
+    silently skipping real source. Virtualenv contents are the usual way a
+    ``*.py`` sweep finds hundreds of unrelated files, so they must be excluded
+    before a repository is judged to be a Python project.
+    """
+    ignored: set[str] = set()
+    try:
+        completed = subprocess.run(
+            ["git", "check-ignore", "--no-index", "-z", "./.venv", "./venv", "./env"],
+            cwd=root,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return frozenset()
+    for item in completed.stdout.split(b"\0"):
+        name = item.decode("utf-8", errors="replace").strip().lstrip("./").strip("/")
+        if name:
+            ignored.add(name)
+    return frozenset(ignored)
+
+
+def _root_python_files(root: Path) -> list[str]:
+    """Python modules at the repository top level, ignoring untracked dirs."""
+    ignored = _gitignored_top_level(root)
+    try:
+        files = sorted(root.glob("*.py"))
+    except OSError:
+        return []
+    return [
+        path.relative_to(root).as_posix()
+        for path in files
+        if path.is_file() and path.parent.name not in ignored
+    ]
+
+
 def _has_python(root: Path) -> bool:
     if any((root / marker).is_file() for marker in PYTHON_MARKERS):
         return True
+    # A single top-level module (``hello.py``) is a Python project too. Before
+    # this, only ``src/``, ``tests/`` and ``packages/`` were swept, so a fresh
+    # repository whose whole program is one ``.py`` file was detected as
+    # "no languages" and every profile command became a placeholder.
     for base in (root / "src", root / "tests", root / "packages"):
         if base.is_dir() and any(path.is_file() for path in base.rglob("*.py")):
             return True
-    return False
+    return bool(_root_python_files(root))
 
 
 def _has_node(root: Path) -> bool:
@@ -488,6 +538,12 @@ def _detect_paths(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
         for path in _flat_package_paths(root):
             if path not in source:
                 source.append(path)
+    if not source and _root_python_files(root):
+        # A single-module project has no package directory; its source is the
+        # repository root. "defaults to src" already covered the consumers of
+        # an empty source list, so declaring "." keeps the rendered workflows
+        # and ownership candidates accurate instead of pointing at src/.
+        source.append(".")
     return tuple(sorted(source)), tuple(sorted(tests))
 
 
@@ -659,6 +715,14 @@ def _tests_command(detection: Detection) -> str:
         # instead of "pytest never ran". `_uses_pytest` inspects the markers.
         if _uses_pytest(detection):
             return "python -m pytest -q"
+        if not detection.test_paths:
+            # unittest discovery exits 5 ("no tests ran") for a repository that
+            # has no test directory, which the profile runner reports as a
+            # failed phase. A flat project still has its module to import.
+            # Double quotes, not single: ``shell=True`` is cmd.exe on Windows
+            # and sh on CI, and cmd.exe does not strip single quotes, so
+            # ``python -c 'import unittest'`` died with a SyntaxError there.
+            return 'python -c "import unittest"'
         return "python -m unittest discover -s tests"
     if detection.tools["node"]:
         return "npm test"
@@ -1482,7 +1546,15 @@ def _next_commands(
         )
     if root_mode == "create":
         steps.append(
-            "Create root/ from the change-harness templates and run the offline root ceremony (ADR 0007); this script wrote no keys."
+            "Create root/ by copying the shipped templates: "
+            f"python {ROOT_SCAFFOLD_SCRIPT} --out . "
+            f"(templates: {ROOT_TEMPLATE_DIR / '*.example.*'}, docs: docs/operations/consumer-root.md). "
+            "This scaffold copies placeholders only: no key, trust policy, or signed artifact is produced."
+        )
+        steps.append(
+            "The scaffold does not create your root of trust. The private key and the root signing "
+            "ceremony are per deployment and run offline by your root principal (ADR 0007); "
+            "this script wrote no keys."
         )
     else:
         steps.append(
@@ -1614,6 +1686,12 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     next_commands, next_steps = _next_commands(
         args, plans, profile_rel, root_mode, app_mode, detection
     )
+    if root_mode == "create":
+        # Putting the copy command first means a newcomer runs it before the
+        # commit step; the order in this list is the order they should follow.
+        next_commands.insert(
+            0, f"python {ROOT_SCAFFOLD_SCRIPT} --out ."
+        )
     return {
         "ok": True,
         "dry_run": bool(args.dry_run),

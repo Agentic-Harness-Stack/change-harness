@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .artifact import collect_artifacts
-from .runtime import run_runtime
+from .runtime import is_placeholder_command, placeholder_error, run_runtime
 from .verification import PhaseResult, VerificationProfile, evaluate, plan
 
 
@@ -21,6 +21,7 @@ def run_profile(
     out: Path,
     phase_dir: Path | None = None,
     artifacts: Iterable[Path | str] = (),
+    profile_path: Path | str | None = None,
 ) -> dict[str, Any]:
     planned = plan(profile, cadence, risk)
     if not planned.ok:
@@ -36,6 +37,16 @@ def run_profile(
     raw: dict[str, Any] = {}
     for name in planned.selected:
         phase = profile.phases[name]
+        # A generator placeholder is a to-do, not a command. Executing it
+        # reports a shell error that reads like a broken build, so a first
+        # verify was always red and never said why. Fail closed before running
+        # anything and name the exact field to fill.
+        if is_placeholder_command(phase.command):
+            raise ValueError(
+                placeholder_error(
+                    name, phase.command, Path(profile_path or "<profile>")
+                )
+            )
         result = run_runtime(
             phase.command,
             out=evidence_dir / f"{name}.json",
