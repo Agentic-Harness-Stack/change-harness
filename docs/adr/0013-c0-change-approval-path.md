@@ -1,6 +1,6 @@
 # ADR 0013: The C0 approval path 鈥?one signed file, two read sites, zero new capabilities
 
-- **Status:** Proposed, 2026-11-28 (third revision)
+- **Status:** Accepted, 2026-11-28; implemented by PR #378 on main (`ec2036a`). The design below is the third revision.
 - **Classification of this change:** R3 (`docs/adr/**` plus `docs/adr/README.md`), **not C0**.
 - **Supersedes:** PR #367 draft of this file. That draft specified a new document
   schema, a new ref, a new serializer, and a new download step in the verdict
