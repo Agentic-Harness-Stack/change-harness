@@ -223,6 +223,9 @@ def test_evidence(expected: list[str], actual: list[str], **overrides: object) -
         "actual_ids": actual_ids,
         "missing_ids": [item for item in expected_ids if item not in actual_ids],
         "unexpected_ids": [item for item in actual_ids if item not in expected_ids],
+        # The ids are the source of truth for skips; the count is derived from
+        # them so the two fields can never disagree (see trusted_evidence).
+        "skipped_ids": [],
         "base_test_ids": expected_ids,
         "head_test_ids": expected_ids,
         "removed_test_ids": [],

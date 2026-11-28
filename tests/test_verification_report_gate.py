@@ -371,6 +371,34 @@ class VerificationWorkflowWiringTests(unittest.TestCase):
         self.assertIn("--verification-report-signature-bundle", text)
         self.assertIn("--require-verification-report-signature", text)
 
+    def test_every_trusted_test_run_prepares_the_same_dependencies(self) -> None:
+        """Both suite runners install deps the same way and pass --deps-dir.
+
+        The verdict workflow used to run the trusted suite with no dependency
+        hook while enforce installed the consumer's extras. Optional-dependency
+        tests then skipped (PyNaCl-gated attestation cases), the zero-skip rule
+        failed the tests phase, and the required `change-harness/verdict` check
+        went red on every pull request. One shared script plus one flag is what
+        keeps the two paths from drifting again.
+        """
+
+        script = REPO_ROOT / "scripts" / "prepare_test_deps.sh"
+        self.assertTrue(script.is_file(), "the shared dependency step is missing")
+        script_text = script.read_text(encoding="utf-8")
+        # Fail closed when a manifest exists but installs nothing: a silent
+        # no-op would resurface as skips, not as an error.
+        self.assertIn("dependency install left", script_text)
+
+        for name in ("verdict.yml", "change-harness-enforce.yml", "change-harness-pr.yml"):
+            with self.subTest(workflow=name):
+                text = (REPO_ROOT / ".github" / "workflows" / name).read_text(
+                    encoding="utf-8"
+                )
+                self.assertIn("prepare_test_deps.sh", text)
+                if name == "change-harness-pr.yml":
+                    continue
+                self.assertIn("--deps-dir", text)
+
 
 REPO_PROFILES = {
     "change-harness": REPO_ROOT / "profiles" / "change-harness.json",

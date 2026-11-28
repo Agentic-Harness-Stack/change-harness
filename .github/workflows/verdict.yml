@@ -146,6 +146,22 @@ jobs:
           print("tree=" + subject["tree_sha"])
           PY
 
+      - name: Set up writable Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Prepare Python dependencies
+        # The factory verdict used to run the trusted suite with no dependency
+        # hook while the enforce workflow installed the consumer's extras. Any
+        # optional-dependency test therefore skipped here (PyNaCl-gated
+        # attestation cases: 27 skips), the zero-skip rule failed the tests
+        # phase, and `change-harness/verdict` -- a required status check -- went
+        # red on every pull request. Both workflows now call the same script and
+        # pass the same --deps-dir, so the two cannot drift again.
+        env:
+          UV_VERSION: "0.12.17"
+        run: bash scripts/prepare_test_deps.sh
+
       - name: Run trusted tests (no keys)
         env:
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
@@ -153,16 +169,11 @@ jobs:
           PYTHONPATH: src
           DEPS: ${{ runner.temp }}/trusted-deps
         run: |
-          # The hidden suite runs with ``-S``, so third-party packages are only
-          # visible through an explicit path. Install this checkout's declared
-          # test dependencies into a prefix (which still honours PEP 517 build
-          # requirements from the network) and pass that prefix as --deps-dir;
-          # --deps-dir is scoped by the test runner to the main checkout, so the
-          # head tree can never point it somewhere else. Without this the suite
-          # reports the PyNaCl-gated tests as skipped, which the gate reads as a
-          # skipped run rather than an unevaluable environment.
-          python3 -m pip install --quiet --disable-pip-version-check --no-input --target "$DEPS" ".[test]"
-          python3 scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --deps-dir "$DEPS" --test-command "python3 -P -m unittest discover -s tests"
+          # Main already installs `.[test]` through scripts/prepare_test_deps.sh
+          # into $DEPS; this branch adds the `--deps-dir` wiring that was the
+          # actual missing piece. Keep the single install path (the shared
+          # script) so the two workflows cannot drift.
+          python3 scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --deps-dir "${DEPS_DIR:-}" --test-command "python3 -P -m unittest discover -s tests"
       - name: Run main-controlled admission tests (no keys)
         env:
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
