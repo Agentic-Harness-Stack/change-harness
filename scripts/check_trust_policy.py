@@ -24,6 +24,9 @@ GATE_SCRIPT_FILES = (
     "scripts/agent_attest.py",
     "scripts/agent_key_check.py",
     "scripts/bootstrap.py",
+    # ADR 0013 §5: builds the C0 root-approval document. It reads git and the
+    # trust anchors, so it is gate-adjacent and belongs in the pinned set.
+    "scripts/build_root_approval.py",
     "scripts/check_plan.py",
     "scripts/check_ledger.py",
     "scripts/ceremony_dryrun.py",
@@ -92,6 +95,8 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/signature.py",
     "src/change_harness/registry.py",
     "src/change_harness/root_sign.py",
+    # ADR 0013 §5: the C0 approval evaluator, called from verify.py's C0 branch.
+    "src/change_harness/root_approval.py",
     "src/change_harness/test_manifest.py",
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",

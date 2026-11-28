@@ -28,6 +28,13 @@ def digest(value: Any) -> str:
 
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
+#: The single C0 failure string every root-approval failure collapses into.
+#: ADR 0013 §3: the existing test, the existing CI comment text, and the
+#: "fail closed" expectation all key off this exact sentence, so
+#: ``_c0_approval_errors`` always appends it. The specific reasons are reported
+#: as well, so a red PR says *why*.
+C0_APPROVAL_ERROR = "C0 change requires root approval"
+
 
 def _risk_class(bundle: dict[str, Any], permit: dict[str, Any]) -> str:
     policy = bundle.get("policy")
@@ -326,6 +333,19 @@ def verify_documents(
     now: datetime | None = None,
     live_bindings: dict[str, Any] | None = None,
     expected_workflow_path: str = ".github/workflows/verdict.yml",
+    *,
+    root_approval: dict[str, Any] | None = None,
+    root_approval_bundle: dict[str, Any] | None = None,
+    root_cosign_verifier: Any = None,
+    root_key_id: str | None = None,
+    root_approval_paths: list[str] | None = None,
+    base_tree: Path | None = None,
+    root_approval_schema: dict[str, Any] | None = None,
+    root_approval_policy: dict[str, Any] | None = None,
+    root_approval_classify: Any = None,
+    root_approval_schema_path: Path | None = None,
+    root_approval_document_data: bytes | None = None,
+    root_approval_epoch: int | None = None,
 ) -> list[str]:
     errors: list[str] = []
     errors.extend(live_binding_errors(permit, live_bindings))
@@ -459,7 +479,25 @@ def verify_documents(
     if permit.get("phase") != "consumption":
         errors.append("permit phase is not consumption")
     if permit.get("risk_class") == "C0":
-        errors.append("C0 change requires root approval")
+        errors.extend(
+            _c0_approval_errors(
+                bundle,
+                permit,
+                now=current,
+                root_approval=root_approval,
+                root_approval_bundle=root_approval_bundle,
+                root_cosign_verifier=root_cosign_verifier,
+                root_key_id=root_key_id,
+                root_approval_paths=root_approval_paths,
+                base_tree=base_tree,
+                root_approval_schema=root_approval_schema,
+                root_approval_policy=root_approval_policy,
+                root_approval_classify=root_approval_classify,
+                root_approval_schema_path=root_approval_schema_path,
+                root_approval_document_data=root_approval_document_data,
+                root_approval_epoch=root_approval_epoch,
+            )
+        )
     if permit.get("evidence_bundle_digest") != digest(bundle):
         errors.append("permit evidence_bundle_digest does not match bundle")
     ci_oidc = bundle.get("ci_oidc", {})
@@ -512,6 +550,122 @@ def verify_documents(
         errors.append("permit phase is invalid")
 
     return errors
+
+
+def _c0_approval_errors(
+    bundle: dict[str, Any],
+    permit: dict[str, Any],
+    *,
+    now: datetime,
+    root_approval: dict[str, Any] | None,
+    root_approval_bundle: dict[str, Any] | None,
+    root_cosign_verifier: Any,
+    root_key_id: str | None,
+    root_approval_paths: list[str] | None,
+    base_tree: Path | None,
+    root_approval_schema: dict[str, Any] | None,
+    root_approval_policy: dict[str, Any] | None,
+    root_approval_classify: Any,
+    root_approval_schema_path: Path | None,
+    root_approval_document_data: bytes | None,
+    root_approval_epoch: int | None,
+) -> list[str]:
+    """ADR 0013 §3: the C0 branch that replaces the old constant stub.
+
+    Returns ``[]`` only when a complete, correctly bound, correctly signed
+    approval is present. Every other path returns :data:`C0_APPROVAL_ERROR`
+    plus specific reasons. Anything the caller did not supply -- the document,
+    the sidecar, the trusted key id, the base tree, the schema, the live epoch
+    -- is a failure, not an excuse to skip the check. That is the fail-closed
+    property this function exists to preserve: absence of an input and absence
+    of an approval produce the same verdict.
+    """
+
+    from . import root_approval as approval_module
+
+    reasons: list[str] = []
+
+    if not isinstance(root_approval, dict):
+        reasons.append("a root-approval document is required and was not supplied")
+    if not isinstance(root_approval_bundle, dict):
+        reasons.append("a root-approval signature bundle is required and was not supplied")
+    if not root_key_id:
+        reasons.append("the trusted root key id is unavailable")
+    if root_approval_epoch is None:
+        reasons.append("the live revocation epoch is unavailable")
+
+    if reasons:
+        return [C0_APPROVAL_ERROR, *reasons]
+
+    # Type narrowing only: the guards above already proved these four are
+    # present, so these raises cannot fire at runtime (and `python -O` cannot
+    # silently drop them, unlike an `assert`).
+    if not (
+        isinstance(root_approval, dict)
+        and isinstance(root_approval_bundle, dict)
+        and isinstance(root_key_id, str)
+        and isinstance(root_approval_epoch, int)
+    ):  # pragma: no cover - unreachable after the guards above
+        return [C0_APPROVAL_ERROR, "root approval inputs are inconsistent"]
+
+    try:
+        if isinstance(root_approval_schema, dict):
+            schema = root_approval_schema
+        elif root_approval_schema_path is not None:
+            schema = approval_module.load_schema(root_approval_schema_path)
+        elif base_tree is not None:
+            schema = approval_module.load_schema(
+                Path(base_tree) / approval_module.SCHEMA_RELATIVE_PATH
+            )
+        else:
+            reasons.append("the pinned root-approval schema is unavailable")
+            schema = None
+
+        if isinstance(root_approval_policy, dict):
+            base_policy = root_approval_policy
+        elif base_tree is not None:
+            base_policy = approval_module.load_policy_from_tree(Path(base_tree))
+        else:
+            reasons.append("the base-tree policy is unavailable")
+            base_policy = None
+    except approval_module.RootApprovalError as exc:
+        return [C0_APPROVAL_ERROR, f"root approval cannot be evaluated: {exc}"]
+
+    if reasons or schema is None or base_policy is None:
+        return [C0_APPROVAL_ERROR, *reasons]
+
+    classify = root_approval_classify or approval_module.default_classifier(base_policy)
+    document_data = (
+        root_approval_document_data
+        if isinstance(root_approval_document_data, bytes)
+        else approval_module.document_bytes_from_object(root_approval)
+    )
+    target = {
+        "repo": permit.get("repo"),
+        "base_sha": permit.get("base_sha"),
+        "head_sha": permit.get("head_sha"),
+        "result_tree_sha": permit.get("result_tree_sha"),
+    }
+    try:
+        specific = approval_module.approval_errors(
+            root_approval,
+            target=target,
+            base_policy=base_policy,
+            classify=classify,
+            schema=schema,
+            epoch=root_approval_epoch,
+            root_key_id=root_key_id,
+            document_data=document_data,
+            envelope=root_approval_bundle,
+            verifier=root_cosign_verifier,
+            now=now,
+            changed_paths=root_approval_paths,
+        )
+    except approval_module.RootApprovalError as exc:
+        specific = [f"root approval cannot be evaluated: {exc}"]
+    if not specific:
+        return []
+    return [C0_APPROVAL_ERROR, *specific]
 
 
 def verify_files(

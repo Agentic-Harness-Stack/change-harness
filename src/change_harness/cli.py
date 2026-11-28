@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -277,6 +278,143 @@ def _run_doctor(args: argparse.Namespace) -> int:
     return 0 if result["ok"] else 1
 
 
+def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
+    """ADR 0013 §4c: the C0 approval pair, plus the trust anchors it needs.
+
+    The approval is read only when the permit's ``risk_class`` is ``C0``. The
+    other arguments are the trust anchors the approval is checked against: the
+    base tree the digests are recomputed from, the trustee key id, and the
+    cosign binary. There is no default for any of them that would make an
+    unapproved C0 change pass.
+    """
+
+    parser.add_argument(
+        "--root-approval",
+        type=Path,
+        help="root-approval document (required for a C0 permit)",
+    )
+    parser.add_argument(
+        "--root-approval-bundle",
+        type=Path,
+        help="ch root sign sidecar for --root-approval (required with it)",
+    )
+    parser.add_argument(
+        "--base-tree",
+        type=Path,
+        help="base-tree checkout; digests and the schema are read from here",
+    )
+    parser.add_argument(
+        "--root-key-id",
+        help="trusted root key id from root/trustees.yaml (required for C0)",
+    )
+    parser.add_argument(
+        "--root-public-key",
+        type=Path,
+        default=Path("root/trustees.public.pem"),
+        help="pinned root public key (default: root/trustees.public.pem)",
+    )
+    parser.add_argument(
+        "--root-public-key-digest",
+        help="trusted root public key digest (default: gates.lock schemas.public-key)",
+    )
+    parser.add_argument(
+        "--root-approval-paths",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help=(
+            "a changed path of the change this approval covers (repeatable); "
+            "the C0 set is recomputed over these"
+        ),
+    )
+
+
+def _gates_lock_value(gates: Path, *keys: str) -> str | None:
+    """Read a scalar from ``root/gates.lock`` (flat ``key: value`` lines)."""
+
+    try:
+        text = gates.read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    for name in keys:
+        match = re.search(r"^\s*%s:\s*(\S+)\s*$" % re.escape(name), text, re.MULTILINE)
+        if match is not None:
+            return match.group(1)
+    return None
+
+
+def _root_approval_inputs(
+    args: argparse.Namespace, permit: dict
+) -> dict:
+    """Collect the keyword arguments ``verify_documents`` needs for a C0 permit.
+
+    Returns an empty dict for a non-C0 permit so the approval path costs
+    nothing on the hot path. For C0, a missing input is passed through as its
+    absence: ``verify_documents`` turns absence into the C0 error, which is the
+    fail-closed behaviour ADR 0013 requires. This function never guesses a key
+    id, an epoch, or a public key digest.
+    """
+
+    if str(permit.get("risk_class") or "").strip().upper() != "C0":
+        return {}
+
+    vote_epoch = _gates_lock_value(args.gates, "epoch")
+    public_key_digest = args.root_public_key_digest or _gates_lock_value(
+        args.gates, "public-key"
+    )
+    document = None
+    document_data = None
+    bundle = None
+    if args.root_approval is not None:
+        try:
+            document_data, document = _read(args.root_approval)
+        except (OSError, ValueError):
+            # Surfaced as a normal C0 error by verify_documents below.
+            document = None
+            document_data = None
+    if args.root_approval_bundle is not None:
+        try:
+            _, bundle = _read(args.root_approval_bundle)
+        except (OSError, ValueError):
+            bundle = None
+
+    root_approval_epoch = None
+    if vote_epoch is not None:
+        try:
+            root_approval_epoch = int(vote_epoch)
+        except ValueError:
+            root_approval_epoch = None
+
+    # A C0 permit carries the anchor comparison itself; if we cannot see the
+    # live anchor, the C0 branch must report that rather than pass.
+    verifier = None
+    if (
+        document_data is not None
+        and args.root_public_key is not None
+        and args.root_public_key.is_file()
+        and public_key_digest
+    ):
+        from . import root_sign
+
+        actual = "sha256:" + hashlib.sha256(
+            args.root_public_key.read_bytes()
+        ).hexdigest()
+        if actual == public_key_digest:
+            verifier = root_sign.cosign_verifier(args.cosign, args.root_public_key)
+
+    return {
+        "root_approval": document,
+        "root_approval_bundle": bundle,
+        "root_cosign_verifier": verifier,
+        "root_key_id": args.root_key_id,
+        "root_approval_paths": list(args.root_approval_paths or []),
+        "base_tree": args.base_tree,
+        "root_approval_schema_path": None,
+        "root_approval_document_data": document_data,
+        "root_approval_epoch": root_approval_epoch,
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ch")
     parser.add_argument("--version", action="version", version=__version__)
@@ -301,6 +439,7 @@ def build_parser() -> argparse.ArgumentParser:
     verify.add_argument(
         "--expected-workflow-path", default=".github/workflows/verdict.yml"
     )
+    _add_root_approval_arguments(verify)
 
     why = sub.add_parser(
         "why", help="explain a decision without authorizing a merge"
@@ -396,6 +535,7 @@ def build_parser() -> argparse.ArgumentParser:
     consume.add_argument(
         "--expected-workflow-path", default=".github/workflows/verdict.yml"
     )
+    _add_root_approval_arguments(consume)
 
     consumer = sub.add_parser(
         "consumer-apply", help="plan or apply GitHub consumer settings"
@@ -555,6 +695,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             permit,
             live_bindings=bindings,
             expected_workflow_path=args.expected_workflow_path,
+            **_root_approval_inputs(args, permit),
         )
         errors.extend(binding_errors)
         evidence_ok, evidence_errors = _verify_signature(
@@ -607,6 +748,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             permit,
             live_bindings=bindings,
             expected_workflow_path=args.expected_workflow_path,
+            **_root_approval_inputs(args, permit),
         )
         errors.extend(binding_errors)
         if permit.get("phase") != "consumption":
