@@ -5,6 +5,7 @@ root:
   trustees: root/trustees.yaml
   public_key: root/trustees.public.pem
   fingerprint: "REPLACE_WITH_ROOT_FINGERPRINT"
+  public_key_digest: sha256:REPLACE_WITH_COMPUTED_DIGEST
 app:
   slug: REPLACE_WITH_YOUR_ADJUDICATOR_SLUG
   app_id: 0
