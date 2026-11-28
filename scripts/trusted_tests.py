@@ -50,11 +50,15 @@ _RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in .*$", re.MULTILINE)
 _RESULT_LINE_WITH_SUFFIX = re.compile(
     r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)\s+\.\.\.\s*(?P<suffix>.*)$"
 )
-# A bare test id, the one thing that must never be read as a run status.
-# ASCII-only on purpose: ``str.isidentifier()`` accepts all scripts and the
-# words ``FAIL``/``ERROR``, so it cannot separate an id from a status word.
-_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
-_TEST_ID_LINE = re.compile(rf"^{_IDENTIFIER}(?:\.{_IDENTIFIER})+$")
+# An ASCII identifier part. ``str.isidentifier()`` accepts any script and the
+# words ``FAIL``/``ERROR``, so it cannot tell a dotted test id from the run
+# status word; a gate that has to separate the two needs one spelling, and this
+# is it: dotted ids and single parts are both checked against the same rule.
+_IDENTIFIER_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# A bare test id: two or more identifier parts joined by dots.
+_TEST_ID_LINE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$"
+)
 # The final unittest status line ("OK", "OK (skipped=1)", "FAILED (errors=1)",
 # ...). Its single-token parenthesised form would otherwise look like a result
 # line and yield a malformed id, so it is recognised and skipped explicitly.
@@ -430,12 +434,6 @@ def run_setup_command(
     # its absence would make "no output" indistinguishable from "field dropped".
     record["stderr_tail"] = _tail(combined)
     return record
-
-
-# ASCII-only identifier parts. ``str.isidentifier()`` accepts any script and the
-# words ``FAIL``/``ERROR``, so it cannot tell a dotted test id from the run
-# status word; a gate that has to separate the two needs one spelling.
-_IDENTIFIER_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _valid_test_id(test_id: str) -> bool:
