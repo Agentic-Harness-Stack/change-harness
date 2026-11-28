@@ -97,6 +97,10 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/root_sign.py",
     # ADR 0013 §5: the C0 approval evaluator, called from verify.py's C0 branch.
     "src/change_harness/root_approval.py",
+    # The upload half of the C0 approval path (#382). It mints the artifact
+    # the verifier reads, so it is gate-critical for the same reason
+    # root_approval.py is: changing it changes what an approval can carry.
+    "src/change_harness/root_approval_upload.py",
     "src/change_harness/test_manifest.py",
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
