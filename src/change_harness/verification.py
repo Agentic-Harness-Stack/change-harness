@@ -187,17 +187,20 @@ def plan(profile: VerificationProfile, cadence: str, risk: str) -> Plan:
 def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, PhaseResult]) -> dict[str, Any]:
     """Evaluate phase results against the risk-required phases.
 
-    Only the phases required for the requested risk can fail the report. Other
-    phases in the cadence are optional for this risk: they are recorded when
-    they ran and failed (``optional_failed``) or did not run
-    (``optional_not_run``) so the result stays transparent, but they are not
-    merge authority. R0 and R2/R3 keep their own required-phase sets.
+    A phase is optional for a risk when the risk does not require it: an
+    optional phase that did not run is recorded in ``optional_not_run`` and
+    does not fail the report. Optionality never excuses a failure. If an
+    optional phase ran and failed, the report fails and the phase is listed in
+    ``failed`` exactly like a required phase, so a broken phase that the
+    cadence selected can never produce ``passed: true``. ``optional_failed``
+    is kept in the report for schema compatibility and is always empty: failed
+    phases are reported only in ``failed``. R0 and R2/R3 keep their own
+    required-phase sets.
     """
 
     required = set(plan_value.required)
     missing = list(plan_value.missing)
     failed: list[str] = []
-    optional_failed: list[str] = []
     optional_not_run: list[str] = []
     for name in plan_value.selected:
         result = results.get(name)
@@ -205,7 +208,7 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
             if result is None:
                 optional_not_run.append(name)
             elif not result.passed:
-                optional_failed.append(name)
+                failed.append(name)
             continue
         if result is None:
             missing.append(name)
@@ -213,7 +216,6 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
             failed.append(name)
     missing = sorted(set(missing))
     failed = sorted(set(failed))
-    optional_failed = sorted(set(optional_failed))
     optional_not_run = sorted(set(optional_not_run))
     return {
         "schema": "change-harness/verification-report/v0.1",
@@ -224,7 +226,7 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
         "selected": list(plan_value.selected),
         "missing": missing,
         "failed": failed,
-        "optional_failed": optional_failed,
+        "optional_failed": [],
         "optional_not_run": optional_not_run,
         "blocked": plan_value.blocked,
         "reason": plan_value.reason,

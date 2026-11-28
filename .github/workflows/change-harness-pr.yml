@@ -32,10 +32,10 @@ on:
         type: string
         default: '["ubuntu-latest"]'
       python_extras:
-        description: Comma-separated optional dependency extras needed to run the test suite (e.g. dev,tools,api). Empty means no extras.
+        description: Comma-separated optional dependency extras needed to run the test suite (e.g. dev,tools,api). Defaults to test so the suite runs without skips on a clean runner; set to a single space to install no extras.
         required: false
         type: string
-        default: ""
+        default: test
       python_version:
         description: Python version provisioned via actions/setup-python; this interpreter is writable and used for both dependency install and raw evidence.
         required: false
