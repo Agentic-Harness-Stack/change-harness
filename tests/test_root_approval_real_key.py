@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -28,6 +29,7 @@ from change_harness.verify import C0_APPROVAL_ERROR, verify_documents
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_DIR = REPO_ROOT.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 KEY_DIR = Path(
     os.environ.get("CHANGE_HARNESS_REAL_KEY_DIR", PROJECT_DIR / "zeren-root")
