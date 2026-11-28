@@ -26,3 +26,5 @@ ADR status is authoritative only when the implementation and truth documents agr
 - [ADR 0013: The C0 approval path](0013-c0-change-approval-path.md) (Proposed)
 
 - [ADR 0014: The consumer owns its risk policy](0014-consumer-risk-policy-ownership.md) (Proposed)
+
+- [ADR 0016: Structural skips are classified out of the zero-skip rule](0016-structural-skips-are-not-failures.md) (Proposed)
