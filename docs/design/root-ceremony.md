@@ -14,8 +14,15 @@ This is a solo 1-of-1 ceremony. The private key never enters the repository, CI,
 Open PowerShell and run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File E:\source_code\change-harness\scripts\root_ceremony.ps1
+powershell -ExecutionPolicy Bypass -File scripts/root_ceremony.ps1 `
+  -Repo <path to your checkout> `
+  -KeyOut <path outside the repository for the encrypted key>
 ```
+
+The script takes parameters instead of assuming a machine layout: `-Repo` (default:
+current directory), `-KeyOut` (default: `$HOME\change-harness-root.pem`), `-PublicOut`
+(default: `<Repo>\root\trustees.public.pem`), and `-Cosign` (default: `cosign` on
+`PATH`).
 
 The script prompts for the passphrase twice, passes it to Node over stdin, and never writes it to the environment or command history. It refuses to write the private key inside the repository and refuses to overwrite existing files. It prints only paths and the public-key fingerprint.
 
