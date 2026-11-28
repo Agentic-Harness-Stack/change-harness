@@ -11,7 +11,7 @@ MYPY ?= mypy
 .PHONY: help install test runtime validate check lint type upstream-check
 
 help:
-	@echo "install  - editable install into the current Python 3.12+ environment"
+	@echo "install  - editable install with the test extra (PyNaCl) into the current Python 3.12+ environment"
 	@echo "test     - install then run the full stdlib unittest suite"
 	@echo "runtime  - install then run the runtime smoke tests"
 	@echo "validate - install then run the schema tests"
@@ -22,7 +22,7 @@ help:
 	@echo "Override PYTHON / RUFF / MYPY, for example: make test PYTHON=python"
 
 install:
-	$(PIP) install -e . $(INSTALL_ARGS)
+	$(PIP) install -e ".[test]" $(INSTALL_ARGS)
 
 test: install
 	$(PYTHON) -m unittest discover -s tests -v

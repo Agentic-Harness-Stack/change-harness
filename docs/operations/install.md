@@ -5,8 +5,22 @@ package and its `ch` command in a local checkout or on an ECS runner without
 setting `PYTHONPATH`.
 
 Change Harness requires **Python 3.12 or newer**. `pip` refuses the package on
-3.11 and older. The test suite is standard-library `unittest`; no test
-dependency is required.
+3.11 and older.
+
+The test suite is standard-library `unittest`, but it is not dependency-free:
+`tests/test_gh_aw_attest.py` imports PyNaCl behind `skipUnless(HAVE_NACL)`, so
+26 cases silently turn into skips unless the `test` extra is installed. A
+skipped suite is not a passing suite - the gate reads it as unevaluable, and CI
+fails on it. Install the extra before running the suite:
+
+```bash
+python -m pip install -e ".[test]"
+```
+
+Measured on a clean venv from `origin/main` (2026-11-28): `pip install -e .`
+alone leaves `import nacl` failing and the suite at `OK (skipped=26)`;
+`pip install -e ".[test]"` makes `import nacl` succeed. The runtime package
+still declares no dependencies - the signer stays optional.
 
 ## Local install
 
@@ -16,7 +30,7 @@ From the repository root:
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e .
+python -m pip install -e ".[test]"
 ch --help
 ch version
 ```
@@ -27,12 +41,12 @@ On Windows PowerShell the activation command is:
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -e .
+python -m pip install -e ".[test]"
 ch --help
 ch version
 ```
 
-`pip install -e .` installs the editable package and the `ch` console script
+`pip install -e ".[test]"` installs the editable package, the `ch` console script
 declared in `pyproject.toml`. The script runs `change_harness.cli:main`; it is
 the same entry point as `python -m change_harness.cli`.
 
@@ -145,7 +159,7 @@ The Makefile uses `$(PYTHON)` (default `python3`) and installs the package
 instead of setting `PYTHONPATH`:
 
 ```bash
-make install    # python3 -m pip install -e .
+make install    # python3 -m pip install -e ".[test]"
 make test       # install, then run the full stdlib unittest suite
 make runtime    # install, then run tests.test_runtime
 make validate   # install, then run tests.test_schemas
