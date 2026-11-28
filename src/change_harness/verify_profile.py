@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .artifact import collect_artifacts
-from .runtime import run_runtime
+from .runtime import is_placeholder_command, placeholder_error, run_runtime
 from .verification import PhaseResult, VerificationProfile, evaluate, plan
 
 
@@ -64,6 +64,7 @@ def run_profile(
     out: Path,
     phase_dir: Path | None = None,
     artifacts: Iterable[Path | str] = (),
+    profile_path: Path | str | None = None,
 ) -> dict[str, Any]:
     planned = plan(profile, cadence, risk)
     if not planned.ok:
@@ -74,9 +75,28 @@ def run_profile(
         return report
 
     evidence_dir = phase_dir or out.parent / "phases"
-    evidence_dir.mkdir(parents=True, exist_ok=True)
     results: dict[str, PhaseResult] = {}
     raw: dict[str, Any] = {}
+    # A generator placeholder is a to-do, not a command. Executing it reports a
+    # shell error that reads like a broken build, so a first verify was always
+    # red and never said why. The whole plan is checked BEFORE the first phase
+    # runs: with a real ``static`` and a placeholder ``tests``, the old per-phase
+    # check ran static first, wrote evidence, and only then failed -- while the
+    # message claimed "Nothing was executed". Fail closed on the full selected
+    # set, name every unfilled field at once, and let nothing run.
+    placeholders = [
+        (name, profile.phases[name].command)
+        for name in planned.selected
+        if is_placeholder_command(profile.phases[name].command)
+    ]
+    if placeholders:
+        raise ValueError(
+            " ".join(
+                placeholder_error(name, command, Path(profile_path or "<profile>"))
+                for name, command in placeholders
+            )
+        )
+    evidence_dir.mkdir(parents=True, exist_ok=True)
     for name in planned.selected:
         phase = profile.phases[name]
         result = run_runtime(

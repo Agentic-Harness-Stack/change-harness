@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -307,6 +308,56 @@ class RepositoryProfileR1Tests(unittest.TestCase):
                 self.assertFalse(report["passed"])
                 self.assertTrue(report["blocked"])
                 self.assertEqual(report["missing"], ["docs", "static"])
+
+
+class VerifyProfilePlaceholderSweepTests(unittest.TestCase):
+    """F: the placeholder sweep must cover the whole plan before phase one.
+
+    With a real ``static`` and a placeholder ``build``, the old guard checked
+    each phase as the loop reached it: static executed and produced evidence,
+    and only then was build rejected -- while the message said nothing ran.
+    """
+
+    def test_no_phase_executes_when_a_later_phase_is_a_placeholder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            marker = root / "static_proof.txt"
+            profile = {
+                "schema": "change-harness/verification-profile/v0.1",
+                "project": "probe",
+                "phases": {
+                    "static": {
+                        "command": f'"{sys.executable}" -c "open(r\'{marker}\',\'w\').write(\'x\')"',
+                        "timeout": 60,
+                    },
+                    "build": {
+                        "command": "REPLACE_WITH_BUILD_COMMAND",
+                        "timeout": 60,
+                    },
+                },
+                "cadences": {"verify": ["static", "build"], "merge": ["static", "build"]},
+                "risks": {"R0": ["static"], "R1": ["static", "build"]},
+                "capability": {"build": True},
+                "autonomy_ceiling": "R1",
+            }
+            path = root / "profile.json"
+            path.write_text(json.dumps(profile), encoding="utf-8")
+            with self.assertRaises(ValueError) as caught:
+                run_profile(
+                    load_profile(path),
+                    cadence="verify",
+                    risk="R1",
+                    workdir=root,
+                    out=root / "report.json",
+                    profile_path=path,
+                )
+            self.assertIn("build", str(caught.exception))
+            self.assertIn("REPLACE_WITH_BUILD_COMMAND", str(caught.exception))
+            self.assertFalse(
+                marker.exists(),
+                "static ran before the build placeholder was rejected",
+            )
+            self.assertFalse((root / "phases").exists(), "phase evidence was written")
 
 
 if __name__ == "__main__":
