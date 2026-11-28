@@ -304,7 +304,6 @@ def make_c0_case() -> tuple[dict, dict, dict, dict]:
         "root_key_id": "root-2026-01",
         "signature": {"alg": "cosign-ecdsa-sha2-384", "sig": "test-signature"},
     }
-    import json as _json
 
     envelope = {
         "schema": "change-harness/root-signature/v0.1",
@@ -312,7 +311,7 @@ def make_c0_case() -> tuple[dict, dict, dict, dict]:
         "key_id": "root-2026-01",
         "fingerprint": "sha256:"
         + __import__("hashlib").sha256(
-            _json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            root_approval.approval_signing_bytes(document)
         ).hexdigest(),
         "signature": "test-signature",
     }

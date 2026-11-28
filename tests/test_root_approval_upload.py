@@ -89,13 +89,16 @@ def _write_pair(directory: Path, document: dict, envelope: dict) -> tuple[Path, 
         json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     bundle_path = directory / BUNDLE_NAME
-    # ``ch root sign`` fingerprints the file it wrote. The shared fixture
-    # fingerprints canonical JSON, which is a different serialisation, so the
-    # on-disk sidecar is re-bound to the on-disk bytes. Only the fingerprint
-    # moves; signature and key id are untouched.
+    # ``ch root sign`` fingerprints the signed payload, not the whole file: the
+    # document carries its own ``signature`` field, so the sidecar binds the
+    # ``signature``-stripped canonical bytes the verifier re-computes.
+    from change_harness import root_approval as _ra
+
+    loaded = json.loads(document_path.read_text(encoding="utf-8"))
     bound = dict(
         envelope,
-        fingerprint="sha256:" + hashlib.sha256(document_path.read_bytes()).hexdigest(),
+        fingerprint="sha256:"
+        + hashlib.sha256(_ra.approval_signing_bytes(loaded)).hexdigest(),
     )
     bundle_path.write_text(
         json.dumps(bound, indent=2, sort_keys=True) + "\n", encoding="utf-8"
@@ -131,7 +134,6 @@ def _verify_from_files(artifact_dir: Path, permit: dict, bundle: dict, *, overri
         root_approval_paths=bundle.get("_c0_paths"),
         root_approval_schema=_schema(),
         root_approval_policy=_policy(),
-        root_approval_document_data=(artifact_dir / "root-approval.json").read_bytes(),
         root_approval_epoch=1,
         root_approval_pr=expected_pr,
         root_approval_artifact_pr=artifact_pr,
@@ -192,7 +194,6 @@ class UploadPathTests(unittest.TestCase):
             root_approval_paths=self.changed_paths,
             root_approval_schema=_schema(),
             root_approval_policy=_policy(),
-            root_approval_document_data=(artifact_dir / "root-approval.json").read_bytes(),
             root_approval_epoch=1,
             root_approval_pr=expected_pr,
             root_approval_artifact_pr=root_approval.read_pr_binding(
@@ -539,7 +540,6 @@ class FailClosedInvariantTests(unittest.TestCase):
             root_approval_paths=paths,
             root_approval_schema=_schema(),
             root_approval_policy=_policy(),
-            root_approval_document_data=document_path.read_bytes(),
             root_approval_epoch=1,
             root_approval_pr=expected_pr,
             root_approval_artifact_pr=artifact_pr,
@@ -641,7 +641,6 @@ class FailClosedInvariantTests(unittest.TestCase):
             root_approval_paths=paths,
             root_approval_schema=_schema(),
             root_approval_policy=_policy(),
-            root_approval_document_data=document_path.read_bytes(),
             root_approval_epoch=1,
         )
         self.assertIn(C0_APPROVAL_ERROR, errors)

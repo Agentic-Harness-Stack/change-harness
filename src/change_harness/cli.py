@@ -350,6 +350,21 @@ def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
             "approval is still bound to repo/base/head/tree"
         ),
     )
+    parser.add_argument(
+        "--root-approval-policy",
+        type=Path,
+        default=None,
+        help=(
+            "effective policy file the gate classifies with (e.g. a consumer "
+            "overlay); defaults to the base-tree policy"
+        ),
+    )
+    parser.add_argument(
+        "--root-approval-schema",
+        type=Path,
+        default=None,
+        help="root-approval schema file; defaults to the base-tree schema",
+    )
 
 
 def _gates_lock_value(gates: Path, *keys: str) -> str | None:
@@ -383,20 +398,30 @@ def _root_approval_inputs(
 
     from . import root_approval as approval_module
 
-    vote_epoch = _gates_lock_value(args.gates, "epoch")
+    lightweight = args.lightweight_policy is not None
+    if lightweight:
+        # The signed lightweight policy is the single trust anchor and carries
+        # the epoch directly; there is no gates.lock to read it from.
+        try:
+            policy_object = json.loads(
+                args.lightweight_policy.read_text(encoding="utf-8-sig")
+            )
+            vote_epoch = policy_object.get("epoch")
+        except (OSError, ValueError):
+            vote_epoch = None
+    else:
+        vote_epoch = _gates_lock_value(args.gates, "epoch")
     public_key_digest = args.root_public_key_digest or _gates_lock_value(
         args.gates, "public-key"
     )
     document = None
-    document_data = None
     bundle = None
     if args.root_approval is not None:
         try:
-            document_data, document = _read(args.root_approval)
+            _, document = _read(args.root_approval)
         except (OSError, ValueError):
             # Surfaced as a normal C0 error by verify_documents below.
             document = None
-            document_data = None
     if args.root_approval_bundle is not None:
         try:
             _, bundle = _read(args.root_approval_bundle)
@@ -404,23 +429,30 @@ def _root_approval_inputs(
             bundle = None
 
     root_approval_epoch = None
-    if vote_epoch is not None:
+    if isinstance(vote_epoch, int) and not isinstance(vote_epoch, bool):
+        root_approval_epoch = int(vote_epoch)
+    elif vote_epoch is not None:
         try:
             root_approval_epoch = int(vote_epoch)
-        except ValueError:
+        except (TypeError, ValueError):
             root_approval_epoch = None
 
     # A C0 permit carries the anchor comparison itself; if we cannot see the
     # live anchor, the C0 branch must report that rather than pass.
-    verifier = None
-    if (
-        document_data is not None
-        and args.root_public_key is not None
-        and args.root_public_key.is_file()
-        and public_key_digest
-    ):
-        from . import root_sign
+    from . import root_sign
 
+    verifier = None
+    cosign_ready = shutil.which(args.cosign) is not None or Path(args.cosign).exists()
+    if args.root_public_key is None or not args.root_public_key.is_file():
+        verifier = None
+    elif not cosign_ready:
+        verifier = None
+    elif lightweight:
+        # In the lightweight layout the root public key is itself the top
+        # trust anchor on the protected branch: nothing above it can pin its
+        # digest, so it is used directly rather than checked against a digest.
+        verifier = root_sign.cosign_verifier(args.cosign, args.root_public_key)
+    elif public_key_digest:
         actual = "sha256:" + hashlib.sha256(
             args.root_public_key.read_bytes()
         ).hexdigest()
@@ -434,8 +466,8 @@ def _root_approval_inputs(
         "root_key_id": args.root_key_id,
         "root_approval_paths": list(args.root_approval_paths or []),
         "base_tree": args.base_tree,
-        "root_approval_schema_path": None,
-        "root_approval_document_data": document_data,
+        "root_approval_schema_path": args.root_approval_schema,
+        "root_approval_policy_path": args.root_approval_policy,
         "root_approval_epoch": root_approval_epoch,
         "root_approval_pr": getattr(args, "root_approval_pr", None),
         "root_approval_artifact_pr": (
@@ -732,6 +764,23 @@ def _run_root(args: argparse.Namespace) -> int:
             confirmed = root_sign.operator_confirmed(
                 "Sign this document with the offline root key? [y/N] "
             )
+            # A root-approval document carries its own signature field, so it
+            # must be signed over the body with that field removed; other root
+            # documents are signed as-is. Detect the schema rather than ask.
+            binder = None
+            from . import root_approval as approval_module
+
+            try:
+                candidate = json.loads(
+                    args.document.read_text(encoding="utf-8-sig")
+                )
+                if (
+                    isinstance(candidate, dict)
+                    and candidate.get("schema") == approval_module.APPROVAL_SCHEMA
+                ):
+                    binder = approval_module.bind_approval_payload
+            except (OSError, ValueError):
+                binder = None
             result = root_sign.sign_document(
                 args.document,
                 key_id=args.key_id,
@@ -740,6 +789,7 @@ def _run_root(args: argparse.Namespace) -> int:
                 confirm=lambda _summary: confirmed,
                 force=args.force,
                 out_stream=sys.stderr,
+                payload_binder=binder,
             )
         except root_sign.RootSignRefused as exc:
             print(f"refused: {exc}", file=sys.stderr)
@@ -927,11 +977,26 @@ def _verify_root(args: argparse.Namespace):
                 str(bundle),
             )
         verifier = root_sign.cosign_verifier(args.cosign, args.public_key)
+    # Match the signing side: a root-approval document is verified over the
+    # body with its signature field removed.
+    signed_payload = None
+    from . import root_approval as approval_module
+
+    try:
+        candidate = json.loads(args.document.read_text(encoding="utf-8-sig"))
+        if (
+            isinstance(candidate, dict)
+            and candidate.get("schema") == approval_module.APPROVAL_SCHEMA
+        ):
+            signed_payload = approval_module.bind_approval_payload
+    except (OSError, ValueError):
+        signed_payload = None
     return root_sign.verify_root_document(
         args.document,
         bundle,
         verifier=verifier,
         known_key_ids=set(args.key_id) if args.key_id else None,
+        signed_payload=signed_payload,
     )
 
 
