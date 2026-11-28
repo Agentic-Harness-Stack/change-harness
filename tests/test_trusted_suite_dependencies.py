@@ -155,17 +155,29 @@ class VerdictWorkflowTests(unittest.TestCase):
         # runner.
         self.assertRegex(
             self.text,
-            r"trusted_tests\.py .*--deps-dir \"\$DEPS\"",
+            r"trusted_tests\.py .*--deps-dir \"[^\"]*\"",
             "verdict must pass --deps-dir so the hardened (-S) suite can import "
             "its declared dependencies",
         )
 
     def test_dependency_dir_is_installed_from_this_checkout(self):
+        # The install itself now lives in the shared script (one implementation
+        # for evidence, enforce and verdict). What must hold here is that the
+        # extras come from this checkout (`.[...]`, never a path a PR controls)
+        # and that verdict names them, so the prefix it passes on really
+        # contains the declared test dependencies.
+        prepare = (REPO / "scripts" / "prepare_test_deps.sh").read_text(encoding="utf-8")
+        self.assertRegex(
+            prepare,
+            r"--target \"\$DEPS_DIR\" \"\.[\[]",
+            "the dependency prefix must be built from this checkout's declared "
+            "extras, not from a PR-controlled path",
+        )
         self.assertRegex(
             self.text,
-            r"pip install .*--target \"\$DEPS\" \"\.\[test\]\"",
-            "the dependency prefix must be built from this checkout's declared "
-            "test extra, not from a PR-controlled path",
+            r"PYTHON_EXTRAS: test",
+            "verdict must ask the shared script for the test extra; otherwise the "
+            "prefix it forwards as --deps-dir holds no PyNaCl and the suite skips",
         )
 
 
