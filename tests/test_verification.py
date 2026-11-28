@@ -210,7 +210,9 @@ class RepositoryProfileR1Tests(unittest.TestCase):
         self.assertEqual(report["failed"], [])
         self.assertEqual(report["optional_not_run"], ["docs", "static"])
 
-    def test_r1_optional_static_failure_is_not_authoritative(self) -> None:
+    def test_r1_optional_static_failure_still_fails_the_report(self) -> None:
+        # Optional means "this risk does not require the phase to run". Once
+        # the cadence selected it and it ran, a failure is a failure.
         planned = plan(self.profile, "verify", "R1")
         results = {
             "tests": PhaseResult("tests", True),
@@ -219,10 +221,42 @@ class RepositoryProfileR1Tests(unittest.TestCase):
 
         report = evaluate(self.profile, planned, results)
 
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["failed"], ["static"])
+        self.assertEqual(report["optional_failed"], [])
+        self.assertEqual(report["optional_not_run"], ["docs"])
+
+    def test_r0_selected_tests_failure_fails_the_report(self) -> None:
+        # P0 regression: R0 requires only docs, so ``tests`` is optional. A
+        # deliberately broken test phase must still fail the report instead of
+        # being swallowed into optional_failed.
+        planned = plan(self.profile, "verify", "R0")
+
+        self.assertEqual(planned.required, ("docs",))
+        self.assertIn("tests", planned.selected)
+
+        report = evaluate(
+            self.profile,
+            planned,
+            {
+                "docs": PhaseResult("docs", True),
+                "tests": PhaseResult("tests", False, "boom"),
+            },
+        )
+
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["failed"], ["tests"])
+        self.assertEqual(report["missing"], [])
+        self.assertEqual(report["optional_failed"], [])
+
+    def test_r0_skipped_optional_phases_stay_advisory(self) -> None:
+        planned = plan(self.profile, "verify", "R0")
+
+        report = evaluate(self.profile, planned, {"docs": PhaseResult("docs", True)})
+
         self.assertTrue(report["passed"])
         self.assertEqual(report["failed"], [])
-        self.assertEqual(report["optional_failed"], ["static"])
-        self.assertEqual(report["optional_not_run"], ["docs"])
+        self.assertEqual(report["optional_not_run"], ["static", "tests"])
 
     def test_r1_missing_tests_fail_closed(self) -> None:
         planned = plan(self.profile, "verify", "R1")
