@@ -42,6 +42,7 @@ bootstrap = ["PyNaCl>=1.5"]
 # a consumer install must not pull in a signer or a linter.
 test = [
   "PyNaCl>=1.5",
+  "PyYAML>=6.0",
   "ruff>=0.6",
 ]
 # Developer tooling is intentionally not pinned here. Use the base package plus
