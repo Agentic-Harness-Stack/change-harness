@@ -154,6 +154,23 @@ values you have already produced:
 cp root/trust-policy.example.json root/trust-policy.json
 ```
 
+(PowerShell desktop: `Copy-Item root/trust-policy.example.json root/trust-policy.json`.)
+
+> **Lightweight layout.** The `lightweight` scaffold (`init_consumer_root.py --mode
+> lightweight`) does not write `root/trust-policy.json`; it writes
+> `root/lightweight-policy.json` from `root/lightweight-policy.example.json` and expects
+> you to sign *that* document (step 8 signs whichever document you pass). This step (full
+> layout) is skipped there; fill the lightweight template's placeholders
+> (`root_fingerprint`, `valid_from`, `valid_until`, `reuse.repository`, `reuse.ref`, the
+> `apps.*` ids, `evidence.digest`, `permit.digest`) and sign it instead.
+
+Exactly four fields must change; every other key is correct as shipped:
+
+1. `root_fingerprint`;
+2. `valid_from`;
+3. `valid_until`;
+4. `evidence.digest` **and** `permit.digest`.
+
 In `root/trust-policy.json`:
 
 - `root_fingerprint`: the fingerprint printed by the ceremony in step 2, identical to
