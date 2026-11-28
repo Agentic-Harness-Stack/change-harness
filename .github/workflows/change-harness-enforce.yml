@@ -65,6 +65,32 @@ on:
         required: false
         type: string
         default: ""
+      # ADR 0013 §6 upload half, adapted to the reusable layout. A reusable
+      # workflow cannot itself carry workflow_dispatch, so the caller owns that
+      # trigger and forwards the pair here. When root_approval_upload is true
+      # the normal enforce jobs are skipped and only root-approval-upload runs:
+      # it mints the same `root-approval` artifact the workflow_run verdict
+      # downloads by name. The dispatch carries bytes, not authority.
+      root_approval_upload:
+        description: True when the caller is forwarding a workflow_dispatch upload instead of a workflow_run verdict.
+        required: false
+        type: boolean
+        default: false
+      upload_pr:
+        description: PR number whose root-approval artifact is being published.
+        required: false
+        type: string
+        default: ""
+      root_approval_b64:
+        description: base64 of root-approval.json (see `ch root upload-approval`).
+        required: false
+        type: string
+        default: ""
+      root_approval_bundle_b64:
+        description: base64 of root-approval.json.bundle.
+        required: false
+        type: string
+        default: ""
     secrets:
       mechanism_token:
         description: Optional read token for the private change-harness repository; empty falls back to github.token (public repositories).
@@ -78,7 +104,7 @@ permissions:
 
 jobs:
   inspect:
-    if: github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
     runs-on: ${{ fromJSON(inputs.runner) }}
     permissions:
       contents: read
@@ -125,6 +151,7 @@ jobs:
           if-no-files-found: error
 
   test:
+    if: !inputs.root_approval_upload
     runs-on: ${{ fromJSON(inputs.runner) }}
     outputs:
       risk: ${{ steps.verify_inputs.outputs.risk }}
@@ -295,7 +322,7 @@ jobs:
 
   verify:
     needs: [inspect, test]
-    if: github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
     runs-on: ${{ fromJSON(inputs.runner) }}
     environment: admission
     outputs:
@@ -595,7 +622,7 @@ jobs:
 
   merge:
     needs: verify
-    if: github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
     runs-on: ${{ fromJSON(inputs.runner) }}
     environment: admission
     permissions:
@@ -700,3 +727,113 @@ jobs:
         run: |
           REPORT="$RUNNER_TEMP/verdict-report/report.json"
           node .change-harness/gate/github/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT" --permit "$RUNNER_TEMP/verdict-report/permit.json"
+
+  # ADR 0013 §6 upload half, reusable form. The caller's workflow_dispatch is
+  # the trigger; this job is the only thing it does. Two files in, one artifact
+  # out. It runs no verifier and holds no key: it cannot decide whether the
+  # approval is valid, that is verify_documents in the workflow_run path against
+  # the PR's live base/head/tree. Everything here is shape-checking so a
+  # malformed dispatch fails fast instead of minting a half-artifact. Keep the
+  # checks in lockstep with verdict.yml's root-approval-upload.
+  root-approval-upload:
+    if: inputs.root_approval_upload
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    permissions:
+      contents: read
+    steps:
+      - name: Decode and shape-check the approval pair
+        env:
+          PR_INPUT: ${{ inputs.upload_pr }}
+          DOCUMENT_B64: ${{ inputs.root_approval_b64 }}
+          BUNDLE_B64: ${{ inputs.root_approval_bundle_b64 }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/root-approval"
+          mkdir -p "$OUT"
+          case "$PR_INPUT" in
+            ''|*[!0-9]*) echo "pr input is not a number: '$PR_INPUT'"; exit 1 ;;
+          esac
+          # `printf '%s' | base64 -d` and not a heredoc: a trailing newline would
+          # change the document bytes the sidecar fingerprint binds.
+          printf '%s' "$DOCUMENT_B64" | base64 -d > "$OUT/root-approval.json"
+          printf '%s' "$BUNDLE_B64" | base64 -d > "$OUT/root-approval.json.bundle"
+          # The PR number is written beside the pair and uploaded with it, so a
+          # pair offered for one PR cannot silently be used for another.
+          printf '{"pr": %s}\n' "$PR_INPUT" > "$OUT/pr.json"
+          # Read the PR's live head before any artifact exists, so a stale
+          # approval fails the upload instead of minting an artifact that can
+          # never verify against this PR.
+          PR_LIVE_HEAD=$(curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/pulls/$PR_INPUT" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')
+          case "$PR_LIVE_HEAD" in
+            ????????????????????????????????????????) ;;
+            *) echo "could not read the live head of PR #$PR_INPUT: '$PR_LIVE_HEAD'"; exit 1 ;;
+          esac
+          echo "live head of PR #$PR_INPUT is $PR_LIVE_HEAD"
+          python3 - "$OUT" "$PR_LIVE_HEAD" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+
+          out = Path(sys.argv[1])
+          document_path = out / "root-approval.json"
+          bundle_path = out / "root-approval.json.bundle"
+          document = json.loads(document_path.read_text(encoding="utf-8-sig"))
+          envelope = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
+          problems = []
+          if document.get("schema") != "change-harness/root-approval/v0.1":
+              problems.append("document schema is not root-approval/v0.1")
+          head = document.get("head_sha")
+          if not isinstance(head, str) or len(head) != 40:
+              problems.append("head_sha is not a 40-character commit id")
+          if envelope.get("document") != "root-approval.json":
+              problems.append("sidecar does not name root-approval.json")
+          fingerprint = "sha256:" + hashlib.sha256(document_path.read_bytes()).hexdigest()
+          if envelope.get("fingerprint") != fingerprint:
+              problems.append("sidecar fingerprint does not bind the uploaded bytes")
+          if envelope.get("key_id") != document.get("root_key_id"):
+              problems.append("sidecar key_id differs from the document root_key_id")
+          live_head = sys.argv[2].strip().lower()
+          if isinstance(head, str) and head.strip().lower() != live_head:
+              problems.append(
+                  f"head_sha {head} is not the PR's live head {live_head}"
+              )
+          if problems:
+              print("upload refused: " + "; ".join(problems))
+              sys.exit(1)
+          print(f"head_sha={head} artifact_dir={out}")
+          PY
+
+      # The name must be exactly `root-approval`: the workflow_run verdict
+      # downloads that name, for a C0 change, from this run. Artifacts are
+      # scoped to a run, so this cannot reach a workflow_run execution.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: root-approval
+          path: |
+            ${{ runner.temp }}/root-approval/root-approval.json
+            ${{ runner.temp }}/root-approval/root-approval.json.bundle
+            ${{ runner.temp }}/root-approval/pr.json
+          if-no-files-found: error
+          retention-days: 7
+
+      # A green run of this job means "the pair was saved for this PR", not
+      # "the change is approved". Say so in the run summary.
+      - name: State what a green upload does and does not mean
+        run: |
+          {
+            echo "### Root approval saved for PR #${{ inputs.upload_pr }}"
+            echo
+            echo "The pair is in this run's \`root-approval\` artifact, bound to"
+            echo "PR #${{ inputs.upload_pr }} and to that PR's head commit that was"
+            echo "live when this ran. **This is not an approval.**"
+            echo
+            echo "The decision is made by the verdict workflow, which reads this"
+            echo "artifact against the PR's live base/head/\`result_tree_sha\`,"
+            echo "recomputes the C0 digests from the base tree, and verifies the"
+            echo "signature. Wait for \`change-harness/verdict\` on PR #${{ inputs.upload_pr }}."
+          } >> "$GITHUB_STEP_SUMMARY"
