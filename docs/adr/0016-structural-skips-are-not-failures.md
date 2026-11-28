@@ -318,3 +318,87 @@ whether this ADR is being applied honestly. If a future skip is fixable, it must
 be fixed, not classified; only a skip that is *structurally* unfixable under
 this architecture (a property of `--target` plus `-S` plus `$RUNNER_TEMP`, not
 of this PR) qualifies for the list.
+
+
+## Measured correction (2026-11-29, later the same night): the premise is false, so the classification is not needed
+
+This ADR was written on the claim that two skips are **structurally
+unavoidable** — that no change to a pull request could make
+`test_installed_launcher_help_exits_zero` or
+`test_enforced_scope_is_lint_clean` run. **That claim has since been measured
+and is false.** The record is kept rather than deleted, because the argument
+below is only wrong in its premise, and the reason it was wrong is itself the
+lesson.
+
+### What was measured
+
+`15f02e8` on PR #414 adds one thing: the deps directory's `bin` is prepended to
+the trusted child's `PATH` (`scripts/trusted_tests.py`, `_child_env`). The
+evidence artifact for that head (run `46175783266`, artifact `15275895970`)
+reports:
+
+```text
+tests: {collected: 2481, failed: 1, passed: 0, skipped: 0, ran_on_head: true}
+```
+
+`skipped: 0`. Before that commit the same workflow reported those two cases by
+name:
+
+```text
+trusted tests skipped cases: test_cli_help_exit.HelpExitCodeTests.test_installed_launcher_help_exits_zero,
+                            test_tooling_baseline.ToolingBaselineTests.test_enforced_scope_is_lint_clean
+```
+
+Both cases are gone, and the zero-skip rule is untouched (`ci_evidence.py:203`
+still reads `counts["skipped"] == 0`).
+
+### Why the original reasoning was wrong
+
+Fact 1 above says `--target` cannot produce `ch` where
+`sysconfig.get_path("scripts")` looks. Two separate errors:
+
+1. **It looked in two directories and concluded "not created."** `pip install
+   --target <dir> -e .` does generate the launcher — at `<dir>/bin/ch.exe`, a
+   subdirectory. Measured: `pip install --target <deps> -e .` →
+   `<deps>/bin/ch.exe` exists. (The earlier note "only
+   `change_harness-*.dist-info`" was a listing of the top level, not a search
+   of the tree. Verifying that a file is absent requires walking the whole
+   tree.)
+2. **Fact 2's mechanism was environment wiring, not test design.** `ruff` was
+   installed with its console script in `<deps>/bin` all along; nothing put
+   that directory on `PATH`, so `shutil.which("ruff")` found nothing. One
+   `PATH` entry fixes it.
+
+So neither skip was a statement about the test's *meaning*; both were the
+harness failing to make its own dependency directory discoverable. That is a
+wiring defect with a one-line fix, not a semantic defect that needs a new
+classification channel.
+
+### Decision
+
+1. **The classification mechanism proposed above is not adopted.** `B` stays
+   rejected in the sense the "Alternatives" section gives it: it existed to
+   handle a case that turned out to be fixable, and a classification channel is
+   permanent new gate surface — a base-tree policy list, a reason matcher, a
+   skip-site digest — bought to solve a transient problem.
+2. **The zero-skip rule is kept unchanged.** No new way for a skip to be
+   excused is added.
+3. **The fix is the environment**: the deps `bin` is on the trusted child's
+   `PATH` (#414), and an empty `--deps-dir` fails closed instead of resolving
+   to the working directory (review finding, same PR).
+4. **If a structural skip ever does appear**, it must come back as a new ADR
+   with a measured demonstration that the environment genuinely cannot satisfy
+   it — the standard this ADR's Fact 1 failed to meet.
+
+### Consequences of the correction
+
+- `#415` should land as **this document** — an ADR that records the rejected
+  classification and the measured reason — not as a specification for locking
+  down a skip list.
+- The `test_tooling_baseline` case is fixed by `PATH` alone, so the
+  "replacement in the `package` job" argument in `D` is unnecessary for that
+  one; the launcher assertion now runs in the trusted set for real.
+- The cost of the mistake: one night of design work on a mechanism that was
+  never needed. The cost had it shipped: a permanent policy-editable channel
+  through which future skips could be excused, defended by four locks and a
+  test — all of it protecting a hole that did not exist.
