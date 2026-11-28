@@ -72,5 +72,8 @@
     "yarn.lock",
     "requirements.txt",
     "requirements-dev.txt"
+  ],
+  "demotions": [
+    "packages.source_risk"
   ]
 }
