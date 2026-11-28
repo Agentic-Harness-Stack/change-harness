@@ -1351,6 +1351,9 @@ def main() -> int:
                 errors.append("trusted verifier could not compute the patch digest")
 
     paths = subject_paths(files)
+    policy = load_policy(args.policy)
+    decision = classify(paths, policy)
+    risk = decision["risk"]
     subject = raw.get("subject", {})
     if raw.get("repo") != args.repo:
         errors.append("raw evidence repo mismatch")
@@ -1361,7 +1364,7 @@ def main() -> int:
             errors.append("raw evidence base/head mismatch")
         if subject_artifact is not None:
             errors.extend(validate_raw_subject(subject, subject_artifact))
-    if raw.get("verdict") != "PASS":
+    if risk != "C0" and raw.get("verdict") != "PASS":
         errors.append("raw evidence verdict is not PASS")
     if raw.get("change_id") != args.pr:
         errors.append("raw evidence change_id mismatch")
@@ -1370,9 +1373,6 @@ def main() -> int:
         errors.append("raw evidence lacks verified OIDC provenance")
     elif oidc.get("repository") != args.repo:
         errors.append("raw evidence OIDC repository mismatch")
-    policy = load_policy(args.policy)
-    decision = classify(paths, policy)
-    risk = decision["risk"]
     quorum_inputs: dict | None = None
     quorum_errors, quorum_inputs = load_admission_inputs(
         args.admission_inputs,
@@ -1465,7 +1465,11 @@ def main() -> int:
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     admission = None
     if not errors:
-        if risk == "R0":
+        if risk == "C0":
+            # C0's authority is the root approval, validated later in cli
+            # consume/verify. It carries no R1+ admission, report, or quorum.
+            pass
+        elif risk == "R0":
             admission = admission_shadow(
                 profile_path=profile_path,
                 risk=risk,
@@ -1564,7 +1568,7 @@ def main() -> int:
                         "gate decision"
                     )
 
-    if risk in QUORUM_RISKS and args.admission_inputs is None:
+    if risk in QUORUM_RISKS and risk != "C0" and args.admission_inputs is None:
         errors.append("admission quorum inputs are required for this risk class")
 
     errors.extend(verification_report_errors)
@@ -1634,13 +1638,14 @@ def main() -> int:
             )
         },
         "gate_verdict": {"verdict": "PASS", "computed_at": now},
-        "admission": admission,
         "test_set_digest": tests.get("expected_digest", ""),
         "tests": evidence_tests_payload(tests),
         "verdict": "PASS",
         "signatures": [],
         "created_at": now,
     }
+    if admission is not None:
+        evidence["admission"] = admission
     if verification is not None:
         evidence["verification"] = verification
     if hidden is not None:

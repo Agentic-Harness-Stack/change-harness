@@ -29,7 +29,8 @@ def validate_gate_bundle(bundle: dict) -> list[str]:
     """
 
     risk = _risk_class(bundle)
-    if risk == "R0":
+    if risk == "R0" or risk == "C0":
+        # C0's authority is the root approval, not an R1+ admission/quorum.
         return []
     if not risk:
         return ["bundle policy risk_class is required for a non-R0 permit"]
@@ -188,7 +189,7 @@ def main() -> int:
     epoch = args.epoch if args.epoch is not None else _gates_epoch(args.gates)
     revocation_errors, revocation_digest = load_revocations(
         args.revocations,
-        required=risk != "R0" and args.revocation_digest is None,
+        required=risk not in ("R0", "C0") and args.revocation_digest is None,
     )
     if revocation_errors:
         print(json.dumps({"ok": False, "errors": revocation_errors}, indent=2))
@@ -202,7 +203,7 @@ def main() -> int:
         "revocation_digest": args.revocation_digest or revocation_digest,
         "ledger_seq": args.ledger_seq,
     }
-    if risk != "R0":
+    if risk not in ("R0", "C0"):
         admission = bundle["admission"]
         verification = bundle["verification"]
         kwargs["authority_set_hash"] = admission["authority_set_hash"]

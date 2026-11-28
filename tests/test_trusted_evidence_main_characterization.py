@@ -463,6 +463,24 @@ def _paths(*names: str) -> list[dict]:
     return [{"path": name, "status": "M"} for name in names]
 
 
+def _r2_decision() -> dict:
+    # Inject R2 so the R1+ admission-gate branches are exercised without
+    # relying on the old C0 path: C0 now takes the root-approval branch and
+    # never reaches the R1+ gate.
+    return {
+        "schema": "change-harness/shadow-decision/v0.1",
+        "profile": None,
+        "autonomy": None,
+        "risk": "R2",
+        "c0": False,
+        "decision": "ALLOW_POLICY_ONLY",
+        "evidence_required": True,
+        "paths": ["root/gates.lock"],
+        "matched_paths": ["root/gates.lock"],
+        "policy_digest": "x",
+    }
+
+
 class RiskDispatchTests(_MainCase):
     def test_r0_with_test_path_is_rejected_when_classifier_returns_r0(self) -> None:
         # The guard is policy-dependent: with the shipped policy a tests/ path
@@ -515,15 +533,15 @@ class RiskDispatchTests(_MainCase):
         self.assertEqual(verification["artifact_digest"], "sha256:" + "3" * 64)
 
     def test_c0_never_requires_a_verification_report(self) -> None:
+        # C0 takes the root-approval branch: the evidence is produced without
+        # a verification report, admission, or quorum. The human approval is
+        # enforced later in verify_documents, not in the evidence producer.
         res = self._run(subject=_subject_doc(files=_paths("root/gates.lock")))
-        self.assertEqual(res.rc, 1)
-        self.assertFalse(any("requires a verification report" in e for e in res.errors))
-        self.assertTrue(any(
-            "live R1+ admission remains blocked" in e for e in res.errors
-        ))
-        self.assertIn(
-            "admission quorum inputs are required for this risk class", res.errors
-        )
+        self.assertEqual(res.rc, 0, res.errors)
+        self.assertNotIn("verification", res.evidence)
+        self.assertNotIn("admission", res.evidence)
+        self.assertNotIn("admission_quorum", res.evidence)
+        self.assertEqual(res.evidence["policy"]["risk_class"], "C0")
 
     def test_r1_requires_report_hidden_oracle_and_quorum_inputs(self) -> None:
         res = self._run(subject=_subject_doc(files=_paths("tests/test_probe.py")))
@@ -670,10 +688,18 @@ class AdmissionTests(_MainCase):
         ))
 
     def test_gate_missing_registry_attestations_and_quorum_policy(self) -> None:
-        res = self._run(subject=_subject_doc(files=_paths("root/gates.lock")))
+        res = self._run(
+            subject=_subject_doc(files=_paths("root/gates.lock")),
+            patches={
+                "classify": mock.Mock(return_value=_r2_decision()),
+                "verify_verification_report": mock.Mock(
+                    return_value=(None, None, [])
+                ),
+            },
+        )
         self.assertEqual(res.rc, 1)
         self.assertTrue(any(
-            "C0 change requires a signed seat registry, reviewer "
+            "R2 change requires a signed seat registry, reviewer "
             "attestations, and a quorum policy" in e for e in res.errors
         ))
 
@@ -685,12 +711,14 @@ class AdmissionTests(_MainCase):
             "authority_set_hash": "authority-hash",
         }
         return {
+            "classify": mock.Mock(return_value=_r2_decision()),
             "verify_signed_registry": mock.Mock(return_value=signature_errors or []),
             "load_seat_registry": mock.Mock(return_value=object()),
             "load_attestations": mock.Mock(return_value=([], ())),
             "load_quorum_policy": mock.Mock(return_value=([], object())),
             "cosign_attestation_verifier": mock.Mock(return_value=lambda _a: True),
             "admission_gate": mock.Mock(return_value=admission),
+            "verify_verification_report": mock.Mock(return_value=(None, None, [])),
         }
 
     def test_gate_requires_attestation_public_keys_dir(self) -> None:
@@ -774,7 +802,7 @@ class AdmissionTests(_MainCase):
         )
         self.assertEqual(res.rc, 0, res.errors)
         self.assertEqual(res.evidence["admission_quorum"], payload)
-        self.assertEqual(res.evidence["policy"]["risk_class"], "C0")
+        self.assertEqual(res.evidence["policy"]["risk_class"], "R2")
 
 
 # ---------------------------------------------------------------------------

@@ -27,9 +27,10 @@ from pathlib import Path
 from change_harness import root_approval, root_sign
 from change_harness.verify import C0_APPROVAL_ERROR, verify_documents
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_DIR = REPO_ROOT.parent
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 KEY_DIR = Path(
     os.environ.get("CHANGE_HARNESS_REAL_KEY_DIR", PROJECT_DIR / "zeren-root")

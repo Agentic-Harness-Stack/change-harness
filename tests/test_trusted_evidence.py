@@ -1328,7 +1328,11 @@ class AdmissionMainGateTests(unittest.TestCase):
                 any("signed seat registry" in error for error in report["verification"]["errors"])
             )
 
-    def test_c0_main_without_root_registry_fails_closed(self) -> None:
+    def test_c0_main_produces_evidence_without_r1_gate(self) -> None:
+        # The evidence producer no longer runs the R1+ admission gate for C0:
+        # it emits a C0 evidence bundle with no admission/verification/quorum.
+        # The fail-closed human-approval check lives in verify_documents and is
+        # covered independently by test_verify_documents_characterization.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             raw = {
@@ -1346,6 +1350,7 @@ class AdmissionMainGateTests(unittest.TestCase):
             raw_path = root / "raw.json"
             subject_path = root / "subject.json"
             report_path = root / "report.json"
+            evidence_path = root / "evidence.json"
             raw_path.write_text(json.dumps(raw), encoding="utf-8")
             subject_path.write_text(
                 json.dumps(
@@ -1376,7 +1381,7 @@ class AdmissionMainGateTests(unittest.TestCase):
                 "--policy",
                 str(REPO_ROOT / "policies" / "change-harness.policy.json"),
                 "--test-evidence", str(test_path),
-                "--out-evidence", str(root / "evidence.json"),
+                "--out-evidence", str(evidence_path),
                 "--out-report", str(report_path),
             ]
 
@@ -1397,21 +1402,15 @@ class AdmissionMainGateTests(unittest.TestCase):
                     side_effect=AssertionError("git must not run in the CI path"),
                 ),
             ):
-                self.assertEqual(trusted_evidence.main(), 1)
+                self.assertEqual(trusted_evidence.main(), 0)
 
-            report = json.loads(report_path.read_text(encoding="utf-8"))
-            self.assertEqual(report["verdict"], "FAIL")
-            errors = report["verification"]["errors"]
-            self.assertTrue(
-                any("signed seat registry" in error for error in errors), errors
-            )
-            self.assertTrue(
-                any("admission quorum inputs are required" in error for error in errors),
-                errors,
-            )
-            self.assertFalse(
-                any("verification report" in error for error in errors), errors
-            )
+            self.assertTrue(evidence_path.exists())
+            self.assertFalse(report_path.exists())
+            evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+            self.assertEqual(evidence["policy"]["risk_class"], "C0")
+            self.assertNotIn("admission", evidence)
+            self.assertNotIn("verification", evidence)
+            self.assertNotIn("admission_quorum", evidence)
 
 
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "verdict.yml"
