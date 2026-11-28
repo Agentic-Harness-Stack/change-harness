@@ -954,6 +954,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 head_sha=args.head,
                 out=args.out,
                 artifacts=args.artifact,
+                profile_path=args.file,
             )
         except (OSError, ValueError) as exc:
             print(json.dumps({"ok": False, "error": str(exc)}))

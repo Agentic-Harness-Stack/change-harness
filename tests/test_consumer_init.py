@@ -1032,5 +1032,289 @@ class BootstrapWithoutDocsChainTests(unittest.TestCase):
         self.assertEqual(tuple(module.REQUIRED_PHASES), ("static", "tests"))
 
 
+class SingleModuleProjectTests(unittest.TestCase):
+    """Zeren P0-B: a repo whose whole program is one hello.py is a Python project.
+
+    Before this, ``_has_python`` only swept src/, tests/ and packages/, so a
+    fresh repository with a single top-level module was detected as "no
+    languages" and every profile command came out as a placeholder.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        write(self.root / "README.md", "# hello\n")
+        write(self.root / "hello.py", "def hello():\n    return 'hello'\n")
+
+    def test_single_top_level_module_is_detected_as_python(self) -> None:
+        detection = consumer_init.detect_repository(self.root)
+        self.assertTrue(detection.tools["python"], detection.as_dict())
+        self.assertIn("python", detection.languages)
+        self.assertEqual(detection.source_paths, (".",))
+
+    def test_profile_commands_are_not_placeholders(self) -> None:
+        detection = consumer_init.detect_repository(self.root)
+        profile = consumer_init.build_profile(self.root, "owner/probe", detection, "R0")
+        commands = {name: phase["command"] for name, phase in profile["phases"].items()}
+        for name, command in commands.items():
+            self.assertNotIn("REPLACE_WITH_", command, f"{name} is still a placeholder")
+        # The exact broken value Zeren saw in the generated profile.
+        self.assertNotEqual(commands["static"], "REPLACE_WITH_STATIC_COMMAND")
+        self.assertNotEqual(commands["tests"], "REPLACE_WITH_TEST_COMMAND")
+        self.assertIn("python", commands["static"])
+
+    def test_generated_profile_is_loadable_and_runnable_by_the_cli(self) -> None:
+        detection = consumer_init.detect_repository(self.root)
+        profile = consumer_init.build_profile(self.root, "owner/probe", detection, "R0")
+        path = self.root / "profiles/change-harness.json"
+        write(path, json.dumps(profile, indent=2) + "\n")
+        loaded = load_profile(path)
+        planned = plan(loaded, "verify", "R0")
+        self.assertTrue(planned.ok, planned)
+        report = cli.run_profile(
+            loaded,
+            cadence="verify",
+            risk="R0",
+            workdir=self.root,
+            out=self.root / "report.json",
+            profile_path=path,
+        )
+        # No "unfilled placeholder" refusal, and no "no tests ran" exit 5.
+        self.assertTrue(report["passed"], report.get("runtime"))
+
+    def test_virtualenv_files_do_not_make_a_repo_python(self) -> None:
+        """A committed .venv must not be what decides the language."""
+        root = Path(self._tmp.name) / "js-app"
+        write(root / "package.json", json.dumps({"name": "x"}))
+        write(root / "app.js", "console.log('hi')\n")
+        write(root / ".gitignore", ".venv/\n")
+        write(root / ".venv/lib/site-packages/dep/__init__.py", "")
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+        detection = consumer_init.detect_repository(root)
+        self.assertNotIn("python", detection.languages, detection.as_dict())
+        self.assertIn("node", detection.languages)
+
+
+class BootstrapRootPointerTests(unittest.TestCase):
+    """Zeren P0-A: bootstrap left the consumer with no root/ and no way to get it.
+
+    The fix points at the shipped scaffold instead of generating trust: the
+    root of trust is per deployment (ADR 0007), so only templates are copied.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        build_fixture(self.root)
+
+    def bootstrap(self, *extra: str) -> dict:
+        result = run(self.root, "--repo", "owner/probe", "--author", "agent-a", *extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return payload(result)
+
+    def test_fresh_consumer_gets_an_actionable_root_step(self) -> None:
+        data = self.bootstrap()
+        self.assertEqual(data["resolved"]["root"], "create")
+        steps = "\n".join(data["next_steps"])
+        self.assertIn("python scripts/init_consumer_root.py --out .", steps)
+        # The scaffold lives in the harness checkout, and bootstrap writes no
+        # scripts/ directory, so the step must say where it is run from.
+        self.assertIn("from a change-harness checkout", steps)
+        self.assertIn(str(consumer_init.ROOT_TEMPLATE_DIR), steps)
+        self.assertIn("docs/operations/consumer-root.md", steps)
+
+    def test_next_commands_never_contain_a_consumer_missing_script(self) -> None:
+        """Every next_commands entry must run in a tree bootstrap just wrote.
+
+        ``python scripts/init_consumer_root.py --out .`` used to be entry 0 and
+        failed with ``Errno 2`` for every new consumer: bootstrap generates no
+        scripts/ directory. The scaffold is a harness-side step, so it belongs
+        in next_steps, never in the copy-paste list.
+        """
+        data = self.bootstrap()
+        self.assertNotIn(
+            "python scripts/init_consumer_root.py --out .", data["next_commands"]
+        )
+        self.assertFalse(any("init_consumer_root" in cmd for cmd in data["next_commands"]))
+        for command in data["next_commands"]:
+            self.assertNotRegex(
+                command,
+                r"python3?\s+scripts/",
+                f"{command!r} points at a scripts/ directory the consumer does not have",
+            )
+
+    def test_next_commands_run_verbatim_in_a_fresh_consumer_tree(self) -> None:
+        """Actually execute the printed commands against the bootstrap result."""
+        data = self.bootstrap()
+        # build_fixture does not init a repository, but every printed command
+        # (git add/commit) presupposes one -- a consumer runs them in a clone.
+        subprocess.run(
+            ["git", "init", "-q"], cwd=self.root, check=True, capture_output=True
+        )
+        subprocess.run(
+            ["git", "config", "user.email", "probe@example.invalid"],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "config", "user.name", "probe"],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+        )
+        # A push needs a remote and an upstream; two local settings, not
+        # something the printed command should carry. Everything else runs as
+        # printed, with no added arguments.
+        subprocess.run(
+            ["git", "config", "push.autoSetupRemote", "true"],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+        )
+        remote_base = tempfile.TemporaryDirectory()
+        self.addCleanup(remote_base.cleanup)
+        remote = Path(remote_base.name) / "remote.git"
+        subprocess.run(
+            ["git", "init", "-q", "--bare", str(remote)],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "remote", "add", "origin", str(remote)],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+        )
+        for command in data["next_commands"]:
+            completed = subprocess.run(
+                command,
+                cwd=self.root,
+                shell=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(
+                completed.returncode,
+                0,
+                f"{command!r} failed in a fresh consumer tree: "
+                f"{completed.stderr or completed.stdout}",
+            )
+
+    def test_scaffold_and_templates_still_exist_in_the_harness(self) -> None:
+        self.bootstrap()
+        self.assertTrue(
+            (consumer_init.HARNESS_REPO_ROOT / "scripts/init_consumer_root.py").is_file()
+        )
+        self.assertTrue(
+            (consumer_init.HARNESS_REPO_ROOT / "root/trustees.example.yaml").is_file()
+        )
+
+    def test_next_steps_do_not_claim_bootstrap_generated_trust(self) -> None:
+        data = self.bootstrap()
+        steps = "\n".join(data["next_steps"])
+        self.assertIn("wrote no keys", steps)
+        self.assertIn("ADR 0007", steps)
+
+    def test_existing_root_gets_no_copy_step(self) -> None:
+        self._tmp2 = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp2.cleanup)
+        root = Path(self._tmp2.name)
+        build_fixture(root, root_state="existing")
+        result = run(root, "--repo", "owner/probe", "--author", "agent-a")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertEqual(data["resolved"]["root"], "existing")
+        self.assertNotIn(
+            "python scripts/init_consumer_root.py --out .", data["next_commands"]
+        )
+
+
+class GitIgnoredProbeTests(unittest.TestCase):
+    """The ``.venv`` probe shipped broken twice: wrong arguments and a bad trim.
+
+    ``git check-ignore --no-index -z <paths>`` exits 128 ("-z only makes sense
+    with --stdin") and the empty stdout was read as "nothing is ignored"; the
+    output was then trimmed with ``lstrip("./")``, a character-set strip that
+    turned ``"./.venv"`` into ``"venv"``. Both are pinned here with tests that
+    fail if either comes back.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        write(self.root / ".gitignore", ".venv/\nvenv/\nenv/\nbuild/\n")
+        write(self.root / "app.js", "console.log('hi')\n")
+        write(self.root / ".venv/lib/site-packages/dep/__init__.py", "")
+        for name in ("venv", "env", "build"):
+            (self.root / name).mkdir()
+        subprocess.run(
+            ["git", "init", "-q"], cwd=self.root, check=True, capture_output=True
+        )
+
+    def test_probe_returns_the_dot_names_verbatim(self) -> None:
+        ignored = consumer_init._gitignored_top_level(self.root)
+        # Only IGNORED_PROBE_NAMES is probed; "build/" exists here but is not one
+        # of the names the sweep asks git about.
+        self.assertEqual(ignored, frozenset({".venv", "venv", "env"}))
+        # The leading dot is the whole point: ".venv" must never appear as
+        # "venv", or the sweep skips the wrong directory and misses the real one.
+        self.assertIn(".venv", ignored)
+
+    def test_probe_matches_venv_that_holds_python_files(self) -> None:
+        """A committed .venv must not decide the language, and must be skipped.
+
+        No package.json here on purpose: with the broken probe (exit 128, empty
+        set) the recursive sweep walked .venv and reported "python"; the fixed
+        probe returns the dot name and the language set stays empty.
+        """
+        write(self.root / "package.json", json.dumps({"name": "x"}))
+        self.assertIn(".venv", consumer_init._gitignored_top_level(self.root))
+        (self.root / "package.json").unlink()
+        detection = consumer_init.detect_repository(self.root)
+        self.assertNotIn("python", detection.languages, detection.as_dict())
+
+    def test_non_dot_venv_is_not_confused_with_dot_venv(self) -> None:
+        # Only "venv" is ignored here: ".venv" must not be reported.
+        root = Path(self._tmp.name) / "only-venv"
+        write(root / ".gitignore", "venv/\n")
+        write(root / ".venv/lib/site-packages/dep/__init__.py", "")
+        (root / "venv").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+        self.assertEqual(
+            consumer_init._gitignored_top_level(root), frozenset({"venv"})
+        )
+
+    def test_probe_failure_is_not_silently_an_empty_set(self) -> None:
+        """A broken git invocation must raise, not degrade to "nothing ignored"."""
+        fake = mock.Mock(returncode=127, stdout="", stderr="boom")
+        with mock.patch.object(consumer_init.subprocess, "run", return_value=fake):
+            with self.assertRaises(consumer_init.BootstrapError) as caught:
+                consumer_init._gitignored_top_level(self.root)
+        self.assertIn("127", str(caught.exception))
+
+    def test_probe_outside_a_git_repository_is_an_empty_set(self) -> None:
+        # A fresh consumer that has not run ``git init`` yet: git exits 128
+        # ("not a git repository"), which is "no ignore state to read", not a
+        # broken probe -- and definitely not an exception.
+        with tempfile.TemporaryDirectory() as tmp:
+            plain = Path(tmp) / "not-a-repo"
+            (plain / ".venv").mkdir(parents=True)
+            self.assertEqual(
+                consumer_init._gitignored_top_level(plain), frozenset()
+            )
+
+    def test_relative_prefix_strip_keeps_the_leading_dot(self) -> None:
+        self.assertEqual(consumer_init._strip_rel_prefix("./.venv"), ".venv")
+        self.assertEqual(consumer_init._strip_rel_prefix(".venv/"), ".venv")
+        self.assertEqual(consumer_init._strip_rel_prefix("./venv"), "venv")
+        self.assertEqual(consumer_init._strip_rel_prefix(" ./src/ "), "src")
+        # lstrip("./") turned "./.venv" into "venv"; pin the old behaviour as wrong.
+        self.assertNotEqual(consumer_init._strip_rel_prefix("./.venv"), "venv")
+
+
 if __name__ == "__main__":
     unittest.main()
