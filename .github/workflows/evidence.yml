@@ -28,10 +28,34 @@ jobs:
           cp -R src "$RUNNER_TEMP/base-tests/src"
 
       - name: Install test dependencies (no secrets)
+        # The suite itself runs on the *base* tree (PR-supplied test files are
+        # not trusted), so the extra is declared by the base commit.
+        #
+        # But the wheel that provides the extra is this run's own workflow file,
+        # and a run always executes the version of the workflow *it* carries -
+        # the base commit may still say `test = []` (that is exactly the case
+        # this change fixes). So retry with the head tree's declaration when the
+        # base does not provide it. That does not widen what the suite trusts:
+        # only third-party packages come from the head declaration, while every
+        # test file under judgement still comes from the base tree.
+        # `-e` takes a *path*, not `path[extra]`: an extra written there is
+        # parsed as a file name inside an existing directory, pip installs the
+        # tree silently without it, and the suite stays unevaluable - measured,
+        # not assumed (run 46073882668 still reported 27 skipped while this
+        # step was green). Install the base tree, the extra it declares if any,
+        # and then the extra this run declares.
         run: |
+          set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --upgrade pip
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -e "$RUNNER_TEMP/base-tests"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -e "$RUNNER_TEMP/base-tests[test]" \
+            || true  # a base that predates the extra installs the tree only
+          # Bootstrap: the base commit predates the extra this change adds, so
+          # the packages come from this run's own declaration while every test
+          # file under judgement still comes from the base tree.
           "$RUNNER_TEMP/venv/bin/pip" install --quiet -e ".[test]"
+          "$RUNNER_TEMP/venv/bin/python" -c "import nacl"  # fail here, not as 27 skips
           # The suite shells out to `ruff` by name, so the console script has to
           # be on PATH. The venv's bin is not on PATH by default in a step that
           # did not `source .../activate`.
@@ -42,7 +66,10 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          PYTHONPATH=src "$RUNNER_TEMP/venv/bin/python" scripts/ci_evidence.py \
+          # ci_evidence.py itself is main-controlled tooling; run it with the
+          # runner interpreter. Only the test command is redirected to the venv
+          # that carries the base tree's declared test dependencies.
+          PYTHONPATH=src python3 scripts/ci_evidence.py \
             --repo . \
             --slug "${{ github.repository }}" \
             --pr "${{ github.event.pull_request.number }}" \
