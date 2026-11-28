@@ -122,6 +122,88 @@ class CiEvidenceTests(unittest.TestCase):
         self.assertEqual(evidence["tests"]["failed"], 0)
         self.assertGreaterEqual(evidence["tests"]["collected"], 1)
 
+    def test_relative_pythonpath_entry_is_resolved_against_the_repository(self) -> None:
+        # The workflow exports a relative entry (``PYTHONPATH=src``) from the
+        # checkout root, while ``--test-cwd`` points at a *different* base-tree
+        # checkout. A relative entry copied verbatim names nothing in that
+        # second tree, so the source package stops importing and every import
+        # error is reported as a failing pull request (#414/#418 evidence:
+        # collected 2481 / passed 0 / failed 1 on a tree that runs green).
+        # The entry must be resolved against --repo before it is inherited.
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        try:
+            import ci_evidence
+        finally:
+            sys.path.pop(0)
+
+        self.assertEqual(
+            ci_evidence._absolutise_path_entry("src", self.repo),
+            str((self.repo / "src").resolve()),
+        )
+        # An absolute entry keeps its meaning regardless of the child cwd.
+        self.assertEqual(
+            ci_evidence._absolutise_path_entry(str(SRC), self.repo),
+            str(SRC),
+        )
+        # Empty stays empty so the caller can drop it instead of turning it
+        # into "the working directory", which would silently re-trust whatever
+        # directory the subprocess happens to run in.
+        self.assertEqual(ci_evidence._absolutise_path_entry("", self.repo), "")
+
+    def test_relative_pythonpath_entry_reaches_the_test_child_env(self) -> None:
+        # Behavioural half: a child that can only import its package through
+        # the inherited relative entry must import it. If the entry is dropped,
+        # the child raises ModuleNotFoundError and the run records failures.
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(base, ignore_errors=True))
+        child = base / "child-cwd"
+        child.mkdir()
+        (child / "tests").mkdir()
+        (child / "samplepkg").mkdir()
+        (child / "samplepkg" / "__init__.py").write_text("VALUE = 7\n", encoding="utf-8")
+        (child / "tests" / "test_sample.py").write_text(
+            "import unittest\n"
+            "import samplepkg\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_value(self):\n"
+            "        self.assertEqual(samplepkg.VALUE, 7)\n",
+            encoding="utf-8",
+        )
+
+        out_file = self.repo / "evidence.json"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC) + os.pathsep + "."
+        subprocess.run(
+            [
+                sys.executable,
+                str(CI_EVIDENCE),
+                "--repo",
+                str(self.repo),
+                "--slug",
+                "owner/repo",
+                "--pr",
+                "1",
+                "--base",
+                self.base,
+                "--head",
+                self.head,
+                "--policy",
+                str(self.policy),
+                "--out",
+                str(out_file),
+                "--test-cwd",
+                str(child),
+                "--test-command",
+                f"{sys.executable} -P -m unittest discover -s tests",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertTrue(out_file.exists(), "ci_evidence did not write a bundle")
+        evidence = json.loads(out_file.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["tests"]["failed"], 0, msg=evidence)
+
     def test_failing_tests_produce_fail_verdict(self) -> None:
         (self.repo / "tests" / "test_broken.py").write_text(
             "import unittest\n"

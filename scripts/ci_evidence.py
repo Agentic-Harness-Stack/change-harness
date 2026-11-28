@@ -27,6 +27,26 @@ def git(repo: Path, *args: str) -> bytes:
     return result.stdout
 
 
+def _absolutise_path_entry(raw: str, repo: Path) -> str:
+    """Resolve one PYTHONPATH entry against the repository root.
+
+    Relative entries keep their meaning only when the interpreter's working
+    directory is the repository root. The evidence run deliberately moves the
+    child into a different checkout (``--test-cwd``), so any relative entry is
+    resolved here while the caller's intent (relative to the repository) is
+    still knowable. Absolute entries are returned unchanged, and an empty entry
+    stays empty so the caller can drop it rather than turning it into the
+    working directory.
+    """
+
+    if not raw:
+        return ""
+    path = Path(raw)
+    if path.is_absolute():
+        return str(path)
+    return str((repo / path).resolve())
+
+
 def parse_tests(output: str, returncode: int) -> dict:
     collected = 0
     for line in output.splitlines():
@@ -124,11 +144,23 @@ def main() -> int:
     # The hardened test command uses -P, so the working directory is never
     # implicitly trusted on sys.path. The repository root (and the tests
     # directory for explicit core ids) are supplied explicitly instead.
+    #
+    # The inherited PYTHONPATH is resolved against ``args.repo`` before it is
+    # kept. The workflow exports a *relative* entry (``PYTHONPATH=src``) from
+    # the checkout root, but the subprocess runs in ``--test-cwd`` (a separate
+    # base-tree checkout), where that relative entry no longer names this
+    # repository's ``src``. Left as-is it silently drops the source tree, the
+    # suite stops importing ``change_harness``, and hundreds of import errors
+    # are reported as if the pull request had broken them (#418/#414 evidence:
+    # collected 2481 / passed 0 / failed 1 against a tree that runs green).
     child_env = dict(os.environ)
     existing_path = child_env.get("PYTHONPATH", "")
-    child_env["PYTHONPATH"] = os.pathsep.join(
-        [str(test_cwd), *extra_pythonpath] + ([existing_path] if existing_path else [])
-    )
+    inherited = [
+        entry
+        for entry in (_absolutise_path_entry(raw, args.repo) for raw in existing_path.split(os.pathsep))
+        if entry
+    ]
+    child_env["PYTHONPATH"] = os.pathsep.join([str(test_cwd), *extra_pythonpath, *inherited])
     test = subprocess.run(
         command,
         cwd=test_cwd,
