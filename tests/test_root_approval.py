@@ -16,7 +16,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 from change_harness import root_approval
@@ -57,7 +57,17 @@ def _schema() -> dict:
 
 
 def _signing_bytes(document: dict) -> bytes:
-    """The bytes ``ch root sign`` hashes and signs: canonical JSON."""
+    """The bytes the root signature covers and the verifier re-checks.
+
+    Delegates to the production function so build and verify in the suite can
+    never drift from the real ``signature``-stripped canonical form.
+    """
+
+    return root_approval.approval_signing_bytes(document)
+
+
+def _file_bytes(document: dict) -> bytes:
+    """The full canonical file contents, including the ``signature`` field."""
 
     return json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
@@ -138,7 +148,6 @@ def c0_errors(
         root_approval_paths=paths if paths is not None else [C0_PATH, NON_C0_PATH],
         root_approval_schema=_schema(),
         root_approval_policy=_policy(),
-        root_approval_document_data=_signing_bytes(document) if document else None,
         root_approval_epoch=epoch,
     )
 
@@ -253,7 +262,7 @@ class C0ApprovalTests(unittest.TestCase):
         errors = c0_errors(bundle, permit, document, other_envelope)
         self.assertIn(C0_APPROVAL_ERROR, errors)
         self.assertTrue(
-            any("does not bind these document bytes" in item for item in errors), errors
+            any("does not bind the signed payload" in item for item in errors), errors
         )
 
     def test_renamed_c0_path_cannot_shrink_the_c0_set(self) -> None:
@@ -348,7 +357,7 @@ class RootApprovalModuleTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         directory = Path(tmp.name)
         document_path = directory / "root-approval.json"
-        document_path.write_bytes(_signing_bytes(document))
+        document_path.write_bytes(_file_bytes(document))
         bundle_path = directory / "root-approval.bundle"
         bundle_path.write_text(json.dumps(envelope), encoding="utf-8")
         # The key digest is real, so the failure is reached at the cosign step.
@@ -395,7 +404,7 @@ class RootApprovalModuleTests(unittest.TestCase):
         directory = Path(tmp.name)
         _, _, document, envelope = make_c0_case()
         document_path = directory / "root-approval.json"
-        document_path.write_bytes(_signing_bytes(document))
+        document_path.write_bytes(_file_bytes(document))
         bundle_path = directory / "root-approval.bundle"
         bundle_path.write_text(
             json.dumps(

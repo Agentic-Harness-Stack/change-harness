@@ -508,7 +508,6 @@ class C0ApprovalCharacterizationTests(unittest.TestCase):
             root_approval_schema={},
             root_approval_policy={},
             root_approval_classify=lambda path: "C0",
-            root_approval_document_data=b"{}",
             root_cosign_verifier=lambda *args, **kwargs: False,
         )
         self.assertEqual(errors[0], C0_APPROVAL_ERROR)

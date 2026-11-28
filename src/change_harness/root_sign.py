@@ -161,18 +161,25 @@ def build_bundle(
     document_name: str,
     key_id: str,
     signer: Signer,
+    payload_binder: BindPayload | None = None,
 ) -> dict[str, Any]:
-    """Return the signature envelope for ``data``. Pure: no disk, no key material."""
+    """Return the signature envelope for ``data``. Pure: no disk, no key material.
+
+    When ``payload_binder`` is supplied, the fingerprint and signature cover the
+    bytes it returns rather than the whole file, which is how a document that
+    carries its own signature field avoids signing itself.
+    """
 
     key_id = _text(key_id, "key_id")
     _reject_private_material(key_id, "key_id")
     validate_document(data)
+    payload = payload_binder(data) if payload_binder is not None else data
     return {
         "schema": ROOT_SIGNATURE_SCHEMA,
         "document": _text(document_name, "document"),
         "key_id": key_id,
-        "fingerprint": document_fingerprint(data),
-        "signature": _signer_value(signer, data),
+        "fingerprint": document_fingerprint(payload),
+        "signature": _signer_value(signer, payload),
     }
 
 
@@ -437,6 +444,7 @@ def sign_document(
     confirm: Callable[[str], bool] | None = None,
     force: bool = False,
     out_stream: Any = None,
+    payload_binder: BindPayload | None = None,
 ) -> dict[str, Any]:
     """Sign ``document`` and write the sidecar bundle atomically.
 
@@ -454,11 +462,12 @@ def sign_document(
     validate_document(data)
     if target.exists() and not force:
         raise RootSignError(f"{target} already exists; pass --force to replace it")
+    signed_payload = payload_binder(data) if payload_binder is not None else data
     summary = "\n".join(
         (
             f"document:    {document}",
-            f"fingerprint: {document_fingerprint(data)}",
-            f"bytes:       {len(data)}",
+            f"fingerprint: {document_fingerprint(signed_payload)}",
+            f"bytes:       {len(signed_payload)}",
             f"key id:      {key_id}",
             f"signature:   {target}",
         )
@@ -474,6 +483,7 @@ def sign_document(
         document_name=document.name,
         key_id=key_id,
         signer=signer,
+        payload_binder=payload_binder,
     )
     text = json.dumps(envelope, indent=2, sort_keys=True) + "\n"
     temp: Path | None = None

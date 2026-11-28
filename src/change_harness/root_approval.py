@@ -94,6 +94,22 @@ def load_policy_from_tree(base_tree: Path) -> dict[str, Any]:
         raise RootApprovalError(f"base-tree policy is unreadable: {exc}") from exc
 
 
+def load_policy_from_path(policy_path: Path) -> dict[str, Any]:
+    """Load an arbitrary effective policy file (including a consumer overlay).
+
+    The lightweight layout keeps its real classifier in an overlay that extends
+    the base policy; this lets the verifier use that exact policy instead of a
+    base-tree file the consumer tree does not carry.
+    """
+
+    if not Path(policy_path).is_file():
+        raise RootApprovalError(f"root-approval policy is missing: {policy_path}")
+    try:
+        return load_policy(policy_path)
+    except (PolicyError, OSError, ValueError) as exc:
+        raise RootApprovalError(f"root-approval policy is unreadable: {exc}") from exc
+
+
 def default_classifier(policy: PolicyRecord) -> ClassifyFn:
     """Bind ``policy.classify`` to one policy, for the C0 digest."""
 
@@ -131,6 +147,33 @@ def policy_digest(policy: PolicyRecord) -> str:
     # ``policy_digest``; recomputing it here means the approval binds the same
     # value rather than a second opinion.
     return digest(dict(policy))
+
+
+def approval_signing_bytes(document: Mapping[str, Any]) -> bytes:
+    """The exact bytes the root signature covers and the verifier re-checks.
+
+    The signature cannot cover the ``signature`` field itself: doing so asks
+    for a fixed point in which the signed bytes contain the signature they are
+    supposed to produce, and no such fixed point exists for a real signature.
+    The signed payload is therefore the document with ``signature`` removed,
+    re-serialised in the canonical compact form. Build and verify must call
+    this one function so the two ends can never drift.
+    """
+
+    body = {key: value for key, value in document.items() if key != "signature"}
+    return json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+
+
+def bind_approval_payload(data: bytes) -> bytes:
+    """Map a root-approval file's raw bytes to the payload that gets signed."""
+
+    try:
+        document = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise RootApprovalError(f"root approval is not valid JSON: {exc}") from exc
+    if not isinstance(document, dict):
+        raise RootApprovalError("root approval must be a JSON object")
+    return approval_signing_bytes(document)
 
 
 def parse_time(value: object, name: str) -> datetime:
@@ -305,15 +348,16 @@ def document_bytes(path: Path) -> bytes:
 
 
 def envelope_errors(
-    document_data: bytes,
     document: dict[str, Any],
     envelope: object,
 ) -> list[str]:
-    """Check the sidecar bundle binds this document, byte for byte.
+    """Check the sidecar binds the exact payload the root signature covers.
 
     Reuses :func:`change_harness.root_sign.parse_bundle`, which rejects unknown
     fields and private-key material, so a bundle is only ever the frozen
-    ``change-harness/root-signature/v0.1`` shape.
+    ``change-harness/root-signature/v0.1`` shape. The fingerprint is compared
+    against :func:`approval_signing_bytes`, not the whole file: the sidecar
+    binds the same bytes the signature covers.
     """
 
     try:
@@ -321,7 +365,7 @@ def envelope_errors(
     except root_sign.RootSignError as exc:
         return [f"root-approval signature bundle is unusable: {exc}"]
     errors: list[str] = []
-    fingerprint = root_sign.document_fingerprint(document_data)
+    fingerprint = root_sign.document_fingerprint(approval_signing_bytes(document))
     if parsed["document"] != DOCUMENT_NAME:
         errors.append(
             f"root-approval signature bundle names {parsed['document']!r}, not "
@@ -329,7 +373,7 @@ def envelope_errors(
         )
     if parsed["fingerprint"] != fingerprint:
         errors.append(
-            "root-approval signature bundle does not bind these document bytes"
+            "root-approval signature bundle does not bind the signed payload"
         )
     if parsed["key_id"] != document.get("root_key_id"):
         errors.append(
@@ -417,7 +461,6 @@ def approval_errors(
     schema: dict[str, Any],
     epoch: int,
     root_key_id: str,
-    document_data: bytes,
     envelope: object,
     verifier: CosignVerifier | None,
     now: datetime,
@@ -454,11 +497,10 @@ def approval_errors(
     if document.get("epoch") != epoch:
         errors.append("root-approval epoch does not match the live revocation epoch")
 
-    envelope_problems = envelope_errors(document_data, document, envelope)
+    envelope_problems = envelope_errors(document, envelope)
     errors.extend(envelope_problems)
 
     signature = document.get("signature")
-    sig_value = signature.get("sig") if isinstance(signature, dict) else None
     if isinstance(signature, dict):
         # ``alg`` is an assertion by the signer, not a dispatch key (ADR 0013).
         # It is only rejected when it claims private material.
@@ -467,13 +509,23 @@ def approval_errors(
             errors.append("root-approval signature alg is empty")
         elif "PRIVATE" in alg.upper() or "BEGIN " in alg.upper():
             errors.append("root-approval signature alg names private key material")
+
+    # The cryptographic signature lives only in the sidecar; the document's
+    # ``signature.sig`` is never a verification input (it cannot sign itself).
+    # Parse it once here; an unparseable bundle is already reported above.
+    sidecar_signature = None
+    try:
+        sidecar_signature = root_sign.parse_bundle(envelope)["signature"]
+    except root_sign.RootSignError:
+        pass
+    signed_payload = approval_signing_bytes(document)
     if verifier is None:
         errors.append(
             "root-approval signature cannot be checked: no trusted root key available"
         )
-    elif not envelope_problems and isinstance(sig_value, str):
+    elif not envelope_problems and isinstance(sidecar_signature, str):
         try:
-            accepted = verifier(document_data, sig_value) is True
+            accepted = verifier(signed_payload, sidecar_signature) is True
         except Exception as exc:  # noqa: BLE001 - injected port; never mask as ok
             errors.append(f"root-approval signature check failed: {exc}")
         else:
@@ -516,7 +568,6 @@ def inspect(
 
     try:
         document = read_document(document_path)
-        data = document_bytes(document_path)
     except RootApprovalError as exc:
         return [str(exc)]
     try:
@@ -578,7 +629,6 @@ def inspect(
             schema=schema,
             epoch=epoch,
             root_key_id=root_key_id,
-            document_data=data,
             envelope=envelope,
             verifier=verifier,
             now=now or datetime.now(UTC),

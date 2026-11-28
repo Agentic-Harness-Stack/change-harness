@@ -344,7 +344,7 @@ def verify_documents(
     root_approval_policy: dict[str, Any] | None = None,
     root_approval_classify: Any = None,
     root_approval_schema_path: Path | None = None,
-    root_approval_document_data: bytes | None = None,
+    root_approval_policy_path: Path | None = None,
     root_approval_epoch: int | None = None,
     root_approval_pr: str | int | None = None,
     root_approval_artifact_pr: str | int | None = None,
@@ -496,7 +496,7 @@ def verify_documents(
                 root_approval_policy=root_approval_policy,
                 root_approval_classify=root_approval_classify,
                 root_approval_schema_path=root_approval_schema_path,
-                root_approval_document_data=root_approval_document_data,
+                root_approval_policy_path=root_approval_policy_path,
                 root_approval_epoch=root_approval_epoch,
                 root_approval_pr=root_approval_pr,
                 root_approval_artifact_pr=root_approval_artifact_pr,
@@ -571,7 +571,7 @@ def _c0_approval_errors(
     root_approval_policy: dict[str, Any] | None,
     root_approval_classify: Any,
     root_approval_schema_path: Path | None,
-    root_approval_document_data: bytes | None,
+    root_approval_policy_path: Path | None,
     root_approval_epoch: int | None,
     root_approval_pr: str | int | None = None,
     root_approval_artifact_pr: str | int | None = None,
@@ -629,6 +629,10 @@ def _c0_approval_errors(
 
         if isinstance(root_approval_policy, dict):
             base_policy = root_approval_policy
+        elif root_approval_policy_path is not None:
+            base_policy = approval_module.load_policy_from_path(
+                root_approval_policy_path
+            )
         elif base_tree is not None:
             base_policy = approval_module.load_policy_from_tree(Path(base_tree))
         else:
@@ -641,11 +645,6 @@ def _c0_approval_errors(
         return [C0_APPROVAL_ERROR, *reasons]
 
     classify = root_approval_classify or approval_module.default_classifier(base_policy)
-    document_data = (
-        root_approval_document_data
-        if isinstance(root_approval_document_data, bytes)
-        else approval_module.document_bytes_from_object(root_approval)
-    )
     target = {
         "repo": permit.get("repo"),
         "base_sha": permit.get("base_sha"),
@@ -661,7 +660,6 @@ def _c0_approval_errors(
             schema=schema,
             epoch=root_approval_epoch,
             root_key_id=root_key_id,
-            document_data=document_data,
             envelope=root_approval_bundle,
             verifier=root_cosign_verifier,
             now=now,
