@@ -91,6 +91,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/runtime.py",
     "src/change_harness/signature.py",
     "src/change_harness/registry.py",
+    "src/change_harness/root_sign.py",
     "src/change_harness/test_manifest.py",
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
