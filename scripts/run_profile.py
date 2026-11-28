@@ -117,15 +117,28 @@ def run_profile(
     planned = plan(profile, cadence, risk)
     if not planned.ok:
         raise ProfileRunError(planned.reason or "verification plan is blocked")
+    # Sweep every selected phase before running any of them. A placeholder is a
+    # to-do left by the profile generator, and the previous per-phase check only
+    # noticed it when its turn came: a real ``static`` command ran and wrote
+    # its output before ``tests`` was rejected, so a half-executed run reported
+    # "Nothing was executed". Nothing may run once any selected phase is unfilled.
+    unfilled = [
+        (name, profile.phases[name].command)
+        for name in planned.required
+        if is_placeholder_command(profile.phases[name].command)
+    ]
+    if unfilled:
+        raise ProfileRunError(
+            " ".join(
+                placeholder_error(name, command, Path(profile_path))
+                for name, command in unfilled
+            )
+        )
     results: dict[str, PhaseResult] = {}
     for name in planned.required:
         if name == "tests":
             continue
         phase = profile.phases[name]
-        if is_placeholder_command(phase.command):
-            raise ProfileRunError(
-                placeholder_error(name, phase.command, Path(profile_path))
-            )
         result = _run_phase(phase.command, phase.timeout, root)
         results[name] = PhaseResult(name, result.passed, result.detail)
         if not result.passed:
@@ -142,10 +155,6 @@ def run_profile(
         phase = profile.phases["tests"]
         if phase.junit is None:
             raise ProfileRunError("tests phase must declare a junit path")
-        if is_placeholder_command(phase.command):
-            raise ProfileRunError(
-                placeholder_error("tests", phase.command, Path(profile_path))
-            )
         result = _run_phase(phase.command, phase.timeout, root)
         junit_path = root / phase.junit
         if not junit_path.is_file():

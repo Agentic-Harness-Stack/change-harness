@@ -134,6 +134,52 @@ class PlaceholderIsRefusedBeforeExecutionTests(unittest.TestCase):
 
     PLACEHOLDER = "REPLACE_WITH_STATIC_COMMAND"
 
+    def test_mixed_real_and_placeholder_phases_execute_nothing(self) -> None:
+        """A real phase before a placeholder phase must not run at all.
+
+        The guard used to sit inside the loop, so a real ``static`` command ran,
+        created its output, and ``tests`` (a placeholder) was only rejected
+        afterwards -- while the error text claimed "Nothing was executed".
+        The filesystem is the assertion: no marker file may exist, because
+        "one command ran" and "no command ran" must not look the same.
+        """
+        static_out = self.root / "static_proof.txt"
+        data = {
+            "schema": "change-harness/verification-profile/v0.1",
+            "project": "probe",
+            "phases": {
+                "static": {
+                    "command": f'"{sys.executable}" -c "open(r\'{static_out}\',\'w\').write(\'x\')"',
+                    "timeout": 60,
+                },
+                "tests": {"command": self.PLACEHOLDER, "timeout": 60, "junit": ".junit.xml"},
+            },
+            "cadences": {"verify": ["static", "tests"], "merge": ["static", "tests"]},
+            "risks": {"R0": ["static"], "R1": ["static", "tests"]},
+            "capability": {},
+            "autonomy_ceiling": "R2",
+        }
+        self.profile.write_text(json.dumps(data), encoding="utf-8")
+        with self.assertRaises(run_profile_module.ProfileRunError) as caught:
+            run_profile_module.run_profile(
+                root=self.root,
+                profile_path=self.profile,
+                cadence="merge",
+                risk="R1",
+                base="a" * 40,
+                head="b" * 40,
+                tree="c" * 40,
+                phase_results_out=self.root / "phases.json",
+                report_out=self.root / "report.json",
+            )
+        self.assertIn("tests", str(caught.exception))
+        self.assertIn(self.PLACEHOLDER, str(caught.exception))
+        self.assertFalse(
+            static_out.exists(),
+            "the real static phase ran before the placeholder tests phase was "
+            "rejected; no phase may execute once any selected phase is unfilled",
+        )
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)

@@ -90,6 +90,15 @@ HARNESS_REPO_ROOT = Path(__file__).resolve().parents[1]
 # instead of saying "the templates exist somewhere".
 ROOT_TEMPLATE_DIR = HARNESS_REPO_ROOT / "root"
 ROOT_SCAFFOLD_SCRIPT = "scripts/init_consumer_root.py"
+# Directory names probed for "this is ignored, do not sweep it for sources".
+IGNORED_PROBE_NAMES = (".venv", "venv", "env")
+# Exit statuses ``git check-ignore --stdin`` may legitimately return.
+CHECK_IGNORE_OK_CODES = (0, 1)
+# Optional-dependency extra names arrive from a consumer's pyproject.toml / the
+# --python-extras flag and are embedded in generated workflow inputs: accept only
+# plain names (letters, digits, ``_``, ``-``, ``.`` plus an optional ``/`` path
+# form that pip also allows).
+PYTHON_EXTRA_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?$")
 REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 
@@ -330,32 +339,83 @@ def _first_existing(root: Path, names: Sequence[str]) -> Path | None:
 def _gitignored_top_level(root: Path) -> frozenset[str]:
     """Top-level directories a repository does not track.
 
-    Probed only through ``git check-ignore``; without git (or on any error) the
-    set is empty, so detection degrades to scanning everything rather than
-    silently skipping real source. Virtualenv contents are the usual way a
+    Probed only through ``git check-ignore``. Two empty-set cases are not
+    errors: git is missing/not a repository, or nothing probed matched -- there
+    is then nothing to skip, so detection degrades to scanning everything rather
+    than silently dropping real source. Any other git failure raises, because a
+    syntactic mistake in this probe (it shipped with ``-z`` and no ``--stdin``,
+    which exits 128 and produced an empty set forever) must never look like
+    "nothing is ignored". Virtualenv contents are the usual way a
     ``*.py`` sweep finds hundreds of unrelated files, so they must be excluded
     before a repository is judged to be a Python project.
     """
-    ignored: set[str] = set()
+    # ``-z`` is only valid together with ``--stdin``; passing paths as arguments
+    # made git exit 128 ("fatal: -z only makes sense with --stdin") and the empty
+    # stdout was read as "nothing is ignored". Both the argument list and the
+    # return code are now checked: a non-zero exit raises instead of degrading to
+    # the empty set, so a broken probe can never silently sweep .venv again.
     try:
         completed = subprocess.run(
-            ["git", "check-ignore", "--no-index", "-z", "./.venv", "./venv", "./env"],
+            ["git", "check-ignore", "--no-index", "-z", "--stdin"],
             cwd=root,
+            input="\0".join(IGNORED_PROBE_NAMES) + "\0",
             capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=10,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise BootstrapError(
+            f"git check-ignore probe failed in {root}: {exc}"
+        ) from exc
+    # check-ignore: 0 = at least one path matched, 1 = none matched, other = error.
+    # 128 is git's "not a git repository": the consumer has not run ``git init``
+    # yet, so there is no ignore state to read and the probe is genuinely empty.
+    # Any other status is a broken invocation and fails loudly -- silently
+    # returning the empty set is how the ``-z`` misuse went unnoticed.
+    if completed.returncode == 128:
         return frozenset()
-    for item in completed.stdout.split(b"\0"):
-        name = item.decode("utf-8", errors="replace").strip().lstrip("./").strip("/")
+    if completed.returncode not in CHECK_IGNORE_OK_CODES:
+        detail = (completed.stderr or "").strip()[:200]
+        raise BootstrapError(
+            f"git check-ignore exited {completed.returncode} in {root}: {detail}"
+        )
+    ignored: set[str] = set()
+    for item in completed.stdout.split("\0"):
+        # ``removeprefix``, not ``lstrip``: lstrip("./") strips a character set,
+        # so "./.venv" lost its leading dot and became "venv" -- the probe then
+        # never matched the very directory it was run to find.
+        name = _strip_rel_prefix(item)
         if name:
             ignored.add(name)
     return frozenset(ignored)
 
 
+def _strip_rel_prefix(raw: str) -> str:
+    """Normalize one ``git check-ignore`` output path to its relative name.
+
+    ``removeprefix``/``removesuffix`` instead of ``strip("/")``: the latter
+    removes repeatable characters from both ends, so ``"/src/"`` and ``"src"``
+    stay distinct names only by accident. A checker for ".venv" must never lose
+    the leading dot.
+    """
+    name = raw.strip()
+    while name.startswith("./"):
+        name = name.removeprefix("./")
+    return name.removesuffix("/")
+
+
 def _root_python_files(root: Path) -> list[str]:
-    """Python modules at the repository top level, ignoring untracked dirs."""
+    """Python modules at the repository top level.
+
+    Only ``root/*.py`` files are considered, so a file directly in the root is
+    never inside an ignored directory. The filter is kept for callers that grow
+    this sweep, but detection no longer depends on it (``path.parent.name`` for
+    ``<root>/x.py`` is the root's own name and can never equal an entry of
+    ``ignored`` -- the old condition was dead code).
+    """""
     ignored = _gitignored_top_level(root)
     try:
         files = sorted(root.glob("*.py"))
@@ -375,9 +435,10 @@ def _has_python(root: Path) -> bool:
     # this, only ``src/``, ``tests/`` and ``packages/`` were swept, so a fresh
     # repository whose whole program is one ``.py`` file was detected as
     # "no languages" and every profile command became a placeholder.
-    for base in (root / "src", root / "tests", root / "packages"):
-        if base.is_dir() and any(path.is_file() for path in base.rglob("*.py")):
-            return True
+    #
+    # Not a recursive sweep: the old ``rglob`` walked the whole checkout
+    # (including a local ``.venv``) on every call. A project whose sources sit
+    # under ``src/package/`` is already recognised by its pyproject.toml marker.
     return bool(_root_python_files(root))
 
 
@@ -407,7 +468,7 @@ def _detect_make_targets(root: Path) -> tuple[str, ...]:
 
 def _top_level_package(raw: str) -> str | None:
     """Normalize a declared package name/path to its top-level directory."""
-    cleaned = str(raw).strip().replace("\\", "/").lstrip("./")
+    cleaned = _strip_rel_prefix(str(raw).replace("\\", "/"))
     if not cleaned:
         return None
     top = cleaned.split("/", 1)[0].split(".", 1)[0]
@@ -481,13 +542,21 @@ def _optional_python_extras(root: Path) -> tuple[str, ...]:
     optional = data.get("project", {}).get("optional-dependencies", {})
     if not isinstance(optional, dict):
         return ()
+    # Package extras come from the consumer's own pyproject.toml and are echoed
+    # into generated workflow inputs, so only plain identifier-shaped names are
+    # accepted -- the same filter as the --python-extras flag.
     return tuple(
         sorted(
             name
             for name in optional
-            if isinstance(name, str) and name.isidentifier()
+            if isinstance(name, str) and PYTHON_EXTRA_NAME_RE.fullmatch(name)
         )
     )
+
+
+def _is_python_extra_name(name: str) -> bool:
+    """Whether ``name`` is a dependency-extra name safe to emit verbatim."""
+    return bool(PYTHON_EXTRA_NAME_RE.fullmatch(name or ""))
 
 
 def _resolve_python_extras(raw: str, available: tuple[str, ...]) -> tuple[str, ...]:
@@ -500,7 +569,7 @@ def _resolve_python_extras(raw: str, available: tuple[str, ...]) -> tuple[str, .
         name = item.strip()
         if not name:
             continue
-        if not name.isidentifier():
+        if not _is_python_extra_name(name):
             raise BootstrapError(f"invalid python extra name: {name!r}")
         if name not in available:
             raise BootstrapError(
@@ -1518,11 +1587,18 @@ def _next_commands(
         for plan in plans
         if plan["action"] in {"create", "update", "unchanged"}
     ]
+    # Every entry here is copied verbatim into a shell by the consumer, so each
+    # one must work from the repository root with no harness checkout on disk
+    # and no posix-only syntax: ``python3 -m json.tool a.json > /dev/null`` fails
+    # on cmd.exe (no /dev/null, and ``python3`` often does not exist) and a bare
+    # ``python`` may be a stub that only opens the Microsoft Store. The profile
+    # is a JSON file the consumer owns, so the portable check is json.tool's
+    # exit status on Windows and posix alike.
     commands = [
         "git add " + " ".join(created_or_updated),
         'git commit -s -m "chore(change-harness): bootstrap consumer wiring"',
         "git push",
-        f"python3 -m json.tool {profile_rel} > /dev/null",
+        f"python -m json.tool {profile_rel}",
     ]
     if _is_immutable_ref(args.ref):
         pinned = f"Reusable workflows are pinned to {args.ref} ({args.ref_source})."
@@ -1545,12 +1621,21 @@ def _next_commands(
             f"Review {CODEOWNERS_CANDIDATE} and replace every placeholder owner with a real GitHub user or team."
         )
     if root_mode == "create":
-        steps.append(
-            "Create root/ by copying the shipped templates: "
-            f"python {ROOT_SCAFFOLD_SCRIPT} --out . "
-            f"(templates: {ROOT_TEMPLATE_DIR / '*.example.*'}, docs: docs/operations/consumer-root.md). "
+        # The consumer has no scripts/ directory: bootstrap writes config,
+        # workflows and a profile and nothing else. Printing
+        # ``python scripts/init_consumer_root.py`` therefore handed the operator
+        # a path that only exists inside the harness checkout (Errno 2). The
+        # scaffold is run from the harness, against this repository as --out,
+        # which is the same relative layout the rest of these steps describe.
+        root_scaffold = (
+            "Run the root scaffold from a change-harness checkout with this "
+            f"repository as its target: python {ROOT_SCAFFOLD_SCRIPT} --out . "
+            f"(run that command from the change-harness repository, not from here; "
+            f"templates: {ROOT_TEMPLATE_DIR / '*.example.*'}, "
+            "docs: docs/operations/consumer-root.md). "
             "This scaffold copies placeholders only: no key, trust policy, or signed artifact is produced."
         )
+        steps.append(root_scaffold)
         steps.append(
             "The scaffold does not create your root of trust. The private key and the root signing "
             "ceremony are per deployment and run offline by your root principal (ADR 0007); "
@@ -1686,12 +1771,10 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     next_commands, next_steps = _next_commands(
         args, plans, profile_rel, root_mode, app_mode, detection
     )
-    if root_mode == "create":
-        # Putting the copy command first means a newcomer runs it before the
-        # commit step; the order in this list is the order they should follow.
-        next_commands.insert(
-            0, f"python {ROOT_SCAFFOLD_SCRIPT} --out ."
-        )
+    # No scaffold command is prepended: bootstrap writes no scripts/ directory,
+    # so ``python scripts/init_consumer_root.py`` could not run in a consumer
+    # checkout. The scaffold is a harness-side step and lives in next_steps,
+    # where it says which repository it must be run from.
     return {
         "ok": True,
         "dry_run": bool(args.dry_run),
