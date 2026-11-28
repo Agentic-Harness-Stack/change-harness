@@ -487,8 +487,19 @@ jobs:
           # ADR 0013: the trustee record names the only key id an
           # approval may use. A missing record is a fail-closed error,
           # not an empty default.
-          ROOT_KEY_ID=$(sed -n 's/^[[:space:]]*- key_id:[[:space:]]*//p' root/trustees.yaml | head -1)
-          if [ -z "$ROOT_KEY_ID" ]; then echo "root/trustees.yaml has no key_id; refusing" >&2; exit 1; fi
+          # `key_id:` never carries the "- " list marker: it is a continuation
+          # line under a trustee block, so `sed 's/^- key_id:'` matched nothing
+          # and this failed closed on every consumer run. Read the first
+          # trustee block's key_id instead of guessing at its indentation.
+          ROOT_KEY_ID=$(awk '
+            /^[[:space:]]*-[[:space:]]+id:/ { in_block = 1; next }
+            in_block && /^[[:space:]]+key_id:/ {
+              sub(/^[[:space:]]+key_id:[[:space:]]*/, "");
+              gsub(/[[:space:]]+$/, "");
+              print; exit
+            }
+          ' root/trustees.yaml)
+          if [ -z "$ROOT_KEY_ID" ]; then echo "root/trustees.yaml has no key_id for the first trustee; refusing" >&2; exit 1; fi
           POLICY_EPOCH=$(jq -r '.epoch' root/lightweight-policy.json)
           export PYTHONPATH=.change-harness/src
           if [ -f "$RUNNER_TEMP/report.json" ]; then exit 0; fi
