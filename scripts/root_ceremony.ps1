@@ -1,8 +1,23 @@
+param(
+    [string]$Repo = (Get-Location).Path,
+    [string]$KeyOut = "$HOME\change-harness-root.pem",
+    [string]$PublicOut,
+    [string]$Cosign = "cosign"
+)
+
 $ErrorActionPreference = "Stop"
 
-$Repo = "E:\source_code\change-harness"
-$KeyOut = "D:\secure\offline\change-harness-root-2026.pem"
-$PublicOut = Join-Path $Repo "root\trustees.public.pem"
+$Repo = (Resolve-Path -LiteralPath $Repo).Path
+if (-not $PublicOut) { $PublicOut = Join-Path $Repo "root\trustees.public.pem" }
+$PublicOut = [System.IO.Path]::GetFullPath($PublicOut)
+$KeyOut = [System.IO.Path]::GetFullPath($KeyOut)
+
+if (-not (Test-Path -LiteralPath (Join-Path $Repo "root"))) {
+    throw "Not a Change Harness checkout (no root/ directory): $Repo"
+}
+if ($KeyOut.StartsWith($Repo, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Refusing to write the private key inside the repository: $KeyOut"
+}
 
 function ConvertFrom-SecureStringPlain([Security.SecureString]$Value) {
     $Bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Value)
@@ -15,10 +30,12 @@ function ConvertFrom-SecureStringPlain([Security.SecureString]$Value) {
 }
 
 Write-Host "Change Harness root key ceremony"
+Write-Host "Repository:  $Repo"
 Write-Host "Private key: $KeyOut"
 Write-Host "Public key:  $PublicOut"
 Write-Host ""
 
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $PublicOut) | Out-Null
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $KeyOut) | Out-Null
 
 $First = Read-Host "Enter root passphrase (at least 16 characters)" -AsSecureString
@@ -37,6 +54,7 @@ try {
         --key-out $KeyOut `
         --public-out $PublicOut `
         --passphrase-stdin
+    if ($LASTEXITCODE -ne 0) { throw "root key generation failed" }
 }
 finally {
     $Plain = $null

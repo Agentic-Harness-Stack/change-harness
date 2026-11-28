@@ -34,20 +34,16 @@ dependencies = []
 [project.optional-dependencies]
 # PyNaCl is imported only by the optional GitHub environment bootstrap uploader.
 bootstrap = ["PyNaCl>=1.5"]
-# Everything the full trusted suite needs beyond the standard library.
-#
-# PyNaCl gates `tests/test_gh_aw_attest.py` (``skipUnless(HAVE_NACL)``). It is
-# *not* a runtime dependency: only the optional GitHub environment bootstrap
-# uploader signs anything, and a consumer install must not pull in a signer.
-# Leaving it out of this extra is what made every CI run report 26 skipped
-# cases, which the gate reads as a skipped (not passed) suite.
-#
-# ``ruff`` gates one lint-clean check (``skipUnless(which("ruff"))``). It is kept
-# out of this extra on purpose: each package here becomes a network dependency
-# of the merge gate, and the CI evidence run deliberately installs only what the
-# suite cannot run without. That single static skip is declared, not an
-# environment gap.
-test = ["PyNaCl>=1.5"]
+# Everything the full test suite needs beyond the standard library, so that
+# `pip install -e ".[test]"` yields a zero-skip run on a clean machine. PyNaCl
+# gates tests/test_gh_aw_attest.py (skipUnless(HAVE_NACL)); ruff gates
+# tests/test_tooling_baseline.py::tooling_baseline lint-clean check
+# (skipUnless(which("ruff"))). Both live here rather than in `dependencies`:
+# a consumer install must not pull in a signer or a linter.
+test = [
+  "PyNaCl>=1.5",
+  "ruff>=0.6",
+]
 # Developer tooling is intentionally not pinned here. Use the base package plus
 # the standard-library tests, or install your own linter/type checker separately.
 dev = []

@@ -56,6 +56,10 @@ jobs:
           # file under judgement still comes from the base tree.
           "$RUNNER_TEMP/venv/bin/pip" install --quiet -e ".[test]"
           "$RUNNER_TEMP/venv/bin/python" -c "import nacl"  # fail here, not as 27 skips
+          # The suite shells out to `ruff` by name, so the console script has to
+          # be on PATH. The venv's bin is not on PATH by default in a step that
+          # did not `source .../activate`.
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
 
       - name: Generate raw evidence (no secrets)
         env:

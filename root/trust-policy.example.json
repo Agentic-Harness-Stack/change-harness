@@ -1,0 +1,22 @@
+{
+  "schema": "change-harness/trust-policy/v0.1",
+  "epoch": 1,
+  "root_fingerprint": "REPLACE_WITH_ROOT_FINGERPRINT",
+  "valid_from": "REPLACE_WITH_ISO8601_TIMESTAMP",
+  "valid_until": "REPLACE_WITH_ISO8601_TIMESTAMP",
+  "evidence": {
+    "public_key": "root/trusted-evidence.pub",
+    "digest": "sha256:REPLACE_WITH_COMPUTED_DIGEST",
+    "role": "evidence"
+  },
+  "permit": {
+    "public_key": "root/trusted-permit.pub",
+    "digest": "sha256:REPLACE_WITH_COMPUTED_DIGEST",
+    "role": "permit"
+  },
+  "constraints": {
+    "evidence_and_permit_must_differ": true,
+    "max_permit_ttl_seconds": 600,
+    "required_phase": "consumption"
+  }
+}
