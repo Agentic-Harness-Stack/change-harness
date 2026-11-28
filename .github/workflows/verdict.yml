@@ -5,8 +5,42 @@ on:
     workflows: ["evidence"]
     types: [completed]
 
+  # ADR 0013 §6 (round two): the upload half of the C0 approval path.
+  #
+  # `workflow_run` can read the audited run's artifacts but cannot write to
+  # them, so the approval pair had no way in. The owner starts THIS workflow
+  # manually with the pair, and the dispatched run mints the `root-approval`
+  # artifact that the real verdict downloads by name (ADR 0013 §4b).
+  #
+  # Why use this workflow instead of a second one: the layout contract pins the
+  # exact set of workflow files, and every file here is digested by
+  # `GATE_WORKFLOW_FILES`. Reusing the consumer means one reader, one writer,
+  # one digest entry, and no new ref namespace for an agent to write into.
+  #
+  # This trigger grants nothing. The dispatch event carries bytes, not
+  # authority: the two files still have to verify against the PR's live
+  # base/head/result_tree_sha in `verify :: Sign, consume, verify`. A wrong
+  # head_sha in the upload is the same fail-closed error as no upload at all.
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "PR number whose root-approval artifact is being published"
+        required: true
+        type: string
+      root_approval_b64:
+        description: "base64 of root-approval.json (see `ch root upload-approval`)"
+        required: true
+        type: string
+      root_approval_bundle_b64:
+        description: "base64 of root-approval.json.bundle"
+        required: true
+        type: string
+
 concurrency:
-  group: verdict-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}
+  # A dispatch is a one-shot upload, not a verdict for a branch: it must never
+  # share a group with the `workflow_run` executions (whose group is keyed on a
+  # PR number), or a fresh evidence run would cancel the upload mid-flight.
+  group: verdict-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id || format('upload-{0}', github.run_id) }}
   cancel-in-progress: true
 
 permissions:
@@ -708,3 +742,73 @@ jobs:
         run: |
           REPORT="$RUNNER_TEMP/verdict-report/report.json"
           node gate/github/merge_pr.mjs --repo "${{ github.repository }}" --pr "${{ needs.verify.outputs.pr }}" --report "$REPORT" --permit "$RUNNER_TEMP/verdict-report/permit.json"
+
+  # ADR 0013 §6: the upload half. `on.workflow_dispatch` above is the trigger;
+  # this job is the only thing it does. Two files in, one artifact out.
+  #
+  # The job deliberately runs no verifier and holds no key. It cannot decide
+  # whether the approval is valid -- that is `verify_documents` in the
+  # `workflow_run` path, against the PR's live base/head/tree. Everything here
+  # is shape-checking so a malformed dispatch fails fast and loudly instead of
+  # producing a half-artifact that reads later as "approval missing".
+  root-approval-upload:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Decode and shape-check the approval pair
+        env:
+          PR_INPUT: ${{ inputs.pr }}
+          DOCUMENT_B64: ${{ inputs.root_approval_b64 }}
+          BUNDLE_B64: ${{ inputs.root_approval_bundle_b64 }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/root-approval"
+          mkdir -p "$OUT"
+          case "$PR_INPUT" in
+            ''|*[!0-9]*) echo "pr input is not a number: '$PR_INPUT'"; exit 1 ;;
+          esac
+          # `printf '%s' | base64 -d` and not a heredoc: a trailing newline would
+          # change the document bytes the sidecar fingerprint binds.
+          printf '%s' "$DOCUMENT_B64" | base64 -d > "$OUT/root-approval.json"
+          printf '%s' "$BUNDLE_B64" | base64 -d > "$OUT/root-approval.json.bundle"
+          python3 - "$OUT" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+
+          out = Path(sys.argv[1])
+          document_path = out / "root-approval.json"
+          bundle_path = out / "root-approval.json.bundle"
+          document = json.loads(document_path.read_text(encoding="utf-8-sig"))
+          envelope = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
+          problems = []
+          if document.get("schema") != "change-harness/root-approval/v0.1":
+              problems.append("document schema is not root-approval/v0.1")
+          head = document.get("head_sha")
+          if not isinstance(head, str) or len(head) != 40:
+              problems.append("head_sha is not a 40-character commit id")
+          if envelope.get("document") != "root-approval.json":
+              problems.append("sidecar does not name root-approval.json")
+          fingerprint = "sha256:" + hashlib.sha256(document_path.read_bytes()).hexdigest()
+          if envelope.get("fingerprint") != fingerprint:
+              problems.append("sidecar fingerprint does not bind the uploaded bytes")
+          if envelope.get("key_id") != document.get("root_key_id"):
+              problems.append("sidecar key_id differs from the document root_key_id")
+          if problems:
+              print("upload refused: " + "; ".join(problems))
+              sys.exit(1)
+          print(f"head_sha={head} artifact_dir={out}")
+          PY
+
+      # The name must be exactly `root-approval`: `verify` downloads that name,
+      # for a C0 change, from this same workflow run. Artifacts are scoped to a
+      # run, so this cannot reach a `workflow_run` execution.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: root-approval
+          path: |
+            ${{ runner.temp }}/root-approval/root-approval.json
+            ${{ runner.temp }}/root-approval/root-approval.json.bundle
+          if-no-files-found: error
+          retention-days: 7

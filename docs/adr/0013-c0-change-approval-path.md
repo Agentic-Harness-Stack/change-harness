@@ -328,6 +328,94 @@ and a new place for an agent with branch-write rights to place bytes.
 After merge, the owner deletes the artifact. A stale artifact for a moved head
 fails closed on `head_sha`, so deletion is hygiene, not a security control.
 
+#### Addendum, 2026-11-28: how the pair actually gets uploaded (this ADR, amended)
+
+§6 step 6 described the destination and left the transport unstated, so the
+verdict job could download a `root-approval` artifact that nothing produced.
+That is now closed, with **option A**: the owner starts `verdict.yml` itself
+with `workflow_dispatch` and passes the pair in that run's inputs.
+
+**Why A, and not the `refs/heads/change-approval/<pr>` branch (option B).**
+
+| Constraint | A (dispatch + artifact) | B (approval ref) |
+|---|---|---|
+| New branch-write surface for an agent | none; the write is a dispatch, and the value is verified anyway | a new ref namespace, and the first place an agent with branch-write rights could try to place bytes |
+| New workflow file | none — the trigger is added to `verdict.yml` | none, but the ref needs a protection rule, a drift job, and a cleanup job |
+| Gate digest surface | one existing file (`GATE_WORKFLOW_FILES` already hashes `verdict.yml`) | new rule + new job = more pinned surface |
+| Who reads the bytes | the same workflow that consumes them, by the name §4b already specified | a second reader, over `git show` |
+| Failure mode | the dispatch itself | silent drift between ref content and PR head |
+
+The deciding fact is the first row. ADR 0013 §2 says an approval an agent can
+produce is not an approval. A branch is the one place every agent with push
+rights can already produce bytes; the dispatch is not. A dispatched run is
+scoped to its own run id, so the artifact cannot leak into a `workflow_run`
+execution, and the bytes still have to verify under the pinned root key against
+the PR's live `base`/`head`/`result_tree_sha` — exactly as if they had never
+been uploaded.
+
+**The pieces.**
+
+| Piece | Where | What it does |
+|---|---|---|
+| `on.workflow_dispatch` with `pr`, `root_approval_b64`, `root_approval_bundle_b64` | `.github/workflows/verdict.yml` | the only entry point for the pair |
+| `jobs.root-approval-upload` | `.github/workflows/verdict.yml` | decodes both files, shape-checks them, uploads one artifact named `root-approval`. No secrets, no verifier, `permissions: contents: read` |
+| `root_approval_upload` module | `src/change_harness/root_approval_upload.py` | shape-checks the pair and builds the dispatch request, with the transport injected |
+| `ch root upload-approval` | `src/change_harness/cli.py` | one `gh api` POST; `--print-plan` shows the request without sending it |
+| C0 download | `.github/workflows/change-harness-enforce.yml` | the consumer variant now downloads the same artifact; before this it passed `--root-approval` a directory it never populated, so a consumer C0 change could never pass |
+
+The dispatched run is the upload only: `inspect`, `test`, `verify`, and `merge`
+stay `workflow_run`-only jobs (`tests/test_root_approval_upload.py` asserts
+that, and that the upload job holds no secret and runs no verifier). The
+`concurrency` group separates the two event kinds, so a dispatch is never
+cancelled by a fresh evidence run.
+
+**Owner steps, for one PR.** Steps 1–5 of §6 are unchanged. Step 6 becomes:
+
+```powershell
+$env:HTTPS_PROXY="http://127.0.0.1:9676"; $env:HTTP_PROXY="http://127.0.0.1:9676"
+cd D:\project\change-harness
+
+# 6a. (optional) Inspect the request. Writes nothing, calls nothing.
+python -m change_harness.cli root upload-approval `
+  --document D:\project\approve\pr364\root-approval.json `
+  --bundle   D:\project\approve\pr364\root-approval.json.bundle `
+  --pr 364 `
+  --repo Agentic-Harness-Stack/change-harness `
+  --print-plan
+
+# 6b. Send it. Requires `gh auth status` to be green for this repository.
+python -m change_harness.cli root upload-approval `
+  --document D:\project\approve\pr364\root-approval.json `
+  --bundle   D:\project\approve\pr364\root-approval.json.bundle `
+  --pr 364 `
+  --repo Agentic-Harness-Stack/change-harness
+
+# 6c. Confirm the run went green and produced the artifact.
+gh run list --workflow verdict.yml --limit 3
+gh run view <run-id> --json conclusion,event
+gh run view <run-id> --log                 # must print `head_sha=<40 hex>`
+```
+
+Then push a new commit to the PR (or re-run `evidence`) so a `workflow_run`
+fires; the verdict download picks the pair by name from the dispatched run.
+Without `--print-plan` and without `gh` on `PATH`, the command refuses instead
+of silently skipping — the approval does not exist until the run is green.
+
+A mistake in step 6 is recoverable and cheap: re-dispatch with a corrected
+document. Every wrong field (`head_sha`, `result_tree_sha`, `epoch`, digest,
+signature) is the same fail-closed error, and a new dispatch cannot widen
+anything the verifier would not have allowed.
+
+**Covered by tests, not by this paragraph.**
+`tests/test_root_approval_upload.py` runs the real CLI, replays the workflow's
+decode on the captured payload, and then calls the real
+`verify_documents` with the delivered files: the pair passes, no pair fails with
+the unchanged `C0 change requires root approval`, and one flipped `head_sha`
+character fails with that same string plus the specific reason. Two mutations
+of that test (verify ignores the uploaded document; the negative case flips
+`result_tree_sha`) each turn it red, so the green result is produced by the
+uploaded bytes and not by the fixture.
+
 ### 7. Failure modes, stated
 
 | Failure | Result |
