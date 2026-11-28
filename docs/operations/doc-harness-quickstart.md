@@ -147,6 +147,49 @@ input.
   Add one only when your merge cadence explicitly requires it, and keep it off
   the privileged verifier.
 
+## Running the profile locally before you open a pull request
+
+`ch bootstrap` writes `profiles/change-harness.json`, and `ch verify-profile`
+runs it without GitHub, a token, or a workflow. Every flag except `--risk` has a
+default matching that generated file, so the command a reader guesses works:
+
+```powershell
+ch verify-profile --risk R0
+```
+
+Run it in the consumer repository root. The first run on a fresh bootstrap is
+red on purpose: the generated profile still holds placeholder commands. Fix
+`phases.static.command` and `phases.tests.command` in the profile, then run the
+same command again:
+
+```
+$ ch verify-profile --risk R0
+{
+  "ok": true,
+  "out": "verification-report.json"
+}
+```
+
+A failing run names the cause on stdout, so you do not have to open the report
+to find out what happened:
+
+```
+$ ch verify-profile --risk R1
+{
+  "ok": false,
+  "out": "verification-report.json",
+  "errors": [
+    "blocked: risk R1 exceeds autonomy ceiling R0",
+    "required phases not run: static, tests"
+  ]
+}
+```
+
+If you omit `--risk`, the usage error prints one complete command you can copy.
+The full flag table, the meaning of each `errors` sentence, and a worked example
+on a minimal consumer repository are in
+[the verification profile design](../design/verification-profile.md#a-complete-consumer-example-with-real-output).
+
 ## Failure handling
 
 | Symptom | Action |

@@ -38,6 +38,10 @@ PIN_PLACEHOLDER = "REPLACE_WITH_PINNED_COMMIT_SHA"
 DEFAULT_HARNESS_REF = "main"
 REF_ENV = "CHANGE_HARNESS_REF"
 DEFAULT_PROFILE = "profiles/change-harness.json"
+# Used only by a --dry-run whose repo could not be inferred: the preview must
+# still render the same file set, so the slug-shaped name is visible as a
+# placeholder rather than guessed.
+REPO_SLUG_PLACEHOLDER = "<repo-name>"
 CONFIG_FILE = "change-harness.yaml"
 OWNERSHIP_FILE = "change-harness.ownership.yaml"
 PR_WORKFLOW = ".github/workflows/change-harness-pr.yml"
@@ -703,8 +707,22 @@ def _docs_command(detection: Detection) -> str | None:
     return None
 
 
-def build_profile(root: Path, repo: str, detection: Detection, autonomy: str) -> dict[str, Any]:
-    """Build a valid verification-profile skeleton from detected commands."""
+def build_profile(
+    root: Path,
+    repo: str,
+    detection: Detection,
+    autonomy: str,
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Build a valid verification-profile skeleton from detected commands.
+
+    ``dry_run`` keeps a preview renderable when the repo could not be
+    inferred; ``project`` falls back to a visible placeholder rather than an
+    empty string, so the preview never claims a project name it does not know.
+    A real run always passes an inferred or flag-supplied repo.
+    """
+    project = repo.split("/", 1)[1] if "/" in repo else "REPLACE_WITH_PROJECT"
     phases: dict[str, dict[str, Any]] = {
         "static": {"command": _static_command(root, detection), "timeout": 300},
     }
@@ -718,7 +736,7 @@ def build_profile(root: Path, repo: str, detection: Detection, autonomy: str) ->
     order = list(phases)
     return {
         "schema": SCHEMA_PROFILE,
-        "project": repo.split("/", 1)[1],
+        "project": project,
         "phases": phases,
         "cadences": {
             "verify": order,
@@ -1223,7 +1241,9 @@ def _resolve_profile(root: Path, repo: str, value: str) -> Path:
         if candidate.is_dir():
             raise BootstrapError(f"--profile must be a file, not a directory: {candidate}")
         return candidate
-    name = repo.split("/", 1)[1]
+    # An unresolved repo only reaches here on --dry-run; the preview still
+    # shows the profile path a run would write, using the generic name.
+    name = repo.split("/", 1)[1] if "/" in repo else REPO_SLUG_PLACEHOLDER
     candidates = (
         root / "profiles" / f"{name}.json",
         root / "profiles" / "change-harness.json",
@@ -1290,15 +1310,39 @@ def _apply(root: Path, contents: dict[str, str], plans: Sequence[dict[str, Any]]
 
 def _validate_args(
     args: argparse.Namespace, root: Path
-) -> tuple[str, str, str | None, tuple[str, ...], str]:
+) -> tuple[str, str, str | None, tuple[str, ...], str, str | None]:
+    """Resolve repo/author/reviewers/runner, and a warning when repo is unknown.
+
+    A ``--dry-run`` is an inspection of a local tree: it writes nothing and
+    calls nothing, so an unresolvable repo must not stop it. The plan is
+    still exact about the omission -- ``repo`` becomes ``None``,
+    ``repo_source`` becomes ``"unknown"``, and a warning names the one flag
+    that fixes it. A real run stays fail closed: it always raises, because
+    every generated file records the repository.
+    """
     raw_repo = (args.repo or "").strip()
+    repo_warning: str | None = None
     if raw_repo:
         repo = raw_repo
         repo_source = "flag"
     else:
-        repo = infer_repo(root)
-        repo_source = "git"
-    if not REPO_RE.fullmatch(repo):
+        try:
+            repo = infer_repo(root)
+            repo_source = "git"
+        except BootstrapError as exc:
+            if not getattr(args, "dry_run", False):
+                raise
+            repo = ""
+            repo_source = "unknown"
+            repo_warning = (
+                f"{exc}. The plan below is what a run would write; the repo field "
+                "is left empty in the preview. Add a GitHub remote (git remote add "
+                "origin https://github.com/owner/name.git) or pass --repo "
+                "owner/name, then rerun this command without --dry-run."
+            )
+    if repo_warning is None and not REPO_RE.fullmatch(repo):
+        # An unresolved repo under --dry-run is handled above; this branch is
+        # reached only for an explicitly passed, malformed --repo.
         raise BootstrapError("--repo must be owner/name")
     raw_author = (args.author or "").strip()
     if "\n" in raw_author or "\r" in raw_author:
@@ -1322,7 +1366,7 @@ def _validate_args(
     runner = (args.runner or "").strip()
     if runner != "github-hosted" and not SELF_HOSTED_RE.fullmatch(runner):
         raise BootstrapError("--runner must be github-hosted or self-hosted:LABEL")
-    return repo, repo_source, author, reviewers, runner
+    return repo, repo_source, author, reviewers, runner, repo_warning
 
 
 def _profile_is_usable(path: Path) -> bool:
@@ -1513,7 +1557,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     root = Path.cwd().resolve()
     if not root.is_dir():
         raise BootstrapError(f"working directory is not a directory: {root}")
-    repo, repo_source, author, reviewers, runner = _validate_args(args, root)
+    repo, repo_source, author, reviewers, runner, repo_warning = _validate_args(args, root)
     ref, ref_source = _resolve_ref(root, getattr(args, "ref", None))
     args.repo = repo
     args.repo_source = repo_source
@@ -1555,7 +1599,8 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         OWNERSHIP_FILE: render_ownership(args, detection, root),
     }
     generated_profile = json.dumps(
-        build_profile(root, repo, detection, args.autonomy), indent=2
+        build_profile(root, repo, detection, args.autonomy, dry_run=args.dry_run),
+        indent=2,
     ) + "\n"
     if not profile_preserved:
         contents[profile_rel] = generated_profile
@@ -1597,6 +1642,8 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         _merge_external_tests([], args.external_tests),
     )
     profile_text = contents.get(profile_rel, _read_text(profile_path) if profile_exists else "")
+    if repo_warning is not None:
+        warnings.insert(0, repo_warning)
     if "REPLACE_WITH_" in profile_text:
         warnings.append(f"profile {profile_rel} contains placeholder commands; edit it before enforce")
 
@@ -1607,7 +1654,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     for plan in plans:
         counts[plan["action"]] = counts.get(plan["action"], 0) + 1
     summary = (
-        f"{args.mode} bootstrap for {repo}: "
+        f"{args.mode} bootstrap for {repo or '<repo not set>'}: "
         f"{counts['create']} create, {counts['update']} update, "
         f"{counts['skip']} skip, {counts['unchanged']} unchanged"
     )
@@ -1618,7 +1665,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         "ok": True,
         "dry_run": bool(args.dry_run),
         "root": str(root),
-        "repo": repo,
+        "repo": repo or None,
         "repo_source": repo_source,
         "ref": ref,
         "ref_source": ref_source,

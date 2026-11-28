@@ -13,7 +13,153 @@ Profiles are JSON in this MVP because the repository is dependency-free. YAML lo
 
 ## Execution
 
-`python -m change_harness.cli verify-profile --file <profile.json> --cadence verify --risk R1 --workdir . --head <sha> --out verification.json` runs the selected phases, writes per-phase runtime evidence, and emits a unified report with `passed`, `missing`, `failed`, and `authorizes_merge: false`. Artifact digest binding and merge-queue wiring remain follow-up work.
+`ch verify-profile --risk R0` runs the selected phases, writes per-phase runtime evidence, and emits a unified report with `passed`, `missing`, `failed`, and `authorizes_merge: false`. Artifact digest binding and merge-queue wiring remain follow-up work.
+
+Every flag has a working default for a bootstrapped consumer, so the intuitive
+command runs as written. The full form is still available:
+
+```
+python -m change_harness.cli verify-profile --file <profile.json> --cadence verify --risk R1 --workdir . --head <sha> --out verification.json
+```
+
+| Flag | Default | Notes |
+|---|---|---|
+| `--risk` | none (required) | The one input the tool cannot guess: `R0`, `R1`, `R2`, `R3`, or `C0`. |
+| `--file` | `profiles/change-harness.json` | The profile `ch bootstrap` writes. |
+| `--cadence` | `verify` | The cadence a pull request runs. |
+| `--out` | `verification-report.json` | Report path; also where the phrase `out` in the CLI JSON points. |
+
+A usage error prints one complete, copyable command, so a missing flag does not
+send the reader back to `--help`:
+
+```
+ch verify-profile: error: the following arguments are required: --risk
+try: ch verify-profile --file profiles/change-harness.json --cadence verify --risk R0 --out verification-report.json
+```
+
+### What the CLI prints on failure
+
+The report file is the durable record. The CLI result carries the same reason
+in an `errors` array, so a red run explains itself on stdout instead of only in
+the JSON file:
+
+```
+{
+  "ok": false,
+  "out": "verification-report.json",
+  "errors": [
+    "blocked: risk R1 exceeds autonomy ceiling R0",
+    "required phases not run: static, tests"
+  ]
+}
+```
+
+Errors are operator sentences, not internal codes: `blocked: <reason>` for a
+plan-level refusal, `required phases not run: <names>`, `phase '<name>' did not
+pass (<detail>)` for a command that ran and failed, and `artifact evidence
+rejected: <reason>`. A failed report always produces at least one sentence: the
+CLI never prints `ok: false` with an empty `errors` list (see the distinction
+rule in `AGENTS.md`). A passing run does not carry an `errors` key at all.
+
+## A complete consumer example, with real output
+
+Run on a fresh repository holding only `README.md` and `hello.py`, with no git
+remote, using the code in this checkout:
+
+```
+$ git init -b main                 # no remote yet
+$ ch bootstrap --dry-run
+```
+
+`--dry-run` writes nothing and calls nothing, so an absent remote is a warning,
+not a refusal. The plan is the same file set a real run writes:
+
+```
+{
+  "ok": true,
+  "dry_run": true,
+  "repo": null,
+  "repo_source": "unknown",
+  "profile": "profiles/change-harness.json",
+  "summary": "shadow bootstrap for <repo not set>: 10 create, 0 update, 0 skip, 0 unchanged",
+  "warnings": [
+    "cannot infer --repo: no git remote; pass --repo owner/name. The plan below is what a run would write; the repo field is left empty in the preview. Add a GitHub remote (git remote add origin https://github.com/owner/name.git) or pass --repo owner/name, then rerun this command without --dry-run."
+  ]
+}
+```
+
+The real run keeps the original fail-closed error, because every generated file
+records the repository:
+
+```
+$ ch bootstrap
+{
+  "ok": false,
+  "error": "cannot infer --repo: no git remote; pass --repo owner/name"
+}
+$ echo $?
+1
+```
+
+Pass the repository and the real run proceeds:
+
+```
+$ ch bootstrap --repo acme/tiny
+{
+  "ok": true,
+  "repo": "acme/tiny",
+  "profile": "profiles/change-harness.json",
+  "summary": "shadow bootstrap for acme/tiny: 10 create, 0 update, 0 skip, 0 unchanged",
+  ...
+}
+```
+
+The generated profile is a skeleton, so the first verification is red and now
+says which phase failed:
+
+```
+$ ch verify-profile --risk R0
+{
+  "ok": false,
+  "out": "verification-report.json",
+  "errors": [
+    "phase 'static' did not pass (exit=1 timed_out=False)",
+    "phase 'tests' did not pass (exit=1 timed_out=False)"
+  ]
+}
+$ echo $?
+1
+```
+
+Edit `profiles/change-harness.json` to replace the placeholder commands, then
+rerun. The same command, unchanged, now passes:
+
+```
+$ ch verify-profile --risk R0
+{
+  "ok": true,
+  "out": "verification-report.json"
+}
+$ echo $?
+0
+```
+
+`R1` is above this consumer's `R0` ceiling and is refused before any phase runs.
+The reason is on stdout:
+
+```
+$ ch verify-profile --risk R1
+{
+  "ok": false,
+  "out": "verification-report.json",
+  "errors": [
+    "blocked: risk R1 exceeds autonomy ceiling R0",
+    "required phases not run: static, tests"
+  ]
+}
+$ echo $?
+1
+```
 
 ## Artifacts
 

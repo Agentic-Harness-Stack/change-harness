@@ -1032,5 +1032,70 @@ class BootstrapWithoutDocsChainTests(unittest.TestCase):
         self.assertEqual(tuple(module.REQUIRED_PHASES), ("static", "tests"))
 
 
+class DryRunWithoutRemoteTests(unittest.TestCase):
+    """A ``git init`` tree with no remote can still preview its bootstrap.
+
+    Zeren's end-to-end probe hit this first: the very first command a new
+    adopter runs, ``ch bootstrap --dry-run``, failed with ``cannot infer --repo:
+    no git remote``. A dry run writes nothing and calls nothing, so an
+    unresolvable repo must degrade to a visible warning. A real run keeps the
+    original fail-closed error, because every generated file records the repo.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        write(self.root / "hello.py", "def hello():\n    return 'hello'\n")
+        write(self.root / "README.md", "# consumer\n")
+        subprocess.run(
+            ["git", "init", "-q", "-b", "main"],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+        )
+
+    def test_dry_run_previews_with_no_remote_and_writes_nothing(self) -> None:
+        before = snapshot(self.root)
+        result = run(self.root, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["dry_run"])
+        self.assertIsNone(data["repo"])
+        self.assertEqual(data["repo_source"], "unknown")
+        self.assertTrue(data["files"])
+        self.assertTrue(
+            any("no git remote" in warning for warning in data["warnings"]),
+            data["warnings"],
+        )
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_real_run_still_fails_closed_with_no_remote(self) -> None:
+        result = run(self.root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot infer --repo", result.stderr)
+        self.assertIn("remote", result.stderr)
+        self.assertFalse((self.root / "change-harness.yaml").exists())
+
+    def test_dry_run_with_explicit_repo_is_not_degraded(self) -> None:
+        result = run(self.root, "--repo", "owner/doc-harness", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = payload(result)
+        self.assertEqual(data["repo"], "owner/doc-harness")
+        self.assertEqual(data["repo_source"], "flag")
+        self.assertFalse(
+            any("git remote" in warning for warning in data["warnings"]),
+            data["warnings"],
+        )
+
+    def test_dry_run_still_rejects_a_malformed_repo(self) -> None:
+        # The degradation is only for an *absent* remote, never for a flag the
+        # operator typed wrong: that one is still a hard error.
+        result = run(self.root, "--repo", "not-a-slug", "--dry-run")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--repo must be owner/name", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

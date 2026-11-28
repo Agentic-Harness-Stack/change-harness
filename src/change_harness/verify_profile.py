@@ -11,6 +11,49 @@ from .runtime import run_runtime
 from .verification import PhaseResult, VerificationProfile, evaluate, plan
 
 
+def failure_errors(report: dict[str, Any]) -> list[str]:
+    """Explain a failed verification report in operator terms.
+
+    The report is the durable record; this is the same reason rendered for
+    stdout so a reader does not have to open the JSON to learn why it failed.
+    Every failing report gets at least one sentence: a ``passed: false`` with an
+    empty list would be the ambiguous zero the repository rules forbid (the
+    caller reports ``ok: false`` and the errors must say what failed).
+    """
+    errors: list[str] = []
+    reason = report.get("reason")
+    if isinstance(reason, str) and reason.strip():
+        errors.append(f"blocked: {reason.strip()}")
+    missing = report.get("missing") or []
+    if missing:
+        errors.append(
+            "required phases not run: " + ", ".join(str(item) for item in missing)
+        )
+    failed = report.get("failed") or []
+    for name in failed:
+        detail = ""
+        phase_results = report.get("phase_results")
+        if isinstance(phase_results, dict):
+            entry = phase_results.get(name)
+            if isinstance(entry, dict):
+                raw = entry.get("detail")
+                if isinstance(raw, str):
+                    detail = raw.strip()
+        errors.append(
+            f"phase '{name}' did not pass" + (f" ({detail})" if detail else "")
+        )
+    artifact_error = report.get("artifact_error")
+    if isinstance(artifact_error, str) and artifact_error.strip():
+        errors.append(f"artifact evidence rejected: {artifact_error.strip()}")
+    if not report.get("passed") and not errors:
+        # Fail closed on ambiguity: a red report must always explain itself.
+        errors.append(
+            "verification did not pass and the report states no reason; "
+            "inspect the report for details"
+        )
+    return errors
+
+
 def run_profile(
     profile: VerificationProfile,
     *,
