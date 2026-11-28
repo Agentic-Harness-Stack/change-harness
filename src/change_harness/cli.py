@@ -454,7 +454,92 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--token-env", default="GITHUB_TOKEN")
     doctor.add_argument("--json", action="store_true")
     sub.add_parser("version", help="print the version")
+
+    root = sub.add_parser("root", help="sign or verify a consumer root document")
+    root_sub = root.add_subparsers(dest="root_command", required=True)
+    root_sign = root_sub.add_parser(
+        "sign",
+        help=(
+            "sign a root document with the offline root key (interactive only; "
+            "see docs/adr/0007 and docs/operations/consumer-root.md)"
+        ),
+    )
+    root_sign.add_argument("--document", required=True, type=Path)
+    root_sign.add_argument("--key", required=True, type=Path, help="offline cosign private key")
+    root_sign.add_argument("--key-id", required=True, help="root key id recorded in the envelope")
+    root_sign.add_argument("--out", type=Path, help="bundle path (default: <document>.bundle)")
+    root_sign.add_argument("--cosign", default="cosign")
+    root_sign.add_argument("--force", action="store_true", help="replace an existing bundle")
+    root_verify = root_sub.add_parser(
+        "verify", help="verify a root signature and that the document still matches"
+    )
+    root_verify.add_argument("--document", required=True, type=Path)
+    root_verify.add_argument("--bundle", type=Path, help="bundle path (default: <document>.bundle)")
+    root_verify.add_argument("--public-key", type=Path, help="root public key; without it the verdict is unavailable")
+    root_verify.add_argument("--key-id", action="append", default=[], help="acceptable root key id (repeatable)")
+    root_verify.add_argument("--cosign", default="cosign")
+    root_verify.add_argument("--json", action="store_true")
     return parser
+
+
+def _run_root(args: argparse.Namespace) -> int:
+    from . import root_sign
+
+    if args.root_command == "sign":
+        try:
+            confirmed = root_sign.operator_confirmed(
+                "Sign this document with the offline root key? [y/N] "
+            )
+            result = root_sign.sign_document(
+                args.document,
+                key_id=args.key_id,
+                signer=root_sign.cosign_signer(args.cosign, args.key),
+                out=args.out,
+                confirm=lambda _summary: confirmed,
+                force=args.force,
+                out_stream=sys.stderr,
+            )
+        except root_sign.RootSignRefused as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return root_sign.EXIT_CODES[root_sign.VERDICT_UNAVAILABLE]
+        except (root_sign.RootSignError, OSError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps({"ok": True, **result}, indent=2, sort_keys=True))
+        return 0
+
+    if args.root_command == "verify":
+        result = _verify_root(args)
+        if args.json:
+            print(json.dumps(result.as_dict(), indent=2, sort_keys=True))
+        else:
+            print(root_sign.render_human(result))
+        return result.exit_code
+
+    print(f"unknown root command: {args.root_command}", file=sys.stderr)
+    return 2
+
+
+def _verify_root(args: argparse.Namespace):
+    from . import root_sign
+
+    bundle = args.bundle or root_sign.default_bundle_path(args.document)
+    verifier = None
+    if args.public_key is not None:
+        if not args.public_key.is_file():
+            return root_sign.VerifyResult(
+                root_sign.VERDICT_UNAVAILABLE,
+                f"public key {args.public_key} is missing",
+                str(args.document),
+                str(bundle),
+            )
+        verifier = root_sign.cosign_verifier(args.cosign, args.public_key)
+    return root_sign.verify_root_document(
+        args.document,
+        bundle,
+        verifier=verifier,
+        known_key_ids=set(args.key_id) if args.key_id else None,
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -693,6 +778,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Advisory: findings are reported, but a non-zero exit here must not be
         # wired into a required check. See the module docstring.
         return 0
+
+    if args.command == "root":
+        return _run_root(args)
 
     print(__version__)
     return 0

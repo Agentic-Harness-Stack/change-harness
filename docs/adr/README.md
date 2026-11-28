@@ -21,4 +21,6 @@ ADR status is authoritative only when the implementation and truth documents agr
 
 - [ADR 0011: Third-party integrations are adapters and a registry](0011-third-party-integrations.md)
 
+- [ADR 0012: The CLI is C0 only where it carries gate authority](0012-cli-c0-boundary.md) (Proposed)
+
 - [ADR 0013: The C0 approval path](0013-c0-change-approval-path.md) (Proposed)
