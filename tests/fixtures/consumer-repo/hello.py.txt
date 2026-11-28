@@ -1,0 +1,13 @@
+"""The whole application.
+
+Standard-library only, so the fixture stays copyable anywhere and is still a
+valid Python source root for bootstrap detection.
+"""
+
+
+def greet(name: str = "world") -> str:
+    return f"hello, {name}"
+
+
+if __name__ == "__main__":
+    print(greet())
