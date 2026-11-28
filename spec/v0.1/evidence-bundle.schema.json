@@ -193,7 +193,16 @@
         "skipped": {"type": "integer", "minimum": 0},
         "junit_digest": {"type": "string"},
         "log_digest": {"type": "string"},
-        "test_files_changed": {"type": "boolean"}
+        "test_files_changed": {"type": "boolean"},
+        "skipped_ids": {"type": "array", "items": {"type": "string"}},
+        "summary_seen": {
+          "type": "boolean",
+          "description": "False when the runner printed 'Ran N tests' but no OK/FAILED result line."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Names why a count is unknown, so 'failed: 1' is never the only explanation on offer."
+        }
       }
     },
     "hidden_tests": {
