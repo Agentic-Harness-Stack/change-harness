@@ -85,6 +85,43 @@ class ParseTestsSummaryTests(unittest.TestCase):
         # ratchet that keeps a third copy from appearing.
         self.assertIs(ci_evidence.parse_tests, trusted_evidence.parse_tests)
 
+    def test_schema_accepts_the_unknown_counts_the_parser_emits(self) -> None:
+        """The bundle schema must accept None, or every abort becomes a validation error.
+
+        Found while reviewing this change: ``ci_evidence`` writes the parser's
+        counts straight into the bundle, but ``tests.collected`` was
+        ``{"type": "integer"}``. A run that produced no result line then built a
+        bundle its own validator rejects - which hides the abort behind "schema
+        error" instead of naming it.
+        """
+
+        import json
+        import sys
+
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+        import test_schemas  # noqa: E402
+
+        schema = json.loads(
+            (REPO_ROOT / "spec" / "v0.1" / "evidence-bundle.schema.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        node = schema["properties"]["tests"]
+        unknown = {
+            "ran_on_head": True,
+            "trusted_test_set": True,
+            "collected": None,
+            "passed": None,
+            "failed": None,
+            "skipped": None,
+            "summary_seen": False,
+            "reason": "test runner aborted after 'Ran 5 tests' without an OK/FAILED result line",
+        }
+        test_schemas._validate(unknown, node, schema, "tests")
+        # The counts must still be integers when they are known.
+        known = dict(unknown, collected=5, passed=4, failed=0, skipped=1)
+        test_schemas._validate(known, node, schema, "tests")
+
 
 class CiEvidenceUnknownCountTests(unittest.TestCase):
     def _bundle(self, tmp: Path, command: str) -> dict:
