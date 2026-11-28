@@ -34,19 +34,39 @@ def worktrees() -> list[tuple[str, str]]:
     return entries
 
 
+def unpushed_commits(path: str, head: str) -> int | None:
+    """Commits reachable from HEAD and from no remote branch.
+
+    `git branch -r --contains` is unusable here: for a detached HEAD git falls
+    back to symbolic refs like `origin/HEAD -> origin/main`, so the output is
+    never empty and a detached worktree with unpushed commits looks pushed.
+    """
+    result = git("rev-list", "--count", head, "--not", "--remotes", cwd=path)
+    if result.returncode != 0:
+        return None
+    try:
+        return int(result.stdout.strip())
+    except ValueError:
+        return None
+
+
 def classify(path: str) -> tuple[str, str]:
     if not Path(path).exists():
-        return "missing", "directory is gone; safe to prune"
+        return "missing", "directory is gone; only the record remains"
     status = git("status", "--porcelain", cwd=path)
     if status.returncode != 0:
         return "unknown", status.stderr.strip()[:120]
-    dirty = [l for l in status.stdout.splitlines() if l.strip()]
+    dirty = [line for line in status.stdout.splitlines() if line.strip()]
     if dirty:
         return "keep", f"{len(dirty)} uncommitted change(s)"
     head = git("rev-parse", "HEAD", cwd=path).stdout.strip()
-    contained = git("branch", "-r", "--contains", head, cwd=path).stdout.strip()
-    if not contained:
-        return "keep", "HEAD is on no remote branch"
+    if not head:
+        return "unknown", "cannot read HEAD"
+    count = unpushed_commits(path, head)
+    if count is None:
+        return "unknown", "cannot count unpushed commits"
+    if count:
+        return "keep", f"{count} commit(s) on no remote branch"
     return "drop", "clean and fully pushed"
 
 
@@ -69,13 +89,28 @@ def main() -> int:
 
     if args.apply:
         removed = 0
+        skipped = 0
         for path, _branch, _reason in plan["drop"] + plan["missing"]:
-            result = git("worktree", "remove", path, "--force")
+            # Re-check immediately before acting. The plan may be minutes old,
+            # and the whole point of this tool is that it must not delete work.
+            verdict, reason = classify(path)
+            if verdict not in ("drop", "missing"):
+                print(f"  skipped {path}: re-check says {verdict} ({reason})")
+                skipped += 1
+                continue
+            if verdict == "missing":
+                # The directory is already gone; prune the stale record rather
+                # than forcing a removal of a path that does not exist.
+                result = git("worktree", "prune")
+            else:
+                # No --force: a worktree that turned dirty stays put.
+                result = git("worktree", "remove", path)
             if result.returncode == 0:
                 removed += 1
             else:
-                print(f"  failed to remove {path}: {result.stderr.strip()[:120]}")
-        print(f"\nremoved {removed}")
+                print(f"  failed to remove {path}: {result.stderr.strip()[:160]}")
+                skipped += 1
+        print(f"\nremoved {removed}, skipped {skipped}")
 
     return 0
 
