@@ -3,6 +3,19 @@
 The doctor only issues GET requests against the GitHub REST API and only reads a
 local verification profile. It never requests secret values and never writes to
 the repository or the environment.
+
+The result is split into two layers so one value never carries two meanings:
+
+* ``local`` -- checks that need no token: the profile, the root checks, and the
+  ``owner/name`` slug shape.
+* ``remote`` -- checks that need a token: the token itself, the environment, the
+  branch policy, and the secret names.
+
+When no token is present the remote layer is *not applicable*: it emits no
+checks at all and its status is ``SKIP``, never ``PASS``. A skip is visibly
+"not checked", so a person with a correct profile and no token reads
+``RESULT: PASS (local) / SKIP (remote)`` instead of a blocking ``FAIL`` that is
+indistinguishable from a broken tree.
 """
 
 from __future__ import annotations
@@ -57,6 +70,15 @@ FACTORY_IDENTITY_TOKENS = ("5871655", "5875157", "ralf003", "c6:6f:23", "Agentic
 PASS = "PASS"
 WARN = "WARN"
 FAIL = "FAIL"
+SKIP = "SKIP"
+
+# Layer names. Every check carries exactly one of these, and the result carries
+# one status per layer. A token-gated check is the only thing that can put a
+# layer at SKIP: it means the layer could not run, never that it passed.
+LOCAL = "local"
+REMOTE = "remote"
+# The check whose absence makes the remote layer inapplicable.
+TOKEN_CHECK = "token"
 
 Transport = Callable[[str, str, dict[str, str]], tuple[int, str]]
 
@@ -153,7 +175,41 @@ def _secret_names(body: dict[str, Any]) -> tuple[set[str], str | None]:
 
 
 def _add(checks: list[dict[str, str]], name: str, status: str, reason: str) -> None:
-    checks.append({"name": name, "status": status, "reason": reason})
+    layer = REMOTE if name in _REMOTE_CHECK_NAMES else LOCAL
+    checks.append({"name": name, "status": status, "reason": reason, "layer": layer})
+
+
+# Every check a token makes possible. Everything else is local, so a new local
+# check is layered correctly without touching this table.
+_REMOTE_CHECK_NAMES = frozenset(
+    {
+        TOKEN_CHECK,
+        "remote-unaddressed",
+        "environment",
+        "environment-admin-bypass",
+        "transport",
+        "branch-policy",
+        "environment-secrets",
+        "repository-secrets",
+    }
+)
+
+
+def _layer_status(checks: list[dict[str, str]]) -> str:
+    """Status of one layer: FAIL > WARN > PASS, and SKIP when it has no checks.
+
+    An empty layer means the layer could not run, which is exactly what a
+    missing token means for the remote layer. Reporting PASS for it would be the
+    false pass this split exists to prevent; the local layer always has checks,
+    so it can never be empty.
+    """
+    if not checks:
+        return SKIP
+    if any(check["status"] == FAIL for check in checks):
+        return FAIL
+    if any(check["status"] == WARN for check in checks):
+        return WARN
+    return PASS
 
 
 def _profile_display(path: Path, root: Path) -> str:
@@ -489,17 +545,16 @@ def run_doctor(
             f"repository must be owner/name, got {repo!r}",
         )
 
-    if not token:
-        _add(
-            checks,
-            "token",
-            FAIL,
-            f"environment variable {token_env} is not set; export a read-only GitHub token in that variable",
-        )
-
     def finish() -> dict[str, Any]:
+        local = [check for check in checks if check["layer"] == LOCAL]
+        remote = [check for check in checks if check["layer"] == REMOTE]
+        local_status = _layer_status(local)
+        remote_status = _layer_status(remote)
         failed = [check for check in checks if check["status"] == FAIL]
         warned = [check for check in checks if check["status"] == WARN]
+        # The overall status is the worst of the layers that ran. SKIP is not a
+        # failure -- an unrun layer says nothing about the tree -- but it is
+        # also never folded into PASS, which is why it has its own field.
         overall = FAIL if failed else WARN if warned else PASS
         return {
             "schema": SCHEMA,
@@ -508,14 +563,38 @@ def run_doctor(
             "profile": _profile_display(profile, root),
             "status": overall,
             "ok": not failed,
-            "counts": {"pass": len(checks) - len(failed) - len(warned), "warn": len(warned), "fail": len(failed)},
+            "local_status": local_status,
+            "remote_status": remote_status,
+            "local_ok": local_status != FAIL,
+            "remote_ok": remote_status in {PASS, WARN},
+            "counts": {
+                "pass": len(checks) - len(failed) - len(warned),
+                "warn": len(warned),
+                "fail": len(failed),
+            },
             "checks": checks,
         }
 
-    if not repository_ok or not token:
+    if not token:
+        # No token means the remote layer is not applicable. It contributes no
+        # checks and reads as SKIP, not as a FAIL and not as a PASS.
         return finish()
 
-    _add(checks, "token", PASS, f"read-only token loaded from {token_env} (value not printed)")
+    if not repository_ok:
+        # A token is present, so the remote layer applies, but a malformed slug
+        # means no remote check can be addressed. The token is still reported
+        # for what it is, and the empty remote layer must not read as PASS, so
+        # it is failed closed here.
+        _add(checks, TOKEN_CHECK, PASS, f"token loaded from {token_env} (value not printed)")
+        _add(
+            checks,
+            "remote-unaddressed",
+            FAIL,
+            f"no remote check can run without a valid owner/name repository, got {repo!r}",
+        )
+        return finish()
+
+    _add(checks, TOKEN_CHECK, PASS, f"token loaded from {token_env} (value not printed)")
 
     transport = transport or urllib_transport
     environment_url = _repo_url(repo, "environments", environment)
@@ -569,6 +648,16 @@ def render_human(result: dict[str, Any]) -> str:
     lines.append(
         f"RESULT: {result['status']} (pass={counts['pass']} warn={counts['warn']} fail={counts['fail']})"
     )
+    # The per-layer line is not a duplicate of RESULT: RESULT is the worst
+    # status that ran, and SKIP is invisible there. Without this line a person
+    # with a clean local layer and no token has no way to tell that the remote
+    # layer was never checked.
+    lines.append(f"LAYERS: local={result['local_status']} remote={result['remote_status']}")
+    if result["remote_status"] == SKIP:
+        lines.append(
+            "NOTE: remote checks were not run (no token); they did not pass. "
+            "Set a read-only token and re-run to check the environment."
+        )
     return "\n".join(lines)
 
 
@@ -584,6 +673,16 @@ def _resolve_profile(value: str | None, root: Path) -> Path:
     if candidate.exists():
         return candidate
     return path
+
+
+def exit_code(result: dict[str, Any]) -> int:
+    """0 when no layer that ran failed, 1 when any check failed.
+
+    A SKIP layer is not a failure: it did not run, so it neither passes nor
+    fails the run. Callers must not read exit 0 as "remote verified" -- the
+    ``remote_status`` field is where that is stated.
+    """
+    return 0 if result["ok"] else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -631,7 +730,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
         print(render_human(result))
-    return 0 if result["ok"] else 1
+    return exit_code(result)
 
 
 if __name__ == "__main__":

@@ -139,6 +139,10 @@ class DoctorTests(unittest.TestCase):
 
         self.assertTrue(result["ok"])
         self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["local_status"], "PASS")
+        self.assertEqual(result["remote_status"], "PASS")
+        self.assertTrue(result["local_ok"])
+        self.assertTrue(result["remote_ok"])
         self.assertEqual(result["schema"], "change-harness/doctor/v0.1")
         self.assertEqual(result["counts"], {"pass": 10, "warn": 0, "fail": 0})
         self.assertEqual(
@@ -509,13 +513,70 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(self.check(result, "profile")["status"], "FAIL")
         self.assertIn("missing phase 'tests'", self.check(result, "profile")["reason"])
 
-    def test_missing_token_fails_without_network(self) -> None:
-        result, transport = self.run_doctor(token=None)
+    def test_missing_token_skips_remote_without_network(self) -> None:
+        """No token: the remote layer is skipped, not failed, and not passed."""
+        # A consumer tree without root/ templates, so the local layer is exactly
+        # profile + three root checks + repository, and the counts are fixed
+        # regardless of what this checkout's own root/ directory contains.
+        consumer = self.build_consumer_tree()
+        result, transport = self.run_doctor(token=None, root_dir=consumer)
 
-        self.assertFalse(result["ok"])
-        self.assertEqual(self.check(result, "token")["status"], "FAIL")
-        self.assertIn("GITHUB_TOKEN", self.check(result, "token")["reason"])
+        # The local layer is clean and says so on its own.
+        self.assertEqual(result["local_status"], "PASS")
+        self.assertTrue(result["local_ok"])
+        # The remote layer did not run. SKIP is neither PASS nor FAIL.
+        self.assertEqual(result["remote_status"], "SKIP")
+        self.assertFalse(result["remote_ok"])
+        # No check named "token" exists: an unrun layer emits no checks, so
+        # there is nothing to misread as "the token was checked".
+        self.assertEqual([item["name"] for item in result["checks"]], ["profile", "root-instance", "template-identity", "live-root-identity", "repository"])
+        self.assertEqual([item["layer"] for item in result["checks"]], ["local"] * 5)
+        self.assertEqual(result["counts"], {"pass": 5, "warn": 0, "fail": 0})
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.module.exit_code(result), 0)
         self.assertEqual(transport.calls, [])
+
+    def test_no_token_text_cannot_read_as_a_remote_pass(self) -> None:
+        """A human reading the run must see the remote layer was not checked."""
+        result, _ = self.run_doctor(token=None)
+        text = self.module.render_human(result)
+        layers = next(line for line in text.splitlines() if line.startswith("LAYERS:"))
+
+        self.assertEqual(layers, "LAYERS: local=PASS remote=SKIP")
+        self.assertIn("remote checks were not run", text)
+        self.assertIn("they did not pass", text)
+        # Assert positively on the layer line, not as a substring of the whole
+        # text: "local=PASS remote=SKIP" contains "PASS remote" spuriously.
+        self.assertNotIn("remote=PASS", layers)
+        self.assertNotIn("remote=WARN", layers)
+
+    def test_no_token_with_a_broken_local_layer_still_fails(self) -> None:
+        """Exit 0 is only for a clean local layer; a local FAIL still blocks."""
+        result, _ = self.run_doctor(token=None, profile=self.root / "missing.json")
+
+        self.assertEqual(result["local_status"], "FAIL")
+        self.assertFalse(result["local_ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.module.exit_code(result), 1)
+
+    def test_token_present_but_rejected_still_fails(self) -> None:
+        """The token-failure scenario stays a failure: present != valid."""
+        responses = self.base_responses()
+        responses[ENV_URL] = json_response({"message": "Bad credentials"}, status=401)
+
+        result, transport = self.run_doctor(responses=responses)
+
+        self.assertEqual(result["local_status"], "PASS")
+        self.assertEqual(result["remote_status"], "FAIL")
+        self.assertFalse(result["remote_ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.module.exit_code(result), 1)
+        # With a token the request is made: a skip here would hide a bad token.
+        self.assertEqual([url for _, url, _ in transport.calls], [ENV_URL])
+        self.assertEqual(self.check(result, "environment")["status"], "FAIL")
+        self.assertIn("401", self.check(result, "environment")["reason"])
+        self.assertEqual(self.check(result, "token")["status"], "PASS")
+        self.assertEqual(self.check(result, "token")["layer"], "remote")
 
     def test_invalid_repository_fails_without_network(self) -> None:
         transport = FakeTransport(self.base_responses())
@@ -529,6 +590,44 @@ class DoctorTests(unittest.TestCase):
         )
 
         self.assertFalse(result["ok"])
+        self.assertEqual(self.check(result, "repository")["status"], "FAIL")
+        self.assertEqual(transport.calls, [])
+
+    def test_invalid_repository_without_token_reports_local_only(self) -> None:
+        """A bad slug is a local failure; it is still readable with no token."""
+        transport = FakeTransport(self.base_responses())
+        result = self.module.run_doctor(
+            "not-a-repository",
+            ENVIRONMENT,
+            self.profile,
+            token=None,
+            token_env="GITHUB_TOKEN",
+            transport=transport,
+        )
+
+        self.assertEqual(result["local_status"], "FAIL")
+        self.assertEqual(result["remote_status"], "SKIP")
+        self.assertEqual(self.check(result, "repository")["layer"], "local")
+        self.assertEqual(transport.calls, [])
+
+    def test_invalid_repository_with_token_fails_the_remote_layer_closed(self) -> None:
+        """A token cannot rescue a slug no remote check can address."""
+        result, transport = self.run_doctor(responses=self.base_responses())
+        self.assertTrue(result["ok"])
+
+        transport = FakeTransport(self.base_responses())
+        result = self.module.run_doctor(
+            "not-a-repository",
+            ENVIRONMENT,
+            self.profile,
+            token=TOKEN,
+            token_env="GITHUB_TOKEN",
+            transport=transport,
+        )
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["remote_status"], "FAIL")
+        self.assertEqual(self.check(result, "remote-unaddressed")["status"], "FAIL")
         self.assertEqual(self.check(result, "repository")["status"], "FAIL")
         self.assertEqual(transport.calls, [])
 
@@ -618,6 +717,7 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("PASS profile:", text)
         self.assertIn("PASS environment:", text)
         self.assertIn("RESULT: PASS", text)
+        self.assertIn("LAYERS: local=PASS remote=PASS", text)
         self.assertNotIn(TOKEN, text)
 
     def build_consumer_tree(self) -> Path:
