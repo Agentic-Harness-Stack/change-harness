@@ -1618,6 +1618,58 @@ def _warnings(
     return warnings
 
 
+def _ceiling_raise_command(
+    args: argparse.Namespace,
+    profile_rel: str,
+    detection: Detection,
+) -> str | None:
+    """Return the one command that lifts an R0 ceiling, or None.
+
+    Every shipped risk map puts a file-changing plan in R1 and keeps R0 for
+    documentation-only changes, so a generated profile stamped ``R0`` cannot
+    select the tests phase at all: ``ch verify-profile --risk R1`` is refused
+    with "risk R1 exceeds autonomy ceiling R0" before any phase runs. A fresh
+    consumer therefore has no green path that does not start by editing the
+    profile by hand.
+
+    Bootstrap stays at R0 by default: raising a ceiling is the consumer's
+    decision, not a widening this script performs silently. What was missing
+    is the command that decision requires, printed where the operator already
+    looks. It is printed only for the default ceiling; an explicit
+    ``--autonomy R1`` already made the choice.
+    """
+
+    if args.autonomy != "R0":
+        return None
+    # The profile lives in the JSON file the consumer owns, so the portable
+    # step is the same stdlib call the next_commands list already uses: no
+    # harness checkout, no ``jq``, and it keeps the file LF-terminated UTF-8.
+    return (
+        f"python -c \"import json,pathlib;p=pathlib.Path('{profile_rel}');"
+        "d=json.loads(p.read_text(encoding='utf-8'));"
+        "d['autonomy_ceiling']='R1';"
+        "p.write_text(json.dumps(d,indent=2)+chr(10),encoding='utf-8',"
+        "newline='\\n')\""
+    )
+
+
+def _ceiling_step(
+    args: argparse.Namespace, profile_rel: str, detection: Detection
+) -> str | None:
+    """Explain the ceiling before the operator pastes the command."""
+
+    if args.autonomy != "R0":
+        return None
+    return (
+        "The generated profile records autonomy_ceiling R0, but every risk map puts "
+        "a file-changing plan in R1, so `ch verify-profile --risk R1` is refused "
+        "(risk R1 exceeds autonomy ceiling R0) until the ceiling is raised. "
+        "Rerun bootstrap with --autonomy R1 --reviewers <a,b>, or run the printed "
+        f"command that sets autonomy_ceiling to R1 in {profile_rel}. "
+        "The default is unchanged: R0 stays the ceiling until that choice is made."
+    )
+
+
 def _next_commands(
     args: argparse.Namespace,
     plans: Sequence[dict[str, Any]],
@@ -1625,6 +1677,8 @@ def _next_commands(
     root_mode: str,
     app_mode: str,
     detection: Detection,
+    *,
+    profile_preserved: bool = False,
 ) -> tuple[list[str], list[str]]:
     created_or_updated = [
         plan["path"]
@@ -1644,6 +1698,12 @@ def _next_commands(
         "git push",
         f"python -m json.tool {profile_rel}",
     ]
+    # Only a profile this run wrote can be the one the operator is being
+    # told to edit; a preserved profile is theirs and already reviewed.
+    if not profile_preserved:
+        raised_ceiling = _ceiling_raise_command(args, profile_rel, detection)
+        if raised_ceiling is not None:
+            commands.append(raised_ceiling)
     if _is_immutable_ref(args.ref):
         pinned = f"Reusable workflows are pinned to {args.ref} ({args.ref_source})."
     else:
@@ -1652,6 +1712,10 @@ def _next_commands(
             "with `--ref <audited-commit-sha>` before enforcing."
         )
     steps = [pinned]
+    if not profile_preserved:
+        ceiling_step = _ceiling_step(args, profile_rel, detection)
+        if ceiling_step is not None:
+            steps.append(ceiling_step)
     if args.author is None:
         steps.append(
             "Author is omitted from change-harness.yaml; the PR principal becomes the author at runtime, or set author explicitly."
@@ -1816,7 +1880,13 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         f"{counts['skip']} skip, {counts['unchanged']} unchanged"
     )
     next_commands, next_steps = _next_commands(
-        args, plans, profile_rel, root_mode, app_mode, detection
+        args,
+        plans,
+        profile_rel,
+        root_mode,
+        app_mode,
+        detection,
+        profile_preserved=profile_preserved,
     )
     # No scaffold command is prepended: bootstrap writes no scripts/ directory,
     # so ``python scripts/init_consumer_root.py`` could not run in a consumer
