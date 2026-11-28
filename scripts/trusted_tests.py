@@ -30,10 +30,31 @@ from trusted_evidence import parse_tests
 _RESULT_LINE = re.compile(
     r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)(?:\s+\.\.\..*)?$"
 )
+# A parameterised test announces its parameters between the id and the status:
+#
+#   test_x (mod.Cls.test_x) (module='tests.test_y') ... ok
+#
+# unittest prints ``str(self.params)`` there, so the shape is not restricted to
+# one parenthesised group and the contents may repeat the test id. The id is the
+# only contract the manifest cares about, so the tail is matched as a whole
+# instead of being rejected as ambiguous. See `_parameterised_id_match`.
+# The parameter list must be the whole tail before the status: a line that
+# keeps going after it (`... test_y (a.B.d) ... ok`) is two results glued
+# together, not one parameterised run.
+_PARAMETERISED_RESULT_LINE = re.compile(
+    r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)"
+    r"\s+(?P<params>(?:\([^()]*\)\s+)+)\.\.\.\s*\S[^.]*$"
+)
+_PARAMETER_GROUP = re.compile(r"\(([^()]*)\)")
 _RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in .*$", re.MULTILINE)
 _RESULT_LINE_WITH_SUFFIX = re.compile(
     r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)\s+\.\.\.\s*(?P<suffix>.*)$"
 )
+# A bare test id, the one thing that must never be read as a run status.
+# ASCII-only on purpose: ``str.isidentifier()`` accepts all scripts and the
+# words ``FAIL``/``ERROR``, so it cannot separate an id from a status word.
+_IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
+_TEST_ID_LINE = re.compile(rf"^{_IDENTIFIER}(?:\.{_IDENTIFIER})+$")
 # The final unittest status line ("OK", "OK (skipped=1)", "FAILED (errors=1)",
 # ...). Its single-token parenthesised form would otherwise look like a result
 # line and yield a malformed id, so it is recognised and skipped explicitly.
@@ -411,15 +432,43 @@ def run_setup_command(
     return record
 
 
+# ASCII-only identifier parts. ``str.isidentifier()`` accepts any script and the
+# words ``FAIL``/``ERROR``, so it cannot tell a dotted test id from the run
+# status word; a gate that has to separate the two needs one spelling.
+_IDENTIFIER_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
 def _valid_test_id(test_id: str) -> bool:
     parts = test_id.split(".")
-    return len(parts) >= 2 and all(part.isidentifier() for part in parts)
+    return len(parts) >= 2 and all(_IDENTIFIER_PART.match(part) for part in parts)
 
 
 def _looks_like_result_line(line: str) -> bool:
     if "(" not in line or ")" not in line or "..." not in line:
         return False
     return line.startswith(("test", "FAIL:", "ERROR:"))
+
+
+def _parameterised_id_match(line: str) -> re.Match[str] | None:
+    """The id of a parameterised result line, or ``None`` when it is ambiguous.
+
+    unittest prints ``test (mod.Cls.test) (params) ... ok``; a stale two-id
+    line prints ``test (mod.Cls.test) (mod.Cls.other) ... ok``. Both end in a
+    well-known status word, so the two are not told apart by the tail at all:
+    a parameter list never repeats an id that the manifest already knows, and a
+    second ``(a.B.c)`` group whose body is another dotted id is exactly the
+    stale shape the parser has always refused.
+    """
+
+    match = _PARAMETERISED_RESULT_LINE.match(line)
+    if match is None:
+        return None
+    # A parameter list is ``(key=value)`` or a literal; a second bare dotted id
+    # is the two-id shape that has always been refused.
+    for group in _PARAMETER_GROUP.findall(match.group("params")):
+        if _TEST_ID_LINE.match(group.strip()) is not None:
+            return None
+    return match
 
 
 def parse_verbose_test_ids(output: str) -> list[str]:
@@ -431,6 +480,8 @@ def parse_verbose_test_ids(output: str) -> list[str]:
         if _SUMMARY_LINE.match(line):
             continue
         match = _RESULT_LINE.match(line)
+        if match is None:
+            match = _parameterised_id_match(line)
         if match is None:
             if _looks_like_result_line(line):
                 raise TestOutputError(f"ambiguous unittest result line: {line!r}")

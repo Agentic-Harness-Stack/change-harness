@@ -23,6 +23,7 @@ from trusted_tests import (
     _pythonpath_entries,
     _refresh_gates_lock,
     _split_core_manifest,
+    _valid_test_id,
     _validate_deps_dir,
     build_expected_manifest,
     ensure_verbose,
@@ -148,6 +149,64 @@ class VerboseOutputParsingTests(unittest.TestCase):
 
         with self.assertRaises(TestOutputError):
             parse_verbose_test_ids(output)
+
+    def test_parameterised_result_line_yields_one_id(self) -> None:
+        # unittest prints str(self.params) between the id and the status. The
+        # parameter may itself look like a test id, which used to make the whole
+        # run unparseable: every PR then reported `trusted test evidence has no
+        # actual ids` regardless of what it changed (night board round 21).
+        output = (
+            "test_helpers_importers_are_importable_as_package_modules "
+            "(test_helpers_contract.HelpersContractTests."
+            "test_helpers_importers_are_importable_as_package_modules) "
+            "(module='tests.test_root_approval_upload') ... FAIL\n"
+            "test_ok (test_sample.SampleTests.test_ok) ... ok\n"
+            "Ran 2 tests in 0.1s\n\nFAILED (failures=1)\n"
+        )
+
+        self.assertEqual(
+            parse_verbose_test_ids(output),
+            [
+                "test_helpers_contract.HelpersContractTests."
+                "test_helpers_importers_are_importable_as_package_modules",
+                "test_sample.SampleTests.test_ok",
+            ],
+        )
+
+    def test_multiple_parameter_groups_yield_one_id(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_p (mod.Cls.test_p) (a=1) (b={'k': 2}) ... ok
+            Ran 1 test in 0.1s
+
+            OK
+            """
+        )
+
+        self.assertEqual(parse_verbose_test_ids(output), ["mod.Cls.test_p"])
+
+    def test_parameterised_line_cannot_hide_a_second_id(self) -> None:
+        # The parameterised form must not become a way to smuggle a second run
+        # onto one line: two results glued together keep failing closed.
+        output = "test_x (a.B.c) (p=1) ... test_y (a.B.d) ... ok\nRan 1 test in 0.1s\n"
+
+        with self.assertRaises(TestOutputError):
+            parse_verbose_test_ids(output)
+
+    def test_unclosed_parameter_group_fails_closed(self) -> None:
+        output = "test_x (a.B.c) (malformed ... ok\nRan 1 test in 0.1s\n"
+
+        with self.assertRaises(TestOutputError):
+            parse_verbose_test_ids(output)
+
+    def test_status_words_are_not_test_ids(self) -> None:
+        # ``str.isidentifier()`` says FAIL/ERROR are identifiers, so an id check
+        # built on it cannot separate a status word from a dotted id.
+        for word in ("FAIL", "ERROR", "ok", "skipped"):
+            with self.subTest(word=word):
+                self.assertFalse(_valid_test_id(word))
+        self.assertTrue(_valid_test_id("tests.test_trusted_tests"))
+        self.assertFalse(_valid_test_id("tests.test-trusted"))
 
     def test_ambiguous_result_line_fails_closed(self) -> None:
         output = (
