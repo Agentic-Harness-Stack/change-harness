@@ -70,7 +70,17 @@ elif [ -f pyproject.toml ]; then
       --target "$DEPS_DIR" .
   fi
 else
-  echo "No Python dependency manifest found; continuing without deps."
+  # No manifest is a normal state (a JSON-only consumer), but the caller still
+  # forwards DEPS_DIR as --deps-dir. Leaving it unset made the caller pass an
+  # empty string, which the consumer of this variable reads as "a path" and
+  # fails closed on. Declare the absence explicitly instead of relying on the
+  # caller to guess which of two meanings an empty value has.
+  echo "No Python dependency manifest found; declaring an empty dependency dir."
+  DEPS_DIR="${DEPS_DIR:-}"
+  if [ -n "${GITHUB_ENV:-}" ]; then
+    echo "DEPS_DIR=" >> "$GITHUB_ENV"
+  fi
+  echo "DEPS_DIR="
 fi
 
 # Fail closed, never skip silently: if a manifest exists but the

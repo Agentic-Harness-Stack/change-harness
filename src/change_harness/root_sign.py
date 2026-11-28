@@ -34,6 +34,7 @@ to the document, so tampering with either side is detectable without cosign.
 from __future__ import annotations
 
 import base64
+import binascii
 import ctypes
 import hashlib
 import json
@@ -84,10 +85,47 @@ def _text(value: object, name: str) -> str:
     return value
 
 
+_BASE64_ALPHABET = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\n\r \t"
+)
+
+# Ed25519 signatures are 64 bytes and public keys 32; a raw private key is 32
+# bytes of seed material. Any of these pasted as bare base64 in a signature or
+# key_id field is a leak even though the text contains no PEM marker.
+_PRIVATE_MATERIAL_LENGTHS = frozenset({32, 64})
+
+
+def _looks_like_bare_key_body(value: str) -> bool:
+    """True when ``value`` is only base64 characters and decodes to key bytes.
+
+    The PEM-marker check alone misses the common leak: copying the base64 body
+    out of a ``-----BEGIN PRIVATE KEY-----`` block. That text contains no
+    marker, so it passed. Decode it and look at the length instead - a private
+    seed is 32 bytes, an Ed25519 private key blob 64.
+    """
+
+    compact = "".join(value.split())
+    if len(compact) < 40 or len(compact) % 4 != 0:
+        return False
+    if any(char not in _BASE64_ALPHABET for char in compact):
+        return False
+    try:
+        padded = compact + "=" * (-len(compact) % 4)
+        decoded = base64.b64decode(padded, validate=True)
+    except (ValueError, binascii.Error):
+        return False
+    return len(decoded) in _PRIVATE_MATERIAL_LENGTHS
+
+
 def _reject_private_material(value: str, name: str) -> None:
     upper = value.upper()
     if "PRIVATE" in upper or "BEGIN " in upper:
         raise RootSignError(f"{name} must not contain private key material")
+    if _looks_like_bare_key_body(value):
+        raise RootSignError(
+            f"{name} looks like raw key material: it is pure base64 that decodes "
+            "to a key-sized blob"
+        )
 
 
 def _signer_value(signer: Signer, payload: bytes) -> str:
