@@ -8,7 +8,7 @@
 >
 > v0.1 只支持 **GitHub.com**。v0.1 已实现 split trusted verifier、App-owned required verdict、cosign 签名的 evidence/permit/report，以及独立 merger 自动合并。Ledger 仍是 per-run；GitLab/Gerrit 和 merge_group 属于 post-v0.1。
 >
-> red mode 的含义是：L5 自治、无逐 PR 人工审批、无阻塞式上线门禁、solo 1-of-1 离线根密钥。请只在随时能从零重建的仓库上使用。密钥丢失可能不可恢复。App 可能持有 `contents: write` 并能 push；防护依赖 ruleset 和审计。LLM reviewer 仍可能被 prompt injection；最终 verdict 必须由机器检查承载。
+> red mode 的含义是：自治运行（当前 v0.1 仅 R0 自动合并）、无逐 PR 人工审批、无阻塞式上线门禁、solo 1-of-1 离线根密钥。请只在随时能从零重建的仓库上使用。密钥丢失可能不可恢复。App 可能持有 `contents: write` 并能 push；防护依赖 ruleset 和审计。LLM reviewer 仍可能被 prompt injection；最终 verdict 必须由机器检查承载。
 
 ## 为什么需要它
 
@@ -79,7 +79,7 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | RFC、威胁模型、C0/root 设计、review findings | 已写 |
 | contract/evidence/permit/decision/receipt/root-approval JSON Schema | 已写 |
 | `ch verify` 结构报告（head/tree/digest/tests） | 可用 |
-| `ch why`、`ch observe` | 未实现 |
+| `ch why`、`ch observe` | 可用：只读决策审计；`why` 解释单次决策，`observe` 导出仓库决策轨迹；二者都不授权合并 |
 | cosign evidence/permit/report 验证 | 可用 |
 | Schema/verifier/report/ledger 测试、CI | 可用 |
 | GitHub App 安装与 check-run 写入 | 已用 adjudicator app 验证 |
@@ -98,7 +98,7 @@ Change Harness 用这些原生机制作为执行底座，补上缺失的授权�
 | GitHub ref permit ledger、append-only receipts | 未实现；当前 per-run local ledger |
 | zeren / doc-harness 试点、自动合并 | 未开始 |
 
-**v0.1 目标**：GitHub.com、L5 全风险自动合并（R0-R3）、C0 仅 root、无自动 deploy/release、实验性 red mode、无阻塞式上线门禁。
+**v0.1 范围**：GitHub.com，仅 R0 自动合并收敛；C0 仅 root；R1-R3 需评审 quorum 与独立证明后才启用；无自动 deploy/release；实验性 red mode；无阻塞式上线门禁。
 
 **v0.1 不做**：GitLab/Gerrit 实现、自动 deploy/release、dashboard、多租户 SaaS、自定义 crypto/signing、自定义 merge queue。
 
@@ -142,7 +142,7 @@ profiles/    验证 profile
 
 ## 参与方式
 
-这是设计阶段，还没有安装路径。最有价值的参与方式是读 RFC 和 review findings，然后挑战威胁模型。
+这是设计阶段，但已有安装路径：`python3.12 -m venv .venv` → `python -m pip install -e .` → `ch --help`（详见 [install.md](docs/operations/install.md)）。执行门禁仍是预览态（仅 R0 自动合并）。最有价值的参与方式是读 RFC 和 review findings，然后挑战威胁模型。
 
 欢迎报这些 issue：
 

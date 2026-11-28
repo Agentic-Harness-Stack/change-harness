@@ -163,8 +163,10 @@ make install    # python3 -m pip install -e ".[test]"
 make test       # install, then run the full stdlib unittest suite
 make runtime    # install, then run tests.test_runtime
 make validate   # install, then run tests.test_schemas
-make lint       # dependency-free compileall over src, tests, scripts
-make type       # dependency-free compile check; no type checker pinned
+make check      # dependency-free compileall over src tests scripts gate tools
+make lint       # ruff over src/change_harness (requires: python -m pip install ruff)
+make type       # mypy --config-file mypy.ini (requires: python -m pip install mypy;
+                #   reports the errors recorded in that baseline, so it can exit non-zero)
 ```
 
 On Windows or when only `python` is on `PATH`, override the interpreter:
@@ -187,7 +189,10 @@ make install INSTALL_ARGS=--no-build-isolation
   interpreter that runs the command. Activate the virtual environment, or run
   `python -m pip install -e .` with the same interpreter as `ch`.
 - **`ch` is not found**: the virtual environment is not active. Use the absolute
-  `<venv>/bin/ch` path, or run `python -m change_harness.cli --help`.
+  `<venv>/bin/ch` path, or run `python -m change_harness.cli --help`. That last
+  command only works if the package is importable in the running interpreter, so
+  check it first: `python -c "import change_harness"`; if that fails, run
+  `python -m pip install -e .` with the same interpreter.
 - **`requires-python` error**: `python3` is older than 3.12. Check
   `python3 --version`, install 3.12, and recreate the virtual environment.
 - **`pip` installs elsewhere**: run `python -m pip` rather than a bare `pip` so

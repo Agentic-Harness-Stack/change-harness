@@ -179,7 +179,7 @@ pip install .
 ch --help
 ```
 
-For development, `pip install -e .` then `make test`. The Makefile uses `python3` when present and falls back to `python`; tests spawn `sys.executable`, so they work on hosts without a `python` shim. CI runs the full suite on Python 3.12 and on 3.11.
+For development, `pip install -e .` then `make test`. The Makefile uses `python3` when present and falls back to `python`; tests spawn `sys.executable`, so they work on hosts without a `python` shim. CI runs the full suite on Python 3.12, plus a Python 3.11 job that runs the suite from source (`PYTHONPATH=src`, no `pip install`). 3.11 is observed, not supported: `pip install` rejects the package below 3.12.
 
 ## Repository layout
 
@@ -222,7 +222,7 @@ profiles/    verification profiles
 
 ## Evaluate and contribute
 
-This is design-stage. There is no install path yet. The useful evaluation path is to read the RFC and review findings, then challenge the threat model.
+This is design-stage, but there is an install path: `python -m venv .venv && pip install -e .` then `ch --help` (see [Install](#install) above and `docs/operations/install.md`). The enforcement path is preview-only (R0 auto-merge containment); the useful evaluation path is to read the RFC and review findings, then challenge the threat model.
 
 Good issues:
 
