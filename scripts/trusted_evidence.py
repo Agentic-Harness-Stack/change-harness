@@ -48,6 +48,10 @@ SUBJECT_EVIDENCE_SCHEMA = "change-harness/subject-evidence/v0.1"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _PATCH_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _STATUS_RE = re.compile(r"^[ACDMRTUXB](?:\d+)?$")
+# Mirrors `scripts/subject_evidence.BASELINE_MODES`. `given` keeps the legacy
+# contract (base_sha == requested base); `merge-base` lets base_sha be the
+# merge-base while `base_input_sha` still has to name the requested base.
+_SUBJECT_BASELINES = frozenset({"given", "merge-base"})
 
 
 def subject_evidence_required(environ: dict[str, str] | None = None) -> bool:
@@ -80,14 +84,29 @@ def subject_paths(files: object) -> list[str]:
 
 
 def validate_subject_evidence(subject: object, *, base: str, head: str) -> list[str]:
-    """Validate keyless subject evidence before it replaces git diff/fetch."""
+    """Validate keyless subject evidence before it replaces git diff/fetch.
+
+    ``base`` is the commit the caller asked for, so it must match the evidence's
+    recorded input. The evidence's ``base_sha`` is the baseline the diff was
+    taken against and may be a merge-base, so it is only compared to ``base``
+    when the artifact declares the legacy ``given`` baseline.
+    """
 
     errors: list[str] = []
     if not isinstance(subject, dict):
         return ["subject evidence is not a JSON object"]
     if "schema" in subject and subject.get("schema") != SUBJECT_EVIDENCE_SCHEMA:
         errors.append("subject evidence schema mismatch")
-    if subject.get("base_sha") != base:
+    baseline = subject.get("baseline")
+    base_input = subject.get("base_input_sha")
+    if base_input is not None:
+        if baseline not in _SUBJECT_BASELINES:
+            errors.append("subject evidence baseline is invalid")
+        elif base_input != base:
+            errors.append("subject evidence base input mismatch")
+        elif baseline == "given" and subject.get("base_sha") != base_input:
+            errors.append("subject evidence base mismatch")
+    elif subject.get("base_sha") != base:
         errors.append("subject evidence base mismatch")
     if subject.get("head_sha") != head:
         errors.append("subject evidence head mismatch")

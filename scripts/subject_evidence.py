@@ -2,9 +2,9 @@
 """Compute deterministic subject evidence without checking out PR code.
 
 This script runs only read-only git plumbing commands (``rev-parse``,
-``diff``). It never checks out, resets, fetches, or mutates the working tree, so
-a keyless job can compute the PR subject while a secret-bearing verify job only
-consumes the resulting JSON artifact.
+``diff``, ``merge-base``). It never checks out, resets, fetches, or mutates the
+working tree, so a keyless job can compute the PR subject while a secret-bearing
+verify job only consumes the resulting JSON artifact.
 
 The output is deliberately free of timestamps, environment values, absolute
 paths, and credentials so identical commits produce byte-identical evidence.
@@ -27,6 +27,16 @@ VERSION = "0.1"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _STATUS_RE = re.compile(r"^[ACDMRTUXB](?:\d+)?$")
 _TWO_PATH_STATUSES = frozenset("RC")
+
+# How ``--base`` is interpreted before the diff is computed:
+#
+# ``given``      diff ``base head`` -- use the base commit exactly as passed.
+# ``merge-base`` diff ``merge-base(base, head) head``. This matches what GitHub
+#                reports as ``pulls/N.changed_files`` (``base...head``) and what
+#                the PR actually changes, regardless of how far ``base`` has
+#                moved since the PR was opened.
+BASELINE_MODES = ("given", "merge-base")
+DEFAULT_BASELINE = "given"
 
 
 class SubjectEvidenceError(RuntimeError):
@@ -125,8 +135,55 @@ def _patch(repo: Path, base: str, head: str) -> bytes:
     return _git(repo, "diff", "--binary", "--no-ext-diff", base, head)
 
 
-def build_subject_evidence(repo: Path | str, base: str, head: str) -> dict:
+def resolve_baseline(
+    repo: Path | str, base: str, head: str, mode: str, base_sha: str | None = None
+) -> str:
+    """Return the commit the diff must be taken against, or fail closed.
+
+    ``mode="given"`` returns ``base`` itself (legacy behaviour).
+    ``mode="merge-base"`` returns ``git merge-base base head`` so only the PR's
+    own commits count.
+
+    ``base_sha`` is the already-resolved commit id for ``base``. Callers that
+    have just run :func:`resolve_commit` pass it so this function does not
+    resolve ``base`` a second time; callers that have not may omit it.
+
+    A merge-base that cannot be resolved is an error, never a silent fallback to
+    ``base``: falling back would silently reintroduce the stale-base over-count
+    this mode exists to remove.
+    """
+
+    if mode not in BASELINE_MODES:
+        raise SubjectEvidenceError(f"unknown baseline mode: {mode!r}")
+    repo_path = Path(repo)
+    if base_sha is None:
+        base_sha = resolve_commit(repo_path, base)
+    elif not _SHA_RE.fullmatch(base_sha):
+        raise SubjectEvidenceError(f"not a commit: {base_sha!r}")
+    if mode == "given":
+        return base_sha
+    head_sha = resolve_commit(repo_path, head)
+    raw = _git(repo_path, "merge-base", base_sha, head_sha)
+    value = raw.decode("ascii", "replace").strip()
+    if not _SHA_RE.fullmatch(value):
+        raise SubjectEvidenceError(
+            f"no merge-base for {base_sha} and {head_sha}: {value!r}"
+        )
+    kind = _git(repo_path, "cat-file", "-t", value).decode("ascii", "replace").strip()
+    if kind != "commit":
+        raise SubjectEvidenceError(f"merge-base is not a commit: {value}")
+    return value
+
+
+def build_subject_evidence(
+    repo: Path | str, base: str, head: str, baseline: str = DEFAULT_BASELINE
+) -> dict:
     """Return deterministic subject evidence for ``base..head``.
+
+    ``baseline`` selects the diff baseline (see :func:`resolve_baseline`). The
+    returned ``base_sha`` is the resolved baseline commit and ``base_input_sha``
+    records the commit that was asked for, so a consumer can check both facts
+    separately.
 
     The returned mapping contains only commit/tree ids, the binary patch digest,
     NUL-safe file records, and command metadata. It carries no secrets and does
@@ -134,7 +191,9 @@ def build_subject_evidence(repo: Path | str, base: str, head: str) -> dict:
     """
 
     repo_path = Path(repo)
-    base_sha = resolve_commit(repo_path, base)
+    base_input_sha = resolve_commit(repo_path, base)
+    # ``base`` was just resolved; reuse it instead of resolving it twice.
+    base_sha = resolve_baseline(repo_path, base, head, baseline, base_sha=base_input_sha)
     head_sha = resolve_commit(repo_path, head)
     tree_sha = resolve_tree(repo_path, head_sha)
     files = parse_name_status(_name_status(repo_path, base_sha, head_sha))
@@ -143,6 +202,8 @@ def build_subject_evidence(repo: Path | str, base: str, head: str) -> dict:
     ).hexdigest()
     return {
         "schema": SCHEMA,
+        "baseline": baseline,
+        "base_input_sha": base_input_sha,
         "base_sha": base_sha,
         "head_sha": head_sha,
         "tree_sha": tree_sha,
@@ -151,6 +212,7 @@ def build_subject_evidence(repo: Path | str, base: str, head: str) -> dict:
         "command": {
             "tool": TOOL,
             "version": VERSION,
+            "baseline": baseline,
             "patch": [
                 "git",
                 "diff",
@@ -179,10 +241,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument(
+        "--baseline",
+        choices=BASELINE_MODES,
+        default=DEFAULT_BASELINE,
+        help=(
+            "diff baseline: 'given' uses --base as-is (legacy); 'merge-base' "
+            "diffs merge-base(base, head)..head, matching the GitHub API's "
+            "base...head changed_files count"
+        ),
+    )
     args = parser.parse_args(argv)
 
     try:
-        evidence = build_subject_evidence(args.repo, args.base, args.head)
+        evidence = build_subject_evidence(
+            args.repo, args.base, args.head, args.baseline
+        )
         payload = (json.dumps(evidence, indent=2, sort_keys=True) + "\n").encode("utf-8")
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_bytes(payload)
