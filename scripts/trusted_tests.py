@@ -99,12 +99,24 @@ def ensure_verbose(command: str) -> str:
     return shlex.join(argv)
 
 
-def _child_env(pythonpath_entries: list[Path]) -> dict[str, str]:
+def _child_env(
+    pythonpath_entries: list[Path], deps_dir: Path | None = None
+) -> dict[str, str]:
     """Build a minimal environment for the trusted test subprocess.
 
     Only allowlisted variables are inherited so GitHub/Actions/Runner secrets
     and arbitrary parent variables never reach PR-controlled test code. The
     import path is supplied explicitly through ``PYTHONPATH``.
+
+    ``deps_dir`` also contributes its ``bin`` directory to ``PATH``. An
+    isolated install puts its console scripts there (``pip install --target``
+    writes ``<target>/bin/ch``), and nothing else ever looked: the suite shells
+    out to ``ruff`` by name and probes ``sysconfig`` for the ``ch`` launcher, so
+    both saw nothing and skipped. A skip counts as a failure under the
+    zero-skip rule, which turned "the dependencies were installed somewhere
+    else" into "every pull request is red". Only the caller's own dependency
+    directory is added, so this grants the tests nothing a pinned dependency
+    could not already do.
     """
 
     env = {
@@ -113,6 +125,13 @@ def _child_env(pythonpath_entries: list[Path]) -> dict[str, str]:
         if key.upper() in _ENV_ALLOWLIST
     }
     env["PYTHONPATH"] = os.pathsep.join(str(entry) for entry in pythonpath_entries)
+    if deps_dir is not None:
+        bin_dir = deps_dir / "bin"
+        if bin_dir.is_dir():
+            existing = env.get("PATH", "")
+            env["PATH"] = (
+                str(bin_dir) + os.pathsep + existing if existing else str(bin_dir)
+            )
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONHASHSEED"] = "0"
@@ -810,7 +829,7 @@ def run_trusted_tests(
             setup_evidence = run_setup_command(
                 setup,
                 cwd=worktree,
-                env=_child_env(pythonpath_entries),
+                env=_child_env(pythonpath_entries, resolved_deps),
                 timeout=setup_timeout,
             )
             if setup_evidence is not None and not setup_evidence["ok"]:
@@ -878,7 +897,7 @@ def run_trusted_tests(
                 encoding="utf-8",
                 errors="replace",
                 timeout=timeout,
-                env=_child_env(pythonpath_entries),
+                env=_child_env(pythonpath_entries, resolved_deps),
             )
             output = result.stdout + result.stderr
             counts = parse_tests(output, result.returncode)

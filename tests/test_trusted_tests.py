@@ -18,6 +18,7 @@ from change_harness.test_manifest import ManifestError, TestManifest, manifest_d
 from trusted_tests import (
     TestOutputError,
     TrustedTestsError,
+    _child_env,
     _core_id_command,
     _normalize_setup,
     _pythonpath_entries,
@@ -245,6 +246,36 @@ class ExpectedManifestTests(unittest.TestCase):
             build_expected_manifest(outside, root=repo)
 
         self.assertIn("escapes root", str(raised.exception))
+
+
+class ChildEnvTests(unittest.TestCase):
+    def test_deps_bin_joins_path_so_console_scripts_are_found(self) -> None:
+        """An isolated install exposes its console scripts through PATH only.
+
+        `pip install --target` writes `ch`/`ruff` into `<target>/bin`; reading
+        `sysconfig` or `which` without that directory saw neither, both tests
+        skipped, and the zero-skip rule failed every pull request.
+        """
+
+        with tempfile.TemporaryDirectory() as tmp:
+            deps = Path(tmp)
+            (deps / "bin").mkdir()
+            env = _child_env([Path("src")], deps)
+
+            entries = env["PATH"].split(os.pathsep)
+
+            self.assertEqual(entries[0], str(deps / "bin"))
+
+    def test_deps_without_bin_leaves_path_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = _child_env([Path("src")], Path(tmp))
+
+            self.assertNotIn(str(Path(tmp)), env.get("PATH", ""))
+
+    def test_no_deps_dir_keeps_the_stock_path(self) -> None:
+        env = _child_env([Path("src")])
+
+        self.assertEqual(env.get("PATH", ""), os.environ.get("PATH", ""))
 
 
 class TrustedTestsRunTests(unittest.TestCase):
