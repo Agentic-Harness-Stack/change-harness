@@ -15,9 +15,34 @@ permissions:
   pull-requests: read
   checks: write
 
+# A verdict exists to admit ONE pull request. `workflow_run` delivers every
+# completed `evidence` run, and `evidence` also runs for events that carry no
+# pull request: `pull_request` fires on `opened` (a draft PR), and a run for a
+# branch whose PR has since been closed still arrives with an EMPTY
+# `pull_requests` array. GitHub does not guarantee a non-empty `pull_requests`,
+# so it must not be read as an input to PR resolution - it is an input that
+# must be verified.
+#
+# Every job below therefore requires the same fact: the audited run names a
+# pull request. Without it there is nothing to admit, and the correct outcome
+# is to do nothing - no checkout, no artifacts, no check run. Failing instead
+# is wrong in both directions: it leaves an unconsumable red
+# `change-harness/verdict` on the commit the workflow file resolves to (main),
+# and it invites someone to make the check green by loosening the
+# authorization step.
+#
+#   verdict applies  <=>  workflow_run.conclusion == 'success'
+#                     AND  pull_requests[0].number exists
+#
+# `verify :: Resolve PR authorization` still re-reads the same event field and
+# still refuses when it is absent (fail closed on malformed input); this guard
+# only turns the "no PR" case from red into silent.
+
 jobs:
   inspect:
-    if: github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0].number != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -69,6 +94,9 @@ jobs:
           if-no-files-found: error
 
   test:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0].number != ''
     runs-on: ubuntu-latest
     outputs:
       risk: ${{ steps.verify_inputs.outputs.risk }}
@@ -123,8 +151,18 @@ jobs:
           BASE: ${{ github.event.workflow_run.pull_requests[0].base.sha }}
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
           PYTHONPATH: src
+          DEPS: ${{ runner.temp }}/trusted-deps
         run: |
-          python3 scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --test-command "python3 -P -m unittest discover -s tests"
+          # The hidden suite runs with ``-S``, so third-party packages are only
+          # visible through an explicit path. Install this checkout's declared
+          # test dependencies into a prefix (which still honours PEP 517 build
+          # requirements from the network) and pass that prefix as --deps-dir;
+          # --deps-dir is scoped by the test runner to the main checkout, so the
+          # head tree can never point it somewhere else. Without this the suite
+          # reports the PyNaCl-gated tests as skipped, which the gate reads as a
+          # skipped run rather than an unevaluable environment.
+          python3 -m pip install --quiet --disable-pip-version-check --no-input --target "$DEPS" ".[test]"
+          python3 scripts/trusted_tests.py --base "$BASE" --head "$HEAD" --out "$RUNNER_TEMP/trusted-tests.json" --timeout 900 --deps-dir "$DEPS" --test-command "python3 -P -m unittest discover -s tests"
       - name: Run main-controlled admission tests (no keys)
         env:
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
@@ -200,7 +238,9 @@ jobs:
 
   verify:
     needs: [inspect, test]
-    if: github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0].number != ''
     runs-on: ubuntu-latest
     environment: admission
     outputs:
@@ -421,7 +461,9 @@ jobs:
 
   merge:
     needs: verify
-    if: github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.pull_requests[0].number != ''
     runs-on: ubuntu-latest
     environment: admission
     permissions:

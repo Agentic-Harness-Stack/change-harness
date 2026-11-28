@@ -1,0 +1,144 @@
+"""verdict must not run for an evidence run that names no pull request.
+
+Background (2026-11-27): ``.github/workflows/verdict.yml`` triggers on
+``workflow_run`` and takes the subject of a verdict from
+``github.event.workflow_run.pull_requests[0]``. GitHub delivers *every*
+completed ``evidence`` run, and an ``evidence`` run for an event with no pull
+request (a draft ``pull_request`` run whose PR was closed, for example) carries
+``pull_requests: []``. In that state every subject field is the empty string,
+so:
+
+* ``test`` ran anyway, and ``git diff "" ""`` produced a *plausible* subject
+  bound to an arbitrary range instead of failing; and
+* ``verify`` refused with ``no PR associated with run`` after a full test run,
+  leaving a red ``change-harness/verdict`` check with no PR that could ever
+  consume it.
+
+Both are the same defect: "there is no PR" was treated as a value to compute
+with instead of a fact to check first. These tests pin the fix at the YAML
+level, statically and offline: the guard must exist, must be on *every* job
+that would otherwise read PR-scoped data or publish a check, and must not be
+written backwards (a guard that is true when the PR is *missing* would be worse
+than no guard at all).
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+WORKFLOW = REPO / ".github" / "workflows" / "verdict.yml"
+
+# Jobs that either read the audited run's PR-scoped identity or publish a check
+# run. All four must carry the guard: `merge` has no steps that read the PR, but
+# it consumes `needs.verify.outputs.pr`, so a missing PR there is a merge with an
+# empty target - exactly the class of defect this file exists to prevent.
+GUARDED_JOBS = ("inspect", "test", "verify", "merge")
+
+PR_NUMBER = "github.event.workflow_run.pull_requests[0].number"
+CONCLUSION = "github.event.workflow_run.conclusion"
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _job_blocks(text: str) -> dict[str, list[str]]:
+    """Split the ``jobs:`` mapping into ``{job name: lines}`` by indentation.
+
+    A dependency-free reader: the repository deliberately has no PyYAML
+    requirement, and job names here are the only structure this test needs.
+    """
+    lines = text.splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if line.rstrip() == "jobs:")
+    except StopIteration:  # pragma: no cover - a workflow without jobs is broken
+        raise AssertionError("verdict.yml has no jobs:")
+
+    blocks: dict[str, list[str]] = {}
+    name: str | None = None
+    for line in lines[start + 1:]:
+        stripped = line.strip()
+        if stripped and _indent(line) == 2 and stripped.endswith(":"):
+            name = stripped[:-1].strip()
+            blocks[name] = [line]
+            continue
+        if stripped and _indent(line) <= 2 and not stripped.startswith("#"):
+            # Back to top level: another top-level mapping key.
+            name = None
+            continue
+        if name is not None:
+            blocks[name].append(line)
+    return blocks
+
+
+def _job_if(block: list[str]) -> str:
+    """Return the job-level ``if:`` expression as one logical line."""
+    for index, line in enumerate(block):
+        if _indent(line) == 4 and line.strip().startswith("if:"):
+            inline = line.split("if:", 1)[1].strip()
+            if inline not in ("|", ">", "|-", ">-", "|+", ">+"):
+                return inline
+            collected: list[str] = []
+            for follow in block[index + 1:]:
+                if _indent(follow) <= 4:
+                    break
+                collected.append(follow.strip())
+            return " ".join(collected)
+    return ""
+
+
+class VerdictRequiresPullRequestTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.text = WORKFLOW.read_text(encoding="utf-8")
+        self.jobs = _job_blocks(self.text)
+
+    def test_every_job_is_guarded_on_a_present_pull_request(self) -> None:
+        self.assertEqual(sorted(self.jobs), sorted(GUARDED_JOBS))
+        for job in GUARDED_JOBS:
+            with self.subTest(job=job):
+                condition = _job_if(self.jobs[job])
+                self.assertTrue(condition, f"{job} has no job-level if:")
+                self.assertIn(PR_NUMBER, condition)
+                # Requiring the run to have succeeded is the separate, older
+                # contract; the PR guard is additive and must not replace it.
+                self.assertIn(CONCLUSION, condition)
+                self.assertIn("'success'", condition)
+
+    def test_guard_is_not_inverted(self) -> None:
+        """``== ''`` / ``!`` would let exactly the runs we must skip through."""
+        for job in GUARDED_JOBS:
+            with self.subTest(job=job):
+                condition = _job_if(self.jobs[job])
+                self.assertNotIn("== ''", condition)
+                self.assertNotIn('== ""', condition)
+                self.assertNotIn("!", condition.replace("!=", ""))
+
+    def test_subject_steps_cannot_run_with_empty_base_or_head(self) -> None:
+        """Belt and braces: the guard is job-level, the step is the last line."""
+        block = "\n".join(self.jobs["test"])
+        for env_name in ("BASE", "HEAD"):
+            self.assertRegex(
+                block,
+                rf'\[ -z "\${env_name}" \]',
+                f"test job must still fail closed when {env_name} is empty",
+            )
+
+    def test_no_unguarded_job_reads_pr_scoped_event_fields(self) -> None:
+        """A new job that reads pull_requests[0] must also be added to the guard."""
+        for job, block in self.jobs.items():
+            body = "\n".join(block)
+            if "workflow_run.pull_requests[0]" in body:
+                with self.subTest(job=job):
+                    self.assertIn(
+                        PR_NUMBER,
+                        _job_if(block),
+                        f"job {job} reads the PR number but is not guarded",
+                    )
+
+
+if __name__ == "__main__":
+    unittest.main()
