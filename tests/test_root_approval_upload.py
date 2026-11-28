@@ -474,3 +474,33 @@ class FailClosedInvariantTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BundleNameAgreementTests(unittest.TestCase):
+    """The file `ch root sign` writes must be the file `upload-approval` reads.
+
+    Measured before this test existed: `root_sign.default_bundle_path` returns
+    `root-approval.bundle` (it strips `.json` before appending `.bundle`), while
+    the upload path looked for `root-approval.json.bundle`. Both halves shipped
+    in the same change and no test compared them, so the owner's freshly signed
+    sidecar was simply not found.
+    """
+
+    def test_sign_and_upload_agree_on_the_sidecar_name(self) -> None:
+        from change_harness import root_approval_upload as upload_module
+        from change_harness.root_sign import default_bundle_path
+
+        document = Path(upload_module.DOCUMENT_NAME)
+        self.assertEqual(
+            default_bundle_path(document).name,
+            upload_module.BUNDLE_NAME,
+            "`ch root sign` and `ch root upload-approval` must agree on the "
+            "default sidecar name, or the approval the owner just signed is "
+            "invisible to the upload",
+        )
+
+    def test_the_workflow_artifact_name_is_unchanged(self) -> None:
+        # The alignment must not move the name the workflow downloads by.
+        from change_harness import root_approval_upload as upload_module
+
+        self.assertEqual(upload_module.ARTIFACT_NAME, "root-approval")

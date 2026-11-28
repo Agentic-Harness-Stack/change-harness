@@ -1,6 +1,6 @@
-"""Put the C0 root approval where the verdict run can read it (ADR 0013 §6).
+"""Put the C0 root approval where the verdict run can read it (ADR 0013 鎼?).
 
-ADR 0013 §4b/§6 fixes *what* the verdict job reads: the ``root-approval``
+ADR 0013 鎼?b/鎼? fixes *what* the verdict job reads: the ``root-approval``
 artifact of its own ``workflow_run`` execution, downloaded by name. It never
 fixed *how* those two files get there, and ``workflow_run`` cannot write to the
 audited run's artifact set. This module is the missing half.
@@ -15,7 +15,7 @@ be convenient:
   and a new digest pin -- more moving parts than the thing it carries.
 * **No new ref namespace.** ``refs/heads/change-approval/<pr>`` (alternative B)
   is the first place an agent with branch-write rights could try to place bytes,
-  which is exactly why ADR 0013 §7 rejected it.
+  which is exactly why ADR 0013 鎼? rejected it.
 
 So the owner starts **the verdict workflow itself** with ``workflow_dispatch``
 and the PR number, and passes the two files in that run's ``inputs``. The
@@ -39,12 +39,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import root_sign
 from .root_approval import DOCUMENT_NAME, RootApprovalError, read_document
 
 #: The artifact name ``verdict.yml`` downloads for a C0 change, and the name the
 #: upload path mints. One string, two files, both halves required.
 ARTIFACT_NAME = "root-approval"
-BUNDLE_NAME = DOCUMENT_NAME + ".bundle"
+# The sidecar name comes from the signer, not from string concatenation:
+# `ch root sign` writes ``<document-without-.json>.bundle`` because it strips
+# the suffix first, so a locally built name pointed at a different file than
+# the one the owner had just produced. The artifact keeps its fixed name
+# because the workflow downloads by name.
+BUNDLE_NAME = root_sign.default_bundle_path(Path(DOCUMENT_NAME)).name
 #: The workflow that both uploads and consumes the pair. It is the only file
 #: allowed to touch it, so there is one writer and one reader.
 VERDICT_WORKFLOW = "verdict.yml"

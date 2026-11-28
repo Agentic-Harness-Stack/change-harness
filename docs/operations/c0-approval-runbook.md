@@ -1,0 +1,387 @@
+# C0 root-approval runbook: build, sign, upload
+
+Audience: the root key holder (owner). This is the only person who can run
+steps 3 and 4. Everything else an operator, or an agent, may run.
+
+What this covers: the path described in ADR 0013 §6 and its addendum, from an
+open C0 pull request to a green `verdict` run that consumed a real
+`root-approval` artifact.
+
+What this does not cover: the C0 *policy*, the classifier, or the verifier
+itself. Those are code, not procedure. Read ADR 0013 first; this document
+assumes it.
+
+Verified against: `origin/main` at `3f554b9`, 2026-11-28. Re-check
+`git log -1 --oneline` before trusting any command below.
+
+---
+
+## 0. Roles: who may run what
+
+| Step | Who | Why it cannot be delegated |
+|---|---|---|
+| 1 Resolve PR shas | anyone | read-only git |
+| 2 Build the unsigned document | anyone | reads git, writes one local file, holds no key |
+| 3 **Sign** | **owner only** | needs the offline private key and an interactive terminal |
+| 4 Verify locally | anyone | uses only the public key |
+| 5 Inspect the dispatch request | anyone | `--print-plan` calls nothing |
+| 6 Send the dispatch | owner, or an operator holding a `repo`-scoped token | writes to the repo via the GitHub API |
+| 7 Confirm the run and its artifact | anyone | read-only |
+
+The line that matters is step 3. `ch root sign` refuses to run when stdin is
+not a terminal, and there is deliberately no `--yes` flag. An agent that tries
+it gets:
+
+```
+refused: refusing to sign: stdin is not a terminal (this command requires an
+interactive ceremony; there is no --yes bypass)
+```
+
+That refusal is the control working. Do not work around it. A signature any
+agent can produce is not an approval.
+
+---
+
+## 1. Resolve the exact PR head and its base
+
+Run from a normal clone. The approval binds a commit, so the checkout must be a
+disposable worktree at that commit, never a moving branch.
+
+```powershell
+$env:HTTPS_PROXY="http://127.0.0.1:9676"; $env:HTTP_PROXY="http://127.0.0.1:9676"
+$PR = <PR_NUMBER>
+cd D:\project\change-harness
+git fetch origin --prune
+git fetch origin "refs/pull/$PR/head:refs/remotes/pr/$PR"
+git worktree add --detach D:\project\approve\pr$PR "refs/remotes/pr/$PR"
+cd D:\project\approve\pr$PR
+$HEAD = git rev-parse HEAD
+$BASE = git merge-base HEAD origin/main
+"HEAD=$HEAD"; "BASE=$BASE"
+```
+
+Success looks like two 40-character hashes. `$HEAD` must equal the value
+`git rev-parse "refs/remotes/pr/$PR"` printed a moment ago.
+
+Common failures:
+
+| Output | Meaning |
+|---|---|
+| `fatal: couldn't find remote ref refs/pull/N/head` | PR is closed, or you are on a fork with a different number |
+| `Recv failure: Connection was reset` | the proxy env vars are missing in this shell |
+| `$BASE` equals `$HEAD` | main has not moved past this PR: the merge base is the head itself. The builder accepts this only when you pass `--main $BASE` (see step 2) |
+
+**The builder refuses a base that is not the merge base with `--main`.** If main
+has moved past the PR, `merge-base HEAD origin/main` is the *real* base and the
+verifier recomputes against exactly that, so the value above is correct as-is.
+
+---
+
+## 2. Build the unsigned document
+
+```powershell
+$env:PYTHONUTF8="1"
+python scripts\build_root_approval.py `
+  --repo <OWNER/REPO> `
+  --base $BASE --head $HEAD `
+  --base-repo . `
+  --gates root/gates.lock `
+  --revocations root/revocations.json `
+  --key-id <ROOT_KEY_ID> `
+  --ttl 86400 `
+  --out D:\project\approve\pr$PR\root-approval.json
+```
+
+`--out` must end in `root-approval.json`. The builder refuses any other name,
+because `ch root sign` records the file name and the verifier compares it.
+
+`--key-id` must match the `key_id:` field of the trustee block in
+`root/trustees.yaml`, not the trustee `id`. Getting this wrong produces a
+document that fails on `root_key_id` much later, at the verifier.
+
+Success looks like:
+
+```json
+{
+  "ok": true,
+  "head_sha": "…",
+  "result_tree_sha": "…",
+  "base_policy": "<abs>/policies/change-harness.policy.json",
+  "changed_paths": 7,
+  "c0_paths": 2,
+  "note": "unsigned; sign with `ch root sign --document ...`"
+}
+```
+
+Two things in the stderr are normal and are not failures:
+
+- `note: gates.lock epoch (1) != revocations.json epoch (0); writing the
+  revocation epoch` — the verifier compares against `revocations.json`, so that
+  is the value written. Leave it, or pass `--epoch` if the ceremony state says
+  otherwise.
+- PowerShell renders the script's stderr in red (`NativeCommandError`). That is
+  how PowerShell shows any native stderr; it is not an error by itself. Judge by
+  the JSON `"ok"` field and `$LASTEXITCODE`.
+
+Common failures:
+
+| Error | Meaning |
+|---|---|
+| `--head … is not HEAD (…)` | the worktree moved, or you are not in the PR worktree |
+| `--base … is not the merge base of --head with --main` | main advanced; re-read `$BASE`, or pass `--main $BASE` for an already-merged drill |
+| `--out must be named 'root-approval.json'` | rename the output |
+| `--ttl exceeds the 72 hour ceiling` | lower `--ttl` |
+
+Then read the file. This is the only human judgement in the flow.
+
+```powershell
+Get-Content D:\project\approve\pr$PR\root-approval.json
+```
+
+Check `head_sha`, `base_sha`, `result_tree_sha`, `epoch` and `root_key_id`
+against what you expect. `"sig": "UNSIGNED"` is correct at this point.
+
+---
+
+## 3. Sign — owner only
+
+Needs: the offline private key on removable media, `cosign` on `PATH`, and a
+real terminal. **Do not** run this through an agent, a script, or a piped
+stdin.
+
+```powershell
+cosign version    # must print a version, not "not recognized"
+python -m change_harness.cli root sign `
+  --document D:\project\approve\pr$PR\root-approval.json `
+  --key <PATH_TO_OFFLINE_ROOT_KEY> `
+  --key-id <ROOT_KEY_ID>
+```
+
+Success prints a summary and writes `root-approval.json.bundle` next to the
+document. The bundle contains `document`, `fingerprint`, `key_id`, `schema`,
+`signature`; it never contains private material, and the module rejects any
+field containing `PRIVATE` or `BEGIN `.
+
+Common failures:
+
+| Error | Meaning |
+|---|---|
+| `cosign is not on PATH` / `[WinError 2]` | install cosign; nothing else signs for you. The repo's CI installs it, the owner's Windows box does not ship it |
+| `refusing to sign: stdin is not a terminal` | you are in a non-interactive shell. Open a real console window |
+| `bundle already exists; pass --force` | a previous run left a bundle. Delete it, or `--force` if you intend to replace it |
+| `cosign sign-blob failed: …` | usually the key password or a key in the wrong format |
+
+The key never leaves the medium. Nothing in this repository holds it, and no
+step below needs it.
+
+---
+
+## 4. Verify locally before anyone uses it
+
+Uses only the public key, so an operator may run it.
+
+```powershell
+python -m change_harness.cli root verify `
+  --document D:\project\approve\pr$PR\root-approval.json `
+  --bundle D:\project\approve\pr$PR\root-approval.json.bundle `
+  --public-key root/trustees.public.pem `
+  --json
+```
+
+Success: `"verdict": "ok"`, `"ok": true`, exit code 0.
+
+Common failures:
+
+| Output | Meaning |
+|---|---|
+| `unavailable — trust could not be established`, detail `[WinError 2]` | cosign is missing. The signature cannot be checked without it, and missing never means "fine" |
+| `verdict: mismatch` | the document changed after signing, or you are verifying a different document than was signed |
+| `verdict: bad` | the signature does not verify under this public key: wrong key, or the signer used a different key id |
+
+**Known edge.** If you omit `--bundle`, `verify` looks for `root-approval.bundle`
+(no `.json`), while `sign` and `upload-approval` both use
+`root-approval.json.bundle`. Always pass `--bundle` explicitly. See "Design
+gaps", item 1.
+
+---
+
+## 5. Inspect the dispatch request — calls nothing
+
+```powershell
+python -m change_harness.cli root upload-approval `
+  --document D:\project\approve\pr$PR\root-approval.json `
+  --bundle D:\project\approve\pr$PR\root-approval.json.bundle `
+  --pr $PR `
+  --repo <OWNER/REPO> `
+  --print-plan
+```
+
+Success is JSON with `"ok": true` and `"note": "plan only; nothing was
+dispatched"`, plus:
+
+- `endpoint`: `repos/<OWNER/REPO>/actions/workflows/verdict.yml/dispatches`
+- `body.ref`: `refs/pull/<PR>/merge`
+- `body.inputs`: exactly three keys, `pr`, `root_approval_b64`,
+  `root_approval_bundle_b64`
+
+If you shell-redirect this to a file, PowerShell writes UTF-16 by default. Use
+`| Out-File -Encoding utf8 plan.json` if another tool must read it, or pass
+`-Encoding` deliberately.
+
+Common failures:
+
+| Error | Meaning |
+|---|---|
+| `root-approval.json.bundle is unreadable` | sign step did not finish, or you pointed at the wrong directory |
+| `… names 'other.json', not 'root-approval.json'` | the sidecar belongs to a different document |
+| `root approval head_sha is not a 40-character commit id` | the document was edited by hand |
+
+---
+
+## 6. Send the dispatch
+
+Needs `gh` on `PATH` and an authenticated session with `repo` scope on the
+target repository.
+
+```powershell
+gh auth status        # must show a token for <OWNER/REPO> with 'repo'
+python -m change_harness.cli root upload-approval `
+  --document D:\project\approve\pr$PR\root-approval.json `
+  --bundle D:\project\approve\pr$PR\root-approval.json.bundle `
+  --pr $PR `
+  --repo <OWNER/REPO>
+```
+
+Success prints `"ok": true`, `"workflow": "verdict.yml"`, `"pr": <N>`, and
+`"note": "dispatched; the run for this PR now carries the root-approval
+artifact"`.
+
+Common failures:
+
+| Error | Meaning |
+|---|---|
+| `error: gh is not on PATH; use --print-plan and dispatch manually` | install `gh`, or dispatch by hand (below) |
+| `gh api exited 401` | token expired |
+| `gh api exited 403` | the token lacks `actions: write` / `repo` on this repo |
+| `gh api exited 422` | unknown input name, or an input too large; the three names must match `verdict.yml` exactly |
+| `gh api exited 404` | wrong repo, or the workflow is not on the default branch |
+
+A manual fallback exists, and uses the same body `--print-plan` printed:
+
+```powershell
+gh api --method POST repos/<OWNER/REPO>/actions/workflows/verdict.yml/dispatches --input plan.json
+```
+
+**This dispatch carries bytes, not authority.** A wrong `head_sha` in the
+document still fails at the verifier with `C0 change requires root approval`.
+Re-dispatching with a corrected document is cheap and cannot widen anything.
+
+---
+
+## 7. Confirm the run and its artifact
+
+```powershell
+gh run list --workflow verdict.yml --limit 5 --json databaseId,event,conclusion,headBranch
+gh run view <RUN_ID> --json event,conclusion,jobs
+gh run view <RUN_ID> --log | Select-String "head_sha="
+```
+
+Success: the dispatched run has `event: workflow_dispatch`, its
+`root-approval-upload` job is green, the log contains
+`head_sha=<40 hex>` matching the document, and the run lists an artifact named
+exactly `root-approval` containing `root-approval.json` and
+`root-approval.json.bundle`.
+
+Common failures:
+
+| Symptom | Meaning |
+|---|---|
+| upload job red, log says `upload refused: sidecar fingerprint does not bind the uploaded bytes` | the document changed after signing |
+| `upload refused: sidecar key_id differs from the document root_key_id` | `--key-id` used at build differs from the one used at sign |
+| `upload refused: pr input is not a number` | `--pr` was not passed |
+
+Then trigger the real verdict by re-running `evidence` on the PR, or pushing a
+new commit. The `workflow_run` execution downloads `root-approval` by name and
+verifies it against the PR's live base, head and tree.
+
+---
+
+## Artifacts, collisions, and expiry
+
+**Name and path.** The artifact is named `root-approval` and lives on the
+dispatched run, not on `workflow_run` executions. Artifacts are scoped to a
+run id, so two PRs approving at the same time cannot collide: each dispatch is
+its own run, its own artifact. Re-dispatching for the same PR produces a second
+run with a second artifact; the newest dispatch is the one you validate against,
+and an older one is hygiene to delete.
+
+**Lifecycle.** `retention-days: 7`. After that the artifact is gone and a
+`workflow_run` that still needs it reads "no pair" and fails C0. Seven days is
+longer than any sane approval window, so this only bites if a PR sits.
+
+**Concurrency.** The dispatch group is `upload-<run_id>`, so a dispatch is
+never cancelled by a fresh `evidence` run, and two dispatches never share a
+group. `cancel-in-progress: true` only ever cancels a run in the same group,
+which for a dispatch is itself.
+
+**Expiry.** `expires_at` is checked against the *verifier's* clock at
+`workflow_run` time, not at upload time. Uploading a pair does not extend it.
+An expired document gives:
+
+```
+C0 change requires root approval
+…
+root-approval is expired
+```
+
+The fix is one command: re-run steps 2 and 3 with a fresh `--ttl`, then step 6.
+Nothing to revoke; approvals are single-use by construction. The default is 24 h
+and the ceiling is 72 h; do not raise the ceiling to paper over a stalled PR,
+because the epoch bump on a revocation invalidates every approval anyway.
+
+---
+
+## What the owner must have
+
+- The offline root private key, on removable media, plus its passphrase.
+- `cosign` installed and on `PATH` (Mac, Linux, or the Windows box — whichever
+  holds the key).
+- An interactive terminal. No agent session counts.
+- The trustee `key_id:` value from `root/trustees.yaml`, as a string.
+
+What the *operator* needs for step 6: `gh` and a token with `repo` scope, or a
+colleague who has them.
+
+## Purely local vs. GitHub-side
+
+Purely local: steps 1, 2, 4, 5. They read git and two public files and call no
+network. GitHub-side: step 6 (the dispatch) and step 7 (reading the run). Step 3
+is local but interactive. Nothing writes to `root/`, and nothing writes a branch,
+a tag, or a commit.
+
+## Design gaps found while writing this
+
+These are observations, not fixes. Each was observed, not inferred.
+
+1. **Two names for one sidecar.** `ch root sign` writes
+   `root-approval.json.bundle`; `ch root verify` with no `--bundle` looks for
+   `root-approval.bundle` (`default_bundle_path` strips `.json`). `upload-approval`
+   resolves the correct name. Passing `--bundle` everywhere hides it, but the
+   default is wrong and no test covers it.
+2. **`pr` input is inert at upload time.** The upload job validates that `pr` is
+   numeric and then never uses it. The artifact is bound to a run, and the run
+   is not bound to a PR. A pair uploaded with `--pr 999` still lands on a run
+   whose artifact any C0 `workflow_run` for *that repository* may read. `head_sha`
+   and `result_tree_sha` keep this fail-closed, but `pr` reads as if it scoped
+   something and does not.
+3. **Dispatch inputs carry two files inline.** `root_approval_b64` and
+   `root_approval_bundle_b64` are inputs, so their size is bounded by the
+   dispatch API (65 KB per input today). The current pair is about 1 KB encoded,
+   so the margin is wide, but it shrinks as the schema grows.
+4. **The dispatched run's green check is not the verdict.** A green
+   `root-approval-upload` means the pair was accepted for storage, not that the
+   approval verifies. A reader who conflates the two sees a green tick on the
+   commit the workflow resolves to.
+5. **`verify` cannot separate "no trust anchor" from "bad signature".** With
+   cosign absent, `verdict: unavailable` and detail `[WinError 2]` are the only
+   signal; the operator has to read the detail to know what to install.
