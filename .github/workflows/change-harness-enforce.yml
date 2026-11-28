@@ -151,7 +151,7 @@ jobs:
           if-no-files-found: error
 
   test:
-    if: !inputs.root_approval_upload
+    if: ${{ ! inputs.root_approval_upload }}
     runs-on: ${{ fromJSON(inputs.runner) }}
     outputs:
       risk: ${{ steps.verify_inputs.outputs.risk }}
