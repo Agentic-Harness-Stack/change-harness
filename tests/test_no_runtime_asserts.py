@@ -6,13 +6,12 @@
 configuration parser / verifier instead of an error. Those checks are now
 ordinary runtime branches raising the module's own error type.
 
-A later phase (#354) reintroduced three ``assert isinstance(...)`` calls in
-``admission.py`` purely to narrow types for mypy. Those are not runtime guards:
-each is preceded by an explicit ``if not <same test>: failures.append(...)``
-plus an early ``if failures: return``, so stripping them with ``-O`` cannot
-open a fail-open path. They are therefore declared as an auditable,
-shrink-only exception set below, and a contract test locks that coupling.
-Any *new* assert outside the declared set still fails the ratchet.
+#354 briefly reintroduced three type-narrowing asserts in ``admission.py``;
+#361 removed them at the source (explicit re-checks), so ``src/`` is back to
+zero asserts and this module is a plain zero-tolerance ratchet again. The
+behavioural test below still proves that ``python -O`` cannot open a
+fail-open path in the quorum prechecks, which also guards the later
+``typing.cast`` refinement.
 
 These tests are CLI/subprocess driven and stdlib-only: no sys.path bootstrap,
 no importlib loader stubs, no test-to-test imports.
@@ -30,18 +29,6 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SRC = REPO / "src" / "change_harness"
 
-# Declared, auditable exceptions: type-narrowing asserts, NOT runtime guards.
-# Keyed by (relative path, unparsed test expression) so the declaration is
-# stable across line-number shifts. This is shrink-only technical debt:
-# replacing them with ``typing.cast`` removes entries (fine), while adding any
-# new assert outside this set fails the ratchet. An entry whose assert has
-# disappeared is not an error - it just means that debt was paid off.
-DECLARED_NARROWING_ASSERTS: frozenset[tuple[str, str]] = frozenset({
-    ("src/change_harness/admission.py", "isinstance(quorum_policy, QuorumPolicy)"),
-    ("src/change_harness/admission.py", "isinstance(registry, SeatRegistry)"),
-    ("src/change_harness/admission.py", "callable(signature_verifier)"),
-})
-
 
 def run_python(script: str, *, optimize: bool = True) -> subprocess.CompletedProcess[str]:
     command = [sys.executable]
@@ -54,63 +41,32 @@ def run_python(script: str, *, optimize: bool = True) -> subprocess.CompletedPro
     )
 
 
-def src_asserts() -> list[tuple[str, int, str]]:
-    found: list[tuple[str, int, str]] = []
+def src_asserts() -> list[tuple[str, int]]:
+    found: list[tuple[str, int]] = []
     for path in sorted(SRC.rglob("*.py")):
         # utf-8-sig tolerates src/change_harness/test_manifest.py, the one
         # declared BOM exception in the encoding baseline.
         tree = ast.parse(path.read_text(encoding="utf-8-sig"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Assert):
-                found.append((
-                    path.relative_to(REPO).as_posix(),
-                    node.lineno,
-                    ast.unparse(node.test),
-                ))
+                found.append((path.relative_to(REPO).as_posix(), node.lineno))
     return found
 
 
 class NoRuntimeAssertsTests(unittest.TestCase):
-    def test_src_has_no_undeclared_assert_statements(self) -> None:
-        # Zero tolerance for any new assert: the only allowed ones are the
-        # declared type-narrowing asserts, proven harmless by the test below.
-        undeclared = [
-            (path, line, expr)
-            for path, line, expr in src_asserts()
-            if (path, expr) not in DECLARED_NARROWING_ASSERTS
-        ]
+    def test_src_has_no_assert_statements(self) -> None:
+        # Zero tolerance: any `assert` in src/ fails here. #361 removed the
+        # three type-narrowing asserts at the source, so no exceptions remain.
         self.assertEqual(
-            undeclared, [],
+            src_asserts(), [],
             "src/ must not rely on assert: python -O removes it",
         )
 
-    def test_declared_narrowing_asserts_have_explicit_prechecks(self) -> None:
-        """A declared assert may never be the only guard against bad input.
-
-        For every declared assert still present, the module must also contain
-        an explicit ``if not <same test>:`` precheck and an early
-        ``if failures: return``. That coupling is what makes ``python -O``
-        harmless; if someone deletes a precheck, -O would open a fail-open
-        path and this test fails.
-        """
-        by_file: dict[str, list[str]] = {}
-        for path, _, expr in src_asserts():
-            if (path, expr) in DECLARED_NARROWING_ASSERTS:
-                by_file.setdefault(path, []).append(expr)
-        for path, exprs in by_file.items():
-            text = (REPO / path).read_text(encoding="utf-8-sig")
-            for expr in exprs:
-                with self.subTest(path=path, expr=expr):
-                    self.assertIn("if not %s:" % expr, text)
-                    self.assertIn("assert %s" % expr, text)
-            self.assertIn("if failures:", text)
-            self.assertIn("return None, failures", text)
-
-    def test_narrowing_asserts_are_not_the_guard_under_O(self) -> None:
-        # Behavioural proof that -O (which strips the declared asserts) still
-        # rejects bad inputs: _run_quorum's explicit prechecks fire before the
-        # asserts are ever reached, so the fail-closed path does not depend
-        # on them.
+    def test_quorum_prechecks_stay_fail_closed_under_O(self) -> None:
+        # Behavioural proof that -O still rejects bad inputs: _run_quorum's
+        # explicit prechecks fire before any type narrowing, so the
+        # fail-closed path never depends on an assert (or on a cast). This
+        # also guards the later typing.cast refinement of the same function.
         completed = run_python(
             "from types import SimpleNamespace\n"
             "from change_harness import admission as a\n"

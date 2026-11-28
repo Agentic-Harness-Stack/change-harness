@@ -15,6 +15,10 @@ from pathlib import Path
 from change_harness.policy import classify, load_policy
 from change_harness.verify import digest
 
+# One spelling for the reason this bundle is refused. It mirrors the message
+# ``verify_documents`` uses for a C0 permit; a test pins the two together.
+C0_ROOT_APPROVAL_REASON = "C0 change requires root approval"
+
 
 def git(repo: Path, *args: str) -> bytes:
     result = subprocess.run(["git", "-C", str(repo), *args], check=False, capture_output=True)
@@ -144,6 +148,13 @@ def main() -> int:
         # that proves itself by skipping is not evidence of a green tree.
         and counts["skipped"] == 0
     )
+    # A C0 change is a constitutional change: `verify_documents` refuses every
+    # C0 permit outright ("C0 change requires root approval"), so no amount of
+    # local test evidence can make this bundle admissible. Report the test facts
+    # without dressing them up as a PASS the gate will never honour - the old
+    # shape uploaded `verdict: PASS` for a C0 PR that the verdict job then
+    # refused, which made a policy block look like a test or binding failure.
+    policy_blocked = decision["risk"] == "C0"
     test_set_digest = digest({"tests": sorted(test_files)}) if test_files else ""
     contract = {
         "intent": f"CI evidence for {args.slug} PR {args.pr}",
@@ -195,6 +206,11 @@ def main() -> int:
         if counts["skipped"] != 0:
             reasons.append(f"{counts['skipped']} skipped")
         reasons = reasons or ["tests failed"]
+    if policy_blocked and not reasons:
+        # Name the actual blocker. Otherwise a green test run would produce a
+        # PASS bundle for a C0 change and the refusal would only surface three
+        # jobs later, looking like a binding failure instead of a policy block.
+        reasons.append(C0_ROOT_APPROVAL_REASON)
     now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     evidence = {
         "schema": "change-harness/evidence-bundle/v0.1",
@@ -237,7 +253,7 @@ def main() -> int:
         "ci_oidc": ci_oidc,
         "test_set_digest": test_set_digest,
         "gate_verdict": {
-            "verdict": "PASS" if tests_ok else "FAIL",
+            "verdict": "PASS" if tests_ok and not policy_blocked else "FAIL",
             "computed_at": now,
             "reasons": reasons,
         },
@@ -247,14 +263,19 @@ def main() -> int:
             "test_files_changed": bool(test_files),
             **counts,
         },
-        "verdict": "PASS" if tests_ok else "FAIL",
+        "verdict": "PASS" if tests_ok and not policy_blocked else "FAIL",
         "signatures": [],
         "created_at": now,
         "limitations": "CI evidence generated from local test execution; signing is a separate step",
     }
+    if policy_blocked:
+        evidence["policy_block"] = {
+            "risk_class": "C0",
+            "reason": C0_ROOT_APPROVAL_REASON,
+        }
     args.out.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": tests_ok, "risk": decision["risk"], "out": str(args.out)}, indent=2))
-    return 0 if tests_ok else 1
+    return 0 if tests_ok and not policy_blocked else 1
 
 
 if __name__ == "__main__":

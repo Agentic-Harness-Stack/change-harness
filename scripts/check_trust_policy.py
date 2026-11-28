@@ -64,6 +64,7 @@ GATE_SCRIPT_FILES = (
     "scripts/reconcile_ledger.py",
     "scripts/root_sign_registry.py",
     "scripts/subject_evidence.py",
+    "scripts/prepare_test_deps.sh",
     "scripts/root_keygen.mjs",
     "gate/github/check_run.mjs",
     "gate/github/merge_pr.mjs",

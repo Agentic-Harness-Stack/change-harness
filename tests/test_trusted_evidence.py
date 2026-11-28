@@ -261,6 +261,52 @@ class TestEvidenceValidationTests(unittest.TestCase):
 
         self.assertTrue(any("missing_ids mismatch" in error for error in errors), errors)
 
+    def test_skipped_zero_with_named_skips_fails_closed(self) -> None:
+        """One field, one meaning: `skipped: 0` must not mask named skips.
+
+        This is the exact shape that let a bundle with 27 skipped attestation
+        tests read as green: the count said 0 (the `OK (skipped=N)` summary line
+        was absent) while `skipped_ids` named every skip.
+        """
+
+        evidence = _test_evidence(
+            ["test_a.A.test_one", "test_a.A.test_two"],
+            ["test_a.A.test_one", "test_a.A.test_two"],
+            skipped=0,
+            skipped_ids=["test_a.A.test_two"],
+        )
+
+        errors = validate_test_evidence(evidence, base=BASE, head=HEAD)
+
+        self.assertTrue(
+            any("skipped count does not match skipped_ids" in error for error in errors),
+            errors,
+        )
+        self.assertTrue(any("test_a.A.test_two" in error for error in errors), errors)
+
+    def test_skipped_count_without_ids_is_rejected(self) -> None:
+        evidence = _test_evidence(
+            ["test_a.A.test_one"],
+            ["test_a.A.test_one"],
+            skipped=1,
+            skipped_ids=[],
+        )
+
+        errors = validate_test_evidence(evidence, base=BASE, head=HEAD)
+
+        self.assertTrue(
+            any("skipped count does not match skipped_ids" in error for error in errors),
+            errors,
+        )
+
+    def test_missing_skipped_ids_field_fails_closed(self) -> None:
+        evidence = _test_evidence(["test_a.A.test_one"], ["test_a.A.test_one"])
+        evidence["tests"].pop("skipped_ids")
+
+        errors = validate_test_evidence(evidence, base=BASE, head=HEAD)
+
+        self.assertTrue(any("missing skipped_ids" in error for error in errors), errors)
+
     def test_evidence_payload_drops_unpinned_id_fields(self) -> None:
         evidence = _test_evidence(["test_a.A.test_one"], ["test_a.A.test_one"])
         payload = evidence_tests_payload(evidence["tests"])

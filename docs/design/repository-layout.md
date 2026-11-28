@@ -145,14 +145,11 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   -O` strips every assertion, so an invariant check implemented with `assert`
   silently disappears and a broken invariant becomes a `None` value instead of
   an error. Use an ordinary `if ... is None: raise <ModuleError>(...)` branch,
-  or a narrowing helper such as `consumer_config._require_text`. Pure
-  type-narrowing asserts (for mypy) are allowed only inside the declared,
-  shrink-only exception set in `tests/test_no_runtime_asserts.py`, and each
-  must be preceded by an explicit `if not <same test>: ...` precheck plus an
-  early return - a contract test verifies that coupling. Any new assert
-  outside the declared set fails the ratchet. ``assert`` inside ``tests/`` is
-  fine: unittest assertions are method calls, not statements guarded by the
-  optimizer.
+  a narrowing helper such as `consumer_config._require_text`, or `typing.cast`
+  for pure static type narrowing. `tests/test_no_runtime_asserts.py` is a
+  zero-tolerance ratchet (no exception set) and exercises the guards under
+  `-O`. ``assert`` inside ``tests/`` is fine: unittest assertions are method
+  calls, not statements guarded by the optimizer.
 - **`docs/plan.json` evidence paths must resolve at HEAD.** An `evidence`
   entry shaped like a repository path is checked by
   `tools/check_docs_integrity.py`; the plan-reference baseline is empty, so any
