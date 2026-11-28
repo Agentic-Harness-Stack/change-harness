@@ -36,7 +36,13 @@ WORKFLOW = REPO / ".github" / "workflows" / "verdict.yml"
 # run. All four must carry the guard: `merge` has no steps that read the PR, but
 # it consumes `needs.verify.outputs.pr`, so a missing PR there is a merge with an
 # empty target - exactly the class of defect this file exists to prevent.
+#
+# `root-approval-upload` is the one job that must NOT carry it (ADR 0013 §6): it
+# runs on `workflow_dispatch` to publish an approval pair, takes its PR number
+# from `inputs.pr`, and reads no `workflow_run` field at all. It is listed here
+# so the set stays exhaustive and a new job has to be classified on purpose.
 GUARDED_JOBS = ("inspect", "test", "verify", "merge")
+UNGUARDED_BY_DESIGN = ("root-approval-upload",)
 
 PR_NUMBER = "github.event.workflow_run.pull_requests[0].number"
 CONCLUSION = "github.event.workflow_run.conclusion"
@@ -97,7 +103,7 @@ class VerdictRequiresPullRequestTests(unittest.TestCase):
         self.jobs = _job_blocks(self.text)
 
     def test_every_job_is_guarded_on_a_present_pull_request(self) -> None:
-        self.assertEqual(sorted(self.jobs), sorted(GUARDED_JOBS))
+        self.assertEqual(sorted(self.jobs), sorted(GUARDED_JOBS + UNGUARDED_BY_DESIGN))
         for job in GUARDED_JOBS:
             with self.subTest(job=job):
                 condition = _job_if(self.jobs[job])
@@ -107,6 +113,22 @@ class VerdictRequiresPullRequestTests(unittest.TestCase):
                 # contract; the PR guard is additive and must not replace it.
                 self.assertIn(CONCLUSION, condition)
                 self.assertIn("'success'", condition)
+
+    def test_dispatch_only_job_never_reads_workflow_run_fields(self) -> None:
+        """The unguarded job is safe only because it reads nothing PR-scoped.
+
+        ``root-approval-upload`` has no PR guard because a dispatch has no
+        ``workflow_run`` payload. The moment it touches one, it needs the guard
+        too, and this test says so instead of leaving it to review.
+        """
+        for job in UNGUARDED_BY_DESIGN:
+            with self.subTest(job=job):
+                body = "\n".join(self.jobs[job])
+                # `workflow_dispatch` contains the substring `workflow_run`; only
+                # the event-payload field is forbidden.
+                self.assertNotIn("github.event.workflow_run", body)
+                self.assertNotIn("pull_requests", body)
+                self.assertIn("inputs.pr", body)
 
     def test_guard_is_not_inverted(self) -> None:
         """``== ''`` / ``!`` would let exactly the runs we must skip through."""

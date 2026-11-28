@@ -256,3 +256,65 @@ def subject_evidence(**overrides: object) -> dict:
     return data
 
 
+def make_c0_case() -> tuple[dict, dict, dict, dict]:
+    """A C0 permit plus the approval pair that authorizes it (ADR 0013).
+
+    This is the fixture ``tests/test_root_approval.py`` builds inline. It lives
+    here because two test modules need the same approval, and test-to-test
+    imports are banned (issue #322). The digests are computed by the real
+    ``root_approval`` helpers over the real policy, so the pair changes shape
+    with the policy rather than with this function.
+    """
+
+    from pathlib import Path as _Path
+
+    from change_harness import root_approval
+    from change_harness.policy import load_policy
+
+    repo_root = _Path(__file__).resolve().parents[1]
+    policy = load_policy(repo_root / "policies/change-harness.policy.json")
+    classify = root_approval.default_classifier(policy)
+
+    bundle = make_bundle()
+    bundle["policy"]["risk_class"] = "C0"
+    authority = add_complete_admission(bundle)
+    permit = make_permit(bundle)
+    permit["risk_class"] = "C0"
+    permit["authority_set_hash"] = authority
+
+    # A path the policy classifies C0, plus one it does not. The key of
+    # ``_c0_paths`` is stripped by the caller; it is carried so a verifier call
+    # recomputes the C0 set over the same universe the fixture hashed.
+    c0_path = "scripts/build_root_approval.py"
+    non_c0_path = "docs/adr/0013-c0-change-approval-path.md"
+    changed = [c0_path, non_c0_path]
+
+    document = {
+        "schema": "change-harness/root-approval/v0.1",
+        "repo": permit["repo"],
+        "base_sha": permit["base_sha"],
+        "head_sha": permit["head_sha"],
+        "result_tree_sha": permit["result_tree_sha"],
+        "c0_paths_digest": root_approval.c0_paths_digest(policy, classify, changed),
+        "policy_digest": root_approval.policy_digest(policy),
+        "epoch": 1,
+        "nonce": "0123456789abcdef0123456789abcdef",
+        "approved_at": "2026-11-22T00:00:00Z",
+        "expires_at": "2026-11-23T00:00:00Z",
+        "root_key_id": "root-2026-01",
+        "signature": {"alg": "cosign-ecdsa-sha2-384", "sig": "test-signature"},
+    }
+    import json as _json
+
+    envelope = {
+        "schema": "change-harness/root-signature/v0.1",
+        "document": "root-approval.json",
+        "key_id": "root-2026-01",
+        "fingerprint": "sha256:"
+        + __import__("hashlib").sha256(
+            _json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+        "signature": "test-signature",
+    }
+    bundle["_c0_paths"] = changed
+    return bundle, permit, document, envelope

@@ -8,10 +8,12 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 from . import __version__
 from .audit import AuditError, error_document, explain_decision, observe_repo
@@ -619,6 +621,41 @@ def build_parser() -> argparse.ArgumentParser:
     root_verify.add_argument("--key-id", action="append", default=[], help="acceptable root key id (repeatable)")
     root_verify.add_argument("--cosign", default="cosign")
     root_verify.add_argument("--json", action="store_true")
+
+    # ADR 0013 §6: the upload half. The approval pair is offered to the verdict
+    # workflow through `workflow_dispatch`; the workflow mints the artifact the
+    # verdict job downloads by name. There is no ref and no commit.
+    root_upload = root_sub.add_parser(
+        "upload-approval",
+        aliases=["upload"],
+        help=(
+            "dispatch the verdict workflow with a signed C0 approval so its "
+            "run carries the root-approval artifact (ADR 0013 §6)"
+        ),
+    )
+    root_upload.add_argument("--document", required=True, type=Path)
+    root_upload.add_argument(
+        "--bundle", type=Path, help="sidecar (default: <document>.bundle)"
+    )
+    root_upload.add_argument("--pr", required=True, type=int, help="pull request number")
+    root_upload.add_argument("--repo", required=True, help="owner/repo to dispatch in")
+    root_upload.add_argument(
+        "--ref",
+        help=(
+            "ref to dispatch from (default: refs/pull/<pr>/merge); the approval "
+            "binds head_sha itself, so this only picks the commit GitHub checks out"
+        ),
+    )
+    root_upload.add_argument(
+        "--workflow",
+        default=None,
+        help="workflow file name (default: verdict.yml; the only consumer)",
+    )
+    root_upload.add_argument(
+        "--print-plan",
+        action="store_true",
+        help="print the dispatch request and exit without calling GitHub",
+    )
     return parser
 
 
@@ -648,6 +685,9 @@ def _run_root(args: argparse.Namespace) -> int:
         print(json.dumps({"ok": True, **result}, indent=2, sort_keys=True))
         return 0
 
+    if args.root_command in ("upload-approval", "upload"):
+        return _run_root_upload(args)
+
     if args.root_command == "verify":
         result = _verify_root(args)
         if args.json:
@@ -658,6 +698,105 @@ def _run_root(args: argparse.Namespace) -> int:
 
     print(f"unknown root command: {args.root_command}", file=sys.stderr)
     return 2
+
+
+def _run_root_upload(args: argparse.Namespace) -> int:
+    """ADR 0013 §6: offer the signed pair to the verdict workflow.
+
+    The transport is ``gh api`` because ``gh`` is the one authenticated GitHub
+    client an owner already has; the only secret it uses is that session, never a
+    root key. ``--print-plan`` exists so an owner can inspect the request before
+    sending it, and so the tests can check the exact payload without a network.
+    """
+
+    import subprocess
+
+    from . import root_approval_upload as upload_module
+
+    bundle = args.bundle or args.document.with_name(
+        upload_module.BUNDLE_NAME
+    )
+    workflow = args.workflow or upload_module.VERDICT_WORKFLOW
+    try:
+        if args.print_plan:
+            plan = upload_module.dispatch_plan(
+                args.document, bundle, pr=args.pr, ref=args.ref
+            )
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "workflow": workflow,
+                        "endpoint": (
+                            f"repos/{args.repo}/actions/workflows/{workflow}/dispatches"
+                        ),
+                        "body": plan.payload(),
+                        "note": "plan only; nothing was dispatched",
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+            return 0
+
+        gh = shutil.which("gh")
+        if gh is None:
+            print(
+                "error: gh is not on PATH; use --print-plan and dispatch manually",
+                file=sys.stderr,
+            )
+            return 2
+
+        def dispatch(name: str, body: Mapping[str, Any]) -> None:
+            # Resolve through PATH at call time: the same `gh` the check above
+            # found. Patch targets are module-level, so this stays a plain call.
+            completed = subprocess.run(
+                [gh,
+                    "api",
+                    "--method",
+                    "POST",
+                    f"repos/{args.repo}/actions/workflows/{name}/dispatches",
+                    "--input",
+                    "-",
+                ],
+                input=json.dumps(body).encode("utf-8"),
+                capture_output=True,
+                check=False,
+            )
+            if completed.returncode != 0:
+                detail = completed.stderr.decode("utf-8", "replace").strip()
+                raise upload_module.UploadError(
+                    f"gh api exited {completed.returncode}: {detail}"
+                )
+
+        upload_module.upload(
+            args.document,
+            bundle,
+            pr=args.pr,
+            dispatch=dispatch,
+            ref=args.ref,
+            workflow=workflow,
+        )
+    except upload_module.UploadError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "workflow": workflow,
+                "pr": args.pr,
+                "note": (
+                    "dispatched; the run for this PR now carries the "
+                    "root-approval artifact"
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
 
 
 def _verify_root(args: argparse.Namespace):

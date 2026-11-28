@@ -404,6 +404,17 @@ jobs:
         with:
           name: verification-report
           path: ${{ runner.temp }}/verification-report
+      # ADR 0013: a C0 approval is an artifact of the owner's upload run, not a
+      # file in the PR. Without this download the pair can never reach
+      # `--root-approval` below in a consumer repository, so the C0 path stays
+      # unmergeable no matter what the owner uploads. Absence is not an error
+      # here: the verifier turns a missing pair into the C0 error.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: needs.test.outputs.risk == 'C0'
+        continue-on-error: true
+        with:
+          name: root-approval
+          path: ${{ runner.temp }}/root-approval
       - name: Materialize verifier secrets
         env:
           APP_KEY: ${{ secrets.CHANGE_HARNESS_APP_PRIVATE_KEY }}
