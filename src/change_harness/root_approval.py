@@ -41,6 +41,12 @@ SCHEMA_RELATIVE_PATH = Path("spec/v0.1/root-approval.schema.json")
 #: ``<document>.bundle`` and the sidecar names the document; verification
 #: compares that name, so the two ends must agree on it.
 DOCUMENT_NAME = "root-approval.json"
+#: The PR number the approved head belongs to, as a file beside the pair. The
+#: document schema cannot grow a ``pr`` field (every C0 path is classified from
+#: the base tree), so the binding lives where the artifact is: written by the
+#: upload run, compared by the verdict run against the PR it is verifying. A
+#: pair signed for PR A and offered to PR B is refused, not silently accepted.
+PR_BINDING_NAME = "pr.json"
 APPROVAL_SCHEMA = "change-harness/root-approval/v0.1"
 MAX_TTL = timedelta(hours=72)
 
@@ -343,6 +349,44 @@ def _target_errors(document: dict[str, Any], target: Mapping[str, Any]) -> list[
     return errors
 
 
+def pr_binding_errors(binding: str | int | None, expected_pr: str | int | None) -> list[str]:
+    """The artifact's PR number must name the PR being verified.
+
+    The binding is written by the upload run from ``inputs.pr`` and travels with
+    the pair, so it is the one thing that records *which* pull request the
+    approval was offered for. Two rules, both fail-closed:
+
+    * either side missing is a refusal -- a pair with no binding cannot be
+      attributed to a PR, and a verdict with no PR cannot be bound;
+    * a mismatch is a refusal -- that is exactly "the approval for PR A was
+      handed to PR B".
+
+    ``None`` on the caller side means the caller is not a PR-scoped consumer
+    (``ch verify`` run by hand against a permit); then nothing is compared, and
+    :func:`approval_errors` still binds ``repo``/``base_sha``/``head_sha``/
+    ``result_tree_sha``. Those three commit ids are what the artifact's PR
+    actually contains, so a pair signed for another PR still fails on them.
+    """
+
+    if expected_pr is None:
+        return []
+    if binding is None or binding == "":
+        return ["root-approval artifact carries no PR number"]
+    try:
+        bound = int(str(binding).strip())
+        wanted = int(str(expected_pr).strip())
+    except (TypeError, ValueError):
+        return [
+            f"root-approval artifact PR binding is not a number: {binding!r}"
+        ]
+    if bound != wanted:
+        return [
+            f"root-approval artifact is bound to PR #{bound}, "
+            f"not the PR being verified (#{wanted})"
+        ]
+    return []
+
+
 def _timestamp_errors(
     document: dict[str, Any], now: datetime
 ) -> list[str]:
@@ -378,6 +422,8 @@ def approval_errors(
     verifier: CosignVerifier | None,
     now: datetime,
     changed_paths: list[str] | None = None,
+    artifact_pr: str | int | None = None,
+    expected_pr: str | int | None = None,
 ) -> list[str]:
     """Every reason this approval does not authorize ``target``.
 
@@ -392,6 +438,7 @@ def approval_errors(
         return errors
 
     errors.extend(_target_errors(document, target))
+    errors.extend(pr_binding_errors(artifact_pr, expected_pr))
 
     expected_policy = policy_digest(base_policy)
     if document.get("policy_digest") != expected_policy:
@@ -453,6 +500,7 @@ def inspect(
     policy_path: Path | None = None,
     schema_path: Path | None = None,
     classify: ClassifyFn | None = None,
+    expected_pr: str | int | None = None,
 ) -> list[str]:
     """Filesystem-level entry point used by ``ch verify`` / ``ch consume``.
 
@@ -475,6 +523,11 @@ def inspect(
         envelope = json.loads(bundle_path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         return [f"root-approval signature bundle is unreadable: {exc}"]
+    # The PR number the pair travelled with, written beside it by the upload run.
+    # Missing is passed through as "no binding" and only matters when the caller
+    # knows which PR it is verifying (``expected_pr``); see
+    # :func:`pr_binding_errors`.
+    artifact_pr = read_pr_binding(document_path.parent / PR_BINDING_NAME)
 
     policy_path = policy_path or (Path(base_tree) / "policies" / "change-harness.policy.json")
     schema_file = schema_path or (Path(base_tree) / SCHEMA_RELATIVE_PATH)
@@ -504,8 +557,14 @@ def inspect(
                 "root-approval public key does not match the pinned gates.lock digest"
             )
         elif not (shutil.which(cosign) is not None or Path(cosign).exists()):
+            # Two different reasons collapse into "unavailable", and a reader must
+            # be able to tell them apart: trust cannot be built (a trust-anchor
+            # problem) versus this machine has no cosign (a tool problem). Name
+            # the tool and the remedy; the verdict stays fail-closed.
             errors.append(
-                f"root-approval signature cannot be checked: {cosign} is unavailable"
+                f"root-approval signature cannot be checked: cosign is not on "
+                f"PATH (`{cosign}` was not found); install cosign or pass "
+                f"--cosign <path> and re-run"
             )
         else:
             verifier = root_sign.cosign_verifier(cosign, public_key)
@@ -524,6 +583,34 @@ def inspect(
             verifier=verifier,
             now=now or datetime.now(UTC),
             changed_paths=changed_paths,
+            artifact_pr=artifact_pr,
+            expected_pr=expected_pr,
         )
     )
     return errors
+
+
+def read_pr_binding(path: Path) -> str | None:
+    """The ``pr`` value in a binding file, or ``None`` when there is none.
+
+    A malformed file returns its raw text so :func:`pr_binding_errors` reports
+    "not a number" instead of "no PR number": the two are different and a reader
+    should be able to tell them apart.
+    """
+
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return text.strip() or None
+    if isinstance(parsed, dict):
+        value = parsed.get("pr")
+        if isinstance(value, (int, str)):
+            return value
+        return text.strip() or None
+    if isinstance(parsed, (int, str)):
+        return parsed
+    return text.strip() or None

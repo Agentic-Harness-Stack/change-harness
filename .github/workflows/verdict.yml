@@ -524,6 +524,13 @@ jobs:
             "${REPORT_ARGS[@]}" || true
           echo "ROOT_KEY_ID=$ROOT_KEY_ID" >> "$GITHUB_ENV"
           if [ -d "$RUNNER_TEMP/root-approval" ]; then
+            # The binding file is read beside the pair; refuse loudly when the
+            # artifact has the pair but no PR number, instead of letting the
+            # verifier report "no binding" three steps later.
+            if [ "${RISK:-}" = "C0" ] && [ ! -f "$RUNNER_TEMP/root-approval/pr.json" ]; then
+              echo "root-approval artifact has no pr.json; refusing to verify a C0 change against an unattributed approval"
+              exit 1
+            fi
             echo "ROOT_APPROVAL_DIR=$RUNNER_TEMP/root-approval" >> "$GITHUB_ENV"
           fi
 
@@ -566,6 +573,7 @@ jobs:
               --root-key-id "$ROOT_KEY_ID"
               --root-public-key root/trustees.public.pem
               --root-public-key-digest "$(awk '/^  public-key:/ {print $2}' root/gates.lock)"
+              --root-approval-pr "$PR"
             )
           fi
           if [ -f "$RUNNER_TEMP/report.json" ]; then
@@ -775,6 +783,8 @@ jobs:
           PR_INPUT: ${{ inputs.pr }}
           DOCUMENT_B64: ${{ inputs.root_approval_b64 }}
           BUNDLE_B64: ${{ inputs.root_approval_bundle_b64 }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/root-approval"
@@ -786,7 +796,26 @@ jobs:
           # change the document bytes the sidecar fingerprint binds.
           printf '%s' "$DOCUMENT_B64" | base64 -d > "$OUT/root-approval.json"
           printf '%s' "$BUNDLE_B64" | base64 -d > "$OUT/root-approval.json.bundle"
-          python3 - "$OUT" <<'PY'
+          # The PR number is written beside the pair and uploaded with it. The
+          # verdict run compares it to the PR it is verifying, so a pair offered
+          # for one PR cannot silently be used for another. This is the only
+          # place the `pr` input becomes a file the verifier reads.
+          printf '{"pr": %s}\n' "$PR_INPUT" > "$OUT/pr.json"
+          # The PR's live head, read from the API, is the fact the approval must
+          # name. Read here, before any artifact exists, so a stale approval
+          # fails the upload instead of minting an artifact that can never
+          # verify against this PR.
+          PR_LIVE_HEAD=$(curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/pulls/$PR_INPUT" \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')
+          case "$PR_LIVE_HEAD" in
+            ????????????????????????????????????????) ;;
+            *) echo "could not read the live head of PR #$PR_INPUT: '$PR_LIVE_HEAD'"; exit 1 ;;
+          esac
+          echo "live head of PR #$PR_INPUT is $PR_LIVE_HEAD"
+          python3 - "$OUT" "$PR_LIVE_HEAD" <<'PY'
           import hashlib, json, sys
           from pathlib import Path
 
@@ -808,6 +837,11 @@ jobs:
               problems.append("sidecar fingerprint does not bind the uploaded bytes")
           if envelope.get("key_id") != document.get("root_key_id"):
               problems.append("sidecar key_id differs from the document root_key_id")
+          live_head = sys.argv[2].strip().lower()
+          if isinstance(head, str) and head.strip().lower() != live_head:
+              problems.append(
+                  f"head_sha {head} is not the PR's live head {live_head}"
+              )
           if problems:
               print("upload refused: " + "; ".join(problems))
               sys.exit(1)
@@ -823,5 +857,24 @@ jobs:
           path: |
             ${{ runner.temp }}/root-approval/root-approval.json
             ${{ runner.temp }}/root-approval/root-approval.json.bundle
+            ${{ runner.temp }}/root-approval/pr.json
           if-no-files-found: error
           retention-days: 7
+
+      # A green run of this job means "the pair was saved for this PR", not "the
+      # change is approved". The decision is the verdict workflow_run. Say so in
+      # the run summary so a green upload cannot be read as an approval again.
+      - name: State what a green upload does and does not mean
+        run: |
+          {
+            echo "### Root approval saved for PR #${{ inputs.pr }}"
+            echo
+            echo "The pair is in this run's \`root-approval\` artifact, bound to"
+            echo "PR #${{ inputs.pr }} and to that PR's head commit that was live"
+            echo "when this ran. **This is not an approval.**"
+            echo
+            echo "The decision is made by the verdict workflow, which reads this"
+            echo "artifact against the PR's live base/head/\`result_tree_sha\`,"
+            echo "recomputes the C0 digests from the base tree, and verifies the"
+            echo "signature. Wait for \`change-harness/verdict\` on PR #${{ inputs.pr }}."
+          } >> "$GITHUB_STEP_SUMMARY"

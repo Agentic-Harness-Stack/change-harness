@@ -342,6 +342,14 @@ def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
             "the C0 set is recomputed over these"
         ),
     )
+    parser.add_argument(
+        "--root-approval-pr",
+        help=(
+            "the PR whose verdict is being produced; compared to the PR number "
+            "[in brackets] the artifact was uploaded for. Without it, the "
+            "approval is still bound to repo/base/head/tree"
+        ),
+    )
 
 
 def _gates_lock_value(gates: Path, *keys: str) -> str | None:
@@ -372,6 +380,8 @@ def _root_approval_inputs(
 
     if str(permit.get("risk_class") or "").strip().upper() != "C0":
         return {}
+
+    from . import root_approval as approval_module
 
     vote_epoch = _gates_lock_value(args.gates, "epoch")
     public_key_digest = args.root_public_key_digest or _gates_lock_value(
@@ -427,6 +437,14 @@ def _root_approval_inputs(
         "root_approval_schema_path": None,
         "root_approval_document_data": document_data,
         "root_approval_epoch": root_approval_epoch,
+        "root_approval_pr": getattr(args, "root_approval_pr", None),
+        "root_approval_artifact_pr": (
+            approval_module.read_pr_binding(
+                Path(args.root_approval).parent / approval_module.PR_BINDING_NAME
+            )
+            if args.root_approval is not None
+            else None
+        ),
     }
 
 
@@ -686,6 +704,23 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="print the dispatch request and exit without calling GitHub",
     )
+    root_upload.add_argument(
+        "--head",
+        metavar="SHA",
+        help=(
+            "the PR's live head commit; when given, an approval for another head "
+            "is refused before dispatch. Without it the head is read from the "
+            "forge with gh; --print-plan reads nothing"
+        ),
+    )
+    root_upload.add_argument(
+        "--no-head-check",
+        action="store_true",
+        help=(
+            "do not read the PR's live head before dispatching; the verdict run "
+            "still checks head_sha against the permit"
+        ),
+    )
     return parser
 
 
@@ -750,7 +785,11 @@ def _run_root_upload(args: argparse.Namespace) -> int:
     try:
         if args.print_plan:
             plan = upload_module.dispatch_plan(
-                args.document, bundle, pr=args.pr, ref=args.ref
+                args.document,
+                bundle,
+                pr=args.pr,
+                ref=args.ref,
+                live_head=args.head,
             )
             print(
                 json.dumps(
@@ -761,6 +800,9 @@ def _run_root_upload(args: argparse.Namespace) -> int:
                             f"repos/{args.repo}/actions/workflows/{workflow}/dispatches"
                         ),
                         "body": plan.payload(),
+                        "binding": json.loads(
+                            upload_module.pr_binding_bytes(plan.pr).decode("utf-8")
+                        ),
                         "note": "plan only; nothing was dispatched",
                     },
                     indent=2,
@@ -799,6 +841,45 @@ def _run_root_upload(args: argparse.Namespace) -> int:
                     f"gh api exited {completed.returncode}: {detail}"
                 )
 
+        def read_head(repo: str, pr: int) -> str:
+            # One read, no writes: the PR's live head, exactly as the verdict
+            # job will read it. `--no-head-check` skips this and leaves the
+            # binding to the verdict run, which still compares head_sha.
+            try:
+                completed = subprocess.run(
+                    [
+                        gh,
+                        "api",
+                        f"repos/{repo}/pulls/{pr}",
+                        "--jq",
+                        ".head.sha",
+                    ],
+                    capture_output=True,
+                    check=False,
+                )
+            except OSError as exc:
+                raise upload_module.UploadError(
+                    f"cannot run {gh} to read the head of PR #{pr}: {exc}; "
+                    "pass --head <sha> or --no-head-check"
+                ) from exc
+            if completed.returncode != 0:
+                detail = completed.stderr.decode("utf-8", "replace").strip()
+                raise upload_module.UploadError(
+                    f"cannot read head of PR #{pr} ({completed.returncode}): "
+                    f"{detail}; pass --head <sha> or --no-head-check"
+                )
+            stdout = completed.stdout or b""
+            if isinstance(stdout, str):
+                return stdout.strip()
+            return stdout.decode("utf-8", "replace").strip()
+
+        # Only a live read is attempted when the owner did not pass --head and
+        # did not opt out; an explicit --no-head-check must not fall back to a
+        # forge read (it is the documented offline path).
+        head_source = None
+        if not args.no_head_check and not args.head:
+            head_source = read_head
+
         upload_module.upload(
             args.document,
             bundle,
@@ -806,6 +887,9 @@ def _run_root_upload(args: argparse.Namespace) -> int:
             dispatch=dispatch,
             ref=args.ref,
             workflow=workflow,
+            live_head=args.head or None,
+            repo=args.repo,
+            head=head_source,
         )
     except upload_module.UploadError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -819,7 +903,7 @@ def _run_root_upload(args: argparse.Namespace) -> int:
                 "pr": args.pr,
                 "note": (
                     "dispatched; the run for this PR now carries the "
-                    "root-approval artifact"
+                    f"root-approval artifact, bound to PR #{args.pr}"
                 ),
             },
             indent=2,

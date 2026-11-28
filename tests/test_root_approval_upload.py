@@ -49,7 +49,8 @@ from change_harness.root_approval_upload import (
     DEFAULT_PR_REF,
     VERDICT_WORKFLOW,
 )
-from change_harness.verify import C0_APPROVAL_ERROR, verify_documents
+from change_harness.root_approval import PR_BINDING_NAME
+from change_harness.verify import C0_APPROVAL_ERROR, digest, verify_documents
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import make_c0_case  # noqa: E402
@@ -113,7 +114,8 @@ def _dispatch_capture():
     return calls, transport
 
 
-def _verify_from_files(artifact_dir: Path, permit: dict, bundle: dict, *, override=None):
+def _verify_from_files(artifact_dir: Path, permit: dict, bundle: dict, *, override=None,
+                       artifact_pr=None, expected_pr=None):
     """``verify_documents`` on exactly the files an artifact download delivers."""
 
     loaded = json.loads((artifact_dir / "root-approval.json").read_text(encoding="utf-8"))
@@ -131,6 +133,8 @@ def _verify_from_files(artifact_dir: Path, permit: dict, bundle: dict, *, overri
         root_approval_policy=_policy(),
         root_approval_document_data=(artifact_dir / "root-approval.json").read_bytes(),
         root_approval_epoch=1,
+        root_approval_pr=expected_pr,
+        root_approval_artifact_pr=artifact_pr,
     )
 
 
@@ -141,8 +145,14 @@ class UploadPathTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.directory = Path(self.tmp.name)
-        self.bundle, self.permit, self.document, self.envelope = make_c0_case()
+        self.bundle, permit, self.document, self.envelope = make_c0_case()
         self.changed_paths = list(self.bundle.pop("_c0_paths"))
+        # The fixture digests the bundle WITH its `_c0_paths` convenience key, and
+        # the permit binds that digest. Popping the key is how a real bundle is
+        # shaped, so the permit's digest is recomputed over the popped bundle --
+        # exactly what `verify.py` checks at `permit evidence_bundle_digest`.
+        permit["evidence_bundle_digest"] = digest(self.bundle)
+        self.permit = permit
         self.document_path, self.bundle_path = _write_pair(
             self.directory, self.document, self.envelope
         )
@@ -156,11 +166,21 @@ class UploadPathTests(unittest.TestCase):
         (artifact_dir / BUNDLE_NAME).write_bytes(
             base64.b64decode(inputs["root_approval_bundle_b64"])
         )
+        # The upload step writes the binding file next to the pair; reproduce it
+        # here rather than hand-building the number, so an input/artifact
+        # disagreement is a test failure.
+        from change_harness import root_approval_upload
+
+        (artifact_dir / PR_BINDING_NAME).write_bytes(
+            root_approval_upload.pr_binding_bytes(int(inputs["pr"]))
+        )
         return artifact_dir
 
-    def _verify(self, artifact_dir: Path, *, override=None):
+    def _verify(self, artifact_dir: Path, *, override=None, expected_pr=None):
         loaded = json.loads((artifact_dir / "root-approval.json").read_text(encoding="utf-8"))
         sidecar = json.loads((artifact_dir / BUNDLE_NAME).read_text(encoding="utf-8"))
+        from change_harness import root_approval
+
         return verify_documents(
             self.bundle,
             self.permit,
@@ -174,15 +194,21 @@ class UploadPathTests(unittest.TestCase):
             root_approval_policy=_policy(),
             root_approval_document_data=(artifact_dir / "root-approval.json").read_bytes(),
             root_approval_epoch=1,
+            root_approval_pr=expected_pr,
+            root_approval_artifact_pr=root_approval.read_pr_binding(
+                artifact_dir / PR_BINDING_NAME
+            ),
         )
 
     def test_uploaded_pair_lands_where_verify_downloads_it_and_passes(self) -> None:
         # 1. The real CLI, with the documented transport replaced.
         with mock.patch("shutil.which", return_value="gh"), mock.patch(
-            "subprocess.run", return_value=subprocess.CompletedProcess([], 0)
+            "subprocess.run",
+            return_value=subprocess.CompletedProcess([], 0, stdout=b""),
         ):
             out = io.StringIO()
-            with redirect_stdout(out), redirect_stderr(io.StringIO()):
+            err = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
                 code = cli.main(
                     [
                         "root",
@@ -191,11 +217,13 @@ class UploadPathTests(unittest.TestCase):
                         str(self.document_path),
                         "--pr",
                         "364",
+                        "--head",
+                        self.document["head_sha"],
                         "--repo",
                         "Agentic-Harness-Stack/change-harness",
                     ]
                 )
-        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(code, 0, out.getvalue() + err.getvalue())
         self.assertEqual(json.loads(out.getvalue())["ok"], True)
 
         # 2. The payload the module builds, captured rather than sent.
@@ -231,12 +259,37 @@ class UploadPathTests(unittest.TestCase):
         )
         job = workflow["jobs"]["root-approval-upload"]
         self.assertIn("base64 -d", job["steps"][0]["run"])
-        self.assertEqual(job["steps"][-1]["with"]["name"], ARTIFACT_NAME)
+        upload_step = next(
+            step for step in job["steps"] if str(step.get("uses", "")).startswith("actions/upload-artifact")
+        )
+        self.assertEqual(upload_step["with"]["name"], ARTIFACT_NAME)
         self.assertIn(
             "root-approval/root-approval.json.bundle",
-            job["steps"][-1]["with"]["path"],
+            upload_step["with"]["path"],
             "the upload step no longer ships the sidecar",
         )
+        self.assertIn(
+            "root-approval/pr.json",
+            upload_step["with"]["path"],
+            "the upload step no longer ships the PR binding",
+        )
+
+        head = job["steps"][0]["run"]
+        # The PR number must reach a file the verifier reads, not just a case
+        # statement: `pr.json` is what the verdict run compares against.
+        self.assertIn("pr.json", head)
+        self.assertIn("$PR_INPUT", head)
+        # And the live head must be read and compared, not assumed.
+        self.assertIn("pulls/$PR_INPUT", head)
+        self.assertIn("is not the PR's live head", head)
+
+        # ③ A green upload must say what it does and does not mean.
+        summary = "\n".join(
+            str(step.get("run") or "") for step in job["steps"] if "GITHUB_STEP_SUMMARY" in str(step.get("run") or "")
+        )
+        self.assertIn("not an approval", summary.lower())
+
+        # 4. The consumer: the verify job downloads THAT name into THAT path.
 
         # 4. The consumer: the verify job downloads THAT name into THAT path.
         self.assertRegex(
@@ -447,6 +500,128 @@ class FailClosedInvariantTests(unittest.TestCase):
             ),
             "the consumer workflow cannot read the approval it passes to --root-approval",
         )
+
+    # --- ① PR binding: an approval for PR A must not authorize PR B ---------
+
+    def _pair_for_pr(self, directory: Path, pr: int) -> Path:
+        """Write the pair plus the binding an upload for ``pr`` would produce."""
+
+        from change_harness import root_approval_upload
+
+        directory.mkdir(parents=True, exist_ok=True)
+        bundle, permit, document, envelope = make_c0_case()
+        paths = bundle.pop("_c0_paths")
+        permit["evidence_bundle_digest"] = digest(bundle)
+        document_path, bundle_path = _write_pair(directory, document, envelope)
+        (directory / PR_BINDING_NAME).write_bytes(
+            root_approval_upload.pr_binding_bytes(pr)
+        )
+        self._last = (bundle, permit, paths)
+        return directory
+
+    def _verdict_for(self, directory: Path, *, expected_pr, artifact_pr=None):
+        from change_harness import root_approval
+
+        bundle, permit, paths = self._last
+        if artifact_pr is None:
+            artifact_pr = root_approval.read_pr_binding(directory / PR_BINDING_NAME)
+        document_path = directory / "root-approval.json"
+        return verify_documents(
+            bundle,
+            permit,
+            now=NOW,
+            root_approval=json.loads(document_path.read_text(encoding="utf-8")),
+            root_approval_bundle=json.loads(
+                (directory / BUNDLE_NAME).read_text(encoding="utf-8")
+            ),
+            root_cosign_verifier=lambda payload, signature: signature == "test-signature",
+            root_key_id=KEY_ID,
+            root_approval_paths=paths,
+            root_approval_schema=_schema(),
+            root_approval_policy=_policy(),
+            root_approval_document_data=document_path.read_bytes(),
+            root_approval_epoch=1,
+            root_approval_pr=expected_pr,
+            root_approval_artifact_pr=artifact_pr,
+        )
+
+    def test_approval_bound_to_another_pr_is_refused(self) -> None:
+        """The acceptance case: signed for PR 364, offered to PR 365."""
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = self._pair_for_pr(Path(tmp.name) / "artifact", 364)
+        errors = self._verdict_for(directory, expected_pr=365)
+        self.assertIn(C0_APPROVAL_ERROR, errors)
+        self.assertTrue(
+            any("bound to PR #364" in item and "#365" in item for item in errors),
+            f"no PR-binding reason in {errors}",
+        )
+        # Same artifact, same PR: it passes. The refusal above is the binding
+        # and nothing else, or this pair of assertions proves nothing.
+        self.assertEqual(self._verdict_for(directory, expected_pr=364), [])
+
+    def test_artifact_without_a_pr_binding_is_refused(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = self._pair_for_pr(Path(tmp.name) / "artifact", 364)
+        (directory / PR_BINDING_NAME).unlink()
+        errors = self._verdict_for(directory, expected_pr=364)
+        self.assertIn(C0_APPROVAL_ERROR, errors)
+        self.assertTrue(
+            any("carries no PR number" in item for item in errors),
+            f"no missing-binding reason in {errors}",
+        )
+
+    def test_binding_that_is_not_a_number_is_refused(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = self._pair_for_pr(Path(tmp.name) / "artifact", 364)
+        (directory / PR_BINDING_NAME).write_text('{"pr": "364a"}\n', encoding="utf-8")
+        errors = self._verdict_for(directory, expected_pr=364)
+        self.assertIn(C0_APPROVAL_ERROR, errors)
+        self.assertTrue(any("is not a number" in item for item in errors), errors)
+
+    def test_unbound_verdict_still_binds_by_repo_and_commits(self) -> None:
+        """No expected PR is the hand-run case; the commit ids still bind."""
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = self._pair_for_pr(Path(tmp.name) / "artifact", 364)
+        self.assertEqual(self._verdict_for(directory, expected_pr=None), [])
+
+    def test_upload_refuses_a_pair_for_a_stale_head(self) -> None:
+        """The PR moved after the approval was built: refuse before dispatch."""
+
+        from change_harness import root_approval_upload
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = Path(tmp.name)
+        _, _, document, envelope = make_c0_case()
+        document_path, bundle_path = _write_pair(directory, document, envelope)
+        calls, transport = _dispatch_capture()
+        with self.assertRaises(root_approval_upload.UploadError) as caught:
+            root_approval_upload.upload(
+                document_path,
+                bundle_path,
+                pr=364,
+                dispatch=transport,
+                repo="Agentic-Harness-Stack/change-harness",
+                head=lambda repo, pr: "f" * 40,
+            )
+        self.assertEqual(calls, [], "a stale pair must not reach the network")
+        self.assertIn("PR moved", str(caught.exception))
+        # And the same pair against the head it actually names dispatches.
+        plan = root_approval_upload.upload(
+            document_path,
+            bundle_path,
+            pr=364,
+            dispatch=transport,
+            repo="Agentic-Harness-Stack/change-harness",
+            head=lambda repo, pr: document["head_sha"],
+        )
+        self.assertEqual(calls, [(VERDICT_WORKFLOW, plan.payload())])
 
     def test_signature_mismatch_still_fails_through_the_uploaded_bytes(self) -> None:
         tmp = tempfile.TemporaryDirectory()

@@ -346,6 +346,8 @@ def verify_documents(
     root_approval_schema_path: Path | None = None,
     root_approval_document_data: bytes | None = None,
     root_approval_epoch: int | None = None,
+    root_approval_pr: str | int | None = None,
+    root_approval_artifact_pr: str | int | None = None,
 ) -> list[str]:
     errors: list[str] = []
     errors.extend(live_binding_errors(permit, live_bindings))
@@ -496,6 +498,8 @@ def verify_documents(
                 root_approval_schema_path=root_approval_schema_path,
                 root_approval_document_data=root_approval_document_data,
                 root_approval_epoch=root_approval_epoch,
+                root_approval_pr=root_approval_pr,
+                root_approval_artifact_pr=root_approval_artifact_pr,
             )
         )
     if permit.get("evidence_bundle_digest") != digest(bundle):
@@ -569,6 +573,8 @@ def _c0_approval_errors(
     root_approval_schema_path: Path | None,
     root_approval_document_data: bytes | None,
     root_approval_epoch: int | None,
+    root_approval_pr: str | int | None = None,
+    root_approval_artifact_pr: str | int | None = None,
 ) -> list[str]:
     """ADR 0013 §3: the C0 branch that replaces the old constant stub.
 
@@ -660,6 +666,10 @@ def _c0_approval_errors(
             verifier=root_cosign_verifier,
             now=now,
             changed_paths=root_approval_paths,
+            expected_pr=root_approval_pr,
+            # The PR number the artifact travelled with. Tests and embedders pass
+            # it directly; the CLI reads it from beside the pair.
+            artifact_pr=root_approval_artifact_pr,
         )
     except approval_module.RootApprovalError as exc:
         specific = [f"root approval cannot be evaluated: {exc}"]

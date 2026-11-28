@@ -223,6 +223,28 @@ dispatched"`, plus:
 - `body.ref`: `refs/pull/<PR>/merge`
 - `body.inputs`: exactly three keys, `pr`, `root_approval_b64`,
   `root_approval_bundle_b64`
+- `binding`: `{"pr": <N>}`, the file the run writes beside the pair so the
+  verdict run can compare it to the PR it is actually deciding
+
+### Payload size, measured (④)
+
+The two documents travel base64'd inside the dispatch body. Measured on a real
+approval built by `scripts/build_root_approval.py` and signed with `ch root
+sign`:
+
+| Part | Bytes |
+|---|---|
+| `root-approval.json` | 734 |
+| `root-approval.json.bundle` | 242 |
+| both, base64'd | 980 + 324 = 1304 chars |
+| full request body (`ref` + three inputs) | 1416 |
+| GitHub request-body cap | 65536 |
+| **headroom** | **64120 bytes, 97.8% of the cap** |
+
+The document and sidecar are 92% of the body, so the ceiling is the approval
+itself, not the envelope around it. A document ~89 KiB could not be dispatched
+(this one is 734 bytes, roughly 1/120 of that). Nothing here needs a mechanism
+change; this is the margin stated so a future field cannot grow it silently.
 
 If you shell-redirect this to a file, PowerShell writes UTF-16 by default. Use
 `| Out-File -Encoding utf8 plan.json` if another tool must read it, or pass
@@ -252,6 +274,12 @@ python -m change_harness.cli root upload-approval `
   --repo <OWNER/REPO>
 ```
 
+Before dispatching, the command reads the PR's **live head** with `gh api
+repos/<OWNER/REPO>/pulls/<PR>` and refuses if it is not the document's
+`head_sha`: an approval whose PR has moved is not an approval for this PR. Pass
+`--head <sha>` to supply that value yourself, or `--no-head-check` to skip the
+read (the verdict run still enforces `head_sha`).
+
 Success prints `"ok": true`, `"workflow": "verdict.yml"`, `"pr": <N>`, and
 `"note": "dispatched; the run for this PR now carries the root-approval
 artifact"`.
@@ -265,6 +293,7 @@ Common failures:
 | `gh api exited 403` | the token lacks `actions: write` / `repo` on this repo |
 | `gh api exited 422` | unknown input name, or an input too large; the three names must match `verdict.yml` exactly |
 | `gh api exited 404` | wrong repo, or the workflow is not on the default branch |
+| `root approval is for head <sha>, but PR #<N> head is <sha>` | the PR moved after the approval was built; rebuild and re-sign on the new head |
 
 A manual fallback exists, and uses the same body `--print-plan` printed:
 
@@ -289,8 +318,14 @@ gh run view <RUN_ID> --log | Select-String "head_sha="
 Success: the dispatched run has `event: workflow_dispatch`, its
 `root-approval-upload` job is green, the log contains
 `head_sha=<40 hex>` matching the document, and the run lists an artifact named
-exactly `root-approval` containing `root-approval.json` and
-`root-approval.json.bundle`.
+exactly `root-approval` containing `root-approval.json`,
+`root-approval.json.bundle`, and `pr.json`.
+
+**A green upload is not an approval.** It means "the pair was saved for this PR".
+The run summary says so. The decision is the verdict run — wait for
+`change-harness/verdict` on the PR. If the artifact has the pair but no
+`pr.json`, the verdict run refuses the C0 change rather than verifying an
+unattributed approval.
 
 Common failures:
 

@@ -299,12 +299,25 @@ def verify_root_document(
     if verifier is None:
         return VerifyResult(
             VERDICT_UNAVAILABLE,
-            "no public key supplied, so the signature was not checked",
+            "no public key supplied, so the signature was not checked; "
+            "pass --public-key <pem> to establish trust",
             **identity,
         )
     try:
         accepted = verifier(verified_at, envelope["signature"]) is True
     except Exception as exc:  # noqa: BLE001 - injected port; never mask as ok
+        if isinstance(exc, FileNotFoundError):
+            # The most common "unavailable" in practice: the cosign binary is not
+            # there. Say which tool is missing and how to get it, so a reader can
+            # tell "your environment lacks a tool" from "trust cannot be built".
+            # The verdict is unchanged: a missing tool is still unavailable, and
+            # unavailable is still not ok.
+            return VerifyResult(
+                VERDICT_UNAVAILABLE,
+                "cosign is not on PATH, so the signature could not be checked; "
+                "install cosign (or pass --cosign <path>) and re-run",
+                **identity,
+            )
         return VerifyResult(VERDICT_UNAVAILABLE, f"signature check failed: {exc}", **identity)
     if not accepted:
         return VerifyResult(

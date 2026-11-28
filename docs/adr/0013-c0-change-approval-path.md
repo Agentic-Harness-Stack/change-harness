@@ -406,6 +406,22 @@ document. Every wrong field (`head_sha`, `result_tree_sha`, `epoch`, digest,
 signature) is the same fail-closed error, and a new dispatch cannot widen
 anything the verifier would not have allowed.
 
+**How much room is in the dispatch (measured, not estimated).** The pair travels
+base64'd inside `workflow_dispatch.inputs`. A real approval built by
+`scripts/build_root_approval.py` and signed by `ch root sign` is 734 bytes for
+the document and 242 for the sidecar; base64'd that is 980 + 324 characters, and
+the whole request body (one `ref` plus three inputs) is 1416 bytes. GitHub caps a
+request body at 64 KiB, so the headroom is **64120 bytes (97.8%)**. The pair is
+92% of the body, so the ceiling is the approval itself: it would have to reach
+~89 KiB, about 120x this one, before the channel is the limit. No mechanism
+change is needed; the margin is recorded so a future field cannot consume it
+unnoticed.
+
+**What a green upload means.** It means the pair was saved for this PR, its PR
+number was written beside it, and its `head_sha` matched the PR's live head at
+that moment. It does **not** mean the change is approved. The job's run summary
+says exactly that, so a green upload cannot be read as a verdict.
+
 **Covered by tests, not by this paragraph.**
 `tests/test_root_approval_upload.py` runs the real CLI, replays the workflow's
 decode on the captured payload, and then calls the real
@@ -425,7 +441,9 @@ uploaded bytes and not by the fixture.
 | Owner approved the wrong file set | `result_tree_sha` and `c0_paths_digest` both fail. Re-sign. |
 | Approval expires mid-queue | Re-sign (one command). TTL is a choice, default 24 h, max 72 h. |
 | Revocation bumps epoch | Every approval fails on `epoch`. That is the intended blast radius: revoking a key must not leave approved changes queued. |
-| cosign missing on the verify runner | `unavailable` 鈫?the same C0 error. Fails closed, never open. |
+| cosign missing on the verify runner | `unavailable` 鈫?the same C0 error. Fails closed, never open. The detail now names the missing tool ("cosign is not on PATH") and a remedy (`--cosign <path>`), so "your machine lacks a tool" is not confused with "trust cannot be established". |
+| Approval offered for one PR, verdict on another | Refused. The upload run writes `{"pr": N}` beside the pair and ships it in the artifact; the verdict run passes `--root-approval-pr $PR` and refuses a missing or different number. `head_sha`/`base_sha`/`result_tree_sha` are the second, independent line of defence. |
+| Approval built before the PR moved | The upload reads the PR's live head and refuses before dispatch; the verdict run would also refuse on `head_sha`. |
 | Approval present but bundle absent | Envelope missing 鈫?error. The pair is atomic. |
 | The verifier's own bug lets a bad approval through | The approval is still bounded by `result_tree_sha` and `head_sha`. A malformed approval cannot broaden authority because the schema rejects unknown fields and the key is pinned upstream. |
 
@@ -522,6 +540,10 @@ reassess with data on what the default actually catches.
    immutability and by deleting the approval artifact after merge. A second
    `workflow_run` for the same PR head can re-read a still-present approval. This
    is bounded (same change, same tree), but it is a gap, not a design.
+   *Update:* the artifact now carries its PR number (`pr.json`), written by the
+   upload run from `inputs.pr` and compared by the verdict run to the PR it is
+   deciding, so a pair for PR A cannot be consumed while verifying PR B. That
+   narrows this gap to "the same PR, the same head", which is the bounded case.
 2. **`root-approval.schema.json` is the sole C0-critical schema not pinned in
    `trust-policy.json`.** `evidence` and `permit` public keys are double-pinned
    (policy + gates). The root approval's trust anchor is `gates.lock:schemas.public-key`
