@@ -8,7 +8,7 @@
 >
 > v0.1 只支持 **GitHub.com**。v0.1 已实现 split trusted verifier、App-owned required verdict、cosign 签名的 evidence/permit/report，以及独立 merger 自动合并。Ledger 仍是 per-run；GitLab/Gerrit 和 merge_group 属于 post-v0.1。
 >
-> red mode 的含义是：L5 自治、无逐 PR 人工审批、无阻塞式上线门禁、solo 1-of-1 离线根密钥。请只在随时能从零重建的仓库上使用。密钥丢失可能不可恢复。App 可能持有 `contents: write` 并能 push；防护依赖 ruleset 和审计。LLM reviewer 仍可能被 prompt injection；最终 verdict 必须由机器检查承载。
+> red mode 的含义是：自治运行（当前 v0.1 仅 R0 自动合并）、无逐 PR 人工审批、无阻塞式上线门禁、solo 1-of-1 离线根密钥。请只在随时能从零重建的仓库上使用。密钥丢失可能不可恢复。App 可能持有 `contents: write` 并能 push；防护依赖 ruleset 和审计。LLM reviewer 仍可能被 prompt injection；最终 verdict 必须由机器检查承载。
 
 ## 为什么需要它
 

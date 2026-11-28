@@ -163,9 +163,10 @@ make install    # python3 -m pip install -e ".[test]"
 make test       # install, then run the full stdlib unittest suite
 make runtime    # install, then run tests.test_runtime
 make validate   # install, then run tests.test_schemas
-make check      # dependency-free compileall over src/change_harness
+make check      # dependency-free compileall over src tests scripts gate tools
 make lint       # ruff over src/change_harness (requires: python -m pip install ruff)
-make type       # mypy over src/change_harness (requires: python -m pip install mypy)
+make type       # mypy --config-file mypy.ini (requires: python -m pip install mypy;
+                #   reports the errors recorded in that baseline, so it can exit non-zero)
 ```
 
 On Windows or when only `python` is on `PATH`, override the interpreter:
