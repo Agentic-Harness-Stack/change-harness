@@ -191,6 +191,11 @@
         "passed": {"type": "integer", "minimum": 0},
         "failed": {"type": "integer", "minimum": 0},
         "skipped": {"type": "integer", "minimum": 0},
+        "skipped_ids": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Names of the trusted-suite cases that reported a skip; the count must equal len(skipped_ids)."
+        },
         "junit_digest": {"type": "string"},
         "log_digest": {"type": "string"},
         "test_files_changed": {"type": "boolean"}
