@@ -20,7 +20,10 @@ class MissingPolicyMessageTests(unittest.TestCase):
         """A tree without the policy must say what to do, not only what is absent."""
         source = SCRIPT.read_text(encoding="utf-8")
         self.assertIn("base-tree policy is missing", source)
-        self.assertIn("--base-repo <path to the change-harness checkout>", source)
+        # Full-tree remedy and the lightweight-tree overlay remedy are both
+        # named so the message is actionable for either layout.
+        self.assertIn("--base-repo <path to the change-harness", source)
+        self.assertIn("--policy <path to the consumer overlay>", source)
         self.assertIn("does not create this file", source)
 
     def test_help_names_the_policy_requirement(self) -> None:

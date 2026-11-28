@@ -47,6 +47,7 @@ from change_harness.root_approval import (  # noqa: E402
     RootApprovalError,
     c0_paths_digest,
     default_classifier,
+    load_policy_from_path,
     load_policy_from_tree,
     policy_digest,
 )
@@ -128,47 +129,78 @@ def build(args: argparse.Namespace) -> tuple[dict, dict[str, object]]:
     tree = git(repo, "rev-parse", f"{args.head}^{{tree}}")
 
     base_repo = args.base_repo.resolve() if args.base_repo else repo
-    policy_path = base_repo / POLICY_RELATIVE
-    try:
-        policy = load_policy_from_tree(base_repo)
-    except RootApprovalError as exc:
-        if policy_path.is_file():
-            raise
-        # The path in the low-level message is right but not actionable: a
-        # consumer tree never carries this file (onboarding treats `policies`
-        # as root-owned), so the usual cause is a missing `--base-repo`.
-        raise RootApprovalError(
-            f"base-tree policy is missing: {policy_path} "
-            "(policies/change-harness.policy.json)\n"
-            "A consumer checkout does not create this file; the risk policy "
-            "lives in the harness checkout that owns the root. Point at it "
-            "with --base-repo <path to the change-harness checkout>, or place "
-            "a policy for this tree at that path if the consumer is meant to "
-            "own its own classification."
-        ) from exc
+    effective_policy = getattr(args, "policy", None)
+    if effective_policy is not None:
+        # A lightweight consumer tree keeps its effective classifier in an
+        # overlay (it extends the base policy and may add path-specific risks).
+        # The verifier loads that same overlay, so the approval must be built
+        # over it rather than a base policy the consumer tree does not carry.
+        policy = load_policy_from_path(effective_policy.resolve())
+    else:
+        policy_path = base_repo / POLICY_RELATIVE
+        try:
+            policy = load_policy_from_tree(base_repo)
+        except RootApprovalError as exc:
+            if policy_path.is_file():
+                raise
+            # The path in the low-level message is right but not actionable: a
+            # consumer tree never carries this file (onboarding treats
+            # `policies` as root-owned), so the usual cause is a missing
+            # `--base-repo` (or a missing `--policy` for a lightweight tree).
+            raise RootApprovalError(
+                f"base-tree policy is missing: {policy_path}\n"
+                "A consumer checkout does not create this file; the risk "
+                "policy lives in the harness checkout that owns the root. "
+                "Point at it with --base-repo <path to the change-harness "
+                "checkout>, or pass --policy <path to the consumer overlay> "
+                "for a lightweight tree, or place a policy for this tree at "
+                "that path if the consumer is meant to own its own "
+                "classification."
+            ) from exc
     classify = default_classifier(policy)
     paths = _changed_paths(repo, args.base, args.head)
 
-    epoch = _read_epoch(args.gates, "gates.lock")
-    revocation_epoch = _read_epoch(args.revocations, "revocations.json")
-    # The verifier compares the approval to the LIVE revocation epoch
-    # (`root/revocations.json`), because that is the value a revocation bump
-    # moves. `gates.lock:epoch` tracks the same counter but is a separate
-    # document, and today the repo carries gates 1 / revocations 0. A mismatch
-    # is reported so the owner can see it, but it is not fatal and it does not
-    # silently pick one: the revocation epoch is the one the verifier checks, so
-    # that is what gets written. Without `--epoch` this can only ever fail one of
-    # the two comparisons -- writing a value neither document holds is worse.
-    if args.epoch is not None:
+    if args.gates is None or args.revocations is None:
+        # A lightweight consumer tree carries neither gates.lock nor a
+        # revocations file; its epoch lives in the lightweight policy and must
+        # be supplied explicitly. Require the two anchors to be absent
+        # together, so a half-specified full-tree call cannot silently take
+        # this path.
+        if args.gates is not None or args.revocations is not None:
+            raise BuildError(
+                "--gates and --revocations must be supplied together (a full "
+                "root tree) or omitted together (a lightweight tree; pass "
+                "--epoch)"
+            )
+        if args.epoch is None:
+            raise BuildError(
+                "a lightweight tree has no gates.lock/revocations.json to "
+                "read the epoch from; pass --epoch (the lightweight policy's "
+                "epoch)"
+            )
         epoch = args.epoch
-    elif epoch != revocation_epoch:
-        print(
-            f"note: gates.lock epoch ({epoch}) != revocations.json epoch "
-            f"({revocation_epoch}); writing the revocation epoch, which is what "
-            "the verifier compares (pass --epoch to override)",
-            file=sys.stderr,
-        )
-        epoch = revocation_epoch
+    else:
+        epoch = _read_epoch(args.gates, "gates.lock")
+        revocation_epoch = _read_epoch(args.revocations, "revocations.json")
+        # The verifier compares the approval to the LIVE revocation epoch
+        # (`root/revocations.json`), because that is the value a revocation
+        # bump moves. `gates.lock:epoch` tracks the same counter but is a
+        # separate document, and today the repo carries gates 1 / revocations
+        # 0. A mismatch is reported so the owner can see it, but it is not
+        # fatal and it does not silently pick one: the revocation epoch is the
+        # one the verifier checks, so that is what gets written. Without
+        # `--epoch` this can only ever fail one of the two comparisons --
+        # writing a value neither document holds is worse.
+        if args.epoch is not None:
+            epoch = args.epoch
+        elif epoch != revocation_epoch:
+            print(
+                f"note: gates.lock epoch ({epoch}) != revocations.json epoch "
+                f"({revocation_epoch}); writing the revocation epoch, which "
+                "is what the verifier compares (pass --epoch to override)",
+                file=sys.stderr,
+            )
+            epoch = revocation_epoch
 
     ttl = args.ttl
     if ttl <= 0:
@@ -195,7 +227,10 @@ def build(args: argparse.Namespace) -> tuple[dict, dict[str, object]]:
         # file for a signed one.
         "signature": {"alg": "cosign-ecdsa-sha2-384", "sig": "UNSIGNED"},
     }, {
-        "base_policy": str(policy_path),
+        "base_policy": (
+            str(effective_policy.resolve()) if effective_policy is not None
+            else str(policy_path)
+        ),
         "changed_paths": len(paths),
         "c0_paths": sum(1 for path in paths if classify(path) == "C0"),
     }
@@ -220,15 +255,29 @@ def main(argv: list[str] | None = None) -> int:
             "does not create; pass the harness checkout instead."
         ),
     )
+    parser.add_argument(
+        "--policy", type=Path, default=None,
+        help=(
+            "effective policy file (e.g. a consumer overlay that extends the "
+            "base policy). Required for a lightweight tree; the verifier "
+            "loads this same file, so the approval is built over it."
+        ),
+    )
     parser.add_argument("--main", default="origin/main", help="main ref (default: origin/main)")
-    parser.add_argument("--gates", type=Path, required=True)
-    parser.add_argument("--revocations", type=Path, required=True)
+    parser.add_argument(
+        "--gates", type=Path, default=None,
+        help="root/gates.lock of a full root tree (omit for a lightweight tree)",
+    )
+    parser.add_argument(
+        "--revocations", type=Path, default=None,
+        help="root/revocations.json of a full root tree (omit for a lightweight tree)",
+    )
     parser.add_argument("--key-id", required=True)
     parser.add_argument(
         "--epoch", type=int, default=None,
         help=(
-            "revocation epoch to bind (default: read from --revocations; "
-            "pass this when the owner has decided the ceremony state explicitly)"
+            "epoch to bind. Read from --revocations on a full tree; required "
+            "for a lightweight tree (use the lightweight policy's epoch)."
         ),
     )
     parser.add_argument("--ttl", type=int, default=86400, help="seconds (default 86400, max 259200)")
