@@ -1,10 +1,9 @@
-"""Pin the PATH wiring: an isolated install's scripts must be visible to the child.
+"""Pin the child environment contract for the trusted test subprocess.
 
-Before this change the trusted test subprocess inherited the runner's PATH unchanged,
-so a tool installed into `$DEPS_DIR/bin` was invisible and any test probing for it
-with `shutil.which` skipped - which the zero-skip rule reports as a failure.
-
-These tests call the real function and assert on the environment it returns.
+Dependencies now reach the suite as explicit import paths (`--deps-dir` becomes
+an entry of `_child_env`'s PYTHONPATH argument); the environment itself stays a
+minimal allowlist and this module never prepends PATH entries. These tests call
+the real function and assert on the environment it returns.
 """
 
 from __future__ import annotations
@@ -47,41 +46,29 @@ class ChildEnvPathTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
 
-    def test_posix_script_dir_is_prepended(self) -> None:
+    def test_pythonpath_entries_keep_their_order(self) -> None:
         deps = self.root / "ch-deps"
-        (deps / "bin").mkdir(parents=True)
-        env = subject._child_env([self.root / "src"], deps)
-        first = env["PATH"].split(os.pathsep)[0]
-        self.assertEqual(Path(first), deps / "bin")
+        deps.mkdir()
+        env = subject._child_env([self.root / "src", deps])
+        self.assertEqual(
+            env["PYTHONPATH"].split(os.pathsep),
+            [str(self.root / "src"), str(deps)],
+        )
 
-    def test_windows_script_dir_is_prepended(self) -> None:
-        deps = self.root / "ch-deps"
-        (deps / "Scripts").mkdir(parents=True)
-        env = subject._child_env([self.root / "src"], deps)
-        parts = [Path(p) for p in env["PATH"].split(os.pathsep) if p]
-        self.assertIn(deps / "Scripts", parts)
-
-    def test_no_deps_dir_leaves_path_alone(self) -> None:
+    def test_inherited_path_is_left_alone(self) -> None:
         env = subject._child_env([self.root / "src"])
         inherited = {
-            k: v for k, v in os.environ.items() if k.upper() in subject._ENV_ALLOWLIST
+            key: value for key, value in os.environ.items()
+            if key.upper() in subject._ENV_ALLOWLIST
         }.get("PATH", "")
         self.assertEqual(env.get("PATH", ""), inherited)
 
-    def test_a_missing_script_dir_is_not_invented(self) -> None:
-        deps = self.root / "ch-deps"
-        deps.mkdir()
-        env = subject._child_env([self.root / "src"], deps)
-        for part in env.get("PATH", "").split(os.pathsep):
-            if part:
-                self.assertNotEqual(Path(part), deps / "bin")
-
-    def test_only_the_script_dir_is_added(self) -> None:
-        """The deps root itself must not be exposed - only bin/ or Scripts/."""
+    def test_no_path_entry_is_invented_for_deps(self) -> None:
         deps = self.root / "ch-deps"
         (deps / "bin").mkdir(parents=True)
-        env = subject._child_env([self.root / "src"], deps)
-        self.assertNotIn(str(deps), env["PATH"].split(os.pathsep))
+        env = subject._child_env([self.root / "src", deps])
+        parts = [Path(part) for part in env.get("PATH", "").split(os.pathsep) if part]
+        self.assertNotIn(deps / "bin", parts)
 
 
 if __name__ == "__main__":

@@ -689,7 +689,9 @@ class TrustedTestsHardeningTests(unittest.TestCase):
         result, _ = self.run_forged(base, head)
 
         self.assertGreaterEqual(result["failed"], 1, result)
-        self.assertEqual(result["passed"], 0)
+        # A suite that aborts before reporting its counts leaves "passed"
+        # unknown (None); it must never be reported as a positive number.
+        self.assertIn(result["passed"], (None, 0))
         self.assertFalse(self.marker.exists(), "head sitecustomize was imported")
 
     def test_deleted_head_test_is_rejected_as_oracle_reduction(self) -> None:

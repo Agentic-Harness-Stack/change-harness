@@ -46,13 +46,14 @@ class ChildEnvAllowlistTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
 
-    def test_deps_dir_reaches_the_child(self) -> None:
-        """The regression: the child could not name the directory PATH exposed."""
+    def test_deps_dir_reaches_the_child_through_pythonpath(self) -> None:
+        """The deps prefix is handed over as an import path, not through os.environ."""
         deps = self.root / "ch-deps"
         (deps / "bin").mkdir(parents=True)
         with unittest.mock.patch.dict(os.environ, {"DEPS_DIR": str(deps)}):
-            env = subject._child_env([self.root / "src"], deps)
-        self.assertEqual(env.get("DEPS_DIR"), str(deps))
+            env = subject._child_env([self.root / "src", deps])
+        self.assertIn(str(deps), env["PYTHONPATH"].split(os.pathsep))
+        self.assertNotIn("DEPS_DIR", env)
 
     def test_a_token_is_still_excluded(self) -> None:
         """Widening the allowlist must not widen it to credentials."""
@@ -60,13 +61,13 @@ class ChildEnvAllowlistTests(unittest.TestCase):
             os.environ,
             {"GH_TOKEN": "secret", "GITHUB_TOKEN": "secret", "DEPS_DIR": str(self.root)},
         ):
-            env = subject._child_env([self.root / "src"], None)
+            env = subject._child_env([self.root / "src"])
         self.assertNotIn("GH_TOKEN", env)
         self.assertNotIn("GITHUB_TOKEN", env)
 
     def test_an_arbitrary_variable_is_still_excluded(self) -> None:
         with unittest.mock.patch.dict(os.environ, {"SOME_RANDOM_VAR": "x"}):
-            env = subject._child_env([self.root / "src"], None)
+            env = subject._child_env([self.root / "src"])
         self.assertNotIn("SOME_RANDOM_VAR", env)
 
 
