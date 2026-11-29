@@ -1,4 +1,4 @@
-﻿"""Deterministic expected-test-ID manifests.
+"""Deterministic expected-test-ID manifests.
 
 The manifest is built by parsing test sources with :mod:`ast`; test modules are
 never imported or executed.  IDs use the dotted form produced by ``unittest``

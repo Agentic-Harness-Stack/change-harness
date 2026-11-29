@@ -20,6 +20,7 @@ non-zero exit (2), never be folded into the help path.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -65,13 +66,35 @@ _LAUNCHER_NAMES = ("ch", "ch.exe", "ch-script.py")
 
 
 def installed_script() -> Path | None:
-    """The ``ch`` launcher the installer generated, if this tree is installed."""
+    """The ``ch`` launcher the installer generated, if this tree is installed.
+
+    Two install layouts have to be recognised. A normal install (and every
+    documented one) puts the console script in this interpreter's scripts
+    directory. An isolated ``--target`` install -- what the trusted-test runner
+    does so it never writes into the runner image -- puts it in
+    ``<target>/bin`` instead and exposes it on ``PATH``. Reading only the
+    sysconfig directory made the launcher look missing on every pull request,
+    the resulting skip tripped the zero-skip rule, and every PR went red for a
+    reason none of its diffs could cause.
+    """
 
     for directory in _launcher_dirs():
         for name in _LAUNCHER_NAMES:
             candidate = directory / name
             if candidate.exists():
                 return candidate
+    # `shutil.which` also covers the isolated-install layout above. It cannot
+    # mask a broken install: the assertion below still requires exit 0 and the
+    # real usage banner, so a stale launcher fails rather than skips.
+    # The search path is an allowlist, not os.environ["PATH"]: a `ch` installed
+    # in the interpreter's own Scripts dir (what `pip install` does on this
+    # machine) is *not* the launcher this checkout installed, and answering
+    # "found" for it would hide a missing install. PYTHONPATH is the variable
+    # the isolated layout puts the target on, and the launcher dirs above read
+    # it too. An empty value keeps which()'s documented fallback to the cwd.
+    found = shutil.which("ch", path=os.environ.get("PYTHONPATH") or ".")
+    if found:
+        return Path(found)
     return None
 
 

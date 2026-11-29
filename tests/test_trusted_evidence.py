@@ -70,19 +70,36 @@ class TrustedEvidenceTests(unittest.TestCase):
     def test_parse_success(self) -> None:
         self.assertEqual(
             parse_tests("Ran 12 tests in 0.1s\n\nOK\n", 0),
-            {"collected": 12, "passed": 12, "failed": 0, "skipped": 0},
+            {
+                "collected": 12,
+                "passed": 12,
+                "failed": 0,
+                "skipped": 0,
+                "summary_seen": True,
+            },
         )
 
     def test_parse_all_skipped_is_failure(self) -> None:
+        # A skip is not a failure. The old parser reported ``failed: 1`` here,
+        # which made "one test asserted and failed" and "every test skipped"
+        # the same number - the zero-skip rule already rejects ``skipped > 0``
+        # on its own, and the two reasons must stay tellable apart.
         parsed = parse_tests("Ran 3 tests in 0.1s\n\nOK (skipped=3)\n", 0)
         self.assertEqual(parsed["collected"], 3)
         self.assertEqual(parsed["skipped"], 3)
-        self.assertEqual(parsed["failed"], 1)
+        self.assertEqual(parsed["failed"], 0)
+        self.assertEqual(parsed["passed"], 0)
 
     def test_parse_failure(self) -> None:
         self.assertEqual(
             parse_tests("Ran 12 tests in 0.1s\n\nFAILED (failures=1)\n", 1),
-            {"collected": 12, "passed": 0, "failed": 1, "skipped": 0},
+            {
+                "collected": 12,
+                "passed": None,
+                "failed": 1,
+                "skipped": None,
+                "summary_seen": True,
+            },
         )
 
 
@@ -306,6 +323,61 @@ class TestEvidenceValidationTests(unittest.TestCase):
         errors = validate_test_evidence(evidence, base=BASE, head=HEAD)
 
         self.assertTrue(any("missing skipped_ids" in error for error in errors), errors)
+
+    def test_bundle_names_skips_that_came_from_the_trusted_suite(self) -> None:
+        """A skip produced by the trusted suite must stay nameable in the bundle.
+
+        The raw evidence rebuilt `skipped` from the summary line only and the
+        allowlist dropped `skipped_ids`, so a run blocked on
+        "trusted tests skipped cases: ..." carried no artifact from which that
+        list could be recovered (#412, night board Q4).
+        """
+
+        trusted = {
+            "collected": 3,
+            "passed": 2,
+            "failed": 0,
+            "skipped": 1,
+            "skipped_ids": ["test_a.A.test_two"],
+        }
+
+        payload = evidence_tests_payload(trusted)
+
+        self.assertEqual(payload["skipped_ids"], ["test_a.A.test_two"])
+        self.assertEqual(payload["skipped"], len(payload["skipped_ids"]))
+
+    def test_payload_accepts_the_published_bundle_schema(self) -> None:
+        """The carried ids must be schema-legal, or real bundles stop validating."""
+
+        schema = json.loads(
+            (REPO_ROOT / "spec" / "v0.1" / "evidence-bundle.schema.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        tests_schema = schema["properties"]["tests"]
+
+        payload = evidence_tests_payload(
+            {
+                "collected": 3,
+                "passed": 2,
+                "failed": 0,
+                "skipped": 1,
+                "skipped_ids": ["test_a.A.test_two"],
+                "test_files_changed": False,
+            }
+        )
+
+        # A key the schema does not declare would be dropped by every strict
+        # consumer, so the carried ids have to be declared, and nothing else
+        # may hitch a ride in the payload.
+        self.assertIs(tests_schema.get("additionalProperties"), False)
+        self.assertLessEqual(set(payload), set(tests_schema["properties"]))
+        self.assertIn("skipped_ids", tests_schema["properties"])
+        skipped_schema = tests_schema["properties"]["skipped_ids"]
+        self.assertEqual(skipped_schema["type"], "array")
+        self.assertEqual(skipped_schema["items"], {"type": "string"})
+        for item in payload["skipped_ids"]:
+            self.assertIsInstance(item, str)
 
     def test_evidence_payload_drops_unpinned_id_fields(self) -> None:
         evidence = _test_evidence(["test_a.A.test_one"], ["test_a.A.test_one"])
