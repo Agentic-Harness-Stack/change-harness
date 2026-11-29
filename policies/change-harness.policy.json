@@ -76,6 +76,7 @@
     "src/change_harness/github_forge.py",
     "src/change_harness/gitlab_forge.py",
     "src/change_harness/report.py",
+    "src/change_harness/receipt.py",
     "src/change_harness/consumer_config.py",
     "src/change_harness/gh_aw.py",
     "src/change_harness/github_settings.py",

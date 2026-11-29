@@ -101,6 +101,10 @@ GATE_SCRIPT_FILES = (
     # the verifier reads, so it is gate-critical for the same reason
     # root_approval.py is: changing it changes what an approval can carry.
     "src/change_harness/root_approval_upload.py",
+    # The receipt verifier decides whether a landed change's receipt matches the
+    # schema, the pins and the recorded tree, so it is gate-critical for the same
+    # reason verify.py is: changing it changes what a receipt is allowed to prove.
+    "src/change_harness/receipt.py",
     "src/change_harness/test_manifest.py",
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
