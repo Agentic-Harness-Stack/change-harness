@@ -27,7 +27,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/base-tests/src"
           cp -R src "$RUNNER_TEMP/base-tests/src"
 
-      - name: Install test dependencies (no secrets)
+      - name: Prepare the suite's dependencies (no secrets)
         # The suite itself runs on the *base* tree (PR-supplied test files are
         # not trusted), so the extra is declared by the base commit.
         #
@@ -38,37 +38,40 @@ jobs:
         # base does not provide it. That does not widen what the suite trusts:
         # only third-party packages come from the head declaration, while every
         # test file under judgement still comes from the base tree.
+        #
+        # The dependencies go into a prefix that reaches the suite through
+        # `--deps-dir`, the same single channel verdict.yml uses, instead of a
+        # second mechanism the suite might not read.
+        #
         # `-e` takes a *path*, not `path[extra]`: an extra written there is
         # parsed as a file name inside an existing directory, pip installs the
         # tree silently without it, and the suite stays unevaluable - measured,
         # not assumed (run 46073882668 still reported 27 skipped while this
-        # step was green). Install the base tree, the extra it declares if any,
-        # and then the extra this run declares.
+        # step was green).
+        env:
+          DEPS_DIR: ${{ runner.temp }}/trusted-deps
         run: |
           set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet --upgrade pip
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet -e "$RUNNER_TEMP/base-tests"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet -e "$RUNNER_TEMP/base-tests[test]" \
-            || true  # a base that predates the extra installs the tree only
-          # Bootstrap: the base commit predates the extra this change adds, so
-          # the packages come from this run's own declaration while every test
-          # file under judgement still comes from the base tree.
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet -e ".[test]"
-          "$RUNNER_TEMP/venv/bin/python" -c "import nacl"  # fail here, not as 27 skips
-          # The suite shells out to `ruff` by name, so the console script has to
-          # be on PATH. The venv's bin is not on PATH by default in a step that
-          # did not `source .../activate`.
-          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          rm -rf "$DEPS_DIR"
+          mkdir -p "$DEPS_DIR"
+          python3 -m pip install --quiet --upgrade pip
+          python3 -m pip install --quiet --target "$DEPS_DIR" -e "$RUNNER_TEMP/base-tests"
+          # The base may predate the extra this change needs; that bootstrap is
+          # the only thing the head declaration is allowed to contribute.
+          python3 -m pip install --quiet --target "$DEPS_DIR" -e ".[test]"
+          # Fail loudly here, not as `skipped: 27` in an artifact nobody reads.
+          PYTHONPATH="$DEPS_DIR" python3 -c "import nacl" \
+            || { echo "PyNaCl is not importable from $DEPS_DIR" >&2; exit 1; }
 
       - name: Generate raw evidence (no secrets)
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          DEPS_DIR: ${{ runner.temp }}/trusted-deps
         run: |
           # ci_evidence.py itself is main-controlled tooling; run it with the
-          # runner interpreter. Only the test command is redirected to the venv
-          # that carries the base tree's declared test dependencies.
+          # runner interpreter. The suite's third-party dependencies reach it
+          # through --deps-dir, the same channel the verdict path uses.
           PYTHONPATH=src python3 scripts/ci_evidence.py \
             --repo . \
             --slug "${{ github.repository }}" \
@@ -78,7 +81,8 @@ jobs:
             --policy policies/change-harness.policy.json \
             --out "$RUNNER_TEMP/evidence-raw.json" \
             --test-cwd "$RUNNER_TEMP/base-tests" \
-            --test-command "$RUNNER_TEMP/venv/bin/python -P -m unittest discover -s tests" || true
+            --deps-dir "$DEPS_DIR" \
+            --test-command "python3 -P -m unittest discover -s tests" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: evidence-raw

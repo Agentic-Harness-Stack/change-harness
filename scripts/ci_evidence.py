@@ -15,6 +15,12 @@ from pathlib import Path
 from change_harness.policy import classify, load_policy
 from change_harness.verify import digest
 
+# One implementation of the summary parser. The gate and the evidence builder
+# used to carry byte-identical copies of ``parse_tests``; the copies drifted
+# apart once already (the skipped-ids loss, night board round 18), so this one
+# imports the trusted module instead of restating it.
+from trusted_evidence import parse_tests
+
 # One spelling for the reason this bundle is refused. It mirrors the message
 # ``verify_documents`` uses for a C0 permit; a test pins the two together.
 C0_ROOT_APPROVAL_REASON = "C0 change requires root approval"
@@ -47,24 +53,21 @@ def _absolutise_path_entry(raw: str, repo: Path) -> str:
     return str((repo / path).resolve())
 
 
-def parse_tests(output: str, returncode: int) -> dict:
-    collected = 0
-    for line in output.splitlines():
-        if line.startswith("Ran ") and " test" in line:
-            try:
-                collected = int(line.split()[1])
-            except (IndexError, ValueError):
-                collected = 0
-    skipped = 0
-    for line in output.splitlines():
-        if line.startswith("OK (skipped="):
-            try:
-                skipped = int(line.split("skipped=")[1].split(")")[0])
-            except (IndexError, ValueError):
-                skipped = 0
-    if returncode == 0 and collected > 0 and skipped < collected:
-        return {"collected": collected, "passed": collected - skipped, "failed": 0, "skipped": skipped}
-    return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": skipped}
+def _resolve_deps_dir(raw: Path | None) -> Path | None:
+    """Resolve an isolated dependency prefix; fail closed when it is missing.
+
+    Mirrors ``trusted_tests._validate_deps_dir`` on purpose: the evidence run
+    and the verdict run must measure the same suite through the same channel,
+    so a prefix that does not exist is an installer bug to surface, never a
+    silent fall back to whatever the runner image happens to ship (#295).
+    """
+
+    if raw is None or str(raw).strip() == "":
+        return None
+    resolved = raw if raw.is_absolute() else (Path.cwd() / raw).resolve()
+    if not resolved.is_dir():
+        raise SystemExit(f"deps dir does not exist: {resolved}")
+    return resolved
 
 
 def select_core_test_command(
@@ -103,6 +106,16 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--test-command", default="python -m unittest discover -s tests")
     parser.add_argument("--test-cwd", type=Path)
+    parser.add_argument(
+        "--deps-dir",
+        type=Path,
+        help="Isolated dependency prefix (a `pip install --target` directory). "
+        "Appended to the child's PYTHONPATH and its console-script directory "
+        "prepended to PATH, exactly as trusted_tests.py does, so the evidence "
+        "run and the verdict run measure the same suite. Must exist when "
+        "given: a missing prefix would turn 'the installer never ran' into "
+        "'the pull request broke imports'.",
+    )
     parser.add_argument("--oidc-token-file", type=Path)
     parser.add_argument(
         "--external-tests",
@@ -160,7 +173,22 @@ def main() -> int:
         for entry in (_absolutise_path_entry(raw, args.repo) for raw in existing_path.split(os.pathsep))
         if entry
     ]
-    child_env["PYTHONPATH"] = os.pathsep.join([str(test_cwd), *extra_pythonpath, *inherited])
+    deps_dir = _resolve_deps_dir(getattr(args, "deps_dir", None))
+    deps_entries = [str(deps_dir)] if deps_dir is not None else []
+    child_env["PYTHONPATH"] = os.pathsep.join(
+        [str(test_cwd), *extra_pythonpath, *deps_entries, *inherited]
+    )
+    if deps_dir is not None:
+        # `pip install --target` writes console scripts to `<dir>/bin` (POSIX)
+        # or `<dir>/Scripts` (Windows); neither is on the runner's PATH. The
+        # suite shells out to `ruff` by name and probes for the `ch` launcher,
+        # so without this both skip - and a skip fails the zero-skip rule.
+        script_dirs = [d for d in (deps_dir / "bin", deps_dir / "Scripts") if d.is_dir()]
+        if script_dirs:
+            runner_path = child_env.get("PATH", "")
+            child_env["PATH"] = os.pathsep.join(
+                [str(d) for d in script_dirs] + ([runner_path] if runner_path else [])
+            )
     test = subprocess.run(
         command,
         cwd=test_cwd,
@@ -171,11 +199,12 @@ def main() -> int:
         encoding="utf-8",
     )
     counts = parse_tests(test.stdout + test.stderr, test.returncode)
-    collected_zero = counts["collected"] == 0 or (test.returncode == 0 and counts["failed"] != 0)
+    # ``None`` means "the output did not say", which is not the same as zero and
+    # must never be folded into a verdict as if it were (see parse_tests).
     tests_ok = (
         test.returncode == 0
         and counts["failed"] == 0
-        and counts["collected"] > 0
+        and (counts["collected"] or 0) > 0
         # Zero-skip rule (issue #304): a skipped test asserts nothing, so a suite
         # that proves itself by skipping is not evidence of a green tree.
         and counts["skipped"] == 0
@@ -227,16 +256,21 @@ def main() -> int:
         ci_oidc = {"verified": False, "claimed": claimed, "token": token}
     reasons: list[str] = []
     if not tests_ok:
-        if test.returncode != 0:
-            reasons.append(f"tests failed (exit {test.returncode})")
-        if counts["failed"] != 0:
+        if counts["failed"] is not None and counts["failed"] > 0:
             reasons.append(f"{counts['failed']} failed")
-        if counts["collected"] == 0:
+        if counts["collected"] is None or counts["collected"] == 0:
             reasons.append("no tests collected")
         # Zero-skip rule (issue #304): a skipped test asserts nothing, so a suite
         # that proves itself by skipping is not evidence of a green tree.
-        if counts["skipped"] != 0:
+        if counts["skipped"] is not None and counts["skipped"] > 0:
             reasons.append(f"{counts['skipped']} skipped")
+        # An unknown count is named as unknown. "1 failed" used to stand in for
+        # a crashed interpreter, an aborted run and a real single failure alike.
+        unparsed = counts.get("reason")
+        if unparsed:
+            reasons.append(unparsed)
+        if test.returncode != 0:
+            reasons.append(f"tests failed (exit {test.returncode})")
         reasons = reasons or ["tests failed"]
     if policy_blocked and not reasons:
         # Name the actual blocker. Otherwise a green test run would produce a
