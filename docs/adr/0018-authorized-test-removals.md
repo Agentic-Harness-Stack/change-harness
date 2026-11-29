@@ -92,11 +92,19 @@ Concretely, six rules:
      `removed_test_ids`, *and* the approval verified;
    - `removed_test_ids` — everything else.
 
-   The gate is green only when `removed_test_ids` is empty **and**
-   `len(authorized_removed_ids) + len(removed_test_ids) == len(head_base_diff)`.
-   The partition must cover the whole removal set; a producer that drops an ID
-   from both lists fails the consumer, exactly as ADR 0016's skip partition
-   does. `removed: 1` is never followed by "but the flag was set".
+   The gate is green only when `removed_test_ids` is empty **and** the two
+   lists are a partition of the *consumer's own* removal set — not of anything
+   the producer reports. The consumer recomputes
+   `expected = set(base_test_ids) - set(head_test_ids)` from the two full ID
+   lists and asserts
+   `set(authorized_removed_ids) | set(removed_test_ids) == expected` **and**
+   `set(authorized_removed_ids).isdisjoint(removed_test_ids)`.
+
+   An `isdisjoint` check on the producer's two fields alone is *not enough*: a
+   producer that emits `[]` for both fields passes it trivially. Checking the
+   union against a set the consumer computed itself is what makes a missing
+   field, an extra ID, or a dropped ID fail. `removed: 1` is never followed by
+   "but the flag was set".
 
 2. **The authorization is data the PR cannot carry.** The approval is an
    artifact, not a file in the tree (ADR 0013 §2): it is built with
@@ -108,8 +116,8 @@ Concretely, six rules:
    specific tree.** Three bindings, each independently sufficient to refuse:
    - **The IDs**: the approval names the removed test IDs. The producer is
      handed the set and may only classify IDs in that set as authorized. A
-     test ID that appears in the approval but was *not* removed is not an error
-     — it is a stale entry — but a *removal* that is not in the approval is.
+     test ID that appears in the approval but was *not* removed is a stale
+     entry — see rule 5 for what a stale entry does and does not do.
    - **The base**: `base_sha` must equal the base the producer uses. A
      previously-signed approval cannot be re-used against a later base where
      the same ID happens to exist — the ID set may be the same and the tree
@@ -135,14 +143,28 @@ Concretely, six rules:
    - `epoch` disagrees with `root/revocations.json`;
    - the approval is expired (TTL is capped at 72h by `MAX_TTL` already);
    - the approval's ID set does not cover a removal;
-   - the approval names an ID that is not removed *and* names no ID that is
-     (an empty-effect approval is refused, so an approval cannot be "blank
-     signed" and then leaned on for an unrelated purpose);
-   - the producer's two-list partition does not cover the removal set.
+   - the approval names at least one ID that is not removed **and** names no
+     ID that is (a stale entry, plus zero real hits) — the empty-effect rule
+     in rule 5;
+   - the producer's two-list partition does not cover the removal set;
+   - **the head `tests/` tree could not be read at all**
+     (`trusted_tests.py:787-788`, `:794-795`). On those two paths the producer
+     returns `[], list(base_ids), [], "..."` — the entire base set is reported
+     as removed, and `authorized_removed_ids` is empty, so
+     `len(authorized) + len(unauthorized) == len(removed)` holds *by
+     construction*. That is an unreadable tree wearing the shape of a valid
+     removal set, not a real one: the consumer must treat it as a failure and
+     the diagnostic must name the cause (archive failure / manifest build
+     failure), never report it as "removed 27".
 
    "Approval unavailable" is not "authorized". It is also not "unauthorized
    for a different reason" — the failure reason names which of the above
    applied, per the repo's one-value-one-meaning rule.
+
+   **The single rule on stale entries**, referenced by every other section:
+   *a stale entry on its own does not cause failure; but an approval that
+   names zero real deletions (every named ID is stale) is refused outright, so
+   a "blank-signed" approval cannot be reused for an unrelated purpose.*
 
 6. **The threshold is a root signature, not a JSON file.** Reusing the existing
    approval chain is what keeps "write a file, delete a test" out of reach. The
@@ -161,7 +183,8 @@ shape. This ADR adds one field to it, `removed_test_ids: [str]`, with
 verifier, one guard (ADR 0003: reuse proven primitives). An approval that names
 no removed IDs is valid for any other C0 reason; an approval that names IDs is
 valid *only* when every named ID really is removed and the whole removal set is
-covered.
+covered. Stale entries are handled by the single stale-entry rule in rule 5:
+by themselves they do not invalidate the approval.
 
 ### Why this shape and not ADR 0016's
 
@@ -245,14 +268,25 @@ approved" and then re-used after a schema bump — the whole point is that a
 document that predates this mechanism *cannot be used as a removal approval*,
 so it must fail shape, not fail a semantic check.
 
-The strict subset validator in `root_approval.py:_schema_errors` supports
-`type`, `const`, `pattern`, `minimum`, `minLength`, `format`,
-`additionalProperties`, `required`, `properties`. `minItems` is **not** in that
-supported set; the sub-validator raises on unknown keywords. The implementing
-PR must either (a) add `minItems` to the supported keywords (a small, tested
-change) or (b) express the requirement without it by dropping `minItems` and
-relying on `required` + the semantic check above. **(a) is preferred; the ADR
-records (b) as the fallback so the implementer does not invent a third way.**
+The strict subset validator in `root_approval.py:_value_errors` supports the
+types `string`, `integer`, and `object`, and the keywords `type`, `const`,
+`pattern`, `minimum`, `minLength`, `format`, `additionalProperties`, `required`,
+`properties`. **There is no `array` branch and no `items`/`minItems` support at
+all** (`root_approval.py:246-303`). Adding `minItems` alone is therefore not
+enough and is not a one-line change:
+
+- `_value_errors` (around `:246`) must gain an `elif expected_type == "array"`
+branch that checks `isinstance(value, list)` and recurses into `items` for each
+element;
+- `supported` (around `:237`) must grow `items` and `minItems`.
+
+Without the `array` branch the sub-validator hits the `else` at `:301-304` and
+raises `RootApprovalError("... uses unsupported type 'array'")`. Because
+`approval_errors` calls `_schema_errors` at `:477` with **no surrounding try**,
+that raise escapes as an uncaught exception rather than a validation error: the
+verifier crashes instead of refusing. The implementing PR must add the branch,
+not just the keyword. The size of this change is recorded in Consequences;
+it is the largest single edit in the implementing PR.
 
 ### 2. `scripts/trusted_tests.py`
 
@@ -284,6 +318,13 @@ Then in `run_trusted_tests`, replace the single `removed_ids or
 weakened_ids` hard-fail with a split:
 
 ```python
+# A failed setup means base_test_ids is empty (see the setup_failed branch
+# below), which would make every consumer-side removal set empty. Refuse
+# before any approval logic runs.
+if counts.get("setup_failed"):
+    counts["failed"] = max(int(counts.get("failed") or 0), 1)
+    counts["passed"] = 0
+
 approved_ids, approval_record, approval_error = _authorized_removals(
     approval_path, base=base, head=head
 )
@@ -324,17 +365,47 @@ approval artifact for this run exists.
 `validate_r1_oracle`'s existing refusal but split:
 
 ```python
+base_ids = tests.get("base_test_ids")
+head_ids = tests.get("head_test_ids")
 authorized = tests.get("authorized_removed_ids")
 unauthorized = tests.get("removed_test_ids")
-# both must be lists of strings
-# partition: set(unauthorized).isdisjoint(authorized)
-# every authorized ID must appear in base_test_ids (you cannot authorize a
-# removal of something that was not there)
-# when authorized is non-empty, tests["removal_approval"] must be a dict with
-# root_key_id, nonce, justification, approved_ids; and every authorized ID
-# must be in approved_ids
-# only unauthorized blocks: errors.extend(refuse(unauthorized))
+
+# 1. Setup must have succeeded. A failed setup reports empty base_test_ids,
+#    which would silently make every removal set below empty.
+if tests.get("setup_failed"):
+    errors.append("trusted tests: setup failed; removal partition undefined")
+    return errors
+
+# 2. All four must be lists of strings.
+# 3. The consumer computes the removal set itself; it does not trust the
+#    producer's two fields to be the whole story. An isdisjoint check on the
+#    produced pair passes trivially when both are [].
+expected = set(base_ids) - set(head_ids)
+reported = set(authorized) | set(unauthorized)
+if reported != expected:
+    errors.append(
+        "trusted tests: removal partition does not cover the removal set "
+        f"(missing: {sorted(expected - reported)[:5]}, "
+        f"extra: {sorted(reported - expected)[:5]})"
+    )
+if not set(authorized).isdisjoint(unauthorized):
+    errors.append("trusted tests: an ID is both authorized and unauthorized")
+
+# 4. Every authorized ID must appear in base_test_ids (you cannot authorize a
+#    removal of something that was not there).
+# 5. When authorized is non-empty, tests["removal_approval"] must be a dict
+#    with root_key_id, nonce, justification, approved_ids; and every
+#    authorized ID must be in approved_ids.
+# 6. Only unauthorized blocks: errors.extend(refuse(unauthorized))
 ```
+
+Note the two paths that make step 3 insufficient on its own: a head `tests/`
+tree that could not be read (`trusted_tests.py:787-788`, `:794-795`) yields
+`base_test_ids` non-empty and `head_test_ids` empty, so `expected` is the whole
+base set and the partition is *satisfied*. Step 1 does not catch it (setup
+succeeded); the producer's `error` field does. The consumer must therefore also
+refuse when the producer reported a `tests`-unreadable error, and must surface
+that error rather than the resulting count.
 
 `validate_r1_oracle` (the R1 path) keeps its strictness unchanged: it must
 continue to read `removed_test_ids` as "unauthorized removals" — which is what
@@ -359,27 +430,55 @@ that deletes a test file is a C0 change in practice and takes the C0 door.
 
 ### Does the root/approval flow change?
 
-**One schema field, one verifier check, no new ceremony.** The owner's flow is
-unchanged: build the document, inspect it, sign offline, upload. The only
-difference the owner sees is one extra argument to
+**One schema field, one verifier check, one real code change in the verifier.**
+The owner's flow is unchanged: build the document, inspect it, sign offline,
+upload. The only difference the owner sees is one extra argument to
 `build_root_approval.py` — proposed as `--removed-test <id>` (repeatable) —
-which writes `removed_test_ids`. Existing approvals (bundle-only) still verify:
-their `removed_test_ids` is absent, the schema refuses them as *removal*
-approvals, and they continue to work as ordinary C0 approvals — but the schema
-change means old documents fail the shape check, so **old approvals must be
-re-signed under the new schema before they can be used at all.** That is a
-one-time cost of the schema bump; it is safe because approvals are short-lived
-(TTL ≤ 72h) and any approval in flight expires on its own. If a grace period is
-wanted, the alternative is to keep `removed_test_ids` optional and let the
-semantic check treat "absent" as "no removals approved"; this ADR prefers the
-required field because "missing" and "empty" would otherwise be two spellings
-of one meaning, which is the thing the repo's differentiation rule forbids.
+which writes `removed_test_ids`.
 
-`build_root_approval.py` must also *refuse* to write a document whose
-`removed_test_ids` are not all actually removed at `head` — the build step can
-see both trees; refusing there is cheaper than a red verdict three jobs later.
-This is a "would not verify" guard in the same spirit as its existing
-`--head == HEAD` check.
+Existing approvals do **not** "continue to work as ordinary C0 approvals"
+across the schema bump in any partial sense. The exact semantics
+(`root_approval.py:218-224` shape checks, `:480-481` early return) are:
+
+> An old approval is usable after the schema adds a required field only if its
+> shape still satisfies the enlarged schema — i.e. only if it was re-signed to
+> carry the field. `approval_errors` collects shape errors first and
+> **returns immediately at `:480-481` on any shape error**, before `_target_errors`
+> or any semantic check runs. So a document that fails shape is rejected
+> wholesale; there is no "partially valid" state, and an old approval is
+> unusable for *every* purpose — not just removal — until it is re-signed.
+
+That is a one-time cost of the schema bump; it is bounded because approvals
+are short-lived (TTL ≤ 72h) and any approval in flight expires on its own. If a
+grace period is wanted, the alternative is to keep `removed_test_ids` optional
+and let the semantic check treat "absent" as "no removals approved"; this ADR
+prefers the required field because "missing" and "empty" would otherwise be
+two spellings of one meaning, which is the thing the repo's differentiation
+rule forbids.
+
+**The build step cannot check this today.** `build_root_approval.py:116-129`
+computes the base from `--base` / `--head` / `--main` and `rev-parse`s the head
+tree, but it never materializes the base's `tests/` and never builds a base
+manifest. So a "would it verify" refusal over the *removed set* is **not
+implementable in the builder as it stands**, and this ADR does not claim it is.
+Two honest options for the implementing PR:
+
+1. **Root confirms by hand** (the default): the builder records the named IDs
+   and the justification; the root operator is responsible for confirming they
+   are really removed at the base. That is a paperwork guarantee, not an
+   automated one, and the ADR says so.
+2. **Builder materializes the base tree**: checkout/extract `--base`'s `tests/`,
+   build its manifest, and refuse any `--removed-test` not present in the base
+   and still present at head. This is a real feature (a base-tree materializer
+   and a manifest build in the builder), not a flag, and it belongs in the
+   implementing PR's Landing steps if the maintainers want it enforced at build
+   time.
+
+What the builder *can* keep is cheap and already in the same spirit as the
+existing `--head == HEAD` / merge-base refusals: refuse a `--removed-test` value
+that does not match the ID pattern the schema will enforce, and refuse an empty
+`--removed-test` (use no flag, not an empty set of IDs, to mean "no removals
+approved").
 
 ### Does #443 need a retroactive approval?
 
@@ -425,25 +524,37 @@ Positive:
 Negative:
 
 - The approval schema changes, so all in-flight approvals must be re-signed.
-  Bounded by the 72-hour TTL.
+  Bounded by the 72-hour TTL. Note this is not a narrow break: shape failure
+  returns early, so an unre-signed approval is unusable for *any* purpose.
+- **The verifier grows an `array` branch.** `root_approval._value_errors`
+  today supports `string`/`integer`/`object` only; adding `removed_test_ids`
+  means a new `elif expected_type == "array"` with `items` recursion, plus
+  `items` and `minItems` in the supported-keyword set. Without it the schema
+  raise escapes `approval_errors` at `:477` (no try) and crashes the verifier.
+  This is the largest single edit in the implementing PR and is easy to
+  under-scope if read as "add one keyword". It needs its own tests: an array
+  value validated element-by-element, a wrong-typed element refused, and a
+  `minItems` failure refused — not raised.
 - One more thing a reviewer must look at: an approval that names removed IDs.
   The mitigation is that the approval is short, signed and scoped, and the
   review is of the *justification string* (one sentence per ID group).
-- `build_root_approval.py` grows a flag and a "would it verify" check; the
-  build script is already the most refusal-heavy script in the tree, and this
-  adds a fifth refusal.
+- `build_root_approval.py` grows a flag and, unless option 2 in the
+  compatibility section is taken, the run cannot *prove* the named IDs are
+  really removed at the base — that confirmation is the root operator's, by
+  hand. The ADR states this rather than pretending the builder closes it.
 - The work is C0: `spec/**`, `scripts/**`, and the recomputed `root/gates.lock`
   pin all move in the implementing PR. That is unavoidable and is the reason
   this ADR is written first.
 
 ## Risk list: how the mechanism gets abused, and what stops it
 
-1. **Removal-by-wallpaper.** Delete a test and attach an approval that also
-   names every *other* test, so the approved set quietly includes the one the
-   author wanted gone. **Stopped by**: the producer classifies each removed ID
-   individually; the approval must name the ID, and the record lists every
+1. **Removal-by-wallpaper.** Delete a test and attach an approval that is a
+   broad list of IDs, so the approved set quietly includes the one the author
+   wanted gone. **Stopped by**: the approval must name the ID, the consumer
+   checks the whole removal set is partitioned, and the record lists every
    authorized ID in the evidence. A reviewer reading the evidence sees the
-   whole set. It does not stop a dishonest owner — see 6.
+   whole set. It does not stop a dishonest owner — that residual is risk 6, and
+   wallpaper is a special case of it.
 
 2. **Approval replay.** Re-use an approval signed for PR #443 on PR #444.
    **Stopped by**: `head_sha`, `result_tree_sha`, `base_sha` and `pr.json`
@@ -501,9 +612,11 @@ Negative:
 
 1. **This ADR** — R0, `docs/**` only. Land on `main` first.
 2. **PR 2 (C0)** — `spec/v0.1/root-approval.schema.json` grows
-   `removed_test_ids`; the supported-keyword set in `root_approval.py`'s
-   sub-validator grows `minItems` (or the fallback in §1 is taken).
-   `build_root_approval.py --removed-test`; the "would it verify" refusal.
+   `removed_test_ids`. `root_approval._value_errors` grows an `array` branch
+   (`items` recursion, `minItems`), with tests for element type, `minItems`,
+   and a crash-free refusal. `build_root_approval.py --removed-test` (ID-pattern
+   validation only, plus the optional base-tree check from the compatibility
+   section if the maintainers want build-time enforcement).
    `root/gates.lock` recomputes (this is what makes the PR C0 in practice).
    This PR needs a root approval — the first one built *by* the mechanism it
    is adding, which is an acceptable bootstrap because the approval is for a
