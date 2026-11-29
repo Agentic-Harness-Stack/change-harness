@@ -146,15 +146,20 @@ them with your own operator session; `scripts/bootstrap.py` expects the document
 
 ## Step 6: create the trust policy from the template
 
-No step so far creates `root/trust-policy.json`: the scaffolder does not write it and
-no script generates it. Copy the shipped template, then fill in every placeholder with
-values you have already produced:
+`ch onboard --apply` writes `root/trust-policy.json` from the shipped template as its
+last mechanical step, so an adopter who used `ch onboard` already has the file and only
+needs to fill it in. If you scaffolded by hand (`init_consumer_root.py`), the
+scaffolder does not write it — copy the template first, then fill in every placeholder
+with values you have already produced:
 
 ```bash
 cp root/trust-policy.example.json root/trust-policy.json
 ```
 
 (PowerShell desktop: `Copy-Item root/trust-policy.example.json root/trust-policy.json`.)
+
+Both paths produce the same file; `ch onboard --apply` never overwrites an existing
+`root/trust-policy.json`.
 
 > **Lightweight layout.** The `lightweight` scaffold (`init_consumer_root.py --mode
 > lightweight`) does not write `root/trust-policy.json`; it writes
@@ -300,7 +305,7 @@ For each stage it probes the tree first and reports the outcome:
 
 | Stage | What it does | Writes? |
 |---|---|---|
-| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist. | `--apply` only |
+| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the one template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json`) so step 6 has a file to fill. | `--apply` only |
 | `profile` | Writes `profiles/change-harness.json` (placeholder commands) when absent. | `--apply` only |
 | `placeholders` | Lists every `REPLACE_WITH_...` token still open, per file. | never |
 | `policy-bundle` | Says whether `root/trust-policy.json` (or the lightweight policy) has a sidecar bundle. | never |

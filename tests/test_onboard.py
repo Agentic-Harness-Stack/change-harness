@@ -32,6 +32,10 @@ SCAFFOLDED = {
     "root/standing-grants.example.json",
     "root/trustees.yaml",
     "profiles/change-harness.json",
+    # Not a ``root/*.example.*`` copy: ``init_consumer_root`` skips it (the
+    # harness's own policy is signed, not copyable), and ``ch onboard`` writes
+    # it so step 6 of the runbook has a file to fill.
+    "root/trust-policy.json",
 }
 
 
@@ -128,6 +132,12 @@ class OnboardCliTests(unittest.TestCase):
         # The readiness stage runs the doctor's local layer and passes.
         self.assertEqual(self.stage(applied, "readiness")["action"], "satisfied")
         self.assertIn("local readiness PASS", self.stage(applied, "readiness")["detail"])
+        # The policy the runbook tells the adopter to sign is written by the
+        # apply, so step 6 never starts from a file that does not exist.
+        self.assertTrue((self.root / "root" / "trust-policy.json").is_file())
+        policy = self.stage(applied, "policy-bundle")
+        self.assertEqual(policy["action"], "planned")
+        self.assertIn("ch root sign", policy["detail"])
 
         snapshot = {name: (self.root / name).read_bytes() for name in SCAFFOLDED}
         again = self.document(self.onboard("--apply", "--json"))
@@ -145,6 +155,55 @@ class OnboardCliTests(unittest.TestCase):
         self.assertEqual(plan["would_write"], [])
         self.assertEqual(self.stage(plan, "root-scaffold")["action"], "satisfied")
         self.assertEqual(self.stage(plan, "profile")["action"], "placeholders")
+
+    # -- the policy template is written once and never overwritten --------
+    def test_apply_writes_policy_template_and_leaves_it_alone_afterwards(
+        self,
+    ) -> None:
+        self.document(self.onboard("--apply", "--json"))
+        target = self.root / "root" / "trust-policy.json"
+        self.assertIn("root/trust-policy.json", files(self.root))
+        self.assertIn("REPLACE_WITH_", target.read_text(encoding="utf-8"))
+
+        # An adopter who has filled it in must not lose the work to a re-run.
+        # A done tree: a second --apply writes nothing and the filled policy
+        # survives. (Mutation-tested loophole, recorded so it is not
+        # re-introduced: an earlier version of this test only re-ran *plan*
+        # mode -- which returns before any copy -- and stayed green even when
+        # the overwrite guard was deleted.)
+        target.write_text('{"filled": true}\n', encoding="utf-8")
+        again = self.document(self.onboard("--apply", "--json"))
+        self.assertEqual(again["written"], [], "a re-apply on a done tree writes nothing")
+        self.assertEqual(target.read_text(encoding="utf-8"), '{"filled": true}\n')
+
+    # -- a half-scaffolded tree is completed, never overwritten -----------
+    def test_partial_scaffold_is_completed_without_clobbering(self) -> None:
+        self.document(self.onboard("--apply", "--json"))
+        filled = self.root / "root" / "trustees.yaml"
+        filled.write_text("schema: filled-by-hand\n", encoding="utf-8")
+        # Start from the state that actually reaches the copy path: one live
+        # file missing. Two of the scaffold's target names carry the
+        # ``.example.`` suffix themselves, so the probe has to look at the
+        # targets: a template glob calls this tree finished and leaves
+        # ``apps.yaml`` missing while reporting ``satisfied``.
+        (self.root / "root" / "apps.yaml").unlink()
+        (self.root / "root" / "seat-registry.example.json").unlink()
+        (self.root / "root" / "standing-grants.example.json").unlink()
+
+        document = self.document(self.onboard("--apply", "--json"))
+        self.assertTrue(document["ok"], document["errors"])
+        self.assertEqual(self.stage(document, "root-scaffold")["action"], "applied")
+        self.assertEqual(
+            document["written"],
+            [
+                "root/apps.yaml",
+                "root/seat-registry.example.json",
+                "root/standing-grants.example.json",
+            ],
+        )
+        self.assertTrue((self.root / "root" / "seat-registry.example.json").is_file())
+        self.assertTrue((self.root / "root" / "apps.yaml").is_file())
+        self.assertEqual(filled.read_text(encoding="utf-8"), "schema: filled-by-hand\n")
 
     # -- the placeholder audit names what still needs a human -------------
     def test_placeholder_audit_lists_open_tokens_without_writing(self) -> None:

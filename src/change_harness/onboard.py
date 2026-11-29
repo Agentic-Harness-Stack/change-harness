@@ -37,6 +37,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -64,6 +65,12 @@ POLICY_DOCUMENTS = (
     "root/trust-policy.json",
     "root/lightweight-policy.json",
 )
+
+# The only policy document the full scaffold has a template for. The harness's
+# own ``root/trust-policy.json`` is its signed paper, not something an adopter
+# may copy, so ``init_consumer_root`` full mode ships every other template but
+# this one. Without it the runbook's next step (``ch root sign``) cannot start.
+POLICY_TEMPLATE = ("trust-policy.example.json", "root/trust-policy.json")
 
 # The profile the shipped wiring reads. Mirrors ``DEFAULT_PROFILE`` in
 # ``scripts/consumer_init.py`` and ``scripts/init_consumer_root.py``.
@@ -142,10 +149,25 @@ def profile_path(root: Path) -> Path:
     return root / DEFAULT_PROFILE
 
 
+def _plan_files(root: Path) -> list[tuple[Path, Path]]:
+    module = _load_script("init_consumer_root")
+    try:
+        return module.plan_files(root, "full")
+    except module.ScaffoldError as exc:
+        raise OnboardError(str(exc)) from exc
+
+
 def templates_present(root: Path) -> list[str]:
+    """Return the live files the scaffold already produced.
+
+    Probe the *targets*, not the ``.example.`` templates. ``root/seat-registry``
+    and ``root/standing-grants`` keep their ``.example.`` suffix as their live
+    name, so a glob for that suffix matches a finished tree and reports it as
+    unfinished scaffolding.
+    """
     return sorted(
         _rel(path, root)
-        for path in (root / "root").glob(f"*{TEMPLATE_INFIX}*")
+        for _source, path in _plan_files(root)
         if path.is_file()
     )
 
@@ -187,10 +209,31 @@ def _self_hosted_reason(root: Path) -> str | None:
     )
 
 
+def _copy_missing(root: Path, module: ModuleType) -> list[str]:
+    """Copy the scaffold targets that do not exist yet; return them.
+
+    The adopter's state, not a decision we make: whatever is already on disk is
+    kept byte for byte, and only the gaps the runbook promised are filled. This
+    is the same set ``plan`` announces, minus what exists.
+    """
+    created: list[str] = []
+    for source, target in module.plan_files(root, "full"):
+        if target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        created.append(_rel(target, root))
+    return created
+
+
 def stage_root_scaffold(root: Path, apply: bool) -> Stage:
     name = "root-scaffold"
     existing = templates_present(root)
-    if existing:
+    # Any target present means the stage has to look at the run, not shrug:
+    # skipping only when *every* target exists is what left a half-filled tree
+    # permanently reporting ``satisfied`` with a file still missing.
+    planned = _plan_files(root)
+    if len(existing) == len(planned):
         return Stage(name, "satisfied", "root templates already present", existing)
     module = _load_script("init_consumer_root")
     if not apply:
@@ -198,21 +241,42 @@ def stage_root_scaffold(root: Path, apply: bool) -> Stage:
             plan = module.plan_files(root, "full")
         except module.ScaffoldError as exc:
             raise OnboardError(str(exc)) from exc
+        written = [_rel(target, root) for _source, target in plan]
+        target = root / POLICY_TEMPLATE[1]
+        if not target.exists():
+            written.append(POLICY_TEMPLATE[1])
         return Stage(
             name,
             "planned",
-            "would copy root/ templates (placeholders only; no keys)",
-            [_rel(target, root) for _source, target in plan],
+            "would copy root/ templates and the policy template (placeholders only; no keys)",
+            written,
         )
     try:
         result = module.scaffold(root, False, "full")
     except module.ScaffoldError as exc:
-        raise OnboardError(str(exc)) from exc
+        if not module.conflicts(module.plan_files(root, "full")):
+            raise OnboardError(str(exc)) from exc
+        # Some live files exist and some do not: the consumer filled the tree
+        # in over more than one sitting. ``scaffold`` refuses the whole set
+        # rather than overwriting, so copy only the missing ones here.
+        result = {"created": _copy_missing(root, module)}
+    created = list(result["created"])
+    # The policy the adopter signs is the one file ``scaffold`` does not copy.
+    # Writing it here (never overwriting) keeps ``ch onboard --apply`` the only
+    # command between a fresh tree and an offline ``ch root sign``.
+    target = root / POLICY_TEMPLATE[1]
+    if not target.exists():
+        source = _scripts_dir().parent / "root" / POLICY_TEMPLATE[0]
+        if not source.is_file():
+            raise OnboardError(f"policy template missing from the harness: {source}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        created.append(POLICY_TEMPLATE[1])
     return Stage(
         name,
         "applied",
-        "copied root/ templates (placeholders only; no keys)",
-        list(result["created"]),
+        "copied root/ templates and the policy template (placeholders only; no keys)",
+        created,
     )
 
 
