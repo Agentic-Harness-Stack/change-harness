@@ -53,13 +53,20 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf "$DEPS_DIR"
-          mkdir -p "$DEPS_DIR"
-          python3 -m pip install --quiet --upgrade pip
-          python3 -m pip install --quiet --target "$DEPS_DIR" -e "$RUNNER_TEMP/base-tests"
+          # A venv, not `--target`. ADR 0016 measured both: `--target` hides the
+          # `ch` launcher (and `ruff`) from `sysconfig`, which is what made the
+          # zero-skip rule unsatisfiable, and putting the deps `bin` on PATH only
+          # patched the symptom. A venv installs the console scripts where the
+          # suite looks, so those two cases run for real instead of skipping.
+          # Nothing is written outside `$DEPS_DIR`, so the sys-packages wound
+          # `--target` was chosen to close stays closed.
+          python3 -m venv "$DEPS_DIR"
+          "$DEPS_DIR/bin/python" -m pip install --quiet --upgrade pip
+          "$DEPS_DIR/bin/pip" install --quiet -e "$RUNNER_TEMP/base-tests"
           # The base may predate the extra this change needs; that bootstrap is
           # the only thing the head declaration is allowed to contribute.
-          python3 -m pip install --quiet --target "$DEPS_DIR" -e ".[test]"
-          # Fail loudly here, not as `skipped: 27` in an artifact nobody reads.
+          "$DEPS_DIR/bin/pip" install --quiet -e ".[test]"
+          # Fail loudly here, not as `skipped: 3` in an artifact nobody reads.
           PYTHONPATH="$DEPS_DIR" python3 -c "import nacl" \
             || { echo "PyNaCl is not importable from $DEPS_DIR" >&2; exit 1; }
 

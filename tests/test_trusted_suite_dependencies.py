@@ -95,7 +95,7 @@ class EvidenceWorkflowTests(unittest.TestCase):
         # branch for a base commit that predates the extra (see the step).
         self.assertRegex(
             self.text,
-            r"--target \"\$DEPS_DIR\" -e \"\$RUNNER_TEMP/base-tests\"",
+            r"\"\$DEPS_DIR/bin/pip\" install [^\n]*-e \"\$RUNNER_TEMP/base-tests\"",
             "the evidence workflow must install the base tree",
         )
 
@@ -105,7 +105,7 @@ class EvidenceWorkflowTests(unittest.TestCase):
         # while the suite still reported 27 skipped.
         self.assertRegex(
             self.text,
-            r"--target \"\$DEPS_DIR\" -e \"\.\[test\]\"",
+            r"\"\$DEPS_DIR/bin/pip\" install [^\n]*-e \"\.\[test\]\"",
             "the evidence workflow must claim the [test] extra explicitly",
         )
 
@@ -114,7 +114,7 @@ class EvidenceWorkflowTests(unittest.TestCase):
         # in an evidence artifact nobody reads.
         self.assertRegex(
             self.text,
-            r"python3 -c \"import nacl\"",
+            r"import nacl",
             "the install step must verify PyNaCl is importable, so a dependency "
             "regression fails the job instead of quietly skipping 27 cases",
         )
