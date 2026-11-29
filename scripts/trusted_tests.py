@@ -77,6 +77,7 @@ _ENV_ALLOWLIST = frozenset(
         "VIRTUAL_ENV",
     }
 )
+_ENV_ALLOWLIST = _ENV_ALLOWLIST | {"DEPS_DIR"}
 _PYTHON_EXECUTABLE = re.compile(
     r"^(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.exe)?$", re.IGNORECASE
 )
@@ -124,12 +125,36 @@ def ensure_verbose(command: str) -> str:
     return shlex.join(argv)
 
 
-def _child_env(pythonpath_entries: list[Path]) -> dict[str, str]:
+def _console_script_dirs(deps_dir: Path | None) -> list[Path]:
+    """Directories an isolated install puts executables in.
+
+    `pip install --target DIR` writes console scripts to `DIR/bin` on POSIX and
+    `DIR/Scripts` on Windows, neither of which is on the runner's PATH. A test
+    that probes for a tool (`shutil.which("ruff")`) cannot see it otherwise.
+    """
+    if deps_dir is None:
+        return []
+    return [deps_dir / "bin", deps_dir / "Scripts"]
+
+
+def _child_env(
+    pythonpath_entries: list[Path], deps_dir: Path | None = None
+) -> dict[str, str]:
     """Build a minimal environment for the trusted test subprocess.
 
     Only allowlisted variables are inherited so GitHub/Actions/Runner secrets
     and arbitrary parent variables never reach PR-controlled test code. The
     import path is supplied explicitly through ``PYTHONPATH``.
+
+    ``deps_dir`` also contributes its ``bin`` directory to ``PATH``. An
+    isolated install puts its console scripts there (``pip install --target``
+    writes ``<target>/bin/ch``), and nothing else ever looked: the suite shells
+    out to ``ruff`` by name and probes ``sysconfig`` for the ``ch`` launcher, so
+    both saw nothing and skipped. A skip counts as a failure under the
+    zero-skip rule, which turned "the dependencies were installed somewhere
+    else" into "every pull request is red". Only the caller's own dependency
+    directory is added, so this grants the tests nothing a pinned dependency
+    could not already do.
     """
 
     env = {
@@ -138,6 +163,14 @@ def _child_env(pythonpath_entries: list[Path]) -> dict[str, str]:
         if key.upper() in _ENV_ALLOWLIST
     }
     env["PYTHONPATH"] = os.pathsep.join(str(entry) for entry in pythonpath_entries)
+    script_dirs = [d for d in _console_script_dirs(deps_dir) if d.is_dir()]
+    if script_dirs:
+        # Prepend only the install's own script directories. The rest of PATH is
+        # whatever the runner gave us; nothing else is added or removed.
+        existing = env.get("PATH", "")
+        env["PATH"] = os.pathsep.join(
+            [str(d) for d in script_dirs] + ([existing] if existing else [])
+        )
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONHASHSEED"] = "0"
@@ -188,6 +221,12 @@ def _validate_deps_dir(raw: str | Path) -> Path:
     broke imports" (#295).
     """
 
+    if isinstance(raw, str) and not raw.strip():
+        # ``prepare_test_deps.sh`` writes ``DEPS_DIR=`` (empty) on the JSON-only
+        # consumer path. Path('') resolves to the working directory, which would
+        # let a pull request put its own un-ignored ``bin/ch`` at the front of
+        # the discovery path once that directory is prepended to PATH.
+        raise TrustedTestsError("deps dir is empty")
     path = Path(raw)
     if not path.is_absolute():
         path = Path.cwd() / path
@@ -859,7 +898,7 @@ def run_trusted_tests(
             setup_evidence = run_setup_command(
                 setup,
                 cwd=worktree,
-                env=_child_env(pythonpath_entries),
+                env=_child_env(pythonpath_entries, resolved_deps),
                 timeout=setup_timeout,
             )
             if setup_evidence is not None and not setup_evidence["ok"]:
@@ -924,7 +963,7 @@ def run_trusted_tests(
                 encoding="utf-8",
                 errors="replace",
                 timeout=timeout,
-                env=_child_env(pythonpath_entries),
+                env=_child_env(pythonpath_entries, resolved_deps),
             )
             output = result.stdout + result.stderr
             counts = parse_tests(output, result.returncode)

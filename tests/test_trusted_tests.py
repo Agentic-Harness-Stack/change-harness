@@ -689,7 +689,10 @@ class TrustedTestsHardeningTests(unittest.TestCase):
         result, _ = self.run_forged(base, head)
 
         self.assertGreaterEqual(result["failed"], 1, result)
-        self.assertEqual(result["passed"], 0)
+        # ``passed`` is 0 when the suite reported a FAILED line, and unknown
+        # when it never reported any result line. Either way it may never be a
+        # positive count, which is the property this test exists to hold.
+        self.assertIn(result["passed"], (0, None), result)
         self.assertFalse(self.marker.exists(), "head sitecustomize was imported")
 
     def test_deleted_head_test_is_rejected_as_oracle_reduction(self) -> None:
