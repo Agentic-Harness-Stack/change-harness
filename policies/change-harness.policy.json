@@ -84,7 +84,8 @@
     "src/change_harness/self_review.py",
     "src/change_harness/verification_report.py",
     "docs/rfc/**",
-    "integrations/*.json"
+    "integrations/*.json",
+    "src/change_harness/onboard.py"
   ],
   "r1": [
     "tests/**"
