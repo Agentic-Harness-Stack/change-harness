@@ -792,6 +792,29 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--profile", default=None, help="profile path (default: consumer config)")
     doctor.add_argument("--token-env", default="GITHUB_TOKEN")
     doctor.add_argument("--json", action="store_true")
+
+    # Steps 2-4 of the new-adopter path in one staged, re-entrant command. It
+    # plans by default, like ``plan``/``apply``: nothing is written without
+    # ``--apply``. It never touches key material; root signing stays offline.
+    onboard = sub.add_parser(
+        "onboard",
+        help=(
+            "walk a fresh consumer through root scaffolding, the placeholder "
+            "audit, and the readiness check (plan by default; --apply writes)"
+        ),
+    )
+    onboard.add_argument("--repo", default=None, help="owner/name (default: change-harness.yaml or git)")
+    onboard.add_argument(
+        "--apply",
+        action="store_true",
+        help="write the files this run plans; without it nothing is written",
+    )
+    onboard.add_argument(
+        "--strict",
+        action="store_true",
+        help="treat a deferred offline step (open placeholder, unsigned policy) as reported, not omitted",
+    )
+    onboard.add_argument("--json", action="store_true")
     sub.add_parser("version", help="print the version")
 
     root = sub.add_parser("root", help="sign or verify a consumer root document")
@@ -1294,6 +1317,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "doctor":
         return _run_doctor(args)
+
+    if args.command == "onboard":
+        return _run_onboard(args)
 
     if args.command == "consumer-apply":
         from .github_settings import main as settings_main
