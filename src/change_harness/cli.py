@@ -245,6 +245,77 @@ def _run_bootstrap(args: argparse.Namespace) -> int:
     return _load_script("consumer_init").main(_bootstrap_argv(args))
 
 
+def _run_onboard(args: argparse.Namespace) -> int:
+    """Run ``ch onboard``; plan by default, write only with ``--apply``."""
+    from . import onboard as onboard_module
+
+    root = Path.cwd().resolve()
+    raw = _consumer_config(root)
+    try:
+        repo = _consumer_repo(root, raw, args.repo)
+    except Exception as exc:
+        print(f"ch onboard: error: {exc}", file=sys.stderr)
+        return 2
+    if not isinstance(repo, str) or "/" not in repo:
+        print(
+            f"ch onboard: error: repository must be owner/name, got {repo!r}; "
+            "pass --repo or run from a checkout with a GitHub origin",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        document = onboard_module.run(
+            root,
+            apply=args.apply,
+            repo=repo,
+            strict=args.strict,
+        )
+    except onboard_module.OnboardError as exc:
+        print(f"ch onboard: error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(document, indent=2, sort_keys=True))
+    else:
+        print(_onboard_human(document))
+    if document.get("refused") is not None:
+        # The tree cannot be onboarded at all, which is a different outcome
+        # from "a stage failed": onboard.py's exit-code table calls this 2.
+        return 2
+    return 0 if document["ok"] else 1
+
+
+def _onboard_human(document: Mapping[str, object]) -> str:
+    lines = [
+        f"ch onboard ({document.get('mode')}) for {document.get('repo')}",
+        f"root: {document.get('root')}",
+    ]
+    if document.get("refused"):
+        lines.append(f"  REFUSED: {document['refused']}")
+        for error in document.get("errors", []):
+            lines.append(f"  error: {error}")
+        return "\n".join(lines)
+    for stage in document.get("stages", []):
+        lines.append(
+            f"  {stage['name']}: {stage['action']} - {stage['detail']}"
+        )
+        for path in stage.get("files", []):
+            lines.append(f"    {path}")
+        for item in stage.get("open", []):
+            lines.append(f"    open: {item}")
+    key = "written" if document.get("mode") == "apply" else "would_write"
+    written = document.get(key, [])
+    lines.append(f"{key}: {len(written)}")
+    for path in written:
+        lines.append(f"  {path}")
+    next_actions = document.get("next", [])
+    if next_actions:
+        lines.append("next:")
+        for action in next_actions:
+            lines.append(f"  - {action}")
+    lines.append("RESULT: " + ("OK" if document.get("ok") else "FAILED"))
+    return "\n".join(lines)
+
+
 def _run_settings(mode: str, args: argparse.Namespace) -> int:
     from .github_settings import GitHubSettingsError, main as settings_main
 
