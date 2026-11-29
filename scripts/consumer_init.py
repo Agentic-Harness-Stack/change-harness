@@ -38,6 +38,10 @@ PIN_PLACEHOLDER = "REPLACE_WITH_PINNED_COMMIT_SHA"
 DEFAULT_HARNESS_REF = "main"
 REF_ENV = "CHANGE_HARNESS_REF"
 DEFAULT_PROFILE = "profiles/change-harness.json"
+# The approval builder reads a risk policy, not the verification profile:
+# they answer different questions and use different schemas. A consumer that
+# has one but not the other cannot produce a C0 approval at all.
+POLICY_OVERLAY_FILE = "policies/change-harness.policy.json"
 # Used only by a --dry-run whose repo could not be inferred: the preview must
 # still render the same file set, so the slug-shaped name is visible as a
 # placeholder rather than guessed.
@@ -620,13 +624,35 @@ def _detect_paths(root: Path) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return tuple(sorted(source)), tuple(sorted(tests))
 
 
-def _detect_truth_paths(root: Path, github: bool) -> tuple[str, ...]:
+def _detect_truth_paths(
+    root: Path,
+    github: bool,
+    planned: Sequence[str] | None = None,
+) -> tuple[str, ...]:
+    """Truth paths for the tree this run is about to produce.
+
+    A path counts as present when it already exists on disk *or* when this run is
+    planning to write something under it. Reading only the disk made the output
+    depend on whether bootstrap had been run before: the second run saw the
+    `policies/` directory the first run created and added it to `truth_paths`, so
+    `change-harness.yaml` no longer matched and was reported as skipped.
+    """
+
+    planned_dirs = {entry.split("/", 1)[0] for entry in planned or ()}
+    planned_rel = set(planned or ())
+
+    def planned_has(path: str) -> bool:
+        if path in planned_rel or path in planned_dirs:
+            return True
+        prefix = path.rstrip("/") + "/"
+        return any(entry.startswith(prefix) for entry in planned_rel)
+
     paths = []
     for path in TRUTH_PATHS:
         if path == ".github":
             if github:
                 paths.append(path)
-        elif (root / path).exists():
+        elif (root / path).exists() or planned_has(path):
             paths.append(path)
     return tuple(paths)
 
@@ -698,8 +724,16 @@ def _detect_package_managers(
     return uv, tuple(managers)
 
 
-def detect_repository(root: Path) -> Detection:
-    """Detect toolchains, make targets, ownership candidates and source paths."""
+def detect_repository(
+    root: Path, planned: Sequence[str] | None = None
+) -> Detection:
+    """Detect toolchains, make targets, ownership candidates and source paths.
+
+    ``planned`` is the set of paths this run intends to write. Detection uses it
+    so the output describes the tree being produced rather than the tree that
+    happens to exist, which is what made a second bootstrap disagree with the
+    first.
+    """
     python = _has_python(root)
     node = _has_node(root)
     go = _has_go(root)
@@ -724,7 +758,7 @@ def detect_repository(root: Path) -> Detection:
         github=github,
         workflows=workflows,
         codeowners=_detect_codeowners(root),
-        truth_paths=_detect_truth_paths(root, github),
+        truth_paths=_detect_truth_paths(root, github, planned),
         source_paths=source_paths,
         test_paths=test_paths,
         python_extras=python_extras,
@@ -1147,6 +1181,28 @@ def render_dependabot(detection: Detection) -> str | None:
             ]
         )
     return "\n".join(lines) + "\n"
+
+
+def render_policy_overlay(repo: str) -> str:
+    """Render the consumer-side policy overlay the approval builder reads.
+
+    It extends the harness floor by a relative path: on the consumer's runner the
+    harness sits inside the tree, so an absolute path from the machine that ran
+    bootstrap would be wrong. Only the fields a consumer owns are set - the floor
+    keeps the classification, and `demotions` is empty because nothing is being
+    loosened. A consumer that wants a looser classification adds it here, where a
+    reviewer sees it, per ADR 0014.
+    """
+    name = repo.split("/", 1)[1] if "/" in repo else "REPLACE_WITH_PROJECT"
+    return json.dumps(
+        {
+            "schema": "change-harness/policy-overlay/v0.1",
+            "profile": name,
+            "extends": "policies/change-harness.policy.json",
+            "demotions": [],
+        },
+        indent=2,
+    ) + "\n"
 
 
 def render_pr_template() -> str:
@@ -1823,7 +1879,10 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     args.ref = ref
     args.ref_source = ref_source
 
-    detection = detect_repository(root)
+    # The policy overlay is always part of the plan (unless preserved), and
+    # detection must not infer it from the disk: doing so made the second run
+    # disagree with the first about `truth_paths`.
+    detection = detect_repository(root, planned=(POLICY_OVERLAY_FILE,))
     detection.python_extras = _resolve_python_extras(
         getattr(args, "python_extras", "auto"), _optional_python_extras(root)
     )
@@ -1860,6 +1919,9 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     ) + "\n"
     if not profile_preserved:
         contents[profile_rel] = generated_profile
+    # Without this file the builder refuses the tree (it needs a policy, not a
+    # profile), so a fresh consumer cannot get as far as signing an approval.
+    contents.setdefault(POLICY_OVERLAY_FILE, render_policy_overlay(repo))
     if not detection.codeowners:
         contents[CODEOWNERS_CANDIDATE] = render_codeowners(args, detection, root)
     dependabot = render_dependabot(detection)
