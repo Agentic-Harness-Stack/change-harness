@@ -50,16 +50,17 @@ class PolicyOverlayBootstrapTests(unittest.TestCase):
         result = self.init()
         self.assertEqual(result.returncode, 0, result.stderr)
         plan = {entry["path"]: entry for entry in json.loads(result.stdout)["files"]}
-        self.assertIn("policies/change-harness.policy.json", plan)
+        self.assertIn("policies/consumer.policy.json", plan)
 
         document = json.loads(
-            (self.root / "policies" / "change-harness.policy.json").read_text(
+            (self.root / "policies" / "consumer.policy.json").read_text(
                 encoding="utf-8"
             )
         )
-        # Extends the floor by relative path: an absolute path from the machine
-        # that ran bootstrap would be wrong on the consumer's runner.
-        self.assertEqual(document["extends"], "policies/change-harness.policy.json")
+        # Extends the floor by name, like the shipped example extends "default":
+        # a path resolves inside this file's own directory (a cycle) or names a
+        # location that does not exist on the consumer's runner.
+        self.assertEqual(document["extends"], "change-harness")
         self.assertEqual(document["schema"], "change-harness/policy-overlay/v0.1")
         # Nothing loosened by default; a consumer that needs it says so, per ADR 0014.
         self.assertEqual(document["demotions"], [])

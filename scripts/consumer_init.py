@@ -41,7 +41,7 @@ DEFAULT_PROFILE = "profiles/change-harness.json"
 # The approval builder reads a risk policy, not the verification profile:
 # they answer different questions and use different schemas. A consumer that
 # has one but not the other cannot produce a C0 approval at all.
-POLICY_OVERLAY_FILE = "policies/change-harness.policy.json"
+POLICY_OVERLAY_FILE = "policies/consumer.policy.json"
 # Used only by a --dry-run whose repo could not be inferred: the preview must
 # still render the same file set, so the slug-shaped name is visible as a
 # placeholder rather than guessed.
@@ -1186,19 +1186,25 @@ def render_dependabot(detection: Detection) -> str | None:
 def render_policy_overlay(repo: str) -> str:
     """Render the consumer-side policy overlay the approval builder reads.
 
-    It extends the harness floor by a relative path: on the consumer's runner the
-    harness sits inside the tree, so an absolute path from the machine that ran
-    bootstrap would be wrong. Only the fields a consumer owns are set - the floor
-    keeps the classification, and `demotions` is empty because nothing is being
-    loosened. A consumer that wants a looser classification adds it here, where a
-    reviewer sees it, per ADR 0014.
+    It extends the floor by name, the same way the shipped doc-harness example
+    extends `default`: the resolver looks in the overlay's own directory, the
+    working directory and the package's built-in policies, and tries
+    `<name>.policy.json`. A path here would be wrong - a relative path resolves
+    inside this file's own directory (so the overlay extends itself) and an
+    absolute path from the machine that ran bootstrap means nothing on the
+    consumer's runner.
+
+    Only the fields a consumer owns are set - the floor keeps the classification,
+    and `demotions` is empty because nothing is being loosened. A consumer that
+    wants a looser classification adds it here, where a reviewer sees it, per
+    ADR 0014.
     """
     name = repo.split("/", 1)[1] if "/" in repo else "REPLACE_WITH_PROJECT"
     return json.dumps(
         {
             "schema": "change-harness/policy-overlay/v0.1",
             "profile": name,
-            "extends": "policies/change-harness.policy.json",
+            "extends": "change-harness",
             "demotions": [],
         },
         indent=2,
