@@ -277,7 +277,7 @@ def _run_onboard(args: argparse.Namespace) -> int:
         print(json.dumps(document, indent=2, sort_keys=True))
     else:
         print(_onboard_human(document))
-    if document.get("refused"):
+    if document.get("refused") is not None:
         # The tree cannot be onboarded at all, which is a different outcome
         # from "a stage failed": onboard.py's exit-code table calls this 2.
         return 2

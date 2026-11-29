@@ -296,7 +296,7 @@ the GitHub App creation/copy step, the offline root ceremony, or `ch root sign`
 ```bash
 ch onboard            # plan: print each stage, the files it would write, and what is still open
 ch onboard --apply    # write the scaffold and the placeholder profile
-ch onboard            # again: every writing stage reports skipped
+ch onboard            # again: every writing stage reports satisfied
 ```
 
 For each stage it probes the tree first and reports the outcome:
@@ -331,4 +331,5 @@ What it deliberately does **not** do:
 
 The open-placeholder list is the answer to "what is left before `ch doctor`
 passes": fill those, run the ceremony, sign the policy, commit the bundle, and
-re-run `ch onboard` until only `skipped` stages remain.
+re-run `ch onboard` until only `satisfied` stages remain and the
+open-placeholder list is empty.
