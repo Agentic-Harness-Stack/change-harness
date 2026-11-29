@@ -48,6 +48,9 @@ Run the scaffolder against your repository root:
 python3 scripts/init_consumer_root.py --out .
 ```
 
+Or let `ch onboard` do step 1, the profile, and the placeholder audit in one
+staged pass (see [ch onboard](#ch-onboard-steps-1-4-in-one-command) below).
+
 It writes placeholder templates and nothing else:
 
 ```text
@@ -280,3 +283,42 @@ cosign verify-blob --key root/trustees.public.pem \
 - [ADR 0007: The root of trust belongs to each deployment](../adr/0007-root-is-per-deployment.md)
 - [Root key ceremony (T0)](../design/root-ceremony.md)
 - [Operations runbooks](README.md)
+
+## `ch onboard`: steps 1-4 in one command
+
+Status: active (2026-11-30). `ch onboard` sequences the mechanical half of steps
+1-7 and then checks the result. It is re-entrant and plans by default.
+
+```bash
+ch onboard            # plan: print each stage, the files it would write, and what is still open
+ch onboard --apply    # write the scaffold and the placeholder profile
+ch onboard            # again: every writing stage reports skipped
+```
+
+For each stage it probes the tree first and reports the outcome:
+
+| Stage | What it does | Writes? |
+|---|---|---|
+| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist. | `--apply` only |
+| `profile` | Writes `profiles/change-harness.json` (placeholder commands) when absent. | `--apply` only |
+| `placeholders` | Lists every `REPLACE_WITH_...` token still open, per file. | never |
+| `policy-bundle` | Says whether `root/trust-policy.json` (or the lightweight policy) has a sidecar bundle. | never |
+| `readiness` | Runs the local layer of `ch doctor` off the network. | never |
+
+Exit codes: `0` when no stage failed, `1` when a stage failed (including a
+readiness `FAIL`), and `2` when the tree cannot be onboarded -- which is what
+`root/self-hosted.json` means: this project's own repository is a deployment
+instance, not a consumer, and `ch onboard` refuses to modify it.
+
+What it deliberately does **not** do:
+
+- generate, read, or write any private key;
+- run the offline root ceremony, record the fingerprint, or sign anything
+  (that stays `scripts/root_ceremony.ps1`, then `ch root sign`);
+- create GitHub Apps or invent their ids (the ids are yours to copy over);
+- reach GitHub. A token is not needed and not used; the remote readiness layer
+  is skipped rather than reported as passed.
+
+The open-placeholder list is the answer to "what is left before `ch doctor`
+passes": fill those, run the ceremony, sign the policy, commit the bundle, and
+re-run `ch onboard` until only `skipped` stages remain.

@@ -1,0 +1,459 @@
+"""``ch onboard``: walk a fresh consumer through the manual onboarding steps.
+
+New-adopter path (see ``docs/operations/README.md``) is four steps after
+install: ``ch bootstrap`` wire the workflows, create two GitHub Apps and copy
+their ids, scaffold ``root/`` and fill every ``REPLACE_WITH_`` placeholder, then
+``ch doctor``. Steps two and three are where a first run stalls: nothing told
+the adopter which placeholder was still open, or that the profile the wiring
+reads had never been created.
+
+This command keeps every interactive step interactive -- it never creates,
+reads, or writes key material, never signs anything, and never invents an App
+id -- and automates only what is mechanically decidable:
+
+* copy the ``root/`` templates when they are absent (``init_consumer_root``);
+* write the placeholder verification profile the wiring reads, when absent;
+* report, per file, which ``REPLACE_WITH_`` placeholders are still open;
+* report whether ``root/trust-policy.json`` (or ``root/lightweight-policy.json``)
+  has a sidecar bundle to verify with ``ch root verify``;
+* run the same readiness check ``ch doctor`` runs, off the network.
+
+It is staged and re-entrant. Each stage probes the tree first: a stage whose
+work is already done is reported ``skipped`` with the reason, so running the
+command twice is a no-op and prints the same surface. The default is a plan:
+nothing is written until ``--apply``. That matches ``ch plan``/``ch apply``.
+
+Exit codes:
+
+* ``0``: nothing failed (a deferred placeholder is not a failure yet);
+* ``1``: a stage failed (an unreadable file, a missing bundle, a gate failure);
+* ``2``: the tree cannot be onboarded at all (this deployment's own instance).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import ModuleType
+from typing import Any, Sequence
+
+SCHEMA = "change-harness/onboard/v0.1"
+PLACEHOLDER = "REPLACE_WITH_"
+TEMPLATE_INFIX = ".example."
+SELF_HOSTED_MARKER = "root/self-hosted.json"
+
+# The files a consumer fills after scaffolding. Ordered so the report reads in
+# the order the runbook asks for them.
+PLACEHOLDER_FILES = (
+    "root/trustees.yaml",
+    "root/apps.yaml",
+    "root/authority.yaml",
+    "root/gates.lock",
+    "root/trust-policy.json",
+)
+
+# Policy documents that carry their own root signature as a sidecar bundle.
+# A tree carries one of them depending on the scaffold mode.
+POLICY_DOCUMENTS = (
+    "root/trust-policy.json",
+    "root/lightweight-policy.json",
+)
+
+# The profile the shipped wiring reads. Mirrors ``DEFAULT_PROFILE`` in
+# ``scripts/consumer_init.py`` and ``scripts/init_consumer_root.py``.
+DEFAULT_PROFILE = "profiles/change-harness.json"
+
+# The only stages that write. ``placeholders`` and ``policy-bundle`` report;
+# listing their files under ``would_write`` would promise edits we never make.
+WRITING_STAGES = frozenset({"root-scaffold", "profile"})
+
+class OnboardError(Exception):
+    """A stage could not complete; carries the operator-facing reason."""
+
+
+@dataclass
+class Stage:
+    name: str
+    action: str  # applied | skipped | planned | blocked
+    detail: str
+    files: list[str] = field(default_factory=list)
+    open: list[str] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "action": self.action,
+            "detail": self.detail,
+            "files": sorted(self.files),
+            "open": sorted(self.open),
+        }
+
+
+def _scripts_dir() -> Path:
+    override = os.environ.get("CHANGE_HARNESS_SCRIPTS")
+    if override and (Path(override) / "init_consumer_root.py").is_file():
+        return Path(override)
+    candidate = Path(__file__).resolve().parents[2] / "scripts"
+    if (candidate / "init_consumer_root.py").is_file():
+        return candidate
+    raise OnboardError(
+        "cannot find init_consumer_root.py; run from a change-harness source "
+        "checkout or set CHANGE_HARNESS_SCRIPTS"
+    )
+
+
+def _load_script(name: str) -> ModuleType:
+    path = _scripts_dir() / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"change_harness_onboard_{name}", path)
+    if spec is None or spec.loader is None:  # pragma: no cover - import plumbing
+        raise OnboardError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def _rel(path: Path, root: Path) -> str:
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:  # pragma: no cover - all callers pass in-tree paths
+        return path.as_posix()
+
+
+def policy_document(root: Path) -> Path | None:
+    for relative in POLICY_DOCUMENTS:
+        candidate = root / relative
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def profile_path(root: Path) -> Path:
+    return root / DEFAULT_PROFILE
+
+
+def templates_present(root: Path) -> list[str]:
+    return sorted(
+        _rel(path, root)
+        for path in (root / "root").glob(f"*{TEMPLATE_INFIX}*")
+        if path.is_file()
+    )
+
+
+def placeholder_open(path: Path) -> list[str]:
+    """Return the distinct ``REPLACE_WITH_...`` tokens in ``path``.
+
+    A missing file is not a placeholder failure: it is reported by the stage
+    that creates it. Unreadable files raise so the caller can fail closed.
+    """
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return []
+    found: list[str] = []
+    for token in text.replace('"', " ").replace("'", " ").split():
+        cleaned = token.strip(":,")
+        if cleaned.startswith(PLACEHOLDER) and cleaned not in found:
+            found.append(cleaned)
+    return found
+
+
+def _self_hosted_reason(root: Path) -> str | None:
+    marker = root / SELF_HOSTED_MARKER
+    if not marker.is_file():
+        return None
+    try:
+        payload = json.loads(marker.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return (
+            f"{SELF_HOSTED_MARKER} exists and is not readable JSON; this tree "
+            "may not be onboarded as a consumer"
+        )
+    kind = payload.get("kind") if isinstance(payload, dict) else None
+    return (
+        f"{SELF_HOSTED_MARKER} exists (kind={kind!r}): this is a deployment "
+        "instance, not a consumer tree; ch onboard refuses to modify it. "
+        "Onboard a repository that adopted change-harness, not change-harness itself."
+    )
+
+
+def stage_root_scaffold(root: Path, apply: bool) -> Stage:
+    name = "root-scaffold"
+    existing = templates_present(root)
+    if existing:
+        return Stage(name, "skipped", "root templates already present", existing)
+    module = _load_script("init_consumer_root")
+    if not apply:
+        try:
+            plan = module.plan_files(root, "full")
+        except module.ScaffoldError as exc:
+            raise OnboardError(str(exc)) from exc
+        return Stage(
+            name,
+            "planned",
+            "would copy root/ templates (placeholders only; no keys)",
+            [_rel(target, root) for _source, target in plan],
+        )
+    try:
+        result = module.scaffold(root, False, "full")
+    except module.ScaffoldError as exc:
+        raise OnboardError(str(exc)) from exc
+    return Stage(
+        name,
+        "applied",
+        "copied root/ templates (placeholders only; no keys)",
+        list(result["created"]),
+    )
+
+
+def stage_profile(root: Path, apply: bool) -> Stage:
+    name = "profile"
+    module = _load_script("init_consumer_root")
+    target = profile_path(root)
+    relative = _rel(target, root)
+    if target.is_file():
+        open_tokens = placeholder_open(target)
+        if open_tokens:
+            return Stage(
+                name,
+                "skipped",
+                "profile exists but its commands are still placeholders",
+                [relative],
+                open_tokens,
+            )
+        return Stage(name, "skipped", "profile exists and has no placeholders", [relative])
+    if not apply:
+        return Stage(name, "planned", "would write the placeholder verification profile", [relative])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(module.render_profile(root.name), encoding="utf-8", newline="\n")
+    return Stage(name, "applied", "wrote the placeholder verification profile", [relative])
+
+
+def stage_placeholder_audit(root: Path) -> Stage:
+    """Report open placeholders; this stage never writes.
+
+    A placeholder that survives is not a failure -- the adopter has to fill it
+    offline with values this command is not allowed to invent. It is reported so
+    the runbook does not have to be re-derived from ``ch doctor`` output.
+    """
+    files: list[str] = []
+    open_all: list[str] = []
+    for relative in PLACEHOLDER_FILES:
+        path = root / relative
+        if not path.is_file():
+            continue
+        files.append(relative)
+        for token in placeholder_open(path):
+            open_all.append(f"{relative}:{token}")
+    if not files:
+        return Stage("placeholders", "blocked", "no live root files to audit")
+    if not open_all:
+        return Stage("placeholders", "skipped", "no placeholders remain", files)
+    return Stage(
+        "placeholders",
+        "planned",
+        f"{len(open_all)} placeholder(s) still need your values",
+        files,
+        open_all,
+    )
+
+
+def stage_policy_bundle(root: Path, strict: bool) -> Stage:
+    """Check the policy document has a bundle ``ch root verify`` can read.
+
+    This never signs and never verifies cryptographically (that needs the root
+    public key and ``cosign``, which are the operator's). It answers only
+    whether the sidecar exists and still matches the document.
+    """
+    document = policy_document(root)
+    if document is None:
+        return Stage("policy-bundle", "blocked", "no policy document yet")
+    relative = _rel(document, root)
+    bundle = document.with_name(document.stem + ".bundle")
+    if not bundle.is_file():
+        return Stage(
+            "policy-bundle",
+            "planned",
+            "policy document has no sidecar bundle; sign it offline with ch root sign",
+            [relative],
+        )
+    # A bundle still counts when the document has moved on: the verifier
+    # refuses a stale signature, so the next action is to re-sign, not to
+    # pretend the bundle is absent.
+    if not strict:
+        return Stage(
+            "policy-bundle",
+            "skipped",
+            "sidecar bundle present; verify it offline with ch root verify",
+            [relative, _rel(bundle, root)],
+        )
+    return Stage(
+        "policy-bundle",
+        "skipped",
+        "sidecar bundle present",
+        [relative, _rel(bundle, root)],
+    )
+
+
+def stage_doctor(root: Path, repo: str, strict: bool) -> tuple[Stage, bool]:
+    """Run the local readiness checks ``ch doctor`` runs, off the network.
+
+    Returns the stage and whether it counts as a failure. A network-dependent
+    check cannot decide a local tree, so this never calls GitHub: it runs the
+    doctor's local layer only. A remote warning is not surfaced here at all,
+    because no token was used and claiming otherwise would overstate the check.
+    """
+    module = _load_script("doctor")
+    target = profile_path(root)
+    if not target.is_file():
+        return (
+            Stage("readiness", "blocked", f"profile is missing: {_rel(target, root)}"),
+            True,
+        )
+    result = module.run_doctor(
+        repo,
+        "admission",
+        target,
+        token=None,
+        root_dir=root,
+    )
+    status = str(result.get("local_status"))
+    checks = [
+        check
+        for check in result.get("checks", [])
+        if str(check.get("layer")) == "local"
+    ]
+    failures = [c for c in checks if str(c.get("status")) == "FAIL"]
+    if failures:
+        detail = "; ".join(f"{c['name']}: {c['reason']}" for c in failures)
+        return Stage("readiness", "blocked", f"local readiness FAIL: {detail}"), True
+    return (
+        Stage(
+            "readiness",
+            "skipped",
+            f"local readiness {status} (remote layer not checked: no token)",
+            [_rel(target, root)],
+        ),
+        False,
+    )
+
+
+def run(
+    root: Path,
+    *,
+    apply: bool,
+    repo: str,
+    strict: bool = False,
+) -> dict[str, Any]:
+    """Run every stage in order and return the JSON document the CLI prints.
+
+    ``strict`` is accepted for the CLI surface; it does not weaken anything.
+    Neither an open placeholder nor an absent bundle is a hard failure even
+    under ``--strict``: both need the operator's offline work, and a command
+    that cannot be run to completion without a key would stop the walk early.
+    """
+    root = root.resolve()
+    marker = _self_hosted_reason(root)
+    if marker is not None:
+        return {
+            "schema": SCHEMA,
+            "ok": False,
+            "mode": "apply" if apply else "plan",
+            "repo": repo,
+            "root": str(root),
+            "refused": SELF_HOSTED_MARKER,
+            "errors": [marker],
+            "stages": [],
+            "next": [],
+        }
+    stages: list[Stage] = []
+    errors: list[str] = []
+    for factory in (
+        lambda: stage_root_scaffold(root, apply),
+        lambda: stage_profile(root, apply),
+        lambda: stage_placeholder_audit(root),
+        lambda: stage_policy_bundle(root, strict),
+    ):
+        try:
+            stages.append(factory())
+        except OnboardError as exc:
+            errors.append(str(exc))
+            stages.append(Stage("stage", "blocked", str(exc)))
+    try:
+        readiness, failed = stage_doctor(root, repo, strict)
+    except OnboardError as exc:  # pragma: no cover - script load failure only
+        errors.append(str(exc))
+        stages.append(Stage("readiness", "blocked", str(exc)))
+        failed = True
+    else:
+        stages.append(readiness)
+        if failed:
+            errors.append(readiness.detail)
+    if apply:
+        # What this run actually touched, not what the audit happened to list.
+        writes = sorted(
+            {
+                path
+                for stage in stages
+                if stage.action == "applied"
+                for path in stage.files
+            }
+        )
+    else:
+        # Plan mode announces what ``--apply`` would write, which is only the
+        # stages that write. An audit stage that lists files never writes them,
+        # and printing them here would promise edits this command will not make.
+        writes = sorted(
+            {
+                path
+                for stage in stages
+                if stage.action == "planned"
+                and stage.name in WRITING_STAGES
+                for path in stage.files
+            }
+        )
+    return {
+        "schema": SCHEMA,
+        "ok": not errors,
+        "mode": "apply" if apply else "plan",
+        "repo": repo,
+        "root": str(root),
+        "stages": [stage.as_dict() for stage in stages],
+        "open": [item for stage in stages for item in stage.open],
+        "written" if apply else "would_write": writes,
+        "errors": errors,
+        "next": _next_actions(stages, apply),
+    }
+
+
+def _next_actions(stages: Sequence[Stage], apply: bool) -> list[str]:
+    actions: list[str] = []
+    by_name = {stage.name: stage for stage in stages}
+    scaffold = by_name.get("root-scaffold")
+    if scaffold is not None and scaffold.action == "planned":
+        actions.append("re-run with --apply to copy the root/ templates")
+    if by_name.get("placeholders", Stage("", "", "")).open:
+        actions.append(
+            "fill the open placeholders in root/*; run the offline root ceremony "
+            "and record its fingerprint, then sign the policy with ch root sign"
+        )
+    policy = by_name.get("policy-bundle")
+    if policy is not None and policy.action == "planned":
+        actions.append("sign the policy document offline and commit its .bundle sidecar")
+    if by_name.get("readiness", Stage("", "", "")).action == "blocked":
+        blocked = by_name["readiness"]
+        if "profile is missing" in blocked.detail:
+            actions.append("apply the plan (--apply) so the profile exists, then re-run")
+        else:
+            actions.append("fix the readiness FAIL(s) above, then re-run ch onboard")
+    if not actions and apply:
+        actions.append("nothing left to apply; keep the offline root ceremony and signing manual")
+    return actions

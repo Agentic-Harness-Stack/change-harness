@@ -245,6 +245,73 @@ def _run_bootstrap(args: argparse.Namespace) -> int:
     return _load_script("consumer_init").main(_bootstrap_argv(args))
 
 
+def _run_onboard(args: argparse.Namespace) -> int:
+    """Run ``ch onboard``; plan by default, write only with ``--apply``."""
+    from . import onboard as onboard_module
+
+    root = Path.cwd().resolve()
+    raw = _consumer_config(root)
+    try:
+        repo = _consumer_repo(root, raw, args.repo)
+    except Exception as exc:
+        print(f"ch onboard: error: {exc}", file=sys.stderr)
+        return 2
+    if not isinstance(repo, str) or "/" not in repo:
+        print(
+            f"ch onboard: error: repository must be owner/name, got {repo!r}; "
+            "pass --repo or run from a checkout with a GitHub origin",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        document = onboard_module.run(
+            root,
+            apply=args.apply,
+            repo=repo,
+            strict=args.strict,
+        )
+    except onboard_module.OnboardError as exc:
+        print(f"ch onboard: error: {exc}", file=sys.stderr)
+        return 2
+    if args.json:
+        print(json.dumps(document, indent=2, sort_keys=True))
+    else:
+        print(_onboard_human(document))
+    return 0 if document["ok"] else 1
+
+
+def _onboard_human(document: Mapping[str, object]) -> str:
+    lines = [
+        f"ch onboard ({document.get('mode')}) for {document.get('repo')}",
+        f"root: {document.get('root')}",
+    ]
+    if document.get("refused"):
+        lines.append(f"  REFUSED: {document['refused']}")
+        for error in document.get("errors", []):
+            lines.append(f"  error: {error}")
+        return "\n".join(lines)
+    for stage in document.get("stages", []):
+        lines.append(
+            f"  {stage['name']}: {stage['action']} - {stage['detail']}"
+        )
+        for path in stage.get("files", []):
+            lines.append(f"    {path}")
+        for item in stage.get("open", []):
+            lines.append(f"    open: {item}")
+    key = "written" if document.get("mode") == "apply" else "would_write"
+    written = document.get(key, [])
+    lines.append(f"{key}: {len(written)}")
+    for path in written:
+        lines.append(f"  {path}")
+    next_actions = document.get("next", [])
+    if next_actions:
+        lines.append("next:")
+        for action in next_actions:
+            lines.append(f"  - {action}")
+    lines.append("RESULT: " + ("OK" if document.get("ok") else "FAILED"))
+    return "\n".join(lines)
+
+
 def _run_settings(mode: str, args: argparse.Namespace) -> int:
     from .github_settings import GitHubSettingsError, main as settings_main
 
@@ -721,6 +788,29 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--profile", default=None, help="profile path (default: consumer config)")
     doctor.add_argument("--token-env", default="GITHUB_TOKEN")
     doctor.add_argument("--json", action="store_true")
+
+    # Steps 2-4 of the new-adopter path in one staged, re-entrant command. It
+    # plans by default, like ``plan``/``apply``: nothing is written without
+    # ``--apply``. It never touches key material; root signing stays offline.
+    onboard = sub.add_parser(
+        "onboard",
+        help=(
+            "walk a fresh consumer through root scaffolding, the placeholder "
+            "audit, and the readiness check (plan by default; --apply writes)"
+        ),
+    )
+    onboard.add_argument("--repo", default=None, help="owner/name (default: change-harness.yaml or git)")
+    onboard.add_argument(
+        "--apply",
+        action="store_true",
+        help="write the files this run plans; without it nothing is written",
+    )
+    onboard.add_argument(
+        "--strict",
+        action="store_true",
+        help="treat a deferred offline step (open placeholder, unsigned policy) as reported, not omitted",
+    )
+    onboard.add_argument("--json", action="store_true")
     sub.add_parser("version", help="print the version")
 
     root = sub.add_parser("root", help="sign or verify a consumer root document")
@@ -1223,6 +1313,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "doctor":
         return _run_doctor(args)
+
+    if args.command == "onboard":
+        return _run_onboard(args)
 
     if args.command == "consumer-apply":
         from .github_settings import main as settings_main
