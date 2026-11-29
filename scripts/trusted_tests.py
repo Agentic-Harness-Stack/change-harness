@@ -855,6 +855,9 @@ def run_trusted_tests(
                         "missing_ids": [],
                         "unexpected_ids": [],
                         "skipped_ids": [],
+                        # Same shape as the success path: a consumer that
+                        # unions these dicts must not see one neighbour
+                        # without the other.
                         "base_test_ids": [],
                         "head_test_ids": [],
                         "removed_test_ids": [],
@@ -913,6 +916,13 @@ def run_trusted_tests(
             # only the count saw "nothing skipped" -- one value, two meanings.
             # The ids are the only source of truth now, and the count is derived
             # from them, so the two can never disagree again.
+            # The ids ARE the source of truth, so they must leave the
+            # subprocess with the counts: evidence_raw rebuilds `skipped` from
+            # the trusted suite's summary line only, and lost every name. A run
+            # whose skips came from the trusted suite then reached #412 as
+            # `skipped: 3` with `skipped_ids` absent, so the blocked names lived
+            # only in the blog text and could not be traced back to this
+            # artifact (Q4, night board round 17).
             counts["skipped_ids"] = parse_skipped_ids(output)
             counts["skipped"] = len(counts["skipped_ids"])
             counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()

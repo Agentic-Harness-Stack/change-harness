@@ -237,6 +237,12 @@ _TEST_EVIDENCE_FIELDS = (
     "junit_digest",
     "log_digest",
     "test_files_changed",
+    # Carried out of the trusted suite so the bundle can name the tests it
+    # skipped. Without it the raw evidence kept only the summary count, so a
+    # run whose skips came from the trusted suite reached the gate as
+    # `skipped: 3` with no ids at all and the blocked names lived in no
+    # artifact (night board Q4, round 17).
+    "skipped_ids",
 )
 
 
