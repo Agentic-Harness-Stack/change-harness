@@ -38,8 +38,72 @@ const headSha = inputs.head_sha;
 if (process.env.GH_REPO && process.env.GH_REPO !== repo) fail("GH_REPO does not match report");
 if (process.env.GH_HEAD_SHA && process.env.GH_HEAD_SHA !== headSha) fail("GH_HEAD_SHA does not match report");
 
+// A non-success conclusion must say why in the check output itself. Reading it
+// otherwise means downloading the artifact, so every failure gets explained here.
+// Two independent caps: count, and a character budget for the whole payload.
+// Count alone is not a bound - 20 errors of 4k each overflow the API and the
+// check then cannot be posted at all, which is worse than a terser reason.
+const REASON_LIMIT = 20;
+const REASON_CHARS = 4000;
+const CHECK_TEXT_LIMIT = 65535;
+
+function clip(value) {
+  // `report` arrives via JSON.parse, so only strings can survive here: an Error
+  // would already be `{}`, and null or a number carries no diagnosis. Anything
+  // that is not a string contributes nothing rather than rendering as "null".
+  const text = typeof value === "string" ? value : "";
+  // A newline would break the one-line summary; a huge stderr would ride through
+  // whole and blow the check text limit.
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function boundedReasons(errors) {
+  // Only non-blank entries become reasons: a null or a number would otherwise
+  // render as "null" and push the real message out of the one-line summary.
+  const out = [];
+  let used = 0;
+  for (const raw of errors) {
+    if (out.length >= REASON_LIMIT) break;
+    const text = clip(raw);
+    if (!text) continue;
+    const room = REASON_CHARS - used;
+    if (room <= 0) break;
+    out.push(text.length > room ? `${text.slice(0, room - 1)}\u2026` : text);
+    used += Math.min(text.length, room) + 1;
+  }
+  return out;
+}
+
+function failureReasons(report, conclusion) {
+  if (conclusion === "success") return [];
+  const errors = report.verification?.errors;
+  if (Array.isArray(errors)) {
+    const reasons = boundedReasons(errors);
+    // A list of blanks carries no information, so it falls through to the
+    // verdict rather than claiming there was a reason and then naming nothing.
+    if (reasons.length) return reasons;
+  }
+  if (report.verdict === "FAIL") return ["report verdict is FAIL"];
+  if (report.verdict === "INCOMPLETE") return ["report verdict is INCOMPLETE"];
+  if (report.verdict !== "PASS") return [`report verdict is ${String(report.verdict)}`];
+  if (report.verification?.signatures_verified !== true) return ["report signatures were not verified"];
+  if (report.consumption?.consumed !== true) return ["report was not consumed"];
+  return ["report did not satisfy the success conditions"];
+}
+
 const scope = report.verification?.scope || "structural-only";
 const title = scope === "policy-only" ? "Change Harness policy verdict" : "Change Harness structural verification";
+// One source of truth. Count of usable errors minus count of reported reasons is
+// what was held back; when the list held only blanks, nothing was reported from
+// it and there is nothing to count.
+const errorList = Array.isArray(report.verification?.errors) ? report.verification.errors : [];
+const usableErrors = errorList.filter((item) => clip(item)).length;
+const reasons = failureReasons(report, conclusion);
+const hiddenCount = usableErrors > reasons.length ? usableErrors - reasons.length : 0;
+const named = (reasons[0] || "").trim();
+const summary = named
+  ? `${scope} verification: ${conclusion}. ${named}${hiddenCount ? ` (+${hiddenCount} more)` : ""}`
+  : `${scope} verification. Not a merge decision.`;
 const body = {
   name: checkName,
   head_sha: headSha,
@@ -48,14 +112,26 @@ const body = {
   external_id: report.external_id,
   output: {
     title,
-    summary: `${scope} verification. Not a merge decision.`,
+    summary,
     text: JSON.stringify({
       report_digest: report.report_digest,
       head_sha: headSha,
       authorizes_merge: false,
+      reasons,
     }),
   },
 };
+
+// Last line of defence: the API rejects the whole check above 65535 characters,
+// so an oversized payload would turn a diagnosable failure into a missing check.
+if (body.output.text.length > CHECK_TEXT_LIMIT) {
+  body.output.text = JSON.stringify({
+    report_digest: report.report_digest,
+    head_sha: headSha,
+    authorizes_merge: false,
+    reasons: ["reasons omitted: report grew past the check text limit"],
+  });
+}
 
 if (dryRun) {
   console.log(JSON.stringify({ method: "POST", path: `/repos/${repo}/check-runs`, body }, null, 2));
