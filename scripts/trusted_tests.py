@@ -30,9 +30,34 @@ from trusted_evidence import parse_tests
 _RESULT_LINE = re.compile(
     r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)(?:\s+\.\.\..*)?$"
 )
+# A parameterised test announces its parameters between the id and the status:
+#
+#   test_x (mod.Cls.test_x) (module='tests.test_y') ... ok
+#
+# unittest prints ``str(self.params)`` there, so the shape is not restricted to
+# one parenthesised group and the contents may repeat the test id. The id is the
+# only contract the manifest cares about, so the tail is matched as a whole
+# instead of being rejected as ambiguous. See `_parameterised_id_match`.
+# The parameter list must be the whole tail before the status: a line that
+# keeps going after it (`... test_y (a.B.d) ... ok`) is two results glued
+# together, not one parameterised run.
+_PARAMETERISED_RESULT_LINE = re.compile(
+    r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)"
+    r"\s+(?P<params>(?:\([^()]*\)\s+)+)\.\.\.\s*\S[^.]*$"
+)
+_PARAMETER_GROUP = re.compile(r"\(([^()]*)\)")
 _RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in .*$", re.MULTILINE)
 _RESULT_LINE_WITH_SUFFIX = re.compile(
     r"^(?P<label>[^\s()]+)\s+\((?P<test_id>[^()\s]+)\)\s+\.\.\.\s*(?P<suffix>.*)$"
+)
+# An ASCII identifier part. ``str.isidentifier()`` accepts any script and the
+# words ``FAIL``/``ERROR``, so it cannot tell a dotted test id from the run
+# status word; a gate that has to separate the two needs one spelling, and this
+# is it: dotted ids and single parts are both checked against the same rule.
+_IDENTIFIER_PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# A bare test id: two or more identifier parts joined by dots.
+_TEST_ID_LINE = re.compile(
+    r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$"
 )
 # The final unittest status line ("OK", "OK (skipped=1)", "FAILED (errors=1)",
 # ...). Its single-token parenthesised form would otherwise look like a result
@@ -50,12 +75,6 @@ _ENV_ALLOWLIST = frozenset(
         "LANG",
         "LC_ALL",
         "VIRTUAL_ENV",
-        # The isolated install directory. Not a credential: it is a temporary
-        # path, and the child already executes scripts from `$DEPS_DIR/bin`
-        # through PATH. Leaving it out made the environment disagree with PATH -
-        # `os.environ.get("DEPS_DIR")` returned None while the directory was
-        # reachable, which is what kept the launcher test skipping in CI.
-        "DEPS_DIR",
     }
 )
 _PYTHON_EXECUTABLE = re.compile(
@@ -105,36 +124,12 @@ def ensure_verbose(command: str) -> str:
     return shlex.join(argv)
 
 
-def _console_script_dirs(deps_dir: Path | None) -> list[Path]:
-    """Directories an isolated install puts executables in.
-
-    `pip install --target DIR` writes console scripts to `DIR/bin` on POSIX and
-    `DIR/Scripts` on Windows, neither of which is on the runner's PATH. A test
-    that probes for a tool (`shutil.which("ruff")`) cannot see it otherwise.
-    """
-    if deps_dir is None:
-        return []
-    return [deps_dir / "bin", deps_dir / "Scripts"]
-
-
-def _child_env(
-    pythonpath_entries: list[Path], deps_dir: Path | None = None
-) -> dict[str, str]:
+def _child_env(pythonpath_entries: list[Path]) -> dict[str, str]:
     """Build a minimal environment for the trusted test subprocess.
 
     Only allowlisted variables are inherited so GitHub/Actions/Runner secrets
     and arbitrary parent variables never reach PR-controlled test code. The
     import path is supplied explicitly through ``PYTHONPATH``.
-
-    ``deps_dir`` also contributes its ``bin`` directory to ``PATH``. An
-    isolated install puts its console scripts there (``pip install --target``
-    writes ``<target>/bin/ch``), and nothing else ever looked: the suite shells
-    out to ``ruff`` by name and probes ``sysconfig`` for the ``ch`` launcher, so
-    both saw nothing and skipped. A skip counts as a failure under the
-    zero-skip rule, which turned "the dependencies were installed somewhere
-    else" into "every pull request is red". Only the caller's own dependency
-    directory is added, so this grants the tests nothing a pinned dependency
-    could not already do.
     """
 
     env = {
@@ -143,14 +138,6 @@ def _child_env(
         if key.upper() in _ENV_ALLOWLIST
     }
     env["PYTHONPATH"] = os.pathsep.join(str(entry) for entry in pythonpath_entries)
-    script_dirs = [d for d in _console_script_dirs(deps_dir) if d.is_dir()]
-    if script_dirs:
-        # Prepend only the install's own script directories. The rest of PATH is
-        # whatever the runner gave us; nothing else is added or removed.
-        existing = env.get("PATH", "")
-        env["PATH"] = os.pathsep.join(
-            [str(d) for d in script_dirs] + ([existing] if existing else [])
-        )
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONHASHSEED"] = "0"
@@ -199,18 +186,8 @@ def _validate_deps_dir(raw: str | Path) -> Path:
     populated by the caller, so it must already exist: silently dropping a
     missing path would turn "the installer never ran" into "the pull request
     broke imports" (#295).
-
-    An empty value is rejected rather than resolved against the working
-    directory. ``prepare_test_deps.sh`` writes ``DEPS_DIR=`` (empty) on the
-    JSON-only consumer path, and this directory is now *also* prepended to the
-    tested process's PATH - so ``Path('')`` -> cwd would let a pull request put
-    ``bin/ch`` (not gitignored) at the front of its own discovery path.
     """
 
-    if raw is None or str(raw).strip() == "":
-        raise TrustedTestsError(
-            "deps dir must not be empty: refusing to resolve it against the working directory"
-        )
     path = Path(raw)
     if not path.is_absolute():
         path = Path.cwd() / path
@@ -461,13 +438,35 @@ def run_setup_command(
 
 def _valid_test_id(test_id: str) -> bool:
     parts = test_id.split(".")
-    return len(parts) >= 2 and all(part.isidentifier() for part in parts)
+    return len(parts) >= 2 and all(_IDENTIFIER_PART.match(part) for part in parts)
 
 
 def _looks_like_result_line(line: str) -> bool:
     if "(" not in line or ")" not in line or "..." not in line:
         return False
     return line.startswith(("test", "FAIL:", "ERROR:"))
+
+
+def _parameterised_id_match(line: str) -> re.Match[str] | None:
+    """The id of a parameterised result line, or ``None`` when it is ambiguous.
+
+    unittest prints ``test (mod.Cls.test) (params) ... ok``; a stale two-id
+    line prints ``test (mod.Cls.test) (mod.Cls.other) ... ok``. Both end in a
+    well-known status word, so the two are not told apart by the tail at all:
+    a parameter list never repeats an id that the manifest already knows, and a
+    second ``(a.B.c)`` group whose body is another dotted id is exactly the
+    stale shape the parser has always refused.
+    """
+
+    match = _PARAMETERISED_RESULT_LINE.match(line)
+    if match is None:
+        return None
+    # A parameter list is ``(key=value)`` or a literal; a second bare dotted id
+    # is the two-id shape that has always been refused.
+    for group in _PARAMETER_GROUP.findall(match.group("params")):
+        if _TEST_ID_LINE.match(group.strip()) is not None:
+            return None
+    return match
 
 
 def parse_verbose_test_ids(output: str) -> list[str]:
@@ -479,6 +478,8 @@ def parse_verbose_test_ids(output: str) -> list[str]:
         if _SUMMARY_LINE.match(line):
             continue
         match = _RESULT_LINE.match(line)
+        if match is None:
+            match = _parameterised_id_match(line)
         if match is None:
             if _looks_like_result_line(line):
                 raise TestOutputError(f"ambiguous unittest result line: {line!r}")
@@ -858,7 +859,7 @@ def run_trusted_tests(
             setup_evidence = run_setup_command(
                 setup,
                 cwd=worktree,
-                env=_child_env(pythonpath_entries, resolved_deps),
+                env=_child_env(pythonpath_entries),
                 timeout=setup_timeout,
             )
             if setup_evidence is not None and not setup_evidence["ok"]:
@@ -881,9 +882,6 @@ def run_trusted_tests(
                         "missing_ids": [],
                         "unexpected_ids": [],
                         "skipped_ids": [],
-                        # Same shape as the success path: a consumer that
-                        # unions these dicts must not see one neighbour
-                        # without the other.
                         "base_test_ids": [],
                         "head_test_ids": [],
                         "removed_test_ids": [],
@@ -926,7 +924,7 @@ def run_trusted_tests(
                 encoding="utf-8",
                 errors="replace",
                 timeout=timeout,
-                env=_child_env(pythonpath_entries, resolved_deps),
+                env=_child_env(pythonpath_entries),
             )
             output = result.stdout + result.stderr
             counts = parse_tests(output, result.returncode)
@@ -940,12 +938,8 @@ def run_trusted_tests(
             # that is absent (or a harness that suppresses it) left
             # `skipped: 0` next to 27 populated `skipped_ids`, so a gate reading
             # only the count saw "nothing skipped" -- one value, two meanings.
-            # The ids are the only source of truth now and the count is derived
-            # from them, so the two can never disagree. They also have to leave
-            # this subprocess together: the downstream evidence builder rebuilt
-            # the count from the summary line but had no ids to carry, so a run
-            # blocked on "skipped cases" named tests that existed in no artifact
-            # (night board Q4, round 17).
+            # The ids are the only source of truth now, and the count is derived
+            # from them, so the two can never disagree again.
             counts["skipped_ids"] = parse_skipped_ids(output)
             counts["skipped"] = len(counts["skipped_ids"])
             counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()
@@ -960,7 +954,7 @@ def run_trusted_tests(
             if integrity_error:
                 counts["integrity_error"] = integrity_error
             if removed_ids or weakened_ids:
-                counts["failed"] = int(counts.get("failed") or 0) + 1
+                counts["failed"] = max(int(counts.get("failed") or 0), 1)
                 counts["passed"] = 0
             try:
                 actual_ids = parse_actual_test_ids(output)
@@ -970,7 +964,7 @@ def run_trusted_tests(
                         "actual_ids": [],
                         "missing_ids": expected_ids,
                         "unexpected_ids": [],
-                        "failed": int(counts.get("failed") or 0) + 1,
+                        "failed": max(int(counts.get("failed") or 0), 1),
                         "passed": 0,
                         "parse_error": str(exc),
                     }
@@ -986,10 +980,7 @@ def run_trusted_tests(
                 }
             )
             if missing or unexpected:
-                # An integrity rejection is a failure even when the suite ran
-                # clean; `passed` must be a number here, or the record would
-                # report "unknown" for a tree that was decisively rejected.
-                counts["failed"] = int(counts.get("failed") or 0) + 1
+                counts["failed"] = max(int(counts.get("failed") or 0), 1)
                 counts["passed"] = 0
             return counts, executed_command
         finally:

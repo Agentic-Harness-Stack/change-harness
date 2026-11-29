@@ -18,12 +18,12 @@ from change_harness.test_manifest import ManifestError, TestManifest, manifest_d
 from trusted_tests import (
     TestOutputError,
     TrustedTestsError,
-    _child_env,
     _core_id_command,
     _normalize_setup,
     _pythonpath_entries,
     _refresh_gates_lock,
     _split_core_manifest,
+    _valid_test_id,
     _validate_deps_dir,
     build_expected_manifest,
     ensure_verbose,
@@ -150,6 +150,64 @@ class VerboseOutputParsingTests(unittest.TestCase):
         with self.assertRaises(TestOutputError):
             parse_verbose_test_ids(output)
 
+    def test_parameterised_result_line_yields_one_id(self) -> None:
+        # unittest prints str(self.params) between the id and the status. The
+        # parameter may itself look like a test id, which used to make the whole
+        # run unparseable: every PR then reported `trusted test evidence has no
+        # actual ids` regardless of what it changed (night board round 21).
+        output = (
+            "test_helpers_importers_are_importable_as_package_modules "
+            "(test_helpers_contract.HelpersContractTests."
+            "test_helpers_importers_are_importable_as_package_modules) "
+            "(module='tests.test_root_approval_upload') ... FAIL\n"
+            "test_ok (test_sample.SampleTests.test_ok) ... ok\n"
+            "Ran 2 tests in 0.1s\n\nFAILED (failures=1)\n"
+        )
+
+        self.assertEqual(
+            parse_verbose_test_ids(output),
+            [
+                "test_helpers_contract.HelpersContractTests."
+                "test_helpers_importers_are_importable_as_package_modules",
+                "test_sample.SampleTests.test_ok",
+            ],
+        )
+
+    def test_multiple_parameter_groups_yield_one_id(self) -> None:
+        output = textwrap.dedent(
+            """\
+            test_p (mod.Cls.test_p) (a=1) (b={'k': 2}) ... ok
+            Ran 1 test in 0.1s
+
+            OK
+            """
+        )
+
+        self.assertEqual(parse_verbose_test_ids(output), ["mod.Cls.test_p"])
+
+    def test_parameterised_line_cannot_hide_a_second_id(self) -> None:
+        # The parameterised form must not become a way to smuggle a second run
+        # onto one line: two results glued together keep failing closed.
+        output = "test_x (a.B.c) (p=1) ... test_y (a.B.d) ... ok\nRan 1 test in 0.1s\n"
+
+        with self.assertRaises(TestOutputError):
+            parse_verbose_test_ids(output)
+
+    def test_unclosed_parameter_group_fails_closed(self) -> None:
+        output = "test_x (a.B.c) (malformed ... ok\nRan 1 test in 0.1s\n"
+
+        with self.assertRaises(TestOutputError):
+            parse_verbose_test_ids(output)
+
+    def test_status_words_are_not_test_ids(self) -> None:
+        # ``str.isidentifier()`` says FAIL/ERROR are identifiers, so an id check
+        # built on it cannot separate a status word from a dotted id.
+        for word in ("FAIL", "ERROR", "ok", "skipped"):
+            with self.subTest(word=word):
+                self.assertFalse(_valid_test_id(word))
+        self.assertTrue(_valid_test_id("tests.test_trusted_tests"))
+        self.assertFalse(_valid_test_id("tests.test-trusted"))
+
     def test_ambiguous_result_line_fails_closed(self) -> None:
         output = (
             "test_alpha (test_sample.SampleTests.test_alpha) "
@@ -246,36 +304,6 @@ class ExpectedManifestTests(unittest.TestCase):
             build_expected_manifest(outside, root=repo)
 
         self.assertIn("escapes root", str(raised.exception))
-
-
-class ChildEnvTests(unittest.TestCase):
-    def test_deps_bin_joins_path_so_console_scripts_are_found(self) -> None:
-        """An isolated install exposes its console scripts through PATH only.
-
-        `pip install --target` writes `ch`/`ruff` into `<target>/bin`; reading
-        `sysconfig` or `which` without that directory saw neither, both tests
-        skipped, and the zero-skip rule failed every pull request.
-        """
-
-        with tempfile.TemporaryDirectory() as tmp:
-            deps = Path(tmp)
-            (deps / "bin").mkdir()
-            env = _child_env([Path("src")], deps)
-
-            entries = env["PATH"].split(os.pathsep)
-
-            self.assertEqual(entries[0], str(deps / "bin"))
-
-    def test_deps_without_bin_leaves_path_untouched(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            env = _child_env([Path("src")], Path(tmp))
-
-            self.assertNotIn(str(Path(tmp)), env.get("PATH", ""))
-
-    def test_no_deps_dir_keeps_the_stock_path(self) -> None:
-        env = _child_env([Path("src")])
-
-        self.assertEqual(env.get("PATH", ""), os.environ.get("PATH", ""))
 
 
 class TrustedTestsRunTests(unittest.TestCase):
@@ -661,10 +689,7 @@ class TrustedTestsHardeningTests(unittest.TestCase):
         result, _ = self.run_forged(base, head)
 
         self.assertGreaterEqual(result["failed"], 1, result)
-        # ``passed`` is 0 when the suite reported a FAILED line, and unknown
-        # when it never reported any result line. Either way it may never be a
-        # positive count, which is the property this test exists to hold.
-        self.assertIn(result["passed"], (0, None), result)
+        self.assertEqual(result["passed"], 0)
         self.assertFalse(self.marker.exists(), "head sitecustomize was imported")
 
     def test_deleted_head_test_is_rejected_as_oracle_reduction(self) -> None:
@@ -1059,41 +1084,6 @@ class TrustedTestsDepsDirTests(unittest.TestCase):
 
         with self.assertRaises(TrustedTestsError):
             _validate_deps_dir(self.root / "does-not-exist")
-
-    def test_empty_deps_dir_is_not_the_working_directory(self) -> None:
-        """An empty DEPS_DIR must fail closed, not mean "the repo root".
-
-        ``prepare_test_deps.sh`` writes ``DEPS_DIR=`` on the JSON-only consumer
-        path. ``Path('')`` resolves to the working directory, and that directory
-        has since become a PATH prefix for the tested process - so an empty
-        value would put a pull request's own, ungitingored ``bin/ch`` at the
-        front of its own discovery path. Observed before this test existed:
-        ``_validate_deps_dir('')`` returned the cwd.
-        """
-
-        for raw in ("", "   "):
-            with self.subTest(raw=raw):
-                with self.assertRaises(TrustedTestsError):
-                    _validate_deps_dir(raw)
-
-    def test_cwd_bin_is_never_the_leading_path_entry(self) -> None:
-        """The attack surface the empty-deps guard closes.
-
-        ``test_deps_without_bin_leaves_path_untouched`` only covers a temp dir
-        with no ``bin``; this covers the real shape: a directory that *does*
-        contain ``bin`` sitting at the front of the tested process's PATH.
-        """
-
-        with tempfile.TemporaryDirectory() as tmp:
-            deps = Path(tmp)
-            (deps / "bin").mkdir()
-            (deps / "bin" / "ch").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-            cwd_bin = Path.cwd() / "bin"
-            env = _child_env([Path("src")], deps)
-
-            entries = env.get("PATH", "").split(os.pathsep)
-            self.assertEqual(entries[0], str(deps / "bin"))
-            self.assertNotEqual(entries[0], str(cwd_bin))
 
     def test_deps_dir_must_be_a_directory_not_a_file(self) -> None:
         path = self.root / "afile"
