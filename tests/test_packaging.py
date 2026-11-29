@@ -139,6 +139,37 @@ class CliEntrypointTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("usage: ch", result.stdout)
 
+    @staticmethod
+    def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "change_harness.cli", *args],
+            cwd=REPO,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+
+    def test_subcommand_help_exits_zero(self) -> None:
+        for command in ("bootstrap", "verify-profile"):
+            with self.subTest(command=command):
+                result = self._run_cli(command, "--help")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("usage: ch", result.stdout)
+
+    def test_usage_error_exits_two(self) -> None:
+        result = self._run_cli("--definitely-not-a-flag")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("usage: ch", result.stderr)
+
+    def test_usage_error_keeps_the_try_hint(self) -> None:
+        result = self._run_cli("--definitely-not-a-flag")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("try:", result.stderr)
+        self.assertIn("ch verify-profile", result.stderr)
+
     def test_installed_ch_console_script_help(self) -> None:
         scripts_dir = Path(sysconfig.get_path("scripts"))
         script = next(
