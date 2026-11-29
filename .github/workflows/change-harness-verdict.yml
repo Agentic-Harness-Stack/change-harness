@@ -1,4 +1,4 @@
-﻿# Reusable consumer verdict preview for Change Harness.
+# Reusable consumer verdict preview for Change Harness.
 #
 # The consumer caller triggers this from workflow_run after change-harness-pr
 # succeeds. In shadow mode it publishes an advisory check named

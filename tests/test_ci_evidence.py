@@ -122,6 +122,97 @@ class CiEvidenceTests(unittest.TestCase):
         self.assertEqual(evidence["tests"]["failed"], 0)
         self.assertGreaterEqual(evidence["tests"]["collected"], 1)
 
+    def test_relative_pythonpath_entry_is_resolved_against_the_repository(self) -> None:
+        # The workflow exports a relative entry (``PYTHONPATH=src``) from the
+        # checkout root, while ``--test-cwd`` points at a *different* base-tree
+        # checkout. A relative entry copied verbatim names nothing in that
+        # second tree, so the source package stops importing and every import
+        # error is reported as a failing pull request (#414/#418 evidence:
+        # collected 2481 / passed 0 / failed 1 on a tree that runs green).
+        # The entry must be resolved against --repo before it is inherited.
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        try:
+            import ci_evidence
+        finally:
+            sys.path.pop(0)
+
+        self.assertEqual(
+            ci_evidence._absolutise_path_entry("src", self.repo),
+            str((self.repo / "src").resolve()),
+        )
+        # An absolute entry keeps its meaning regardless of the child cwd.
+        self.assertEqual(
+            ci_evidence._absolutise_path_entry(str(SRC), self.repo),
+            str(SRC),
+        )
+        # Empty stays empty so the caller can drop it instead of turning it
+        # into "the working directory", which would silently re-trust whatever
+        # directory the subprocess happens to run in.
+        self.assertEqual(ci_evidence._absolutise_path_entry("", self.repo), "")
+
+    def test_relative_pythonpath_entry_reaches_the_test_child_env(self) -> None:
+        # Behavioural half, and it must fail without the fix. The child's cwd is
+        # not on sys.path under -P, so the only way to reach the package is the
+        # inherited relative entry. That entry points at a sibling of the child,
+        # not at "" and not at the repo, so resolving it against the wrong base
+        # (or dropping it) makes the import fail. Passing {"."} would prove
+        # nothing: the child's cwd is the test-cwd and would be found anyway.
+        base = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(base, ignore_errors=True))
+        # The test-cwd is a *child* of the repository, the shape a consumer repo
+        # uses when it runs the suite from a nested directory. The package the
+        # child imports lives in a sibling of that cwd and nowhere else, so the
+        # only way in is the inherited relative entry, resolved against --repo.
+        child = self.repo / "consumer"
+        (child / "tests").mkdir(parents=True)
+        (child / "tests" / "test_sample.py").write_text(
+            "import unittest\n"
+            "import siblingpkg\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_value(self):\n"
+            "        self.assertEqual(siblingpkg.VALUE, 7)\n",
+            encoding="utf-8",
+        )
+        sibling = self.repo / "vendor"
+        (sibling / "siblingpkg").mkdir(parents=True)
+        (sibling / "siblingpkg" / "__init__.py").write_text("VALUE = 7\n", encoding="utf-8")
+
+        out_file = self.repo / "evidence.json"
+        env = dict(os.environ)
+        # The relative entry is the one under test; the harness src is appended
+        # absolutely so `ci_evidence` itself can start in the child process.
+        env["PYTHONPATH"] = os.pathsep.join(["vendor", str(SRC)])
+        subprocess.run(
+            [
+                sys.executable,
+                str(CI_EVIDENCE),
+                "--repo",
+                str(self.repo),
+                "--slug",
+                "owner/repo",
+                "--pr",
+                "1",
+                "--base",
+                self.base,
+                "--head",
+                self.head,
+                "--policy",
+                str(self.policy),
+                "--out",
+                str(out_file),
+                "--test-cwd",
+                str(child),
+                "--test-command",
+                f"{sys.executable} -P -m unittest discover -s tests",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertTrue(out_file.exists(), "ci_evidence did not write a bundle")
+        evidence = json.loads(out_file.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["tests"]["failed"], 0, msg=evidence)
+
     def test_failing_tests_produce_fail_verdict(self) -> None:
         (self.repo / "tests" / "test_broken.py").write_text(
             "import unittest\n"

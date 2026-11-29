@@ -84,6 +84,7 @@ def make_bundle() -> dict:
             "passed": 1,
             "failed": 0,
             "skipped": 0,
+            "skipped_ids": [],
             "test_files_changed": False,
         },
         "verdict": "PASS",

@@ -207,24 +207,87 @@ def _git_subject(base: str, head: str) -> tuple[str, str]:
     return tree, patch
 
 
+_RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in ")
+_OK_LINE = re.compile(r"^OK(?: \(skipped=(?P<skipped>\d+)\))?$")
+_FAILED_LINE = re.compile(
+    r"^FAILED \(\s*"
+    r"(?:failures=(?P<failures>\d+))?"
+    r"(?:,?\s*errors=(?P<errors>\d+))?"
+    r"\s*\)$"
+)
+
+
 def parse_tests(output: str, returncode: int) -> dict:
-    collected = 0
+    """Summarise a unittest run without inventing counts it did not see.
+
+    Every field is either read from the output or reported as unknown. The
+    previous version derived ``failed: 1`` from *any* non-zero exit and
+    ``collected: max(collected, 1)`` from an empty output, so three different
+    situations produced byte-identical evidence (night board round 19):
+
+    * the interpreter never started,
+    * the suite aborted after printing ``Ran N tests`` but before the result
+      line,
+    * exactly one test failed.
+
+    All three read as "1 failed", and the artifact carried nothing that could
+    tell them apart - the #414 bundle reported ``collected: 2481, failed: 1,
+    skipped: 0`` for a run that never printed a result line at all. A count
+    that a gate acts on must mean one thing.
+    """
+
+    collected: int | None = None
+    skipped: int | None = None
+    failed: int | None = None
+    summary_seen = False
     for line in output.splitlines():
-        if line.startswith("Ran ") and " test" in line:
-            try:
-                collected = int(line.split()[1])
-            except (IndexError, ValueError):
-                collected = 0
-    skipped = 0
-    for line in output.splitlines():
-        if line.startswith("OK (skipped="):
-            try:
-                skipped = int(line.split("skipped=")[1].split(")")[0])
-            except (IndexError, ValueError):
-                skipped = 0
-    if returncode == 0 and collected > 0 and skipped < collected:
-        return {"collected": collected, "passed": collected - skipped, "failed": 0, "skipped": skipped}
-    return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": skipped}
+        if collected is None and (ran := _RAN_LINE.match(line)) is not None:
+            collected = int(ran.group("count"))
+        elif (ok := _OK_LINE.match(line)) is not None:
+            summary_seen = True
+            skipped = int(ok.group("skipped") or 0)
+            failed = 0
+        elif (bad := _FAILED_LINE.match(line)) is not None:
+            summary_seen = True
+            failed = int(bad.group("failures") or 0) + int(bad.group("errors") or 0)
+    # ``skipped`` only appears on the OK line; a FAILED run does not report it
+    # separately, so a failure summary leaves it unknown rather than zero.
+    if collected is None:
+        return {
+            "collected": None,
+            "passed": None,
+            "failed": None,
+            "skipped": None,
+            "summary_seen": summary_seen,
+            "reason": "no 'Ran N tests' line: the test runner produced no result",
+        }
+    if not summary_seen:
+        return {
+            "collected": collected,
+            "passed": None,
+            "failed": None,
+            "skipped": None,
+            "summary_seen": False,
+            "reason": (
+                f"test runner aborted after 'Ran {collected} tests' "
+                "without an OK/FAILED result line"
+            ),
+        }
+    if failed == 0:
+        return {
+            "collected": collected,
+            "passed": collected - skipped,
+            "failed": 0,
+            "skipped": skipped,
+            "summary_seen": True,
+        }
+    return {
+        "collected": collected,
+        "passed": None,
+        "failed": failed,
+        "skipped": None,
+        "summary_seen": True,
+    }
 
 
 _TEST_EVIDENCE_FIELDS = (
@@ -237,6 +300,12 @@ _TEST_EVIDENCE_FIELDS = (
     "junit_digest",
     "log_digest",
     "test_files_changed",
+    # Carried out of the trusted suite so the bundle can name the tests it
+    # skipped. Without it the raw evidence kept only the summary count, so a
+    # run whose skips came from the trusted suite reached the gate as
+    # `skipped: 3` with no ids at all and the blocked names lived in no
+    # artifact (night board Q4, round 17).
+    "skipped_ids",
 )
 
 

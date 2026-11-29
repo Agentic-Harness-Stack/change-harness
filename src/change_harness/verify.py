@@ -29,7 +29,7 @@ def digest(value: Any) -> str:
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
 #: The single C0 failure string every root-approval failure collapses into.
-#: ADR 0013 §3: the existing test, the existing CI comment text, and the
+#: ADR 0013 搂3: the existing test, the existing CI comment text, and the
 #: "fail closed" expectation all key off this exact sentence, so
 #: ``_c0_approval_errors`` always appends it. The specific reasons are reported
 #: as well, so a red PR says *why*.
@@ -532,9 +532,17 @@ def verify_documents(
         errors.append("tests report skipped cases")
     if not tests.get("collected"):
         errors.append("tests collected zero cases")
-    total = tests.get("passed", 0) + tests.get("failed", 0) + tests.get("skipped", 0)
-    if total != tests.get("collected"):
-        errors.append("test counts are inconsistent")
+    # A count of ``None`` means the runner never reported it (an aborted or
+    # unparseable run), which is not zero and must not be read as one. Such a
+    # bundle already fails the checks above; adding its counts would raise
+    # TypeError and turn "this evidence is not admissible" into "the verifier
+    # crashed".
+    counted = [tests.get("passed"), tests.get("failed"), tests.get("skipped")]
+    if all(count is not None for count in counted):
+        if sum(counted) != tests.get("collected"):
+            errors.append("test counts are inconsistent")
+    else:
+        errors.append("test counts were not reported by the runner")
     if tests.get("test_files_changed") is True:
         errors.append("test files changed in a behavior-bearing change")
 
@@ -576,7 +584,7 @@ def _c0_approval_errors(
     root_approval_pr: str | int | None = None,
     root_approval_artifact_pr: str | int | None = None,
 ) -> list[str]:
-    """ADR 0013 §3: the C0 branch that replaces the old constant stub.
+    """ADR 0013 搂3: the C0 branch that replaces the old constant stub.
 
     Returns ``[]`` only when a complete, correctly bound, correctly signed
     approval is present. Every other path returns :data:`C0_APPROVAL_ERROR`
