@@ -159,12 +159,6 @@ class LayoutContractTests(unittest.TestCase):
             missing, [],
             "top-level directories missing from repository-layout.md: %s" % missing,
         )
-        documented = set(_rows("Top-level directory contract"))
-        missing = sorted(_top_level_dirs() - documented)
-        self.assertEqual(
-            missing, [],
-            "top-level directories missing from repository-layout.md: %s" % missing,
-        )
 
     def test_contract_table_has_no_stale_rows(self) -> None:
         documented = set(_rows("Top-level directory contract"))
