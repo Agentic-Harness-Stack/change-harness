@@ -65,12 +65,28 @@ class EvidenceWorkflowTests(unittest.TestCase):
     def setUp(self):
         self.text = EVIDENCE.read_text(encoding="utf-8")
 
-    def test_evidence_runs_the_base_tree_interpreter(self):
+    def test_evidence_hands_the_deps_prefix_to_the_suite(self):
+        # One channel, not two. The suite's child environment is rebuilt from
+        # an allowlist (`trusted_tests._child_env`), so `--deps-dir` is the only
+        # way third-party packages reach it. Measured 2026-11-29 (PR #436,
+        # evidence run 46272567510): installing `.[test]` into
+        # `$RUNNER_TEMP/venv` and invoking `<venv>/python` still reported
+        # `skipped: 3` - a green install step over a red zero-skip rule.
         self.assertRegex(
             self.text,
-            r"--test-command \"\$RUNNER_TEMP/venv/bin/python",
-            "the evidence suite must run with the interpreter whose environment "
-            "was installed from the base tree's declared extras",
+            r"ci_evidence\.py[^\n]*\\?\n(?:[^\n]*\\\n)*?[^\n]*--deps-dir",
+            "the evidence workflow must pass --deps-dir so the suite can import "
+            "its declared dependencies",
+        )
+
+    def test_evidence_installs_into_the_prefix_it_passes(self):
+        # The prefix must be the one that is handed over. Installing somewhere
+        # else and pointing at an empty directory is the same defect with a
+        # different spelling.
+        self.assertRegex(
+            self.text,
+            r"--deps-dir \"\$DEPS_DIR\"",
+            "the evidence workflow must pass the same DEPS_DIR it installed into",
         )
 
     def test_evidence_installs_the_base_tree_first(self):
@@ -79,7 +95,7 @@ class EvidenceWorkflowTests(unittest.TestCase):
         # branch for a base commit that predates the extra (see the step).
         self.assertRegex(
             self.text,
-            r"pip\" install [^\n]*-e \"\$RUNNER_TEMP/base-tests\"",
+            r"--target \"\$DEPS_DIR\" -e \"\$RUNNER_TEMP/base-tests\"",
             "the evidence workflow must install the base tree",
         )
 
@@ -89,7 +105,7 @@ class EvidenceWorkflowTests(unittest.TestCase):
         # while the suite still reported 27 skipped.
         self.assertRegex(
             self.text,
-            r"pip\" install [^\n]*-e \"\.\[test\]\"",
+            r"--target \"\$DEPS_DIR\" -e \"\.\[test\]\"",
             "the evidence workflow must claim the [test] extra explicitly",
         )
 
@@ -98,11 +114,10 @@ class EvidenceWorkflowTests(unittest.TestCase):
         # in an evidence artifact nobody reads.
         self.assertRegex(
             self.text,
-            r"venv/bin/python\" -c \"import nacl\"",
+            r"python3 -c \"import nacl\"",
             "the install step must verify PyNaCl is importable, so a dependency "
             "regression fails the job instead of quietly skipping 27 cases",
         )
-
 
 class EvidenceInstallIsEffectiveTests(unittest.TestCase):
     """Both install branches must actually make PyNaCl importable.

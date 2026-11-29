@@ -53,6 +53,21 @@ def _absolutise_path_entry(raw: str, repo: Path) -> str:
     return str((repo / path).resolve())
 
 
+def _resolve_deps_dir(raw: Path | None) -> Path | None:
+    """Resolve an isolated dependency prefix; fail closed when it is missing.
+
+    Mirrors ``trusted_tests._validate_deps_dir`` on purpose: the evidence run
+    and the verdict run must measure the same suite through the same channel,
+    so a prefix that does not exist is an installer bug to surface, never a
+    silent fall back to whatever the runner image happens to ship (#295).
+    """
+
+    if raw is None or str(raw).strip() == "":
+        return None
+    resolved = raw if raw.is_absolute() else (Path.cwd() / raw).resolve()
+    if not resolved.is_dir():
+        raise SystemExit(f"deps dir does not exist: {resolved}")
+    return resolved
 
 
 def select_core_test_command(
@@ -91,6 +106,16 @@ def main() -> int:
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--test-command", default="python -m unittest discover -s tests")
     parser.add_argument("--test-cwd", type=Path)
+    parser.add_argument(
+        "--deps-dir",
+        type=Path,
+        help="Isolated dependency prefix (a `pip install --target` directory). "
+        "Appended to the child's PYTHONPATH and its console-script directory "
+        "prepended to PATH, exactly as trusted_tests.py does, so the evidence "
+        "run and the verdict run measure the same suite. Must exist when "
+        "given: a missing prefix would turn 'the installer never ran' into "
+        "'the pull request broke imports'.",
+    )
     parser.add_argument("--oidc-token-file", type=Path)
     parser.add_argument(
         "--external-tests",
@@ -148,7 +173,22 @@ def main() -> int:
         for entry in (_absolutise_path_entry(raw, args.repo) for raw in existing_path.split(os.pathsep))
         if entry
     ]
-    child_env["PYTHONPATH"] = os.pathsep.join([str(test_cwd), *extra_pythonpath, *inherited])
+    deps_dir = _resolve_deps_dir(getattr(args, "deps_dir", None))
+    deps_entries = [str(deps_dir)] if deps_dir is not None else []
+    child_env["PYTHONPATH"] = os.pathsep.join(
+        [str(test_cwd), *extra_pythonpath, *deps_entries, *inherited]
+    )
+    if deps_dir is not None:
+        # `pip install --target` writes console scripts to `<dir>/bin` (POSIX)
+        # or `<dir>/Scripts` (Windows); neither is on the runner's PATH. The
+        # suite shells out to `ruff` by name and probes for the `ch` launcher,
+        # so without this both skip - and a skip fails the zero-skip rule.
+        script_dirs = [d for d in (deps_dir / "bin", deps_dir / "Scripts") if d.is_dir()]
+        if script_dirs:
+            runner_path = child_env.get("PATH", "")
+            child_env["PATH"] = os.pathsep.join(
+                [str(d) for d in script_dirs] + ([runner_path] if runner_path else [])
+            )
     test = subprocess.run(
         command,
         cwd=test_cwd,

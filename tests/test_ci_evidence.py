@@ -445,5 +445,151 @@ class CiEvidenceTests(unittest.TestCase):
         self.assertIn("unknown", result.stderr)
 
 
+class DepsDirTests(unittest.TestCase):
+    """The evidence run and the verdict run must measure the same suite.
+
+    Measured 2026-11-29 (PR #436, evidence run 46272567510): the suite reported
+    ``skipped: 3`` on GitHub although every other check was green, because the
+    evidence workflow installed the declared extras into an interpreter the
+    suite does not inherit. Its child environment is rebuilt from an allowlist
+    and ``--deps-dir`` is the only channel it honours, so a PR whose tests need
+    an optional dependency could not be green for its own reasons (#414/#419
+    measured the same shape: the fix they carried was exactly the skip).
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name)
+        git(self.repo, "init", "-q")
+        git(self.repo, "config", "user.email", "test@example.com")
+        git(self.repo, "config", "user.name", "test")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs" / "note.md").write_text("base\n", encoding="utf-8")
+        self.policy = self.repo / "policy.json"
+        self.policy.write_text(json.dumps(MINIMAL_POLICY), encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "base")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "docs" / "note.md").write_text("base\nhead\n", encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "head")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+        self.deps = Path(self._tmp.name + "-deps")
+        import shutil as _shutil
+
+        self.addCleanup(lambda: _shutil.rmtree(self.deps, ignore_errors=True))
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _prefix(self) -> Path:
+        """A directory shaped like `pip install --target`."""
+
+        (self.deps / "bin").mkdir(parents=True, exist_ok=True)
+        (self.deps / "onlyindeps.py").write_text("VALUE = 41\n", encoding="utf-8")
+        # `shutil.which` on Windows honours PATHEXT, so the probe needs an
+        # executable extension there; the directory is what is under test.
+        suffix = ".bat" if os.name == "nt" else ""
+        (self.deps / "bin" / ("probe-tool" + suffix)).write_text("", encoding="utf-8")
+        return self.deps
+
+    def _suite(self, body: str) -> None:
+        (self.repo / "tests").mkdir(exist_ok=True)
+        (self.repo / "tests" / "__init__.py").write_text("", encoding="utf-8")
+        (self.repo / "tests" / "test_sample.py").write_text(body, encoding="utf-8")
+
+    def _run(self, deps_dir: Path | None) -> tuple[int, dict]:
+        out_file = self.repo / "evidence.json"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        argv = [
+            sys.executable,
+            str(CI_EVIDENCE),
+            "--repo",
+            str(self.repo),
+            "--slug",
+            "Agentic-Harness-Stack/example",
+            "--pr",
+            "1",
+            "--base",
+            self.base,
+            "--head",
+            self.head,
+            "--policy",
+            str(self.policy),
+            "--out",
+            str(out_file),
+            "--test-cwd",
+            str(self.repo),
+            "--test-command",
+            f"{sys.executable} -P -m unittest discover -s tests",
+        ]
+        if deps_dir is not None:
+            argv += ["--deps-dir", str(deps_dir)]
+        result = subprocess.run(argv, env=env, capture_output=True, text=True)
+        if not out_file.is_file():
+            # A refused run writes nothing; the caller asserts on stderr.
+            raise subprocess.CalledProcessError(result.returncode, argv, result.stdout, result.stderr)
+        evidence = json.loads(out_file.read_text(encoding="utf-8"))
+        return result.returncode, evidence
+
+    def test_package_only_in_deps_dir_is_importable(self) -> None:
+        self._suite(
+            "import unittest\n"
+            "import onlyindeps\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_value(self):\n"
+            "        self.assertEqual(onlyindeps.VALUE, 41)\n"
+        )
+        returncode, evidence = self._run(self._prefix())
+        self.assertEqual(returncode, 0, msg=evidence)
+        self.assertEqual(evidence["verdict"], "PASS", msg=evidence["gate_verdict"])
+        self.assertEqual(evidence["tests"]["failed"], 0)
+        self.assertEqual(evidence["tests"]["skipped"], 0)
+
+    def test_without_deps_dir_the_same_suite_is_not_green(self) -> None:
+        # The revert experiment: the identical suite must fail when the prefix
+        # is not handed over. Otherwise the test above proves nothing.
+        self._suite(
+            "import unittest\n"
+            "import onlyindeps\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_value(self):\n"
+            "        self.assertEqual(onlyindeps.VALUE, 41)\n"
+        )
+        returncode, evidence = self._run(None)
+        self.assertNotEqual(evidence["verdict"], "PASS")
+        self.assertNotEqual(returncode, 0)
+
+    def test_console_scripts_of_the_deps_dir_are_on_path(self) -> None:
+        # `pip install --target` puts console scripts in `<dir>/bin`, which the
+        # runner PATH does not contain. The suite shells out to `ruff` by name;
+        # without this the probe misses and a skip fails the zero-skip rule.
+        probe = "probe-tool" + (".bat" if os.name == "nt" else "")
+        self._prefix()
+        self._suite(
+            "import os, shutil, unittest\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_value(self):\n"
+            f"        self.assertIsNotNone(shutil.which({probe!r}))\n"
+        )
+        returncode, evidence = self._run(self.deps)
+        self.assertEqual(returncode, 0, msg=evidence)
+        self.assertEqual(evidence["tests"]["failed"], 0)
+
+    def test_missing_deps_dir_fails_closed(self) -> None:
+        # A prefix that does not exist is an installer bug to surface, never a
+        # silent fall back to whatever the runner image happens to ship (#295).
+        self._suite(
+            "import unittest\n"
+            "class OkTests(unittest.TestCase):\n"
+            "    def test_ok(self):\n"
+            "        pass\n"
+        )
+        with self.assertRaises(subprocess.CalledProcessError) as caught:
+            self._run(Path(self._tmp.name + "-absent"))
+        self.assertIn("deps dir does not exist", caught.exception.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
