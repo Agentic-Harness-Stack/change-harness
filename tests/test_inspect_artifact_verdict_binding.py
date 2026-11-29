@@ -29,7 +29,6 @@ dependency, and the verifier is JS anyway).
 from __future__ import annotations
 
 import base64
-import http.server
 import json
 import os
 import subprocess
@@ -122,9 +121,10 @@ def _self_claims(**overrides) -> dict:
 
 
 class VerdictOidcBindingTests(unittest.TestCase):
-    """Drives the real gate/github/verify_oidc.mjs over a real signed JWKS."""
+    """Drives a private copy of gate/github/verify_oidc.mjs over a real signed JWKS."""
 
     VERIFIER = Path(__file__).resolve().parents[1] / "gate" / "github" / "verify_oidc.mjs"
+    PRODUCTION_ISSUER = "https://token.actions.githubusercontent.com"
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -140,14 +140,18 @@ class VerdictOidcBindingTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.issuer = f"http://127.0.0.1:{self.server.server_address[1]}"
-        # verify_oidc.mjs pins the production issuer string; point that constant at
-        # the local JWKS for the duration of the test and restore it afterwards.
-        self._verifier_src = self.VERIFIER.read_text(encoding="utf-8")
-        self.addCleanup(self.VERIFIER.write_text, self._verifier_src, encoding="utf-8")
-        self.VERIFIER.write_text(
-            self._verifier_src.replace(
-                "https://token.actions.githubusercontent.com", self.issuer
-            ),
+        # verify_oidc.mjs is a digest-pinned gate input (gate_scripts_digest).
+        # Rewriting it in place depended on addCleanup to put it back: a killed,
+        # timed-out or parallel run could leave the local test issuer inside the
+        # production verifier, and even a clean run transiently drifts every
+        # live_pins / check_trust_policy check other agents make in this same
+        # checkout. Work on a private copy in the temp dir instead, so cleanup
+        # is just the TemporaryDirectory and the worktree is never mutated.
+        src = self.VERIFIER.read_text(encoding="utf-8")
+        self.assertIn(self.PRODUCTION_ISSUER, src)
+        self.verifier = self.root / "verify_oidc.mjs"
+        self.verifier.write_text(
+            src.replace(self.PRODUCTION_ISSUER, self.issuer),
             encoding="utf-8",
         )
 
@@ -182,7 +186,7 @@ class VerdictOidcBindingTests(unittest.TestCase):
         token_file = self.root / "oidc.jwt"
         token_file.write_text(token, encoding="utf-8")
         defaults = dict(
-            oidc_verifier=self.VERIFIER,
+            oidc_verifier=self.verifier,
             repo=REPO,
             ref=SELF_REF,
             run_id=SELF_RUN,
@@ -199,7 +203,9 @@ class VerdictOidcBindingTests(unittest.TestCase):
     def test_self_run_token_is_bound_to_verdict_identity(self) -> None:
         result = self._inspect(_bundle(), self._token())
         self.assertTrue(result["ci_oidc"]["verified"])
-        self.assertEqual(result["ci_oidc"]["workflow_ref"], f"{REPO}/.github/workflows/verdict.yml@{SELF_REF}")
+        self.assertEqual(
+            result["ci_oidc"]["workflow_ref"], f"{REPO}/.github/workflows/verdict.yml@{SELF_REF}"
+        )
         self.assertEqual(result["ci_oidc"]["run_id"], SELF_RUN)
         self.assertNotIn("token", result["ci_oidc"])
 
@@ -256,6 +262,22 @@ class VerdictOidcBindingTests(unittest.TestCase):
         head, payload, _sig = self._token().split(".")
         with self.assertRaises(SystemExit):
             self._inspect(_bundle(), f"{head}.{payload}.{_b64({'x': 1})}")
+
+    def test_private_verifier_copy_points_at_the_local_issuer(self) -> None:
+        text = self.verifier.read_text(encoding="utf-8")
+        self.assertIn(self.issuer, text)
+        self.assertNotIn(self.PRODUCTION_ISSUER, text)
+
+    def test_pinned_verifier_is_never_rewritten_in_place(self) -> None:
+        # Regression guard: the gate verifier is a digest-pinned input. A test
+        # must neither leave nor transiently put a local issuer in the checkout.
+        # Read after setUp on purpose: if setUp ever rewrote the pinned file,
+        # the local issuer would already be present here and the check fails.
+        before = self.VERIFIER.read_text(encoding="utf-8")
+        self.assertIn(self.PRODUCTION_ISSUER, before)
+        self.assertNotIn(self.issuer, before)
+        self._inspect(_bundle(), self._token())
+        self.assertEqual(self.VERIFIER.read_text(encoding="utf-8"), before)
 
 
 class _QuietHandler(SimpleHTTPRequestHandler):
