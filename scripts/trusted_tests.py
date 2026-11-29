@@ -119,6 +119,16 @@ def _child_env(
     Only allowlisted variables are inherited so GitHub/Actions/Runner secrets
     and arbitrary parent variables never reach PR-controlled test code. The
     import path is supplied explicitly through ``PYTHONPATH``.
+
+    ``deps_dir`` also contributes its ``bin`` directory to ``PATH``. An
+    isolated install puts its console scripts there (``pip install --target``
+    writes ``<target>/bin/ch``), and nothing else ever looked: the suite shells
+    out to ``ruff`` by name and probes ``sysconfig`` for the ``ch`` launcher, so
+    both saw nothing and skipped. A skip counts as a failure under the
+    zero-skip rule, which turned "the dependencies were installed somewhere
+    else" into "every pull request is red". Only the caller's own dependency
+    directory is added, so this grants the tests nothing a pinned dependency
+    could not already do.
     """
 
     env = {
@@ -129,7 +139,7 @@ def _child_env(
     env["PYTHONPATH"] = os.pathsep.join(str(entry) for entry in pythonpath_entries)
     script_dirs = [d for d in _console_script_dirs(deps_dir) if d.is_dir()]
     if script_dirs:
-        # Prepend only the install's own script directory. The rest of PATH is
+        # Prepend only the install's own script directories. The rest of PATH is
         # whatever the runner gave us; nothing else is added or removed.
         existing = env.get("PATH", "")
         env["PATH"] = os.pathsep.join(
@@ -183,8 +193,18 @@ def _validate_deps_dir(raw: str | Path) -> Path:
     populated by the caller, so it must already exist: silently dropping a
     missing path would turn "the installer never ran" into "the pull request
     broke imports" (#295).
+
+    An empty value is rejected rather than resolved against the working
+    directory. ``prepare_test_deps.sh`` writes ``DEPS_DIR=`` (empty) on the
+    JSON-only consumer path, and this directory is now *also* prepended to the
+    tested process's PATH - so ``Path('')`` -> cwd would let a pull request put
+    ``bin/ch`` (not gitignored) at the front of its own discovery path.
     """
 
+    if raw is None or str(raw).strip() == "":
+        raise TrustedTestsError(
+            "deps dir must not be empty: refusing to resolve it against the working directory"
+        )
     path = Path(raw)
     if not path.is_absolute():
         path = Path.cwd() / path
@@ -914,15 +934,12 @@ def run_trusted_tests(
             # that is absent (or a harness that suppresses it) left
             # `skipped: 0` next to 27 populated `skipped_ids`, so a gate reading
             # only the count saw "nothing skipped" -- one value, two meanings.
-            # The ids are the only source of truth now, and the count is derived
-            # from them, so the two can never disagree again.
-            # The ids ARE the source of truth, so they must leave the
-            # subprocess with the counts: evidence_raw rebuilds `skipped` from
-            # the trusted suite's summary line only, and lost every name. A run
-            # whose skips came from the trusted suite then reached #412 as
-            # `skipped: 3` with `skipped_ids` absent, so the blocked names lived
-            # only in the blog text and could not be traced back to this
-            # artifact (Q4, night board round 17).
+            # The ids are the only source of truth now and the count is derived
+            # from them, so the two can never disagree. They also have to leave
+            # this subprocess together: the downstream evidence builder rebuilt
+            # the count from the summary line but had no ids to carry, so a run
+            # blocked on "skipped cases" named tests that existed in no artifact
+            # (night board Q4, round 17).
             counts["skipped_ids"] = parse_skipped_ids(output)
             counts["skipped"] = len(counts["skipped_ids"])
             counts["log_digest"] = "sha256:" + hashlib.sha256(output.encode("utf-8")).hexdigest()

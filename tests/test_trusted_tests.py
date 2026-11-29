@@ -18,6 +18,7 @@ from change_harness.test_manifest import ManifestError, TestManifest, manifest_d
 from trusted_tests import (
     TestOutputError,
     TrustedTestsError,
+    _child_env,
     _core_id_command,
     _normalize_setup,
     _pythonpath_entries,
@@ -245,6 +246,36 @@ class ExpectedManifestTests(unittest.TestCase):
             build_expected_manifest(outside, root=repo)
 
         self.assertIn("escapes root", str(raised.exception))
+
+
+class ChildEnvTests(unittest.TestCase):
+    def test_deps_bin_joins_path_so_console_scripts_are_found(self) -> None:
+        """An isolated install exposes its console scripts through PATH only.
+
+        `pip install --target` writes `ch`/`ruff` into `<target>/bin`; reading
+        `sysconfig` or `which` without that directory saw neither, both tests
+        skipped, and the zero-skip rule failed every pull request.
+        """
+
+        with tempfile.TemporaryDirectory() as tmp:
+            deps = Path(tmp)
+            (deps / "bin").mkdir()
+            env = _child_env([Path("src")], deps)
+
+            entries = env["PATH"].split(os.pathsep)
+
+            self.assertEqual(entries[0], str(deps / "bin"))
+
+    def test_deps_without_bin_leaves_path_untouched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = _child_env([Path("src")], Path(tmp))
+
+            self.assertNotIn(str(Path(tmp)), env.get("PATH", ""))
+
+    def test_no_deps_dir_keeps_the_stock_path(self) -> None:
+        env = _child_env([Path("src")])
+
+        self.assertEqual(env.get("PATH", ""), os.environ.get("PATH", ""))
 
 
 class TrustedTestsRunTests(unittest.TestCase):
@@ -1028,6 +1059,41 @@ class TrustedTestsDepsDirTests(unittest.TestCase):
 
         with self.assertRaises(TrustedTestsError):
             _validate_deps_dir(self.root / "does-not-exist")
+
+    def test_empty_deps_dir_is_not_the_working_directory(self) -> None:
+        """An empty DEPS_DIR must fail closed, not mean "the repo root".
+
+        ``prepare_test_deps.sh`` writes ``DEPS_DIR=`` on the JSON-only consumer
+        path. ``Path('')`` resolves to the working directory, and that directory
+        has since become a PATH prefix for the tested process - so an empty
+        value would put a pull request's own, ungitingored ``bin/ch`` at the
+        front of its own discovery path. Observed before this test existed:
+        ``_validate_deps_dir('')`` returned the cwd.
+        """
+
+        for raw in ("", "   "):
+            with self.subTest(raw=raw):
+                with self.assertRaises(TrustedTestsError):
+                    _validate_deps_dir(raw)
+
+    def test_cwd_bin_is_never_the_leading_path_entry(self) -> None:
+        """The attack surface the empty-deps guard closes.
+
+        ``test_deps_without_bin_leaves_path_untouched`` only covers a temp dir
+        with no ``bin``; this covers the real shape: a directory that *does*
+        contain ``bin`` sitting at the front of the tested process's PATH.
+        """
+
+        with tempfile.TemporaryDirectory() as tmp:
+            deps = Path(tmp)
+            (deps / "bin").mkdir()
+            (deps / "bin" / "ch").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            cwd_bin = Path.cwd() / "bin"
+            env = _child_env([Path("src")], deps)
+
+            entries = env.get("PATH", "").split(os.pathsep)
+            self.assertEqual(entries[0], str(deps / "bin"))
+            self.assertNotEqual(entries[0], str(cwd_bin))
 
     def test_deps_dir_must_be_a_directory_not_a_file(self) -> None:
         path = self.root / "afile"
