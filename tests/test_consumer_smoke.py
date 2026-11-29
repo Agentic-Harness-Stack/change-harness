@@ -59,6 +59,9 @@ EXPECTED_BOOTSTRAP_FILES = frozenset(
         "change-harness.yaml",
         "change-harness.ownership.yaml",
         "profiles/change-harness.json",
+        # The approval builder reads a policy, not the verification profile;
+        # without this file a fresh consumer cannot produce a C0 approval.
+        "policies/change-harness.policy.json",
     }
 )
 
