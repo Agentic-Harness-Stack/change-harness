@@ -50,6 +50,12 @@ _ENV_ALLOWLIST = frozenset(
         "LANG",
         "LC_ALL",
         "VIRTUAL_ENV",
+        # The isolated install directory. Not a credential: it is a temporary
+        # path, and the child already executes scripts from `$DEPS_DIR/bin`
+        # through PATH. Leaving it out made the environment disagree with PATH -
+        # `os.environ.get("DEPS_DIR")` returned None while the directory was
+        # reachable, which is what kept the launcher test skipping in CI.
+        "DEPS_DIR",
     }
 )
 _PYTHON_EXECUTABLE = re.compile(
