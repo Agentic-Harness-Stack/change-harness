@@ -48,8 +48,8 @@ Run the scaffolder against your repository root:
 python3 scripts/init_consumer_root.py --out .
 ```
 
-Or let `ch onboard` do step 1, the profile, and the placeholder audit in one
-staged pass (see [ch onboard](#ch-onboard-steps-1-4-in-one-command) below).
+Or let `ch onboard` do the scaffold, the profile, and the placeholder audit in
+one staged pass (see [ch onboard](#ch-onboard-the-mechanical-half-of-the-new-adopter-path) below).
 
 It writes placeholder templates and nothing else:
 
@@ -284,10 +284,14 @@ cosign verify-blob --key root/trustees.public.pem \
 - [Root key ceremony (T0)](../design/root-ceremony.md)
 - [Operations runbooks](README.md)
 
-## `ch onboard`: steps 1-4 in one command
+## `ch onboard`: the mechanical half of the new-adopter path
 
-Status: active (2026-11-30). `ch onboard` sequences the mechanical half of steps
-1-7 and then checks the result. It is re-entrant and plans by default.
+Status: active (2026-11-30). `ch onboard` automates the mechanical part of the
+root path and reports what is still open; it does not finish the path. It runs
+five staged probes in a fixed order, is re-entrant (a re-run is a no-op), and
+plans by default. It does **not** replace `ch bootstrap` (wiring the workflows),
+the GitHub App creation/copy step, the offline root ceremony, or `ch root sign`
+-- it scaffolds and audits around them, then hands those steps back to you.
 
 ```bash
 ch onboard            # plan: print each stage, the files it would write, and what is still open
@@ -304,6 +308,12 @@ For each stage it probes the tree first and reports the outcome:
 | `placeholders` | Lists every `REPLACE_WITH_...` token still open, per file. | never |
 | `policy-bundle` | Says whether `root/trust-policy.json` (or the lightweight policy) has a sidecar bundle. | never |
 | `readiness` | Runs the local layer of `ch doctor` off the network. | never |
+
+The command only sequences the offline-scaffolding and audit half of the
+runbook. It does **not** wire the workflows, create GitHub Apps, run the root
+ceremony, or sign the policy -- those remain the adopter's own steps. It also
+has no `ch status`, `ch app`, or `ch secrets` subcommands; the only command it
+is a helper for is the onboard walk itself.
 
 Exit codes: `0` when no stage failed, `1` when a stage failed (including a
 readiness `FAIL`), and `2` when the tree cannot be onboarded -- which is what

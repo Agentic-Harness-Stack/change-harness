@@ -23,8 +23,10 @@ Skip the runbook table below until step 4.
 
 Steps 1-4 have a staged helper: `ch onboard` plans the scaffold, writes it with
 `--apply`, lists every open placeholder, and runs the local readiness layer. It
-never touches key material, and the GitHub App ids in step 2 are still yours to
-copy. See [`consumer-root.md`](consumer-root.md#ch-onboard-steps-1-4-in-one-command).
+never touches key material, does not wire workflows or create GitHub Apps (the
+ids in step 2 are still yours to copy), and hands the offline ceremony and
+signing back to the runbook. See
+[`consumer-root.md`](consumer-root.md#ch-onboard-the-mechanical-half-of-the-new-adopter-path).
 
 After step 4 you have a working **shadow** setup: it reports, it does not block.
 Everything past that point is about raising autonomy, and the runbook table below
