@@ -75,13 +75,13 @@ class OnboardCliTests(unittest.TestCase):
     def document_with(self, expect: int, process: subprocess.CompletedProcess[str]) -> dict:
         """Parse the JSON even when the run is expected to report a failure.
 
-        A plan on a fresh tree exits 1 because the profile is still missing;
-        that is the command reporting work left to do, and the document must
-        still be readable. Pinning the code here keeps a silent change from
-        turning into a passing test.
+        A run that fails a stage exits 1 and the document must still be
+        readable. Pinning the code here keeps a silent change from turning
+        into a passing test.
         """
         self.assertEqual(expect, process.returncode, process.stdout + process.stderr)
         return json.loads(process.stdout)
+
     def stage(self, document: dict, name: str) -> dict:
         for stage in document["stages"]:
             if stage["name"] == name:
@@ -91,9 +91,12 @@ class OnboardCliTests(unittest.TestCase):
     # -- plan is the default and writes nothing ---------------------------
     def test_plan_is_default_and_writes_nothing(self) -> None:
         before = files(self.root)
-        document = self.document_with(1, self.onboard("--json"))
+        # A fresh tree's first command is the plan, and it must not fail: the
+        # profile only appears on --apply, so readiness is deferred, not blocked.
+        document = self.document_with(0, self.onboard("--json"))
         self.assertEqual(document["mode"], "plan")
-        self.assertFalse(document["ok"])  # the profile is missing: reported
+        self.assertTrue(document["ok"], document["errors"])
+        self.assertEqual(document["errors"], [])
         self.assertEqual(files(self.root), before)
         scaffold = self.stage(document, "root-scaffold")
         self.assertEqual(scaffold["action"], "planned")
@@ -101,6 +104,11 @@ class OnboardCliTests(unittest.TestCase):
         profile = self.stage(document, "profile")
         self.assertEqual(profile["action"], "planned")
         self.assertEqual(profile["files"], ["profiles/change-harness.json"])
+        # The profile is not missing: it is a file --apply will write, so the
+        # readiness check is deferred rather than failed.
+        readiness = self.stage(document, "readiness")
+        self.assertEqual(readiness["action"], "deferred")
+        self.assertIn("would be written by --apply", readiness["detail"])
         # Only writing stages are announced as the plan's write set.
         self.assertEqual(
             set(document["would_write"]),

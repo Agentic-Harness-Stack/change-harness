@@ -25,7 +25,9 @@ nothing is written until ``--apply``. That matches ``ch plan``/``ch apply``.
 
 Exit codes:
 
-* ``0``: nothing failed (a deferred placeholder is not a failure yet);
+* ``0``: nothing failed (a deferred placeholder is not a failure yet, and a
+  plan whose profile is still to be written reports readiness ``deferred``
+  rather than failing on a file it just promised to create);
 * ``1``: a stage failed (an unreadable file, a missing bundle, a gate failure);
 * ``2``: the tree cannot be onboarded at all (this deployment's own instance).
 """
@@ -308,17 +310,36 @@ def stage_policy_bundle(root: Path, strict: bool) -> Stage:
     )
 
 
-def stage_doctor(root: Path, repo: str, strict: bool) -> tuple[Stage, bool]:
+def stage_doctor(
+    root: Path, repo: str, strict: bool, *, deferred_profile: bool = False
+) -> tuple[Stage, bool]:
     """Run the local readiness checks ``ch doctor`` runs, off the network.
 
     Returns the stage and whether it counts as a failure. A network-dependent
     check cannot decide a local tree, so this never calls GitHub: it runs the
     doctor's local layer only. A remote warning is not surfaced here at all,
     because no token was used and claiming otherwise would overstate the check.
+
+    ``deferred_profile`` is true only when this is a plan run whose profile
+    stage already reported ``planned``: the readiness check cannot run yet
+    because the file ``--apply`` would write does not exist. That is a deferred
+    check, not a failure -- reporting it blocked would make the first command a
+    new adopter runs fail on the work the same command just promised to do.
+    A profile that exists is always checked for real, deferred or not.
     """
     module = _load_script("doctor")
     target = profile_path(root)
     if not target.is_file():
+        if deferred_profile:
+            return (
+                Stage(
+                    "readiness",
+                    "deferred",
+                    "profile would be written by --apply; readiness not yet checkable",
+                    [_rel(target, root)],
+                ),
+                False,
+            )
         return (
             Stage("readiness", "blocked", f"profile is missing: {_rel(target, root)}"),
             True,
@@ -392,8 +413,17 @@ def run(
         except OnboardError as exc:
             errors.append(str(exc))
             stages.append(Stage("stage", "blocked", str(exc)))
+    # A plan run whose profile stage announced ``planned`` will write the
+    # profile on --apply; the readiness check must wait for that rather than
+    # call the file's absence a failure. Any other state still fails loudly.
+    profile_stage = next((s for s in stages if s.name == "profile"), None)
+    deferred_profile = (not apply) and profile_stage is not None and (
+        profile_stage.action == "planned"
+    )
     try:
-        readiness, failed = stage_doctor(root, repo, strict)
+        readiness, failed = stage_doctor(
+            root, repo, strict, deferred_profile=deferred_profile
+        )
     except OnboardError as exc:  # pragma: no cover - script load failure only
         errors.append(str(exc))
         stages.append(Stage("readiness", "blocked", str(exc)))
@@ -453,7 +483,12 @@ def _next_actions(stages: Sequence[Stage], apply: bool) -> list[str]:
     policy = by_name.get("policy-bundle")
     if policy is not None and policy.action == "planned":
         actions.append("sign the policy document offline and commit its .bundle sidecar")
-    if by_name.get("readiness", Stage("", "", "")).action == "blocked":
+    readiness = by_name.get("readiness", Stage("", "", ""))
+    if readiness.action == "deferred":
+        actions.append(
+            "re-run with --apply so the profile exists, then readiness is checked"
+        )
+    if readiness.action == "blocked":
         blocked = by_name["readiness"]
         if "profile is missing" in blocked.detail:
             actions.append("apply the plan (--apply) so the profile exists, then re-run")
