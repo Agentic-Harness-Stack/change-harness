@@ -287,7 +287,8 @@ cosign verify-blob --key root/trustees.public.pem \
 ## `ch onboard`: steps 1-4 in one command
 
 Status: active (2026-11-30). `ch onboard` sequences the mechanical half of steps
-1-7 and then checks the result. It is re-entrant and plans by default.
+1, 6, and 7's preconditions and then checks the result. It is re-entrant and
+plans by default.
 
 ```bash
 ch onboard            # plan: print each stage, the files it would write, and what is still open
