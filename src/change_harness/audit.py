@@ -469,20 +469,18 @@ def _discover_profile(
     return None
 
 
-def observe_repo(
+def _observe_git(
     repo: Path | str,
     *,
-    policy_path: Path | str | None = None,
-    profile_path: Path | str | None = None,
-    base: str | None = None,
-    head: str | None = None,
-) -> dict[str, Any]:
-    """Summarise a local worktree in observe-only mode.
+    base: str | None,
+    head: str | None,
+) -> tuple[Path, str, str, bool, str | None, str | None]:
+    """Collect the read-only git facts for an observe run.
 
-    Only read-only git commands and file reads are used.  No merge, permit,
-    signature, ledger, or network action is performed.
+    Behaviour-preserving extraction of the first concern of ``observe_repo``:
+    worktree validation, head/branch/dirty detection, and base resolution.
+    The commands, their order, and every failure message are unchanged.
     """
-
     repo_path = Path(str(repo))
     if not repo_path.is_dir():
         raise AuditError(f"repository path not found: {repo_path}")
@@ -516,6 +514,27 @@ def observe_repo(
         base_sha = _git_optional(repo_path, "rev-parse", "--verify", base_ref)
         if base_sha is None:
             raise AuditError(f"base ref cannot be resolved: {base_ref}")
+
+    return repo_path, head_sha, branch, dirty, base_ref, base_sha
+
+
+def observe_repo(
+    repo: Path | str,
+    *,
+    policy_path: Path | str | None = None,
+    profile_path: Path | str | None = None,
+    base: str | None = None,
+    head: str | None = None,
+) -> dict[str, Any]:
+    """Summarise a local worktree in observe-only mode.
+
+    Only read-only git commands and file reads are used.  No merge, permit,
+    signature, ledger, or network action is performed.
+    """
+
+    repo_path, head_sha, branch, dirty, base_ref, base_sha = _observe_git(
+        repo, base=base, head=head
+    )
 
     reasons: list[dict[str, str]] = []
     policy_file = (
