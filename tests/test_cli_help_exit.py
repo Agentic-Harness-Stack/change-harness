@@ -19,6 +19,7 @@ non-zero exit (2), never be folded into the help path.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import sysconfig
@@ -43,22 +44,35 @@ def run_module(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _launcher_dirs() -> tuple[Path, ...]:
+    """Every directory this process could find an installed ``ch`` in.
+
+    `sysconfig.get_path("scripts")` describes the interpreter's own prefix. An
+    isolated install - which is what CI does with `pip install --target`, and what
+    `prepare_test_deps.sh` sets up - puts console scripts in `$DEPS_DIR/bin`
+    instead, so checking only sysconfig skipped this test on every CI run and the
+    zero-skip rule turned that skip into a red verdict for every pull request.
+    """
+    dirs = [Path(sysconfig.get_path("scripts"))]
+    deps_dir = os.environ.get("DEPS_DIR")
+    if deps_dir:
+        dirs.append(Path(deps_dir) / "bin")
+        dirs.append(Path(deps_dir) / "Scripts")
+    return tuple(dirs)
+
+
+_LAUNCHER_NAMES = ("ch", "ch.exe", "ch-script.py")
+
+
 def installed_script() -> Path | None:
     """The ``ch`` launcher the installer generated, if this tree is installed."""
 
-    scripts_dir = Path(sysconfig.get_path("scripts"))
-    return next(
-        (
-            candidate
-            for candidate in (
-                scripts_dir / "ch",
-                scripts_dir / "ch.exe",
-                scripts_dir / "ch-script.py",
-            )
-            if candidate.exists()
-        ),
-        None,
-    )
+    for directory in _launcher_dirs():
+        for name in _LAUNCHER_NAMES:
+            candidate = directory / name
+            if candidate.exists():
+                return candidate
+    return None
 
 
 class HelpExitCodeTests(unittest.TestCase):
