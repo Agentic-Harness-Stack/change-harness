@@ -341,9 +341,7 @@ def main() -> int:
     root_public_key_path = repo / root_public_key_rel.group(1)
     if not root_public_key_path.is_file():
         raise SystemExit(f"root public key is missing: {root_public_key_path}")
-    root_public_key_actual = "sha256:" + hashlib.sha256(
-        root_public_key_path.read_bytes()
-    ).hexdigest()
+    root_public_key_actual = file_digest(root_public_key_path)
     trustees = args.trustees.read_text(encoding="utf-8")
     root_fingerprint = re.search(r"fingerprint:\s*\"?([0-9a-f:]+)\"?", trustees)
 

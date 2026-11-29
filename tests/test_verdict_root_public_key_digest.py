@@ -37,7 +37,9 @@ sys.path.insert(0, str(REPO / "src"))
 
 def root_key_sha256() -> str:
     key = REPO / "root" / "trustees.public.pem"
-    return "sha256:" + hashlib.sha256(key.read_bytes()).hexdigest()
+    return "sha256:" + hashlib.sha256(
+        key.read_bytes().replace(b"\r\n", b"\n")
+    ).hexdigest()
 
 
 class RootPublicKeyDigestPinnedTests(unittest.TestCase):
