@@ -75,10 +75,10 @@ class OnboardCliTests(unittest.TestCase):
     def document_with(self, expect: int, process: subprocess.CompletedProcess[str]) -> dict:
         """Parse the JSON even when the run is expected to report a failure.
 
-        A plan on a fresh tree exits 1 because the profile is still missing;
-        that is the command reporting work left to do, and the document must
-        still be readable. Pinning the code here keeps a silent change from
-        turning into a passing test.
+        Only a genuine failure (a stage that could not complete) exits non-zero.
+        A plan on a fresh tree has no profile only because nothing has been
+        written yet; that is deferred, not failed, so the default run exits 0.
+        This helper is kept for the runs that must still exit 1.
         """
         self.assertEqual(expect, process.returncode, process.stdout + process.stderr)
         return json.loads(process.stdout)
@@ -91,9 +91,12 @@ class OnboardCliTests(unittest.TestCase):
     # -- plan is the default and writes nothing ---------------------------
     def test_plan_is_default_and_writes_nothing(self) -> None:
         before = files(self.root)
-        document = self.document_with(1, self.onboard("--json"))
+        # The default plan on a brand-new tree is the first command an adopter
+        # runs, so it must succeed: nothing has failed, work is merely deferred.
+        document = self.document(self.onboard("--json"))
         self.assertEqual(document["mode"], "plan")
-        self.assertFalse(document["ok"])  # the profile is missing: reported
+        self.assertTrue(document["ok"], document["errors"])
+        self.assertEqual(document["errors"], [])
         self.assertEqual(files(self.root), before)
         scaffold = self.stage(document, "root-scaffold")
         self.assertEqual(scaffold["action"], "planned")
@@ -101,6 +104,17 @@ class OnboardCliTests(unittest.TestCase):
         profile = self.stage(document, "profile")
         self.assertEqual(profile["action"], "planned")
         self.assertEqual(profile["files"], ["profiles/change-harness.json"])
+        # The readiness stage cannot decide a tree whose profile does not exist
+        # yet; it reports deferred, not blocked, and does not fail the run.
+        readiness = self.stage(document, "readiness")
+        self.assertEqual(readiness["action"], "planned")
+        self.assertIn("deferred", readiness["detail"])
+        # No stage that writes or reads readiness may block; the only blocked
+        # stages are the report-only audits with nothing to inspect yet.
+        blocking = {
+            s["name"] for s in document["stages"] if s["action"] == "blocked"
+        }
+        self.assertLessEqual(blocking, {"placeholders", "policy-bundle"}, blocking)
         # Only writing stages are announced as the plan's write set.
         self.assertEqual(
             set(document["would_write"]),
@@ -120,6 +134,13 @@ class OnboardCliTests(unittest.TestCase):
         # The readiness stage runs the doctor's local layer and passes.
         self.assertEqual(self.stage(applied, "readiness")["action"], "skipped")
         self.assertIn("local readiness PASS", self.stage(applied, "readiness")["detail"])
+        # The profile now exists, so a later plan is clean too (readiness runs,
+        # not deferred): the only work left is the offline placeholder filling.
+        later_plan = self.document(self.onboard("--json"))
+        self.assertTrue(later_plan["ok"], later_plan["errors"])
+        self.assertNotEqual(
+            self.stage(later_plan, "readiness")["action"], "planned"
+        )
 
         snapshot = {name: (self.root / name).read_bytes() for name in SCAFFOLDED}
         again = self.document(self.onboard("--apply", "--json"))
@@ -197,6 +218,34 @@ class OnboardCliTests(unittest.TestCase):
         process = self.onboard("--json")
         self.assertEqual(process.returncode, 2)
         self.assertIn("cannot infer --repo", process.stderr)
+
+    # -- the deferral is plan-only; --apply must still fail ------------------
+    def test_readiness_still_fails_under_apply_on_a_missing_profile(self) -> None:
+        """A missing profile is deferred only when the run does not write.
+
+        The plan deferral must not leak into ``--apply``: there, a missing
+        profile is the very failure ``--apply`` exists to fix, so the readiness
+        stage still counts it as a hard failure. Asserted on ``stage_doctor``
+        directly so the invariant is pinned without depending on an artificial
+        unwritable path.
+        """
+        from change_harness import onboard as onboard_module
+
+        self.assertFalse(onboard_module.profile_path(self.root).is_file())
+        stage, failed = onboard_module.stage_doctor(
+            self.root, "acme/widget-engine", strict=False, apply=True
+        )
+        self.assertTrue(failed, "under --apply a missing profile must fail")
+        self.assertEqual(stage.action, "blocked")
+        self.assertIn("profile is missing", stage.detail)
+
+        # And plan mode on the same tree defers instead of failing.
+        plan_stage, plan_failed = onboard_module.stage_doctor(
+            self.root, "acme/widget-engine", strict=False, apply=False
+        )
+        self.assertFalse(plan_failed, "in plan mode a missing profile is deferred")
+        self.assertEqual(plan_stage.action, "planned")
+        self.assertIn("deferred", plan_stage.detail)
 
     # -- the doctor FAIL is surfaced, not swallowed ----------------------
     def test_local_readiness_failure_blocks_the_run(self) -> None:

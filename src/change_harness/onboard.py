@@ -303,19 +303,36 @@ def stage_policy_bundle(root: Path, strict: bool) -> Stage:
     )
 
 
-def stage_doctor(root: Path, repo: str, strict: bool) -> tuple[Stage, bool]:
+def stage_doctor(root: Path, repo: str, strict: bool, apply: bool) -> tuple[Stage, bool]:
     """Run the local readiness checks ``ch doctor`` runs, off the network.
 
     Returns the stage and whether it counts as a failure. A network-dependent
     check cannot decide a local tree, so this never calls GitHub: it runs the
     doctor's local layer only. A remote warning is not surfaced here at all,
     because no token was used and claiming otherwise would overstate the check.
+
+    A plan on a fresh tree has no profile because nothing has been written yet:
+    the ``profile`` stage above just promised to write it. That absence is
+    ``deferred`` (reported, not failed), so a default ``ch onboard`` on a new
+    tree exits 0. Only ``--apply`` -- where the profile was meant to land and
+    did not -- or a profile that exists but fails readiness stays a failure.
     """
     module = _load_script("doctor")
     target = profile_path(root)
     if not target.is_file():
+        relative = _rel(target, root)
+        if not apply:
+            return (
+                Stage(
+                    "readiness",
+                    "planned",
+                    f"deferred: profile is missing ({relative}); --apply writes it",
+                    [relative],
+                ),
+                False,
+            )
         return (
-            Stage("readiness", "blocked", f"profile is missing: {_rel(target, root)}"),
+            Stage("readiness", "blocked", f"profile is missing: {relative}"),
             True,
         )
     result = module.run_doctor(
@@ -388,7 +405,7 @@ def run(
             errors.append(str(exc))
             stages.append(Stage("stage", "blocked", str(exc)))
     try:
-        readiness, failed = stage_doctor(root, repo, strict)
+        readiness, failed = stage_doctor(root, repo, strict, apply)
     except OnboardError as exc:  # pragma: no cover - script load failure only
         errors.append(str(exc))
         stages.append(Stage("readiness", "blocked", str(exc)))
@@ -451,7 +468,7 @@ def _next_actions(stages: Sequence[Stage], apply: bool) -> list[str]:
     if by_name.get("readiness", Stage("", "", "")).action == "blocked":
         blocked = by_name["readiness"]
         if "profile is missing" in blocked.detail:
-            actions.append("apply the plan (--apply) so the profile exists, then re-run")
+            actions.append("apply with --apply so the profile exists, then re-run")
         else:
             actions.append("fix the readiness FAIL(s) above, then re-run ch onboard")
     if not actions and apply:
