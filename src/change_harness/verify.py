@@ -532,9 +532,17 @@ def verify_documents(
         errors.append("tests report skipped cases")
     if not tests.get("collected"):
         errors.append("tests collected zero cases")
-    total = tests.get("passed", 0) + tests.get("failed", 0) + tests.get("skipped", 0)
-    if total != tests.get("collected"):
-        errors.append("test counts are inconsistent")
+    # A count of ``None`` means the runner never reported it (an aborted or
+    # unparseable run), which is not zero and must not be read as one. Such a
+    # bundle already fails the checks above; adding its counts would raise
+    # TypeError and turn "this evidence is not admissible" into "the verifier
+    # crashed".
+    counted = [tests.get("passed"), tests.get("failed"), tests.get("skipped")]
+    if all(count is not None for count in counted):
+        if sum(counted) != tests.get("collected"):
+            errors.append("test counts are inconsistent")
+    else:
+        errors.append("test counts were not reported by the runner")
     if tests.get("test_files_changed") is True:
         errors.append("test files changed in a behavior-bearing change")
 

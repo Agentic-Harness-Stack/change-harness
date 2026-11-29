@@ -70,19 +70,36 @@ class TrustedEvidenceTests(unittest.TestCase):
     def test_parse_success(self) -> None:
         self.assertEqual(
             parse_tests("Ran 12 tests in 0.1s\n\nOK\n", 0),
-            {"collected": 12, "passed": 12, "failed": 0, "skipped": 0},
+            {
+                "collected": 12,
+                "passed": 12,
+                "failed": 0,
+                "skipped": 0,
+                "summary_seen": True,
+            },
         )
 
     def test_parse_all_skipped_is_failure(self) -> None:
+        # A skip is not a failure. The old parser reported ``failed: 1`` here,
+        # which made "one test asserted and failed" and "every test skipped"
+        # the same number - the zero-skip rule already rejects ``skipped > 0``
+        # on its own, and the two reasons must stay tellable apart.
         parsed = parse_tests("Ran 3 tests in 0.1s\n\nOK (skipped=3)\n", 0)
         self.assertEqual(parsed["collected"], 3)
         self.assertEqual(parsed["skipped"], 3)
-        self.assertEqual(parsed["failed"], 1)
+        self.assertEqual(parsed["failed"], 0)
+        self.assertEqual(parsed["passed"], 0)
 
     def test_parse_failure(self) -> None:
         self.assertEqual(
             parse_tests("Ran 12 tests in 0.1s\n\nFAILED (failures=1)\n", 1),
-            {"collected": 12, "passed": 0, "failed": 1, "skipped": 0},
+            {
+                "collected": 12,
+                "passed": None,
+                "failed": 1,
+                "skipped": None,
+                "summary_seen": True,
+            },
         )
 
 

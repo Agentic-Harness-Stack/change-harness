@@ -1026,15 +1026,15 @@ class HelperEdgeTests(unittest.TestCase):
     def test_parse_tests_edges(self) -> None:
         self.assertEqual(
             te.parse_tests("Ran 3 tests in 0.1s\n\nOK\n", 0),
-            {"collected": 3, "passed": 3, "failed": 0, "skipped": 0},
+            {"collected": 3, "passed": 3, "failed": 0, "skipped": 0, "summary_seen": True},
         )
         self.assertEqual(
             te.parse_tests("Ran 4 tests in 0.1s\n\nOK (skipped=1)\n", 0),
-            {"collected": 4, "passed": 3, "failed": 0, "skipped": 1},
+            {"collected": 4, "passed": 3, "failed": 0, "skipped": 1, "summary_seen": True},
         )
         self.assertEqual(
             te.parse_tests("Ran 2 tests in 0.1s\n\nFAILED (errors=1)\n", 1),
-            {"collected": 2, "passed": 0, "failed": 1, "skipped": 0},
+            {"collected": 2, "passed": None, "failed": 1, "skipped": None, "summary_seen": True},
         )
 
     def test_evidence_tests_payload_is_allowlisted(self) -> None:

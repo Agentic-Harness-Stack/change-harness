@@ -187,10 +187,26 @@
       "properties": {
         "ran_on_head": {"type": "boolean"},
         "trusted_test_set": {"type": "boolean"},
-        "collected": {"type": "integer", "minimum": 0},
-        "passed": {"type": "integer", "minimum": 0},
-        "failed": {"type": "integer", "minimum": 0},
-        "skipped": {"type": "integer", "minimum": 0},
+        "collected": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Null when the runner printed no 'Ran N tests' line. Never floored to 1."
+        },
+        "passed": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Null when the summary does not allow it to be derived."
+        },
+        "failed": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Parsed from FAILED (...). Null, never 1, when the runner reported no result."
+        },
+        "skipped": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Null when the summary line carries no skip count (a FAILED line does not)."
+        },
         "skipped_ids": {
           "type": "array",
           "items": {"type": "string"},
@@ -198,7 +214,15 @@
         },
         "junit_digest": {"type": "string"},
         "log_digest": {"type": "string"},
-        "test_files_changed": {"type": "boolean"}
+        "test_files_changed": {"type": "boolean"},
+        "summary_seen": {
+          "type": "boolean",
+          "description": "False when the runner printed 'Ran N tests' but no OK/FAILED result line."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Names why a count is unknown, so 'failed: 1' is never the only explanation on offer."
+        }
       }
     },
     "hidden_tests": {

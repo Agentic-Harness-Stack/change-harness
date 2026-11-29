@@ -15,6 +15,12 @@ from pathlib import Path
 from change_harness.policy import classify, load_policy
 from change_harness.verify import digest
 
+# One implementation of the summary parser. The gate and the evidence builder
+# used to carry byte-identical copies of ``parse_tests``; the copies drifted
+# apart once already (the skipped-ids loss, night board round 18), so this one
+# imports the trusted module instead of restating it.
+from trusted_evidence import parse_tests
+
 # One spelling for the reason this bundle is refused. It mirrors the message
 # ``verify_documents`` uses for a C0 permit; a test pins the two together.
 C0_ROOT_APPROVAL_REASON = "C0 change requires root approval"
@@ -47,24 +53,6 @@ def _absolutise_path_entry(raw: str, repo: Path) -> str:
     return str((repo / path).resolve())
 
 
-def parse_tests(output: str, returncode: int) -> dict:
-    collected = 0
-    for line in output.splitlines():
-        if line.startswith("Ran ") and " test" in line:
-            try:
-                collected = int(line.split()[1])
-            except (IndexError, ValueError):
-                collected = 0
-    skipped = 0
-    for line in output.splitlines():
-        if line.startswith("OK (skipped="):
-            try:
-                skipped = int(line.split("skipped=")[1].split(")")[0])
-            except (IndexError, ValueError):
-                skipped = 0
-    if returncode == 0 and collected > 0 and skipped < collected:
-        return {"collected": collected, "passed": collected - skipped, "failed": 0, "skipped": skipped}
-    return {"collected": max(collected, 1), "passed": 0, "failed": 1, "skipped": skipped}
 
 
 def select_core_test_command(
@@ -171,11 +159,12 @@ def main() -> int:
         encoding="utf-8",
     )
     counts = parse_tests(test.stdout + test.stderr, test.returncode)
-    collected_zero = counts["collected"] == 0 or (test.returncode == 0 and counts["failed"] != 0)
+    # ``None`` means "the output did not say", which is not the same as zero and
+    # must never be folded into a verdict as if it were (see parse_tests).
     tests_ok = (
         test.returncode == 0
         and counts["failed"] == 0
-        and counts["collected"] > 0
+        and (counts["collected"] or 0) > 0
         # Zero-skip rule (issue #304): a skipped test asserts nothing, so a suite
         # that proves itself by skipping is not evidence of a green tree.
         and counts["skipped"] == 0
@@ -227,16 +216,21 @@ def main() -> int:
         ci_oidc = {"verified": False, "claimed": claimed, "token": token}
     reasons: list[str] = []
     if not tests_ok:
-        if test.returncode != 0:
-            reasons.append(f"tests failed (exit {test.returncode})")
-        if counts["failed"] != 0:
+        if counts["failed"] is not None and counts["failed"] > 0:
             reasons.append(f"{counts['failed']} failed")
-        if counts["collected"] == 0:
+        if counts["collected"] is None or counts["collected"] == 0:
             reasons.append("no tests collected")
         # Zero-skip rule (issue #304): a skipped test asserts nothing, so a suite
         # that proves itself by skipping is not evidence of a green tree.
-        if counts["skipped"] != 0:
+        if counts["skipped"] is not None and counts["skipped"] > 0:
             reasons.append(f"{counts['skipped']} skipped")
+        # An unknown count is named as unknown. "1 failed" used to stand in for
+        # a crashed interpreter, an aborted run and a real single failure alike.
+        unparsed = counts.get("reason")
+        if unparsed:
+            reasons.append(unparsed)
+        if test.returncode != 0:
+            reasons.append(f"tests failed (exit {test.returncode})")
         reasons = reasons or ["tests failed"]
     if policy_blocked and not reasons:
         # Name the actual blocker. Otherwise a green test run would produce a
