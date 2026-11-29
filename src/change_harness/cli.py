@@ -382,7 +382,7 @@ def _gates_lock_value(gates: Path, *keys: str) -> str | None:
 
 
 def _gates_lock_section_value(gates: Path, section: str, key: str) -> str | None:
-    """Read ``<key>: value`` only from under the top-level ``<section>:`` block.
+    r"""Read ``<key>: value`` only from under the top-level ``<section>:`` block.
 
     ``_gates_lock_value`` is segment-blind: a bare ``^\s*key:`` search matches
     the *first* occurrence anywhere in the file, regardless of which section it
