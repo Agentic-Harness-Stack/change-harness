@@ -381,6 +381,48 @@ def _gates_lock_value(gates: Path, *keys: str) -> str | None:
     return None
 
 
+def _gates_lock_section_value(gates: Path, section: str, key: str) -> str | None:
+    r"""Read ``<key>: value`` only from under the top-level ``<section>:`` block.
+
+    ``_gates_lock_value`` is segment-blind: a bare ``^\s*key:`` search matches
+    the *first* occurrence anywhere in the file, regardless of which section it
+    lives in. ``root/gates.lock`` has both ``schemas.public-key`` (a JSON-schema
+    digest) and ``root.public_key_digest`` (the root signing key digest). The
+    schema pin is unrelated to the root key and may legitimately change, so a
+    segment-blind lookup can silently feed the wrong digest to C0 verification
+    and turn every root approval red. Scope the lookup to the owning section so
+    the two can never be confused.
+    """
+
+    try:
+        text = gates.read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    current: str | None = None
+    indent: int | None = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        leading = len(line) - len(line.lstrip())
+        if leading == 0:
+            # Top-level ``<section>:`` header (value, if any, is ignored).
+            header = stripped.split(":", 1)[0] if ":" in stripped else None
+            current = header
+            indent = None
+            continue
+        if current != section:
+            continue
+        if indent is None:
+            indent = leading
+        if leading != indent:
+            continue
+        name, sep, value = stripped.partition(":")
+        if sep and name.strip() == key and value.strip():
+            return value.strip().split()[0]
+    return None
+
+
 def _root_approval_inputs(
     args: argparse.Namespace, permit: dict
 ) -> dict:
@@ -411,8 +453,12 @@ def _root_approval_inputs(
             vote_epoch = None
     else:
         vote_epoch = _gates_lock_value(args.gates, "epoch")
-    public_key_digest = args.root_public_key_digest or _gates_lock_value(
-        args.gates, "public-key"
+    # The root public-key digest is the sha256 of the root signing key. It is
+    # pinned at ``root.public_key_digest`` and MUST be read from the ``root:``
+    # section only: ``schemas.public-key`` is an unrelated JSON-schema digest
+    # that a segment-blind lookup would otherwise pick up first.
+    public_key_digest = args.root_public_key_digest or _gates_lock_section_value(
+        args.gates, "root", "public_key_digest"
     )
     document = None
     bundle = None

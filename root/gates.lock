@@ -5,6 +5,7 @@ root:
   trustees: root/trustees.yaml
   public_key: root/trustees.public.pem
   fingerprint: "c6:6f:23:29:34:d0:b9:a9:d7:45:0e:e7:0e:90:95:14:94:18:44:f9:b0:fc:b7:48:57:49:c3:50:7d:60:a3:75"
+  public_key_digest: sha256:65b3f18b865c41f647cb90fe0dbfd948ccc28d0a3732018523db431eaeb244ca
 app:
   slug: change-harness-bot
   app_id: 5871655
@@ -31,5 +32,5 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-  gate_scripts_digest: sha256:0e74414e611d2b5de0a78a1e782e7d365832fc4158a3ac70dde5b10a1062a977
-  gate_workflows_digest: sha256:ae7ca8d801d9e5c9536b36d8654d3a37c555957cf826c8f9f24adac22631d568
+  gate_scripts_digest: sha256:d2c50c662788bc9144b5bc42a3f56ed51a6b9d1e1b8dfaa56d8b8643bfd7f22f
+  gate_workflows_digest: sha256:667e2496867b125ecfef4008eef45762269159cf58b136de768214b3962e0f9e
