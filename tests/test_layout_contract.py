@@ -22,8 +22,13 @@ contract.
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -60,9 +65,42 @@ def _rows(heading: str) -> list[str]:
     return _ROW.findall(_section(LAYOUT.read_text(encoding="utf-8"), heading))
 
 
+def _tracked_paths() -> list[str] | None:
+    """Repo-relative paths git reports as tracked, or None if git is unusable."""
+    try:
+        listed = subprocess.run(
+            ["git", "-C", str(REPO), "ls-files", "-z", "--cached"],
+            capture_output=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return [p for p in listed.stdout.decode("utf-8", "surrogateescape").split("\x00") if p]
+
+
 def _top_level_dirs() -> set[str]:
-    """Tracked-equivalent top-level directories, without build/cache noise."""
+    """Tracked top-level directories, without build/cache noise.
+
+    The contract is about what the repository *ships*, so the source of truth is
+    `git ls-files`: an untracked scratch directory (e.g. `temp/` left behind by a
+    local run) must not turn this test red, while a genuinely new tracked
+    top-level directory must still be caught. Only when git is unavailable (an
+    exported tarball) does this fall back to the filesystem scan, which can only
+    over-report and therefore fails safe.
+    """
+    tracked = _tracked_paths()
     found: set[str] = set()
+    if tracked is not None:
+        for path in tracked:
+            head = path.split("/", 1)[0]
+            if "/" not in path or not head:
+                continue
+            if head in _TRANSIENT or head.endswith(".egg-info"):
+                continue
+            if head.startswith(".") and head != ".github":
+                continue
+            found.add(head + "/")
+        return found
     for entry in REPO.iterdir():
         if not entry.is_dir():
             continue
@@ -75,8 +113,52 @@ def _top_level_dirs() -> set[str]:
     return found
 
 
+def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", *args], cwd=str(cwd), capture_output=True, check=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "layout", "GIT_AUTHOR_EMAIL": "layout@example.invalid",
+            "GIT_COMMITTER_NAME": "layout", "GIT_COMMITTER_EMAIL": "layout@example.invalid",
+        },
+    )
+
+
+@unittest.skipUnless(_tracked_paths() is not None, "git is required for this assertion")
+class TopLevelDirsIsTrackedOnlyTests(unittest.TestCase):
+    """`_top_level_dirs` must read the index, not the working tree.
+
+    Regression: an untracked scratch directory in the repo root (`temp/`) turned
+    `test_every_top_level_directory_has_a_contract_row` red. The set must ignore
+    untracked paths and still catch a genuinely new *tracked* top-level dir.
+    """
+
+    def _derived(self, repo: Path) -> set[str]:
+        with unittest.mock.patch.object(sys.modules[__name__], "REPO", repo):
+            return _top_level_dirs()
+
+    def test_untracked_dir_is_ignored_and_tracked_dir_is_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            repo = Path(scratch).resolve()
+            _git(["init"], repo)
+            for name in ("docs/x.md", "newdir/x", "temp/scratch.txt"):
+                target = repo / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("x\n", encoding="utf-8")
+            _git(["add", "docs", "newdir"], repo)
+            # `temp/` exists on disk but is deliberately untracked.
+            self.assertTrue((repo / "temp" / "scratch.txt").is_file())
+            self.assertEqual(self._derived(repo), {"docs/", "newdir/"})
+
+
 class LayoutContractTests(unittest.TestCase):
     def test_every_top_level_directory_has_a_contract_row(self) -> None:
+        documented = set(_rows("Top-level directory contract"))
+        missing = sorted(_top_level_dirs() - documented)
+        self.assertEqual(
+            missing, [],
+            "top-level directories missing from repository-layout.md: %s" % missing,
+        )
         documented = set(_rows("Top-level directory contract"))
         missing = sorted(_top_level_dirs() - documented)
         self.assertEqual(
