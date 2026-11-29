@@ -56,10 +56,15 @@ def _absolutise_path_entry(raw: str, repo: Path) -> str:
 def _resolve_deps_dir(raw: Path | None) -> Path | None:
     """Resolve an isolated dependency prefix; fail closed when it is missing.
 
-    Mirrors ``trusted_tests._validate_deps_dir`` on purpose: the evidence run
-    and the verdict run must measure the same suite through the same channel,
-    so a prefix that does not exist is an installer bug to surface, never a
-    silent fall back to whatever the runner image happens to ship (#295).
+    Agrees with ``trusted_tests._validate_deps_dir`` on the property that
+    matters: a prefix that does not exist is an installer bug to surface, never
+    a silent fall back to whatever the runner image happens to ship (#295).
+
+    They differ on an empty value *by design*. Here an absent ``--deps-dir``
+    is normal (the dependency channel is optional), so empty means "no channel"
+    and returns ``None``. ``trusted_tests`` is only called with a value when a
+    channel was requested, so there an empty value is a mistake and raises.
+    Both refuse to resolve empty against the working directory.
     """
 
     if raw is None or str(raw).strip() == "":

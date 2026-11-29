@@ -1094,6 +1094,75 @@ class TrustedTestsDepsDirTests(unittest.TestCase):
         with self.assertRaises(TrustedTestsError):
             _validate_deps_dir(path)
 
+    def test_rejection_increments_failed_rather_than_clamping_it(self) -> None:
+        """A decisive rejection must add to ``failed``, not pin it to 1.
+
+        ``max(failed, 1)`` and ``failed + 1`` agree while ``failed`` is 0, so a
+        regression to the clamp keeps every gate decision identical and only
+        corrupts the reported count. That is why it needs its own assertion.
+
+        This runs the real function rather than restating its arithmetic: a
+        test that recomputes the expression passes even when the code under
+        test has been changed to something else.
+        """
+
+        # A head that drops one expected test is rejected as oracle reduction
+        # while a different test still fails, so the run reports failed >= 1.
+        self.write(
+            "tests/test_a.py",
+            "import unittest\n"
+            "class ATests(unittest.TestCase):\n"
+            "    def test_kept(self):\n"
+            "        pass\n"
+            "    def test_dropped(self):\n"
+            "        pass\n"
+            "    def test_broken(self):\n"
+            "        self.fail('boom')\n",
+        )
+        base = self.commit("base")
+        self.write(
+            "tests/test_a.py",
+            "import unittest\n"
+            "class ATests(unittest.TestCase):\n"
+            "    def test_kept(self):\n"
+            "        pass\n"
+            "    def test_broken(self):\n"
+            "        self.fail('boom')\n",
+        )
+        head = self.commit("head")
+
+        counts, _ = run_trusted_tests(
+            base,
+            head,
+            f"{sys.executable} -P -m unittest discover -s tests",
+            repo_root=self.repo,
+        )
+
+        # pytest/unittest reports the failure, and the oracle reduction adds to
+        # it. Clamping would report exactly 1 and hide the real total.
+        self.assertEqual(counts["passed"], 0, counts)
+        self.assertEqual(
+            counts["failed"],
+            2,
+            "failed should be the observed failure plus the rejection, not a "
+            "clamp: %r" % (counts,),
+        )
+
+    def test_empty_deps_dir_is_refused_not_resolved_to_cwd(self) -> None:
+        """An empty ``DEPS_DIR`` must never become the working directory.
+
+        ``prepare_test_deps.sh`` writes ``DEPS_DIR=`` (empty) on the JSON-only
+        consumer path. ``Path('')`` resolves to cwd, and once that directory is
+        prepended to the child's PATH a pull request can put its own
+        un-gitignored ``bin/ch`` at the front of the discovery order. The
+        refusal had no test, which is why removing it went unnoticed.
+        """
+
+        for raw in ("", "   "):
+            with self.subTest(raw=raw):
+                with self.assertRaises(TrustedTestsError):
+                    _validate_deps_dir(raw)
+
     def test_deps_dir_precedes_system_site_packages(self) -> None:
         """Pinned consumer deps must win over whatever the image ships."""
 

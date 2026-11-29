@@ -993,7 +993,7 @@ def run_trusted_tests(
             if integrity_error:
                 counts["integrity_error"] = integrity_error
             if removed_ids or weakened_ids:
-                counts["failed"] = max(int(counts.get("failed") or 0), 1)
+                counts["failed"] = int(counts.get("failed") or 0) + 1
                 counts["passed"] = 0
             try:
                 actual_ids = parse_actual_test_ids(output)
@@ -1003,7 +1003,7 @@ def run_trusted_tests(
                         "actual_ids": [],
                         "missing_ids": expected_ids,
                         "unexpected_ids": [],
-                        "failed": max(int(counts.get("failed") or 0), 1),
+                        "failed": int(counts.get("failed") or 0) + 1,
                         "passed": 0,
                         "parse_error": str(exc),
                     }
@@ -1019,7 +1019,7 @@ def run_trusted_tests(
                 }
             )
             if missing or unexpected:
-                counts["failed"] = max(int(counts.get("failed") or 0), 1)
+                counts["failed"] = int(counts.get("failed") or 0) + 1
                 counts["passed"] = 0
             return counts, executed_command
         finally:
