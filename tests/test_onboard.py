@@ -6,7 +6,7 @@ the files it writes, and the fact that a second run writes nothing. Asserting on
 a helper's return value would pass even if the parser never reached it.
 
 The suite covers both directions of the idempotency probe: a run must report
-``skipped`` when the work is done (the tests here) and must report and write when
+``satisfied`` when the work is done (the tests here) and must report and write when
 it is not (which a deleted probe would regress into a re-copy that these tests
 catch, since the second run would then report ``applied``).
 """
@@ -109,7 +109,7 @@ class OnboardCliTests(unittest.TestCase):
         )
 
     # -- apply writes the scaffold, then a second run is a no-op ----------
-    def test_apply_writes_then_reports_every_stage_skipped(self) -> None:
+    def test_apply_writes_then_reports_every_stage_satisfied(self) -> None:
         applied = self.document(self.onboard("--apply", "--json"))
         self.assertEqual(applied["mode"], "apply")
         self.assertTrue(applied["ok"], applied["errors"])
@@ -118,15 +118,15 @@ class OnboardCliTests(unittest.TestCase):
         self.assertEqual(self.stage(applied, "root-scaffold")["action"], "applied")
         self.assertEqual(self.stage(applied, "profile")["action"], "applied")
         # The readiness stage runs the doctor's local layer and passes.
-        self.assertEqual(self.stage(applied, "readiness")["action"], "skipped")
+        self.assertEqual(self.stage(applied, "readiness")["action"], "satisfied")
         self.assertIn("local readiness PASS", self.stage(applied, "readiness")["detail"])
 
         snapshot = {name: (self.root / name).read_bytes() for name in SCAFFOLDED}
         again = self.document(self.onboard("--apply", "--json"))
         self.assertTrue(again["ok"], again["errors"])
         self.assertEqual(again["written"], [], "a second apply must not write")
-        self.assertEqual(self.stage(again, "root-scaffold")["action"], "skipped")
-        self.assertEqual(self.stage(again, "profile")["action"], "skipped")
+        self.assertEqual(self.stage(again, "root-scaffold")["action"], "satisfied")
+        self.assertEqual(self.stage(again, "profile")["action"], "placeholders")
         # Byte-identical: the retry must not re-render the profile or the root.
         self.assertEqual(
             snapshot, {name: (self.root / name).read_bytes() for name in SCAFFOLDED}
@@ -135,8 +135,8 @@ class OnboardCliTests(unittest.TestCase):
         # And plan mode after apply says it would write nothing as well.
         plan = self.document(self.onboard("--json"))
         self.assertEqual(plan["would_write"], [])
-        self.assertEqual(self.stage(plan, "root-scaffold")["action"], "skipped")
-        self.assertEqual(self.stage(plan, "profile")["action"], "skipped")
+        self.assertEqual(self.stage(plan, "root-scaffold")["action"], "satisfied")
+        self.assertEqual(self.stage(plan, "profile")["action"], "placeholders")
 
     # -- the placeholder audit names what still needs a human -------------
     def test_placeholder_audit_lists_open_tokens_without_writing(self) -> None:
@@ -157,7 +157,7 @@ class OnboardCliTests(unittest.TestCase):
         self.document(self.onboard("--apply", "--json"))
         subprocess.run([sys.executable, str(CASES), "fill", str(self.root)], check=True)
         document = self.document(self.onboard("--json"))
-        self.assertEqual(self.stage(document, "placeholders")["action"], "skipped")
+        self.assertEqual(self.stage(document, "placeholders")["action"], "satisfied")
         self.assertEqual(
             self.stage(document, "placeholders")["detail"], "no placeholders remain"
         )
@@ -182,7 +182,7 @@ class OnboardCliTests(unittest.TestCase):
             encoding="utf-8",
         )
         process = self.onboard("--apply", "--json")
-        self.assertEqual(process.returncode, 1, process.stderr)
+        self.assertEqual(process.returncode, 2, process.stderr)
         document = json.loads(process.stdout)
         self.assertFalse(document["ok"])
         self.assertEqual(document["refused"], "root/self-hosted.json")

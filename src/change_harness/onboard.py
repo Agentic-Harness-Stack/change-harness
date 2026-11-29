@@ -19,7 +19,7 @@ id -- and automates only what is mechanically decidable:
 * run the same readiness check ``ch doctor`` runs, off the network.
 
 It is staged and re-entrant. Each stage probes the tree first: a stage whose
-work is already done is reported ``skipped`` with the reason, so running the
+work is already done is reported ``satisfied`` with the reason, so running the
 command twice is a no-op and prints the same surface. The default is a plan:
 nothing is written until ``--apply``. That matches ``ch plan``/``ch apply``.
 
@@ -78,7 +78,7 @@ class OnboardError(Exception):
 @dataclass
 class Stage:
     name: str
-    action: str  # applied | skipped | planned | blocked
+    action: str  # applied | satisfied | open | placeholders | planned | blocked
     detail: str
     files: list[str] = field(default_factory=list)
     open: list[str] = field(default_factory=list)
@@ -189,7 +189,7 @@ def stage_root_scaffold(root: Path, apply: bool) -> Stage:
     name = "root-scaffold"
     existing = templates_present(root)
     if existing:
-        return Stage(name, "skipped", "root templates already present", existing)
+        return Stage(name, "satisfied", "root templates already present", existing)
     module = _load_script("init_consumer_root")
     if not apply:
         try:
@@ -222,14 +222,19 @@ def stage_profile(root: Path, apply: bool) -> Stage:
     if target.is_file():
         open_tokens = placeholder_open(target)
         if open_tokens:
+            # Scaffolding writes a profile whose commands are placeholders by
+            # design, so a re-run right after --apply lands here. That is not
+            # "not done yet" -- it is the state the adopter has to fill, and
+            # the placeholder audit reports it. ``open`` is reserved for a
+            # stage that is not finished and that no other stage reports.
             return Stage(
                 name,
-                "skipped",
+                "placeholders",
                 "profile exists but its commands are still placeholders",
                 [relative],
                 open_tokens,
             )
-        return Stage(name, "skipped", "profile exists and has no placeholders", [relative])
+        return Stage(name, "satisfied", "profile exists and has no placeholders", [relative])
     if not apply:
         return Stage(name, "planned", "would write the placeholder verification profile", [relative])
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -256,7 +261,7 @@ def stage_placeholder_audit(root: Path) -> Stage:
     if not files:
         return Stage("placeholders", "blocked", "no live root files to audit")
     if not open_all:
-        return Stage("placeholders", "skipped", "no placeholders remain", files)
+        return Stage("placeholders", "satisfied", "no placeholders remain", files)
     return Stage(
         "placeholders",
         "planned",
@@ -291,13 +296,13 @@ def stage_policy_bundle(root: Path, strict: bool) -> Stage:
     if not strict:
         return Stage(
             "policy-bundle",
-            "skipped",
+            "satisfied",
             "sidecar bundle present; verify it offline with ch root verify",
             [relative, _rel(bundle, root)],
         )
     return Stage(
         "policy-bundle",
-        "skipped",
+        "satisfied",
         "sidecar bundle present",
         [relative, _rel(bundle, root)],
     )
@@ -338,7 +343,7 @@ def stage_doctor(root: Path, repo: str, strict: bool) -> tuple[Stage, bool]:
     return (
         Stage(
             "readiness",
-            "skipped",
+            "satisfied",
             f"local readiness {status} (remote layer not checked: no token)",
             [_rel(target, root)],
         ),
