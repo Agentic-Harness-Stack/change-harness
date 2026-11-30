@@ -10,6 +10,7 @@
     "src/change_harness/test_manifest.py",
     "src/change_harness/merge_queue.py",
     "root/**",
+    "src/change_harness/receipt.py",
     ".github/**",
     "scripts/**",
     "gate/**",

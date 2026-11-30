@@ -5,6 +5,13 @@ on:
   push:
     branches: [main]
 
+# Cost: a pull_request used to start six jobs here and five more in verdict.yml.
+# A branch push therefore paid for eleven jobs, and every saved edit re-ran them.
+# The split below keeps the two jobs that catch a wrong change quickly on every
+# PR, and leaves the wider matrix to `main`, where it also covers the merged tree
+# the receipt is written about. `if:` on the job, not on the trigger, so the same
+# file stays the single definition of what CI means.
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -43,6 +50,7 @@ jobs:
       - name: Full test suite on 3.11
         run: PYTHONPATH=src python -m unittest discover -s tests -q
   consumer-smoke:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -57,6 +65,7 @@ jobs:
       - name: Consumer path smoke
         run: PYTHONPATH=src python -m unittest tests.test_consumer_smoke -v
   ledger-integrity:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -96,6 +105,7 @@ jobs:
 
 
   package:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -113,6 +123,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/ch" --help
           "$RUNNER_TEMP/venv/bin/python" -c "import change_harness; print(change_harness.__file__)" | grep -q site-packages
   ceremony-dryrun:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
