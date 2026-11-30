@@ -2,6 +2,13 @@ name: policy-shadow
 
 on:
   pull_request:
+    # Shadow reads the pull request's own file list from the API, so it cannot
+    # move to push - a push event carries no pull request to describe. What it can
+    # skip is a pull request that only touches prose: the report would reach the
+    # same conclusion twice for the same tree.
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
 
 concurrency:
   group: policy-shadow-${{ github.event.pull_request.number }}
