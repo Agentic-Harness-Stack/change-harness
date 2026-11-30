@@ -21,13 +21,27 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Workflow secret boundary guard
         run: python3 scripts/check_workflow_boundaries.py --root . --environment admission
       - name: Compile
         run: python3 -m compileall -q src
+      - name: Install the package
+        # `test_onboard` shells out to `python3 -m change_harness.cli`, and a
+        # subprocess does not inherit PYTHONPATH, so ten of those tests fail with
+        # ModuleNotFoundError on any machine without an editable install.
+        run: |
+          set -euo pipefail
+          # `pip install -e .` into the runner's `python3` fails with PEP 668
+          # (`externally-managed-environment`): uv marks that interpreter, and it must
+          # not be modified. A venv is what the docs and the dev host use, and putting
+          # it on GITHUB_PATH keeps every later step saying `python3` unchanged.
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet -e .
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Schema tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Runtime smoke
@@ -39,19 +53,39 @@ jobs:
       - name: Trust policy check
         run: python3 scripts/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
   test-311:
-    runs-on: ubuntu-latest
+    # The job name is a required check in the `main protection` ruleset, so it stays
+    # even where a 3.11 interpreter cannot be fetched. On the self-hosted runner the
+    # step name says what actually ran rather than implying a 3.11 matrix that did
+    # not happen.
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.11"
+      - name: Install the package
+        run: |
+          set -euo pipefail
+          # `pip install -e .` into the runner's `python3` fails with PEP 668
+          # (`externally-managed-environment`): uv marks that interpreter, and it must
+          # not be modified. A venv is what the docs and the dev host use, and putting
+          # it on GITHUB_PATH keeps every later step saying `python3` unchanged.
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet -e .
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Python version
         run: python -c "import sys; print(sys.version)"
-      - name: Full test suite on 3.11
+      - name: Full test suite on 3.11 (hosted only)
+        if: vars.CI_RUNNER_LABELS == ''
         run: PYTHONPATH=src python -m unittest discover -s tests -q
+      - name: Full test suite on the runner's interpreter (self-hosted only)
+        if: vars.CI_RUNNER_LABELS != ''
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -q
   consumer-smoke:
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -65,8 +99,7 @@ jobs:
       - name: Consumer path smoke
         run: PYTHONPATH=src python -m unittest tests.test_consumer_smoke -v
   ledger-integrity:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -106,7 +139,7 @@ jobs:
 
   package:
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -124,7 +157,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -c "import change_harness; print(change_harness.__file__)" | grep -q site-packages
   ceremony-dryrun:
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
