@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -66,6 +67,14 @@ REQUIRED_RISKS = ("R0", "R1")
 SELF_HOSTED_SCHEMA = "change-harness/self-hosted-root/v0.1"
 TEMPLATE_GLOB = "*.example.*"
 FACTORY_IDENTITY_TOKENS = ("5871655", "5875157", "ralf003", "c6:6f:23", "Agentic-Harness-Stack")
+PLACEHOLDER_TOKENS = ("REPLACE_WITH_",)
+PLACEHOLDER_PATTERN = re.compile(
+    # `sha256:REPLACE_WITH_COMPUTED_DIGEST` must name the whole placeholder, or
+    # a filled consumer would still be reported as unfilled.
+    r"(?:sha256:)?(?:"
+    + "|".join(re.escape(marker) for marker in PLACEHOLDER_TOKENS)
+    + r")[A-Za-z0-9_.-]*"
+)
 
 PASS = "PASS"
 WARN = "WARN"
@@ -300,14 +309,19 @@ def check_template_identity(root: Path) -> tuple[str, str]:
     return PASS, f"{len(templates)} template(s) carry no factory App ids, trustee ids, or fingerprints"
 
 
+LIVE_ROOT_NAMES = (
+    "trustees.yaml",
+    "apps.yaml",
+    "authority.yaml",
+    "gates.lock",
+    "trust-policy.json",
+)
+
+
 def check_live_root_identity(root: Path) -> tuple[str, str]:
     if (root / "root" / "self-hosted.json").is_file():
         return PASS, "self-hosting instance; live root identity is expected here"
-    live = [
-        path
-        for path in (root / "root" / name for name in ("trustees.yaml", "apps.yaml", "authority.yaml"))
-        if path.is_file()
-    ]
+    live = [path for path in (root / "root" / name for name in LIVE_ROOT_NAMES) if path.is_file()]
     if not live:
         return PASS, "no live root artifacts to check"
     offenders = []
@@ -316,7 +330,33 @@ def check_live_root_identity(root: Path) -> tuple[str, str]:
         offenders.extend(f"{path.name}: {token}" for token in FACTORY_IDENTITY_TOKENS if token in text)
     if offenders:
         return FAIL, "live root inherits another deployment's identity: " + "; ".join(offenders)
-    return PASS, f"{len(live)} live root file(s) carry no factory App ids, trustee ids, or fingerprints"
+    # A tree that only ran `ch onboard --apply` and filled nothing in is not
+    # deployable: gates.lock carries every gate digest and trust-policy.json the
+    # root fingerprint as REPLACE_WITH_ markers, and a consumer that fills just
+    # the three yaml roots would otherwise be told it is healthy.
+    placeholders = []
+    for path in live:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        found = [" ".join(token.split()) for token in sorted(set(_placeholder_tokens(text)))]
+        placeholders.extend(f"{path.name}: {token}" for token in found)
+    if placeholders:
+        return FAIL, (
+            "live root still has unfilled scaffold placeholders (fill or remove them "
+            "before deploying): " + "; ".join(placeholders)
+        )
+    return PASS, (
+        f"{len(live)} live root file(s) carry no factory App ids, trustee ids, "
+        "fingerprints, or REPLACE_WITH_ placeholders"
+    )
+
+
+def _placeholder_tokens(text: str) -> list[str]:
+    """Return every scaffold placeholder in ``text``, one spelling each.
+
+    A digest placeholder reads ``sha256:REPLACE_WITH_COMPUTED_DIGEST`` so the
+    reader can grep for exactly what the file says.
+    """
+    return re.findall(PLACEHOLDER_PATTERN, text)
 
 
 def _check_branch_policy(

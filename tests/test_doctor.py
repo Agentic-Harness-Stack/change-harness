@@ -886,6 +886,42 @@ class RootDeploymentChecksTests(unittest.TestCase):
         status, reason = self.module.check_live_root_identity(self.root)
         self.assertEqual(status, "PASS", reason)
 
+    def test_consumer_live_root_with_unfilled_placeholders_fails(self) -> None:
+        self.write("root/trustees.yaml", "id: REPLACE_WITH_YOUR_TRUSTEE_ID\n")
+        self.write("root/apps.yaml", "app_id: 123456\n")
+        self.write("root/authority.yaml", "root: REPLACE_WITH_YOUR_ROOT_PRINCIPAL\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("REPLACE_WITH_YOUR_TRUSTEE_ID", reason)
+
+    def test_consumer_live_root_with_digest_placeholder_fails(self) -> None:
+        for name in ("trustees.yaml", "apps.yaml", "authority.yaml"):
+            self.write(f"root/{name}", "id: filled\n")
+        self.write("root/gates.lock", "gate_scripts_digest: sha256:REPLACE_WITH_COMPUTED_DIGEST\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("sha256:REPLACE_WITH_COMPUTED_DIGEST", reason)
+
+    def test_consumer_live_root_placeholders_in_policy_and_lock_fail(self) -> None:
+        for name in ("trustees.yaml", "apps.yaml", "authority.yaml"):
+            self.write(f"root/{name}", "id: filled\n")
+        self.write("root/gates.lock", "root: REPLACE_WITH_ROOT_FINGERPRINT\n")
+        self.write("root/trust-policy.json", '{"root": "REPLACE_WITH_ROOT_FINGERPRINT"}\n')
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("gates.lock", reason)
+        self.assertIn("trust-policy.json", reason)
+
+    def test_consumer_live_root_fully_filled_passes(self) -> None:
+        for name in ("trustees.yaml", "apps.yaml", "authority.yaml"):
+            self.write(f"root/{name}", "id: filled\n")
+        self.write("root/gates.lock", f"gate_scripts_digest: sha256:{'a' * 64}\n")
+        fill = "sha256:" + "b" * 64
+        self.write("root/trust-policy.json", f'{{"root": "{fill}"}}\n')
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "PASS", reason)
+        self.assertIn("REPLACE_WITH_", reason)
+
     def test_self_hosted_tree_may_keep_its_live_identity(self) -> None:
         self.marker()
         self.write("root/apps.yaml", "app_id: 5871655\n")
