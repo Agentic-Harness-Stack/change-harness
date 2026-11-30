@@ -64,12 +64,48 @@ def _checks(token: str, sha: str):
     return payload.get("check_runs", [])
 
 
+def _job_step_count(token: str, run: dict) -> int | None:
+    """Steps executed by the job behind a check run, or None if it cannot be found.
+
+    The check-runs API reports `failure` both for a job that never started and for a
+    job whose test genuinely failed. Only the actions jobs API distinguishes them: a
+    job the account refused to start has an empty `steps` list. Returning None means
+    "cannot tell", which must never be treated as "ran nothing".
+    """
+
+    details = run.get("details_url") or ""
+    parts = [part for part in details.rstrip("/").split("/") if part]
+    try:
+        run_id = parts[parts.index("runs") + 1]
+        job_id = parts[parts.index("job") + 1]
+    except (ValueError, IndexError):
+        return None
+    base = API.rsplit("/commits", 1)[0] if "/commits" in API else API
+    try:
+        payload = _request("%s/actions/runs/%s/jobs?per_page=100" % (base, run_id), token)
+    except Exception:  # noqa: BLE001 - a failed lookup must not pass a check
+        return None
+    for entry in payload.get("jobs", []):
+        if str(entry.get("id")) == job_id:
+            return len(entry.get("steps") or [])
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pr", type=int)
     parser.add_argument("--method", default="squash", choices=("squash", "merge", "rebase"))
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--accept-unstarted",
+        action="store_true",
+        help=(
+            "treat a failed check that executed zero steps as infrastructure "
+            "rather than code, and print each one accepted. A check that ran "
+            "and failed still refuses the merge."
+        ),
+    )
     args = parser.parse_args(argv)
 
     token = _token()
@@ -102,10 +138,26 @@ def main(argv: list[str] | None = None) -> int:
         print("REFUSING: still unfinished after %ds: %s" % (args.timeout, ", ".join(unfinished)))
         return 1
 
-    failed = [r["name"] for r in runs if r.get("conclusion") not in PASSING]
-    if failed:
-        print("REFUSING: failing checks: %s" % ", ".join(failed))
-        return 1
+    failed_runs = [r for r in runs if r.get("conclusion") not in PASSING]
+    if failed_runs:
+        if not args.accept_unstarted:
+            print("REFUSING: failing checks: %s" % ", ".join(r["name"] for r in failed_runs))
+            return 1
+        unstarted, real = [], []
+        for run in failed_runs:
+            steps = _job_step_count(token, run)
+            (unstarted if steps == 0 else real).append((run["name"], steps))
+        for name, steps in unstarted:
+            print("  ACCEPTED (no steps ran): %-24s steps=0" % name)
+        for name, steps in real:
+            print("  STILL FAILING:           %-24s steps=%s" % (name, steps))
+        if real:
+            print("REFUSING: %d check(s) executed steps and failed" % len(real))
+            return 1
+        if not unstarted:
+            print("REFUSING: failures could not be attributed to infrastructure")
+            return 1
+        print("  accepted %d unstarted check(s); every one ran zero steps" % len(unstarted))
 
     if pr.get("mergeable") is not True:
         print("REFUSING: mergeable=%r" % pr.get("mergeable"))
