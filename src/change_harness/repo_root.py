@@ -11,8 +11,10 @@ directory listing it reads into the adopter's risk tiers, so a draft taken from
 
 So the root is resolved once, here, by one rule:
 
-1. an explicit ``--root`` wins (it must still contain a marker, so a typo is
-   refused instead of scanned);
+1. an explicit ``--root`` wins. It is an instruction, not a scan: a path the
+   user typed is honoured as given (it is not required to carry a marker - a
+   tree that is not a checkout yet is a legitimate thing to draft against).
+   It must exist and be a directory; anything else is refused;
 2. otherwise walk up from the starting directory to the nearest ancestor that
    contains a repository marker — ``change-harness.yaml`` (the adopter's own
    config, preferred) or ``.git`` (a plain checkout);
@@ -88,26 +90,6 @@ def drafter_scope(root: Path | str) -> tuple[Path, Path | None]:
 
 
 NESTED_MODULE_DIRS = ("modules", "libs", "packages", "services", "apps", "crates")
-
-
-def nested_module_root(resolved: Path, explicit: Path | str | None) -> Path | None:
-    """The module repository a linked worktree belongs to, or ``None``.
-
-    A linked worktree has its own ".git", so walking up stops at it and an
-    inside-the-module command is correctly scoped there. Outside the module the
-    only names for it are the ones its host uses, so a directory such as
-    host/modules/payments is read as the module when it holds the marker and the
-    host's layout puts it under a container directory. Nothing is guessed
-    otherwise: an unrecognised layout returns ``None`` and the resolved root
-    stands.
-    """
-    if explicit is not None:
-        return None
-    if resolved.parent.name not in NESTED_MODULE_DIRS:
-        return None
-    if not _has_marker(resolved):
-        return None
-    return resolved
 
 
 def sole_nested_module(host: Path | str) -> Path | None:

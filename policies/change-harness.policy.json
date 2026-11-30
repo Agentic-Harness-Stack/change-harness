@@ -86,7 +86,6 @@
     "src/change_harness/reviewers.py",
     "src/change_harness/self_review.py",
     "src/change_harness/verification_report.py",
-    "src/change_harness/root_policy.py",
     "src/change_harness/repo_root.py",
     "docs/rfc/**",
     "integrations/*.json"
