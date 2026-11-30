@@ -53,20 +53,45 @@ sys.path.insert(0, str(REPO / "scripts"))
 import check_trust_policy as gate  # noqa: E402
 
 GATES = Path("root/gates.lock")
+
+# Directory digests: computed over a file set, so adding, removing or editing any
+# member moves the pin. These are the groups --list-inputs reports.
 PINS: dict[str, tuple[str, ...]] = {
     "gate_scripts_digest": gate.GATE_SCRIPT_FILES,
     "gate_workflows_digest": gate.GATE_WORKFLOW_FILES,
 }
+
+# Single-file digests. `verifier_digest` pins src/change_harness/verify.py, which an
+# ordinary change may well edit - and while this list did not name it, the preflight
+# reported OK on a tree the gate rejected. A preflight blind to a pin it could have
+# computed is worse than one that is merely silent about it.
+FILE_PINS: dict[str, str] = {
+    "verifier_digest": "src/change_harness/verify.py",
+}
+
+# Pins derived from key material. A change to this repository cannot legitimately move
+# these, so they are reported rather than recomputed.
+EXTERNAL_PINS: tuple[str, ...] = (
+    "public_key_digest",
+    "evidence_public_key_digest",
+    "permit_public_key_digest",
+)
+
 _PIN_LINE = re.compile(r"^\s*([A-Za-z0-9_]+):\s*(\S+)\s*$", re.MULTILINE)
+
+
+def computed_keys() -> tuple[str, ...]:
+    """Every pin this tool can derive from the tree it is inspecting."""
+    return tuple(PINS) + tuple(FILE_PINS)
 
 
 def declared_pins(root: Path) -> dict[str, str | None]:
     """Read the two pins from ``root/gates.lock`` without parsing the whole YAML."""
     path = root / GATES
     if not path.is_file():
-        return {key: None for key in PINS}
+        return {key: None for key in computed_keys()}
     found = dict(_PIN_LINE.findall(path.read_text(encoding="utf-8")))
-    return {key: found.get(key) for key in PINS}
+    return {key: found.get(key) for key in computed_keys()}
 
 
 def expected_pins(root: Path) -> tuple[dict[str, str | None], list[str]]:
@@ -81,6 +106,13 @@ def expected_pins(root: Path) -> tuple[dict[str, str | None], list[str]]:
         absent = gate.missing_files(root, files)
         missing.extend(absent)
         expected[key] = gate.directory_digest(root, files) if not absent else None
+    for key, relative in FILE_PINS.items():
+        target = root / relative
+        if target.is_file():
+            expected[key] = gate.file_digest(target)
+        else:
+            expected[key] = None
+            missing.append(relative)
     return expected, sorted(set(missing))
 
 
@@ -89,7 +121,7 @@ def inspect(root: Path) -> dict[str, object]:
     declared = declared_pins(root)
     expected, missing = expected_pins(root)
     drift: dict[str, dict[str, str | None]] = {}
-    for key in PINS:
+    for key in computed_keys():
         if expected[key] is None or declared[key] != expected[key]:
             drift[key] = {"declared": declared[key], "expected": expected[key]}
     return {
@@ -99,6 +131,7 @@ def inspect(root: Path) -> dict[str, object]:
         "expected": expected,
         "drift": drift,
         "missing": missing,
+        "external_pins": list(EXTERNAL_PINS),
         "input_counts": {
             "gate_scripts_files": len(PINS["gate_scripts_digest"]),
             "gate_workflows_files": len(PINS["gate_workflows_digest"]),
@@ -133,7 +166,7 @@ def _human(report: dict[str, object]) -> str:
     drift = report["drift"]
     assert isinstance(declared, dict) and isinstance(expected, dict)
     assert isinstance(drift, dict)
-    for key in PINS:
+    for key in computed_keys():
         if key in drift:
             lines.append("%s:" % key)
             lines.append("  declared = %s" % declared[key])
