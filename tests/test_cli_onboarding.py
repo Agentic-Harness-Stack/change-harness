@@ -270,6 +270,9 @@ class OnboardingCliTests(unittest.TestCase):
 
     def test_doctor_missing_token_invalid_repo_and_missing_profile(self) -> None:
         write_consumer_config(self.root)
+        self._doctor_missing_token_invalid_repo_and_missing_profile()
+
+    def _doctor_missing_token_invalid_repo_and_missing_profile(self) -> None:
         write(self.root / "profiles" / "change-harness.json", json.dumps(VALID_PROFILE))
         before = snapshot(self.root)
         with contextlib.chdir(self.root):
@@ -291,15 +294,16 @@ class OnboardingCliTests(unittest.TestCase):
         with contextlib.chdir(self.root):
             with mock.patch.dict(os.environ, {}, clear=True):
                 out = io.StringIO()
-                with contextlib.redirect_stdout(out):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                     code = cli.main(
                         ["doctor", "--repo", "not-a-slug", "--token-env", "CH_ABSENT"]
                     )
-        # A malformed slug is a local failure even with no token, so the run
-        # fails on the local layer while the remote layer is skipped.
-        self.assertEqual(code, 1)
-        self.assertIn("repository must be owner/name", out.getvalue())
-        self.assertIn("LAYERS: local=FAIL remote=SKIP", out.getvalue())
+        # A malformed (non-path, non-slug) value is a usage error the command
+        # refuses to resolve: exit 2 with a named message, not a mislabelled
+        # layer failure and never a silent cwd fallback.
+        self.assertEqual(code, 2)
+        self.assertIn("repository must be owner/name", err.getvalue())
 
         (self.root / "profiles" / "change-harness.json").unlink()
         with contextlib.chdir(self.root):
@@ -393,18 +397,33 @@ class OnboardRepoFlagTests(unittest.TestCase):
         self.assertTrue((self.target / "profiles" / "change-harness.json").is_file())
         self.assertEqual(self.listdir(self.cwd), before)
 
-    def test_repo_directory_without_marker_is_an_error_not_the_cwd(self) -> None:
-        bare = self.cwd.parent / "bare"
+    def test_repo_markerless_directory_is_its_own_root_not_the_cwd(self) -> None:
+        # A directory ``--repo`` is an instruction about which tree to touch.
+        # A missing marker (no .git, no change-harness.yaml) does not license a
+        # walk up into the cwd; the named directory is scaffolded in place and
+        # the cwd stays untouched. #485: an explicit root needs no marker.
+        bare = self.cwd.parent / "bare-tree"
         bare.mkdir()
         result = cli_in(
-            self.cwd, ["onboard", "--repo", str(bare), "--apply"], env=script_env()
+            self.cwd, ["onboard", "--repo", str(bare), "--apply", "--json"],
+            env=script_env(),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(Path(data["root"]).resolve(), bare.resolve())
+        self.assertTrue((bare / "root" / "trustees.yaml").is_file())
+        self.assertEqual(self.listdir(self.cwd), [])
+
+    def test_repo_file_path_is_an_error_not_the_cwd(self) -> None:
+        # An existing non-directory path cannot be a tree. It must be rejected
+        # as a path, not silently re-read as an owner/name slug.
+        regular = self.cwd.parent / "regular.txt"
+        regular.write_text("x\n", encoding="utf-8")
+        result = cli_in(
+            self.cwd, ["onboard", "--repo", str(regular), "--apply"], env=script_env()
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn("no repository marker", result.stderr)
-        # PathLike repr() escapes Windows separators; match the directory name
-        # instead of the separator-rendered path.
-        self.assertIn(bare.name, result.stderr)
-        self.assertEqual(self.listdir(bare), [])
+        self.assertIn("exists but is not a directory", result.stderr)
         self.assertEqual(self.listdir(self.cwd), [])
 
     def test_missing_repo_directory_is_an_error(self) -> None:
@@ -433,6 +452,88 @@ class OnboardRepoFlagTests(unittest.TestCase):
         self.assertEqual(Path(data["root"]).resolve(), self.cwd.resolve())
         self.assertTrue((self.cwd / "root" / "trustees.yaml").is_file())
         self.assertEqual(self.listdir(self.target), [".git"])
+
+
+class RepoPathInsideCallerCheckoutTests(unittest.TestCase):
+    """E: ``--repo <subdir of a checkout>`` must not reach the caller's tree.
+
+    The directory argument is an instruction about which tree to touch. When it
+    is a vendored/dropped directory inside somebody's own git checkout, the
+    command must write *there* and leave the enclosing checkout byte-identical.
+    Nothing may be found by walking up from the named directory.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        base = Path(self._tmp.name)
+        self.outer = base / "caller-checkout"
+        self.outer.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=self.outer, check=True)
+        self.target = self.outer / "some-vendor-drop"
+        (self.target / "src").mkdir(parents=True)
+        write(self.target / "src" / "app.py", "print(1)\n")
+        subprocess.run(["git", "add", "-A"], cwd=self.outer, check=True)
+        subprocess.run(
+            [
+                "git", "-c", "user.email=a@b", "-c", "user.name=a",
+                "commit", "-qm", "init",
+            ],
+            cwd=self.outer,
+            check=True,
+        )
+
+    def snapshot(self, root: Path, *, exclude: Path | None = None) -> dict[str, bytes]:
+        # The target is *inside* the outer tree, so a whole-tree compare would
+        # count the intended writes as outer changes. The E claim is "the
+        # enclosing checkout outside the named directory is unchanged", so the
+        # named directory is subtracted from both snapshots.
+        skip = exclude.resolve() if exclude is not None else None
+        result: dict[str, bytes] = {}
+        for path in root.rglob("*"):
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            if skip is not None and skip in path.resolve().parents:
+                continue
+            result[path.relative_to(root).as_posix()] = path.read_bytes()
+        return result
+
+    def test_onboard_repo_subdir_writes_there_and_leaves_outer_untouched(self) -> None:
+        outer_before = self.snapshot(self.outer, exclude=self.target)
+        result = cli_in(
+            self.outer,
+            ["onboard", "--repo", str(self.target), "--apply", "--json"],
+            env=script_env(),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(Path(data["root"]).resolve(), self.target.resolve())
+        # The named directory was written...
+        self.assertTrue((self.target / "root" / "trustees.yaml").is_file())
+        self.assertTrue((self.target / "profiles" / "change-harness.json").is_file())
+        # ...and the enclosing checkout, outside the named directory, is
+        # byte-identical: the .git index and every outer file are unchanged.
+        self.assertEqual(self.snapshot(self.outer, exclude=self.target), outer_before)
+        self.assertFalse((self.outer / "root").exists())
+        self.assertFalse((self.outer / "profiles").exists())
+
+    def test_doctor_repo_subdir_inspects_that_tree_not_the_caller(self) -> None:
+        result = cli_in(
+            self.outer,
+            ["doctor", "--repo", str(self.target), "--token-env", "CH_ABSENT"],
+            env=script_env(),
+        )
+        out = result.stdout + result.stderr
+        # The path is the tree, not an owner/name slug. The pre-fix bug printed
+        # "repository must be owner/name, got '<path>'" and exited 1.
+        self.assertNotIn("repository must be owner/name", out)
+        # The name could not be inferred from a remote-less drop, so the loud
+        # placeholder warning is expected and names the drop, not the caller.
+        self.assertIn("repository not inferable", out)
+        self.assertIn("some-vendor-drop", out)
+        # The inspected repository name is the drop's placeholder, never the
+        # enclosing checkout's directory name.
+        self.assertIn("repository=local/some-vendor-drop", out)
 
 
 class OnboardRepoDirectoryTests(unittest.TestCase):

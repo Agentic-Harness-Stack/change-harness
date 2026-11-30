@@ -60,9 +60,15 @@ $env:GITHUB_TOKEN = "<read-only-token>"
 python scripts/doctor.py --repo owner/repo --environment admission --profile profiles/change-harness.json --token-env GITHUB_TOKEN
 ```
 
-`--repo` is the GitHub `owner/name` slug. `--environment` defaults to
-`admission`, `--profile` defaults to `profiles/change-harness.json` in this
-checkout, and `--token-env` defaults to `GITHUB_TOKEN`.
+`--repo` is either the GitHub `owner/name` slug or, like `ch onboard`, an
+existing **directory** that names the tree to inspect. A directory is that
+tree and only that tree -- it is never searched upward into an enclosing
+checkout -- and the repository name is then resolved separately (the tree's
+`change-harness.yaml`, then its git remotes, then a loud `local/<dirname>`
+placeholder warning). `ch doctor --repo <path>` therefore inspects `<path>` and
+never the caller's parent checkout. `--environment` defaults to `admission`,
+`--profile` defaults to `profiles/change-harness.json` in this checkout, and
+`--token-env` defaults to `GITHUB_TOKEN`.
 
 The token must be able to read the environment, its deployment branch policies,
 its secret names, and repository-level Actions secret names. Secret **values**
@@ -76,7 +82,7 @@ are never requested; the GitHub API returns names and metadata only.
 | `root-instance` | local | `root/self-hosted.json` is valid and points at existing files, or the tree has no marker and is read as a consumer deployment. | - | The marker is unreadable, not a JSON object, has the wrong schema or kind, or references a missing file. |
 | `template-identity` | local | Every `root/*.example.*` file is free of factory App ids, trustee ids, and fingerprints. | No template files found. | A template carries `5871655`, `5875157`, `ralf003`, a `c6:6f:23` fingerprint prefix, or an `Agentic-Harness-Stack` name. |
 | `live-root-identity` | local | A self-hosting tree keeps its own identity, or a consumer's live root files carry no factory identity. | - | A tree without the self-hosted marker has `trustees.yaml`, `apps.yaml`, or `authority.yaml` carrying factory identity. |
-| `repository` | local | `--repo` is a valid `owner/name` slug. | - | Malformed slug. |
+| `repository` | local | `--repo` resolves to a valid `owner/name` slug (an `owner/name` argument verbatim, or a name inferred from a directory tree's config/remote, or its `local/<dirname>` placeholder). | - | Malformed slug (exit `2` is returned before the checks run, with a message naming the value). |
 | `token` | remote | The named environment variable is set and non-empty (the value is not printed). Its validity is proven by the remote checks that follow it, not by this check. | - | This check only exists when a token is present, so it cannot fail: an unset variable skips the whole remote layer instead (`remote_status: SKIP`). |
 | `remote-unaddressed` | remote | - | - | A token is present but the slug is malformed, so no remote check can be addressed. Reported instead of letting an empty remote layer read as `PASS`. |
 | `environment` | remote | The named environment exists. | - | Missing (`404`) or unreadable (for example `401`/`403`). |

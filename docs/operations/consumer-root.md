@@ -301,6 +301,34 @@ ch onboard --apply    # write the scaffold and the placeholder profile
 ch onboard            # again: every writing stage reports satisfied
 ```
 
+### Which tree `--repo` names
+
+`ch onboard` and `ch doctor` accept the **same** `--repo` argument with the
+same two meanings:
+
+| `--repo` value | The tree touched |
+|---|---|
+| an existing directory | **That directory**, and only that directory. It is the root; nothing is searched upward from it. |
+| `owner/name` | That repository; the tree is the cwd (or its nearest marked ancestor). |
+| omitted | The cwd, or its nearest ancestor carrying `.git` or `change-harness.yaml`. |
+
+An explicit directory is an instruction about which tree to touch, so it is
+never widened to an ancestor: pointing `--repo` at a vendored directory inside
+your own checkout scaffolds *that directory* and leaves your checkout
+byte-identical. A directory does **not** need `.git` or `change-harness.yaml`
+to be accepted as a root (an explicit root needs no marker); a missing marker
+only means the repository name cannot be read from the tree, so it falls back
+to `local/<dirname>` with a loud warning (see below). Pointing `--repo` at an
+existing non-directory path is an error, not a slug.
+
+**Contract note (the `local/<dirname>` fallback).** When a directory `--repo`
+tree has no `change-harness.yaml` and no GitHub-ish git remote, the repository
+name is a placeholder and the command still succeeds (`rc=0`) with a
+`repository not inferable` warning on stderr. This is deliberate -- a freshly
+`git init`-ed tree must be onboardable without a remote -- but it is a reversal
+of the earlier behaviour (which failed, `rc=2`, when no name could be inferred).
+Set `repo: owner/name` in `change-harness.yaml` to silence the warning.
+
 For each stage it probes the tree first and reports the outcome:
 
 | Stage | What it does | Writes? |
@@ -320,7 +348,10 @@ is a helper for is the onboard walk itself.
 Exit codes: `0` when no stage failed, `1` when a stage failed (including a
 readiness `FAIL`), and `2` when the tree cannot be onboarded -- which is what
 `root/self-hosted.json` means: this project's own repository is a deployment
-instance, not a consumer, and `ch onboard` refuses to modify it.
+instance, not a consumer, and `ch onboard` refuses to modify it. Exit `2` is
+also returned when `--repo` names an existing non-directory path, or when the
+repository cannot be resolved to an `owner/name` at all (no directory root
+was named and no name was inferable).
 
 What it deliberately does **not** do:
 
