@@ -181,29 +181,3 @@ def resolve_root(
         f"{current} and its parents); {required_for} needs one — run it inside "
         "the repository or pass --root <dir>"
     )
-
-def draft_identity(root: Path | str) -> Path | None:
-    """The directory the drafter reads to decide scope, or `None`.
-
-    A nested module's draft must not depend on which directory the drafter was
-    *started* from: `root policy` reads its directory listing, so the scope of
-    a module repo is defined by the toplevel marker git records, the same one
-    `git rev-parse --show-toplevel` reports. When a root is not a git work
-    tree (or git is missing) there is no second opinion and this returns
-    `None`; callers then keep the behaviour they already run under.
-    """
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if proc.returncode != 0:
-        return None
-    out = proc.stdout.strip()
-    if not out:
-        return None
-    return Path(out).resolve()
