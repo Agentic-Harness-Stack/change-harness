@@ -15,7 +15,7 @@ to prove they did not inherit another deployment's factory identity.
 Two failure modes survived that shape:
 
 1. **A tree that filled nothing in was healthy.** #478 reproduced this: after a
-   bare `ch onboard --apply`, all 35 scaffold placeholders were still open and
+   bare `ch onboard --apply`, the scaffold's placeholders were all still open (14 distinct marker spellings across the root files at the time of #478) and
    `ch doctor` reported `RESULT: PASS`. #479 added the missing
    `REPLACE_WITH_` scan, but only over the same three files.
 2. **The scope was still wrong.** `gates.lock` carries every gate digest
@@ -42,8 +42,14 @@ finds the answer by eye, and the eye missed two.
 ## Decision
 
 1. The live-root file set is a module constant, `LIVE_ROOT_NAMES`, and it names
-   every consumer-supplied root artifact that the verifier trusts: the three
-   yaml roots, `gates.lock`, and `trust-policy.json`.
+   every file `init_consumer_root.py` copies into `root/` with placeholders in
+   it: the three yaml roots, `gates.lock`, `trust-policy.json`, the two seat
+   files (`seat-registry.example.json`, `standing-grants.example.json`, which
+   keep their `.example.` name by design), and `lightweight-policy.json` for
+   lightweight trees. **The rule is containment, not enumeration**: the audited
+   set must be a superset of the scaffold's copy targets, and a test enforces
+   that by reading `FULL_TEMPLATES` out of the scaffold script. An enumerated
+   list is exactly how #480's first draft left the two seat files unaudited.
 2. `check_live_root_identity` fails on **either** offence, across that whole set:
    inherited factory identity, or any `REPLACE_WITH_` marker (including the
    `sha256:`-prefixed digest spelling, which the tokenizer now matches as one
@@ -79,6 +85,10 @@ finds the answer by eye, and the eye missed two.
 - Mutation-tested for the onboard half too: forcing the deferral off makes 9
   onboarding tests fail; forcing it permanently on makes the half-filled-tree
   test fail (it would swallow a real defect).
+- Scope is enforced, not remembered: `test_live_root_scope_covers_every_scaffolded_root_file`
+  reads the scaffold's own target map and fails if the audit set stops
+  containing a file it copies. Mutants that remove the seat files or the
+  lightweight policy each kill a test.
 - Not covered here: whether a consumer with **fully filled** root files but an
   unsigned policy bundle should pass. That is a separate readiness question and
   belongs to the remote/evidence layer, not to the local placeholder scan.

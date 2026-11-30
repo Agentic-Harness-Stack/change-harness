@@ -51,12 +51,19 @@ SELF_HOSTED_MARKER = "root/self-hosted.json"
 
 # The files a consumer fills after scaffolding. Ordered so the report reads in
 # the order the runbook asks for them.
+# Scope rule: everything the scaffold copies into root/ with placeholders in it.
+# Kept identical to scripts/doctor.py's LIVE_ROOT_NAMES so the audit stage and
+# the readiness check cannot disagree about what "the scaffold" means.
 PLACEHOLDER_FILES = (
     "root/trustees.yaml",
     "root/apps.yaml",
     "root/authority.yaml",
     "root/gates.lock",
     "root/trust-policy.json",
+    "root/seat-registry.example.json",
+    "root/standing-grants.example.json",
+    # A lightweight tree carries this instead of root/trust-policy.json.
+    "root/lightweight-policy.json",
 )
 
 # Policy documents that carry their own root signature as a sidecar bundle.

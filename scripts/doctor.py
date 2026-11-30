@@ -309,12 +309,20 @@ def check_template_identity(root: Path) -> tuple[str, str]:
     return PASS, f"{len(templates)} template(s) carry no factory App ids, trustee ids, or fingerprints"
 
 
+# Every file under root/ that the scaffold ships with placeholders for the
+# consumer to fill. It must be a superset of onboard.PLACEHOLDER_FILES and of
+# scripts/init_consumer_root.py's copy targets; a file that is copied but not
+# audited is a tree that reports healthy while still holding the scaffold.
 LIVE_ROOT_NAMES = (
     "trustees.yaml",
     "apps.yaml",
     "authority.yaml",
     "gates.lock",
     "trust-policy.json",
+    "seat-registry.example.json",
+    "standing-grants.example.json",
+    # Either policy document: a tree carries one of them depending on mode.
+    "lightweight-policy.json",
 )
 
 

@@ -95,6 +95,16 @@ def fill(root: Path, bundle: bool) -> None:
     (root / "profiles" / "change-harness.json").write_text(
         json.dumps(profile, indent=2) + "\n", encoding="utf-8"
     )
+    # The scaffold also ships the two seat files with placeholders. A tree that
+    # calls itself filled has to have filled them too, or `ch doctor` will --
+    # correctly -- still see the scaffold underneath.
+    for seat in ("seat-registry.example.json", "standing-grants.example.json"):
+        if (root / "root" / seat).is_file():
+            (root / "root" / seat).write_text(
+                json.dumps({"schema": f"change-harness/{seat.split('.')[0]}/v0.1", "filled": True})
+                + "\n",
+                encoding="utf-8",
+            )
     if bundle:
         (root / "root" / "trust-policy.bundle").write_text(
             json.dumps({"note": "offline cosign bundle stand-in"}) + "\n",
