@@ -69,11 +69,17 @@ jobs:
           set -euo pipefail
           rm -rf "$DEPS_DIR"
           mkdir -p "$DEPS_DIR"
-          python3 -m pip install --quiet --upgrade pip
-          python3 -m pip install --quiet --target "$DEPS_DIR" -e "$RUNNER_TEMP/base-tests"
+          # pip runs from a throwaway venv: this host's python3 is uv-managed and
+          # refuses every install with PEP 668, even into --target. The venv is only
+          # a place for pip to live; the packages still land in $DEPS_DIR and reach
+          # the suite through --deps-dir alone.
+          python3 -m venv "$RUNNER_TEMP/pip-venv"
+          PIP="$RUNNER_TEMP/pip-venv/bin/python -m pip"
+          $PIP install --quiet --upgrade pip
+          $PIP install --quiet --target "$DEPS_DIR" -e "$RUNNER_TEMP/base-tests"
           # The base may predate the extra this change needs; that bootstrap is
           # the only thing the head declaration is allowed to contribute.
-          python3 -m pip install --quiet --target "$DEPS_DIR" -e ".[test]"
+          $PIP install --quiet --target "$DEPS_DIR" -e ".[test]"
           # Fail loudly here, not as `skipped: 27` in an artifact nobody reads.
           PYTHONPATH="$DEPS_DIR" python3 -c "import nacl" \
             || { echo "PyNaCl is not importable from $DEPS_DIR" >&2; exit 1; }
