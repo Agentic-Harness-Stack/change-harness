@@ -27,7 +27,17 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          set -euo pipefail
           git fetch --no-tags --force origin "$BASE"
+          # A self-hosted runner keeps its temp directory between runs, so a path
+          # that is always empty on a hosted runner may already hold a tree here.
+          # Remove it, including the worktree registration, before recreating.
+          if [ -e "$RUNNER_TEMP/base-tests" ]; then
+            git worktree remove --force "$RUNNER_TEMP/base-tests" 2>/dev/null || \
+              rm -rf "$RUNNER_TEMP/base-tests"
+            rm -rf "$RUNNER_TEMP/base-tests"
+          fi
+          git worktree prune
           git worktree add --detach "$RUNNER_TEMP/base-tests" "$BASE"
           rm -rf "$RUNNER_TEMP/base-tests/src"
           cp -R src "$RUNNER_TEMP/base-tests/src"
