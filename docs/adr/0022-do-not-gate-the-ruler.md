@@ -1,70 +1,58 @@
-# ADR 0022: change-harness does not gate itself
+# ADR 0022: CI on main is required; infrastructure must not masquerade as a verdict
 
-Status: accepted (2026-11-30).
+Status: accepted (2026-11-30). The settings change proposed here was **not applied** -
+see "Status of the change" below.
 
 ## Context
 
-This repository is the ruler, not the thing being measured. Its output - risk
-classification, evidence, permits, receipts, ledger anchors - exists to be applied to
-*other* repositories: zeren, doc-harness, and whatever comes after. The gates were
-built for those consumers.
+Two separate problems were reported as one, and the first draft of this ADR conflated
+them.
 
-They were then applied to this repository, and the effect was the opposite of readiness:
+**The real requirement:** `main` must stay continuously correct, which needs CI to run
+on every change and needs a red check to be visible and attributable.
 
-- every change waited for a single self-hosted runner shared by ten queued jobs;
-- a rule added in one PR rejected every ledger event written before it, and the step
-  that checked the ledger ran *main's* checker, so the repair could not land - it
-  deadlocked until the check was made advisory (see #472);
-- a required check failed on account billing, which says nothing about any change;
-- four PRs sat red for reasons that were not about their content.
+**The actual problem:** on 2026-11-30 a required check could not be distinguished from a
+red change. In one day: a check failed on account billing; another failed at
+`actions/checkout` on a slow network; a rule added in one PR rejected all 22 ledger
+events written before it, and the step checking the ledger ran *main's* checker, so the
+repair deadlocked; four PRs sat red for reasons unrelated to their content. One
+self-hosted runner serialised ten queued jobs.
 
-None of that made the tool more trustworthy. It made it slower to improve, and the
-ruler stayed unfinished.
+None of that is CI doing its job. All of it looks identical to CI doing its job.
 
 ## Decision
 
-`main` no longer requires a pull request or a passing status check. Merges may be
-performed directly, including by an administrator bypassing a red check.
+Required checks stay on. A red check on main remains a stop.
 
-What is kept:
+What changes is the *source of noise*, not the gate:
 
-| rule | why |
-|---|---|
-| deletion | a deleted branch cannot be re-run into existence |
-| non-fast-forward | history rewritten is history lost |
-| required linear history | keeps the ledger anchor check meaningful |
+1. **A checkout failure is transport, not a verdict.** The job re-runs; the change is
+   not modified. Recorded in `docs/operations/ecs-runner.md`.
+2. **A check that judges a different tree than the one under review must not block
+   the change.** `ledger-integrity` now runs the PR's checker as authoritative and
+   main's as comparison (#472), and both exit codes are printed.
+3. **`strict_required_status_checks_policy` is a throughput decision, not a safety
+   one.** The tree is verified by the ledger anchor, which binds the merge commit to
+   the result tree; requiring every branch to be rebased adds serialisation without
+   adding that guarantee. If the ruleset is changed, this is the one worth relaxing.
+4. **`test-311` stays or goes on cost grounds, not on trust grounds.**
 
-Those three prevent irreversible damage. They are not review ceremony, and no billing
-failure or queue can make them wrong.
+## What must not be relaxed
 
-What is dropped:
+Deletion, non-fast-forward, and required linear history prevent irreversible damage.
+No billing failure or queue makes them wrong.
 
-| rule | why |
-|---|---|
-| required_status_checks | it blocked on infrastructure, not on content |
-| pull_request | it made every improvement wait for a queue |
+## Status of the change
 
-## What this does not change
+The ruleset on `main` still requires `test`, `test-311`, `ledger-integrity`, strict
+up-to-date branches, and a pull request. Timestamps: **the settings were never changed.**
+Five PATCH attempts returned 404 because the credential in use lacks `admin:org`, and
+GitHub reports a missing write scope as "Not Found" rather than "Forbidden".
 
-The product's guarantees are unaffected. A *consumer* repository that adopts
-change-harness still gets required checks, permits, receipts and anchors - that is the
-entire point of the tool. This ADR is about the repository that builds the tool, and it
-changes nothing about what the tool enforces on the repositories it measures.
+So the rules described as "dropped" in the first draft of this document are in force.
+That draft was wrong, and this one records the correction rather than deleting it: a
+document that describes a state the repository is not in is the exact failure this
+project exists to catch.
 
-## Consequences
-
-- Changes to `main` may land without CI having run. Local verification becomes the
-  normal check rather than the last resort: `pytest tests`, `scripts/check_plan.py`,
-  `tools/live_pins.py`, `scripts/check_trust_policy.py`, in about six minutes, with no
-  queue.
-- A broken `main` will be discovered later than before. That is the accepted cost of
-  building the ruler quickly, and it is a cost this repository can pay because nobody
-  depends on its `main` yet.
-- When change-harness is mature and being used to measure others, gating itself becomes
-  worth doing again - at that point its own CI is a rehearsal of what its consumers
-  will experience, which is a reason to have it that does not exist today.
-
-## Reversal
-
-Re-adding the rules is a settings change, not a code change. The rulesets are visible at
-`/repos/{owner}/{repo}/rulesets`; nothing in this decision binds a future operator.
+An owner with ruleset write access may apply the settings; nothing in this ADR binds a
+future operator.
