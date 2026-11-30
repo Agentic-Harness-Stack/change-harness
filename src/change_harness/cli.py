@@ -893,6 +893,57 @@ def build_parser() -> argparse.ArgumentParser:
             "still checks head_sha against the permit"
         ),
     )
+    root_policy = root_sub.add_parser(
+        "policy",
+        help=(
+            "draft a risk policy for a fresh repository from its directory "
+            "layout, validate it, and (with --apply) write root/policy.json"
+        ),
+        description=(
+            "Draft the risk policy load_policy() needs, filling c0/r3/r2/r1/r0 "
+            "and default_risk from the repository's own directories. The draft is "
+            "only printed unless --apply is given. Before writing, it is validated "
+            "against spec/v0.1/policy-profile.schema.json and loaded through "
+            "load_policy(); a draft that fails either check is never written."
+        ),
+    )
+    root_policy.add_argument(
+        "--root",
+        type=Path,
+        default=Path("."),
+        help="repository to scan (default: the current directory)",
+    )
+    root_policy.add_argument(
+        "--apply",
+        action="store_true",
+        help="write the draft; without it the draft is printed and nothing is written",
+    )
+    root_policy.add_argument(
+        "--out",
+        type=Path,
+        help="where to write the policy (default: <root>/root/policy.json)",
+    )
+    root_policy.add_argument(
+        "--profile",
+        help="profile name recorded in the policy (default: the repository directory name)",
+    )
+    root_policy.add_argument(
+        "--default-risk",
+        choices=["R0", "R1", "R2", "R3", "C0"],
+        default=None,
+        help="risk of a path no rule matches (default: R1; see the module docstring)",
+    )
+    root_policy.add_argument(
+        "--force",
+        action="store_true",
+        help="replace an existing policy file (refused by default)",
+    )
+    root_policy.add_argument(
+        "--schema",
+        type=Path,
+        help="policy profile schema (default: spec/v0.1/policy-profile.schema.json beside the package)",
+    )
+    root_policy.add_argument("--json", action="store_true")
     return parser
 
 
@@ -951,8 +1002,77 @@ def _run_root(args: argparse.Namespace) -> int:
             print(root_sign.render_human(result))
         return result.exit_code
 
+    if args.root_command == "policy":
+        return _run_root_policy(args)
+
     print(f"unknown root command: {args.root_command}", file=sys.stderr)
     return 2
+
+
+def _run_root_policy(args: argparse.Namespace) -> int:
+    """Draft, validate and optionally write a first risk policy.
+
+    Validation runs before anything is printed as a plan too: the adopter should
+    not be handed a draft that would be refused at --apply time. A refusal
+    returns non-zero and names the field so the fix is one edit away.
+    """
+
+    from . import root_policy as policy_module
+
+    try:
+        draft = policy_module.draft_policy(
+            args.root,
+            profile=args.profile,
+            default_risk=args.default_risk or policy_module.DEFAULT_DEFAULT_RISK,
+            output=args.out,
+        )
+        # The draft is checked for *buildability* here even when nothing is
+        # written, so `ch root policy --root .` is a real dry run.
+        policy_module.validate_draft(
+            draft.document, schema_path=args.schema
+        )
+    except policy_module.RootPolicyError as exc:
+        field = f" (field: {exc.field})" if exc.field else ""
+        print(f"error: {exc}{field}", file=sys.stderr)
+        return 2
+
+    if not args.apply:
+        if args.json:
+            print(
+                json.dumps(
+                    {"ok": True, "written": False, **draft.describe()},
+                    indent=2,
+                    sort_keys=True,
+                )
+            )
+        else:
+            print(policy_module.render(draft.document), end="")
+            print(f"\n# draft only; nothing written. --apply would write {draft.output}", file=sys.stderr)
+        return 0
+
+    try:
+        written = policy_module.write_policy(draft, force=args.force)
+    except policy_module.RootPolicyError as exc:
+        field = f" (field: {exc.field})" if exc.field else ""
+        print(f"error: {exc}{field}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "written": True,
+                    "output": str(written),
+                    "policy": draft.document,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+    else:
+        print(f"wrote {written}")
+    return 0
 
 
 def _run_root_upload(args: argparse.Namespace) -> int:
