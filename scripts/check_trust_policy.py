@@ -101,6 +101,10 @@ GATE_SCRIPT_FILES = (
     # the verifier reads, so it is gate-critical for the same reason
     # root_approval.py is: changing it changes what an approval can carry.
     "src/change_harness/root_approval_upload.py",
+    # The receipt verifier decides whether a landed change's receipt matches the
+    # schema, the pins and the recorded tree, so it is gate-critical for the same
+    # reason verify.py is: changing it changes what a receipt is allowed to prove.
+    "src/change_harness/receipt.py",
     "src/change_harness/test_manifest.py",
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
@@ -122,6 +126,11 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/github_forge.py",
     "src/change_harness/gitlab_forge.py",
     "src/change_harness/report.py",
+    # The new-adopter walk. Ordinary product source that calls the shipped
+    # scripts; `policies/change-harness.policy.json` does not classify it C0, so
+    # accepting it here keeps a routine edit from needing a root/pin update and
+    # still fails closed if the policy later promotes it (gate-r2-allowlist-safe).
+    "src/change_harness/onboard.py",
 )
 
 GATE_WORKFLOW_FILES = (

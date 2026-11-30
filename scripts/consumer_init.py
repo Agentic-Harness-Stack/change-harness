@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -780,15 +781,39 @@ def _uv_build_command(root: Path) -> str:
     return "uv build"
 
 
+def _python_invocation() -> str:
+    """Name an interpreter that exists here, or the most portable fallback.
+
+    The commands this module prints are run by the consumer on the consumer's
+    machine, so the choice has to reflect that machine rather than the one that
+    generated the text. `python` is right on Windows and absent on a clean Linux
+    install (measured: exit 127, ``/bin/sh: python: command not found``); `python3`
+    is the reverse. Earlier revisions picked `python` and reasoned only about the
+    Windows case, which is how five consumer tests passed on Windows and failed on
+    Linux.
+
+    The Windows store stub is skipped: it exists on PATH and does nothing useful.
+    """
+
+    for candidate in ("python3", "python"):
+        found = shutil.which(candidate)
+        if not found:
+            continue
+        if "windowsapps" in found.replace("\\", "/").lower():
+            continue
+        return candidate
+    return "python"
+
+
 def _static_command(root: Path, detection: Detection) -> str:
     command = _make_command(detection.make_targets, ("lint", "type", "check", "static"))
     if command:
         return command
     target = "src" if (root / "src").is_dir() else "."
     if detection.tools["uv"] and detection.tools["python"]:
-        return f"uv run python -m compileall -q {target}"
+        return f"uv run {_python_invocation()} -m compileall -q {target}"
     if detection.tools["python"]:
-        return f"python -m compileall -q {target}"
+        return f"{_python_invocation()} -m compileall -q {target}"
     if detection.tools["node"]:
         return "npm run lint --if-present"
     if detection.tools["go"]:
@@ -814,14 +839,14 @@ def _tests_command(detection: Detection) -> str:
     if command:
         return command
     if detection.tools["uv"] and detection.tools["python"]:
-        return "uv run python -m unittest discover -s tests"
+        return f"uv run {_python_invocation()} -m unittest discover -s tests"
     if detection.tools["python"]:
         # Prefer pytest when the project is laid out for it. unittest discovery
         # exits 5 when it collects no tests, which the profile runner reports as
         # a failed phase -- so a pytest project silently gets "0 tests ran"
         # instead of "pytest never ran". `_uses_pytest` inspects the markers.
         if _uses_pytest(detection):
-            return "python -m pytest -q"
+            return f"{_python_invocation()} -m pytest -q"
         if not detection.test_paths:
             # unittest discovery exits 5 ("no tests ran") for a repository that
             # has no test directory, which the profile runner reports as a
@@ -829,8 +854,8 @@ def _tests_command(detection: Detection) -> str:
             # Double quotes, not single: ``shell=True`` is cmd.exe on Windows
             # and sh on CI, and cmd.exe does not strip single quotes, so
             # ``python -c 'import unittest'`` died with a SyntaxError there.
-            return 'python -c "import unittest"'
-        return "python -m unittest discover -s tests"
+            return f'{_python_invocation()} -c "import unittest"'
+        return f"{_python_invocation()} -m unittest discover -s tests"
     if detection.tools["node"]:
         return "npm test"
     if detection.tools["go"]:
@@ -1275,9 +1300,12 @@ def render_issue_config() -> str:
 
 def render_verify_setup(detection: Detection) -> str:
     if "uv" in detection.package_managers:
-        return "python -m pip install --disable-pip-version-check --quiet uv && uv sync"
+        return (
+        f"{_python_invocation()} -m pip install --disable-pip-version-check "
+        "--quiet uv && uv sync"
+    )
     if "pip" in detection.package_managers:
-        return "python -m pip install --disable-pip-version-check -e ."
+        return f"{_python_invocation()} -m pip install --disable-pip-version-check -e ."
     if any(manager in detection.package_managers for manager in ("npm", "pnpm", "yarn")):
         return "npm ci"
     if "go" in detection.package_managers:
@@ -1741,12 +1769,17 @@ def _ceiling_raise_command(
     # The profile lives in the JSON file the consumer owns, so the portable
     # step is the same stdlib call the next_commands list already uses: no
     # harness checkout, no ``jq``, and it keeps the file LF-terminated UTF-8.
+    # Written through write_bytes, not write_text(newline=...): that keyword is
+    # Python 3.10+, and the interpreter running this on a consumer's machine may
+    # be much older - measured on Anolis OS 8.8, whose /usr/bin/python3 is 3.6.8
+    # and raised `TypeError: write_text() got an unexpected keyword argument
+    # 'newline'`. Bytes also make the line endings identical on every platform,
+    # which is what the encoding baseline requires.
     return (
-        f"python -c \"import json,pathlib;p=pathlib.Path('{profile_rel}');"
+        f"{_python_invocation()} -c \"import json,pathlib;p=pathlib.Path('{profile_rel}');"
         "d=json.loads(p.read_text(encoding='utf-8'));"
         "d['autonomy_ceiling']='R1';"
-        "p.write_text(json.dumps(d,indent=2)+chr(10),encoding='utf-8',"
-        "newline='\\n')\""
+        "p.write_bytes((json.dumps(d,indent=2)+chr(10)).encode('utf-8'))\""
     )
 
 
@@ -1793,7 +1826,7 @@ def _next_commands(
         "git add " + " ".join(created_or_updated),
         'git commit -s -m "chore(change-harness): bootstrap consumer wiring"',
         "git push",
-        f"python -m json.tool {profile_rel}",
+        f"{_python_invocation()} -m json.tool {profile_rel}",
     ]
     # Only a profile this run wrote can be the one the operator is being
     # told to edit; a preserved profile is theirs and already reviewed.
