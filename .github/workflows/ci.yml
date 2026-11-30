@@ -32,7 +32,16 @@ jobs:
         # `test_onboard` shells out to `python3 -m change_harness.cli`, and a
         # subprocess does not inherit PYTHONPATH, so ten of those tests fail with
         # ModuleNotFoundError on any machine without an editable install.
-        run: python3 -m pip install --quiet -e .
+        run: |
+          set -euo pipefail
+          # `pip install -e .` into the runner's `python3` fails with PEP 668
+          # (`externally-managed-environment`): uv marks that interpreter, and it must
+          # not be modified. A venv is what the docs and the dev host use, and putting
+          # it on GITHUB_PATH keeps every later step saying `python3` unchanged.
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet -e .
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Schema tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Runtime smoke
@@ -56,7 +65,16 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install the package
-        run: python3 -m pip install --quiet -e .
+        run: |
+          set -euo pipefail
+          # `pip install -e .` into the runner's `python3` fails with PEP 668
+          # (`externally-managed-environment`): uv marks that interpreter, and it must
+          # not be modified. A venv is what the docs and the dev host use, and putting
+          # it on GITHUB_PATH keeps every later step saying `python3` unchanged.
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet -e .
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Python version
         run: python -c "import sys; print(sys.version)"
       - name: Full test suite on 3.11 (hosted only)
