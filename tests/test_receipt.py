@@ -169,5 +169,97 @@ class LoadingTests(unittest.TestCase):
         self.assertTrue(any("JSON object" in err for err in errors), errors)
 
 
+def valid_permit(**overrides: object) -> dict:
+    base = {
+        "permit_id": "permit_1",
+        "change_id": "chg_1",
+        "repo": "Agentic-Harness-Stack/change-harness",
+        "base_sha": A,
+        "head_sha": B,
+        "result_tree_sha": C,
+    }
+    base.update(overrides)
+    return base
+
+
+class BuildReceiptTests(unittest.TestCase):
+    """The receipt must not assume the landed tree equals the approved one.
+
+    That equality is the claim the product exists to check, so a builder that
+    derives one from the other cannot fail - it erases the very comparison the
+    landed_tree_sha field is there to record.
+    """
+
+    def test_the_landed_tree_is_required_not_inferred(self) -> None:
+        with self.assertRaises(ValueError) as caught:
+            receipt_module.build_receipt(valid_permit(), merge_commit_sha=C)
+        self.assertIn("landed_tree_sha", str(caught.exception))
+
+    def test_a_reported_tree_is_recorded_verbatim(self) -> None:
+        built = receipt_module.build_receipt(
+            valid_permit(result_tree_sha=A),
+            merge_commit_sha=C,
+            landed_tree_sha=B,
+            permit_bundle_digest="sha256:" + "d" * 64,
+        )
+        self.assertEqual(built["landed_tree_sha"], B)
+        self.assertNotEqual(built["landed_tree_sha"], A)
+
+    def test_a_permit_sha_that_is_not_a_sha_is_refused(self) -> None:
+        with self.assertRaises(ValueError) as caught:
+            receipt_module.build_receipt(
+                valid_permit(base_sha=12345), merge_commit_sha=C, landed_tree_sha=B
+            )
+        self.assertIn("base_sha", str(caught.exception))
+
+    def test_a_malformed_merge_commit_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            receipt_module.build_receipt(
+                valid_permit(), merge_commit_sha="nope", landed_tree_sha=B
+            )
+
+    def test_a_receipt_without_a_decidable_bundle_fails_strict(self) -> None:
+        """A receipt must name the signature it relies on.
+
+        The bundle digest comes from a cosign bundle the owner holds; an agent can
+        assemble everything else but cannot produce that value. The strict default
+        therefore has to refuse, because the alternative is a receipt that asserts a
+        signature exists somewhere without saying which one.
+        """
+
+        with self.assertRaises(ValueError) as caught:
+            receipt_module.build_receipt(
+                valid_permit(), merge_commit_sha=C, landed_tree_sha=C
+            )
+        self.assertIn("permit_bundle_digest", str(caught.exception))
+
+    def test_a_receipt_with_a_bundle_digest_passes_the_schema(self) -> None:
+        digest = "sha256:" + "d" * 64
+        built = receipt_module.build_receipt(
+            valid_permit(),
+            merge_commit_sha=C,
+            landed_tree_sha=C,
+            permit_bundle_digest=digest,
+            strict=False,
+        )
+        self.assertEqual(receipt_module.shape_errors(built), [])
+
+    def test_a_missing_bundle_is_reported_once(self) -> None:
+        built = receipt_module.build_receipt(
+            valid_permit(), merge_commit_sha=C, landed_tree_sha=C, strict=False
+        )
+        errors = receipt_module.shape_errors(built)
+        bundle_errors = [e for e in errors if "permit_bundle_digest" in e]
+        self.assertEqual(len(bundle_errors), 1, bundle_errors)
+
+    def test_the_returned_object_has_no_private_annotation(self) -> None:
+        """Attaching the reasons must not turn the receipt into a different shape."""
+
+        built = receipt_module.build_receipt(
+            valid_permit(), merge_commit_sha=C, landed_tree_sha=C, strict=False
+        )
+        self.assertNotIn("_shape_errors", built)
+
+
 if __name__ == "__main__":
     unittest.main()
