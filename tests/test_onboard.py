@@ -39,13 +39,38 @@ SCAFFOLDED = {
 }
 
 
+def _absolutise_pythonpath(env: dict[str, str]) -> dict[str, str]:
+    """Resolve relative PYTHONPATH entries against the repository root.
+
+    Relative entries (the repo's standard ``PYTHONPATH=src`` invocation) only
+    keep their meaning while the interpreter's working directory is the
+    repository root. The child below deliberately runs inside a throwaway
+    adopter tree, so any relative entry would silently resolve to
+    ``<tree>/src`` and the subprocess would die with ``ModuleNotFoundError``
+    before the CLI under test ever started. Absolute entries are returned
+    unchanged, mirroring ``_absolutise_path_entry`` in ``scripts/ci_evidence.py``.
+    """
+
+    raw = env.get("PYTHONPATH")
+    if not raw:
+        return env
+    entries = []
+    for entry in raw.split(os.pathsep):
+        if not entry:
+            continue
+        path = Path(entry)
+        entries.append(str(path if path.is_absolute() else REPO / path))
+    env["PYTHONPATH"] = os.pathsep.join(entries)
+    return env
+
+
 def cli(root: Path, argv: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "change_harness.cli", *argv],
         cwd=root,
         capture_output=True,
         text=True,
-        env=dict(os.environ),
+        env=_absolutise_pythonpath(dict(os.environ)),
     )
 
 
