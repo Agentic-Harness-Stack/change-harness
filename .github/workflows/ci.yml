@@ -112,13 +112,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      # The three network reads below are gate *inputs*, not verdicts. When the
+      # runner loses github.com mid-connection the checker still passes on the
+      # same files (verified locally), so a bare `git fetch` turned runner
+      # flakiness into a red required check and invited "rerun until green" --
+      # which is a gate with the signal removed. `tools/retry_cmd.py` retries a
+      # transport failure (4 attempts, 2/4/8s backoff, WARN per miss); if the
+      # last attempt fails too its non-zero status is this step's status, so no
+      # real failure is ever retried into a pass.
       - name: Export main's checker
         run: |
           mkdir -p "$RUNNER_TEMP/main"
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          python3 tools/retry_cmd.py -- git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git archive origin/main | tar -x -C "$RUNNER_TEMP/main"
       - name: Fetch the ledger branch
-        run: git fetch --depth=1 origin +refs/heads/ledger:refs/remotes/origin/ledger
+        run: python3 tools/retry_cmd.py -- git fetch --depth=1 origin +refs/heads/ledger:refs/remotes/origin/ledger
       - name: Check the ledger chain and anchors
         # This PR's checker is authoritative; main's is run for comparison only.
         #
@@ -132,7 +140,7 @@ jobs:
         # checker's own tests are part of this job. What is recorded here is the
         # disagreement, which is what a reviewer needs to see.
         run: |
-          git show origin/ledger:ledger/events.jsonl > "$RUNNER_TEMP/events.jsonl"
+          python3 tools/retry_cmd.py -- sh -c 'git show origin/ledger:ledger/events.jsonl > "$1"' _ "$RUNNER_TEMP/events.jsonl"
 
           run_checker() {
             local root="$1" label="$2"
