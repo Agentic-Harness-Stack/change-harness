@@ -232,6 +232,35 @@ class DraftPolicyTests(unittest.TestCase):
             self.assertIn("unsupported keyword", str(raised.exception))
             self.assertIn("pattern", str(raised.exception))
 
+    def test_find_schema_falls_back_to_the_installed_share_dir(self) -> None:
+        """The installed layout is ``<prefix>/share``, not ``<prefix>/Lib``.
+
+        CI only ever runs from a checkout, where ``parents[2]`` happens to be
+        right, so the ``share`` branch would rot unnoticed. Patching
+        ``sysconfig.get_path("data")`` at a temp prefix drives the real branch
+        without building a venv.
+        """
+        import sysconfig
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp)
+            installed = prefix / "share" / "change-harness" / "spec" / "v0.1" / root_policy.POLICY_SCHEMA_FILE
+            installed.parent.mkdir(parents=True)
+            installed.write_text("{}\n", encoding="utf-8")
+            empty = prefix / "checkout" / "src" / "change_harness"
+            empty.mkdir(parents=True)
+            (empty / "root_policy.py").write_text("", encoding="utf-8")
+
+            original_file = root_policy.__file__
+            original_get_path = sysconfig.get_path
+            root_policy.__file__ = str(empty / "root_policy.py")
+            sysconfig.get_path = lambda name, *a, **k: str(prefix) if name == "data" else original_get_path(name, *a, **k)
+            try:
+                self.assertEqual(root_policy.find_schema(), installed)
+            finally:
+                sysconfig.get_path = original_get_path
+                root_policy.__file__ = original_file
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
