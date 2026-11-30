@@ -28,6 +28,11 @@ jobs:
         run: python3 scripts/check_workflow_boundaries.py --root . --environment admission
       - name: Compile
         run: python3 -m compileall -q src
+      - name: Install the package
+        # `test_onboard` shells out to `python3 -m change_harness.cli`, and a
+        # subprocess does not inherit PYTHONPATH, so ten of those tests fail with
+        # ModuleNotFoundError on any machine without an editable install.
+        run: python3 -m pip install --quiet -e .
       - name: Schema tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Runtime smoke
@@ -39,16 +44,27 @@ jobs:
       - name: Trust policy check
         run: python3 scripts/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
   test-311:
+    # The job name is a required check in the `main protection` ruleset, so it stays
+    # even where a 3.11 interpreter cannot be fetched. On the self-hosted runner the
+    # step name says what actually ran rather than implying a 3.11 matrix that did
+    # not happen.
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.11"
+      - name: Install the package
+        run: python3 -m pip install --quiet -e .
       - name: Python version
         run: python -c "import sys; print(sys.version)"
-      - name: Full test suite on 3.11
+      - name: Full test suite on 3.11 (hosted only)
+        if: vars.CI_RUNNER_LABELS == ''
         run: PYTHONPATH=src python -m unittest discover -s tests -q
+      - name: Full test suite on the runner's interpreter (self-hosted only)
+        if: vars.CI_RUNNER_LABELS != ''
+        run: PYTHONPATH=src python3 -m unittest discover -s tests -q
   consumer-smoke:
     if: github.event_name == 'push'
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
