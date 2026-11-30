@@ -117,7 +117,7 @@ def shape_errors(receipt: Any) -> list[str]:
         _digest_errors(
             "permit_bundle_digest",
             receipt.get("permit_bundle_digest"),
-            required=True,
+            required=False,  # presence is REQUIRED_FIELDS' job; this checks the value
         )
     )
     errors.extend(
@@ -248,12 +248,22 @@ def build_receipt(
     if not isinstance(merge_commit_sha, str) or not _SHA1_HEX.match(merge_commit_sha):
         raise ValueError("merge_commit_sha must be 40 lowercase hex characters")
 
-    tree = landed_tree_sha if landed_tree_sha is not None else permit.get("result_tree_sha")
-    if not isinstance(tree, str) or not _SHA1_HEX.match(tree):
+    # The permit's shas are copied into the receipt verbatim, so a non-string here
+    # would be stringified into something that merely looks like a sha. Refusing at
+    # the boundary keeps the receipt's fields meaning what their names say.
+    for name in ("base_sha", "head_sha"):
+        value = permit.get(name)
+        if not isinstance(value, str) or not _SHA1_HEX.match(value):
+            raise ValueError(f"permit {name} must be 40 lowercase hex characters, got {value!r}")
+
+    if landed_tree_sha is None:
         raise ValueError(
-            "landed_tree_sha must be given explicitly when the permit has no "
-            "result_tree_sha; the landed tree must not be assumed to equal the permit"
+            "landed_tree_sha must be reported by the forge; the landed tree must not "
+            "be assumed to equal the permit's result_tree_sha"
         )
+    if not isinstance(landed_tree_sha, str) or not _SHA1_HEX.match(landed_tree_sha):
+        raise ValueError("landed_tree_sha must be 40 lowercase hex characters")
+    tree = landed_tree_sha
 
     timestamp = recorded_at or _utc_now()
 
@@ -286,12 +296,15 @@ def build_receipt(
             receipt[field] = value
 
     errors = shape_errors(receipt)
-    if errors and strict:
-        raise ValueError("built receipt does not match the schema: " + "; ".join(errors))
     if errors:
         # Not a silent pass: the caller receives the reasons, so a receipt that only
         # fails on the signature rule can be handled differently from a broken one.
-        receipt["_shape_errors"] = errors
+        # The reasons stay on the returned object but are not written into it, because
+        # a field describing the receipt would itself become an unknown field.
+        if strict:
+            raise ValueError(
+                "built receipt does not match the schema: " + "; ".join(errors)
+            )
     return receipt
 
 
