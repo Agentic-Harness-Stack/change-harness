@@ -39,13 +39,45 @@ class LedgerAnchorTests(unittest.TestCase):
         (self.repo / "file.txt").write_text("one\n", encoding="utf-8")
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-q", "-m", "one")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+        self.base_tree = git(self.repo, "rev-parse", "HEAD^{tree}")
+
+        # A reviewed head on its own branch, then a real merge commit. A forge's
+        # default merge produces two parents, and the second is the reviewed head;
+        # a fixture with a single commit cannot describe that, so it could not
+        # exercise - or catch - the binding between the two.
+        git(self.repo, "checkout", "-q", "-b", "feature")
+        (self.repo / "file.txt").write_text("one\ntwo\n", encoding="utf-8")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "two")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+        self.head_tree = git(self.repo, "rev-parse", "HEAD^{tree}")
+
+        git(self.repo, "checkout", "-q", "main")
+        (self.repo / "other.txt").write_text("other\n", encoding="utf-8")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "other")
+        git(self.repo, "merge", "-q", "--no-ff", "feature", "-m", "merge feature")
+
         self.sha = git(self.repo, "rev-parse", "HEAD")
         self.tree = git(self.repo, "rev-parse", "HEAD^{tree}")
 
-    def ledger_with_anchor(self, sha: str, tree: str) -> str:
+    def ledger_with_anchor(self, sha: str, tree: str, head: str | None = None) -> str:
+        """Build a ledger whose MERGED event names a head.
+
+        The head defaults to the fixture's reviewed commit, which is the second parent
+        of the merge, so a case that only means to vary the commit or the tree does not
+        have to restate it.
+        """
         builder = LedgerBuilder()
         builder.add("CONSUMED")
-        builder.add("MERGED", consumed_seq=1, merge_commit_sha=sha, result_tree_sha=tree)
+        builder.add(
+            "MERGED",
+            consumed_seq=1,
+            merge_commit_sha=sha,
+            result_tree_sha=tree,
+            head_sha=head if head is not None else self.head,
+        )
         return builder.text
 
     def test_matching_anchor_passes(self) -> None:
@@ -72,7 +104,7 @@ class LedgerAnchorTests(unittest.TestCase):
         side = git(self.repo, "rev-parse", "HEAD")
         side_tree = git(self.repo, "rev-parse", "HEAD^{tree}")
         git(self.repo, "checkout", "-q", "main")
-        text = self.ledger_with_anchor(side, side_tree)
+        text = self.ledger_with_anchor(side, side_tree, head=side)
         errors = check_ledger.verify_anchors(text, repo=self.repo, branch="main")
         self.assertTrue(any("not on main" in error for error in errors), errors)
 
@@ -103,6 +135,70 @@ class LedgerAnchorTests(unittest.TestCase):
         )
 
 
+    def test_head_must_be_the_second_parent(self) -> None:
+        """The reviewed commit is the second parent of a real merge.
+
+        Before this check the event could name any head at all: only the merge commit
+        and its tree were verified, so a fabricated head passed silently.
+        """
+
+        text = self.ledger_with_anchor(self.sha, self.tree, head="1" * 40)
+        errors = check_ledger.verify_anchors(text, repo=self.repo, branch="main")
+        self.assertTrue(any("second parent" in error for error in errors), errors)
+
+    def test_a_single_parent_commit_must_declare_its_style(self) -> None:
+        """A squash has no second parent, so silence must not read as success."""
+
+        builder = LedgerBuilder()
+        builder.add("CONSUMED")
+        builder.add(
+            "MERGED",
+            consumed_seq=1,
+            merge_commit_sha=self.base,
+            result_tree_sha=self.base_tree,
+            head_sha=self.head,
+        )
+        errors = check_ledger.verify_anchors(builder.text, repo=self.repo,
+                                            branch="main")
+        self.assertTrue(any("merge_style" in error for error in errors), errors)
+
+    def test_a_declared_squash_still_needs_a_real_head(self) -> None:
+        """Declaring the style records that the binding is unverifiable - it does not
+        excuse a head that does not exist."""
+
+        builder = LedgerBuilder()
+        builder.add("CONSUMED")
+        builder.add(
+            "MERGED",
+            consumed_seq=1,
+            merge_commit_sha=self.base,
+            result_tree_sha=self.base_tree,
+            head_sha="2" * 40,
+            merge_style="squash",
+        )
+        errors = check_ledger.verify_anchors(builder.text, repo=self.repo,
+                                            branch="main")
+        self.assertTrue(any("not a commit in the repository" in error for error in errors),
+                        errors)
+
+    def test_a_declared_squash_with_a_real_head_passes(self) -> None:
+        builder = LedgerBuilder()
+        builder.add("CONSUMED")
+        builder.add(
+            "MERGED",
+            consumed_seq=1,
+            merge_commit_sha=self.base,
+            result_tree_sha=self.base_tree,
+            head_sha=self.head,
+            merge_style="squash",
+        )
+        self.assertEqual(
+            check_ledger.verify_anchors(builder.text, repo=self.repo, branch="main"),
+            [],
+        )
+
+
+
 def _sha(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -126,7 +222,6 @@ class LedgerBuilder:
         }
         event.update(extra)
         self.text += json.dumps(event) + "\n"
-
 
 class LedgerIntegrityTests(unittest.TestCase):
     def test_valid_chain_passes(self) -> None:
@@ -283,6 +378,21 @@ class LedgerIntegrityTests(unittest.TestCase):
             (repo / "file.txt").write_text("one\n", encoding="utf-8")
             git(repo, "add", ".")
             git(repo, "commit", "-q", "-m", "one")
+
+            # A reviewed head on its own branch, then a real merge, so the MERGED
+            # event has a second parent to bind head_sha against.
+            git(repo, "checkout", "-q", "-b", "feature")
+            (repo / "file.txt").write_text("one\ntwo\n", encoding="utf-8")
+            git(repo, "add", ".")
+            git(repo, "commit", "-q", "-m", "two")
+            head = git(repo, "rev-parse", "HEAD")
+
+            git(repo, "checkout", "-q", "main")
+            (repo / "other.txt").write_text("other\n", encoding="utf-8")
+            git(repo, "add", ".")
+            git(repo, "commit", "-q", "-m", "other")
+            git(repo, "merge", "-q", "--no-ff", "feature", "-m", "merge feature")
+
             sha = git(repo, "rev-parse", "HEAD")
             tree = git(repo, "rev-parse", "HEAD^{tree}")
             anchor = ["--repo", str(repo), "--branch", "main"]
@@ -294,6 +404,7 @@ class LedgerIntegrityTests(unittest.TestCase):
                 consumed_seq=1,
                 result_tree_sha=tree,
                 merge_commit_sha=sha,
+                head_sha=head,
             )
             good = root / "events.jsonl"
             good.write_bytes(builder.text.encode("utf-8"))

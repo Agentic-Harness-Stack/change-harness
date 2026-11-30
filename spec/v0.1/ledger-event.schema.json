@@ -2,10 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://changeharness.dev/spec/v0.1/ledger-event.schema.json",
   "title": "Ledger Event v0.1",
-  "description": "One hash-chained event appended to ledger/events.jsonl by gate/github/merge_pr.mjs. The type-specific fields are required by the allOf rules below.",
+  "description": "One hash-chained event appended to ledger/events.jsonl by gate/github/merge_pr.mjs. The type-specific fields are required by the allOf rules below. `signature` is optional for now because the ledger branch still holds unsigned legacy events; when present it must name a real algorithm and key, and check_ledger_text re-validates the shape. Making it mandatory requires a root-pinned ledger verification key and a legacy migration, tracked as a follow-up.",
   "type": "object",
   "additionalProperties": false,
-  "description": "One hash-chained event appended to ledger/events.jsonl by gate/github/merge_pr.mjs. The type-specific fields are required by the allOf rules below. `signature` is optional for now because the ledger branch still holds unsigned legacy events; when present it must name a real algorithm and key, and check_ledger_text re-validates the shape. Making it mandatory requires a root-pinned ledger verification key and a legacy migration, tracked as a follow-up.",
   "required": [
     "schema",
     "seq",
@@ -23,42 +22,151 @@
     "state"
   ],
   "properties": {
-    "schema": {"const": "change-harness/ledger-event/v0.1"},
-    "seq": {"type": "integer", "minimum": 1},
-    "prev": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
-    "type": {"enum": ["CONSUMED", "MERGED", "FAILED"]},
-    "state": {"enum": ["CONSUMED", "MERGED", "FAILED"]},
-    "repo": {"type": "string", "minLength": 1},
-    "pr": {"type": "integer", "minimum": 1},
-    "permit_id": {"type": "string", "minLength": 1},
-    "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "result_tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "report_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
-    "evidence_bundle_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
-    "at": {"type": "string", "format": "date-time"},
-    "consumed_seq": {"type": "integer", "minimum": 1},
-    "merge_commit_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "reason": {"type": "string", "minLength": 1},
+    "schema": {
+      "const": "change-harness/ledger-event/v0.1"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "prev": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "type": {
+      "enum": [
+        "CONSUMED",
+        "MERGED",
+        "FAILED"
+      ]
+    },
+    "state": {
+      "enum": [
+        "CONSUMED",
+        "MERGED",
+        "FAILED"
+      ]
+    },
+    "repo": {
+      "type": "string",
+      "minLength": 1
+    },
+    "pr": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "permit_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "base_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "head_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "result_tree_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "report_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "evidence_bundle_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "consumed_seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "merge_commit_sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1
+    },
     "signature": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["key_id", "alg", "sig"],
+      "required": [
+        "key_id",
+        "alg",
+        "sig"
+      ],
       "properties": {
-        "key_id": {"type": "string", "minLength": 1},
-        "alg": {"enum": ["ed25519", "ecdsa-sha256", "rsa-sha256"]},
-        "sig": {"type": "string", "minLength": 1}
+        "key_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alg": {
+          "enum": [
+            "ed25519",
+            "ecdsa-sha256",
+            "rsa-sha256"
+          ]
+        },
+        "sig": {
+          "type": "string",
+          "minLength": 1
+        }
       }
+    },
+    "merge_style": {
+      "type": "string",
+      "enum": [
+        "merge",
+        "squash",
+        "rebase"
+      ],
+      "description": "How the forge turned the reviewed head into the commit on the branch. A two-parent commit is verified against its second parent and needs this only for audit; a single-parent commit must state squash or rebase, because the reviewed head cannot be proven to be related to it from local git facts."
     }
   },
   "allOf": [
     {
-      "if": {"properties": {"type": {"const": "MERGED"}}, "required": ["type"]},
-      "then": {"required": ["consumed_seq", "merge_commit_sha"]}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "MERGED"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "consumed_seq",
+          "merge_commit_sha"
+        ]
+      }
     },
     {
-      "if": {"properties": {"type": {"const": "FAILED"}}, "required": ["type"]},
-      "then": {"required": ["consumed_seq", "reason"]}
+      "if": {
+        "properties": {
+          "type": {
+            "const": "FAILED"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "then": {
+        "required": [
+          "consumed_seq",
+          "reason"
+        ]
+      }
     }
   ]
 }
