@@ -12,8 +12,8 @@ The tests are written at the contract level:
   field for field;
 * from a directory with no repository marker both commands exit non-zero and
   name what is missing;
-* ``--root`` is accepted by both and still refuses a directory without a
-  marker.
+* ``--root`` is accepted by both; a typed path is an instruction, so it needs
+  no marker (the marker rule guards the implicit search only).
 
 ``test_mutation_*``-style assertions are deliberately concrete (exact dict
 equality, exact exit codes): if ``resolve_root`` is changed to return its
@@ -21,6 +21,8 @@ starting directory, the nested-equals-root test goes red.
 """
 
 from __future__ import annotations
+
+import shutil
 
 import contextlib
 import io
@@ -48,6 +50,8 @@ def make_module_repo(root: Path) -> Path:
     (root / "scripts" / "tools" / "x.py").write_text("print(1)\n", encoding="utf-8")
     (root / "docs" / "a.md").write_text("# a\n", encoding="utf-8")
     (root / "deploy" / "k8s" / "d.yaml").write_text("a: 1\n", encoding="utf-8")
+    if shutil.which("git") is None:
+        raise unittest.SkipTest("git is required to build a repository fixture")
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
     return root
 
