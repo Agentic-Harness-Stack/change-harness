@@ -349,13 +349,42 @@ def _load_schema(schema_path: Path) -> dict[str, Any]:
 
 
 def find_schema() -> Path:
-    """Locate ``spec/v0.1/policy-profile.schema.json`` next to the package.
+    """Locate ``spec/v0.1/policy-profile.schema.json`` and prove it is there.
 
-    The installed layout puts ``spec`` beside ``src``; the wheel layout lets the
-    caller pass ``--schema`` instead of guessing.
+    Two layouts ship the schema and they differ by one level:
+
+    * a checkout keeps it beside ``src`` — ``<repo>/spec/v0.1/...``, which is
+      ``parents[2]`` from this module;
+    * an install puts it beside *sysconfig's data dir* — ``<prefix>/share/
+      change-harness/spec/v0.1/...`` (see ``[tool.setuptools.data-files]``).
+
+    ``parents[2]`` alone silently resolves to ``<prefix>/Lib`` once installed,
+    so the installed case is looked up explicitly instead of guessed. When
+    neither exists the caller gets the same "cannot read policy schema" error
+    it would get from a bad ``--schema``, naming every path that was tried.
     """
     package_root = Path(__file__).resolve().parents[2]
-    return package_root / "spec" / "v0.1" / POLICY_SCHEMA_FILE
+    tried: list[Path] = []
+    checkout = package_root / "spec" / "v0.1" / POLICY_SCHEMA_FILE
+    tried.append(checkout)
+    if checkout.is_file():
+        return checkout
+    try:
+        import sysconfig
+
+        data_prefix = Path(sysconfig.get_path("data"))
+    except (ImportError, KeyError):
+        data_prefix = None
+    if data_prefix is not None:
+        installed = data_prefix / "share" / "change-harness" / "spec" / "v0.1" / POLICY_SCHEMA_FILE
+        tried.append(installed)
+        if installed.is_file():
+            return installed
+    raise RootPolicyError(
+        "policy schema not found; looked in "
+        + ", ".join(str(path) for path in tried)
+        + "; pass --schema to name it"
+    )
 
 
 def _schema_errors(
@@ -399,6 +428,15 @@ def _schema_errors(
             "$id",
             "$defs",
         }
+        if unsupported and where != path:
+            # Top-level metadata ($comment, $title synonyms, ...) is ignored, but a
+            # keyword this validator does not implement inside a subschema would
+            # silently weaken the check (e.g. `pattern` dropped = any string
+            # accepted). Fail loudly instead: --schema takes any file.
+            raise RootPolicyError(
+                f"policy schema {where}: unsupported keyword(s) "
+                + ", ".join(sorted(unsupported))
+            )
         del unsupported  # top-level metadata; sub-schemas only use known keys
 
         if "oneOf" in node:

@@ -184,6 +184,54 @@ class DraftPolicyTests(unittest.TestCase):
             with self.assertRaises(root_policy.RootPolicyError):
                 root_policy.draft_policy(repo, default_risk="R9")
 
+    def test_find_schema_prefers_checkout_and_refuses_a_missing_file(self) -> None:
+        """Both layouts are tried, and neither existing must not be a silent pass.
+
+        The installed layout is the one CI never exercises: ``parents[2]`` points
+        at ``<prefix>/Lib`` there, while the schema ships to ``<prefix>/share``.
+        Rather than fake a venv, this pins the two properties that make the
+        lookup honest: a real file on disk wins, and nothing on disk is an error.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checkout = root / "spec" / "v0.1" / root_policy.POLICY_SCHEMA_FILE
+            checkout.parent.mkdir(parents=True)
+            checkout.write_text("{}\n", encoding="utf-8")
+            original = root_policy.__file__
+            root_policy.__file__ = str(root / "src" / "change_harness" / "root_policy.py")
+            try:
+                self.assertEqual(root_policy.find_schema(), checkout)
+                checkout.unlink()
+                with self.assertRaises(root_policy.RootPolicyError) as raised:
+                    root_policy.find_schema()
+            finally:
+                root_policy.__file__ = original
+            message = str(raised.exception)
+            self.assertIn("policy schema not found", message)
+            self.assertIn("--schema", message)
+            self.assertIn(str(checkout), message)
+
+    def test_unsupported_schema_keyword_is_refused_not_ignored(self) -> None:
+        """A schema using a keyword this validator cannot honour must fail loudly.
+
+        Dropping an unknown keyword silently accepts whatever it was meant to
+        constrain, so ``--schema`` pointing at a stricter file would produce a
+        draft the adopter believes is validated and is not.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            schema = json.loads(root_policy.find_schema().read_text(encoding="utf-8"))
+            target = schema["properties"]["default_risk"]
+            target["pattern"] = "^R[0-9]$"
+            path = Path(tmp) / "schema.json"
+            path.write_text(json.dumps(schema), encoding="utf-8")
+            with tempfile.TemporaryDirectory() as tmp2:
+                repo = make_repo(Path(tmp2))
+                draft = root_policy.draft_policy(repo)
+                with self.assertRaises(root_policy.RootPolicyError) as raised:
+                    root_policy.validate_draft(draft.document, schema_path=path)
+            self.assertIn("unsupported keyword", str(raised.exception))
+            self.assertIn("pattern", str(raised.exception))
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
