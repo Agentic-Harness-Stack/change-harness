@@ -1048,8 +1048,18 @@ def _run_root_policy(args: argparse.Namespace) -> int:
             explicit=getattr(args, "root", None),
             required_for="ch root policy",
         )
+        # Where the flag points and whose listing makes the tiers are two
+        # questions. The second one is answered by the repository git records for
+        # it, so a draft taken from a nested module matches the repository's own.
+        _, scope = repo_root.drafter_scope(resolved_root)
+        if scope is None:
+            # Outside the module the container layout is the only name it has:
+            # `host/modules/payments` is reached by looking down from the host,
+            # which no upward walk can do.
+            scope = repo_root.sole_nested_module(resolved_root)
         draft = policy_module.draft_policy(
             resolved_root,
+            identity=scope,
             profile=args.profile,
             default_risk=args.default_risk or policy_module.DEFAULT_DEFAULT_RISK,
             output=args.out,
