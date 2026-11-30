@@ -66,6 +66,11 @@ def verify_anchors(
         if not all(isinstance(value, str) and value for value in (commit, tree)):
             errors.append(f"line {index} has an incomplete merge anchor")
             continue
+        if not isinstance(head, str) or not head:
+            # head_sha is a required schema field; a MERGED event whose anchor does
+            # not name the reviewed commit cannot be tied to anything.
+            errors.append(f"line {index} has no head_sha to bind to the merge")
+            continue
         if repo_name is not None and event.get("repo") != repo_name:
             errors.append(f"line {index} names a repository other than {repo_name}")
         exists = _git(git, repo, "cat-file", "-e", f"{commit}^{{commit}}", runner=runner)
@@ -80,7 +85,67 @@ def verify_anchors(
         )
         if getattr(reachable, "returncode", 1) != 0:
             errors.append(f"line {index} names a merge commit that is not on {branch}")
+        errors.extend(
+            _head_binding_errors(
+                index, event, git=git, repo=repo, runner=runner
+            )
+        )
     return errors
+
+
+def _head_binding_errors(index, event, *, git, repo, runner):
+    """Tie ``head_sha`` to the merge commit it is recorded against.
+
+    A MERGED event asserts that a specific reviewed commit became a specific commit on
+    the branch. Recording both shas is not the same as proving they are related: before
+    this check, an event could name any ``head_sha`` at all and still pass, because only
+    the merge commit and its tree were verified.
+
+    The verifiable relation depends on how the forge merged:
+
+    * A merge commit has two parents, and the second one is the head that was reviewed.
+      That is checkable, and it is what this requires.
+    * A squash or rebase produces a commit whose parent is the old branch tip; the
+      reviewed head is not reachable from it except through the PR's own records. No
+      local git fact can prove the relation, so the event must say so rather than be
+      silently accepted.
+
+    So the rule is: two-parent commits must name their second parent as ``head_sha``;
+    a single-parent commit must carry ``merge_style`` naming the non-merge style, which
+    records that the binding is unverifiable here instead of pretending it held.
+    """
+    commit = event["merge_commit_sha"]
+    head = event["head_sha"]
+    style = event.get("merge_style")
+
+    parents_out = _git(git, repo, "rev-list", "--parents", "-n", "1", commit,
+                      runner=runner)
+    if getattr(parents_out, "returncode", 1) != 0:
+        return [f"line {index} cannot read the parents of its merge commit"]
+    parents = (getattr(parents_out, "stdout", "") or "").split()[1:]
+
+    if len(parents) == 2:
+        if parents[1] != head:
+            return [
+                f"line {index} names head_sha {head[:12]}, but the merge commit's "
+                f"second parent is {parents[1][:12]}"
+            ]
+        return []
+
+    if style in ("squash", "rebase"):
+        head_exists = _git(git, repo, "cat-file", "-e", f"{head}^{{commit}}",
+                           runner=runner)
+        if getattr(head_exists, "returncode", 1) != 0:
+            return [
+                f"line {index} declares a {style} merge but head_sha {head[:12]} "
+                "is not a commit in the repository"
+            ]
+        return []
+
+    return [
+        f"line {index} has {len(parents)} parent(s), so head_sha cannot be checked "
+        "against them; a non-merge commit must name merge_style as squash or rebase"
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:
