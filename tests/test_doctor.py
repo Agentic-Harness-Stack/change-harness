@@ -886,11 +886,103 @@ class RootDeploymentChecksTests(unittest.TestCase):
         status, reason = self.module.check_live_root_identity(self.root)
         self.assertEqual(status, "PASS", reason)
 
+    def test_consumer_live_root_with_unfilled_placeholders_fails(self) -> None:
+        self.write("root/trustees.yaml", "id: REPLACE_WITH_YOUR_TRUSTEE_ID\n")
+        self.write("root/apps.yaml", "app_id: 123456\n")
+        self.write("root/authority.yaml", "root: REPLACE_WITH_YOUR_ROOT_PRINCIPAL\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("REPLACE_WITH_YOUR_TRUSTEE_ID", reason)
+
+    def test_consumer_live_root_with_digest_placeholder_fails(self) -> None:
+        for name in ("trustees.yaml", "apps.yaml", "authority.yaml"):
+            self.write(f"root/{name}", "id: filled\n")
+        self.write("root/gates.lock", "gate_scripts_digest: sha256:REPLACE_WITH_COMPUTED_DIGEST\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("sha256:REPLACE_WITH_COMPUTED_DIGEST", reason)
+
+    def test_consumer_live_root_placeholders_in_policy_and_lock_fail(self) -> None:
+        for name in ("trustees.yaml", "apps.yaml", "authority.yaml"):
+            self.write(f"root/{name}", "id: filled\n")
+        self.write("root/gates.lock", "root: REPLACE_WITH_ROOT_FINGERPRINT\n")
+        self.write("root/trust-policy.json", '{"root": "REPLACE_WITH_ROOT_FINGERPRINT"}\n')
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("gates.lock", reason)
+        self.assertIn("trust-policy.json", reason)
+
+    def test_consumer_live_root_fully_filled_passes(self) -> None:
+        for name in ("trustees.yaml", "apps.yaml", "authority.yaml"):
+            self.write(f"root/{name}", "id: filled\n")
+        self.write("root/gates.lock", f"gate_scripts_digest: sha256:{'a' * 64}\n")
+        fill = "sha256:" + "b" * 64
+        self.write("root/trust-policy.json", f'{{"root": "{fill}"}}\n')
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "PASS", reason)
+        self.assertIn("REPLACE_WITH_", reason)
+
     def test_self_hosted_tree_may_keep_its_live_identity(self) -> None:
         self.marker()
         self.write("root/apps.yaml", "app_id: 5871655\n")
         status, reason = self.module.check_live_root_identity(self.root)
         self.assertEqual(status, "PASS", reason)
+
+    def test_live_root_scope_covers_every_scaffolded_root_file(self) -> None:
+        """A file the scaffold copies with placeholders must be audited.
+
+        This is the #480 review blocker, pinned: `init_consumer_root.py` writes
+        seat-registry/standing-grants into root/ with markers in them, and
+        `docs/operations/consumer-root.md` lists them as consumer-supplied. A
+        file that is scaffolded but not audited is a tree that reports PASS
+        while still holding the scaffold.
+        """
+        scaffold_targets = set(self.module.LIVE_ROOT_NAMES)
+        init = REPO_ROOT / "scripts" / "init_consumer_root.py"
+        text = init.read_text(encoding="utf-8")
+        copied = set()
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith('"') and '": "root/' in stripped:
+                copied.add(stripped.split('": "root/', 1)[1].rstrip('",'))
+        self.assertTrue(copied, "could not read the scaffold targets")
+        # trust-policy.json is copied by onboard, not by init_consumer_root; it
+        # is audited anyway, so only a one-way containment is required here.
+        # A tree carries trust-policy.json (full) or lightweight-policy.json
+        # (lightweight), never both; being audited for either is enough.
+        missing = copied - scaffold_targets - {"lightweight-policy.json"}
+        self.assertEqual(missing, set(), f"scaffolded but not audited: {sorted(missing)}")
+
+    def test_consumer_live_root_with_an_unfilled_seat_file_fails(self) -> None:
+        for name in ("trustees.yaml", "apps.yaml", "authority.yaml"):
+            self.write(f"root/{name}", "id: filled\n")
+        self.write("root/gates.lock", f"gate_scripts_digest: sha256:{'a' * 64}\n")
+        self.write("root/trust-policy.json", f'{{"root": "sha256:{'b' * 64}"}}\n')
+        self.write("root/seat-registry.example.json", '{"issued_by": "filled"}\n')
+        self.write(
+            "root/standing-grants.example.json",
+            '{"issued_by": "REPLACE_WITH_YOUR_ROOT_KEY_ID"}\n',
+        )
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("standing-grants.example.json", reason)
+
+    def test_a_lightweight_tree_with_an_unfilled_policy_fails(self) -> None:
+        """The lightweight mode carries lightweight-policy.json, not trust-policy.json.
+
+        Auditing only the full-mode document would let a lightweight tree report
+        PASS with its policy still holding the scaffold's markers.
+        """
+        for name in ("trustees.yaml", "apps.yaml", "authority.yaml"):
+            self.write(f"root/{name}", "id: filled\n")
+        self.write("root/gates.lock", f"gate_scripts_digest: sha256:{'a' * 64}\n")
+        self.write(
+            "root/lightweight-policy.json",
+            '{"valid_until": "REPLACE_WITH_YYYY-MM-DD"}\n',
+        )
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("lightweight-policy.json", reason)
 
     def test_this_repository_passes_the_local_root_checks(self) -> None:
         for check in (

@@ -51,12 +51,19 @@ SELF_HOSTED_MARKER = "root/self-hosted.json"
 
 # The files a consumer fills after scaffolding. Ordered so the report reads in
 # the order the runbook asks for them.
+# Scope rule: everything the scaffold copies into root/ with placeholders in it.
+# Kept identical to scripts/doctor.py's LIVE_ROOT_NAMES so the audit stage and
+# the readiness check cannot disagree about what "the scaffold" means.
 PLACEHOLDER_FILES = (
     "root/trustees.yaml",
     "root/apps.yaml",
     "root/authority.yaml",
     "root/gates.lock",
     "root/trust-policy.json",
+    "root/seat-registry.example.json",
+    "root/standing-grants.example.json",
+    # A lightweight tree carries this instead of root/trust-policy.json.
+    "root/lightweight-policy.json",
 )
 
 # Policy documents that carry their own root signature as a sidecar bundle.
@@ -375,7 +382,12 @@ def stage_policy_bundle(root: Path, strict: bool) -> Stage:
 
 
 def stage_doctor(
-    root: Path, repo: str, strict: bool, *, deferred_profile: bool = False
+    root: Path,
+    repo: str,
+    strict: bool,
+    *,
+    deferred_profile: bool = False,
+    placeholders_expected: bool = False,
 ) -> tuple[Stage, bool]:
     """Run the local readiness checks ``ch doctor`` runs, off the network.
 
@@ -390,6 +402,16 @@ def stage_doctor(
     check, not a failure -- reporting it blocked would make the first command a
     new adopter runs fail on the work the same command just promised to do.
     A profile that exists is always checked for real, deferred or not.
+
+    ``placeholders_expected`` is the other half of the same promise. A tree
+    whose root files are still exactly the scaffold -- either because this run
+    wrote them or because nobody has filled them yet -- has open placeholders
+    as its *state*, not as a defect: the ``placeholders`` stage names every one
+    of them and the profile stage has already reported its own. Failing here
+    would turn `ch onboard --apply`, the first command a new user runs, into a
+    red run that says nothing the earlier stages did not. The moment anyone
+    fills one, the audit stops being "the scaffold as shipped" and every open
+    token is a real FAIL again.
     """
     module = _load_script("doctor")
     target = profile_path(root)
@@ -424,6 +446,19 @@ def stage_doctor(
     failures = [c for c in checks if str(c.get("status")) == "FAIL"]
     if failures:
         detail = "; ".join(f"{c['name']}: {c['reason']}" for c in failures)
+        if placeholders_expected and all(
+            "unfilled scaffold placeholders" in str(c.get("reason")) for c in failures
+        ):
+            return (
+                Stage(
+                    "readiness",
+                    "deferred",
+                    "the root is still the unfilled scaffold; fill its "
+                    "placeholders, then `ch doctor` must pass before "
+                    "deploying: " + detail,
+                ),
+                False,
+            )
         return Stage("readiness", "blocked", f"local readiness FAIL: {detail}"), True
     return (
         Stage(
@@ -484,9 +519,18 @@ def run(
     deferred_profile = (not apply) and profile_stage is not None and (
         profile_stage.action == "planned"
     )
+    # The audit stage counts the open tokens in the five live root files. A
+    # filled tree reports "no placeholders remain"; a tree that never got past
+    # the scaffold reports one open token per marker the template shipped.
+    placeholders_stage = next((s for s in stages if s.name == "placeholders"), None)
+    placeholders_expected = bool(placeholders_stage) and placeholders_stage.action == "planned"
     try:
         readiness, failed = stage_doctor(
-            root, repo, strict, deferred_profile=deferred_profile
+            root,
+            repo,
+            strict,
+            deferred_profile=deferred_profile,
+            placeholders_expected=placeholders_expected,
         )
     except OnboardError as exc:  # pragma: no cover - script load failure only
         errors.append(str(exc))

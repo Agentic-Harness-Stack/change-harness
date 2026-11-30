@@ -154,9 +154,14 @@ class OnboardCliTests(unittest.TestCase):
         self.assertEqual(files(self.root), SCAFFOLDED)
         self.assertEqual(self.stage(applied, "root-scaffold")["action"], "applied")
         self.assertEqual(self.stage(applied, "profile")["action"], "applied")
-        # The readiness stage runs the doctor's local layer and passes.
-        self.assertEqual(self.stage(applied, "readiness")["action"], "satisfied")
-        self.assertIn("local readiness PASS", self.stage(applied, "readiness")["detail"])
+        # The readiness stage runs the doctor's local layer. A tree this run
+        # just scaffolded still holds the placeholders --apply planted, so the
+        # FAIL is reported as deferred, not blocked: the placeholders stage
+        # already names them and the run must not go red on its own output.
+        readiness = self.stage(applied, "readiness")
+        self.assertEqual(readiness["action"], "deferred")
+        self.assertIn("still the unfilled scaffold", readiness["detail"])
+        self.assertIn("gates.lock", readiness["detail"])
         # The policy the runbook tells the adopter to sign is written by the
         # apply, so step 6 never starts from a file that does not exist.
         self.assertTrue((self.root / "root" / "trust-policy.json").is_file())
@@ -200,6 +205,34 @@ class OnboardCliTests(unittest.TestCase):
         again = self.document(self.onboard("--apply", "--json"))
         self.assertEqual(again["written"], [], "a re-apply on a done tree writes nothing")
         self.assertEqual(target.read_text(encoding="utf-8"), '{"filled": true}\n')
+
+    # -- a filled tree passes readiness for real --------------------------
+    def test_filled_tree_passes_local_readiness(self) -> None:
+        self.document(self.onboard("--apply", "--json"))
+        subprocess.run([sys.executable, str(CASES), "fill", str(self.root)], check=True)
+        document = self.document(self.onboard("--json"))
+        readiness = self.stage(document, "readiness")
+        self.assertEqual(readiness["action"], "satisfied", readiness["detail"])
+        self.assertIn("local readiness PASS", readiness["detail"])
+
+    # -- a tree the user broke is still FAIL, not deferred ----------------
+    def test_unfilled_root_in_a_reused_tree_blocks_readiness(self) -> None:
+        self.document(self.onboard("--apply", "--json"))
+        subprocess.run([sys.executable, str(CASES), "fill", str(self.root)], check=True)
+        # Someone hand-edited gates.lock and left one digest as a placeholder
+        # again. Every other root file is filled, so this is no longer "the
+        # scaffold as shipped": it is a half-filled tree and must be a FAIL.
+        lock = self.root / "root" / "gates.lock"
+        lock.write_text(
+            lock.read_text(encoding="utf-8")
+            + "pins:\n  gate_scripts_digest: sha256:REPLACE_WITH_COMPUTED_DIGEST\n",
+            encoding="utf-8",
+        )
+        process = self.onboard("--json")
+        document = self.document_with(1, process)
+        readiness = self.stage(document, "readiness")
+        self.assertEqual(readiness["action"], "blocked", readiness["detail"])
+        self.assertIn("gates.lock", readiness["detail"])
 
     # -- a half-scaffolded tree is completed, never overwritten -----------
     def test_partial_scaffold_is_completed_without_clobbering(self) -> None:
