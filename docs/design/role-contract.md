@@ -30,7 +30,7 @@ Quorum and routing are **reviewer-only**.
 | R3 | 2 independent reviewers | root authority via signed standing grant; per-change root only for C0-critical |
 | C0 | 0 | root approval; never auto-merge |
 
-R1 deliberately does **not** claim pairwise/strong independence: one registered reviewer cannot prove that it is not the author, and author identity is out of scope. R1 is a **conditional risk acceptance**: tests-only scope, one registered reviewer, hidden/verification, and full audit; R2 requires two reviewers before expansion. Hidden/verification reduce test bypass and code-quality risk, but they do not prevent a same operator from controlling the author and reviewer. Strong independence starts at R2, where two reviewers must differ in principal, seat, credential, and trust domain. Vendor, model-family, framework, and context claims are provenance-aware: a provider- or gateway-signed claim may count as supporting evidence, a framework-signed claim counts only when the framework is a trusted dependency, and a self-reported or unknown claim does not establish independence. A model or framework claim never relaxes the principal/seat/credential/trust-domain tuple.
+R1 deliberately does **not** claim pairwise/strong independence: one registered reviewer cannot prove that it is not the author, and author identity is out of scope. R1 is a **conditional risk acceptance**: tests-only scope, one registered reviewer, hidden/verification, and full audit; R2 requires two reviewers before expansion. Hidden/verification reduce test bypass and code-quality risk, but they do not prevent a same operator from controlling the author and reviewer. Strong independence starts at R2, where two reviewers must occupy different seats. On top of that, `_distinct_conflict` can require that accepted reviewers differ in vendor, model family, framework and context, each governed by its own `require_distinct_*` policy flag. Credential and trust domain are **not** checked, because `Attestation` carries no such fields: a claim that two reviewers hold different credentials or live in different trust domains cannot currently be verified by this gate. Every one of these claims is self-reported at attestation time, so distinctness here means "the claims differ", not "independent judgments were proven".
 
 There is no author-framework inequality requirement. The author's identity, vendor, model, framework, and context are not read by admission.
 
@@ -56,7 +56,7 @@ When evidence or review fails, the gate reports reasons on the PR check/comment.
 
 1. The change is untrusted; author identity, vendor, model, framework, and context are not admission inputs.
 2. A reviewer may not merge the change it reviewed.
-3. Reviewer independence is a machine-checked tuple among reviewers (principal, seat, credential, trust domain), not a label; model/framework claims are provenance-aware.
+3. Reviewer independence is machine-checked on the fields the attestation actually carries: distinct seat names within a quorum, plus the vendor, model-family, framework and context fields that `_distinct_conflict` compares. There are no credential or trust-domain fields on `Attestation`, so those dimensions are **not** checked; a deployment that needs them must supply them outside admission.
 4. Self-review prevention is out of scope; a deployment that requires it must add a separate org policy with author identity.
 5. A permit binds the exact base/head/tree/evidence/policy and is consumed before merge.
 6. Missing, stale, or ambiguous evidence fails closed.
