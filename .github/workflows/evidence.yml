@@ -2,6 +2,11 @@ name: evidence
 
 on:
   pull_request:
+    # A pull request that only touches prose cannot change what the suite
+    # measures, so the evidence run would produce the same artifact twice.
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
 
 concurrency:
   group: evidence-${{ github.event.pull_request.number }}
