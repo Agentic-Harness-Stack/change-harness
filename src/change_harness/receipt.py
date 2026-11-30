@@ -13,6 +13,7 @@ cannot be read is a receipt that does not verify.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -33,6 +34,7 @@ REQUIRED_FIELDS = (
     "state",
     "previous_receipt",
     "signatures",
+    "permit_bundle_digest",
     "recorded_at",
 )
 
@@ -40,10 +42,10 @@ OPTIONAL_FIELDS = (
     "merge_commit_sha",
     "policy_digest",
     "evidence_bundle_digest",
+    "signed_payload_digest",
 )
 
-SIGNATURE_REQUIRED = ("key_id", "alg", "sig")
-SIGNATURE_ALGORITHMS = ("ed25519", "ecdsa-sha256", "rsa-sha256")
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 _SHA1_HEX = re.compile(r"^[0-9a-f]{40}$")
 _REPO = re.compile(r"^[^/]+/[^/]+$")
@@ -111,38 +113,50 @@ def shape_errors(receipt: Any) -> list[str]:
             errors.append("previous_receipt must be null or a non-empty string")
 
     errors.extend(_signature_errors(receipt.get("signatures")))
+    errors.extend(
+        _digest_errors(
+            "permit_bundle_digest",
+            receipt.get("permit_bundle_digest"),
+            required=True,
+        )
+    )
+    errors.extend(
+        _digest_errors(
+            "signed_payload_digest",
+            receipt.get("signed_payload_digest"),
+            required=False,
+        )
+    )
     return errors
 
 
 def _signature_errors(signatures: Any) -> list[str]:
+    """Embedded signatures are not a trust input, so they must be absent.
+
+    `merge-permit.schema.json` pins the same array to `const: []`: an in-band
+    signature such as `alg=none` must never be mistaken for verification. A receipt
+    that carried a signature would invite exactly that reading, so a non-empty array
+    is a failure rather than a stronger receipt.
+    """
+
     if signatures is None:
         return []
     if not isinstance(signatures, list):
         return ["signatures must be a list"]
-    if not signatures:
-        return ["signatures must contain at least one signature"]
-    errors: list[str] = []
-    for index, entry in enumerate(signatures):
-        if not isinstance(entry, dict):
-            errors.append(f"signatures[{index}] must be an object")
-            continue
-        for field in SIGNATURE_REQUIRED:
-            if field not in entry:
-                errors.append(f"signatures[{index}] missing {field!r}")
-        unknown = sorted(set(entry) - set(SIGNATURE_REQUIRED))
-        for field in unknown:
-            errors.append(f"signatures[{index}] unexpected field {field!r}")
-        alg = entry.get("alg")
-        if alg is not None and alg not in SIGNATURE_ALGORITHMS:
-            errors.append(
-                f"signatures[{index}].alg must be one of {SIGNATURE_ALGORITHMS}, "
-                f"got {alg!r}"
-            )
-        for field in ("key_id", "sig"):
-            value = entry.get(field)
-            if value is not None and (not isinstance(value, str) or not value):
-                errors.append(f"signatures[{index}].{field} must be a non-empty string")
-    return errors
+    if signatures:
+        return [
+            "signatures must be empty; a detached bundle is the only trust input "
+            f"(got {len(signatures)} embedded signature(s))"
+        ]
+    return []
+
+
+def _digest_errors(field: str, value: Any, *, required: bool) -> list[str]:
+    if value is None:
+        return [f"missing required field {field!r}"] if required else []
+    if not isinstance(value, str) or not _DIGEST_RE.match(value):
+        return [f"{field} must be sha256:<64 hex>, got {value!r}"]
+    return []
 
 
 def chain_errors(receipts: list[dict[str, Any]]) -> list[str]:
@@ -185,3 +199,119 @@ def chain_errors(receipts: list[dict[str, Any]]) -> list[str]:
             )
 
     return errors
+
+
+def build_receipt(
+    permit: dict[str, Any],
+    *,
+    merge_commit_sha: str,
+    landed_tree_sha: str | None = None,
+    recorded_at: str | None = None,
+    previous_receipt: str | None = None,
+    permit_bundle_digest: str | None = None,
+    signed_payload_digest: str | None = None,
+    strict: bool = True,
+) -> dict[str, Any]:
+    """Assemble a receipt describing what actually landed.
+
+    The permit is the authority: it names the change, the repository, the base and
+    head, and the digests of the policy and evidence that were judged. The merge is
+    the fact: it names the commit and the tree that ended up on the branch. A receipt
+    is the two together, which is what makes it answerable months later - the permit
+    alone cannot say what landed, and the merge alone cannot say who allowed it.
+
+    `landed_tree_sha` is a parameter rather than being read from the permit because
+    the whole failure this product exists to prevent is the approved commit differing
+    from the landed tree. Defaulting it to the permit's value would assume away the
+    question; requiring the caller to pass what the forge reported keeps them
+    separate, and the mismatch then shows up as two different values in the receipt.
+
+    Nothing here signs, and nothing here may embed a signature: the receipt names the
+    detached bundle it relies on through `permit_bundle_digest` instead. That is the
+    same division `build_permit` makes - the permit is signed out of band, and its
+    `signatures` array stays empty - so an agent that assembles a receipt still cannot
+    make one authoritative. Whoever holds the key decides that.
+
+    `strict=False` is for the window where the trust model is still being settled:
+    the receipt is returned with its shape errors attached instead of raising, so a
+    caller can inspect the object without a decision being made on its behalf.
+    """
+
+    if not isinstance(permit, dict):
+        raise ValueError("permit must be a mapping")
+
+    required = ("permit_id", "change_id", "repo", "base_sha", "head_sha")
+    missing = [name for name in required if not permit.get(name)]
+    if missing:
+        raise ValueError(f"permit is missing {', '.join(missing)}")
+
+    if not isinstance(merge_commit_sha, str) or not _SHA1_HEX.match(merge_commit_sha):
+        raise ValueError("merge_commit_sha must be 40 lowercase hex characters")
+
+    tree = landed_tree_sha if landed_tree_sha is not None else permit.get("result_tree_sha")
+    if not isinstance(tree, str) or not _SHA1_HEX.match(tree):
+        raise ValueError(
+            "landed_tree_sha must be given explicitly when the permit has no "
+            "result_tree_sha; the landed tree must not be assumed to equal the permit"
+        )
+
+    timestamp = recorded_at or _utc_now()
+
+    receipt: dict[str, Any] = {
+        "schema": SCHEMA_ID,
+        "receipt_id": _receipt_id(permit, merge_commit_sha),
+        "permit_id": str(permit["permit_id"]),
+        "repo": str(permit["repo"]),
+        "change_id": str(permit["change_id"]),
+        "base_sha": str(permit["base_sha"]),
+        "head_sha": str(permit["head_sha"]),
+        "landed_tree_sha": tree,
+        "state": "MERGED",
+        "merge_commit_sha": merge_commit_sha,
+        "recorded_at": timestamp,
+        "previous_receipt": previous_receipt,
+        # Always empty: an embedded signature would be an in-band trust claim, which
+        # the permit schema already refuses for the same reason.
+        "signatures": [],
+    }
+
+    if permit_bundle_digest is not None:
+        receipt["permit_bundle_digest"] = permit_bundle_digest
+    if signed_payload_digest is not None:
+        receipt["signed_payload_digest"] = signed_payload_digest
+
+    for field in ("policy_digest", "evidence_bundle_digest"):
+        value = permit.get(field)
+        if isinstance(value, str) and value:
+            receipt[field] = value
+
+    errors = shape_errors(receipt)
+    if errors and strict:
+        raise ValueError("built receipt does not match the schema: " + "; ".join(errors))
+    if errors:
+        # Not a silent pass: the caller receives the reasons, so a receipt that only
+        # fails on the signature rule can be handled differently from a broken one.
+        receipt["_shape_errors"] = errors
+    return receipt
+
+
+def _receipt_id(permit: dict[str, Any], merge_commit_sha: str) -> str:
+    """A stable id derived from the two things a receipt is about.
+
+    Deterministic rather than random: issuing the same receipt twice from the same
+    permit and merge produces the same id, so a retried write cannot create a second
+    entry that looks like a different event.
+    """
+
+    material = {
+        "permit_id": str(permit["permit_id"]),
+        "merge_commit_sha": merge_commit_sha,
+    }
+    encoded = json.dumps(material, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return "rcpt_" + hashlib.sha256(encoded).hexdigest()[:32]
+
+
+def _utc_now() -> str:
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

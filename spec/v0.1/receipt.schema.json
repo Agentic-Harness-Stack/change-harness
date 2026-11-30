@@ -4,7 +4,7 @@
   "title": "Merge Receipt v0.1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "receipt_id", "permit_id", "repo", "change_id", "base_sha", "head_sha", "landed_tree_sha", "state", "previous_receipt", "signatures", "recorded_at"],
+  "required": ["schema", "receipt_id", "permit_id", "repo", "change_id", "base_sha", "head_sha", "landed_tree_sha", "state", "previous_receipt", "signatures", "permit_bundle_digest", "recorded_at"],
   "properties": {
     "schema": {"const": "change-harness/receipt/v0.1"},
     "receipt_id": {"type": "string", "minLength": 1},
@@ -22,17 +22,18 @@
     "previous_receipt": {"type": ["string", "null"]},
     "signatures": {
       "type": "array",
-      "minItems": 1,
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["key_id", "alg", "sig"],
-        "properties": {
-          "key_id": {"type": "string"},
-          "alg": {"type": "string"},
-          "sig": {"type": "string"}
-        }
-      }
+      "const": [],
+      "description": "Embedded signatures are NOT a trust input. Trust comes only from the detached cosign bundle over the permit, verified by cli.py / permit_verify.py; nothing here reads this array. It MUST be empty so an in-band signature (for example alg=none) can never be mistaken for verification. This mirrors merge-permit.schema.json."
+    },
+    "permit_bundle_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest of the detached cosign bundle over the permit this receipt describes. A receipt with no signature of its own must name the signature it relies on, or it is a bare JSON object claiming a signature exists somewhere."
+    },
+    "signed_payload_digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Digest of the payload the bundle signs, so the receipt says what the signature covered and not only where it lives."
     }
   }
 }
