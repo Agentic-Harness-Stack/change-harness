@@ -310,3 +310,44 @@ Related: [verification profiles](../design/verification-profile.md),
 [trusted verifier](../design/trusted-verifier.md),
 [workflow boundary guard](workflow-boundaries.md),
 [bootstrap](bootstrap.md).
+
+## When a job fails, check the step before the code
+
+This host reaches `api.github.com` quickly and `github.com` slowly, sometimes taking
+several seconds to complete a handshake and occasionally failing outright. That
+asymmetry matters because `actions/checkout` is the only step that talks to
+`github.com`; everything after it uses the API or local files.
+
+So the first question about a red job is not "what did this change break" but "which
+step failed":
+
+| Failed step | Meaning | Action |
+|---|---|---|
+| `actions/checkout` | Transport. The runner could not fetch the tree. | Re-run. Do not change code. |
+| Any later step | The change, or the environment that step creates. | Read the log; it is about the code. |
+
+Two signals confirm the transport reading:
+
+- another job in the *same* run checked out successfully on the same runner;
+- the annotation reads `Connection timed out`, `Empty reply from server`, or
+  `RPC failed; curl 7`.
+
+A checkout failure proves nothing about the change, so treating it as a defect sends
+you looking for a bug that is not there. Equally, a later-step failure is not
+transport, and re-running it wastes a cycle - the distinction has to be made from the
+step name, every time.
+
+### Settings applied to the runner host
+
+`git` is configured for the `ghr` user with a longer tolerance, because the link is
+slow rather than absent:
+
+```
+http.retry          3      retry a dropped transfer
+http.lowSpeedTime   300    tolerate 5 minutes of slow throughput
+http.lowSpeedLimit  100    ...rather than the default cutoff
+http.postBuffer     524288000
+```
+
+These reduce how often a slow handshake becomes a hard failure. They do not make the
+link fast, and a checkout can still fail; when it does, re-run.
