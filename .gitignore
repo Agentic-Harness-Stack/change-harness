@@ -24,6 +24,9 @@ dist/
 build/
 *.egg-info/
 
+# Local scratch (untracked by design; never a tracked top-level directory)
+temp/
+
 # Editors and OS
 .vscode/
 .idea/
