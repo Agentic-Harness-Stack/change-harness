@@ -19,7 +19,14 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "live_pins.py"
 GATES = REPO / "root" / "gates.lock"
-KEYS = ("gate_scripts_digest", "gate_workflows_digest")
+# Directory pins: the groups --list-inputs returns, and what the fixture materialises
+# from that listing.
+DIRECTORY_KEYS = ("gate_scripts_digest", "gate_workflows_digest")
+# Single-file pins: a single file has no members, so --list-inputs does not report it
+# and the fixture has to create it explicitly.
+FILE_PINS = {"verifier_digest": "src/change_harness/verify.py"}
+# Every pin the tool computes: what a report must contain.
+KEYS = DIRECTORY_KEYS + tuple(FILE_PINS)
 FAKE = "sha256:" + "0" * 64
 _SHA256 = re.compile(r"^sha256:[0-9a-f]{64}$")
 
@@ -49,7 +56,7 @@ def pinned_paths() -> list[str]:
     groups = payload["groups"]
     assert isinstance(groups, dict)
     paths: list[str] = []
-    for key in KEYS:
+    for key in DIRECTORY_KEYS:
         paths.extend(groups[key]["files"])
     return paths
 
@@ -61,18 +68,34 @@ def make_tree(tmp: str, scripts_pin: str, workflows_pin: str) -> Path:
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("", encoding="utf-8")
+    for relative in FILE_PINS.values():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
     gates = root / "root" / "gates.lock"
     gates.parent.mkdir(parents=True, exist_ok=True)
-    write_pins(gates, scripts_pin, workflows_pin)
+    write_pins(gates, scripts_pin, workflows_pin)  # file pins default to FAKE
     return root
 
 
-def write_pins(path: Path, scripts_pin: str, workflows_pin: str) -> None:
-    path.write_text(
-        "epoch: 1\n  gate_scripts_digest: %s\n  gate_workflows_digest: %s\n"
-        % (scripts_pin, workflows_pin),
-        encoding="utf-8",
-    )
+def write_pins(
+    path: Path,
+    scripts_pin: str,
+    workflows_pin: str,
+    file_pins: dict[str, str] | None = None,
+) -> None:
+    """Write a gates.lock for the fixture.
+
+    `file_pins` carries the single-file pins. They default to FAKE, because most tests
+    want a tree whose pins are uniformly wrong and then look at the drift report. A
+    test that cares whether such a pin is *computable* passes the real value.
+    """
+    lines = ["epoch: 1",
+             "  gate_scripts_digest: %s" % scripts_pin,
+             "  gate_workflows_digest: %s" % workflows_pin]
+    for key, value in (file_pins or {k: FAKE for k in FILE_PINS}).items():
+        lines.append("  %s: %s" % (key, value))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 class LivePinsTests(unittest.TestCase):
@@ -86,7 +109,8 @@ class LivePinsTests(unittest.TestCase):
         result = report(REPO)
         self.assertEqual(
             set(result),
-            {"root", "ok", "declared", "expected", "drift", "missing", "input_counts"},
+            {"root", "ok", "declared", "expected", "drift", "missing",
+             "input_counts", "external_pins"},
         )
         for key in KEYS:
             self.assertIn(key, result["declared"])
@@ -111,7 +135,7 @@ class LivePinsTests(unittest.TestCase):
         payload = json.loads(first.stdout)
         groups = payload["groups"]
         total = 0
-        for key in KEYS:
+        for key in DIRECTORY_KEYS:
             self.assertEqual(len(groups[key]["files"]), groups[key]["count"])
             self.assertEqual(groups[key]["files"], sorted(set(groups[key]["files"])))
             total += groups[key]["count"]
@@ -135,10 +159,14 @@ class LivePinsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = make_tree(tmp, FAKE, FAKE)
             expected = report(root)["expected"]
+            # Every reported value must be enough to repair the tree, including the
+            # single-file pins: a report that names a pin but cannot fix it would be
+            # advice rather than a preflight.
             write_pins(
                 root / "root" / "gates.lock",
-                expected[KEYS[0]],
-                expected[KEYS[1]],
+                expected["gate_scripts_digest"],
+                expected["gate_workflows_digest"],
+                {key: expected[key] for key in FILE_PINS},
             )
             completed = run_tool(root, "--json")
             self.assertEqual(completed.returncode, 0, completed.stdout)
