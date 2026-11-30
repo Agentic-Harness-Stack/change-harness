@@ -342,7 +342,7 @@ with `workflow_dispatch` and passes the pair in that run's inputs.
 | New branch-write surface for an agent | none; the write is a dispatch, and the value is verified anyway | a new ref namespace, and the first place an agent with branch-write rights could try to place bytes |
 | New workflow file | none — the trigger is added to `verdict.yml` | none, but the ref needs a protection rule, a drift job, and a cleanup job |
 | Gate digest surface | one existing file (`GATE_WORKFLOW_FILES` already hashes `verdict.yml`) | new rule + new job = more pinned surface |
-| Who reads the bytes | the same workflow that consumes them, by the name § 4b already specified | a second reader, over `git show` |
+| Who reads the bytes | the same workflow that consumes them, by the name § 4 b) already specified | a second reader, over `git show` |
 | Failure mode | the dispatch itself | silent drift between ref content and PR head |
 
 The deciding fact is the first row. ADR 0013 § 2 says an approval an agent can
@@ -549,7 +549,7 @@ reassess with data on what the default actually catches.
    (policy + gates). The root approval's trust anchor is `gates.lock:schemas.public-key`
    only. Adding `root.public_key_digest` to `trust-policy.json` closes the asymmetry,
    but it requires re-signing the trust policy by root, which is itself the thing
-   being approved. Do it in the same PR as `#3`.
+   being approved. Do it in the same PR as §3.
 3. **Cosign is not installed on the owner's Windows machine.** `ch root sign`
    requires it. Step 4 above is a hard prerequisite; install pinned cosign before
    signing.
