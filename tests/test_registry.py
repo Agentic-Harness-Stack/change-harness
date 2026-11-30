@@ -54,12 +54,12 @@ def document(*bindings: dict[str, object], **extra: object) -> dict[str, object]
     return data
 
 
-def test_signature(payload: bytes) -> str:
+def _test_signature(payload: bytes) -> str:
     return "test-signature:" + hashlib.sha256(payload).hexdigest()
 
 
-def test_verifier(payload: bytes, signature: str) -> bool:
-    return signature == test_signature(payload)
+def _test_verifier(payload: bytes, signature: str) -> bool:
+    return signature == _test_signature(payload)
 
 
 def signed_document(
@@ -73,7 +73,7 @@ def signed_document(
         "key_id": key_id,
         "payload": base64.b64encode(payload).decode("ascii"),
         "digest": registry_digest(data),
-        "value": test_signature(payload),
+        "value": _test_signature(payload),
     }
     return data
 
@@ -343,7 +343,7 @@ class RegistrySignatureTests(unittest.TestCase):
 
         registry = verify_registry(
             data,
-            test_verifier,
+            _test_verifier,
             known_key_ids={"root-key"},
             expected_version=3,
             expected_epoch=7,
@@ -362,7 +362,7 @@ class RegistrySignatureTests(unittest.TestCase):
 
     def test_load_with_verifier_verifies_signature(self) -> None:
         path = self.write(signed_document(binding(key_id="seat-key"), key_id="root-key"))
-        registry = load_seat_registry(path, test_verifier, known_key_ids={"root-key"})
+        registry = load_seat_registry(path, _test_verifier, known_key_ids={"root-key"})
         self.assertTrue(registry.signature_verified)
 
     def test_load_without_verifier_is_metadata_only(self) -> None:
@@ -382,9 +382,9 @@ class RegistrySignatureTests(unittest.TestCase):
 
     def test_missing_signature_fails_verification(self) -> None:
         with self.assertRaises(SeatRegistryError):
-            verify_registry(document(binding()), test_verifier, known_key_ids={"root-key"})
+            verify_registry(document(binding()), _test_verifier, known_key_ids={"root-key"})
         with self.assertRaises(SeatRegistryError):
-            load_seat_registry(self.write(document(binding())), test_verifier)
+            load_seat_registry(self.write(document(binding())), _test_verifier)
 
     def test_wrong_signature_fails_verification(self) -> None:
         data = signed_document(binding(key_id="seat-key"), key_id="root-key")
@@ -395,47 +395,47 @@ class RegistrySignatureTests(unittest.TestCase):
         data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         data["bindings"][0]["vendor"] = "vendor-evil"  # type: ignore[index]
         with self.assertRaises(SeatRegistryError):
-            verify_registry(data, test_verifier)
+            verify_registry(data, _test_verifier)
 
     def test_tampered_signature_payload_fails_verification(self) -> None:
         data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         data[SIGNATURE_FIELD]["payload"] = base64.b64encode(b"other").decode("ascii")  # type: ignore[index]
         with self.assertRaises(SeatRegistryError):
-            verify_registry(data, test_verifier)
+            verify_registry(data, _test_verifier)
 
     def test_tampered_digest_fails_verification(self) -> None:
         data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         data[SIGNATURE_FIELD]["digest"] = "sha256:" + "0" * 64  # type: ignore[index]
         with self.assertRaises(SeatRegistryError):
-            verify_registry(data, test_verifier)
+            verify_registry(data, _test_verifier)
 
     def test_unknown_signature_key_id_fails(self) -> None:
         data = signed_document(binding(key_id="seat-key"), key_id="root-key")
         with self.assertRaises(SeatRegistryError):
-            verify_registry(data, test_verifier, known_key_ids={"other-key"})
+            verify_registry(data, _test_verifier, known_key_ids={"other-key"})
         with self.assertRaises(SeatRegistryError):
-            verify_registry(data, {"other-key": test_verifier})
+            verify_registry(data, {"other-key": _test_verifier})
 
     def test_verifier_mapping_selects_by_key_id(self) -> None:
         data = signed_document(binding(key_id="seat-key"), key_id="root-key")
-        registry = verify_registry(data, {"root-key": test_verifier})
+        registry = verify_registry(data, {"root-key": _test_verifier})
         self.assertTrue(registry.signature_verified)
 
     def test_version_and_epoch_mismatch_fails(self) -> None:
         data = signed_document(binding(key_id="seat-key"), key_id="root-key", version=2, epoch=5)
-        verify_registry(data, test_verifier, expected_version=2, expected_epoch=5)
+        verify_registry(data, _test_verifier, expected_version=2, expected_epoch=5)
         with self.assertRaises(SeatRegistryError):
-            verify_registry(data, test_verifier, expected_version=3)
+            verify_registry(data, _test_verifier, expected_version=3)
         with self.assertRaises(SeatRegistryError):
-            verify_registry(data, test_verifier, expected_epoch=6)
+            verify_registry(data, _test_verifier, expected_epoch=6)
         with self.assertRaises(SeatRegistryError):
-            verify_registry(data, test_verifier, expected_version=0)
+            verify_registry(data, _test_verifier, expected_version=0)
 
     def test_tampered_version_fails_even_with_matching_expectation(self) -> None:
         data = signed_document(binding(key_id="seat-key"), key_id="root-key", version=2)
         data["version"] = 3
         with self.assertRaises(SeatRegistryError):
-            verify_registry(data, test_verifier, expected_version=3)
+            verify_registry(data, _test_verifier, expected_version=3)
 
     def test_rejects_malformed_signature_envelope(self) -> None:
         good = signed_document(binding(key_id="seat-key"), key_id="root-key")
@@ -452,7 +452,7 @@ class RegistrySignatureTests(unittest.TestCase):
                 data = dict(good)
                 data[SIGNATURE_FIELD] = envelope
                 with self.assertRaises(SeatRegistryError):
-                    verify_registry(data, test_verifier)
+                    verify_registry(data, _test_verifier)
 
     def test_canonical_bytes_and_digest_exclude_signature(self) -> None:
         unsigned = document(binding(key_id="seat-key"), version=2, epoch=4)

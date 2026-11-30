@@ -168,7 +168,7 @@ def make_quorum_policy(required_seats: int = 1) -> QuorumPolicy:
     )
 
 
-def test_only_signature_verifier(attestation: Attestation) -> bool:
+def _test_only_signature_verifier(attestation: Attestation) -> bool:
     """Test-only trust port standing in for a real signature verifier."""
     return attestation.signature == TEST_SIGNATURE
 
@@ -371,7 +371,7 @@ class R1EndToEndTests(unittest.TestCase):
             attestations=(attestation,),
             quorum_policy=make_quorum_policy(1),
             registry=registry,
-            signature_verifier=test_only_signature_verifier,
+            signature_verifier=_test_only_signature_verifier,
             grant_verifier=None,
             now=NOW,
         )
@@ -470,7 +470,7 @@ class R1EndToEndTests(unittest.TestCase):
                     attestations=(attestation,),
                     quorum_policy=make_quorum_policy(1),
                     registry=registry,
-                    signature_verifier=test_only_signature_verifier,
+                    signature_verifier=_test_only_signature_verifier,
                     grant_verifier=None,
                     now=NOW,
                 )
@@ -562,7 +562,7 @@ class MissingInputTests(unittest.TestCase):
             attestations=(attestation,),
             quorum_policy=make_quorum_policy(1),
             registry=None,
-            signature_verifier=test_only_signature_verifier,
+            signature_verifier=_test_only_signature_verifier,
             grant_verifier=None,
             now=NOW,
         )
@@ -590,7 +590,7 @@ class MissingInputTests(unittest.TestCase):
             attestations=(attestation,),
             quorum_policy=make_quorum_policy(1),
             registry=registry,
-            signature_verifier=test_only_signature_verifier,
+            signature_verifier=_test_only_signature_verifier,
             grant_verifier=None,
             now=NOW,
         )
