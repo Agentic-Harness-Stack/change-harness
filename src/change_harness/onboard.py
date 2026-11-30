@@ -375,7 +375,12 @@ def stage_policy_bundle(root: Path, strict: bool) -> Stage:
 
 
 def stage_doctor(
-    root: Path, repo: str, strict: bool, *, deferred_profile: bool = False
+    root: Path,
+    repo: str,
+    strict: bool,
+    *,
+    deferred_profile: bool = False,
+    ignore_checks: Sequence[str] = (),
 ) -> tuple[Stage, bool]:
     """Run the local readiness checks ``ch doctor`` runs, off the network.
 
@@ -390,6 +395,12 @@ def stage_doctor(
     check, not a failure -- reporting it blocked would make the first command a
     new adopter runs fail on the work the same command just promised to do.
     A profile that exists is always checked for real, deferred or not.
+
+    ``ignore_checks`` names doctor checks the caller reports elsewhere. The run
+    passes the live-root check only when ``--apply`` just wrote scaffold that
+    nobody has filled in yet: that scaffold is the ``placeholders`` stage's own
+    finding (issue #478 makes ``ch doctor`` fail such a tree), so readiness does
+    not repeat it under a name that reads like an unrelated defect.
     """
     module = _load_script("doctor")
     target = profile_path(root)
@@ -421,10 +432,30 @@ def stage_doctor(
         for check in result.get("checks", [])
         if str(check.get("layer")) == "local"
     ]
-    failures = [c for c in checks if str(c.get("status")) == "FAIL"]
+    failures = [
+        c
+        for c in checks
+        if str(c.get("status")) == "FAIL"
+        and str(c.get("name")) not in ignore_checks
+    ]
     if failures:
         detail = "; ".join(f"{c['name']}: {c['reason']}" for c in failures)
         return Stage("readiness", "blocked", f"local readiness FAIL: {detail}"), True
+    # The layer status is doctor's word for what it ran. Once a check's finding
+    # is reported by another stage here, doctor's FAIL no longer describes this
+    # line, so it is recomputed rather than echoed.
+    reported = any(str(c.get("status")) == "FAIL" for c in checks)
+    if ignore_checks and reported:
+        status = "PASS"
+    if status != "PASS":
+        return (
+            Stage(
+                "readiness",
+                "blocked",
+                f"local readiness {status}: {_unreported(checks, ignore_checks)}",
+            ),
+            True,
+        )
     return (
         Stage(
             "readiness",
@@ -433,6 +464,15 @@ def stage_doctor(
             [_rel(target, root)],
         ),
         False,
+    )
+
+
+def _unreported(checks: Sequence[dict[str, Any]], skip: Sequence[str]) -> str:
+    """Describe the non-PASS states the ignored checks held, for the record."""
+    return "; ".join(
+        f"{c['name']} {c['status']} (reported by its own stage)"
+        for c in checks
+        if str(c.get("name")) in skip and str(c.get("status")) != "PASS"
     )
 
 
@@ -466,6 +506,17 @@ def run(
         }
     stages: list[Stage] = []
     errors: list[str] = []
+    # A live root that carried open placeholders before this run is an unfinished
+    # migration: readiness must keep failing it. Scaffold --apply writes into a
+    # tree with no live root yet is the ``placeholders`` stage's own finding.
+    dirty_live_root = (
+        apply
+        and any(
+            (root / relative).is_file() and placeholder_open(root / relative)
+            for relative in PLACEHOLDER_FILES
+        )
+    )
+    fresh_scaffold_files: set[str] = set()
     for factory in (
         lambda: stage_root_scaffold(root, apply),
         lambda: stage_profile(root, apply),
@@ -473,10 +524,23 @@ def run(
         lambda: stage_policy_bundle(root, strict),
     ):
         try:
-            stages.append(factory())
+            stage = factory()
         except OnboardError as exc:
             errors.append(str(exc))
             stages.append(Stage("stage", "blocked", str(exc)))
+            continue
+        stages.append(stage)
+        if (
+            apply
+            and not dirty_live_root
+            and stage.name == "root-scaffold"
+            and stage.action == "applied"
+        ):
+            fresh_scaffold_files = {
+                relative
+                for relative in stage.files
+                if relative in PLACEHOLDER_FILES and placeholder_open(root / relative)
+            }
     # A plan run whose profile stage announced ``planned`` will write the
     # profile on --apply; the readiness check must wait for that rather than
     # call the file's absence a failure. Any other state still fails loudly.
@@ -486,7 +550,11 @@ def run(
     )
     try:
         readiness, failed = stage_doctor(
-            root, repo, strict, deferred_profile=deferred_profile
+            root,
+            repo,
+            strict,
+            deferred_profile=deferred_profile,
+            ignore_checks=("live-root-identity",) if fresh_scaffold_files else (),
         )
     except OnboardError as exc:  # pragma: no cover - script load failure only
         errors.append(str(exc))

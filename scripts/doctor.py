@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -66,6 +67,12 @@ REQUIRED_RISKS = ("R0", "R1")
 SELF_HOSTED_SCHEMA = "change-harness/self-hosted-root/v0.1"
 TEMPLATE_GLOB = "*.example.*"
 FACTORY_IDENTITY_TOKENS = ("5871655", "5875157", "ralf003", "c6:6f:23", "Agentic-Harness-Stack")
+# Scaffolded (not yet finished) root files still carry these markers. A tree that
+# only ever ran `ch onboard --apply` -- and never filled anything in -- must not
+# read as a ready deployment, so a live root file holding a placeholder is a
+# FAIL, not a PASS. `sha256:REPLACE_WITH_COMPUTED_DIGEST` contains the same
+# prefix, so one token covers the digest placeholders too.
+PLACEHOLDER_TOKENS = ("REPLACE_WITH_",)
 
 PASS = "PASS"
 WARN = "WARN"
@@ -316,7 +323,37 @@ def check_live_root_identity(root: Path) -> tuple[str, str]:
         offenders.extend(f"{path.name}: {token}" for token in FACTORY_IDENTITY_TOKENS if token in text)
     if offenders:
         return FAIL, "live root inherits another deployment's identity: " + "; ".join(offenders)
-    return PASS, f"{len(live)} live root file(s) carry no factory App ids, trustee ids, or fingerprints"
+    placeholders = []
+    for path in live:
+        text = path.read_text(encoding="utf-8", errors="replace")
+        found = [
+            " ".join(token.split())
+            for token in sorted(set(_placeholder_tokens(text)))
+        ]
+        placeholders.extend(f"{path.name}: {token}" for token in found)
+    if placeholders:
+        return FAIL, (
+            "live root still has unfilled scaffold placeholders (fill or remove them "
+            "before deploying): " + "; ".join(placeholders)
+        )
+    return PASS, (
+        f"{len(live)} live root file(s) carry no factory App ids, trustee ids, "
+        "fingerprints, or REPLACE_WITH_ placeholders"
+    )
+
+
+def _placeholder_tokens(text: str) -> list[str]:
+    """Return every scaffold placeholder in ``text``, one spelling each.
+
+    A digest placeholder reads ``sha256:REPLACE_WITH_COMPUTED_DIGEST`` so the
+    reader can grep for exactly what the file says.
+    """
+    pattern = (
+        "(?:sha256:)?(?:"
+        + "|".join(re.escape(marker) for marker in PLACEHOLDER_TOKENS)
+        + ")[A-Za-z0-9_.-]*"
+    )
+    return re.findall(pattern, text)
 
 
 def _check_branch_policy(

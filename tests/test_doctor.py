@@ -886,6 +886,71 @@ class RootDeploymentChecksTests(unittest.TestCase):
         status, reason = self.module.check_live_root_identity(self.root)
         self.assertEqual(status, "PASS", reason)
 
+    def test_unfilled_scaffold_placeholders_fail(self) -> None:
+        """`ch onboard --apply` output that was never filled in is not a deployment.
+
+        Issue #478: 14 root/ REPLACE_WITH_* placeholders and 8
+        `sha256:REPLACE_WITH_COMPUTED_DIGEST` digests were left open, and
+        live-root-identity still reported PASS.
+        """
+        self.write(
+            "root/apps.yaml",
+            "schema: change-harness/apps/v0.1\napps:\n  - slug: my-bot\n"
+            "    app_id: REPLACE_WITH_YOUR_APP_ID\n    client_id: REPLACE_WITH_YOUR_CLIENT_ID\n",
+        )
+        self.write(
+            "root/trustees.yaml",
+            "schema: change-harness/root-trustees/v0.1\ntrustees:\n  - id: REPLACE_WITH_YOUR_TRUSTEE_ID\n",
+        )
+        self.write(
+            "root/authority.yaml",
+            "schema: change-harness/authority/v0.1\npolicy_digest: sha256:REPLACE_WITH_COMPUTED_DIGEST\n",
+        )
+
+        status, reason = self.module.check_live_root_identity(self.root)
+
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("unfilled", reason)
+        self.assertIn("REPLACE_WITH_YOUR_APP_ID", reason)
+        self.assertIn("apps.yaml", reason)
+        # The digest placeholder is the same defect class, not a factory identity.
+        self.assertIn("sha256:REPLACE_WITH_COMPUTED_DIGEST", reason)
+        self.assertNotIn("inherits another deployment's identity", reason)
+
+    def test_filled_scaffold_passes(self) -> None:
+        """The same scaffold with every placeholder resolved is a clean PASS."""
+        self.write(
+            "root/apps.yaml",
+            "schema: change-harness/apps/v0.1\napps:\n  - slug: my-bot\n"
+            "    app_id: 123456\n    client_id: Iv23liEXAMPLE\n",
+        )
+        self.write(
+            "root/trustees.yaml",
+            "schema: change-harness/root-trustees/v0.1\ntrustees:\n  - id: my-root\n"
+            '    fingerprint: "aa:bb:cc:dd"\n',
+        )
+        self.write(
+            "root/authority.yaml",
+            "schema: change-harness/authority/v0.1\n"
+            "policy_digest: sha256:0123456789abcdef0123456789abcdef\n",
+        )
+
+        status, reason = self.module.check_live_root_identity(self.root)
+
+        self.assertEqual(status, "PASS", reason)
+        self.assertIn("3 live root file(s)", reason)
+
+    def test_unfilled_digest_placeholder_alone_fails(self) -> None:
+        self.write(
+            "root/apps.yaml",
+            "app_id: 123456\ndigest: sha256:REPLACE_WITH_COMPUTED_DIGEST\n",
+        )
+
+        status, reason = self.module.check_live_root_identity(self.root)
+
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("sha256:REPLACE_WITH_COMPUTED_DIGEST", reason)
+
     def test_self_hosted_tree_may_keep_its_live_identity(self) -> None:
         self.marker()
         self.write("root/apps.yaml", "app_id: 5871655\n")

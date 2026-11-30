@@ -165,9 +165,11 @@ class OnboardCliTests(unittest.TestCase):
         self.assertIn("ch root sign", policy["detail"])
 
         snapshot = {name: (self.root / name).read_bytes() for name in SCAFFOLDED}
-        again = self.document(self.onboard("--apply", "--json"))
-        self.assertTrue(again["ok"], again["errors"])
+        # The second run finds the live root still unfilled, so readiness reports
+        # that FAIL (#478) while the run itself stays idempotent.
+        again = self.document_with(1, self.onboard("--apply", "--json"))
         self.assertEqual(again["written"], [], "a second apply must not write")
+        self.assertIn("live-root-identity", self.stage(again, "readiness")["detail"])
         self.assertEqual(self.stage(again, "root-scaffold")["action"], "satisfied")
         self.assertEqual(self.stage(again, "profile")["action"], "placeholders")
         # Byte-identical: the retry must not re-render the profile or the root.
@@ -176,7 +178,7 @@ class OnboardCliTests(unittest.TestCase):
         )
 
         # And plan mode after apply says it would write nothing as well.
-        plan = self.document(self.onboard("--json"))
+        plan = self.document_with(1, self.onboard("--json"))
         self.assertEqual(plan["would_write"], [])
         self.assertEqual(self.stage(plan, "root-scaffold")["action"], "satisfied")
         self.assertEqual(self.stage(plan, "profile")["action"], "placeholders")
@@ -197,9 +199,15 @@ class OnboardCliTests(unittest.TestCase):
         # mode -- which returns before any copy -- and stayed green even when
         # the overwrite guard was deleted.)
         target.write_text('{"filled": true}\n', encoding="utf-8")
-        again = self.document(self.onboard("--apply", "--json"))
+        # This tree's live root still holds the scaffold's open placeholders, so
+        # ``ch doctor`` fails it (issue #478) and readiness must keep saying so.
+        # A re-run is idempotent: it writes nothing and the filled file survives.
+        again = self.document_with(1, self.onboard("--apply", "--json"))
         self.assertEqual(again["written"], [], "a re-apply on a done tree writes nothing")
         self.assertEqual(target.read_text(encoding="utf-8"), '{"filled": true}\n')
+        readiness = self.stage(again, "readiness")
+        self.assertEqual(readiness["action"], "blocked")
+        self.assertIn("live-root-identity", readiness["detail"])
 
     # -- a half-scaffolded tree is completed, never overwritten -----------
     def test_partial_scaffold_is_completed_without_clobbering(self) -> None:
@@ -215,8 +223,10 @@ class OnboardCliTests(unittest.TestCase):
         (self.root / "root" / "seat-registry.example.json").unlink()
         (self.root / "root" / "standing-grants.example.json").unlink()
 
-        document = self.document(self.onboard("--apply", "--json"))
-        self.assertTrue(document["ok"], document["errors"])
+        # Completing the scaffold does not fill the other files' placeholders, so
+        # the live root stays unfinished and readiness keeps failing it (#478).
+        document = self.document_with(1, self.onboard("--apply", "--json"))
+        self.assertEqual(self.stage(document, "readiness")["action"], "blocked")
         self.assertEqual(self.stage(document, "root-scaffold")["action"], "applied")
         self.assertEqual(
             document["written"],
