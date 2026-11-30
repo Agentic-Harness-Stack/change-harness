@@ -1,4 +1,4 @@
-# ADR 0013: The C0 approval path 鈥?one signed file, two read sites, zero new capabilities
+# ADR 0013: The C0 approval path — one signed file, two read sites, zero new capabilities
 
 - **Status:** Accepted, 2026-11-28; implemented by PR #378 on main (`ec2036a`). The design below is the third revision.
 - **Classification of this change:** R3 (`docs/adr/**` plus `docs/adr/README.md`), **not C0**.
@@ -33,7 +33,7 @@ if permit.get("risk_class") == "C0":
 That is inside `verify_documents()` (`verify.py:323`). There is no branch, no
 lookup, no artifact parameter. **A correct root approval produces the identical
 error string as the absence of one.** This line has been there unchanged since
-the file was created (`f5eac29`), so this is not a regression 鈥?it is a stub
+the file was created (`f5eac29`), so this is not a regression — it is a stub
 that was never replaced with the check the design documents describe.
 
 `spec/README.md` already says so plainly, for `root-approval.schema.json`:
@@ -49,10 +49,10 @@ facts. What is missing is one function body and one `--root-approval` argument.
 | Piece | Where | State |
 |---|---|---|
 | Approval document schema | `spec/v0.1/root-approval.schema.json` | Complete, `additionalProperties: false`, 13 required fields |
-| Schema is a pinned gate artifact | `root/gates.lock` `schemas.root-approval` = `sha256:ea8ccd57鈥 | Verified: equals CRLF-normalized `sha256(spec/v0.1/root-approval.schema.json)` |
+| Schema is a pinned gate artifact | `root/gates.lock` `schemas.root-approval` = `sha256:ea8ccd57… | Verified: equals CRLF-normalized `sha256(spec/v0.1/root-approval.schema.json)` |
 | Schema is enforced | `scripts/check_trust_policy.py:344` maps `root-approval` into `schema_pins` | Every CI run compares the pin to the file |
-| Root public key is pinned by digest | `root/gates.lock` `schemas.public-key` = `sha256:65b3f18b鈥 | Verified: equals `sha256(root/trustees.public.pem)` |
-| Root key identity | `root/trustees.yaml`: `key_id: root-2026-01`, `key_custody: offline-encrypted-file`, `roles: [root, c0-approver, 鈥` | Present |
+| Root public key is pinned by digest | `root/gates.lock` `schemas.public-key` = `sha256:65b3f18b… | Verified: equals `sha256(root/trustees.public.pem)` |
+| Root key identity | `root/trustees.yaml`: `key_id: root-2026-01`, `key_custody: offline-encrypted-file`, `roles: [root, c0-approver, …` | Present |
 | Root fingerprint double-pinned | `root/trust-policy.json:root_fingerprint`, cross-checked against `trustees.yaml` by `check_trust_policy.py` (`root-fingerprint` check) | Present |
 | Offline signing helper | `ch root sign` / `ch root verify` (**PR #365, not on main**) | Implemented; `verify_root_document()` exists in that branch |
 | Digest primitive the gate already trusts | `verify.digest()`, `sha256:`-prefixed, canonical JSON | Used by every other binding in the pipeline |
@@ -108,7 +108,7 @@ What each field stops:
 `signature.alg` is a free string in the schema; the verifier treats it as an
 assertion by the signer and does **not** dispatch on it. The authoritative
 binding is the cosign signature verified against the PEM that `gates.lock`
-pins. If `alg` disagrees with what cosign actually reports, verification fails 鈥?it never falls back to "trust the label".
+pins. If `alg` disagrees with what cosign actually reports, verification fails — it never falls back to "trust the label".
 
 Two normatively defined digests, both recomputed by the verifier and never taken
 from the approval:
@@ -150,7 +150,7 @@ carried locally. It is never committed to the PR branch. Reasons:
   agent can produce is not an approval.
 - The verdict job already runs `trusted_evidence.py` and consumes a permit inside
   `workflow_run`. The approval has to be readable at exactly that moment against
-  the `head_sha` the job itself fetched 鈥?not the one the submitter claims.
+  the `head_sha` the job itself fetched — not the one the submitter claims.
 - Uploading to a workflow-private artifact keeps the approval out of git history,
   which keeps it out of any branch an agent can read or tamper with.
 
@@ -195,12 +195,12 @@ The checks, in order, all deterministic:
 4. `root_key_id` equals the trustee's `key_id`; `signature` verifies with cosign
    against `root/trustees.public.pem`, whose digest is `gates.lock`
    `schemas.public-key` (already enforced by `check_trust_policy.py` on every run).
-   A missing cosign, a missing PEM, or a digest mismatch is `unavailable` 鈫?error.
+   A missing cosign, a missing PEM, or a digest mismatch is `unavailable` → error.
 5. The sidecar's `fingerprint` equals `sha256(document bytes)`, `key_id` equals the
    document's `root_key_id`, and the cosign signature over the document bytes
    verifies under the same PEM.
 6. `epoch` equals `root/revocations.json:epoch`. If the epoch moved, the approval
-   is stale 鈥?fail closed, re-sign.
+   is stale — fail closed, re-sign.
 7. `approved_at <= now < expires_at`, and the TTL is at most 72 h.
 
 The nonce is recorded in the verdict report and in the signed report's digest
@@ -211,7 +211,7 @@ That is recorded below as a known gap, not claimed as done.
 
 ### 4. Wiring, in four places, one of which is a bug fix
 
-**a) `verdict.yml` `Recompute trusted evidence` 鈥?this is the load-bearing fix.**
+**a) `verdict.yml` `Recompute trusted evidence` — this is the load-bearing fix.**
 
 Because `verify_documents` refuses every C0 permit, the C0 path in CI has never
 produced a permit. Three steps in `verdict.yml` skip C0 outright:
@@ -229,7 +229,7 @@ no permit to verify.
 
 **Measured:** `ci_evidence.py` run on a green C0 change against a `verify.py`
 one-line edit produced `verdict: PASS`, `risk_class: C0`, `gate_verdict: PASS`,
-and 鈥?on `main` 鈥?**no `policy_block` key at all**, because #364 is not merged.
+and — on `main` — **no `policy_block` key at all**, because #364 is not merged.
 The bundle is green and the block is invisible until three jobs later.
 
 So the wiring order is: fix `trusted_evidence.py` / `verdict.yml` so C0 reaches
@@ -251,7 +251,7 @@ calls `ch verify` / `ch consume` on a C0 change.
 | File | Change | Size |
 |---|---|---|
 | `src/change_harness/verify.py` | Replace 2 lines with `errors.extend(_c0_approval_errors(...))`; add `_c0_approval_errors` and imports | +110 |
-| `src/change_harness/cli.py` | 2 args 脳 2 subcommands, 1 pass-through | +10 |
+| `src/change_harness/cli.py` | 2 args × 2 subcommands, 1 pass-through | +10 |
 | `src/change_harness/root_approval.py` (new) | Schema load, digest recompute, cosign port wrapper | +90 |
 | `scripts/build_root_approval.py` (new) | Reads git, writes the document, refuses if `HEAD != PR tip` | +70 |
 | `.github/workflows/verdict.yml` | C0 branch in `Recompute trusted evidence`; artifact download; `--root-approval` | +15 |
@@ -321,7 +321,7 @@ python -m change_harness.cli root verify `
 Step 6 has two supported forms and the ADR picks one: **upload both files to the
 `root-approval` artifact of the verdict run for that PR.** The run's `head_sha`
 must equal the document's `head_sha`; the job refuses otherwise. The alternative
-in the superseded draft 鈥?a `refs/heads/change-approval/<pr>` branch 鈥?is
+in the superseded draft — a `refs/heads/change-approval/<pr>` branch — is
 rejected because it is a new ref namespace, a new ruleset, a new drift check,
 and a new place for an agent with branch-write rights to place bytes.
 
@@ -330,7 +330,7 @@ fails closed on `head_sha`, so deletion is hygiene, not a security control.
 
 #### Addendum, 2026-11-28: how the pair actually gets uploaded (this ADR, amended)
 
-§6 step 6 described the destination and left the transport unstated, so the
+§ 6 step 6 described the destination and left the transport unstated, so the
 verdict job could download a `root-approval` artifact that nothing produced.
 That is now closed, with **option A**: the owner starts `verdict.yml` itself
 with `workflow_dispatch` and passes the pair in that run's inputs.
@@ -342,10 +342,10 @@ with `workflow_dispatch` and passes the pair in that run's inputs.
 | New branch-write surface for an agent | none; the write is a dispatch, and the value is verified anyway | a new ref namespace, and the first place an agent with branch-write rights could try to place bytes |
 | New workflow file | none — the trigger is added to `verdict.yml` | none, but the ref needs a protection rule, a drift job, and a cleanup job |
 | Gate digest surface | one existing file (`GATE_WORKFLOW_FILES` already hashes `verdict.yml`) | new rule + new job = more pinned surface |
-| Who reads the bytes | the same workflow that consumes them, by the name §4b already specified | a second reader, over `git show` |
+| Who reads the bytes | the same workflow that consumes them, by the name #4b already specified | a second reader, over `git show` |
 | Failure mode | the dispatch itself | silent drift between ref content and PR head |
 
-The deciding fact is the first row. ADR 0013 §2 says an approval an agent can
+The deciding fact is the first row. ADR 0013 § 2 says an approval an agent can
 produce is not an approval. A branch is the one place every agent with push
 rights can already produce bytes; the dispatch is not. A dispatched run is
 scoped to its own run id, so the artifact cannot leak into a `workflow_run`
@@ -369,7 +369,7 @@ that, and that the upload job holds no secret and runs no verifier). The
 `concurrency` group separates the two event kinds, so a dispatch is never
 cancelled by a fresh evidence run.
 
-**Owner steps, for one PR.** Steps 1–5 of §6 are unchanged. Step 6 becomes:
+**Owner steps, for one PR.** Steps 1–5 of § 6 are unchanged. Step 6 becomes:
 
 ```powershell
 $env:HTTPS_PROXY="http://127.0.0.1:9676"; $env:HTTP_PROXY="http://127.0.0.1:9676"
@@ -437,14 +437,14 @@ uploaded bytes and not by the fixture.
 | Failure | Result |
 |---|---|
 | Owner loses the key | The approval path is unusable. No agent gains authority. Recovery is the ADR 0002 ceremony: re-key, bump `revocations.json:epoch`, re-sign trust policy and gates. Every approving artifact is invalidated by the epoch bump. **The loss is recoverable by ceremony, not by bypass.** |
-| Owner approved the wrong head | Re-sign against the new head. The old document fails on `head_sha`. Nothing to "revoke" 鈥?approvals are single-use by construction. |
+| Owner approved the wrong head | Re-sign against the new head. The old document fails on `head_sha`. Nothing to "revoke" — approvals are single-use by construction. |
 | Owner approved the wrong file set | `result_tree_sha` and `c0_paths_digest` both fail. Re-sign. |
 | Approval expires mid-queue | Re-sign (one command). TTL is a choice, default 24 h, max 72 h. |
 | Revocation bumps epoch | Every approval fails on `epoch`. That is the intended blast radius: revoking a key must not leave approved changes queued. |
-| cosign missing on the verify runner | `unavailable` 鈫?the same C0 error. Fails closed, never open. The detail now names the missing tool ("cosign is not on PATH") and a remedy (`--cosign <path>`), so "your machine lacks a tool" is not confused with "trust cannot be established". |
+| cosign missing on the verify runner | `unavailable` → the same C0 error. Fails closed, never open. The detail now names the missing tool ("cosign is not on PATH") and a remedy (`--cosign <path>`), so "your machine lacks a tool" is not confused with "trust cannot be established". |
 | Approval offered for one PR, verdict on another | Refused. The upload run writes `{"pr": N}` beside the pair and ships it in the artifact; the verdict run passes `--root-approval-pr $PR` and refuses a missing or different number. `head_sha`/`base_sha`/`result_tree_sha` are the second, independent line of defence. |
 | Approval built before the PR moved | The upload reads the PR's live head and refuses before dispatch; the verdict run would also refuse on `head_sha`. |
-| Approval present but bundle absent | Envelope missing 鈫?error. The pair is atomic. |
+| Approval present but bundle absent | Envelope missing → error. The pair is atomic. |
 | The verifier's own bug lets a bad approval through | The approval is still bounded by `result_tree_sha` and `head_sha`. A malformed approval cannot broaden authority because the schema rejects unknown fields and the key is pinned upstream. |
 
 One irreversible step in the whole flow: the owner's private key never leaves the
@@ -460,7 +460,7 @@ it is already tested.
 | Paths | Risk | `c0` |
 |---|---|---|
 | `docs/adr/0013-c0-change-approval-path.md` | **R0** | false |
-| `docs/adr/0013-鈥d` + `docs/adr/README.md` (this PR) | **R3** | false |
+| `docs/adr/0013-c0-change-approval-path.md` + `docs/adr/README.md` (this PR) | **R3** | false |
 | `docs/**` not listed in `r0`/`r3` | R0 | false |
 | `docs/status.md`, `docs/plan.json`, `docs/roadmap.md`, `docs/design/**` | R3 | false |
 | `tests/**` | R1 | false |
@@ -475,7 +475,7 @@ So the PR #367 draft's premise is wrong twice:
 1. **This ADR is not C0.** The ADR file alone is R0 (`**/*.md` is in `r0`); the
    PR that also edits `docs/adr/README.md` classifies as **R3** (`docs/**` minus the
    `r0`-listed names), which needs a standing grant plus quorum, not a root
-   approval. Neither is C0. It needs no root approval to merge 鈥?**provided the implementing PR is
+   approval. Neither is C0. It needs no root approval to merge — **provided the implementing PR is
    doc-only.** The policy floors a change at its worst path: adding any `scripts/`
    or `src/` helper to the same PR makes the whole change C0. Land the doc alone,
    then land the code. The draft's "Self-application"
@@ -484,20 +484,20 @@ So the PR #367 draft's premise is wrong twice:
    does not exist. The fix: land this ADR like any other doc.
 2. **The queue is not homogeneous.** `#365` (`feat/ch-root-sign-verify`) touches
    `src/change_harness/cli.py`, `root_sign.py` (new, matches `default_risk: C0`), and
-   `.github/**` 鈫?C0. `#364` touches `scripts/ci_evidence.py` 鈫?C0. `#359` touches
-   `.github/**` 鈫?C0. But `#367` is R0 and `#368`'s test-only slice is R1.
+   `.github/**` → C0. `#364` touches `scripts/ci_evidence.py` → C0. `#359` touches
+   `.github/**` → C0. But `#367` is R0 and `#368`'s test-only slice is R1.
 
 ADR 0002 draws a distinction the verifier does not implement, and this ADR keeps
 that distinction:
 
 - **C0-scoped** changes may be admitted by a root-signed standing grant plus two
   independent attestations (`grants.authorize_c0`, `admission._ROOT_RISKS`).
-- **C0-critical** changes 鈥?`root/`, gate/verifier, signing keys, agent
-  permissions, required checks 鈥?require per-change root approval and may never
+- **C0-critical** changes — `root/`, gate/verifier, signing keys, agent
+  permissions, required checks — require per-change root approval and may never
   be self-authorized.
 
 `verify_documents` today refuses *all* C0 with one string, so it conflates the
-two. The verifier change in 搂3 accepts a root approval for every C0 class; it
+two. The verifier change in #3 accepts a root approval for every C0 class; it
 does not introduce a standing-grant shortcut, because `authorize_c0` is not
 wired into `verify_documents` at all and this ADR does not wire it. That keeps
 the authority model at "one signed diff, one approval" and defers standing
@@ -505,7 +505,7 @@ grants to a separate, larger decision.
 
 Keep `default_risk = C0`. It is the correct backstop for unmatched paths. The
 problem was never the default; it was that a legitimate approval was
-unrepresentable. Once 搂3 lands, the default is livable, and a later ADR can
+unrepresentable. Once #3 lands, the default is livable, and a later ADR can
 reassess with data on what the default actually catches.
 
 ## Alternatives rejected
@@ -519,7 +519,7 @@ reassess with data on what the default actually catches.
   the gate trusts.
 - **A standing grant covering all of `src/**` or all of `scripts/**`.** Rejected:
   `grants.authorize_c0` requires scoped `paths`, `forbidden_paths`, and an agent
-  quorum 鈥?it is a different authority class. Using it to reach `verify.py` would
+  quorum — it is a different authority class. Using it to reach `verify.py` would
   be granting C0-critical by breadth, which is the thing ADR 0002 forbids.
 - **An indefinite bypass list / ruleset bypass.** Rejected: no artifact, no
   expiry, unanswerable afterwards. "Did root approve this?" must be answerable
@@ -556,7 +556,7 @@ reassess with data on what the default actually catches.
 4. **`scripts/root_sign_grants.ps1` and `root_sign_policy.ps1` sign policy and
    grants, not approvals.** None of the existing PowerShell ceremony scripts
    produce a `root-approval` document; `build_root_approval.py` is genuinely new.
-5. **No clap-free `build_root_approval.py` exists yet.** It is 搂5's deliverable
+5. **No clap-free `build_root_approval.py` exists yet.** It is #5's deliverable
    and is C0 itself.
 6. **`verdict.yml` is UTF-16 LE.** Every `git show`/`sed`/`awk` pipeline over it
    on Windows produces mojibake or invalid re-encodings; edit it as UTF-16 and
@@ -575,24 +575,24 @@ python -m change_harness.cli verify --help   # shows --root-approval
 ```
 
 And one end-to-end, on a green C0 change with a valid approval, in a scratch
-worktree: `ci_evidence.py` 鈫?`permit_issue.py` 鈫?`ch verify` must exit 0, and with
+worktree: `ci_evidence.py` → `permit_issue.py` → `ch verify` must exit 0, and with
 the approval's `head_sha` changed by one character it must exit non-zero with
 `"C0 change requires root approval"`. That pair of runs is the acceptance test for
 this ADR.
 
 ## References
 
-- `src/change_harness/verify.py:461-462` 鈥?the stub this ADR replaces
-- `tests/test_verify.py::test_c0_requires_root_approval` 鈥?the behavior to preserve
-- `spec/v0.1/root-approval.schema.json` 鈥?the document, unchanged
-- `root/gates.lock` `schemas.root-approval` (`ea8ccd57鈥), `schemas.public-key` (`65b3f18b鈥)
+- `src/change_harness/verify.py:461-462` — the stub this ADR replaces
+- `tests/test_verify.py::test_c0_requires_root_approval` — the behavior to preserve
+- `spec/v0.1/root-approval.schema.json` — the document, unchanged
+- `root/gates.lock` `schemas.root-approval` (`ea8ccd57…), `schemas.public-key` (`65b3f18b…)
 - `root/trustees.yaml`, `root/trust-policy.json`, `root/revocations.json`
-- `scripts/check_trust_policy.py:344` 鈥?schema pin enforcement
-- `scripts/permit_issue.py:64` 鈥?the C0 permit dead end behind the workflow skip
+- `scripts/check_trust_policy.py:344` — schema pin enforcement
+- `scripts/permit_issue.py:64` — the C0 permit dead end behind the workflow skip
 - `src/change_harness/grants.py:39` (`authorize_c0`), `src/change_harness/admission.py:26` (`_ROOT_RISKS`)
-- `.github/workflows/verdict.yml:306, :402` (and `:135, :195, :283`) 鈥?the C0 skips
-- `docs/design/c0-and-root.md` 鈥?the original root-approval design
-- `docs/adr/0002-agent-native-authority.md` 鈥?C0-scoped vs C0-critical
+- `.github/workflows/verdict.yml:306, :402` (and `:135, :195, :283`) — the C0 skips
+- `docs/design/c0-and-root.md` — the original root-approval design
+- `docs/adr/0002-agent-native-authority.md` — C0-scoped vs C0-critical
 - `docs/adr/0004-c0-minimization.md`, `0007-root-is-per-deployment.md`
-- PR #365 鈥?`ch root sign` / `ch root verify`
-- PR #364 鈥?makes the C0 block legible at evidence time (a prerequisite, not a substitute)
+- PR #365 — `ch root sign` / `ch root verify`
+- PR #364 — makes the C0 block legible at evidence time (a prerequisite, not a substitute)
