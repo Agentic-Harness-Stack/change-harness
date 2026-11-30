@@ -33,4 +33,4 @@ trust:
 
 pins:
   gate_scripts_digest: sha256:fb77996250d66e84baaa3c3ce355005fa968386213530580008dde002f34433a
-  gate_workflows_digest: sha256:99f426233f292c9f2b82a50ff3d9f362b8ce1de2f271cc19d0cc9ec0e6e3868b
+  gate_workflows_digest: sha256:54c8c2cd7bcd79660218fbed55c63a77d53e6e143e7c859341db4d7bd927fab9
