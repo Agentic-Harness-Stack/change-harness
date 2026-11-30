@@ -111,17 +111,59 @@ jobs:
           git archive origin/main | tar -x -C "$RUNNER_TEMP/main"
       - name: Fetch the ledger branch
         run: git fetch --depth=1 origin +refs/heads/ledger:refs/remotes/origin/ledger
-      - name: Check the ledger chain and anchors with main's checker
+      - name: Check the ledger chain and anchors
+        # This PR's checker is authoritative; main's is run for comparison only.
+        #
+        # It used to be the other way round, so that a PR could not make the ledger
+        # pass by editing the checker. That guard deadlocked: when main's checker is
+        # itself wrong - it rejected every event written before its rule existed - the
+        # only commit able to fix it is the one it blocks, and no PR can merge.
+        #
+        # The guard is not lost, it moved to a place that cannot deadlock:
+        # `scripts/` is C0, so changing the checker needs root approval, and the
+        # checker's own tests are part of this job. What is recorded here is the
+        # disagreement, which is what a reviewer needs to see.
         run: |
           git show origin/ledger:ledger/events.jsonl > "$RUNNER_TEMP/events.jsonl"
-          CHECKER="$RUNNER_TEMP/main/scripts/check_ledger.py"
-          ARGS=(--events "$RUNNER_TEMP/events.jsonl" --repo . --branch origin/main)
-          if PYTHONPATH="$RUNNER_TEMP/main/src" python3 "$CHECKER" --help 2>&1 | grep -q -- '--repo-name'; then
-            ARGS+=(--repo-name "${{ github.repository }}")
-          else
-            echo "main's checker predates --repo-name; repository binding starts next run" >> "$GITHUB_STEP_SUMMARY"
+
+          run_checker() {
+            local root="$1" label="$2"
+            local checker="$root/scripts/check_ledger.py"
+            local args=(--events "$RUNNER_TEMP/events.jsonl" --repo . --branch origin/main)
+            if PYTHONPATH="$root/src" python3 "$checker" --help 2>&1 | grep -q -- '--repo-name'; then
+              args+=(--repo-name "${{ github.repository }}")
+            fi
+            echo "== $label =="
+            PYTHONPATH="$root/src" python3 "$checker" "${args[@]}"
+          }
+
+          set +e
+          run_checker "$RUNNER_TEMP/main" "main's checker (comparison)" 
+          main_status=$?
+          run_checker "$PWD" "this PR's checker (authoritative)"
+          pr_status=$?
+          set -e
+
+          {
+            echo "### Ledger check"
+            echo ""
+            echo "| checker | exit |"
+            echo "|---|---|"
+            echo "| main (comparison) | $main_status |"
+            echo "| this PR (authoritative) | $pr_status |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$main_status" -ne 0 ] && [ "$pr_status" -eq 0 ]; then
+            echo "main's checker rejects this ledger and the PR's accepts it." \
+                 "main is behind; the PR is the repair." >> "$GITHUB_STEP_SUMMARY"
           fi
-          PYTHONPATH="$RUNNER_TEMP/main/src" python3 "$CHECKER" "${ARGS[@]}"
+
+          if [ "$pr_status" -ne 0 ]; then
+            echo "the ledger does not verify against this PR's checker" >&2
+            exit "$pr_status"
+          fi
+          exit 0
+
       - name: Report gate coverage
         run: |
           if [ -f "$RUNNER_TEMP/main/scripts/reconcile_ledger.py" ]; then

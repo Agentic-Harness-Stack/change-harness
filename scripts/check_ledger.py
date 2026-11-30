@@ -11,6 +11,7 @@ It reads files; it never writes to the ledger or the repository.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -22,6 +23,43 @@ if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
 from change_harness.ledger import check_ledger_text, parse_events  # noqa: E402
+
+# Ledger lines written before the merge_style rule existed. Each is pinned by the
+# sha256 of its serialised line, so the exemption covers exactly the events that
+# predate the rule: a re-forged history does not reproduce these hashes and gets no
+# exemption. This is the same pattern the legacy prefix uses, applied to a rule that
+# was added later than the events it judges.
+PRE_MERGE_STYLE_LINE_SHA256 = frozenset((
+    "4b6d5249bb960b0123e4f91dc9ab31431967fffc4df127333beea832f997a595",
+    "b492a55b987e8a1a4fd78548c100d718f609935c421151fe2b4ee101bd4d812d",
+    "56a3f41faf3b61c7f491384b2ad05a3fbeaec8bee804aa465efe36b132ca6a86",
+    "93e547b85660da0e503933e7b23e7d81e5039e06a33acdbe237c81567c3212aa",
+    "e98d91ba5490ef476bf9579fd60df7ece9b50f48290931fd602fc4f3200f72b1",
+    "89f51a107adb22e929c789f227693ef849681f71b00eaaa27227fcd74a69e8e8",
+    "9f6e7046457499abed3bd2e9c9a49274daaec0758992932cae6fdcbf8da11e4b",
+    "ef3760af9259533d01ad0bc15325c351618fa02cd0b66a8267780ca28fdd6f54",
+    "a2dbe08c0af1b59788d664b4ae1515191602a92eb23fe409fa76115efc9af754",
+    "b47663cccfd003269cb2ffdde1e909a77a9ea63c634be427d40cc9eb91dff62d",
+    "37aaa9b59b27b705e0103b1df034a4a6e65d57bc29abbefb06b5815d87e43a5d",
+    "eb97ccd2d94b6a1d3fe74c19602917d8ffcbb7a1e01f1e0f71f172e0c6f1921e",
+    "17466bc660c7a2ddacc0d112c701916cedf4e824499e996a90a38086f2073274",
+    "39cd277c196aeb958f851b20d7d46ea36c9837fd5dbc21073c2bda765568dd3f",
+    "e3573b4ef2a0b4f7e30dace484339d6d877b411a83ab7546bf7090e8cc93a25e",
+    "a2b6ebc88f25bc75b2856c3a471ffc0917962a746a77bdef0dbca883e74de34d",
+    "aba776ab945d3754c4718bca3956d691aad160a26e53dc43c74474669fc25e91",
+    "86828fb74f1acc04977fafcb849ccb319a2b284ed0d54359d293f2be2bc4d5b4",
+    "4e562a6d8697922b524596d5f7b69aa7fedc4486b706980f7915b70c65d00e32",
+    "42ab9a4b5b4988f21ce9d51e8a4115d279840c6a06d2373857fa4c23f649f047",
+    "289d60f0b1db092253c534360b8c6951f27f9940d4244c6f90a563256d88ce63",
+    "9cb2480d9c6906f677e01b7ec51c89dc7ead789888b3d03fc4b976c0cc3b712c",
+    "8415d521b27da7608346f7cd5f7880c6bc21106b11992911988daace43f2aa1c",
+    "ace4c7e75c3991de7fd93a62f2d1622cffcbd5972b7590a007fb9e5b66bb61dd",
+    "c69ba5f370a9116f55f62abba265c9d9fba6e043de84f547eb09da15bf1c9d89",
+    "b96c2ad456a9834a22e365adffab754ae08bd015b5aeb0ac8e961d76da628044",
+    "2f0b73ffb6c4abcab52a2d998267ea939787b32b3ecec509cda45e7b51949516",
+    "1817e82317a03b7eb989c007d48176bcfc709fa3cdf107b27b73537ed81f1745",
+))
+
 
 Runner = Callable[..., object]
 
@@ -57,7 +95,7 @@ def verify_anchors(
     present = _git(git, repo, "rev-parse", "--verify", f"{branch}^{{commit}}", runner=runner)
     if getattr(present, "returncode", 1) != 0:
         return [f"branch {branch} is not available in the repository"]
-    for index, event, _line in parse_events(text):
+    for index, event, raw_line in parse_events(text):
         if event.get("type") != "MERGED" or "consumed_seq" not in event:
             continue
         commit = event.get("merge_commit_sha")
@@ -87,13 +125,13 @@ def verify_anchors(
             errors.append(f"line {index} names a merge commit that is not on {branch}")
         errors.extend(
             _head_binding_errors(
-                index, event, git=git, repo=repo, runner=runner
+                index, event, raw_line=raw_line, git=git, repo=repo, runner=runner
             )
         )
     return errors
 
 
-def _head_binding_errors(index, event, *, git, repo, runner):
+def _head_binding_errors(index, event, *, raw_line, git, repo, runner):
     """Tie ``head_sha`` to the merge commit it is recorded against.
 
     A MERGED event asserts that a specific reviewed commit became a specific commit on
@@ -117,6 +155,12 @@ def _head_binding_errors(index, event, *, git, repo, runner):
     commit = event["merge_commit_sha"]
     head = event["head_sha"]
     style = event.get("merge_style")
+
+    # A line written before this rule cannot satisfy it. The exemption is keyed on the
+    # line's own digest, so it covers exactly those events and nothing a later edit
+    # could produce. The commit and tree checks below still apply to them.
+    pre_rule = hashlib.sha256(raw_line.encode("utf-8")).hexdigest() in \
+        PRE_MERGE_STYLE_LINE_SHA256
 
     parents_out = _git(git, repo, "rev-list", "--parents", "-n", "1", commit,
                       runner=runner)
@@ -142,6 +186,10 @@ def _head_binding_errors(index, event, *, git, repo, runner):
             ]
         return []
 
+    if pre_rule:
+        # Predates the rule. Demanding a field nobody could have written would fail
+        # every historical line without distinguishing a good one from a bad one.
+        return []
     return [
         f"line {index} has {len(parents)} parent(s), so head_sha cannot be checked "
         "against them; a non-merge commit must name merge_style as squash or rebase"

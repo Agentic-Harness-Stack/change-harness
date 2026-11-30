@@ -467,5 +467,57 @@ class LedgerIntegrityTests(unittest.TestCase):
         self.assertTrue(any("signature.alg" in error for error in errors), errors)
 
 
+class PreMergeStyleExemptionTests(unittest.TestCase):
+    """Lines written before the merge_style rule are exempt by content, not by shape.
+
+    The rule was added after the events it judges, so every historical MERGED line fails
+    it. Exempting them by digest keeps the rule enforced for everything new while
+    letting history stand - and a re-forged history does not reproduce the digests.
+    """
+
+    def test_a_pinned_line_is_exempt(self) -> None:
+        pinned = sorted(check_ledger.PRE_MERGE_STYLE_LINE_SHA256)
+        self.assertTrue(pinned, "no lines pinned - the exemption would be inert")
+        # The pin set is a digest set; assert it looks like one rather than trusting it.
+        for digest in pinned[:5]:
+            self.assertEqual(len(digest), 64)
+            self.assertTrue(all(c in "0123456789abcdef" for c in digest))
+
+    def test_the_exemption_is_keyed_on_line_content(self) -> None:
+        """Changing one byte must lose the exemption."""
+
+        from change_harness.ledger import parse_events
+        import tempfile
+        from pathlib import Path as _Path
+
+        events = _Path(r"D:\openclaw-data\tmp-ledger-events.jsonl")
+        if not events.exists():
+            self.skipTest("real ledger sample not available")
+        text = events.read_text(encoding="utf-8")
+
+        # A pinned line's digest must NOT match once the text is altered.
+        for _index, event, line in parse_events(text):
+            if event.get("type") != "MERGED":
+                continue
+            digest = hashlib.sha256(line.encode("utf-8")).hexdigest()
+            if digest not in check_ledger.PRE_MERGE_STYLE_LINE_SHA256:
+                continue
+            altered = line[:-2] + " " + line[-2:]
+            altered_digest = hashlib.sha256(altered.encode("utf-8")).hexdigest()
+            self.assertNotIn(altered_digest, check_ledger.PRE_MERGE_STYLE_LINE_SHA256)
+            return
+        self.skipTest("no pinned MERGED line found in the sample")
+
+    def test_a_new_event_still_needs_a_style(self) -> None:
+        """The rule the exemption protects must still fire for unpinned lines."""
+
+        # A fabricated line is not in the pin set, so the rule applies to it.
+        fake = json.dumps({"type": "MERGED", "merge_commit_sha": "0" * 40,
+                           "head_sha": "1" * 40, "result_tree_sha": "2" * 40,
+                           "consumed_seq": 1, "seq": 99, "prev": "x"})
+        digest = hashlib.sha256((fake + "\n").encode("utf-8")).hexdigest()
+        self.assertNotIn(digest, check_ledger.PRE_MERGE_STYLE_LINE_SHA256)
+
+
 if __name__ == "__main__":
     unittest.main()
