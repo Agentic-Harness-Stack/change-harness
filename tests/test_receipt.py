@@ -32,7 +32,8 @@ def valid_receipt(**overrides: object) -> dict:
         "landed_tree_sha": C,
         "state": "MERGED",
         "previous_receipt": None,
-        "signatures": [{"key_id": "root", "alg": "ed25519", "sig": "c2ln"}],
+        "signatures": [],
+        "permit_bundle_digest": "sha256:" + "d" * 64,
         "recorded_at": "2026-11-30T00:00:00Z",
     }
     base.update(overrides)
@@ -83,21 +84,32 @@ class ShapeTests(unittest.TestCase):
         errors = receipt_module.shape_errors(valid_receipt(repo="change-harness"))
         self.assertTrue(any("owner/name" in err for err in errors), errors)
 
-    def test_an_empty_signature_list_is_rejected(self) -> None:
-        errors = receipt_module.shape_errors(valid_receipt(signatures=[]))
-        self.assertTrue(any("at least one signature" in err for err in errors), errors)
+    def test_a_receipt_with_no_embedded_signature_is_valid(self) -> None:
+        # C: the detached bundle is the only trust input, so an empty array is the
+        # correct shape rather than a weaker receipt.
+        self.assertEqual(receipt_module.shape_errors(valid_receipt(signatures=[])), [])
 
-    def test_a_signature_missing_a_field_is_rejected(self) -> None:
+    def test_an_embedded_signature_is_rejected(self) -> None:
+        # The old positive case. An in-band signature (alg=none being the extreme)
+        # must never be read as verification, so carrying one is a failure.
         errors = receipt_module.shape_errors(
-            valid_receipt(signatures=[{"key_id": "root", "alg": "ed25519"}])
+            valid_receipt(signatures=[{"key_id": "root", "alg": "ed25519", "sig": "c2ln"}])
         )
-        self.assertTrue(any("missing 'sig'" in err for err in errors), errors)
+        self.assertTrue(any("must be empty" in err for err in errors), errors)
 
-    def test_an_unknown_signature_algorithm_is_rejected(self) -> None:
-        errors = receipt_module.shape_errors(
-            valid_receipt(signatures=[{"key_id": "k", "alg": "md5", "sig": "x"}])
-        )
-        self.assertTrue(any("alg" in err for err in errors), errors)
+    def test_a_receipt_without_a_permit_bundle_digest_is_rejected(self) -> None:
+        broken = valid_receipt()
+        del broken["permit_bundle_digest"]
+        errors = receipt_module.shape_errors(broken)
+        self.assertTrue(any("permit_bundle_digest" in err for err in errors), errors)
+
+    def test_a_malformed_permit_bundle_digest_is_rejected(self) -> None:
+        errors = receipt_module.shape_errors(valid_receipt(permit_bundle_digest="sha256:abc"))
+        self.assertTrue(any("permit_bundle_digest" in err for err in errors), errors)
+
+    def test_a_malformed_signed_payload_digest_is_rejected(self) -> None:
+        errors = receipt_module.shape_errors(valid_receipt(signed_payload_digest="not-a-digest"))
+        self.assertTrue(any("signed_payload_digest" in err for err in errors), errors)
 
 
 class ChainTests(unittest.TestCase):
