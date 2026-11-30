@@ -336,7 +336,7 @@ consents (adjudicator and merger), and save the recovery phrase.
 
 ## Fail-closed matrix
 
-Every condition below already has a deterministic rejection; the design adds no
+Where a rejection is marked not implemented, the design describes intent rather than the current verifier; the design adds no
 warning-only path.
 
 | Condition | Rejection code |
@@ -346,8 +346,8 @@ warning-only path.
 | Wrong base, head, tree, policy, or evidence binding | `SUBJECT_MISMATCH` / `BINDING_MISMATCH` |
 | Attestation outside validity window | `NOT_YET_VALID` / `EXPIRED` |
 | GitHub token/App auth key used as attestation | `INVALID_SIGNATURE` / connector capability failure |
-| Connector not in root-signed allowlist | `CONNECTOR_NOT_ALLOWED` |
-| Reviewer lacks independent content signer | `NO_CONTENT_SIGNER` (advisory, not quorum) |
+| Connector not in root-signed allowlist | not implemented; the allowlist exists but no rejection code is emitted yet |
+| Reviewer lacks independent content signer | not implemented; no such code exists in the verifier |
 | Same-user root storage without explicit risk choice | root custody failure |
 | Duplicated seat, principal, or independence dimension | `DUPLICATE_*` |
 | Reviewer verdict is not approve | `NOT_APPROVE` |

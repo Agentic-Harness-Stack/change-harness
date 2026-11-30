@@ -14,13 +14,13 @@ The earlier design made author identity a quorum input anyway. It required revie
 - Requiring a reviewer to differ from the author in vendor, model family, framework, or context is an author-framework inequality requirement. It makes admission depend on the author's environment rather than on the change and the reviewer's independence.
 - Self-review prevention is an organizational and employment-policy concern. Encoding it in admission requires knowing the author, creates a false sense of enforcement, and does not generalize across human, agent, and service submitters.
 
-Reviewer independence does not need the author. It needs reviewers who can form independent judgments. Distinct principals, seats, credentials, and trust domains are verifiable registration properties. Vendor, model, framework, and context claims are useful only according to their provenance.
+Reviewer independence does not need the author. It needs reviewers who can form independent judgments. The properties this system can actually check are distinct seat names and the vendor, model-family, framework and context fields carried on each attestation. There are no credential or trust-domain fields in `Attestation`, so those two dimensions are not verified here; a deployment that depends on them must enforce them outside admission.
 
 ## Decision
 
 1. **Admission is author-agnostic.** The admission subject is the change: repository, base/head/tree, policy, and evidence. Author identity, vendor, model, framework, context, and provenance are not gate, quorum, routing, or self-review inputs. If an external audit tool records an author, admission must not read it. The optional `author` field in the planned v0.1 change-contract schema is audit metadata only and is never read by admission; changing or removing that C0-pinned schema is a separate root-approved change.
 
-2. **Reviewer independence is among reviewers only.** Two reviewer seats are independent when they differ in principal, seat, credential, and trust domain. Vendor, model-family, framework, and context claims are recorded with provenance: provider- or gateway-signed claims may support independence, framework-signed claims count only for a trusted framework, and self-reported or unknown claims do not establish independence. A model or framework claim never relaxes the principal/seat/credential/trust-domain tuple.
+2. **Reviewer independence is among reviewers only.** Two reviewers are independent when they occupy different seats and, where the quorum policy requires it, differ in vendor, model family, framework and context. Those four fields are self-reported; `verify_quorum` accepts them as distinctness inputs, not as evidence that the reviewers reasoned independently. Credential and trust domain are not comparable, because `Attestation` does not carry them - this ADR does not claim a check the code cannot perform.
 
 3. **R1 quorum is reviewer-only.** R1 requires one independent reviewer, R2 two independent reviewers, R3 two independent reviewers plus a root-signed standing grant, and C0 root approval. No risk class requires the author or fixer to differ from a reviewer.
 
