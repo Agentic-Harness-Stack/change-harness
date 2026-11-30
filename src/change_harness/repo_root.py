@@ -140,10 +140,14 @@ def resolve_root(
 ) -> Path:
     """Return the resolved, absolute root directory for a command.
 
-    ``explicit`` (from ``--root``) is honoured verbatim when it is a directory
-    containing a marker. Without it, ``start`` (default: the current directory)
-    and its ancestors are searched upward for one. Raises :class:`RepoRootError`
-    naming what is missing rather than falling back to ``start``.
+    ``explicit`` (from ``--root``) is honoured verbatim when it is a directory.
+    The marker rule belongs to the *implicit* case: it exists so that ``cd`` into
+    some unrelated directory does not silently become the repository. A path the
+    user typed is already an instruction, and refusing it for lacking a marker
+    would only make ``--root`` unusable in tests and in trees that are not check
+    outs yet. Without ``explicit``, ``start`` (default: the current directory)
+    and its ancestors are searched upward for a marker; none found is an error,
+    never a silent fallback to ``start``.
     """
     if explicit is not None:
         candidate = Path(explicit).expanduser()
@@ -155,11 +159,6 @@ def resolve_root(
             ) from exc
         if not resolved.is_dir():
             raise RepoRootError(f"--root {explicit} is not a directory")
-        if not any((resolved / marker).exists() for marker in markers):
-            joined = " or ".join(markers)
-            raise RepoRootError(
-                f"--root {explicit} is not a repository root: no {joined} there"
-            )
         return resolved
 
     origin = Path(start) if start is not None else Path.cwd()

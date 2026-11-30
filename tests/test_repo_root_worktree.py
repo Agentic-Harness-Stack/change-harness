@@ -178,6 +178,33 @@ def test_unrecognised_layout_is_not_guessed(
     assert draft["r3"] == []
 
 
+def test_picking_the_module_is_announced(
+    checkouts, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Choosing the tree for the adopter must say so, not happen silently."""
+    standalone, nested, host = checkouts
+    monkeypatch.chdir(host)
+    rc = main(["root", "policy"])
+    captured = capsys.readouterr()
+    assert rc == 0, captured.err
+    assert "tiers read from:" in captured.err
+    assert "payments" in captured.err
+    assert '"profile": "payments"' in captured.out
+
+
+def test_json_reports_the_tiers_root(
+    checkouts, capsys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    standalone, nested, host = checkouts
+    monkeypatch.chdir(host)
+    rc = main(["root", "policy", "--json"])
+    captured = capsys.readouterr()
+    assert rc == 0, captured.err
+    payload = json.loads(captured.out)
+    assert payload["tiers_root"].endswith("payments")
+    assert payload["policy"]["profile"] == "payments"
+
+
 def test_nested_module_without_toplevel_is_its_own(tmp_path: Path) -> None:
     """No git, no second opinion: the flag scope stays the draft scope."""
     plain = tmp_path / "plain"

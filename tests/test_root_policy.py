@@ -42,9 +42,6 @@ def make_repo(tmp: Path) -> Path:
         (tmp / relative).mkdir(parents=True, exist_ok=True)
     (tmp / "src" / "app" / "main.py").write_text("print(1)\n", encoding="utf-8")
     (tmp / "README.md").write_text("# demo\n", encoding="utf-8")
-    # A repository marker, so the root resolver accepts this as a root: the
-    # draft tests care about the tiers, not about where the root came from.
-    (tmp / ".git").mkdir(exist_ok=True)
     return tmp
 
 

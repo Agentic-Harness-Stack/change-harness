@@ -82,13 +82,25 @@ class ResolveRootUnitTests(unittest.TestCase):
                 repo_root.resolve_root(elsewhere, explicit=repo), repo.resolve()
             )
 
-    def test_explicit_root_without_marker_is_refused(self) -> None:
+    def test_explicit_root_without_marker_is_honoured(self) -> None:
+        """A typed ``--root`` is an instruction; the marker rule is for ``cd``.
+
+        The implicit search refuses a directory tree with no marker precisely so
+        that a stray ``cd`` cannot become the repository. An explicit path is the
+        user naming the repository, so it is taken as given -- otherwise a tree
+        that is not a checkout yet, or a test fixture, could not be drafted at
+        all.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             bare = Path(tmp) / "bare"
             bare.mkdir()
-            with self.assertRaises(repo_root.RepoRootError) as caught:
-                repo_root.resolve_root(None, explicit=bare)
-            self.assertIn("not a repository root", str(caught.exception))
+            self.assertEqual(repo_root.resolve_root(None, explicit=bare), bare.resolve())
+
+    def test_explicit_root_that_is_not_a_directory_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "nope"
+            with self.assertRaises(repo_root.RepoRootError):
+                repo_root.resolve_root(None, explicit=missing)
 
     def test_no_marker_anywhere_is_refused_not_cwd(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

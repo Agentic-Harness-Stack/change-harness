@@ -1057,6 +1057,13 @@ def _run_root_policy(args: argparse.Namespace) -> int:
             # `host/modules/payments` is reached by looking down from the host,
             # which no upward walk can do.
             scope = repo_root.sole_nested_module(resolved_root)
+        # Choosing the tree on the adopter's behalf must be visible: a policy is
+        # built from one directory listing and the reader has to know which.
+        if scope is not None and scope != resolved_root and not args.json:
+            print(
+                f"# tiers read from: {scope} (the module under {resolved_root})",
+                file=sys.stderr,
+            )
         draft = policy_module.draft_policy(
             resolved_root,
             identity=scope,
@@ -1084,7 +1091,13 @@ def _run_root_policy(args: argparse.Namespace) -> int:
         if args.json:
             print(
                 json.dumps(
-                    {"ok": True, "written": False, "root": str(resolved_root), **draft.describe()},
+                    {
+                        "ok": True,
+                        "written": False,
+                        "root": str(resolved_root),
+                        "tiers_root": str(scope if scope is not None else resolved_root),
+                        **draft.describe(),
+                    },
                     indent=2,
                     sort_keys=True,
                 )
