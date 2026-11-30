@@ -290,6 +290,41 @@ class OnboardPathError(Exception):
     """``--repo`` named a directory that cannot be onboarded."""
 
 
+def _repo_from_directory_name(root: Path) -> str:
+    """Placeholder ``owner/name`` for a tree whose repository cannot be inferred.
+
+    A tree that was just ``git init``-ed has no remote and no
+    ``change-harness.yaml``, so there is nothing to read the repository name
+    from. Failing closed here would make ``ch onboard --repo <dir>`` unusable
+    for exactly the new-user case the directory form exists for, so the
+    directory name becomes the placeholder and the caller warns loudly.
+    """
+    name = root.name or "change-harness"
+    return f"local/{name}"
+
+
+def _resolve_onboard_repo(root: Path, raw: Mapping[str, object]) -> tuple[str, str | None]:
+    """Resolve the repository for a directory-shaped ``ch onboard --repo``.
+
+    Returns ``(repo, warning)``. The repository name is its own question with
+    its own sources -- the tree's ``change-harness.yaml`` first, then the
+    tree's git remotes -- and never the directory argument itself, which only
+    names the *root* to onboard.
+    """
+    value = raw.get("repo") or raw.get("repository")
+    if isinstance(value, str) and _REPOSITORY_RE.fullmatch(value.strip()):
+        return value.strip(), None
+    try:
+        return _load_script("consumer_init").infer_repo(root), None
+    except Exception:
+        repo = _repo_from_directory_name(root)
+        warning = (
+            f"repository not inferable from {root}; using {repo.split('/', 1)[-1]!r}; "
+            "set repo in change-harness.yaml"
+        )
+        return repo, warning
+
+
 def _run_onboard(args: argparse.Namespace) -> int:
     """Run ``ch onboard``; plan by default, write only with ``--apply``."""
     from . import onboard as onboard_module
@@ -300,15 +335,19 @@ def _run_onboard(args: argparse.Namespace) -> int:
         print(f"ch onboard: error: {exc}", file=sys.stderr)
         return 2
     raw = _consumer_config(root)
-    try:
-        repo = _consumer_repo(root, raw, explicit_repo)
-    except Exception as exc:
-        print(f"ch onboard: error: {exc}", file=sys.stderr)
-        return 2
+    if explicit_repo is None:
+        # A directory (or the cwd) named the root. The repository name is
+        # resolved independently and degrades to a warning, not a failure.
+        repo, warning = _resolve_onboard_repo(root, raw)
+        if warning:
+            print(f"ch onboard: warning: {warning}", file=sys.stderr)
+    else:
+        # owner/name form: the argument *is* the repository.
+        repo = explicit_repo
     if not isinstance(repo, str) or "/" not in repo:
         print(
             f"ch onboard: error: repository must be owner/name, got {repo!r}; "
-            "pass --repo or run from a checkout with a GitHub origin",
+            "pass --repo owner/name or run from a checkout with a GitHub origin",
             file=sys.stderr,
         )
         return 2

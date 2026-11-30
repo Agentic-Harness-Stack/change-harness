@@ -435,5 +435,78 @@ class OnboardRepoFlagTests(unittest.TestCase):
         self.assertEqual(self.listdir(self.target), [".git"])
 
 
+class OnboardRepoDirectoryTests(unittest.TestCase):
+    """A directory ``--repo`` names the root; it never doubles as the repo name.
+
+    A freshly ``git init``-ed tree has no remote to read ``owner/name`` from.
+    Failing the whole command there would make ``ch onboard --repo <dir>``
+    useless for exactly the new-user case it exists for, so the name resolves
+    from the tree's own config/remote and falls back to a loud placeholder.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        base = Path(self._tmp.name)
+        self.target = base / "acme-widgets"
+        self.cwd = base / "elsewhere"
+        self.target.mkdir()
+        self.cwd.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=self.target, check=True)
+
+    def listdir(self, path: Path) -> list[str]:
+        return sorted(item.name for item in path.iterdir())
+
+    def test_directory_without_remote_uses_placeholder_and_warns(self) -> None:
+        result = cli_in(
+            self.cwd,
+            ["onboard", "--repo", str(self.target), "--apply", "--json"],
+            env=script_env(),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("repository not inferable", result.stderr)
+        self.assertIn("acme-widgets", result.stderr)
+        self.assertIn("set repo in change-harness.yaml", result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(Path(data["root"]).resolve(), self.target.resolve())
+        self.assertTrue(data["repo"].endswith("/acme-widgets"), data["repo"])
+        # The tree is scaffolded; the caller's cwd is untouched.
+        self.assertTrue((self.target / "root" / "trustees.yaml").is_file())
+        self.assertTrue((self.target / "profiles" / "change-harness.json").is_file())
+        self.assertEqual(self.listdir(self.cwd), [])
+
+    def test_directory_with_remote_uses_that_remote_and_no_warning(self) -> None:
+        subprocess.run(
+            ["git", "remote", "add", "origin", "https://github.com/acme/widgets.git"],
+            cwd=self.target,
+            check=True,
+        )
+        result = cli_in(
+            self.cwd,
+            ["onboard", "--repo", str(self.target), "--apply", "--json"],
+            env=script_env(),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("repository not inferable", result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["repo"], "acme/widgets")
+        self.assertEqual(Path(data["root"]).resolve(), self.target.resolve())
+        self.assertEqual(self.listdir(self.cwd), [])
+
+    def test_owner_name_form_is_unchanged(self) -> None:
+        result = cli_in(
+            self.cwd,
+            ["onboard", "--repo", "acme/widgets", "--apply", "--json"],
+            env=script_env(),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("repository not inferable", result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["repo"], "acme/widgets")
+        # owner/name keeps the historical cwd-as-root behaviour.
+        self.assertEqual(Path(data["root"]).resolve(), self.cwd.resolve())
+        self.assertEqual(self.listdir(self.target), [".git"])
+
+
 if __name__ == "__main__":
     unittest.main()
