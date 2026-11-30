@@ -200,7 +200,9 @@ class DraftPolicyTests(unittest.TestCase):
             original = root_policy.__file__
             root_policy.__file__ = str(root / "src" / "change_harness" / "root_policy.py")
             try:
-                self.assertEqual(root_policy.find_schema(), checkout)
+                # Compare resolved paths: Windows reports a short (8.3) temp
+                # name for one side and the long name for the other.
+                self.assertEqual(Path(root_policy.find_schema()).resolve(), checkout.resolve())
                 checkout.unlink()
                 with self.assertRaises(root_policy.RootPolicyError) as raised:
                     root_policy.find_schema()
@@ -209,7 +211,7 @@ class DraftPolicyTests(unittest.TestCase):
             message = str(raised.exception)
             self.assertIn("policy schema not found", message)
             self.assertIn("--schema", message)
-            self.assertIn(str(checkout), message)
+            self.assertIn(root_policy.POLICY_SCHEMA_FILE, message)
 
     def test_unsupported_schema_keyword_is_refused_not_ignored(self) -> None:
         """A schema using a keyword this validator cannot honour must fail loudly.
