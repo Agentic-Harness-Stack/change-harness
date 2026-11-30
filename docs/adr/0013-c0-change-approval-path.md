@@ -342,7 +342,7 @@ with `workflow_dispatch` and passes the pair in that run's inputs.
 | New branch-write surface for an agent | none; the write is a dispatch, and the value is verified anyway | a new ref namespace, and the first place an agent with branch-write rights could try to place bytes |
 | New workflow file | none — the trigger is added to `verdict.yml` | none, but the ref needs a protection rule, a drift job, and a cleanup job |
 | Gate digest surface | one existing file (`GATE_WORKFLOW_FILES` already hashes `verdict.yml`) | new rule + new job = more pinned surface |
-| Who reads the bytes | the same workflow that consumes them, by the name #4b already specified | a second reader, over `git show` |
+| Who reads the bytes | the same workflow that consumes them, by the name § 4b already specified | a second reader, over `git show` |
 | Failure mode | the dispatch itself | silent drift between ref content and PR head |
 
 The deciding fact is the first row. ADR 0013 § 2 says an approval an agent can
@@ -497,7 +497,7 @@ that distinction:
   be self-authorized.
 
 `verify_documents` today refuses *all* C0 with one string, so it conflates the
-two. The verifier change in #3 accepts a root approval for every C0 class; it
+two. The verifier change in §3 accepts a root approval for every C0 class; it
 does not introduce a standing-grant shortcut, because `authorize_c0` is not
 wired into `verify_documents` at all and this ADR does not wire it. That keeps
 the authority model at "one signed diff, one approval" and defers standing
@@ -505,7 +505,7 @@ grants to a separate, larger decision.
 
 Keep `default_risk = C0`. It is the correct backstop for unmatched paths. The
 problem was never the default; it was that a legitimate approval was
-unrepresentable. Once #3 lands, the default is livable, and a later ADR can
+unrepresentable. Once §3 lands, the default is livable, and a later ADR can
 reassess with data on what the default actually catches.
 
 ## Alternatives rejected
@@ -556,7 +556,7 @@ reassess with data on what the default actually catches.
 4. **`scripts/root_sign_grants.ps1` and `root_sign_policy.ps1` sign policy and
    grants, not approvals.** None of the existing PowerShell ceremony scripts
    produce a `root-approval` document; `build_root_approval.py` is genuinely new.
-5. **No clap-free `build_root_approval.py` exists yet.** It is #5's deliverable
+5. **No clap-free `build_root_approval.py` exists yet.** It is § 5's deliverable
    and is C0 itself.
 6. **`verdict.yml` is UTF-16 LE.** Every `git show`/`sed`/`awk` pipeline over it
    on Windows produces mojibake or invalid re-encodings; edit it as UTF-16 and
