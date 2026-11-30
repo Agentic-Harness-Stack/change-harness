@@ -15,7 +15,7 @@ to prove they did not inherit another deployment's factory identity.
 Two failure modes survived that shape:
 
 1. **A tree that filled nothing in was healthy.** #478 reproduced this: after a
-   bare `ch onboard --apply`, the scaffold's placeholders were all still open (14 distinct marker spellings across the root files at the time of #478) and
+   bare `ch onboard --apply`, the scaffold's placeholders were all still open -- counting the five templates under `root/` with `(?:sha256:)?REPLACE_WITH_[A-Za-z0-9_.-]*` gives 41 occurrences, 20 distinct spellings; `ch onboard` reports 14 because it names each occurrence that survives deduplication per file and
    `ch doctor` reported `RESULT: PASS`. #479 added the missing
    `REPLACE_WITH_` scan, but only over the same three files.
 2. **The scope was still wrong.** `gates.lock` carries every gate digest
@@ -82,13 +82,18 @@ finds the answer by eye, and the eye missed two.
 - Mutation-tested: dropping the two files from `LIVE_ROOT_NAMES`, dropping the
   `sha256:` prefix from the tokenizer, and disabling the placeholder branch each
   turn the new tests red (2, 1 and 3 failures respectively).
+- Mutation-tested: removing `seat-registry.example.json` fails 2 tests, removing `standing-grants.example.json` fails 3, removing `lightweight-policy.json` fails 1 (the behavioural one).
 - Mutation-tested for the onboard half too: forcing the deferral off makes 9
   onboarding tests fail; forcing it permanently on makes the half-filled-tree
   test fail (it would swallow a real defect).
-- Scope is enforced, not remembered: `test_live_root_scope_covers_every_scaffolded_root_file`
-  reads the scaffold's own target map and fails if the audit set stops
-  containing a file it copies. Mutants that remove the seat files or the
-  lightweight policy each kill a test.
+- Scope is enforced by two different tests, and they are not interchangeable.
+  `test_live_root_scope_covers_every_scaffolded_root_file` reads the scaffold's
+  own target map and fails if the audit set stops containing a file it copies --
+  it covers the full-mode targets. `lightweight-policy.json` is excluded from
+  that comparison on purpose (a full-mode tree does not carry it) and is instead
+  covered by `test_a_lightweight_tree_with_an_unfilled_policy_fails`, which is a
+  behavioural test: remove the file from `LIVE_ROOT_NAMES` and that one fails,
+  while the containment assertion still passes.
 - Not covered here: whether a consumer with **fully filled** root files but an
   unsigned policy bundle should pass. That is a separate readiness question and
   belongs to the remote/evidence layer, not to the local placeholder scan.
