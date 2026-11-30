@@ -245,14 +245,63 @@ def _run_bootstrap(args: argparse.Namespace) -> int:
     return _load_script("consumer_init").main(_bootstrap_argv(args))
 
 
+# Files that mark a directory as a checkout root. Used only by
+# ``ch onboard --repo``; this is not the ``ch root policy`` cwd search.
+CHECKOUT_MARKERS: tuple[str, ...] = (".git", "change-harness.yaml")
+
+
+def _onboard_root(explicit: str | None) -> tuple[Path, str | None]:
+    """Return ``(root, repository)`` for ``ch onboard --repo``.
+
+    A directory ``--repo`` names the tree to onboard: it is the starting point
+    and, when it already carries a checkout marker, it *is* the root -- the
+    search must not walk up into the caller's own checkout. Only a directory
+    without a marker is searched upward, and a directory that does not exist is
+    an error rather than a silent fallback to the cwd, which would onboard the
+    wrong tree. Without ``--repo`` the cwd stays the starting point and a
+    non-path value is the historical ``owner/name`` form.
+    """
+    if not explicit:
+        return Path.cwd().resolve(), None
+    start = Path(explicit)
+    if start.is_dir():
+        current = start.resolve()
+        candidate = current
+        while True:
+            if any((candidate / name).exists() for name in CHECKOUT_MARKERS):
+                return candidate, None
+            if candidate.parent == candidate:
+                break
+            candidate = candidate.parent
+        raise OnboardPathError(
+            f"--repo {explicit!r} is a directory with no repository marker "
+            f"({', '.join(CHECKOUT_MARKERS)}) in it or above; pass the "
+            "checkout root, or run ch onboard from inside the tree"
+        )
+    if start.exists():
+        raise OnboardPathError(
+            f"--repo {explicit!r} exists but is not a directory; pass a checkout "
+            "directory or an owner/name"
+        )
+    return Path.cwd().resolve(), explicit
+
+
+class OnboardPathError(Exception):
+    """``--repo`` named a directory that cannot be onboarded."""
+
+
 def _run_onboard(args: argparse.Namespace) -> int:
     """Run ``ch onboard``; plan by default, write only with ``--apply``."""
     from . import onboard as onboard_module
 
-    root = Path.cwd().resolve()
+    try:
+        root, explicit_repo = _onboard_root(args.repo)
+    except OnboardPathError as exc:
+        print(f"ch onboard: error: {exc}", file=sys.stderr)
+        return 2
     raw = _consumer_config(root)
     try:
-        repo = _consumer_repo(root, raw, args.repo)
+        repo = _consumer_repo(root, raw, explicit_repo)
     except Exception as exc:
         print(f"ch onboard: error: {exc}", file=sys.stderr)
         return 2
@@ -803,7 +852,14 @@ def build_parser() -> argparse.ArgumentParser:
             "audit, and the readiness check (plan by default; --apply writes)"
         ),
     )
-    onboard.add_argument("--repo", default=None, help="owner/name (default: change-harness.yaml or git)")
+    onboard.add_argument(
+        "--repo",
+        default=None,
+        help=(
+            "the checkout to onboard (directory; default: the cwd) or an "
+            "owner/name (default: change-harness.yaml or git)"
+        ),
+    )
     onboard.add_argument(
         "--apply",
         action="store_true",

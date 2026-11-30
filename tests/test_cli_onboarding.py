@@ -353,5 +353,87 @@ class ReusableWorkflowTests(unittest.TestCase):
                 self.assertTrue((REPO / ".github/workflows" / name).is_file())
 
 
+class OnboardRepoFlagTests(unittest.TestCase):
+    """``ch onboard --repo <path>`` onboards that tree, never the cwd.
+
+    A new adopter's first command must not depend on having already found the
+    directory: a path ``--repo`` is the tree to onboard, and the cwd must stay
+    untouched so a wrong path cannot silently scaffold the caller's checkout.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        base = Path(self._tmp.name)
+        self.target = base / "target"
+        self.cwd = base / "elsewhere"
+        self.target.mkdir()
+        self.cwd.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=self.target, check=True)
+        subprocess.run(
+            ["git", "remote", "add", "origin", "https://github.com/acme/widgets.git"],
+            cwd=self.target,
+            check=True,
+        )
+
+    def listdir(self, path: Path) -> list[str]:
+        return sorted(item.name for item in path.iterdir())
+
+    def test_repo_path_onboards_that_tree_and_leaves_cwd_alone(self) -> None:
+        before = self.listdir(self.cwd)
+        result = cli_in(
+            self.cwd, ["onboard", "--repo", str(self.target), "--apply", "--json"],
+            env=script_env(),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(Path(data["root"]).resolve(), self.target.resolve())
+        self.assertEqual(data["repo"], "acme/widgets")
+        self.assertTrue((self.target / "root" / "trustees.yaml").is_file())
+        self.assertTrue((self.target / "profiles" / "change-harness.json").is_file())
+        self.assertEqual(self.listdir(self.cwd), before)
+
+    def test_repo_directory_without_marker_is_an_error_not_the_cwd(self) -> None:
+        bare = self.cwd.parent / "bare"
+        bare.mkdir()
+        result = cli_in(
+            self.cwd, ["onboard", "--repo", str(bare), "--apply"], env=script_env()
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no repository marker", result.stderr)
+        # PathLike repr() escapes Windows separators; match the directory name
+        # instead of the separator-rendered path.
+        self.assertIn(bare.name, result.stderr)
+        self.assertEqual(self.listdir(bare), [])
+        self.assertEqual(self.listdir(self.cwd), [])
+
+    def test_missing_repo_directory_is_an_error(self) -> None:
+        missing = self.cwd.parent / "does-not-exist"
+        result = cli_in(
+            self.cwd, ["onboard", "--repo", str(missing), "--apply"], env=script_env()
+        )
+        # A non-existent path without a slash-separated owner stays the
+        # historical owner/name form, so it fails the slug check, not the tree.
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("repository must be owner/name", result.stderr)
+        self.assertEqual(self.listdir(self.cwd), [])
+
+    def test_without_repo_flag_the_cwd_is_still_the_tree(self) -> None:
+        subprocess.run(
+            ["git", "init", "-q"], cwd=self.cwd, check=True
+        )
+        subprocess.run(
+            ["git", "remote", "add", "origin", "https://github.com/acme/cwdtree.git"],
+            cwd=self.cwd,
+            check=True,
+        )
+        result = cli_in(self.cwd, ["onboard", "--apply", "--json"], env=script_env())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(Path(data["root"]).resolve(), self.cwd.resolve())
+        self.assertTrue((self.cwd / "root" / "trustees.yaml").is_file())
+        self.assertEqual(self.listdir(self.target), [".git"])
+
+
 if __name__ == "__main__":
     unittest.main()
