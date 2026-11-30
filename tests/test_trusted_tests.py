@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -228,7 +229,33 @@ class EnsureVerboseTests(unittest.TestCase):
     def test_keeps_existing_verbose_flag(self) -> None:
         command = ensure_verbose(f"{sys.executable} -m unittest discover -s tests -v")
 
-        self.assertEqual(command.count("-v"), 1)
+        # Count arguments, not substrings. The substring form failed on correct
+        # output whenever the checkout lived under a path containing "-v" - a
+        # directory called `ch-verify`, for instance - because `count("-v")` also
+        # matched the path itself. Measured on a clean Linux host: the same code
+        # passed under /tmp/suite and failed under /ralf_private/ch-verify.
+        flags = [
+            token
+            for token in shlex.split(command)
+            if token in ("-v", "--verbose")
+        ]
+        self.assertEqual(len(flags), 1, f"expected one verbose flag in {command!r}")
+
+    def test_a_path_containing_the_flag_text_does_not_confuse_the_count(self) -> None:
+        # The regression this pins: a correct command is not reported as having two
+        # verbose flags just because its interpreter path contains "-v".
+        interpreter = "/opt/dev-verify/bin/python3"
+        command = ensure_verbose(f"{interpreter} -m unittest discover -s tests -v")
+
+        flags = [t for t in shlex.split(command) if t in ("-v", "--verbose")]
+        self.assertEqual(len(flags), 1, command)
+
+    def test_a_missing_verbose_flag_is_added_even_with_that_path(self) -> None:
+        interpreter = "/opt/dev-verify/bin/python3"
+        command = ensure_verbose(f"{interpreter} -m unittest discover -s tests")
+
+        flags = [t for t in shlex.split(command) if t in ("-v", "--verbose")]
+        self.assertEqual(len(flags), 1, command)
 
     def test_rejects_non_unittest_command(self) -> None:
         with self.assertRaises(Exception):
