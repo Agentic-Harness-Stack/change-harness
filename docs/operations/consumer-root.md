@@ -147,16 +147,20 @@ them with your own operator session; `scripts/bootstrap.py` expects the document
 ## Step 6: create the trust policy from the template
 
 `ch onboard --apply` writes `root/trust-policy.json` from the shipped template as its
-last mechanical step, so an adopter who used `ch onboard` already has the file and only
-needs to fill it in. If you scaffolded by hand (`init_consumer_root.py`), the
-scaffolder does not write it — copy the template first, then fill in every placeholder
-with values you have already produced:
+last mechanical step, so an adopter who ran it with a change-harness checkout available
+already has the file and only needs to fill it in. That template lives in the
+change-harness checkout (`root/trust-policy.example.json`), **not** in your own tree:
+neither `init_consumer_root.py` nor `ch onboard` copies it into `root/` for you. Copy it
+from the checkout, then fill in every placeholder with values you have already produced:
 
 ```bash
-cp root/trust-policy.example.json root/trust-policy.json
+cp <change-harness-checkout>/root/trust-policy.example.json root/trust-policy.json
 ```
 
-(PowerShell desktop: `Copy-Item root/trust-policy.example.json root/trust-policy.json`.)
+(PowerShell desktop: `Copy-Item <change-harness-checkout>\root\trust-policy.example.json root\trust-policy.json`.)
+
+A copy taken from your own tree fails, because `root/trust-policy.example.json` is not
+written there.
 
 Both paths produce the same file; `ch onboard --apply` never overwrites an existing
 `root/trust-policy.json`.
@@ -338,7 +342,7 @@ For each stage it probes the tree first and reports the outcome:
 
 | Stage | What it does | Writes? |
 |---|---|---|
-| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the one template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json`) so step 6 has a file to fill. | `--apply` only |
+| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the one template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json`) so step 6 has a file to fill. This stage reads its templates from a change-harness checkout; it needs that checkout and `init_consumer_root.py` on the path (see Step 1). | `--apply` only |
 | `profile` | Writes `profiles/change-harness.json` (placeholder commands) when absent. | `--apply` only |
 | `placeholders` | Lists every `REPLACE_WITH_...` token still open, per file. | never |
 | `policy-bundle` | Says whether `root/trust-policy.json` (or the lightweight policy) has a sidecar bundle. | never |
