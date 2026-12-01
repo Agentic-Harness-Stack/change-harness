@@ -167,7 +167,10 @@ class VerificationProfileTests(unittest.TestCase):
             plan(profile, "verify", "R9")
 
 
-REPO_PROFILE = Path(__file__).resolve().parents[1] / "profiles" / "change-harness.json"
+REPO_PROFILE = (
+    Path(__file__).resolve().parent / "fixtures" / "profiles"
+    / "change-harness.r1.fixture.json"
+)
 
 
 class RepositoryProfileR1Tests(unittest.TestCase):
