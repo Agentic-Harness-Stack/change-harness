@@ -98,6 +98,11 @@ def sign_bytes(cosign: str, key: Path, payload: bytes, *, password: str) -> str:
                 "--key",
                 str(key),
                 "--yes",
+                # Offline rehearsal: the log is only reachable in CI when the
+                # runner's egress happens to work, and its unreachability is what
+                # used to hang this job. Signing bytes is local work; nothing is
+                # published, and the gate verifies with --insecure-ignore-tlog.
+                "--tlog-upload=false",
                 "--bundle",
                 str(bundle_path),
                 str(payload_path),
