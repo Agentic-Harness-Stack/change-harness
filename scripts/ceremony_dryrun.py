@@ -46,10 +46,29 @@ class DryRunError(RuntimeError):
     """A step of the rehearsal failed."""
 
 
+#: Seconds any single cosign invocation may take. cosign verifies against the
+#: online transparency log by default; when the log is unreachable the call
+#: blocks until the TCP connection times out, which on a busy CI runner has
+#: lasted over an hour and kept the only runner occupied. A rehearsal is local
+#: or network-bound, never legitimately this slow.
+COSIGN_TIMEOUT_SECONDS = 120
+
+
 def _run(argv: list[str], *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        argv, capture_output=True, text=True, check=False, env=env
-    )
+    try:
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+            timeout=COSIGN_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise DryRunError(
+            f"{Path(argv[0]).name} did not finish within {COSIGN_TIMEOUT_SECONDS}s "
+            f"(network-bound cosign call hung): {exc}"
+        ) from exc
 
 
 def generate_key(cosign: str, prefix: Path, password: str) -> Path:

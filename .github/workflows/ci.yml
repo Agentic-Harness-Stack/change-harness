@@ -222,6 +222,9 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -c "import change_harness; print(change_harness.__file__)" | grep -q site-packages
   ceremony-dryrun:
     if: github.event_name == 'push'
+    # A hung cosign call once held the only runner for over an hour. The job
+    # runs on every push to main, so cap it; the step has its own 120s deadline.
+    timeout-minutes: 20
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
