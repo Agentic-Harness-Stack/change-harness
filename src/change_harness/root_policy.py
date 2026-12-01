@@ -303,11 +303,17 @@ def _dedupe(items: Iterable[str]) -> list[str]:
 def draft_policy(
     root: Path | str,
     *,
+    identity: Path | str | None = None,
     profile: str | None = None,
     default_risk: str = DEFAULT_DEFAULT_RISK,
     output: Path | str | None = None,
 ) -> Draft:
     """Build the policy document for ``root`` from the tree on disk.
+
+    ``root`` is the directory the draft is written under. ``identity`` is the
+    directory whose listing defines the tiers; it defaults to ``root`` and is
+    named separately so a nested module resolves to the repository that owns
+    it rather than to whichever directory the command started in.
 
     Pure with respect to the filesystem apart from reading directory names: it
     never writes and never loads git history.
@@ -320,9 +326,12 @@ def draft_policy(
     base = Path(root)
     if not base.is_dir():
         raise RootPolicyError(f"not a directory: {base}")
+    scope = Path(identity) if identity is not None else base
+    if not scope.is_dir():
+        raise RootPolicyError(f"not a directory: {scope}")
 
-    tiers = _per_tier_paths(base)
-    name = profile or base.resolve().name or "adopter"
+    tiers = _per_tier_paths(scope)
+    name = profile or scope.resolve().name or "adopter"
     document: dict[str, Any] = {
         "schema": POLICY_SCHEMA,
         "profile": name,

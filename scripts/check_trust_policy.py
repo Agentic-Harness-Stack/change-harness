@@ -131,9 +131,12 @@ GATE_R2_ALLOWLIST = (
     # accepting it here keeps a routine edit from needing a root/pin update and
     # still fails closed if the policy later promotes it (gate-r2-allowlist-safe).
     "src/change_harness/onboard.py",
-    # Drafting the first risk policy is ordinary product source too; the policy
-    # keeps it out of C0, so accepting it here is the same bargain as onboard.py.
+    # The `ch root policy` drafter and the shared root resolver it and
+    # ch onboard use. Ordinary product source (the policy classifies them R2),
+    # so they are accepted here rather than pinned; gate-r2-allowlist-safe
+    # still fails closed if the policy later promotes either to C0.
     "src/change_harness/root_policy.py",
+    "src/change_harness/repo_root.py",
 )
 
 GATE_WORKFLOW_FILES = (

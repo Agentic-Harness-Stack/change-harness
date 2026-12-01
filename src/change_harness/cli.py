@@ -248,8 +248,16 @@ def _run_bootstrap(args: argparse.Namespace) -> int:
 def _run_onboard(args: argparse.Namespace) -> int:
     """Run ``ch onboard``; plan by default, write only with ``--apply``."""
     from . import onboard as onboard_module
+    from . import repo_root
 
-    root = Path.cwd().resolve()
+    try:
+        root = repo_root.resolve_root(
+            explicit=getattr(args, "root", None),
+            required_for="ch onboard",
+        )
+    except repo_root.RepoRootError as exc:
+        print(f"ch onboard: error: {exc}", file=sys.stderr)
+        return 2
     raw = _consumer_config(root)
     try:
         repo = _consumer_repo(root, raw, args.repo)
@@ -814,6 +822,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="treat a deferred offline step (open placeholder, unsigned policy) as reported, not omitted",
     )
+    onboard.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help=(
+            "repository root to onboard (default: the nearest ancestor of the "
+            "current directory holding change-harness.yaml or .git)"
+        ),
+    )
     onboard.add_argument("--json", action="store_true")
     sub.add_parser("version", help="print the version")
 
@@ -910,8 +927,11 @@ def build_parser() -> argparse.ArgumentParser:
     root_policy.add_argument(
         "--root",
         type=Path,
-        default=Path("."),
-        help="repository to scan (default: the current directory)",
+        default=None,
+        help=(
+            "repository to scan (default: the nearest ancestor of the current "
+            "directory holding change-harness.yaml or .git)"
+        ),
     )
     root_policy.add_argument(
         "--apply",
@@ -1018,10 +1038,35 @@ def _run_root_policy(args: argparse.Namespace) -> int:
     """
 
     from . import root_policy as policy_module
+    from . import repo_root
 
     try:
+        # The root `ch root policy` scans is resolved, not assumed: `--root .`
+        # from a nested module names the module, so the helper walks up to the
+        # repository that owns it (or refuses when there is none).
+        resolved_root = repo_root.resolve_root(
+            explicit=getattr(args, "root", None),
+            required_for="ch root policy",
+        )
+        # Where the flag points and whose listing makes the tiers are two
+        # questions. The second one is answered by the repository git records for
+        # it, so a draft taken from a nested module matches the repository's own.
+        _, scope = repo_root.drafter_scope(resolved_root)
+        if scope is None:
+            # Outside the module the container layout is the only name it has:
+            # `host/modules/payments` is reached by looking down from the host,
+            # which no upward walk can do.
+            scope = repo_root.sole_nested_module(resolved_root)
+        # Choosing the tree on the adopter's behalf must be visible: a policy is
+        # built from one directory listing and the reader has to know which.
+        if scope is not None and scope != resolved_root and not args.json:
+            print(
+                f"# tiers read from: {scope} (the module under {resolved_root})",
+                file=sys.stderr,
+            )
         draft = policy_module.draft_policy(
-            args.root,
+            resolved_root,
+            identity=scope,
             profile=args.profile,
             default_risk=args.default_risk or policy_module.DEFAULT_DEFAULT_RISK,
             output=args.out,
@@ -1031,21 +1076,34 @@ def _run_root_policy(args: argparse.Namespace) -> int:
         policy_module.validate_draft(
             draft.document, schema_path=args.schema
         )
+    except repo_root.RepoRootError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except policy_module.RootPolicyError as exc:
         field = f" (field: {exc.field})" if exc.field else ""
         print(f"error: {exc}{field}", file=sys.stderr)
         return 2
 
+    # State which tree the draft was derived from: a policy is only meaningful
+    # relative to the root it scanned, so the header names it on both paths.
+    header = f"# root: {resolved_root}\n"
     if not args.apply:
         if args.json:
             print(
                 json.dumps(
-                    {"ok": True, "written": False, **draft.describe()},
+                    {
+                        "ok": True,
+                        "written": False,
+                        "root": str(resolved_root),
+                        "tiers_root": str(scope if scope is not None else resolved_root),
+                        **draft.describe(),
+                    },
                     indent=2,
                     sort_keys=True,
                 )
             )
         else:
+            print(header, end="")
             print(policy_module.render(draft.document), end="")
             print(f"\n# draft only; nothing written. --apply would write {draft.output}", file=sys.stderr)
         return 0
@@ -1063,6 +1121,7 @@ def _run_root_policy(args: argparse.Namespace) -> int:
                 {
                     "ok": True,
                     "written": True,
+                    "root": str(resolved_root),
                     "output": str(written),
                     "policy": draft.document,
                 },
@@ -1071,6 +1130,7 @@ def _run_root_policy(args: argparse.Namespace) -> int:
             )
         )
     else:
+        print(header, end="")
         print(f"wrote {written}")
     return 0
 
