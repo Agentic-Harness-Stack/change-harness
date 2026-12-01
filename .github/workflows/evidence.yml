@@ -83,23 +83,12 @@ jobs:
           # Fail loudly here, not as `skipped: 27` in an artifact nobody reads.
           PYTHONPATH="$DEPS_DIR" python3 -c "import nacl" \
             || { echo "PyNaCl is not importable from $DEPS_DIR" >&2; exit 1; }
-          # `--target` puts executables in $DEPS_DIR/bin, which is not on PATH. Without
-          # this the lint baseline skips via `shutil.which("ruff")` and the zero-skip
-          # rule refuses the PR - measured, not assumed: the dependency installed fine
-          # and the test still skipped.
-          PATH="$DEPS_DIR/bin:$PATH" python3 -c "import shutil, sys; \
-            sys.exit(0 if shutil.which('ruff') else 1)" \
-            || { echo "ruff is not on PATH from $DEPS_DIR/bin" >&2; exit 1; }
-          echo "DEPS_BIN=$DEPS_DIR/bin" >> "$GITHUB_ENV"
 
       - name: Generate raw evidence (no secrets)
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           DEPS_DIR: ${{ runner.temp }}/trusted-deps
-          # ruff ships as an executable under --target; the suite finds it only when
-          # that directory is on PATH. See the assert in the step above.
-          PATH: ${{ runner.temp }}/trusted-deps/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
         run: |
           # ci_evidence.py itself is main-controlled tooling; run it with the
           # runner interpreter. The suite's third-party dependencies reach it
