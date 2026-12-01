@@ -76,7 +76,7 @@ jobs:
       - name: Mint a token that can read the harness
         id: harness-token
         if: env.ONBOARD_APP_ID != '' && env.ONBOARD_APP_PRIVATE_KEY != '' && github.event_name != 'pull_request'
-        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
           app-id: ${{ secrets.onboard_app_id }}
           private-key: ${{ secrets.onboard_app_private_key }}
