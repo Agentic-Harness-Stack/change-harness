@@ -319,9 +319,17 @@ class OnboardCliTests(unittest.TestCase):
         subprocess.run(
             ["git", "remote", "remove", "origin"], cwd=self.root, check=True
         )
+        # The cwd (no --repo) has no remote to read a name from: the run warns
+        # loudly and uses a placeholder instead of refusing to start, so the
+        # scaffold still lands in this tree.
         process = self.onboard("--json")
-        self.assertEqual(process.returncode, 2)
-        self.assertIn("cannot infer --repo", process.stderr)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertIn("repository not inferable", process.stderr)
+        document = self.document(process)
+        self.assertEqual(document["repo"], f"local/{self.root.name}")
+        # Plan is the default: the run resolves and reports, it writes nothing.
+        self.assertEqual(document["mode"], "plan")
+        self.assertFalse((self.root / "root").exists())
 
     # -- the doctor FAIL is surfaced, not swallowed ----------------------
     def test_local_readiness_failure_blocks_the_run(self) -> None:

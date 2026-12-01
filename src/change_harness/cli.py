@@ -207,18 +207,12 @@ def _consumer_config(root: Path) -> Mapping[str, object]:
     return raw if isinstance(raw, Mapping) else {}
 
 
-def _consumer_repo(
-    root: Path, raw: Mapping[str, object], explicit: str | None = None
-) -> str:
-    if explicit:
-        return explicit
-    value = raw.get("repo") or raw.get("repository")
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return _load_script("consumer_init").infer_repo(root)
-
-
-def _doctor_profile(root: Path, args: argparse.Namespace, raw: Mapping[str, object]) -> Path:
+def _doctor_profile(
+    root: Path,
+    args: argparse.Namespace,
+    raw: Mapping[str, object],
+    repo: str,
+) -> Path:
     if args.profile:
         candidate = Path(args.profile)
         if not candidate.is_absolute():
@@ -227,8 +221,7 @@ def _doctor_profile(root: Path, args: argparse.Namespace, raw: Mapping[str, obje
     configured = raw.get("profile")
     if isinstance(configured, str) and configured and configured != "auto":
         return root / configured
-    repo = raw.get("repo") or raw.get("repository")
-    name = repo.split("/", 1)[-1] if isinstance(repo, str) and "/" in repo else "change-harness"
+    name = repo.split("/", 1)[-1] if "/" in repo else "change-harness"
     candidates = (
         root / "profiles" / f"{name}.json",
         root / "profiles" / "change-harness.json",
@@ -245,29 +238,179 @@ def _run_bootstrap(args: argparse.Namespace) -> int:
     return _load_script("consumer_init").main(_bootstrap_argv(args))
 
 
+# Files that mark a directory as a checkout root. Used only by the
+# ``ch onboard --repo`` / ``ch doctor --repo`` cwd search; this is not the
+# ``ch root policy`` cwd search.
+CHECKOUT_MARKERS: tuple[str, ...] = (".git", "change-harness.yaml")
+
+
+def _walk_up_for_marker(start: Path) -> Path | None:
+    """Return ``start`` or its nearest ancestor that carries a marker.
+
+    This upward search is only ever reached for an *implicit* request (no
+    ``--repo``), where the cwd is the starting point: an agent running
+    ``ch onboard`` from a subdirectory of its checkout means that checkout.
+    """
+    candidate = start.resolve()
+    while True:
+        if any((candidate / name).exists() for name in CHECKOUT_MARKERS):
+            return candidate
+        if candidate.parent == candidate:
+            return None
+        candidate = candidate.parent
+
+
+def _root_from_repo_argument(explicit: str | None) -> tuple[Path, str | None]:
+    """Return ``(root, owner/name-or-None)`` from a ``--repo`` argument.
+
+    The two commands share this resolution so ``ch onboard --repo`` and
+    ``ch doctor --repo`` cannot disagree about which tree an argument names.
+
+    * ``None`` -- the cwd *is* the starting point, and the upward marker search
+      is allowed because the caller never named a tree.
+    * an existing directory -- that directory *is* the root, full stop. An
+      explicit ``--repo <dir>`` is the user's instruction about which tree to
+      touch, so it must never be widened to an ancestor: a vendored drop inside
+      somebody's checkout must not silently scaffold that checkout. No marker
+      is required here either (ADR-less trees are legal roots); a missing one
+      only means the tree's own ``change-harness.yaml`` cannot supply a repo
+      name, and the name resolution warns about that instead.
+    * any other string -- the historical ``owner/name`` form, rooted at the cwd.
+    """
+    if not explicit:
+        return _walk_up_for_marker(Path.cwd()) or Path.cwd().resolve(), None
+    start = Path(explicit)
+    if start.is_dir():
+        return start.resolve(), None
+    if start.exists():
+        raise RepoPathError(
+            f"--repo {explicit!r} exists but is not a directory; pass a checkout "
+            "directory or an owner/name"
+        )
+    # A syntactically valid owner/name is the historical form and wins first,
+    # whatever it happens to look like. Everything else that carries a path
+    # separator was meant as a directory, so a missing one is a bad path.
+    # Judging by the argument *as typed* keeps POSIX and Windows in step:
+    # reading the separator off the resolved absolute path made the same
+    # argument exit 1 on Linux CI and 2 on Windows.
+    if not _REPOSITORY_RE.fullmatch(explicit):
+        has_separator = any(
+            sep and sep in explicit for sep in (os.sep, os.altsep, "/", "\\")
+        )
+        if has_separator:
+            raise RepoPathError(
+                f"--repo {explicit!r} does not exist; pass an existing checkout "
+                "directory or an owner/name"
+            )
+    # The owner/name form names a repository, not a tree: the tree has to come
+    # from where the command runs. Rooting it at an unrelated cwd would onboard
+    # whatever directory happened to be current, so the same marker rule the
+    # implicit case uses applies here, and its refusal is reported as such.
+    return _walk_up_for_marker(Path.cwd()) or _refuse_marker_free_cwd(), explicit
+
+
+def _refuse_marker_free_cwd() -> Path:
+    """Refuse to treat a marker-free cwd as the repository for ``owner/name``."""
+    raise RepoPathError(
+        "no repository root found in the current directory or any parent: "
+        "an owner/name --repo needs a tree to onboard, so run it from inside a "
+        "checkout (one with change-harness.yaml or .git) or pass --root"
+    )
+
+
+def _onboard_root(
+    explicit: str | None, root_flag: Path | None = None
+) -> tuple[Path, str | None]:
+    """Return ``(root, explicit_repo)`` for ``ch onboard``.
+
+    ``--root`` names the tree outright when given, so it wins and ``--repo``
+    is then free to be the historical ``owner/name``. Without ``--root``:
+    an existing ``--repo`` directory is the root itself and is never searched
+    upward; a non-directory value is the owner/name form; and with neither
+    flag the cwd is the starting point, where the upward marker search is
+    allowed because the caller never named a tree. See
+    ``_root_from_repo_argument`` for the shared rule.
+    """
+    if root_flag is not None:
+        # An explicit --root is an instruction, not a scan: it needs no marker,
+        # but it must exist and be a directory.
+        candidate = Path(root_flag).expanduser()
+        if not candidate.is_dir():
+            raise RepoPathError(
+                f"--root {str(root_flag)!r} does not exist or is not a directory; "
+                "pass an existing checkout directory"
+            )
+        return candidate.resolve(), explicit
+    return _root_from_repo_argument(explicit)
+
+
+class RepoPathError(Exception):
+    """``--repo`` named a path that cannot be used as a tree."""
+
+
+class OnboardPathError(RepoPathError):
+    """``ch onboard --repo`` named a path that cannot be onboarded."""
+
+
+def _repo_from_directory_name(root: Path) -> str:
+    """Placeholder ``owner/name`` for a tree whose repository cannot be inferred.
+
+    A tree that was just ``git init``-ed has no remote and no
+    ``change-harness.yaml``, so there is nothing to read the repository name
+    from. Failing closed here would make ``ch onboard --repo <dir>`` unusable
+    for exactly the new-user case the directory form exists for, so the
+    directory name becomes the placeholder and the caller warns loudly.
+    """
+    name = root.name or "change-harness"
+    return f"local/{name}"
+
+
+def _resolve_onboard_repo(root: Path, raw: Mapping[str, object]) -> tuple[str, str | None]:
+    """Resolve the repository for a directory-shaped ``ch onboard --repo``.
+
+    Returns ``(repo, warning)``. The repository name is its own question with
+    its own sources -- the tree's ``change-harness.yaml`` first, then the
+    tree's git remotes -- and never the directory argument itself, which only
+    names the *root* to onboard.
+    """
+    value = raw.get("repo") or raw.get("repository")
+    if isinstance(value, str) and _REPOSITORY_RE.fullmatch(value.strip()):
+        return value.strip(), None
+    try:
+        return _load_script("consumer_init").infer_repo(root), None
+    except Exception:
+        repo = _repo_from_directory_name(root)
+        warning = (
+            f"repository not inferable from {root}; using {repo.split('/', 1)[-1]!r}; "
+            "set repo in change-harness.yaml"
+        )
+        return repo, warning
+
+
 def _run_onboard(args: argparse.Namespace) -> int:
     """Run ``ch onboard``; plan by default, write only with ``--apply``."""
     from . import onboard as onboard_module
     from . import repo_root
 
     try:
-        root = repo_root.resolve_root(
-            explicit=getattr(args, "root", None),
-            required_for="ch onboard",
-        )
-    except repo_root.RepoRootError as exc:
+        root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
+    except (RepoPathError, repo_root.RepoRootError) as exc:
         print(f"ch onboard: error: {exc}", file=sys.stderr)
         return 2
     raw = _consumer_config(root)
-    try:
-        repo = _consumer_repo(root, raw, args.repo)
-    except Exception as exc:
-        print(f"ch onboard: error: {exc}", file=sys.stderr)
-        return 2
-    if not isinstance(repo, str) or "/" not in repo:
+    if explicit_repo is None:
+        # A directory (or the cwd) named the root. The repository name is
+        # resolved independently and degrades to a warning, not a failure.
+        repo, warning = _resolve_onboard_repo(root, raw)
+        if warning:
+            print(f"ch onboard: warning: {warning}", file=sys.stderr)
+    else:
+        # owner/name form: the argument *is* the repository.
+        repo = explicit_repo
+    if not isinstance(repo, str) or not _REPOSITORY_RE.fullmatch(repo):
         print(
             f"ch onboard: error: repository must be owner/name, got {repo!r}; "
-            "pass --repo or run from a checkout with a GitHub origin",
+            "pass --repo owner/name or run from a checkout with a GitHub origin",
             file=sys.stderr,
         )
         return 2
@@ -336,14 +479,39 @@ def _run_settings(mode: str, args: argparse.Namespace) -> int:
 
 
 def _run_doctor(args: argparse.Namespace) -> int:
-    root = Path.cwd().resolve()
+    # ``--repo`` has the same two meanings as in ``ch onboard``: an existing
+    # directory names the tree to inspect and is the root itself (never
+    # searched upward into a caller's checkout), while any other value is the
+    # historical ``owner/name`` slug, rooted at the cwd. The two questions are
+    # answered separately so a path can never be handed to the slug check.
+    try:
+        root, explicit_repo = _root_from_repo_argument(args.repo)
+    except RepoPathError as exc:
+        print(f"ch doctor: error: {exc}", file=sys.stderr)
+        return 2
     raw = _consumer_config(root)
     try:
-        repo = _consumer_repo(root, raw, args.repo)
+        if explicit_repo is None:
+            # A directory (or the cwd) named the root. The repository name is
+            # resolved independently, with the same sources and the same loud
+            # placeholder fallback ``ch onboard`` uses.
+            repo, warning = _resolve_onboard_repo(root, raw)
+            if warning:
+                print(f"ch doctor: warning: {warning}", file=sys.stderr)
+        else:
+            # owner/name form: the argument *is* the repository.
+            repo = explicit_repo
     except Exception as exc:
         print(f"ch doctor: error: {exc}", file=sys.stderr)
         return 2
-    profile = _doctor_profile(root, args, raw)
+    if not isinstance(repo, str) or not _REPOSITORY_RE.fullmatch(repo):
+        print(
+            f"ch doctor: error: repository must be owner/name, got {repo!r}; "
+            "pass --repo owner/name or run from a checkout with a GitHub origin",
+            file=sys.stderr,
+        )
+        return 2
+    profile = _doctor_profile(root, args, raw, repo)
     token = os.environ.get(args.token_env)
     module = _load_script("doctor")
     # scripts/doctor.py is gate-pinned; override its checkout root for the
@@ -795,7 +963,14 @@ def build_parser() -> argparse.ArgumentParser:
     add_settings_parser("apply", "apply GitHub settings explicitly and idempotently")
 
     doctor = sub.add_parser("doctor", help="read-only readiness check")
-    doctor.add_argument("--repo", default=None, help="owner/name (default: change-harness.yaml or git)")
+    doctor.add_argument(
+        "--repo",
+        default=None,
+        help=(
+            "the checkout to inspect (directory; default: the cwd and its "
+            "ancestors) or an owner/name (default: change-harness.yaml or git)"
+        ),
+    )
     doctor.add_argument("--environment", default="admission")
     doctor.add_argument("--profile", default=None, help="profile path (default: consumer config)")
     doctor.add_argument("--token-env", default="GITHUB_TOKEN")
@@ -811,7 +986,14 @@ def build_parser() -> argparse.ArgumentParser:
             "audit, and the readiness check (plan by default; --apply writes)"
         ),
     )
-    onboard.add_argument("--repo", default=None, help="owner/name (default: change-harness.yaml or git)")
+    onboard.add_argument(
+        "--repo",
+        default=None,
+        help=(
+            "the checkout to onboard (directory; default: the cwd) or an "
+            "owner/name (default: change-harness.yaml or git)"
+        ),
+    )
     onboard.add_argument(
         "--apply",
         action="store_true",
