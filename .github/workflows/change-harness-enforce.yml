@@ -121,6 +121,9 @@ jobs:
       actions: read
       pull-requests: read
       id-token: write
+    env:
+      ONBOARD_APP_ID: ${{ secrets.onboard_app_id }}
+      ONBOARD_APP_PRIVATE_KEY: ${{ secrets.onboard_app_private_key }}
     steps:
       - name: Resolve the harness repository owner and name
         id: harness-repo
@@ -139,13 +142,24 @@ jobs:
 
       - name: Mint a token that can read the harness
         id: harness-token
-        if: secrets.onboard_app_id != '' && secrets.onboard_app_private_key != '' && github.event_name != 'pull_request'
+        if: env.ONBOARD_APP_ID != '' && env.ONBOARD_APP_PRIVATE_KEY != '' && github.event_name != 'pull_request'
         uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
         with:
           app-id: ${{ secrets.onboard_app_id }}
           private-key: ${{ secrets.onboard_app_private_key }}
           owner: ${{ steps.harness-repo.outputs.owner }}
           repositories: ${{ steps.harness-repo.outputs.name }}
+
+      - name: Warn when the harness checkout falls back off the App token
+        if: env.ONBOARD_APP_ID == '' || env.ONBOARD_APP_PRIVATE_KEY == ''
+        env:
+          MECHANISM_TOKEN: ${{ secrets.mechanism_token }}
+        run: |
+          if [ -n "$MECHANISM_TOKEN" ]; then
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
+          else
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -192,6 +206,9 @@ jobs:
       tree: ${{ steps.verify_inputs.outputs.tree }}
     permissions:
       contents: read
+    env:
+      ONBOARD_APP_ID: ${{ secrets.onboard_app_id }}
+      ONBOARD_APP_PRIVATE_KEY: ${{ secrets.onboard_app_private_key }}
     steps:
       - name: Resolve the harness repository owner and name
         id: harness-repo
@@ -210,13 +227,24 @@ jobs:
 
       - name: Mint a token that can read the harness
         id: harness-token
-        if: secrets.onboard_app_id != '' && secrets.onboard_app_private_key != '' && github.event_name != 'pull_request'
+        if: env.ONBOARD_APP_ID != '' && env.ONBOARD_APP_PRIVATE_KEY != '' && github.event_name != 'pull_request'
         uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
         with:
           app-id: ${{ secrets.onboard_app_id }}
           private-key: ${{ secrets.onboard_app_private_key }}
           owner: ${{ steps.harness-repo.outputs.owner }}
           repositories: ${{ steps.harness-repo.outputs.name }}
+
+      - name: Warn when the harness checkout falls back off the App token
+        if: env.ONBOARD_APP_ID == '' || env.ONBOARD_APP_PRIVATE_KEY == ''
+        env:
+          MECHANISM_TOKEN: ${{ secrets.mechanism_token }}
+        run: |
+          if [ -n "$MECHANISM_TOKEN" ]; then
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
+          else
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -390,6 +418,9 @@ jobs:
       actions: read
       pull-requests: write
       checks: write
+    env:
+      ONBOARD_APP_ID: ${{ secrets.onboard_app_id }}
+      ONBOARD_APP_PRIVATE_KEY: ${{ secrets.onboard_app_private_key }}
     steps:
       - name: Resolve the harness repository owner and name
         id: harness-repo
@@ -408,13 +439,24 @@ jobs:
 
       - name: Mint a token that can read the harness
         id: harness-token
-        if: secrets.onboard_app_id != '' && secrets.onboard_app_private_key != '' && github.event_name != 'pull_request'
+        if: env.ONBOARD_APP_ID != '' && env.ONBOARD_APP_PRIVATE_KEY != '' && github.event_name != 'pull_request'
         uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
         with:
           app-id: ${{ secrets.onboard_app_id }}
           private-key: ${{ secrets.onboard_app_private_key }}
           owner: ${{ steps.harness-repo.outputs.owner }}
           repositories: ${{ steps.harness-repo.outputs.name }}
+
+      - name: Warn when the harness checkout falls back off the App token
+        if: env.ONBOARD_APP_ID == '' || env.ONBOARD_APP_PRIVATE_KEY == ''
+        env:
+          MECHANISM_TOKEN: ${{ secrets.mechanism_token }}
+        run: |
+          if [ -n "$MECHANISM_TOKEN" ]; then
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
+          else
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -711,6 +753,9 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
+    env:
+      ONBOARD_APP_ID: ${{ secrets.onboard_app_id }}
+      ONBOARD_APP_PRIVATE_KEY: ${{ secrets.onboard_app_private_key }}
     steps:
       - name: Resolve the harness repository owner and name
         id: harness-repo
@@ -729,13 +774,24 @@ jobs:
 
       - name: Mint a token that can read the harness
         id: harness-token
-        if: secrets.onboard_app_id != '' && secrets.onboard_app_private_key != '' && github.event_name != 'pull_request'
+        if: env.ONBOARD_APP_ID != '' && env.ONBOARD_APP_PRIVATE_KEY != '' && github.event_name != 'pull_request'
         uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
         with:
           app-id: ${{ secrets.onboard_app_id }}
           private-key: ${{ secrets.onboard_app_private_key }}
           owner: ${{ steps.harness-repo.outputs.owner }}
           repositories: ${{ steps.harness-repo.outputs.name }}
+
+      - name: Warn when the harness checkout falls back off the App token
+        if: env.ONBOARD_APP_ID == '' || env.ONBOARD_APP_PRIVATE_KEY == ''
+        env:
+          MECHANISM_TOKEN: ${{ secrets.mechanism_token }}
+        run: |
+          if [ -n "$MECHANISM_TOKEN" ]; then
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
+          else
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
