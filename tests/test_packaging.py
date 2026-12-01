@@ -12,6 +12,7 @@ import contextlib
 import importlib.metadata
 import importlib.resources
 import io
+import re
 import subprocess
 import sys
 import sysconfig
@@ -121,7 +122,24 @@ class PackagingMetadataTests(unittest.TestCase):
         """
         data_files = load_pyproject()["tool"]["setuptools"]["data-files"]
         scripts = data_files["share/change-harness/scripts"]
-        self.assertEqual(set(scripts), {"scripts/init_consumer_root.py", "scripts/doctor.py"})
+
+        # Derive the expected set from the code rather than restating it: every
+        # name the CLI loads through ``_load_script`` is a file ``ch`` reads at
+        # run time, so each one must ship. Restating the set here is how
+        # ``consumer_init.py`` was missed while the test stayed green.
+        loaded = set()
+        pattern = re.compile(r'_load_script\(\s*["\']([a-z0-9_]+)["\']\s*\)')
+        for source in (REPO / "src" / "change_harness").glob("*.py"):
+            loaded.update(pattern.findall(source.read_text(encoding="utf-8")))
+        self.assertTrue(loaded, "no _load_script call found; the probe itself is broken")
+
+        shipped = {Path(relative).name.removesuffix(".py") for relative in scripts}
+        self.assertEqual(
+            shipped,
+            loaded,
+            "every script the CLI loads by path must ship in the wheel; "
+            f"loaded={sorted(loaded)} shipped={sorted(shipped)}",
+        )
         for relative in scripts:
             self.assertTrue((REPO / relative).is_file(), relative)
 
