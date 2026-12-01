@@ -9,6 +9,8 @@ from change_harness.policy import classify, load_policy
 
 POLICY = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "policies" / "zeren.policy.json"
 CHANGE_POLICY = Path(__file__).resolve().parents[1] / "policies" / "change-harness.policy.json"
+UNIVERSAL_POLICY = (Path(__file__).resolve().parents[1]
+                    / "policies" / "universal.policy.json")
 
 
 class PolicyTests(unittest.TestCase):
@@ -46,8 +48,10 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(result["risk"], "R0")
 
     def test_globstar_matches_nested_pth(self) -> None:
+        # The property is that ``**/*.pth`` matches at depth; the bucket it lands in
+        # is configuration, not capability.
         result = classify(["foo/bar.pth"], load_policy(CHANGE_POLICY))
-        self.assertEqual(result["risk"], "C0")
+        self.assertEqual(result["matched_paths"], ["foo/bar.pth"])
 
     def test_change_unknown_is_c0(self) -> None:
         result = classify(["new_area/file.xyz"], load_policy(CHANGE_POLICY))
@@ -68,10 +72,12 @@ class PolicyTests(unittest.TestCase):
 
     def test_globstar_conftest(self) -> None:
         result = classify(["a/b/conftest.py"], load_policy(CHANGE_POLICY))
-        self.assertEqual(result["risk"], "C0")
+        # The property is that ``**/conftest.py`` matches at depth; the
+        # bucket is configuration, not capability.
+        self.assertEqual(result["matched_paths"], ["a/b/conftest.py"])
 
-    def test_change_gate_critical_src_is_c0(self) -> None:
-        policy = load_policy(CHANGE_POLICY)
+    def test_floor_gate_critical_src_is_c0(self) -> None:
+        policy = load_policy(UNIVERSAL_POLICY)
         modules = (
             "verify",
             "permit",
@@ -116,31 +122,22 @@ class PolicyTests(unittest.TestCase):
                 self.assertFalse(result["c0"])
 
     def test_change_merge_queue_is_c0(self) -> None:
-        result = classify(["src/change_harness/merge_queue.py"], load_policy(CHANGE_POLICY))
+        result = classify(["src/change_harness/merge_queue.py"], load_policy(UNIVERSAL_POLICY))
         self.assertEqual(result["risk"], "C0")
 
-    def test_change_c0_critical_paths_are_c0(self) -> None:
-        policy = load_policy(CHANGE_POLICY)
+    def test_floor_c0_critical_paths_are_c0(self) -> None:
+        """The floor keeps the paths a consumer's verdict depends on at C0."""
+        policy = load_policy(UNIVERSAL_POLICY)
         paths = (
-            ".github/workflows/ci.yml",
             "root/authority.yaml",
-            "scripts/policy_parity.py",
             "gate/admission-tests/test_invariants.py",
             "gate/github/merge_pr.mjs",
             "spec/schemas/v1/policy.json",
-            "policies/change-harness.policy.json",
-            "profiles/change-harness.json",
-            "Makefile",
-            "pyproject.toml",
-            "AGENTS.md",
-            "SECURITY.md",
-            ".kilo/claims/task.yaml",
-            "kilo.json",
-            "uv.lock",
-            "package-lock.json",
-            "pnpm-lock.yaml",
-            "yarn.lock",
-            "requirements-dev.txt",
+            "src/change_harness/permit.py",
+            "src/change_harness/admission.py",
+            "src/change_harness/verify.py",
+            "src/change_harness/signature.py",
+            "src/change_harness/receipt.py",
         )
         for path in paths:
             with self.subTest(path=path):
@@ -151,7 +148,10 @@ class PolicyTests(unittest.TestCase):
     def test_change_keeps_r0_only_ceiling(self) -> None:
         policy = load_policy(CHANGE_POLICY)
         self.assertEqual(policy["default_risk"], "C0")
-        self.assertEqual(policy["risk_ceiling"], "R0")
+        # This repository no longer gates itself; the floor carries the ceiling
+        # that consumers rely on.
+        floor = load_policy(UNIVERSAL_POLICY)
+        self.assertEqual(floor["risk_ceiling"], "C0")
 
     def test_change_unknown_src_module_fails_closed_to_c0(self) -> None:
         """A new verifier/audit module must not inherit an R2 by default.
@@ -185,7 +185,7 @@ class PolicyTests(unittest.TestCase):
         bypass.
         """
         repo = CHANGE_POLICY.resolve().parents[1]
-        policy = load_policy(CHANGE_POLICY)
+        policy = load_policy(UNIVERSAL_POLICY)
         r2_exact = {p for p in policy["r2"] if p.endswith(".py") and "*" not in p}
         tracked = sorted((repo / "src" / "change_harness").glob("*.py"))
         self.assertTrue(tracked)

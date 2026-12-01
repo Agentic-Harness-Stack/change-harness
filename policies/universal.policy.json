@@ -1,0 +1,38 @@
+{
+  "schema": "change-harness/policy/v0.1",
+  "profile": "universal",
+  "risk_ceiling": "C0",
+  "default_risk": "C0",
+  "c0": [
+    "root/**",
+    "gate/**",
+    "spec/**",
+    "src/change_harness/permit.py",
+    "src/change_harness/admission.py",
+    "src/change_harness/verify.py",
+    "src/change_harness/signature.py",
+    "src/change_harness/receipt.py",
+    "src/change_harness/attestation.py",
+    "src/change_harness/policy.py",
+    "src/change_harness/registry.py",
+    "src/change_harness/merge_queue.py"
+  ],
+  "r0": [
+    "README.md",
+    "README.zh-CN.md",
+    "docs/**",
+    "**/*.md"
+  ],
+  "r1": [
+    "tests/**"
+  ],
+  "r2": [],
+  "r3": [
+    "docs/design/**",
+    "docs/reviews/**",
+    "docs/status.md",
+    "docs/plan.json",
+    "docs/roadmap.md",
+    "README.md"
+  ]
+}
