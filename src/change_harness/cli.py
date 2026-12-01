@@ -287,6 +287,21 @@ def _root_from_repo_argument(explicit: str | None) -> tuple[Path, str | None]:
             f"--repo {explicit!r} exists but is not a directory; pass a checkout "
             "directory or an owner/name"
         )
+    # A syntactically valid owner/name is the historical form and wins first,
+    # whatever it happens to look like. Everything else that carries a path
+    # separator was meant as a directory, so a missing one is a bad path.
+    # Judging by the argument *as typed* keeps POSIX and Windows in step:
+    # reading the separator off the resolved absolute path made the same
+    # argument exit 1 on Linux CI and 2 on Windows.
+    if not _REPOSITORY_RE.fullmatch(explicit):
+        has_separator = any(
+            sep and sep in explicit for sep in (os.sep, os.altsep, "/", "\\")
+        )
+        if has_separator:
+            raise RepoPathError(
+                f"--repo {explicit!r} does not exist; pass an existing checkout "
+                "directory or an owner/name"
+            )
     return Path.cwd().resolve(), explicit
 
 
@@ -363,7 +378,7 @@ def _run_onboard(args: argparse.Namespace) -> int:
     else:
         # owner/name form: the argument *is* the repository.
         repo = explicit_repo
-    if not isinstance(repo, str) or "/" not in repo:
+    if not isinstance(repo, str) or not _REPOSITORY_RE.fullmatch(repo):
         print(
             f"ch onboard: error: repository must be owner/name, got {repo!r}; "
             "pass --repo owner/name or run from a checkout with a GitHub origin",
@@ -460,7 +475,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
     except Exception as exc:
         print(f"ch doctor: error: {exc}", file=sys.stderr)
         return 2
-    if not isinstance(repo, str) or "/" not in repo:
+    if not isinstance(repo, str) or not _REPOSITORY_RE.fullmatch(repo):
         print(
             f"ch doctor: error: repository must be owner/name, got {repo!r}; "
             "pass --repo owner/name or run from a checkout with a GitHub origin",

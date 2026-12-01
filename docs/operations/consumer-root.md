@@ -309,6 +309,7 @@ same two meanings:
 | `--repo` value | The tree touched |
 |---|---|
 | an existing directory | **That directory**, and only that directory. It is the root; nothing is searched upward from it. |
+| a missing path (contains a separator and is not an `owner/name`) | Error (`rc=2`), `--repo '<value>' does not exist`. No tree is touched. |
 | `owner/name` | That repository; the tree is the cwd (or its nearest marked ancestor). |
 | omitted | The cwd, or its nearest ancestor carrying `.git` or `change-harness.yaml`. |
 
@@ -319,7 +320,11 @@ byte-identical. A directory does **not** need `.git` or `change-harness.yaml`
 to be accepted as a root (an explicit root needs no marker); a missing marker
 only means the repository name cannot be read from the tree, so it falls back
 to `local/<dirname>` with a loud warning (see below). Pointing `--repo` at an
-existing non-directory path is an error, not a slug.
+existing non-directory path is an error, not a slug; so is pointing it at a
+path that does not exist. A value is read as a path only when it carries a
+separator and is not already a valid `owner/name`, which is decided from the
+argument as typed -- never from the platform's resolved absolute path, so a
+missing path fails the same way on Linux and Windows.
 
 **Contract note (the `local/<dirname>` fallback).** When a directory `--repo`
 tree has no `change-harness.yaml` and no GitHub-ish git remote, the repository

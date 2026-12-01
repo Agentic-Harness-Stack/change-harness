@@ -431,11 +431,49 @@ class OnboardRepoFlagTests(unittest.TestCase):
         result = cli_in(
             self.cwd, ["onboard", "--repo", str(missing), "--apply"], env=script_env()
         )
-        # A non-existent path without a slash-separated owner stays the
-        # historical owner/name form, so it fails the slug check, not the tree.
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("repository must be owner/name", result.stderr)
+        # A missing directory is a bad directory argument, not a repository
+        # name. The branch must come from the shape of the argument, never
+        # from whether the platform's absolute path happens to contain a slash.
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("does not exist", result.stderr)
         self.assertEqual(self.listdir(self.cwd), [])
+
+    def test_missing_relative_path_is_an_error_not_an_owner_name(self) -> None:
+        result = cli_in(
+            self.cwd,
+            ["onboard", "--repo", "./nope/widgets", "--apply"],
+            env=script_env(),
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("does not exist", result.stderr)
+        self.assertEqual(self.listdir(self.cwd), [])
+
+    def test_platform_separator_does_not_change_the_branch(self) -> None:
+        # The original defect: an absolute OS path carries a separator on POSIX
+        # but not on Windows, so the same argument exited 2 on one platform and
+        # 1 on the other, failing CI only on Linux.
+        missing = self.cwd.parent / "still-missing"
+        forms = (str(missing), str(missing).replace(os.sep, "/"))
+        for form in forms:
+            with self.subTest(form=form):
+                result = cli_in(
+                    self.cwd, ["onboard", "--repo", form, "--apply"],
+                    env=script_env(),
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("does not exist", result.stderr)
+        self.assertEqual(self.listdir(self.cwd), [])
+
+    def test_owner_name_missing_directory_is_still_an_owner_name(self) -> None:
+        # A value that is already a valid owner/name must keep the historical
+        # meaning even though no such directory exists -- it must not be
+        # re-classified as a missing path.
+        result = cli_in(
+            self.cwd, ["onboard", "--repo", "acme/widgets", "--apply"],
+            env=script_env(),
+        )
+        self.assertNotIn("does not exist", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_without_repo_flag_the_cwd_is_still_the_tree(self) -> None:
         subprocess.run(
