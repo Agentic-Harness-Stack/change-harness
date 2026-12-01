@@ -155,8 +155,9 @@ jobs:
           if [ -n "$MECHANISM_TOKEN" ]; then
             echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
           else
-            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token. A private harness cannot be read with github.token, so the checkout is expected to fail."
-          fi      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
           persist-credentials: false
@@ -236,8 +237,9 @@ jobs:
           if [ -n "$MECHANISM_TOKEN" ]; then
             echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
           else
-            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token. A private harness cannot be read with github.token, so the checkout is expected to fail."
-          fi      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
           fetch-depth: 0
@@ -444,8 +446,9 @@ jobs:
           if [ -n "$MECHANISM_TOKEN" ]; then
             echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
           else
-            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token. A private harness cannot be read with github.token, so the checkout is expected to fail."
-          fi      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
           # Same reason as verdict.yml: the merge-base binding needs both commits.
@@ -775,8 +778,9 @@ jobs:
           if [ -n "$MECHANISM_TOKEN" ]; then
             echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
           else
-            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token. A private harness cannot be read with github.token, so the checkout is expected to fail."
-          fi      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
           fetch-depth: 0

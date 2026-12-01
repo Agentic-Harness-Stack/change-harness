@@ -112,6 +112,7 @@ class SilentFallbackIsAnnouncedTests(unittest.TestCase):
     """
 
     GUARD_IF = "if: secrets.onboard_app_id == '' || secrets.onboard_app_private_key == ''"
+    GUARD_IF_INDENTED = "        " + GUARD_IF
 
     def test_every_minting_site_is_followed_by_the_fallback_guard(self) -> None:
         for name in WORKFLOWS:
@@ -138,6 +139,45 @@ class SilentFallbackIsAnnouncedTests(unittest.TestCase):
                               f"{name}: the guard never names mechanism_token")
                 self.assertIn("uses github.token", text,
                               f"{name}: the guard never names github.token")
+
+    def test_the_guard_script_ends_where_the_step_should_end(self) -> None:
+        """A guard step's ``run`` must not swallow the next step's header.
+
+        An earlier revision inserted the block by string surgery and left the ``fi``
+        glued to the following ``- uses: actions/checkout`` on one line. YAML still
+        parsed (``run`` is just a block scalar), every string test still passed, and the
+        break only fired on a runner, only for callers with no App - the exact audience
+        the guard exists for. So the check is syntactic: the last line of every guard
+        block is ``fi`` and nothing else, and no guard block contains a step header.
+        """
+        for name in WORKFLOWS:
+            lines = _text(name).splitlines()
+            with self.subTest(workflow=name):
+                starts = [i for i, line in enumerate(lines) if line == self.GUARD_IF_INDENTED]
+                self.assertGreaterEqual(len(starts), 1)
+                for start in starts:
+                    # The step header is the line above the `if:`.
+                    header = start - 1
+                    self.assertTrue(lines[header].startswith("      - "),
+                                    f"{name}:{start + 1}: guard `if:` is not the second "
+                                    "line of its step")
+                    # Walk to the next step header at column six.
+                    end = next((i for i in range(header + 1, len(lines))
+                                if lines[i].startswith("      - ")), len(lines))
+                    body = lines[header:end]
+                    code = [ln for ln in body if ln.strip()]
+                    self.assertEqual(
+                        code[-1].strip(), "fi",
+                        f"{name}:{end}: the guard's run does not end at `fi` - it is "
+                        f"glued to {code[-1].strip()!r}")
+                    # Only the shell lines inside `run: |` can glue; the step's own
+                    # header and the `run:` key are not part of the script.
+                    script_start = next(i for i, ln in enumerate(body) if ln.strip() == "run: |")
+                    for line in body[script_start + 1:]:
+                        self.assertNotIn("- uses: ", line,
+                                         f"{name}:{start + 1}: a step header inside the guard")
+                        self.assertNotIn("- name: ", line,
+                                         f"{name}:{start + 1}: a step header inside the guard")
 
     def test_the_guard_never_gains_a_token_of_its_own(self) -> None:
         """The guard reads secrets through env; a ``token:`` line would be a new exposure."""
