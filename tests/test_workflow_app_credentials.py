@@ -111,7 +111,9 @@ class SilentFallbackIsAnnouncedTests(unittest.TestCase):
     satisfy the check.
     """
 
-    GUARD_IF = "if: secrets.onboard_app_id == '' || secrets.onboard_app_private_key == ''"
+    # Secrets cannot be referenced inside an `if:` (GHA context rule); the two
+    # secrets are mapped to job-level env vars first and the guard tests the env.
+    GUARD_IF = "if: env.ONBOARD_APP_ID == '' || env.ONBOARD_APP_PRIVATE_KEY == ''"
     GUARD_IF_INDENTED = "        " + GUARD_IF
 
     def test_every_minting_site_is_followed_by_the_fallback_guard(self) -> None:
