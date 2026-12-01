@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sys
+import sysconfig
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
@@ -89,17 +90,38 @@ VERIFY_PROFILE_EXAMPLE = (
 
 
 def _scripts_dir(name: str) -> Path:
+    """Locate ``scripts/`` in either the checkout or the installed layout.
+
+    Kept in lock-step with ``onboard._scripts_dir``: the checkout keeps the
+    scripts at ``parents[2]/scripts``, an install ships them under
+    ``<sysconfig data>/share/change-harness/scripts`` (``[tool.setuptools.data-
+    files]``). ``parents[2]`` alone points at ``<prefix>/Lib`` once installed, so
+    the installed case is looked up explicitly. The error names every path that
+    was tried.
+    """
+    tried: list[Path] = []
     override = os.environ.get("CHANGE_HARNESS_SCRIPTS")
-    candidates: list[Path] = []
     if override:
-        candidates.append(Path(override))
-    candidates.append(Path(__file__).resolve().parents[2] / "scripts")
-    for candidate in candidates:
-        if (candidate / f"{name}.py").is_file():
-            return candidate
+        tried.append(Path(override))
+        if (Path(override) / f"{name}.py").is_file():
+            return Path(override)
+    checkout = Path(__file__).resolve().parents[2] / "scripts"
+    tried.append(checkout)
+    if (checkout / f"{name}.py").is_file():
+        return checkout
+    try:
+        data_prefix: Path | None = Path(sysconfig.get_path("data"))
+    except (KeyError, TypeError):
+        data_prefix = None
+    if data_prefix is not None:
+        installed = data_prefix / "share" / "change-harness" / "scripts"
+        tried.append(installed)
+        if (installed / f"{name}.py").is_file():
+            return installed
     raise FileNotFoundError(
         f"cannot find {name}.py; run from a change-harness source checkout "
-        "or set CHANGE_HARNESS_SCRIPTS"
+        "or set CHANGE_HARNESS_SCRIPTS; looked in "
+        + ", ".join(str(path) for path in tried)
     )
 
 

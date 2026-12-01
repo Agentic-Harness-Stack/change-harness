@@ -64,20 +64,32 @@ class PackagingMetadataTests(unittest.TestCase):
                 "share/change-harness/spec/v0.1",
                 "share/change-harness/spec/conformance",
                 "share/change-harness/spec/conformance/fixtures",
+                "share/change-harness/scripts",
+                "share/change-harness/root",
             },
         )
 
         matched: set[str] = set()
         for target, patterns in data_files.items():
             self.assertFalse(
-                target.startswith(("root", "keys", "secrets")),
+                target.startswith(("keys", "secrets")),
                 f"refusing to package protected material: {target}",
             )
             for pattern in patterns:
-                self.assertFalse(
-                    pattern.startswith(("root", "keys", "secrets")),
-                    f"refusing to package protected material: {pattern}",
-                )
+                # ``root/`` ships only its ``.example.`` templates; a live root
+                # authority file (``root/trust-policy.json``, ``root/gates.lock``,
+                # keys) must never enter the wheel.
+                if pattern.startswith("root/"):
+                    self.assertIn(
+                        ".example.",
+                        pattern,
+                        f"refusing to package live root material: {pattern}",
+                    )
+                else:
+                    self.assertFalse(
+                        pattern.startswith(("keys", "secrets")),
+                        f"refusing to package protected material: {pattern}",
+                    )
                 self.assertNotIn("*.pem", pattern)
                 self.assertNotIn("*.key", pattern)
                 hits = list(REPO.glob(pattern))
@@ -91,8 +103,43 @@ class PackagingMetadataTests(unittest.TestCase):
             "profiles/change-harness.json",
             "spec/v0.1/merge-permit.schema.json",
             "spec/conformance/fixtures/dsse-envelope.json",
+            "scripts/init_consumer_root.py",
+            "scripts/doctor.py",
+            "root/trust-policy.example.json",
+            "root/lightweight-policy.example.json",
         ):
             self.assertIn(required, matched)
+
+    def test_onboard_scripts_and_root_templates_are_shipped(self) -> None:
+        """An installed ``ch onboard`` has no checkout to read ``scripts/`` from.
+
+        It loads these scripts by path and copies these templates, so every file
+        it reads must be in the data-files set or ``pip install`` (non-editable)
+        leaves ``ch onboard --apply`` blocked. The pin is the set onboard reads,
+        not the whole ``scripts/`` tree, so a new gate script never silently
+        joins the wheel.
+        """
+        data_files = load_pyproject()["tool"]["setuptools"]["data-files"]
+        scripts = data_files["share/change-harness/scripts"]
+        self.assertEqual(set(scripts), {"scripts/init_consumer_root.py", "scripts/doctor.py"})
+        for relative in scripts:
+            self.assertTrue((REPO / relative).is_file(), relative)
+
+        # The templates ``onboard`` copies: full + lightweight scaffold files
+        # (from init_consumer_root) and the root policy template.
+        root = set(data_files["share/change-harness/root"])
+        for relative in (
+            "root/trustees.example.yaml",
+            "root/apps.example.yaml",
+            "root/authority.example.yaml",
+            "root/gates.example.yaml",
+            "root/seat-registry.example.json",
+            "root/standing-grants.example.json",
+            "root/lightweight-policy.example.json",
+            "root/trust-policy.example.json",
+        ):
+            self.assertIn(relative, root)
+            self.assertTrue((REPO / relative).is_file(), relative)
 
     def test_makefile_installs_the_package_without_pythonpath(self) -> None:
         text = MAKEFILE.read_text(encoding="utf-8")

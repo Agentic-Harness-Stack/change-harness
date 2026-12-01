@@ -1,0 +1,35 @@
+fix(onboard): find scripts and root templates after a pip install
+
+`pip install` (non-editable) was unable to onboard at all:
+
+    ch onboard --apply --repo local/x
+      readiness: blocked - cannot find init_consumer_root.py;
+                 run from a change-harness source checkout or set CHANGE_HARNESS_SCRIPTS
+    RESULT: FAILED   EXIT=1
+
+`onboard._scripts_dir` and `cli._scripts_dir` resolved `scripts/` only as
+`Path(__file__).parents[2] / "scripts"`. In a checkout that is `<repo>/scripts`;
+installed it is `<prefix>/Lib/scripts`, which does not exist. The wheel also
+shipped no `scripts/` and no `root/` templates, so there was nothing to fall
+back to.
+
+Both resolvers now try the checkout first, then
+`sysconfig.get_path("data")/share/change-harness/scripts`, and the error names
+every path it tried. This mirrors `root_policy.find_schema`, which already
+handles the installed layout the same way.
+
+`[tool.setuptools.data-files]` now ships exactly what onboard reads:
+`scripts/init_consumer_root.py`, `scripts/doctor.py`, and the eight
+`root/*.example.*` templates it copies. `test_packaging` pins that set so a new
+gate script never silently joins the wheel, and still refuses any live root
+material (`root/trust-policy.json`, `root/gates.lock`, keys).
+
+Proof, non-editable install into a clean venv at 107ee48 and at this commit:
+
+    base   107ee48  -> RESULT: FAILED, EXIT=1, written: 0
+    this   commit   -> RESULT: OK,     EXIT=0, written: 8
+                       root/{apps,authority,gates.lock,seat-registry.example,
+                       standing-grants.example,trust-policy,trustees}
+
+Mutant check: pointing the installed candidate at `share/NOPE/scripts` turns
+`OnboardScriptsDirTests` red (2 failed); restoring it returns 4 passed.
