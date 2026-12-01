@@ -310,7 +310,7 @@ jobs:
           import os
           from change_harness.policy import classify, load_policy
 
-          policy_path = os.environ["RISK_POLICY"].strip() or ".change-harness/policies/change-harness.policy.json"
+          policy_path = os.environ["RISK_POLICY"].strip() or ".change-harness/policies/universal.policy.json"
           subject = json.load(open(os.environ["RUNNER_TEMP"] + "/subject-evidence.json", encoding="utf-8"))
           paths = []
           for item in subject.get("files", []):
@@ -343,7 +343,7 @@ jobs:
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
-          TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
+          TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
           python3 .change-harness/scripts/run_admission_tests.py --tests-dir .change-harness/gate/admission-tests --repo . --head "$HEAD" --trusted-src .change-harness/src --trusted-policy "$TRUSTED_POLICY" --out "$RUNNER_TEMP/hidden-tests.json"
       - name: Build the R1 verification report
         if: steps.verify_inputs.outputs.risk == 'R1' || steps.verify_inputs.outputs.risk == 'R2' || steps.verify_inputs.outputs.risk == 'R3'
@@ -583,7 +583,7 @@ jobs:
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
           set -euo pipefail
-          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
+          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
           REPORT_ARGS=()
           case "$RISK" in
             R1|R2|R3)

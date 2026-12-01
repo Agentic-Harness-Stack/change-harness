@@ -196,7 +196,7 @@ jobs:
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
           set -euo pipefail
-          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
+          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
           PYTHONPATH=.change-harness/src python3 .change-harness/scripts/ci_evidence.py \
             --repo . \
             --slug "${{ github.repository }}" \

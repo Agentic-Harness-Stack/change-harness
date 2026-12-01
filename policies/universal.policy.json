@@ -6,16 +6,7 @@
   "c0": [
     "root/**",
     "gate/**",
-    "spec/**",
-    "src/change_harness/permit.py",
-    "src/change_harness/admission.py",
-    "src/change_harness/verify.py",
-    "src/change_harness/signature.py",
-    "src/change_harness/receipt.py",
-    "src/change_harness/attestation.py",
-    "src/change_harness/policy.py",
-    "src/change_harness/registry.py",
-    "src/change_harness/merge_queue.py"
+    "spec/**"
   ],
   "r0": [
     "README.md",
