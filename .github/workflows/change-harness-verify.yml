@@ -79,7 +79,17 @@ jobs:
           private-key: ${{ secrets.onboard_app_private_key }}
           owner: ${{ steps.harness-repo.outputs.owner }}
           repositories: ${{ steps.harness-repo.outputs.name }}
-      - name: Checkout consumer head
+
+      - name: Warn when the harness checkout falls back off the App token
+        if: secrets.onboard_app_id == '' || secrets.onboard_app_private_key == ''
+        env:
+          MECHANISM_TOKEN: ${{ secrets.mechanism_token }}
+        run: |
+          if [ -n "$MECHANISM_TOKEN" ]; then
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses mechanism_token. A private harness needs the App, because a plain token may not carry its contents:read permission."
+          else
+            echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token. A private harness cannot be read with github.token, so the checkout is expected to fail."
+          fi      - name: Checkout consumer head
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}

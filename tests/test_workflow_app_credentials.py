@@ -97,5 +97,63 @@ class AppCredentialIsASecretTests(unittest.TestCase):
                     f"{name}: a minting step does not exclude pull_request events")
 
 
+class SilentFallbackIsAnnouncedTests(unittest.TestCase):
+    """Without the App the checkout quietly falls back to a weaker token.
+
+    The declared chain is App -> ``secrets.mechanism_token`` -> ``github.token``. The
+    unset-App paths used to be silent, so a consumer whose harness checkout failed was
+    looking at the same symptom as before the App existed, with nothing in the log to
+    say which token was tried.
+
+    The guard is a step per minting site (one job in ``change-harness-pr``, four in
+    ``change-harness-enforce``, one in ``change-harness-verify``). A step is counted only
+    if it sits at column six, so matching text in a comment or a description cannot
+    satisfy the check.
+    """
+
+    GUARD_IF = "if: secrets.onboard_app_id == '' || secrets.onboard_app_private_key == ''"
+
+    def test_every_minting_site_is_followed_by_the_fallback_guard(self) -> None:
+        for name in WORKFLOWS:
+            text = _text(name)
+            with self.subTest(workflow=name):
+                minting = len(re.findall(APP_TOKEN_ACTION, text))
+                guards = sum(
+                    1 for line in text.splitlines()
+                    if line == "        " + self.GUARD_IF)
+                self.assertEqual(
+                    guards, minting,
+                    f"{name}: {minting} minting step(s) but {guards} fallback guard(s)")
+
+    def test_the_guard_names_which_token_is_used(self) -> None:
+        """Each of the two fallbacks has to be named, so the log says which one ran."""
+        for name in WORKFLOWS:
+            text = _text(name)
+            with self.subTest(workflow=name):
+                guards = text.count(self.GUARD_IF)
+                self.assertGreaterEqual(guards, 1)
+                # The two messages are in one script, so scan the script as a unit:
+                # a per-message window would clip whichever branch it is not in.
+                self.assertIn("uses mechanism_token", text,
+                              f"{name}: the guard never names mechanism_token")
+                self.assertIn("uses github.token", text,
+                              f"{name}: the guard never names github.token")
+
+    def test_the_guard_never_gains_a_token_of_its_own(self) -> None:
+        """The guard reads secrets through env; a ``token:`` line would be a new exposure."""
+        for name in WORKFLOWS:
+            text = _text(name)
+            starts = [m.start() for m in re.finditer(
+                "\\n      - name: Warn when the harness checkout", text)]
+            with self.subTest(workflow=name):
+                self.assertEqual(len(starts), len(re.findall(APP_TOKEN_ACTION, text)))
+                for start in starts:
+                    nxt = text.find("\n      - ", start + 10)
+                    block = text[start:] if nxt == -1 else text[start:nxt]
+                    self.assertNotIn("token:", block,
+                                     f"{name}: the fallback guard passes a token")
+                    self.assertIn("MECHANISM_TOKEN", block)
+
+
 if __name__ == "__main__":
     unittest.main()
