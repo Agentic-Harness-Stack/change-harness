@@ -90,6 +90,34 @@ TIER_DIRECTORY_NAMES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "config",
             "scripts",
             "tools",
+            # Application-code layouts that are exactly as sensitive as
+            # ``src/`` and ``app/``. A service repository whose code lives in
+            # one of these used to get ``matched=[]`` and fell through to
+            # ``default_risk`` (R1, one reviewer) - the shallowest depth for
+            # the most sensitive tree in the repo (#483).
+            "backend",
+            "frontend",
+            "core",
+            "engine",
+            "workers",
+            "jobs",
+            "handlers",
+            "controllers",
+            "models",
+            "modules",
+            "components",
+            "domain",
+            "tasks",
+            "consumers",
+            "usecases",
+            # This repository's own layouts that were also unnamed. They are
+            # adopter content here, not scaffolding: ``profiles/`` and
+            # ``integrations/`` hold gate configuration, ``upstream/`` holds
+            # mirrored source. Leaving any of them unnamed made the tree the
+            # command is run against the one tree it could not classify.
+            "profiles",
+            "integrations",
+            "upstream",
         ),
     ),
     (
