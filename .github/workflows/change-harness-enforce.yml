@@ -20,6 +20,18 @@ name: change-harness-enforce
 on:
   workflow_call:
     inputs:
+      onboard_app_id:
+        description: >-
+          App id whose installation can read the harness repository. Optional: empty
+          falls back to secrets.mechanism_token, then to github.token.
+        required: false
+        type: string
+        default: ""
+      onboard_app_private_key:
+        description: Private key for onboard_app_id. Optional.
+        required: false
+        type: string
+        default: ""
       mode:
         description: enforce (this workflow only runs the enforce path)
         required: false
@@ -112,6 +124,30 @@ jobs:
       pull-requests: read
       id-token: write
     steps:
+      - name: Resolve the harness repository owner and name
+        id: harness-repo
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          owner="${WORKFLOW_REPOSITORY%%/*}"
+          name="${WORKFLOW_REPOSITORY##*/}"
+          if [ -z "$owner" ] || [ -z "$name" ] || [ "$owner" = "$name" ]; then
+            echo "job.workflow_repository is not owner/name: $WORKFLOW_REPOSITORY" >&2
+            exit 1
+          fi
+          echo "owner=$owner" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Mint a token that can read the harness
+        id: harness-token
+        if: inputs.onboard_app_id != '' && inputs.onboard_app_private_key != ''
+        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
+        with:
+          app-id: ${{ inputs.onboard_app_id }}
+          private-key: ${{ inputs.onboard_app_private_key }}
+          owner: ${{ steps.harness-repo.outputs.owner }}
+          repositories: ${{ steps.harness-repo.outputs.name }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -121,7 +157,7 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .change-harness
-          token: ${{ secrets.mechanism_token || github.token }}
+          token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
       - name: Download and inspect raw artifact
         env:
@@ -159,6 +195,30 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Resolve the harness repository owner and name
+        id: harness-repo
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          owner="${WORKFLOW_REPOSITORY%%/*}"
+          name="${WORKFLOW_REPOSITORY##*/}"
+          if [ -z "$owner" ] || [ -z "$name" ] || [ "$owner" = "$name" ]; then
+            echo "job.workflow_repository is not owner/name: $WORKFLOW_REPOSITORY" >&2
+            exit 1
+          fi
+          echo "owner=$owner" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Mint a token that can read the harness
+        id: harness-token
+        if: inputs.onboard_app_id != '' && inputs.onboard_app_private_key != ''
+        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
+        with:
+          app-id: ${{ inputs.onboard_app_id }}
+          private-key: ${{ inputs.onboard_app_private_key }}
+          owner: ${{ steps.harness-repo.outputs.owner }}
+          repositories: ${{ steps.harness-repo.outputs.name }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -168,7 +228,7 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .change-harness
-          token: ${{ secrets.mechanism_token || github.token }}
+          token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
       - name: Set up writable Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
@@ -333,6 +393,30 @@ jobs:
       pull-requests: write
       checks: write
     steps:
+      - name: Resolve the harness repository owner and name
+        id: harness-repo
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          owner="${WORKFLOW_REPOSITORY%%/*}"
+          name="${WORKFLOW_REPOSITORY##*/}"
+          if [ -z "$owner" ] || [ -z "$name" ] || [ "$owner" = "$name" ]; then
+            echo "job.workflow_repository is not owner/name: $WORKFLOW_REPOSITORY" >&2
+            exit 1
+          fi
+          echo "owner=$owner" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Mint a token that can read the harness
+        id: harness-token
+        if: inputs.onboard_app_id != '' && inputs.onboard_app_private_key != ''
+        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
+        with:
+          app-id: ${{ inputs.onboard_app_id }}
+          private-key: ${{ inputs.onboard_app_private_key }}
+          owner: ${{ steps.harness-repo.outputs.owner }}
+          repositories: ${{ steps.harness-repo.outputs.name }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -343,7 +427,7 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .change-harness
-          token: ${{ secrets.mechanism_token || github.token }}
+          token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
       - name: Install pinned cosign
         run: |
@@ -630,6 +714,30 @@ jobs:
       actions: read
       pull-requests: read
     steps:
+      - name: Resolve the harness repository owner and name
+        id: harness-repo
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          owner="${WORKFLOW_REPOSITORY%%/*}"
+          name="${WORKFLOW_REPOSITORY##*/}"
+          if [ -z "$owner" ] || [ -z "$name" ] || [ "$owner" = "$name" ]; then
+            echo "job.workflow_repository is not owner/name: $WORKFLOW_REPOSITORY" >&2
+            exit 1
+          fi
+          echo "owner=$owner" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Mint a token that can read the harness
+        id: harness-token
+        if: inputs.onboard_app_id != '' && inputs.onboard_app_private_key != ''
+        uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
+        with:
+          app-id: ${{ inputs.onboard_app_id }}
+          private-key: ${{ inputs.onboard_app_private_key }}
+          owner: ${{ steps.harness-repo.outputs.owner }}
+          repositories: ${{ steps.harness-repo.outputs.name }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: main
@@ -639,7 +747,7 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .change-harness
-          token: ${{ secrets.mechanism_token || github.token }}
+          token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
