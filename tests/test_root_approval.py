@@ -36,14 +36,15 @@ from helpers import (  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_PATH = REPO_ROOT / "spec/v0.1/root-approval.schema.json"
-POLICY_PATH = REPO_ROOT / "policies/change-harness.policy.json"
+POLICY_PATH = REPO_ROOT / "policies/universal.policy.json"
 KEY_ID = "root-2026-01"
 #: ``make_permit`` expires at 2026-11-22T00:12:00Z. The approval window must
 #: sit inside the permit's, so the vectors below only ever vary the field under
 #: test.
 NOW = datetime(2026, 11, 22, 0, 5, tzinfo=UTC)
 
-#: A path the base policy classifies C0 (``scripts/**``), plus one it does not.
+#: A path the universal floor classifies C0 (unmatched paths fail closed to its
+#: default_risk C0), plus one it does not.
 C0_PATH = "scripts/build_root_approval.py"
 NON_C0_PATH = "docs/adr/0013-c0-change-approval-path.md"
 

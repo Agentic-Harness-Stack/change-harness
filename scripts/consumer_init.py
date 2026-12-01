@@ -1229,7 +1229,7 @@ def render_policy_overlay(repo: str) -> str:
         {
             "schema": "change-harness/policy-overlay/v0.1",
             "profile": name,
-            "extends": "change-harness",
+            "extends": "universal",
             "demotions": [],
         },
         indent=2,
