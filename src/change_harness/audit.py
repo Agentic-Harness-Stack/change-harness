@@ -189,6 +189,47 @@ def _profile_summary(
     }
 
 
+def _document_errors(
+    change_id: str,
+    bundle: dict[str, Any] | None,
+    permit: dict[str, Any] | None,
+    now: datetime | None,
+    reasons: list[dict[str, str]],
+) -> tuple[bool, list[str]]:
+    """Compare the supplied artefacts with the requested change.
+
+    ``change_id`` mismatches and structural verification errors are appended
+    to the caller's ``reasons`` list, preserving the original reason chain.
+    The returned flags drive the advisory result; nothing else is mutated.
+    """
+    document_error = False
+    for label, document in (("bundle", bundle), ("permit", permit)):
+        if document is None:
+            continue
+        if document.get("change_id") != change_id:
+            document_error = True
+            reasons.append(
+                _reason(
+                    "document.change_mismatch",
+                    "error",
+                    f"{label} change_id {document.get('change_id')!r} "
+                    f"does not match requested change {change_id!r}",
+                )
+            )
+
+    structural_errors: list[str] = []
+    if bundle is not None and permit is not None:
+        try:
+            structural_errors = verify_documents(bundle, permit, now=now)
+        except (AttributeError, TypeError, KeyError) as exc:
+            raise AuditError(
+                f"evidence bundle or permit is malformed: {exc}"
+            ) from exc
+    for message in structural_errors:
+        reasons.append(_reason("verify.error", "error", message))
+    return document_error, structural_errors
+
+
 def explain_decision(
     change: str,
     *,
@@ -218,31 +259,9 @@ def explain_decision(
     current = _as_datetime(now)
     reasons: list[dict[str, str]] = []
 
-    document_error = False
-    for label, document in (("bundle", bundle), ("permit", permit)):
-        if document is None:
-            continue
-        if document.get("change_id") != change_id:
-            document_error = True
-            reasons.append(
-                _reason(
-                    "document.change_mismatch",
-                    "error",
-                    f"{label} change_id {document.get('change_id')!r} "
-                    f"does not match requested change {change_id!r}",
-                )
-            )
-
-    structural_errors: list[str] = []
-    if bundle is not None and permit is not None:
-        try:
-            structural_errors = verify_documents(bundle, permit, now=current)
-        except (AttributeError, TypeError, KeyError) as exc:
-            raise AuditError(
-                f"evidence bundle or permit is malformed: {exc}"
-            ) from exc
-    for message in structural_errors:
-        reasons.append(_reason("verify.error", "error", message))
+    document_error, structural_errors = _document_errors(
+        change_id, bundle, permit, current, reasons
+    )
 
     bundle_risk = _bundle_risk(bundle)
     permit_risk = _permit_risk(permit)
