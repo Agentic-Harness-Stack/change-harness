@@ -401,7 +401,8 @@ class VerificationWorkflowWiringTests(unittest.TestCase):
 
 
 REPO_PROFILES = {
-    "change-harness": REPO_ROOT / "profiles" / "change-harness.json",
+    "change-harness": REPO_ROOT / "tests" / "fixtures" / "profiles"
+        / "change-harness.r1.fixture.json",
     "doc-harness": REPO_ROOT / "profiles" / "doc-harness.json",
 }
 

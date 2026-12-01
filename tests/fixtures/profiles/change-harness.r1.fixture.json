@@ -1,0 +1,56 @@
+{
+  "schema": "change-harness/verification-profile/v0.1",
+  "project": "change-harness-r1-fixture",
+  "phases": {
+    "static": {
+      "command": "python3 -m compileall -q src",
+      "timeout": 300
+    },
+    "docs": {
+      "command": "make validate",
+      "timeout": 300
+    },
+    "tests": {
+      "command": "make test",
+      "timeout": 900
+    }
+  },
+  "cadences": {
+    "verify": [
+      "static",
+      "docs",
+      "tests"
+    ],
+    "merge": [
+      "static",
+      "docs",
+      "tests"
+    ],
+    "daily": [
+      "merge"
+    ],
+    "weekly": [
+      "daily"
+    ]
+  },
+  "risks": {
+    "R0": [
+      "docs"
+    ],
+    "R1": [
+      "tests"
+    ],
+    "R2": [
+      "static",
+      "docs",
+      "tests"
+    ],
+    "R3": [
+      "static",
+      "docs",
+      "tests"
+    ]
+  },
+  "capability": {},
+  "autonomy_ceiling": "R1"
+}
