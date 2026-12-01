@@ -302,17 +302,45 @@ def _root_from_repo_argument(explicit: str | None) -> tuple[Path, str | None]:
                 f"--repo {explicit!r} does not exist; pass an existing checkout "
                 "directory or an owner/name"
             )
-    return Path.cwd().resolve(), explicit
+    # The owner/name form names a repository, not a tree: the tree has to come
+    # from where the command runs. Rooting it at an unrelated cwd would onboard
+    # whatever directory happened to be current, so the same marker rule the
+    # implicit case uses applies here, and its refusal is reported as such.
+    return _walk_up_for_marker(Path.cwd()) or _refuse_marker_free_cwd(), explicit
 
 
-def _onboard_root(explicit: str | None) -> tuple[Path, str | None]:
-    """Return ``(root, explicit_repo)`` for ``ch onboard --repo``.
+def _refuse_marker_free_cwd() -> Path:
+    """Refuse to treat a marker-free cwd as the repository for ``owner/name``."""
+    raise RepoPathError(
+        "no repository root found in the current directory or any parent: "
+        "an owner/name --repo needs a tree to onboard, so run it from inside a "
+        "checkout (one with change-harness.yaml or .git) or pass --root"
+    )
 
-    An existing directory is the root itself and is never searched upward; a
-    non-directory value is the historical ``owner/name`` form. Without
-    ``--repo`` the cwd is the starting point and the upward marker search is
-    allowed. See ``_root_from_repo_argument`` for the shared rule.
+
+def _onboard_root(
+    explicit: str | None, root_flag: Path | None = None
+) -> tuple[Path, str | None]:
+    """Return ``(root, explicit_repo)`` for ``ch onboard``.
+
+    ``--root`` names the tree outright when given, so it wins and ``--repo``
+    is then free to be the historical ``owner/name``. Without ``--root``:
+    an existing ``--repo`` directory is the root itself and is never searched
+    upward; a non-directory value is the owner/name form; and with neither
+    flag the cwd is the starting point, where the upward marker search is
+    allowed because the caller never named a tree. See
+    ``_root_from_repo_argument`` for the shared rule.
     """
+    if root_flag is not None:
+        # An explicit --root is an instruction, not a scan: it needs no marker,
+        # but it must exist and be a directory.
+        candidate = Path(root_flag).expanduser()
+        if not candidate.is_dir():
+            raise RepoPathError(
+                f"--root {str(root_flag)!r} does not exist or is not a directory; "
+                "pass an existing checkout directory"
+            )
+        return candidate.resolve(), explicit
     return _root_from_repo_argument(explicit)
 
 
@@ -362,10 +390,11 @@ def _resolve_onboard_repo(root: Path, raw: Mapping[str, object]) -> tuple[str, s
 def _run_onboard(args: argparse.Namespace) -> int:
     """Run ``ch onboard``; plan by default, write only with ``--apply``."""
     from . import onboard as onboard_module
+    from . import repo_root
 
     try:
-        root, explicit_repo = _onboard_root(args.repo)
-    except RepoPathError as exc:
+        root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
+    except (RepoPathError, repo_root.RepoRootError) as exc:
         print(f"ch onboard: error: {exc}", file=sys.stderr)
         return 2
     raw = _consumer_config(root)
@@ -975,6 +1004,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="treat a deferred offline step (open placeholder, unsigned policy) as reported, not omitted",
     )
+    onboard.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help=(
+            "repository root to onboard (default: the nearest ancestor of the "
+            "current directory holding change-harness.yaml or .git)"
+        ),
+    )
     onboard.add_argument("--json", action="store_true")
     sub.add_parser("version", help="print the version")
 
@@ -1071,8 +1109,11 @@ def build_parser() -> argparse.ArgumentParser:
     root_policy.add_argument(
         "--root",
         type=Path,
-        default=Path("."),
-        help="repository to scan (default: the current directory)",
+        default=None,
+        help=(
+            "repository to scan (default: the nearest ancestor of the current "
+            "directory holding change-harness.yaml or .git)"
+        ),
     )
     root_policy.add_argument(
         "--apply",
@@ -1179,10 +1220,35 @@ def _run_root_policy(args: argparse.Namespace) -> int:
     """
 
     from . import root_policy as policy_module
+    from . import repo_root
 
     try:
+        # The root `ch root policy` scans is resolved, not assumed: `--root .`
+        # from a nested module names the module, so the helper walks up to the
+        # repository that owns it (or refuses when there is none).
+        resolved_root = repo_root.resolve_root(
+            explicit=getattr(args, "root", None),
+            required_for="ch root policy",
+        )
+        # Where the flag points and whose listing makes the tiers are two
+        # questions. The second one is answered by the repository git records for
+        # it, so a draft taken from a nested module matches the repository's own.
+        _, scope = repo_root.drafter_scope(resolved_root)
+        if scope is None:
+            # Outside the module the container layout is the only name it has:
+            # `host/modules/payments` is reached by looking down from the host,
+            # which no upward walk can do.
+            scope = repo_root.sole_nested_module(resolved_root)
+        # Choosing the tree on the adopter's behalf must be visible: a policy is
+        # built from one directory listing and the reader has to know which.
+        if scope is not None and scope != resolved_root and not args.json:
+            print(
+                f"# tiers read from: {scope} (the module under {resolved_root})",
+                file=sys.stderr,
+            )
         draft = policy_module.draft_policy(
-            args.root,
+            resolved_root,
+            identity=scope,
             profile=args.profile,
             default_risk=args.default_risk or policy_module.DEFAULT_DEFAULT_RISK,
             output=args.out,
@@ -1192,21 +1258,34 @@ def _run_root_policy(args: argparse.Namespace) -> int:
         policy_module.validate_draft(
             draft.document, schema_path=args.schema
         )
+    except repo_root.RepoRootError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except policy_module.RootPolicyError as exc:
         field = f" (field: {exc.field})" if exc.field else ""
         print(f"error: {exc}{field}", file=sys.stderr)
         return 2
 
+    # State which tree the draft was derived from: a policy is only meaningful
+    # relative to the root it scanned, so the header names it on both paths.
+    header = f"# root: {resolved_root}\n"
     if not args.apply:
         if args.json:
             print(
                 json.dumps(
-                    {"ok": True, "written": False, **draft.describe()},
+                    {
+                        "ok": True,
+                        "written": False,
+                        "root": str(resolved_root),
+                        "tiers_root": str(scope if scope is not None else resolved_root),
+                        **draft.describe(),
+                    },
                     indent=2,
                     sort_keys=True,
                 )
             )
         else:
+            print(header, end="")
             print(policy_module.render(draft.document), end="")
             print(f"\n# draft only; nothing written. --apply would write {draft.output}", file=sys.stderr)
         return 0
@@ -1224,6 +1303,7 @@ def _run_root_policy(args: argparse.Namespace) -> int:
                 {
                     "ok": True,
                     "written": True,
+                    "root": str(resolved_root),
                     "output": str(written),
                     "policy": draft.document,
                 },
@@ -1232,6 +1312,7 @@ def _run_root_policy(args: argparse.Namespace) -> int:
             )
         )
     else:
+        print(header, end="")
         print(f"wrote {written}")
     return 0
 

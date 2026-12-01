@@ -467,7 +467,9 @@ class OnboardRepoFlagTests(unittest.TestCase):
     def test_owner_name_missing_directory_is_still_an_owner_name(self) -> None:
         # A value that is already a valid owner/name must keep the historical
         # meaning even though no such directory exists -- it must not be
-        # re-classified as a missing path.
+        # re-classified as a missing path. It still needs a tree to onboard,
+        # so the cwd carries a marker.
+        subprocess.run(["git", "init", "-q"], cwd=self.cwd, check=True)
         result = cli_in(
             self.cwd, ["onboard", "--repo", "acme/widgets", "--apply"],
             env=script_env(),
@@ -633,6 +635,7 @@ class OnboardRepoDirectoryTests(unittest.TestCase):
         self.assertEqual(self.listdir(self.cwd), [])
 
     def test_owner_name_form_is_unchanged(self) -> None:
+        subprocess.run(["git", "init", "-q"], cwd=self.cwd, check=True)
         result = cli_in(
             self.cwd,
             ["onboard", "--repo", "acme/widgets", "--apply", "--json"],
@@ -642,7 +645,8 @@ class OnboardRepoDirectoryTests(unittest.TestCase):
         self.assertNotIn("repository not inferable", result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual(data["repo"], "acme/widgets")
-        # owner/name keeps the historical cwd-as-root behaviour.
+        # owner/name keeps the historical cwd-as-root behaviour, but only when
+        # the cwd is itself a checkout.
         self.assertEqual(Path(data["root"]).resolve(), self.cwd.resolve())
         self.assertEqual(self.listdir(self.target), [".git"])
 
