@@ -60,9 +60,10 @@ root/standing-grants.example.json    → root/standing-grants.example.json
 ```
 
 It never generates, reads, or writes key material, never creates a trust policy, and
-never produces a signed artifact. In particular it does **not** write
-`root/trust-policy.json` — the template `root/trust-policy.example.json` ships with the
-repository and you copy it yourself in step 6. It refuses to overwrite existing files without
+never produces a signed artifact. `init_consumer_root.py` alone does **not** write
+`root/trust-policy.json`; that file comes from step 6 (`ch onboard --apply`), which
+scaffolds it from the template `root/trust-policy.example.json` shipped with the
+package. It refuses to overwrite existing files without
 `--force`, and it refuses any tree that already contains `root/self-hosted.json` — that
 is a deployment instance, including this project's own repository.
 
@@ -146,24 +147,32 @@ them with your own operator session; `scripts/bootstrap.py` expects the document
 
 ## Step 6: create the trust policy from the template
 
-`ch onboard --apply` writes `root/trust-policy.json` from the shipped template as its
-last mechanical step, so an adopter who ran it with a change-harness checkout available
-already has the file and only needs to fill it in. That template lives in the
-change-harness checkout (`root/trust-policy.example.json`), **not** in your own tree:
-neither `init_consumer_root.py` nor `ch onboard` copies it into `root/` for you. Copy it
-from the checkout, then fill in every placeholder with values you have already produced:
+**Run `ch onboard --apply` and let it write the file.** That is the stage that copies the
+shipped `root/trust-policy.example.json` template to `root/trust-policy.json`, so you
+only have to fill in the placeholders. You do not need a change-harness checkout: the
+template ships in the package (`pip install` puts it under
+`<python-prefix>/share/change-harness/root/`), so this works the same whether you
+installed from PyPI or cloned the repository.
+
+It skips the copy when `root/trust-policy.json` already exists, so re-running is safe
+and will never overwrite work you have already done.
 
 ```bash
-cp <change-harness-checkout>/root/trust-policy.example.json root/trust-policy.json
+ch onboard --apply --repo local/<your-repo>
 ```
 
-(PowerShell desktop: `Copy-Item <change-harness-checkout>\root\trust-policy.example.json root\trust-policy.json`.)
+`root/trust-policy.json` should now exist and be full of `REPLACE_WITH_*` placeholders.
+If it does not, see the checklist below before falling back to copying by hand.
 
-A copy taken from your own tree fails, because `root/trust-policy.example.json` is not
-written there.
-
-Both paths produce the same file; `ch onboard --apply` never overwrites an existing
-`root/trust-policy.json`.
+> **Fallback, if you must copy by hand.** The template is never written into *your* tree
+> under its `.example` name, so a copy from `root/` in your own repository fails. Take
+> it from wherever the package is installed:
+>
+> ```bash
+> python -c "import sysconfig, pathlib; print(pathlib.Path(sysconfig.get_path('data')) / 'share' / 'change-harness' / 'root' / 'trust-policy.example.json')"
+> ```
+>
+> (A source checkout is the other valid source: `<checkout>/root/trust-policy.example.json`.)
 
 > **Lightweight layout.** The `lightweight` scaffold (`init_consumer_root.py --mode
 > lightweight`) does not write `root/trust-policy.json`; it writes
