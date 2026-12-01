@@ -99,6 +99,7 @@ change_harness = ["py.typed"]
 "share/change-harness/scripts" = [
   "scripts/init_consumer_root.py",
   "scripts/doctor.py",
+  "scripts/consumer_init.py",
 ]
 "share/change-harness/root" = [
   "root/trustees.example.yaml",
