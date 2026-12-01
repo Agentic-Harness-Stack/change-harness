@@ -200,6 +200,68 @@ class OnboardRootTests(unittest.TestCase):
             document = json.loads(out)
             self.assertEqual(document["root"], str(repo.resolve()))
 
+    def test_root_plus_a_directory_repo_is_refused_as_a_path(self) -> None:
+        # --root already names the tree, so --repo can only be a repository
+        # name. A directory there must be refused as a path, the same way the
+        # standalone --repo <dir> form is described -- not as a bad owner/name.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_module_repo(Path(tmp))
+            elsewhere = Path(tmp) / "away"
+            elsewhere.mkdir()
+            other = Path(tmp) / "otherdir"
+            other.mkdir()
+            code, _out, err = run_cli(
+                ["onboard", "--root", str(repo), "--repo", str(other)],
+                elsewhere,
+            )
+            self.assertEqual(code, 2, err)
+            self.assertIn("is a directory", err)
+            self.assertNotIn("repository must be owner/name", err)
+
+    def test_root_plus_a_missing_path_repo_is_refused_as_a_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_module_repo(Path(tmp))
+            elsewhere = Path(tmp) / "away"
+            elsewhere.mkdir()
+            code, _out, err = run_cli(
+                ["onboard", "--root", str(repo), "--repo", "./no/such"],
+                elsewhere,
+            )
+            self.assertEqual(code, 2, err)
+            self.assertIn("does not exist", err)
+
+    def test_root_plus_a_bare_word_repo_still_fails_the_slug_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = make_module_repo(Path(tmp))
+            elsewhere = Path(tmp) / "away"
+            elsewhere.mkdir()
+            code, _out, err = run_cli(
+                ["onboard", "--root", str(repo), "--repo", "not-a-slug"],
+                elsewhere,
+            )
+            self.assertEqual(code, 2, err)
+            self.assertIn("repository must be owner/name", err)
+
+    def test_missing_root_flag_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            elsewhere = Path(tmp) / "away"
+            elsewhere.mkdir()
+            code, _out, err = run_cli(
+                ["onboard", "--root", str(Path(tmp) / "nope")], elsewhere
+            )
+            self.assertEqual(code, 2, err)
+            self.assertIn("--root", err)
+
+    def test_root_flag_naming_a_file_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            elsewhere = Path(tmp) / "away"
+            elsewhere.mkdir()
+            regular = Path(tmp) / "a-file.txt"
+            regular.write_text("x\n", encoding="utf-8")
+            code, _out, err = run_cli(["onboard", "--root", str(regular)], elsewhere)
+            self.assertEqual(code, 2, err)
+            self.assertIn("not a directory", err)
+
 
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

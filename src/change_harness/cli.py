@@ -16,6 +16,7 @@ from types import ModuleType
 from typing import Any
 
 from . import __version__
+from . import repo_root
 from .audit import AuditError, error_document, explain_decision, observe_repo
 from .ledger import LocalLedger
 from .policy import PolicyError
@@ -260,6 +261,39 @@ def _walk_up_for_marker(start: Path) -> Path | None:
         candidate = candidate.parent
 
 
+def _classify_repo_value(explicit: str) -> Path | None:
+    """Return the directory ``explicit`` names, or ``None`` if it is a name.
+
+    One rule for both callers, so ``--repo`` cannot mean "a tree" in one place
+    and "a bad owner/name" in another. A value that is an existing directory
+    names that tree. A non-directory that exists, and a missing value carrying
+    a separator, are both bad paths and are refused as paths. Everything else
+    is the historical ``owner/name`` and returns ``None``.
+
+    The separator test reads the argument *as typed*: judging it from the
+    resolved absolute path made the same argument exit 1 on POSIX CI and 2 on
+    Windows, because only one of them put a separator in the string.
+    """
+    candidate = Path(explicit)
+    if candidate.is_dir():
+        return candidate.resolve()
+    if candidate.exists():
+        raise RepoPathError(
+            f"--repo {explicit!r} exists but is not a directory; pass a checkout "
+            "directory or an owner/name"
+        )
+    if not _REPOSITORY_RE.fullmatch(explicit):
+        has_separator = any(
+            sep and sep in explicit for sep in (os.sep, os.altsep, "/", "\\")
+        )
+        if has_separator:
+            raise RepoPathError(
+                f"--repo {explicit!r} does not exist; pass an existing checkout "
+                "directory or an owner/name"
+            )
+    return None
+
+
 def _root_from_repo_argument(explicit: str | None) -> tuple[Path, str | None]:
     """Return ``(root, owner/name-or-None)`` from a ``--repo`` argument.
 
@@ -279,29 +313,9 @@ def _root_from_repo_argument(explicit: str | None) -> tuple[Path, str | None]:
     """
     if not explicit:
         return _walk_up_for_marker(Path.cwd()) or Path.cwd().resolve(), None
-    start = Path(explicit)
-    if start.is_dir():
-        return start.resolve(), None
-    if start.exists():
-        raise RepoPathError(
-            f"--repo {explicit!r} exists but is not a directory; pass a checkout "
-            "directory or an owner/name"
-        )
-    # A syntactically valid owner/name is the historical form and wins first,
-    # whatever it happens to look like. Everything else that carries a path
-    # separator was meant as a directory, so a missing one is a bad path.
-    # Judging by the argument *as typed* keeps POSIX and Windows in step:
-    # reading the separator off the resolved absolute path made the same
-    # argument exit 1 on Linux CI and 2 on Windows.
-    if not _REPOSITORY_RE.fullmatch(explicit):
-        has_separator = any(
-            sep and sep in explicit for sep in (os.sep, os.altsep, "/", "\\")
-        )
-        if has_separator:
-            raise RepoPathError(
-                f"--repo {explicit!r} does not exist; pass an existing checkout "
-                "directory or an owner/name"
-            )
+    directory = _classify_repo_value(explicit)
+    if directory is not None:
+        return directory, None
     # The owner/name form names a repository, not a tree: the tree has to come
     # from where the command runs. Rooting it at an unrelated cwd would onboard
     # whatever directory happened to be current, so the same marker rule the
@@ -332,15 +346,23 @@ def _onboard_root(
     ``_root_from_repo_argument`` for the shared rule.
     """
     if root_flag is not None:
-        # An explicit --root is an instruction, not a scan: it needs no marker,
-        # but it must exist and be a directory.
-        candidate = Path(root_flag).expanduser()
-        if not candidate.is_dir():
-            raise RepoPathError(
-                f"--root {str(root_flag)!r} does not exist or is not a directory; "
-                "pass an existing checkout directory"
-            )
-        return candidate.resolve(), explicit
+        # An explicit --root is an instruction, not a scan. Reuse the shared
+        # resolver rather than re-implementing the exists/is-a-directory checks
+        # here; ``ch root policy`` and ``ch onboard`` must not drift apart about
+        # what a valid ``--root`` is.
+        root = repo_root.resolve_root(explicit=root_flag, required_for="ch onboard")
+        if explicit:
+            # With the tree already named by --root, --repo may only be a
+            # repository name. Same classifier as the standalone form, so a
+            # directory here is refused as a path rather than as a bad
+            # owner/name -- two commands must not describe one argument two
+            # contradictory ways.
+            if _classify_repo_value(explicit) is not None:
+                raise RepoPathError(
+                    f"--repo {explicit!r} is a directory and --root already names "
+                    f"{str(root)!r}; pass --repo owner/name or drop --root"
+                )
+        return root, explicit
     return _root_from_repo_argument(explicit)
 
 
