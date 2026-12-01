@@ -3,18 +3,6 @@ name: change-harness-verify
 on:
   workflow_call:
     inputs:
-      onboard_app_id:
-        description: >-
-          App id whose installation can read the harness repository. Optional: empty
-          falls back to secrets.mechanism_token, then to github.token.
-        required: false
-        type: string
-        default: ""
-      onboard_app_private_key:
-        description: Private key for onboard_app_id. Optional.
-        required: false
-        type: string
-        default: ""
       profile:
         description: Consumer verification profile path
         required: true
@@ -45,6 +33,16 @@ on:
         default: main
         type: string
     secrets:
+      onboard_app_id:
+        description: >-
+          App id whose installation can read the harness repository. Optional: empty
+          falls back to secrets.mechanism_token, then to github.token.
+        required: false
+      onboard_app_private_key:
+        description: >-
+          Private key for onboard_app_id. Delivered as a secret so it never travels
+          through workflow inputs.
+        required: false
       mechanism_token:
         description: Read token for the private change-harness repository
         required: false
@@ -74,11 +72,11 @@ jobs:
 
       - name: Mint a token that can read the harness
         id: harness-token
-        if: inputs.onboard_app_id != '' && inputs.onboard_app_private_key != ''
+        if: secrets.onboard_app_id != '' && secrets.onboard_app_private_key != '' && github.event_name != 'pull_request'
         uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c0
         with:
-          app-id: ${{ inputs.onboard_app_id }}
-          private-key: ${{ inputs.onboard_app_private_key }}
+          app-id: ${{ secrets.onboard_app_id }}
+          private-key: ${{ secrets.onboard_app_private_key }}
           owner: ${{ steps.harness-repo.outputs.owner }}
           repositories: ${{ steps.harness-repo.outputs.name }}
       - name: Checkout consumer head
