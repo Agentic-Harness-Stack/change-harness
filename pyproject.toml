@@ -91,3 +91,23 @@ change_harness = ["py.typed"]
   "spec/conformance/fixtures/*.json",
   "spec/conformance/fixtures/*.md",
 ]
+# ``ch onboard`` loads these scripts by path and scaffolds from the root
+# templates, so an installed CLI (no checkout) needs them too. Only the files
+# onboard actually reads are shipped: ``init_consumer_root`` + ``doctor`` (the
+# two scripts ``onboard`` execs) and the ``root/*.example.*`` templates it copies
+# for the full and lightweight layouts plus the root policy template.
+"share/change-harness/scripts" = [
+  "scripts/init_consumer_root.py",
+  "scripts/doctor.py",
+  "scripts/consumer_init.py",
+]
+"share/change-harness/root" = [
+  "root/trustees.example.yaml",
+  "root/apps.example.yaml",
+  "root/authority.example.yaml",
+  "root/gates.example.yaml",
+  "root/seat-registry.example.json",
+  "root/standing-grants.example.json",
+  "root/lightweight-policy.example.json",
+  "root/trust-policy.example.json",
+]
