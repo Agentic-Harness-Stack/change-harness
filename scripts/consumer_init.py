@@ -1865,12 +1865,29 @@ def _next_commands(
         # a path that only exists inside the harness checkout (Errno 2). The
         # scaffold is run from the harness, against this repository as --out,
         # which is the same relative layout the rest of these steps describe.
+        #
+        # The scaffold defaults to the full layout (gates.lock) while bootstrap
+        # itself defaults to shadow, which the reusable lightweight workflows
+        # read. A newcomer who ran the default command as printed signed
+        # gates.lock and never got the lightweight-policy.json this path needs.
+        # The layout is therefore derived from bootstrap's own mode, never
+        # hard-coded here.
+        scaffold_mode_flag = " --mode lightweight" if getattr(args, "mode", None) == "shadow" else ""
+        if scaffold_mode_flag:
+            root_layout = (
+                "Bootstrap defaulted to --mode shadow, so this is the lightweight layout: "
+                "sign root/lightweight-policy.json; the full layout (root/gates.lock) is only "
+                "written with --mode enforce."
+            )
+        else:
+            root_layout = "This is the full layout (root/gates.lock)."
         root_scaffold = (
             "Run the root scaffold from a change-harness checkout with this "
-            f"repository as its target: python {ROOT_SCAFFOLD_SCRIPT} --out . "
+            f"repository as its target: python {ROOT_SCAFFOLD_SCRIPT} --out .{scaffold_mode_flag} "
             f"(run that command from the change-harness repository, not from here; "
             f"templates: {ROOT_TEMPLATE_DIR / '*.example.*'}, "
             "docs: docs/operations/consumer-root.md). "
+            f"{root_layout} "
             "This scaffold copies placeholders only: no key, trust policy, or signed artifact is produced."
         )
         steps.append(root_scaffold)

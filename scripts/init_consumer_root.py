@@ -145,11 +145,57 @@ def conflicts(plan: list[tuple[Path, Path]]) -> list[str]:
     return [str(target) for _, target in plan if target.exists()]
 
 
+def _is_placeholder_profile(path: Path) -> bool:
+    """A profile this scaffold may replace: one it wrote and nobody filled in.
+
+    The scaffold's own output is the one thing it can rewrite without losing an
+    adopter's work, and the marker it writes is ``PROFILE_PLACEHOLDER``. A file
+    that no longer carries it is the adopter's real profile.
+    """
+    try:
+        return PROFILE_PLACEHOLDER in path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def _plan_profile(out: Path, profile_rel: str, force: bool) -> tuple[str, Path | None]:
+    """Decide what the lightweight run does to the verification profile.
+
+    Returns ``(action, target)`` where ``action`` is ``create``, ``update`` or
+    ``skip`` and ``target`` is ``None`` only when the path escapes the root.
+    """
+    target = (out / profile_rel).resolve()
+    try:
+        target.relative_to(out.resolve())
+    except ValueError as exc:
+        raise ScaffoldError(
+            f"--profile must resolve inside the repository root: {profile_rel}"
+        ) from exc
+    if not target.exists():
+        return "create", target
+    if force:
+        return "update", target
+    # Bootstrap already writes a real profile on this exact path. Overwriting it
+    # with placeholders turns a working tree into a broken one, and refusing
+    # outright leaves the adopter stuck; leave it alone and say so.
+    if not _is_placeholder_profile(target):
+        return "skip", target
+    return "update", target
+
+
 def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> dict:
     plan = plan_files(out, mode)
     existing = conflicts(plan)
     if existing and not force:
         raise ScaffoldError("refusing to overwrite existing files: " + ", ".join(existing))
+    # Compute the whole plan, including the profile, before writing anything:
+    # a run that fails must not leave four root files behind.
+    profile_rel: str | None = None
+    profile_target: Path | None = None
+    profile_action: str | None = None
+    if mode == "lightweight":
+        profile_rel = profile or DEFAULT_PROFILE
+        profile_action, profile_target = _plan_profile(out, profile_rel, force)
     created = []
     for source, target in plan:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -158,25 +204,19 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
     # Lightweight onboarding previously wrote only root/*, so the overlay it
     # could not complete pointed at a profile nobody created. Write the
     # placeholder profile so a fresh lightweight consumer is verifiable as-is.
-    profile_rel: str | None = None
-    if mode == "lightweight":
-        profile_rel = profile or DEFAULT_PROFILE
-        target = (out / profile_rel).resolve()
-        try:
-            target.relative_to(out.resolve())
-        except ValueError as exc:
-            raise ScaffoldError(
-                f"--profile must resolve inside the repository root: {profile_rel}"
-            ) from exc
-        if target.exists() and not force:
-            raise ScaffoldError(f"refusing to overwrite existing file: {profile_rel}")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(render_profile(out.name), encoding="utf-8", newline="\n")
+    if profile_target is not None and profile_action in {"create", "update"}:
+        profile_target.parent.mkdir(parents=True, exist_ok=True)
+        profile_target.write_text(render_profile(out.name), encoding="utf-8", newline="\n")
         created.append(profile_rel)
     next_steps = list(
         LIGHTWEIGHT_NEXT_STEPS if mode == "lightweight" else FULL_NEXT_STEPS
     )
-    if profile_rel is not None:
+    if profile_action == "skip":
+        next_steps.append(
+            f"Kept the existing {profile_rel}: it has no {PROFILE_PLACEHOLDER} command, so it "
+            "is already filled in. Pass --force to replace it with the placeholder skeleton."
+        )
+    elif profile_rel is not None:
         next_steps.append(
             f"Replace every {PROFILE_PLACEHOLDER} command in {profile_rel} with your real "
             "static and test commands before enabling enforce."
@@ -185,6 +225,7 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
         "mode": mode,
         "created": sorted(created),
         "profile": profile_rel,
+        "profile_action": profile_action,
         "next_steps": next_steps,
     }
 

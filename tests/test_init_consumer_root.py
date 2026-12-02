@@ -106,6 +106,100 @@ class InitConsumerRootTests(unittest.TestCase):
         self.assertIn("root/trustees.yaml", payload["created"])
         self.assertTrue(any("root_ceremony" in step for step in payload["next_steps"]))
 
+    def test_full_profile_action_is_null(self) -> None:
+        payload = json.loads(self.scaffold().stdout)
+        self.assertIsNone(payload["profile_action"])
+
+    def test_lightweight_new_profile_action_is_create(self) -> None:
+        payload = json.loads(self.scaffold("--mode", "lightweight").stdout)
+        self.assertEqual(payload["profile_action"], "create")
+
+    def test_lightweight_keeps_a_filled_in_profile(self) -> None:
+        """Bootstrap writes a real profile on this path; the scaffold must keep it.
+
+        Before this, the lightweight run either refused (leaving four root files
+        on disk) or, with --force, rewrote the working commands as
+        REPLACE_WITH_ placeholders.
+        """
+        profile = self.out / "profiles/change-harness.json"
+        profile.parent.mkdir(parents=True)
+        real = (
+            '{\n  "schema": "change-harness/verification-profile/v0.1",\n'
+            '  "phases": {"static": {"command": "python -m compileall -q ."}}\n}\n'
+        )
+        profile.write_text(real, encoding="utf-8", newline="\n")
+        before = profile.read_bytes()
+        result = self.scaffold("--mode", "lightweight")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["profile_action"], "skip")
+        self.assertNotIn("profiles/change-harness.json", payload["created"])
+        self.assertEqual(profile.read_bytes(), before)
+        self.assertNotIn("REPLACE_WITH_", profile.read_text(encoding="utf-8"))
+        self.assertTrue(
+            any(
+                "profiles/change-harness.json" in step and "Kept" in step
+                for step in payload["next_steps"]
+            ),
+            payload["next_steps"],
+        )
+        # The root files still land: a filled-in profile must not block the rest.
+        self.assertTrue((self.out / "root/lightweight-policy.json").is_file())
+
+    def test_lightweight_overwrites_a_placeholder_profile(self) -> None:
+        profile = self.out / "profiles/change-harness.json"
+        profile.parent.mkdir(parents=True)
+        profile.write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "phases": {"static": {"command": "REPLACE_WITH_STATIC_COMMAND"}},
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        result = self.scaffold("--mode", "lightweight")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["profile_action"], "update")
+        self.assertIn("profiles/change-harness.json", payload["created"])
+        text = profile.read_text(encoding="utf-8")
+        self.assertIn("REPLACE_WITH_STATIC_COMMAND", text)
+        # Rewritten with the full skeleton, not the one-phase stub it replaced.
+        self.assertIn("REPLACE_WITH_TEST_COMMAND", text)
+        self.assertEqual(json.loads(text)["project"], self.out.name)
+
+    def test_lightweight_force_replaces_a_filled_in_profile(self) -> None:
+        profile = self.out / "profiles/change-harness.json"
+        profile.parent.mkdir(parents=True)
+        profile.write_text('{"real": true}\n', encoding="utf-8", newline="\n")
+        result = self.scaffold("--mode", "lightweight", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["profile_action"], "update")
+        self.assertIn("REPLACE_WITH_STATIC_COMMAND", profile.read_text(encoding="utf-8"))
+
+    def test_failed_precheck_leaves_no_files_behind(self) -> None:
+        """No half-done tree: a refused run writes neither root/* nor the profile."""
+        (self.out / "root").mkdir()
+        (self.out / "root/trustees.yaml").write_text("mine\n", encoding="utf-8")
+        result = self.scaffold("--mode", "lightweight")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("refusing to overwrite existing files", result.stderr)
+        self.assertEqual(
+            sorted(p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if p.is_file()),
+            ["root/trustees.yaml"],
+        )
+
+    def test_bad_profile_path_leaves_no_files_behind(self) -> None:
+        """The escape guard is part of the plan, so it fires before any copy."""
+        result = self.scaffold("--mode", "lightweight", "--profile", "../escape.json")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("inside the repository root", result.stderr)
+        self.assertFalse((self.out / "root").exists())
+        self.assertFalse((self.root / "escape.json").exists())
+
     def test_lightweight_scaffold_creates_lightweight_policy(self) -> None:
         result = self.scaffold("--mode", "lightweight")
         self.assertEqual(result.returncode, 0, result.stderr)
