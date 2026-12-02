@@ -1451,7 +1451,7 @@ class AdmissionMainGateTests(unittest.TestCase):
                 "--base", BASE,
                 "--head", HEAD,
                 "--policy",
-                str(REPO_ROOT / "policies" / "change-harness.policy.json"),
+                str(REPO_ROOT / "policies" / "universal.policy.json"),
                 "--test-evidence", str(test_path),
                 "--out-evidence", str(evidence_path),
                 "--out-report", str(report_path),

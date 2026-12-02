@@ -78,5 +78,53 @@ class CeremonyDryRunTests(unittest.TestCase):
             subprocess.run = original
         self.assertEqual(deadlines, [self.module.COSIGN_TIMEOUT_SECONDS])
 
+    def test_sign_bytes_uses_offline_signing_config_not_removed_flag(self) -> None:
+        # cosign 3.x removed --tlog-upload=false; sign_bytes must instead build
+        # a signing config with every transparency-log service disabled, the
+        # same flow the CI signing steps use. Lock the argv so a future edit
+        # cannot silently reintroduce the flag that broke the ceremony job.
+        import json
+        import subprocess
+
+        original = subprocess.run
+        calls: list[list[str]] = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(list(argv))
+            if "signing-config" in argv and "create" in argv:
+                out = Path(argv[argv.index("--out") + 1])
+                out.write_text("{}", encoding="utf-8")
+            if "sign-blob" in argv:
+                bundle = Path(argv[argv.index("--bundle") + 1])
+                bundle.write_text(
+                    json.dumps({"messageSignature": {"signature": "c2ln"}}),
+                    encoding="utf-8",
+                )
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        subprocess.run = fake_run
+        try:
+            signature = self.module.sign_bytes(
+                "cosign", Path("key"), b"payload", password="pw"
+            )
+        finally:
+            subprocess.run = original
+
+        self.assertEqual(signature, "c2ln")
+        create_calls = [c for c in calls if "signing-config" in c and "create" in c]
+        sign_calls = [c for c in calls if "sign-blob" in c]
+        self.assertEqual(len(create_calls), 1)
+        self.assertEqual(len(sign_calls), 1)
+        for disabled in (
+            "--no-default-fulcio",
+            "--no-default-oidc",
+            "--no-default-rekor",
+            "--no-default-tsa",
+        ):
+            self.assertIn(disabled, create_calls[0])
+        self.assertIn("--signing-config", sign_calls[0])
+        self.assertNotIn("--tlog-upload=false", sign_calls[0])
+
+
 if __name__ == "__main__":
     unittest.main()

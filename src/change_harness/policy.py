@@ -472,19 +472,34 @@ def normalize_paths(paths: list[str]) -> list[str]:
 
 def classify(paths: list[str], policy: dict[str, Any]) -> dict[str, Any]:
     normalized = normalize_paths(paths)
-    resolved = [(path, _path_risk(path, policy)) for path in normalized]
-    matched_entries = [(path, risk) for path, risk in resolved if risk is not None]
+    default_risk = policy["default_risk"]
+    explicit = [(path, _path_risk(path, policy)) for path in normalized]
+    # Every path carries a risk: an explicit match wins, otherwise the
+    # fail-closed default. Unmatched paths must still take part in the
+    # strictest-risk aggregation rather than be dropped, or one matched path
+    # would let an unmatched path bypass the default C0 escalation.
+    resolved = [(path, risk or default_risk) for path, risk in explicit]
+    needs_default = any(risk is None for _, risk in explicit)
 
-    if matched_entries:
-        best_rank = max(RISK_RANK[risk] for _, risk in matched_entries)
-        risk = RANK_TO_RISK[best_rank]
-        matched = [
-            path for path, path_risk in matched_entries
-            if RISK_RANK[path_risk] == best_rank
-        ]
-    else:
-        risk = policy["default_risk"]
+    if not resolved:
+        risk = default_risk
         matched = []
+    elif needs_default and default_risk not in RISK_RANK:
+        # A path actually fell back to an invalid default. Surface the invalid
+        # label (rather than KeyError on the rank lookup) so the caller's
+        # unknown-risk guard fails closed on it.
+        risk = default_risk
+        matched = []
+    else:
+        best_rank = max(RISK_RANK[risk] for _, risk in resolved)
+        risk = RANK_TO_RISK[best_rank]
+        # matched_paths names only explicit matches at the winning rank;
+        # default-fallback paths are not explicit matches.
+        matched = [
+            path
+            for path, path_risk in explicit
+            if path_risk is not None and RISK_RANK[path_risk] == best_rank
+        ]
 
     return {
         "schema": "change-harness/shadow-decision/v0.1",

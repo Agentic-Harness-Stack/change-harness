@@ -22,7 +22,11 @@ MINIMAL_POLICY = {
     "c0": [],
     "r3": [],
     "r2": [],
-    "r1": [],
+    # Test code is an explicit R1 tier (mirrors the real policies), so a
+    # tests-only change is admissible without root approval. Leaving this empty
+    # made new test files fall back to the fail-closed default C0, which only
+    # stayed hidden because the old classifier silently dropped unmatched paths.
+    "r1": ["tests/**"],
     "r0": ["docs/**"],
 }
 

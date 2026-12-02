@@ -16,6 +16,7 @@ Change Harness must not rebuild proven primitives. This workstream decides what 
 | Supply chain | Syft, Grype, OpenSSF Scorecard | **Adopt later** | SBOM, CVE gate, scorecard report in daily/weekly |
 | Test evidence | JUnit, Bazel, Nix, TestGrid/Prow | **Adopt JUnit; adapt reproducibility** | JUnit freshness; expected IDs; reproducible build digest |
 | Agent orchestration | LangGraph, AutoGen, CrewAI, MCP | **Do not use as authority** | orchestration may propose work; it cannot approve/merge |
+| AI code review (external CLI) | Alibaba Open Code Review (`alibaba/open-code-review`, Go, Apache-2.0) | **Adapt, advisory** | pluggable through `ReviewerAdapter`; JSON/SARIF parsed to `ReviewerOutput`; never authority; a quorum entry only after a mode A/C content signature |
 | Secrets / KMS | Vault, cloud KMS, OIDC federation | **Adapt** | no repo-scoped secrets in PR workflows; short-lived signing |
 
 ## Non-goals

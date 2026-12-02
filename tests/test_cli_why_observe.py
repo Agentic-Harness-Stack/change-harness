@@ -162,7 +162,7 @@ class WhyTests(unittest.TestCase):
                 "c0": False,
                 "decision": "ALLOW_POLICY_ONLY",
                 "profile": "change-harness",
-                "autonomy": "R0-only-preview",
+                "autonomy": "R3-unrestricted",
                 "paths": ["docs/x.md"],
                 "matched_paths": ["docs/x.md"],
                 "policy_digest": policy_digest,

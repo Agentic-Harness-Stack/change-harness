@@ -149,9 +149,11 @@ class PolicyTests(unittest.TestCase):
         policy = load_policy(CHANGE_POLICY)
         self.assertEqual(policy["default_risk"], "C0")
         # This repository no longer gates itself; the floor carries the ceiling
-        # that consumers rely on.
+        # that consumers rely on. A ceiling bounds the automated R0-R3 range, so
+        # it is R3; C0 changes still escalate through default_risk and the c0
+        # list.
         floor = load_policy(UNIVERSAL_POLICY)
-        self.assertEqual(floor["risk_ceiling"], "C0")
+        self.assertEqual(floor["risk_ceiling"], "R3")
 
     def test_change_unknown_src_module_fails_closed_to_c0(self) -> None:
         """A new verifier/audit module must not inherit an R2 by default.

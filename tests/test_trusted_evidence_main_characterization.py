@@ -48,6 +48,9 @@ from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _POLICY_PATH = _REPO_ROOT / "policies" / "change-harness.policy.json"
+#: The consumer floor. Code paths are C0 here (explicit list or fail-closed
+#: default), so tests that need a real-classifier C0 path select this explicitly.
+_UNIVERSAL_POLICY_PATH = _REPO_ROOT / "policies" / "universal.policy.json"
 
 # Load the gate script as a stand-alone module. A distinct name keeps the
 # ``if __name__ == "__main__"`` guard inert and avoids sharing state with the
@@ -224,6 +227,7 @@ class _MainCase(unittest.TestCase):
         env: dict[str, str] | None = None,
         patches: dict[str, object] | None = None,
         git: _GitStub | None = None,
+        policy_path: str | Path | None = None,
     ) -> SimpleNamespace:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -242,7 +246,7 @@ class _MainCase(unittest.TestCase):
                 "--pr", CHANGE,
                 "--base", BASE,
                 "--head", HEAD,
-                "--policy", str(_POLICY_PATH),
+                "--policy", str(policy_path or _POLICY_PATH),
                 "--test-evidence", str(tests_path),
                 "--out-evidence", str(out_evidence),
                 "--out-report", str(out_report),
@@ -536,7 +540,10 @@ class RiskDispatchTests(_MainCase):
         # C0 takes the root-approval branch: the evidence is produced without
         # a verification report, admission, or quorum. The human approval is
         # enforced later in verify_documents, not in the evidence producer.
-        res = self._run(subject=_subject_doc(files=_paths("root/gates.lock")))
+        res = self._run(
+            subject=_subject_doc(files=_paths("root/gates.lock")),
+            policy_path=_UNIVERSAL_POLICY_PATH,
+        )
         self.assertEqual(res.rc, 0, res.errors)
         self.assertNotIn("verification", res.evidence)
         self.assertNotIn("admission", res.evidence)
