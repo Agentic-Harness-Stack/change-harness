@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,28 @@ _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]
 #: ``_c0_approval_errors`` always appends it. The specific reasons are reported
 #: as well, so a red PR says *why*.
 C0_APPROVAL_ERROR = "C0 change requires root approval"
+
+
+def git_changed_paths(repo: Path, base: str, head: str) -> list[str]:
+    """Recompute the ``--no-renames`` changed path set from the base tree.
+
+    The verifier must not depend on the caller handing it the changed paths:
+    they are derivable from the two commits it is already binding. This mirrors
+    the build script's exact git invocation so the two ends hash the same
+    universe. A git failure is raised for the caller to turn into a refusal.
+    """
+
+    result = subprocess.run(
+        ["git", "-C", str(repo), "diff", "--name-only", "-z",
+         "--no-renames", base, head],
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "git diff failed")
+    return [line for line in result.stdout.split("\0") if line]
 
 
 def _risk_class(bundle: dict[str, Any], permit: dict[str, Any]) -> str:
@@ -659,6 +682,18 @@ def _c0_approval_errors(
         "head_sha": permit.get("head_sha"),
         "result_tree_sha": permit.get("result_tree_sha"),
     }
+    # When the caller did not supply the path set, recompute it from the two
+    # commits rather than hashing an empty universe. Explicit paths still win,
+    # so tests and embedders keep full control.
+    changed_paths = list(root_approval_paths or [])
+    if not changed_paths and base_tree is not None:
+        try:
+            changed_paths = git_changed_paths(
+                Path(base_tree), target["base_sha"], target["head_sha"]
+            )
+        except (RuntimeError, OSError) as exc:
+            return [C0_APPROVAL_ERROR,
+                    f"root approval changed paths could not be recomputed: {exc}"]
     try:
         specific = approval_module.approval_errors(
             root_approval,
@@ -671,7 +706,7 @@ def _c0_approval_errors(
             envelope=root_approval_bundle,
             verifier=root_cosign_verifier,
             now=now,
-            changed_paths=root_approval_paths,
+            changed_paths=changed_paths,
             expected_pr=root_approval_pr,
             # The PR number the artifact travelled with. Tests and embedders pass
             # it directly; the CLI reads it from beside the pair.
