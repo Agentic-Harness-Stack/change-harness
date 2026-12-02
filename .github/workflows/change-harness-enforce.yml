@@ -955,7 +955,15 @@ jobs:
               problems.append("head_sha is not a 40-character commit id")
           if envelope.get("document") != "root-approval.json":
               problems.append("sidecar does not name root-approval.json")
-          fingerprint = "sha256:" + hashlib.sha256(document_path.read_bytes()).hexdigest()
+          # The sidecar fingerprint binds approval_signing_bytes: the document
+          # with its own signature field removed, re-serialised canonical
+          # compact (the same bytes build_bundle hashes via bind_approval_payload).
+          # Hashing the whole file would never match a self-signed document.
+          signing_body = {k: v for k, v in document.items() if k != "signature"}
+          signing_bytes = json.dumps(
+              signing_body, sort_keys=True, separators=(",", ":")
+          ).encode()
+          fingerprint = "sha256:" + hashlib.sha256(signing_bytes).hexdigest()
           if envelope.get("fingerprint") != fingerprint:
               problems.append("sidecar fingerprint does not bind the uploaded bytes")
           if envelope.get("key_id") != document.get("root_key_id"):
