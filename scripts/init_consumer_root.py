@@ -32,6 +32,7 @@ import json
 import shutil
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 
 TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "root"
@@ -143,14 +144,24 @@ def render_profile(repo_name: str, base: dict | None = None) -> str:
     profile.setdefault("project", repo_name)
     if not profile.get("project"):
         profile["project"] = repo_name
-    phases = dict(profile.get("phases") or {})
+    raw_phases = profile.get("phases")
+    phases = dict(raw_phases) if isinstance(raw_phases, dict) else {}
+    # A command is only "already filled in" when the document it came from was
+    # one of ours. Carrying commands out of an unrelated file (a different
+    # schema) would leave a placeholder skeleton looking half-configured.
+    base_is_ours = isinstance(base, dict) and base.get("schema") == PROFILE_SCHEMA
     for name, placeholder, timeout in (
         ("static", "STATIC", 300),
         ("tests", "TEST", 900),
     ):
         existing = phases.get(name)
         phase = dict(existing) if isinstance(existing, dict) else {}
-        phase["command"] = f"{PROFILE_PLACEHOLDER}{placeholder}_COMMAND"
+        current = phase.get("command")
+        # A command someone already filled in is their work; only the blank or
+        # placeholder ones get reset. Blanket-resetting every phase would make
+        # "please fix tests" throw away a correct static command.
+        if not base_is_ours or not _command_is_real(current):
+            phase["command"] = f"{PROFILE_PLACEHOLDER}{placeholder}_COMMAND"
         phase.setdefault("timeout", timeout)
         phases[name] = phase
     profile["phases"] = phases
@@ -182,6 +193,11 @@ def render_profile(repo_name: str, base: dict | None = None) -> str:
     return document
 
 
+def _command_is_real(value: object) -> bool:
+    """Does this look like a command somebody wrote, rather than a placeholder?"""
+    return isinstance(value, str) and bool(value.strip()) and PROFILE_PLACEHOLDER not in value
+
+
 def _is_name_list_map(value: object) -> bool:
     """Is this a ``{name: [phase, ...]}`` object, as cadences and risks are?"""
     if not isinstance(value, dict):
@@ -201,6 +217,14 @@ def _document_loads(text: str) -> bool:
     try:
         from change_harness.verification import load_profile
     except ImportError:  # pragma: no cover - scaffold also runs outside the package
+        # Without the package we cannot prove the document loads; say so rather
+        # than let the guard silently pass for everything.
+        warnings.warn(
+            "change_harness is not importable; the repaired profile is written "
+            "unverified",
+            RuntimeWarning,
+            stacklevel=2,
+        )
         return True
     with tempfile.TemporaryDirectory() as directory:
         candidate = Path(directory) / "profile.json"
@@ -313,9 +337,17 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
     profile_rel: str | None = None
     profile_target: Path | None = None
     profile_action: str | None = None
+    profile_text: str | None = None
     if mode == "lightweight":
         profile_rel = profile or DEFAULT_PROFILE
         profile_action, profile_target = _plan_profile(out, profile_rel, force)
+        if profile_target is not None and profile_action in {"create", "update"}:
+            # Rendered here, not after the copy loop: rendering reads and
+            # validates the existing document and can fail, and a failure at
+            # that point used to leave the four root files on disk.
+            profile_text = render_profile(
+                out.name, _read_json_object(profile_target)
+            )
     created = []
     for source, target in plan:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -324,13 +356,9 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
     # Lightweight onboarding previously wrote only root/*, so the overlay it
     # could not complete pointed at a profile nobody created. Write the
     # placeholder profile so a fresh lightweight consumer is verifiable as-is.
-    if profile_target is not None and profile_action in {"create", "update"}:
+    if profile_target is not None and profile_text is not None:
         profile_target.parent.mkdir(parents=True, exist_ok=True)
-        profile_target.write_text(
-            render_profile(out.name, _read_json_object(profile_target)),
-            encoding="utf-8",
-            newline="\n",
-        )
+        profile_target.write_text(profile_text, encoding="utf-8", newline="\n")
         created.append(profile_rel)
     next_steps = list(
         LIGHTWEIGHT_NEXT_STEPS if mode == "lightweight" else FULL_NEXT_STEPS

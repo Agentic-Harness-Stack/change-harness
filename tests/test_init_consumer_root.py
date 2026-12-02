@@ -240,6 +240,60 @@ class InitConsumerRootTests(unittest.TestCase):
                 # The claim is not "we wrote a file" but "it loads".
                 load_profile(profile)
 
+    def test_lightweight_repairs_a_non_object_phases_without_leaving_a_tree(self) -> None:
+        """A phases value that is not an object must not crash the run.
+
+        ``dict(value)`` raised before any output was written, so the run died
+        with a traceback after the four root files had already been copied.
+        """
+        for name, phases in (("list", ["static"]), ("string", "static"), ("number", 7)):
+            with self.subTest(case=name):
+                profile = self.out / "profiles/change-harness.json"
+                profile.parent.mkdir(parents=True, exist_ok=True)
+                profile.write_text(
+                    json.dumps(
+                        {
+                            "schema": "change-harness/verification-profile/v0.1",
+                            "phases": phases,
+                        }
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                result = self.scaffold("--mode", "lightweight", "--force")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                payload = json.loads(result.stdout)
+                self.assertTrue(payload["ok"], payload)
+                document = json.loads(profile.read_text(encoding="utf-8"))
+                self.assertIn("static", document["phases"])
+                self.assertIn("tests", document["phases"])
+
+    def test_lightweight_keeps_a_command_the_adopter_already_filled_in(self) -> None:
+        """Repairing one phase must not reset another phase's real command."""
+        profile = self.out / "profiles/change-harness.json"
+        profile.parent.mkdir(parents=True)
+        profile.write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "phases": {
+                        "static": {"command": "python -m compileall -q .", "timeout": 300},
+                        "tests": {"command": "REPLACE_WITH_TEST_COMMAND", "timeout": 900},
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        result = self.scaffold("--mode", "lightweight", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        document = json.loads(profile.read_text(encoding="utf-8"))
+        self.assertEqual(document["phases"]["static"]["command"], "python -m compileall -q .")
+        self.assertEqual(document["phases"]["tests"]["command"], "REPLACE_WITH_TEST_COMMAND")
+
     def test_lightweight_repairs_when_only_one_phase_is_a_placeholder(self) -> None:
         """Every phase is judged, not just the first one encountered."""
         profile = self.out / "profiles/change-harness.json"
