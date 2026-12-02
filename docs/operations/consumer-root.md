@@ -154,8 +154,11 @@ template ships in the package (`pip install` puts it under
 `<python-prefix>/share/change-harness/root/`), so this works the same whether you
 installed from PyPI or cloned the repository.
 
-It skips the copy when `root/trust-policy.json` already exists, so re-running is safe
-and will never overwrite work you have already done.
+It never overwrites `root/trust-policy.json` when that file already exists, so re-running
+is safe. It also does **not** restore one you deleted: `root-scaffold` reports
+`satisfied - root templates already present` as soon as the other eight targets are on
+disk, and leaves the missing policy file alone. Copy it back by hand from the same
+template (the path in the previous paragraph) if you ever remove it.
 
 ```bash
 ch onboard --apply --repo local/<your-repo>
