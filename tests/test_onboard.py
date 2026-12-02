@@ -206,6 +206,30 @@ class OnboardCliTests(unittest.TestCase):
         self.assertEqual(again["written"], [], "a re-apply on a done tree writes nothing")
         self.assertEqual(target.read_text(encoding="utf-8"), '{"filled": true}\n')
 
+    def test_missing_policy_template_is_restored_not_reported_satisfied(
+        self,
+    ) -> None:
+        """A tree missing only ``root/trust-policy.json`` is not "done".
+
+        ``POLICY_TEMPLATE`` is not one of ``plan_files`` targets, so comparing
+        the two lengths alone calls such a tree finished and leaves the adopter
+        with no policy to fill in or sign, while still printing ``satisfied``.
+        """
+        self.document(self.onboard("--apply", "--json"))
+        target = self.root / "root" / "trust-policy.json"
+        self.assertTrue(target.is_file())
+        target.unlink()
+
+        again = self.document(self.onboard("--apply", "--json"))
+        self.assertTrue(again["ok"], again["errors"])
+        self.assertNotEqual(
+            self.stage(again, "root-scaffold")["action"],
+            "satisfied",
+            "a tree with no policy template is not a finished scaffold",
+        )
+        self.assertIn("root/trust-policy.json", files(self.root))
+        self.assertIn("REPLACE_WITH_", target.read_text(encoding="utf-8"))
+
     # -- a filled tree passes readiness for real --------------------------
     def test_filled_tree_passes_local_readiness(self) -> None:
         self.document(self.onboard("--apply", "--json"))
