@@ -249,6 +249,34 @@ Net: `can_sign()` is false for the current runtime. The connector stays
 advisory until an external mode C key is provisioned and registered; R1 stays
 blocked until then.
 
+### External CLI reviewer profile (Open Code Review)
+
+A reviewer that ships as an independent CLI binary rather than an importable
+library is integrated through the existing `CommandReviewerAdapter`, not a
+bespoke class. The reference candidate is Alibaba Open Code Review (OCR): a Go,
+Apache-2.0 hybrid review CLI (deterministic file selection, bundling and rule
+matching plus an LLM agent) that emits line-level findings as JSON or SARIF.
+
+**Wiring is configuration only.** `ReviewerSpec.command` invokes the binary
+through the documented placeholders and `CH_REVIEW_*` environment variables;
+the adapter already handles timeout, non-zero exit, and output discovery. OCR's
+JSON/SARIF is consumed by `parse_reviewer_output`, which already maps both
+formats to `ReviewerOutput`, so no OCR-specific parsing code is added.
+
+**Advisory by default.** OCR exits zero on a completed review even when it
+reports findings, holds no change-harness content-signing key, and cannot
+produce the DSSE attestation `verify_quorum` requires; its LLM remains
+prompt-injectable. Therefore `can_sign()` is false and OCR supplies findings as
+additional evidence. It never carries the verdict, which stays with the
+deterministic machine checks.
+
+**Path into quorum needs an explicit decision.** OCR findings count toward a
+registered reviewer only when a valid content signature is supplied: mode A,
+where the harness wraps and signs the output as a single-seat reviewer
+(explicit, user-informed), or mode C, where an external KMS/HSM signs. Until
+that signing path is chosen, the connector stays advisory and is not counted in
+quorum.
+
 ## R1-C: quorum spec and orchestration
 
 ### Quorum spec

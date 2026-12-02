@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/policy/v0.1",
   "profile": "universal",
-  "risk_ceiling": "C0",
+  "risk_ceiling": "R3",
   "default_risk": "C0",
   "c0": [
     "root/**",

@@ -618,6 +618,21 @@ def observe_repo(
         )
     else:
         profile = _load_profile(profile_file)
+        # The profile's autonomy_ceiling is this execution subject's grant
+        # bound. It is independent of whether a phase set is defined for the
+        # risk, so it must be evaluated before the plan lookup: a risk missing
+        # from ``profile.risks`` must not bypass the grant ceiling (the
+        # ``risk is not defined`` path below is only a warning, not a block).
+        profile_ceiling = getattr(profile, "autonomy_ceiling", None)
+        if (
+            risk != "C0"
+            and isinstance(profile_ceiling, str)
+            and profile_ceiling in _RISK_RANK
+            and _RISK_RANK.get(risk, 0) > _RISK_RANK[profile_ceiling]
+        ):
+            over_ceiling = True
+            if policy_summary is not None:
+                policy_summary["over_ceiling"] = True
         planned, unavailable = _plan(profile, risk)
         if planned is None:
             profile_summary = {

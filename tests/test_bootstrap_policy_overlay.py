@@ -60,7 +60,7 @@ class PolicyOverlayBootstrapTests(unittest.TestCase):
         # Extends the floor by name, like the shipped example extends "default":
         # a path resolves inside this file's own directory (a cycle) or names a
         # location that does not exist on the consumer's runner.
-        self.assertEqual(document["extends"], "change-harness")
+        self.assertEqual(document["extends"], "universal")
         self.assertEqual(document["schema"], "change-harness/policy-overlay/v0.1")
         # Nothing loosened by default; a consumer that needs it says so, per ADR 0014.
         self.assertEqual(document["demotions"], [])

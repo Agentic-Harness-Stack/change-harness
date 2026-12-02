@@ -354,9 +354,18 @@ class DirectoryDigestTests(unittest.TestCase):
         policy = json.loads(
             (REPO / "policies/change-harness.policy.json").read_text(encoding="utf-8-sig")
         )
+        # #497: this repository carries no C0 entries; its merges are bounded by
+        # its own tests rather than a signature. The allowlist safety property
+        # that survives is that every unpinned (R2 allowlist) file is still a
+        # non-C0 path under the real policy. The runtime gate-r2-allowlist-safe
+        # check enforces the same invariant.
         for relative in self.module.GATE_R2_ALLOWLIST:
             with self.subTest(allowlisted=relative):
                 self.assertFalse(self.module.policy_is_c0(relative, policy), relative)
+        # The trust-root modules stay gate-critical even without a C0 tier: they
+        # must remain inside GATE_SCRIPT_FILES so the gate_scripts digest pin
+        # still anchors their integrity.
+        pinned = set(self.module.GATE_SCRIPT_FILES)
         for relative in (
             "src/change_harness/verify.py",
             "src/change_harness/permit.py",
@@ -364,7 +373,7 @@ class DirectoryDigestTests(unittest.TestCase):
             "scripts/check_plan.py",
         ):
             with self.subTest(pinned=relative):
-                self.assertTrue(self.module.policy_is_c0(relative, policy), relative)
+                self.assertIn(relative, pinned)
 
 
 class RecursiveGateDiscoveryTests(unittest.TestCase):

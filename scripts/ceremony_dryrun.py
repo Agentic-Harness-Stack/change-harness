@@ -88,9 +88,31 @@ def sign_bytes(cosign: str, key: Path, payload: bytes, *, password: str) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         payload_path = Path(tmp) / "payload"
         bundle_path = Path(tmp) / "bundle"
+        signing_config = Path(tmp) / "signing-config.json"
         payload_path.write_bytes(payload)
         env = dict(os.environ)
         env["COSIGN_PASSWORD"] = password
+        # Offline rehearsal: cosign 3.x removed --tlog-upload=false, so build a
+        # signing config with every transparency-log service disabled (the same
+        # flow the CI signing steps use). Nothing is published, and the gate
+        # verifies with --insecure-ignore-tlog, so no log entry is needed.
+        config_result = _run(
+            [
+                cosign,
+                "signing-config",
+                "create",
+                "--no-default-fulcio",
+                "--no-default-oidc",
+                "--no-default-rekor",
+                "--no-default-tsa",
+                "--out",
+                str(signing_config),
+            ]
+        )
+        if config_result.returncode != 0 or not signing_config.is_file():
+            raise DryRunError(
+                f"cosign signing-config create failed: {config_result.stderr.strip()}"
+            )
         result = _run(
             [
                 cosign,
@@ -98,11 +120,8 @@ def sign_bytes(cosign: str, key: Path, payload: bytes, *, password: str) -> str:
                 "--key",
                 str(key),
                 "--yes",
-                # Offline rehearsal: the log is only reachable in CI when the
-                # runner's egress happens to work, and its unreachability is what
-                # used to hang this job. Signing bytes is local work; nothing is
-                # published, and the gate verifies with --insecure-ignore-tlog.
-                "--tlog-upload=false",
+                "--signing-config",
+                str(signing_config),
                 "--bundle",
                 str(bundle_path),
                 str(payload_path),
