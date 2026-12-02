@@ -430,11 +430,51 @@ jobs:
           name: verification-report
           path: ${{ runner.temp }}/verification-report
 
-      # ADR 0013 §4b/§6 step 6: the owner uploads the one approval pair to the
-      # `root-approval` artifact of this run. It is not in git, so it cannot be
-      # written by the agent that authored the change. The download is
-      # conditional on C0; the files' absence is not an error here, because the
-      # verifier turns a missing pair into the C0 error below.
+      # ADR 0013 §4b/§6 step 6: the owner uploads the one approval pair in a
+      # separate workflow_dispatch run. Resolve the newest successful upload
+      # that carries the root-approval artifact, then download across runs by
+      # run-id; without it the action defaults to this run and never finds it.
+      - name: Resolve the latest root-approval upload run
+        id: upload-run
+        if: needs.test.outputs.risk == 'C0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          api = os.environ["GITHUB_API_URL"].rstrip("/")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          headers = {
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json",
+          }
+
+          def get(url):
+              req = urllib.request.Request(url, headers=headers)
+              with urllib.request.urlopen(req) as resp:
+                  return json.load(resp)
+
+          runs = get(
+              f"{api}/repos/{repo}/actions/runs"
+              "?event=workflow_dispatch&per_page=30"
+          )["workflow_runs"]
+          for run in runs:
+              if run.get("conclusion") != "success":
+                  continue
+              arts = get(run["artifacts_url"])["artifacts"]
+              if any(a["name"] == "root-approval" for a in arts):
+                  rid = str(run["id"])
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                      out.write("run-id=" + rid + "\n")
+                  print("resolved upload run:", rid)
+                  break
+          else:
+              raise SystemExit("no successful root-approval upload run found")
+          PY
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         id: root-approval-artifact
         if: needs.test.outputs.risk == 'C0'
@@ -442,6 +482,8 @@ jobs:
         with:
           name: root-approval
           path: ${{ runner.temp }}/root-approval
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.upload-run.outputs.run-id }}
 
       - name: Materialize verifier secrets
         env:
