@@ -77,6 +77,11 @@ permissions:
 jobs:
   preflight:
     runs-on: ${{ fromJSON(inputs.runner) }}
+    # Without a job timeout a hung test run waits out the runner's own limit
+    # (six hours by default) and the job is killed with no reason recorded.
+    # Thirty minutes is well above a real suite and low enough that a hang is
+    # reported while someone is still looking.
+    timeout-minutes: 30
     outputs:
       result: ${{ steps.report.outputs.result }}
     env:
