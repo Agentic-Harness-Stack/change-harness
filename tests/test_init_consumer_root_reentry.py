@@ -1,4 +1,4 @@
-"""Re-entry after ``ch onboard --apply``: the refusal text, and ``--force`` honesty."""
+"""Re-entry after ``ch onboard --apply``: what the refusal says, and to whom."""
 
 import json
 import subprocess
@@ -22,15 +22,17 @@ class ScaffoldReentryTests(unittest.TestCase):
         self.out = Path(self._tmp.name) / "consumer"
         self.out.mkdir()
 
-    def seed_root(self) -> None:
+    def seed_root(self, **overrides: str) -> None:
         root = self.out / "root"
         root.mkdir()
-        for name, text in (
-            ("trustees.yaml", "REPLACE_WITH_YOUR_TRUSTEE_ID\n"),
-            ("apps.yaml", "REPLACE_WITH_YOUR_ADJUDICATOR_SLUG\n"),
-            ("authority.yaml", "REPLACE_WITH_YOUR_AUTHOR\n"),
-            ("lightweight-policy.json", '{"root": "REPLACE_WITH_ROOT_FINGERPRINT"}\n'),
-        ):
+        files = {
+            "trustees.yaml": "REPLACE_WITH_YOUR_TRUSTEE_ID\n",
+            "apps.yaml": "REPLACE_WITH_YOUR_ADJUDICATOR_SLUG\n",
+            "authority.yaml": "REPLACE_WITH_YOUR_AUTHOR\n",
+            "lightweight-policy.json": '{"root": "REPLACE_WITH_ROOT_FINGERPRINT"}\n',
+        }
+        files.update(overrides)
+        for name, text in files.items():
             (root / name).write_text(text, encoding="utf-8")
 
     def test_refusal_names_force_and_the_step_that_still_must_run(self) -> None:
@@ -46,6 +48,21 @@ class ScaffoldReentryTests(unittest.TestCase):
         self.assertIn("refusing to overwrite", message)
         self.assertIn("--force", message)
         self.assertIn("root/lightweight-policy.json", message)
+
+    def test_refusal_does_not_offer_force_over_a_filled_document(self) -> None:
+        """A document someone wrote must not be advertised as replaceable.
+
+        The copy replaces whole files, so "--force replaces nothing but
+        placeholders" would be a promise the script cannot keep: following it
+        overwrites the filled file and reports success.
+        """
+        self.seed_root(**{"trustees.yaml": "schema: mine\ntrustees: [alice]\n"})
+        result = run("--out", str(self.out), "--mode", "lightweight")
+        self.assertNotEqual(result.returncode, 0)
+        message = json.loads(result.stderr)["error"]
+        self.assertIn("root/trustees.yaml", message)
+        self.assertIn("no REPLACE_WITH_ marker", message)
+        self.assertNotIn("with --force", message)
 
     def test_force_replaces_placeholder_scaffold(self) -> None:
         self.seed_root()

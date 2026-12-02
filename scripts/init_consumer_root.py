@@ -103,7 +103,7 @@ def policy_document_rel(mode: str) -> str:
     return "root/lightweight-policy.json" if mode == "lightweight" else "root/gates.lock"
 
 
-def existing_root_note(mode: str, names: list[str], force: bool) -> str:
+def existing_root_note(mode: str, names: list[str], filled: list[str]) -> str:
     """What to tell a consumer whose ``root/`` is already scaffolded.
 
     ``ch onboard --apply`` writes ``root/*`` too, so the runbook step "run this
@@ -113,26 +113,27 @@ def existing_root_note(mode: str, names: list[str], force: bool) -> str:
     only document a shadow consumer signs. Naming the files and the one flag
     that proceeds turns a dead end into a next step.
 
-    ``--force`` is the way forward for the templates that dialog describes, and
-    that is what the message names: it is the same flag the existing copy
-    guard already used, and the files onboarding leaves behind are its own
-    skeleton. Reaching ``--force`` with a document that has no
-    ``REPLACE_WITH_`` markers is a separate path with its own answer.
+    ``--force`` is only offered for the skeleton. ``filled`` is the subset that
+    carries no ``REPLACE_WITH_`` marker anywhere: that is somebody's document,
+    and telling them to force it would walk them into losing it, because the
+    copy replaces the whole file rather than the placeholders inside it.
     """
     policy = policy_document_rel(mode)
     listed = ", ".join(names)
-    if force:
+    if filled:
         return (
-            f"root/ already holds {listed}, and they no longer look like the template "
-            f"(--force only replaces that). Move them aside, then rerun so the "
-            f"--mode {mode} step can write {policy}."
+            f"root/ already holds {listed}, and {', '.join(filled)} no longer looks "
+            "like the template (it carries no REPLACE_WITH_ marker), so it is a "
+            "document someone wrote. Move it aside or fill it in place; the "
+            f"--mode {mode} step still has to write {policy}."
         )
     return (
         f"root/ already holds {listed} (for example from `ch onboard --apply`), so the "
         f"run above refused to overwrite them. That check runs before the --mode {mode} "
-        f"step, which still has to write {policy}. These are the placeholder "
-        "templates onboarding copied, so rerunning the same command with --force "
-        "replaces nothing but placeholders."
+        f"step, which still has to write {policy}. If these are the placeholder "
+        "templates onboarding copied, rerunning the same command with --force "
+        "replaces them; check that each one still carries a REPLACE_WITH_ marker "
+        "before you do."
     )
 
 
@@ -400,38 +401,43 @@ def _guard_existing_clean_root(
     report success. The content audit belongs to ``ch doctor``; this is only the
     "is this still the template we shipped" half of it.
     """
-    root_dir = Path(planned[0][1]).parent if planned else None
-    if root_dir is None:
-        return
-    skipped = root_note_items(mode, existing, planned)
-    if not skipped:
-        return
-    for relative in skipped:
-        path = root_dir / Path(relative).name
-        text = path.read_text(encoding="utf-8", errors="replace")
-        if PROFILE_PLACEHOLDER not in text:
-            raise ScaffoldError(
-                f"refusing --force: {relative} no longer looks like the scaffold "
-                f"(no {PROFILE_PLACEHOLDER} markers), so it is someone's filled-in "
-                "document. Move it aside or fill it in place; --force only replaces "
-                "the placeholder templates this script writes."
-            )
+    _, filled = root_note_items(mode, existing, planned)
+    if filled:
+        raise ScaffoldError(
+            "refusing --force: " + ", ".join(filled) + " no longer look like the "
+            f"scaffold (no {PROFILE_PLACEHOLDER} marker), so they are someone's "
+            "filled-in documents. Move them aside or fill them in place; --force "
+            "only replaces the placeholder templates this script writes."
+        )
 
 
 def root_note_items(
     mode: str, existing: list[str], planned: list[tuple[Path, Path]]
-) -> list[str]:
-    """Is this the shape ``ch onboard --apply`` (or a past run) leaves behind?
+) -> tuple[list[str], list[str]]:
+    """The root documents this plan would copy that already exist, and which are filled.
 
     Both layouts share one pipeline: bootstrap's runbook runs this step after
     onboarding, which already wrote every root document this plan would copy.
     Refusing there is right (the copy would clobber whatever the consumer
     edited); saying only "refusing to overwrite" leaves them stuck.
+
+    Returns ``(all_existing, filled)``. A file is "filled" when it carries no
+    ``REPLACE_WITH_`` marker: the planner's own test for "somebody's work".
     """
     relatives = created_relatives(existing, planned)
-    if relatives:
-        return relatives
-    return []
+    if not relatives:
+        return [], []
+    targets = {
+        target.relative_to(Path(planned[0][1]).parents[1]).as_posix(): target
+        for _, target in planned
+    }
+    filled = [
+        relative
+        for relative in relatives
+        if PROFILE_PLACEHOLDER
+        not in targets[relative].read_text(encoding="utf-8", errors="replace")
+    ]
+    return relatives, filled
 
 
 def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> dict:
@@ -439,10 +445,12 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
     existing = conflicts(plan)
     if existing and not force:
         message = "refusing to overwrite existing files: " + ", ".join(existing)
-        named = root_note_items(mode, existing, plan)
+        named, filled = root_note_items(mode, existing, plan)
         if not named:
             raise ScaffoldError(message)
-        raise ScaffoldError(message + " | " + existing_root_note(mode, named, False))
+        raise ScaffoldError(
+            message + " | " + existing_root_note(mode, named, filled)
+        )
     # Compute the whole plan, including the profile, before writing anything:
     # a run that fails must not leave four root files behind.
     profile_rel: str | None = None
