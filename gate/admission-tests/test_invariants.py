@@ -139,12 +139,19 @@ class PolicyBoundaryTests(unittest.TestCase):
         self.assertEqual(decision["decision"], "ESCALATE")
         self.assertEqual(decision["matched_paths"], [])
 
-    def test_admission_tests_are_c0(self) -> None:
+    def test_admission_tests_are_r3_by_this_policy(self) -> None:
+        # 58565eb5 separated the floor consumers extend from this repository's
+        # own gate: this policy is R3-unrestricted with an empty `c0`, so
+        # `gate/**` is rated R3 here and the consumer floor is what protects
+        # adopters. The invariant this test can still state is the one that
+        # matters for this repository: admission tests resolve through an
+        # explicit pattern rather than falling through to `default_risk`.
         path = "gate/admission-tests/test_invariants.py"
         decision = classify([path], _policy())
 
-        self.assertEqual(decision["risk"], "C0")
-        self.assertTrue(decision["c0"])
+        self.assertEqual(decision["risk"], "R3")
+        self.assertFalse(decision["c0"])
+        self.assertEqual(decision["matched_paths"], [path])
 
 
 class C0VerificationTests(unittest.TestCase):
