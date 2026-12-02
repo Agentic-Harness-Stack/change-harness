@@ -23,6 +23,9 @@ import tomllib
 import unittest
 from pathlib import Path
 
+# Anchored on this file, never on the working directory: run from ``tests/`` or
+# from the repository root must reach the same ``ruff.toml``. A cwd-relative
+# anchor silently test-nothing when pytest/unittest is invoked from a subdir.
 REPO = Path(__file__).resolve().parents[1]
 
 RUFF = "ruff"
