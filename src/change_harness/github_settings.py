@@ -640,6 +640,34 @@ class GitHubSettingsClient:
             SettingsCheck("app-installation", True, "configured App is installed")
         )
 
+    def _load_environment_branch_policies(
+        self, policies_url: str
+    ) -> list[tuple[str, str]]:
+        policies_response = self._request(
+            "GET", policies_url, permission="Environments: read"
+        )
+        if policies_response.status != 200:
+            raise self._response_error(
+                "GET", policies_url, policies_response, "Environments: read"
+            )
+        payload = policies_response.payload
+        if not isinstance(payload, Mapping):
+            raise GitHubSettingsError("deployment branch policy response is not a JSON object")
+        raw_policies = payload.get("branch_policies")
+        if not isinstance(raw_policies, list):
+            raise GitHubSettingsError(
+                "deployment branch policy response is missing branch_policies"
+            )
+        entries: list[tuple[str, str]] = []
+        for item in raw_policies:
+            if not isinstance(item, Mapping) or not isinstance(item.get("name"), str):
+                raise GitHubSettingsError("deployment branch policy entry is malformed")
+            entry_type = item.get("type")
+            if not isinstance(entry_type, str):
+                raise GitHubSettingsError("deployment branch policy entry is missing a type")
+            entries.append((item["name"], entry_type))
+        return entries
+
     def _plan_environment(
         self,
         actions: list[SettingsAction],
@@ -725,27 +753,7 @@ class GitHubSettingsClient:
             )
             return
 
-        policies_response = self._request("GET", policies_url, permission="Environments: read")
-        if policies_response.status != 200:
-            raise self._response_error(
-                "GET", policies_url, policies_response, "Environments: read"
-            )
-        payload = policies_response.payload
-        if not isinstance(payload, Mapping):
-            raise GitHubSettingsError("deployment branch policy response is not a JSON object")
-        raw_policies = payload.get("branch_policies")
-        if not isinstance(raw_policies, list):
-            raise GitHubSettingsError(
-                "deployment branch policy response is missing branch_policies"
-            )
-        entries: list[tuple[str, str]] = []
-        for item in raw_policies:
-            if not isinstance(item, Mapping) or not isinstance(item.get("name"), str):
-                raise GitHubSettingsError("deployment branch policy entry is malformed")
-            entry_type = item.get("type")
-            if not isinstance(entry_type, str):
-                raise GitHubSettingsError("deployment branch policy entry is missing a type")
-            entries.append((item["name"], entry_type))
+        entries = self._load_environment_branch_policies(policies_url)
         desired = (self._config.deployment_branch, "branch")
         if entries == [desired]:
             checks.append(
