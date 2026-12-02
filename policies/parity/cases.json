@@ -385,7 +385,7 @@
     },
     {
       "id": "c0-src",
-      "description": "Trust-root source files are C0 under this repository's self-restraint policy.",
+      "description": "The enforcement core is C0 under this repository's policy: these modules compute the verdict, so an R3 tier (which this repository never signs) would leave them effectively unguarded.",
       "paths": [
         "src/change_harness/policy.py"
       ],
@@ -400,7 +400,7 @@
     },
     {
       "id": "c0-windows-src",
-      "description": "Windows-separated source paths normalize and remain R3.",
+      "description": "Windows-separated source paths normalize and remain C0.",
       "paths": [
         ".\\src\\change_harness\\policy.py"
       ],
@@ -506,7 +506,7 @@
     },
     {
       "id": "c0-precedence-readme-makefile",
-      "description": "An C0 README wins over an R2 Makefile.",
+      "description": "A C0 README wins over an R2 Makefile.",
       "paths": [
         "README.md",
         "Makefile"

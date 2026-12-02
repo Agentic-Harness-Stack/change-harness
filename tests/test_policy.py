@@ -53,6 +53,33 @@ class PolicyTests(unittest.TestCase):
         result = classify(["foo/bar.pth"], load_policy(CHANGE_POLICY))
         self.assertEqual(result["matched_paths"], ["foo/bar.pth"])
 
+    def test_change_enforcement_core_is_c0(self) -> None:
+        """This repository's own policy keeps its verdict code at C0.
+
+        R3 is the tier this repository never signs (ADR 0012: no cryptographic
+        self-attestation in the main repo), so putting the modules that compute
+        a verdict under R3 would leave them nominally guarded and practically
+        open. Mutation-checked: moving any one of these back to ``r3`` turns this
+        test red.
+        """
+        policy = load_policy(CHANGE_POLICY)
+        for name in (
+            "admission",
+            "attestation",
+            "merge_queue",
+            "permit",
+            "policy",
+            "receipt",
+            "registry",
+            "signature",
+            "verify",
+        ):
+            path = f"src/change_harness/{name}.py"
+            with self.subTest(path=path):
+                result = classify([path], policy)
+                self.assertEqual(result["risk"], "C0")
+                self.assertEqual(result["matched_paths"], [path])
+
     def test_change_unknown_is_c0(self) -> None:
         result = classify(["new_area/file.xyz"], load_policy(CHANGE_POLICY))
         self.assertEqual(result["risk"], "C0")
