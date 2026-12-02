@@ -834,10 +834,61 @@ def _build_command(root: Path, detection: Detection) -> str | None:
     return None
 
 
-def _tests_command(detection: Detection) -> str:
+_RECIPE_INTERPRETER = re.compile(r"\b(python3(?:\.\d+)?|python)\b")
+
+
+def _recipe_interpreter_missing(root: Path, target: str) -> str | None:
+    """Name the interpreter a Makefile recipe needs but this host lacks.
+
+    ``_make_command`` only proves a target *name* exists.  A Makefile can define
+    ``test:`` and still be impossible to run here -- the common case is a recipe
+    that calls ``python3`` on a Windows host where only ``python`` exists, which
+    surfaces as ``phase 'tests' did not pass (exit=2)`` with no hint that the
+    interpreter was the missing piece.
+
+    Only the recipe text is inspected.  Running the target would prove the same
+    thing far more slowly, and would turn "does an interpreter exist" into "do
+    this project's tests pass", which is not this decision's question.
+
+    Returns ``None`` when every interpreter the recipe names is available, or
+    when the Makefile cannot be read -- an unreadable file is not evidence of a
+    broken recipe.
+    """
+
+    makefile = root / "Makefile"
+    try:
+        text = makefile.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+    lines = text.splitlines()
+    body: list[str] = []
+    collecting = False
+    for line in lines:
+        if re.match(r"^%s\s*:" % re.escape(target), line):
+            collecting = True
+            continue
+        if collecting:
+            if line.startswith(("\t", "    ")):
+                body.append(line)
+            elif line.strip():
+                break
+
+    for name in _RECIPE_INTERPRETER.findall("\n".join(body)):
+        if shutil.which(name) is None:
+            return name
+    return None
+
+
+def _tests_command(detection: Detection, root: Path | None = None) -> str:
     command = _make_command(detection.make_targets, ("test", "tests", "unit", "check"))
     if command:
-        return command
+        # A declared target is intent, not proof.  When the caller gives us the
+        # tree we can check, prefer a Makefile recipe only if it really runs
+        # here; otherwise fall through to the interpreter-specific fallback,
+        # which is honest about the local platform.
+        if root is None or _recipe_interpreter_missing(root, command.split()[-1]) is None:
+            return command
     if detection.tools["uv"] and detection.tools["python"]:
         return f"uv run {_python_invocation()} -m unittest discover -s tests"
     if detection.tools["python"]:
@@ -921,7 +972,7 @@ def build_profile(
     build = _build_command(root, detection)
     if build:
         phases["build"] = {"command": build, "timeout": 600}
-    phases["tests"] = {"command": _tests_command(detection), "timeout": 900}
+    phases["tests"] = {"command": _tests_command(detection, root), "timeout": 900}
     docs = _docs_command(detection)
     if docs:
         phases["docs"] = {"command": docs, "timeout": 300}
