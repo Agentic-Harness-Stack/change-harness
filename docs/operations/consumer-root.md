@@ -66,6 +66,9 @@ repository and you copy it yourself in step 6. It refuses to overwrite existing 
 `--force`, and it refuses any tree that already contains `root/self-hosted.json` — that
 is a deployment instance, including this project's own repository.
 
+`ch bootstrap` defaults to `--mode shadow`, so follow the bootstrap `next_steps` and add
+`--mode lightweight` here — only an `--mode enforce` (full) onboarding writes `root/gates.lock`.
+
 Do **not** copy any of these from Change Harness:
 
 ```text

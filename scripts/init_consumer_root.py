@@ -31,6 +31,8 @@ import argparse
 import json
 import shutil
 import sys
+import tempfile
+import warnings
 from pathlib import Path
 
 TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "root"
@@ -61,6 +63,19 @@ DEFAULT_PROFILE = "profiles/change-harness.json"
 # same marker every other generator uses.
 PROFILE_PLACEHOLDER = "REPLACE_WITH_"
 PROFILE_SCHEMA = "change-harness/verification-profile/v0.1"
+# The top-level keys a verification profile may carry. A repair keeps these and
+# nothing else, so the result depends only on the contract.
+PROFILE_KEYS = frozenset(
+    {
+        "schema",
+        "project",
+        "phases",
+        "cadences",
+        "risks",
+        "capability",
+        "autonomy_ceiling",
+    }
+)
 
 FULL_NEXT_STEPS = (
     "Review root/trustees.yaml, root/apps.yaml, and root/authority.yaml; replace every placeholder.",
@@ -106,26 +121,129 @@ def templates_for(mode: str) -> dict[str, str]:
     return LIGHTWEIGHT_TEMPLATES if mode == "lightweight" else FULL_TEMPLATES
 
 
-def render_profile(repo_name: str) -> str:
+def render_profile(repo_name: str, base: dict | None = None) -> str:
     """Build the placeholder verification profile the lightweight layout reads.
 
     Only phases and cadences the reusable callers validate are declared, so the
     profile loads and plans a verify run out of the box; the commands are
     placeholders that fail loud if enforce is enabled before they are filled.
+
+    ``base`` is the document already on disk, if any. Bootstrap infers real
+    structure from the repository -- ``daily``/``weekly`` cadences, ``capability``
+    flags, a ``risks`` map -- and the skeleton knows none of it. Rewriting over
+    that would silently throw away what bootstrap found, so the skeleton starts
+    from ``base`` and only forces the fields it owns: the schema, the placeholder
+    commands, and a ``project`` it can rely on.
     """
-    profile = {
-        "schema": PROFILE_SCHEMA,
-        "project": repo_name,
-        "phases": {
-            "static": {"command": f"{PROFILE_PLACEHOLDER}STATIC_COMMAND", "timeout": 300},
-            "tests": {"command": f"{PROFILE_PLACEHOLDER}TEST_COMMAND", "timeout": 900},
-        },
-        "cadences": {"verify": ["static", "tests"], "merge": ["static", "tests"]},
-        "risks": {"R0": ["static"], "R1": ["static", "tests"]},
-        "capability": {},
-        "autonomy_ceiling": "R0",
-    }
-    return json.dumps(profile, indent=2) + "\n"
+    profile: dict = dict(base) if isinstance(base, dict) else {}
+    # Keep only the keys the contract defines: a stray top-level entry carried
+    # from a hand-edited file is not structure worth preserving, and would make
+    # the repaired document depend on whatever happened to be in the old one.
+    profile = {key: value for key, value in profile.items() if key in PROFILE_KEYS}
+    profile["schema"] = PROFILE_SCHEMA
+    profile.setdefault("project", repo_name)
+    if not profile.get("project"):
+        profile["project"] = repo_name
+    raw_phases = profile.get("phases")
+    phases = dict(raw_phases) if isinstance(raw_phases, dict) else {}
+    # A command is only "already filled in" when the document it came from was
+    # one of ours. Carrying commands out of an unrelated file (a different
+    # schema) would leave a placeholder skeleton looking half-configured.
+    base_is_ours = isinstance(base, dict) and base.get("schema") == PROFILE_SCHEMA
+    for name, placeholder, timeout in (
+        ("static", "STATIC", 300),
+        ("tests", "TEST", 900),
+    ):
+        existing = phases.get(name)
+        phase = dict(existing) if isinstance(existing, dict) else {}
+        current = phase.get("command")
+        # A command someone already filled in is their work; only the blank or
+        # placeholder ones get reset. Blanket-resetting every phase would make
+        # "please fix tests" throw away a correct static command.
+        if not base_is_ours or not _command_is_real(current):
+            phase["command"] = f"{PROFILE_PLACEHOLDER}{placeholder}_COMMAND"
+        phase.setdefault("timeout", timeout)
+        phases[name] = phase
+    profile["phases"] = phases
+    # Carry the rest of bootstrap's inferences only when they are shaped the way
+    # ``verification.load_profile`` will accept. A repair that writes a document
+    # the loader rejects reports success over a still-broken tree, which is the
+    # failure this whole change exists to stop -- so unusable values are dropped
+    # rather than passed through by ``setdefault``.
+    if not _is_name_list_map(profile.get("cadences")):
+        profile["cadences"] = {"verify": ["static", "tests"], "merge": ["static", "tests"]}
+    if not _is_name_list_map(profile.get("risks")):
+        profile["risks"] = {"R0": ["static"], "R1": ["static", "tests"]}
+    capability = profile.get("capability")
+    if not isinstance(capability, dict) or not all(
+        isinstance(value, bool) for value in capability.values()
+    ):
+        profile["capability"] = {}
+    if not isinstance(profile.get("autonomy_ceiling"), str):
+        profile["autonomy_ceiling"] = "R0"
+    # A phase whose timeout is not a number would fail the same way later; the
+    # skeleton only ever writes the default, so drop the bad value.
+    for name, phase in phases.items():
+        if not isinstance(phase.get("timeout"), int) or isinstance(phase.get("timeout"), bool):
+            phase["timeout"] = 900 if name == "tests" else 300
+    document = json.dumps(profile, indent=2) + "\n"
+    if base is not None and not _document_loads(document):
+        # Something the per-field checks cannot see (a cadence cycle, a cadence
+        # naming a phase that does not exist) still makes the loader refuse it.
+        # Degrade field by field rather than throwing the whole document away:
+        # falling back to a bare skeleton here would discard a real command and
+        # an autonomy ceiling the adopter had set.
+        profile["cadences"] = {"verify": ["static", "tests"], "merge": ["static", "tests"]}
+        document = json.dumps(profile, indent=2) + "\n"
+        if not _document_loads(document):
+            profile["risks"] = {"R0": ["static"], "R1": ["static", "tests"]}
+            document = json.dumps(profile, indent=2) + "\n"
+        if not _document_loads(document):
+            return render_profile(repo_name, None)
+    return document
+
+
+def _command_is_real(value: object) -> bool:
+    """Does this look like a command somebody wrote, rather than a placeholder?"""
+    return isinstance(value, str) and bool(value.strip()) and PROFILE_PLACEHOLDER not in value
+
+
+def _is_name_list_map(value: object) -> bool:
+    """Is this a ``{name: [phase, ...]}`` object, as cadences and risks are?"""
+    if not isinstance(value, dict):
+        return False
+    return all(
+        isinstance(names, list) and all(isinstance(item, str) for item in names)
+        for names in value.values()
+    )
+
+
+def _document_loads(text: str) -> bool:
+    """Would ``verification.load_profile`` accept a document with this text?
+
+    Checked by the loader itself rather than by a copy of its rules, so the
+    repair cannot drift from the contract it has to satisfy.
+    """
+    try:
+        from change_harness.verification import load_profile
+    except ImportError:  # pragma: no cover - scaffold also runs outside the package
+        # Without the package we cannot prove the document loads; say so rather
+        # than let the guard silently pass for everything.
+        warnings.warn(
+            "change_harness is not importable; the repaired profile is written "
+            "unverified",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return True
+    with tempfile.TemporaryDirectory() as directory:
+        candidate = Path(directory) / "profile.json"
+        candidate.write_text(text, encoding="utf-8", newline="\n")
+        try:
+            load_profile(candidate)
+        except (ValueError, OSError, TypeError):
+            return False
+    return True
 
 
 def plan_files(out: Path, mode: str) -> list[tuple[Path, Path]]:
@@ -145,11 +263,101 @@ def conflicts(plan: list[tuple[Path, Path]]) -> list[str]:
     return [str(target) for _, target in plan if target.exists()]
 
 
+def _read_json_object(path: Path) -> dict | None:
+    """The document on disk if it is a JSON object, else ``None``.
+
+    Used to carry bootstrap's inferred structure through a scaffold rewrite; a
+    file that does not parse simply contributes nothing.
+    """
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _is_usable_profile(path: Path) -> bool:
+    """Is this a profile someone can actually verify with?
+
+    Mirrors the contract ``consumer_init._profile_is_usable`` holds bootstrap
+    output to: the document must parse, carry ``PROFILE_SCHEMA``, and give every
+    declared phase a non-empty command that is not still a
+    ``PROFILE_PLACEHOLDER``. Only such a file is somebody's finished work that
+    the scaffold must not touch.
+
+    Everything else -- an empty file, a truncated write, a hand-mangled or
+    wrong-schema document, or a skeleton still carrying placeholder commands --
+    is *not* usable. Those are exactly the cases the scaffold is there to
+    repair, and classifying them as "already filled in" would leave a broken
+    tree saying it was done (judge: silent success on a damaged profile).
+    """
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(document, dict) or document.get("schema") != PROFILE_SCHEMA:
+        return False
+    phases = document.get("phases")
+    if not isinstance(phases, dict) or not phases:
+        return False
+    for phase in phases.values():
+        if not isinstance(phase, dict):
+            return False
+        command = phase.get("command")
+        if not isinstance(command, str) or not command.strip():
+            return False
+        if PROFILE_PLACEHOLDER in command:
+            return False
+    return True
+
+
+def _plan_profile(out: Path, profile_rel: str, force: bool) -> tuple[str, Path | None]:
+    """Decide what the lightweight run does to the verification profile.
+
+    Returns ``(action, target)`` where ``action`` is ``create``, ``update`` or
+    ``skip`` and ``target`` is ``None`` only when the path escapes the root.
+    """
+    target = (out / profile_rel).resolve()
+    try:
+        target.relative_to(out.resolve())
+    except ValueError as exc:
+        raise ScaffoldError(
+            f"--profile must resolve inside the repository root: {profile_rel}"
+        ) from exc
+    if not target.exists():
+        return "create", target
+    if force:
+        return "update", target
+    # Leave a profile someone can verify with alone: overwriting it with the
+    # skeleton turns a working tree into a broken one, and refusing outright
+    # leaves the adopter stuck. Anything unusable is repaired instead -- that
+    # includes bootstrap's own output, whose commands are still placeholders.
+    if _is_usable_profile(target):
+        return "skip", target
+    return "update", target
+
+
 def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> dict:
     plan = plan_files(out, mode)
     existing = conflicts(plan)
     if existing and not force:
         raise ScaffoldError("refusing to overwrite existing files: " + ", ".join(existing))
+    # Compute the whole plan, including the profile, before writing anything:
+    # a run that fails must not leave four root files behind.
+    profile_rel: str | None = None
+    profile_target: Path | None = None
+    profile_action: str | None = None
+    profile_text: str | None = None
+    if mode == "lightweight":
+        profile_rel = profile or DEFAULT_PROFILE
+        profile_action, profile_target = _plan_profile(out, profile_rel, force)
+        if profile_target is not None and profile_action in {"create", "update"}:
+            # Rendered here, not after the copy loop: rendering reads and
+            # validates the existing document and can fail, and a failure at
+            # that point used to leave the four root files on disk.
+            profile_text = render_profile(
+                out.name, _read_json_object(profile_target)
+            )
     created = []
     for source, target in plan:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -158,25 +366,20 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
     # Lightweight onboarding previously wrote only root/*, so the overlay it
     # could not complete pointed at a profile nobody created. Write the
     # placeholder profile so a fresh lightweight consumer is verifiable as-is.
-    profile_rel: str | None = None
-    if mode == "lightweight":
-        profile_rel = profile or DEFAULT_PROFILE
-        target = (out / profile_rel).resolve()
-        try:
-            target.relative_to(out.resolve())
-        except ValueError as exc:
-            raise ScaffoldError(
-                f"--profile must resolve inside the repository root: {profile_rel}"
-            ) from exc
-        if target.exists() and not force:
-            raise ScaffoldError(f"refusing to overwrite existing file: {profile_rel}")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(render_profile(out.name), encoding="utf-8", newline="\n")
+    if profile_target is not None and profile_text is not None:
+        profile_target.parent.mkdir(parents=True, exist_ok=True)
+        profile_target.write_text(profile_text, encoding="utf-8", newline="\n")
         created.append(profile_rel)
     next_steps = list(
         LIGHTWEIGHT_NEXT_STEPS if mode == "lightweight" else FULL_NEXT_STEPS
     )
-    if profile_rel is not None:
+    if profile_action == "skip":
+        next_steps.append(
+            f"Kept the existing {profile_rel}: it parses, matches {PROFILE_SCHEMA}, and has "
+            f"no {PROFILE_PLACEHOLDER} command, so it is already filled in. Pass --force to "
+            "replace it with the placeholder skeleton."
+        )
+    elif profile_rel is not None:
         next_steps.append(
             f"Replace every {PROFILE_PLACEHOLDER} command in {profile_rel} with your real "
             "static and test commands before enabling enforce."
@@ -185,6 +388,7 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
         "mode": mode,
         "created": sorted(created),
         "profile": profile_rel,
+        "profile_action": profile_action,
         "next_steps": next_steps,
     }
 

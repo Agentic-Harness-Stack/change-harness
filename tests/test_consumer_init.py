@@ -1232,6 +1232,65 @@ class BootstrapRootPointerTests(unittest.TestCase):
         self.assertIn("wrote no keys", steps)
         self.assertIn("ADR 0007", steps)
 
+    def test_shadow_bootstrap_points_the_scaffold_at_the_lightweight_layout(self) -> None:
+        """P0-H: bootstrap defaults to shadow, the scaffold defaults to full.
+
+        Printing ``--out .`` alone sent every shadow newcomer to the full
+        layout, whose ``root/gates.lock`` is not the document the lightweight
+        reusable workflows make them sign.
+        """
+        data = self.bootstrap()
+        self.assertEqual(data["mode"], "shadow")
+        step = next(
+            step for step in data["next_steps"] if "init_consumer_root.py" in step
+        )
+        self.assertIn(
+            "python scripts/init_consumer_root.py --out . --mode lightweight", step
+        )
+        self.assertIn("lightweight-policy.json", step)
+
+    def test_enforce_bootstrap_keeps_the_full_layout_command(self) -> None:
+        data = self.bootstrap("--mode", "enforce")
+        self.assertEqual(data["mode"], "enforce")
+        step = next(
+            step for step in data["next_steps"] if "init_consumer_root.py" in step
+        )
+        self.assertIn("python scripts/init_consumer_root.py --out . ", step)
+        self.assertNotIn("--mode lightweight", step)
+        self.assertIn("root/gates.lock", step)
+
+    def test_shadow_next_steps_scaffold_produces_a_filled_in_profile(self) -> None:
+        """Run the printed scaffold exactly as printed over a bootstrap tree."""
+        data = self.bootstrap()
+        step = next(
+            step for step in data["next_steps"] if "init_consumer_root.py" in step
+        )
+        arguments = (
+            step.split("python scripts/init_consumer_root.py ", 1)[1]
+            .split(" (", 1)[0]
+            .split()
+        )
+        self.assertEqual(arguments, ["--out", ".", "--mode", "lightweight"])
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(consumer_init.HARNESS_REPO_ROOT / "scripts/init_consumer_root.py"),
+                "--out",
+                ".",
+                "--mode",
+                "lightweight",
+            ],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        scaffold = json.loads(result.stdout)
+        self.assertEqual(scaffold["profile_action"], "skip")
+        profile = (self.root / "profiles/change-harness.json").read_text(encoding="utf-8")
+        self.assertNotIn("REPLACE_WITH_", profile)
+        self.assertTrue((self.root / "root/lightweight-policy.json").is_file())
+
     def test_existing_root_gets_no_copy_step(self) -> None:
         self._tmp2 = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp2.cleanup)

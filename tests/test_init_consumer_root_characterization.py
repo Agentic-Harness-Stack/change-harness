@@ -366,10 +366,13 @@ class ScaffoldTests(_Base):
 
     def test_full_scaffold_result_shape(self) -> None:
         result = te.scaffold(self.out, False, "full")
-        self.assertEqual(set(result), {"mode", "created", "profile", "next_steps"})
+        self.assertEqual(
+            set(result), {"mode", "created", "profile", "profile_action", "next_steps"}
+        )
         self.assertEqual(result["created"], sorted(result["created"]))
         self.assertEqual(result["created"], sorted(te.FULL_TEMPLATES.values()))
         self.assertIsNone(result["profile"])
+        self.assertIsNone(result["profile_action"])
         self.assertEqual(result["next_steps"], list(te.FULL_NEXT_STEPS))
 
     def test_full_scaffold_writes_no_profile_directory(self) -> None:
@@ -458,21 +461,63 @@ class ScaffoldTests(_Base):
         self.assertFalse((self.base / "escape.json").exists())
 
     def test_profile_escape_fails_after_the_root_files_were_copied(self) -> None:
-        # Characterization of current behaviour: the plan is copied before the
-        # profile path is validated, so a rejected escape leaves root/* behind.
+        # The escape is rejected during planning, so nothing is copied: a failed
+        # run must not leave a half-scaffolded tree behind.
         with self.assertRaises(te.ScaffoldError):
             te.scaffold(self.out, False, "lightweight", "../escape.json")
-        self.assertTrue((self.out / "root" / "trustees.yaml").is_file())
+        self.assertFalse((self.out / "root").exists())
 
-    def test_lightweight_refuses_an_existing_profile_without_force(self) -> None:
+    def test_lightweight_repairs_an_unparseable_profile_without_force(self) -> None:
+        """Changed contract: a file that does not parse is not "filled in".
+
+        The scaffold used to treat anything without the REPLACE_WITH_ marker as
+        the adopter's finished work, so a truncated or empty profile was kept
+        while the run reported success -- and ``ch verify-profile`` then failed
+        to load it. The decision is now whether the profile is *usable*, so an
+        unparseable file is repaired.
+        """
         target = self.out / te.DEFAULT_PROFILE
         target.parent.mkdir(parents=True)
         target.write_text("mine\n", encoding="utf-8")
-        with self.assertRaises(te.ScaffoldError) as ctx:
-            te.scaffold(self.out, False, "lightweight")
-        self.assertIn("refusing to overwrite existing file:", str(ctx.exception))
-        self.assertIn(te.DEFAULT_PROFILE, str(ctx.exception))
-        self.assertEqual(target.read_text(encoding="utf-8"), "mine\n")
+        result = te.scaffold(self.out, False, "lightweight")
+        self.assertEqual(result["profile_action"], "update")
+        self.assertIn(te.DEFAULT_PROFILE, result["created"])
+        self.assertIn("REPLACE_WITH_STATIC_COMMAND", target.read_text(encoding="utf-8"))
+
+    def test_lightweight_keeps_a_usable_profile_without_force(self) -> None:
+        """A profile that loads is somebody's work; it must survive untouched."""
+        target = self.out / te.DEFAULT_PROFILE
+        target.parent.mkdir(parents=True)
+        usable = json.dumps(
+            {
+                "schema": te.PROFILE_SCHEMA,
+                "project": "widgets",
+                "phases": {
+                    "static": {"command": "python -m compileall -q .", "timeout": 300},
+                    "tests": {"command": "python -m unittest", "timeout": 900},
+                },
+            },
+            indent=2,
+        ) + "\n"
+        target.write_text(usable, encoding="utf-8")
+        before = target.read_bytes()
+        result = te.scaffold(self.out, False, "lightweight")
+        self.assertEqual(result["profile_action"], "skip")
+        self.assertNotIn(te.DEFAULT_PROFILE, result["created"])
+        self.assertEqual(target.read_bytes(), before)
+
+    def test_lightweight_replaces_an_existing_placeholder_profile(self) -> None:
+        target = self.out / te.DEFAULT_PROFILE
+        target.parent.mkdir(parents=True)
+        target.write_text('{"static": "REPLACE_WITH_STATIC_COMMAND"}\n', encoding="utf-8")
+        result = te.scaffold(self.out, False, "lightweight")
+        self.assertEqual(result["profile_action"], "update")
+        self.assertIn(te.DEFAULT_PROFILE, result["created"])
+        # Changed contract: the stub on disk (no phases object) contributes
+        # nothing to the repair, so this is the plain skeleton.
+        self.assertEqual(
+            target.read_text(encoding="utf-8"), te.render_profile(self.out.name)
+        )
 
     def test_lightweight_force_overwrites_an_existing_profile(self) -> None:
         target = self.out / te.DEFAULT_PROFILE
