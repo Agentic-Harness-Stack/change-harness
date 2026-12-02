@@ -414,6 +414,126 @@
       }
     },
     {
+      "id": "c0-core-admission",
+      "description": "The enforcement core module admission.py is matched by an explicit c0 rule, not merely by the fail-closed default; a policy that merely deleted the c0 entry must fail this case.",
+      "paths": [
+        "src/change_harness/admission.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/admission.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-attestation",
+      "description": "The enforcement core module attestation.py is matched by an explicit c0 rule, not merely by the fail-closed default; a policy that merely deleted the c0 entry must fail this case.",
+      "paths": [
+        "src/change_harness/attestation.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/attestation.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-merge-queue",
+      "description": "The enforcement core module merge_queue.py is matched by an explicit c0 rule, not merely by the fail-closed default; a policy that merely deleted the c0 entry must fail this case.",
+      "paths": [
+        "src/change_harness/merge_queue.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/merge_queue.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-permit",
+      "description": "The enforcement core module permit.py is matched by an explicit c0 rule, not merely by the fail-closed default; a policy that merely deleted the c0 entry must fail this case.",
+      "paths": [
+        "src/change_harness/permit.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/permit.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-receipt",
+      "description": "The enforcement core module receipt.py is matched by an explicit c0 rule, not merely by the fail-closed default; a policy that merely deleted the c0 entry must fail this case.",
+      "paths": [
+        "src/change_harness/receipt.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/receipt.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-registry",
+      "description": "The enforcement core module registry.py is matched by an explicit c0 rule, not merely by the fail-closed default; a policy that merely deleted the c0 entry must fail this case.",
+      "paths": [
+        "src/change_harness/registry.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/registry.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-signature",
+      "description": "The enforcement core module signature.py is matched by an explicit c0 rule, not merely by the fail-closed default; a policy that merely deleted the c0 entry must fail this case.",
+      "paths": [
+        "src/change_harness/signature.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/signature.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-verify",
+      "description": "The enforcement core module verify.py is matched by an explicit c0 rule, not merely by the fail-closed default; a policy that merely deleted the c0 entry must fail this case.",
+      "paths": [
+        "src/change_harness/verify.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/verify.py"
+        ]
+      }
+    },
+    {
       "id": "r3-root-dir",
       "description": "Root trust material is R3 here via root/**.",
       "paths": [
