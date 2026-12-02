@@ -240,6 +240,54 @@ class InitConsumerRootTests(unittest.TestCase):
                 # The claim is not "we wrote a file" but "it loads".
                 load_profile(profile)
 
+    def test_lightweight_render_failure_leaves_no_tree(self) -> None:
+        """A render that raises must not leave the four root files behind."""
+        profile = self.out / "profiles/change-harness.json"
+        profile.parent.mkdir(parents=True)
+        profile.write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "phases": {"static": {"command": "REPLACE_WITH_STATIC_COMMAND"}},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        original = init_consumer_root.render_profile
+
+        def explode(*args, **kwargs):
+            raise RuntimeError("render failed")
+
+        init_consumer_root.render_profile = explode
+        try:
+            with self.assertRaises(RuntimeError):
+                init_consumer_root.scaffold(self.out, False, "lightweight")
+        finally:
+            init_consumer_root.render_profile = original
+        self.assertFalse((self.out / "root").exists())
+
+    def test_lightweight_repair_normalises_a_bad_timeout(self) -> None:
+        profile = self.out / "profiles/change-harness.json"
+        profile.parent.mkdir(parents=True)
+        profile.write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "phases": {
+                        "static": {"command": "REPLACE_WITH_STATIC_COMMAND", "timeout": "300"},
+                        "tests": {"command": "REPLACE_WITH_TEST_COMMAND", "timeout": True},
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = self.scaffold("--mode", "lightweight", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        document = json.loads(profile.read_text(encoding="utf-8"))
+        self.assertEqual(document["phases"]["static"]["timeout"], 300)
+        self.assertEqual(document["phases"]["tests"]["timeout"], 900)
+
     def test_lightweight_repairs_a_non_object_phases_without_leaving_a_tree(self) -> None:
         """A phases value that is not an object must not crash the run.
 

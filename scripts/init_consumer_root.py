@@ -188,8 +188,18 @@ def render_profile(repo_name: str, base: dict | None = None) -> str:
             phase["timeout"] = 900 if name == "tests" else 300
     document = json.dumps(profile, indent=2) + "\n"
     if base is not None and not _document_loads(document):
-        # Structure we cannot prove loadable is not worth keeping.
-        return render_profile(repo_name, None)
+        # Something the per-field checks cannot see (a cadence cycle, a cadence
+        # naming a phase that does not exist) still makes the loader refuse it.
+        # Degrade field by field rather than throwing the whole document away:
+        # falling back to a bare skeleton here would discard a real command and
+        # an autonomy ceiling the adopter had set.
+        profile["cadences"] = {"verify": ["static", "tests"], "merge": ["static", "tests"]}
+        document = json.dumps(profile, indent=2) + "\n"
+        if not _document_loads(document):
+            profile["risks"] = {"R0": ["static"], "R1": ["static", "tests"]}
+            document = json.dumps(profile, indent=2) + "\n"
+        if not _document_loads(document):
+            return render_profile(repo_name, None)
     return document
 
 
