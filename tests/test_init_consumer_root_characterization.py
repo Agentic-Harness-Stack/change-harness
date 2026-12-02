@@ -467,14 +467,44 @@ class ScaffoldTests(_Base):
             te.scaffold(self.out, False, "lightweight", "../escape.json")
         self.assertFalse((self.out / "root").exists())
 
-    def test_lightweight_keeps_an_existing_filled_in_profile_without_force(self) -> None:
+    def test_lightweight_repairs_an_unparseable_profile_without_force(self) -> None:
+        """Changed contract: a file that does not parse is not "filled in".
+
+        The scaffold used to treat anything without the REPLACE_WITH_ marker as
+        the adopter's finished work, so a truncated or empty profile was kept
+        while the run reported success -- and ``ch verify-profile`` then failed
+        to load it. The decision is now whether the profile is *usable*, so an
+        unparseable file is repaired.
+        """
         target = self.out / te.DEFAULT_PROFILE
         target.parent.mkdir(parents=True)
         target.write_text("mine\n", encoding="utf-8")
         result = te.scaffold(self.out, False, "lightweight")
+        self.assertEqual(result["profile_action"], "update")
+        self.assertIn(te.DEFAULT_PROFILE, result["created"])
+        self.assertIn("REPLACE_WITH_STATIC_COMMAND", target.read_text(encoding="utf-8"))
+
+    def test_lightweight_keeps_a_usable_profile_without_force(self) -> None:
+        """A profile that loads is somebody's work; it must survive untouched."""
+        target = self.out / te.DEFAULT_PROFILE
+        target.parent.mkdir(parents=True)
+        usable = json.dumps(
+            {
+                "schema": te.PROFILE_SCHEMA,
+                "project": "widgets",
+                "phases": {
+                    "static": {"command": "python -m compileall -q .", "timeout": 300},
+                    "tests": {"command": "python -m unittest", "timeout": 900},
+                },
+            },
+            indent=2,
+        ) + "\n"
+        target.write_text(usable, encoding="utf-8")
+        before = target.read_bytes()
+        result = te.scaffold(self.out, False, "lightweight")
         self.assertEqual(result["profile_action"], "skip")
         self.assertNotIn(te.DEFAULT_PROFILE, result["created"])
-        self.assertEqual(target.read_text(encoding="utf-8"), "mine\n")
+        self.assertEqual(target.read_bytes(), before)
 
     def test_lightweight_replaces_an_existing_placeholder_profile(self) -> None:
         target = self.out / te.DEFAULT_PROFILE
@@ -483,6 +513,8 @@ class ScaffoldTests(_Base):
         result = te.scaffold(self.out, False, "lightweight")
         self.assertEqual(result["profile_action"], "update")
         self.assertIn(te.DEFAULT_PROFILE, result["created"])
+        # Changed contract: the stub on disk (no phases object) contributes
+        # nothing to the repair, so this is the plain skeleton.
         self.assertEqual(
             target.read_text(encoding="utf-8"), te.render_profile(self.out.name)
         )

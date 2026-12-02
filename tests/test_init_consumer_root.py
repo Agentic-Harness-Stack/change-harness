@@ -198,6 +198,72 @@ class InitConsumerRootTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)["profile_action"], "update")
         self.assertIn("REPLACE_WITH_STATIC_COMMAND", profile.read_text(encoding="utf-8"))
 
+    def test_lightweight_repair_produces_a_loadable_profile(self) -> None:
+        """A repair must leave a file ``load_profile`` accepts, not just parseable.
+
+        Carrying every field through with ``setdefault`` let a malformed carried
+        value (non-object ``risks``, non-boolean capability, a cadence naming a
+        phase that does not exist) survive into the rewrite, so the run said
+        ``update`` while the profile still could not be loaded.
+        """
+        from change_harness.verification import load_profile
+
+        broken_bases = {
+            "risks_null": {"risks": None},
+            "cadences_string": {"cadences": "oops"},
+            "cadence_unknown_phase": {"cadences": {"verify": ["static", "nope"]}},
+            "capability_not_bool": {"capability": {"tests": "yes"}},
+            "timeout_string": {},
+            "autonomy_ceiling_int": {"autonomy_ceiling": 9},
+        }
+        for name, overrides in broken_bases.items():
+            with self.subTest(case=name):
+                profile = self.out / "profiles/change-harness.json"
+                profile.parent.mkdir(parents=True, exist_ok=True)
+                document = {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "project": "widgets",
+                    "phases": {
+                        "static": {"command": "REPLACE_WITH_STATIC_COMMAND", "timeout": 300},
+                        "tests": {"command": "REPLACE_WITH_TEST_COMMAND", "timeout": 900},
+                    },
+                }
+                if name == "timeout_string":
+                    document["phases"]["static"]["timeout"] = "300"
+                document.update(overrides)
+                profile.write_text(
+                    json.dumps(document, indent=2) + "\n", encoding="utf-8", newline="\n"
+                )
+                result = self.scaffold("--mode", "lightweight", "--force")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["profile_action"], "update")
+                # The claim is not "we wrote a file" but "it loads".
+                load_profile(profile)
+
+    def test_lightweight_repairs_when_only_one_phase_is_a_placeholder(self) -> None:
+        """Every phase is judged, not just the first one encountered."""
+        profile = self.out / "profiles/change-harness.json"
+        profile.parent.mkdir(parents=True)
+        profile.write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "phases": {
+                        "static": {"command": "python -m compileall -q .", "timeout": 300},
+                        "tests": {"command": "REPLACE_WITH_TEST_COMMAND", "timeout": 900},
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        action, _ = init_consumer_root._plan_profile(
+            self.out, "profiles/change-harness.json", False
+        )
+        self.assertEqual(action, "update")
+
     def test_lightweight_repairs_an_unparseable_profile(self) -> None:
         """A truncated or empty profile is not somebody's finished work.
 

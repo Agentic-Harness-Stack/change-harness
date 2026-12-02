@@ -31,6 +31,7 @@ import argparse
 import json
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "root"
@@ -61,6 +62,19 @@ DEFAULT_PROFILE = "profiles/change-harness.json"
 # same marker every other generator uses.
 PROFILE_PLACEHOLDER = "REPLACE_WITH_"
 PROFILE_SCHEMA = "change-harness/verification-profile/v0.1"
+# The top-level keys a verification profile may carry. A repair keeps these and
+# nothing else, so the result depends only on the contract.
+PROFILE_KEYS = frozenset(
+    {
+        "schema",
+        "project",
+        "phases",
+        "cadences",
+        "risks",
+        "capability",
+        "autonomy_ceiling",
+    }
+)
 
 FULL_NEXT_STEPS = (
     "Review root/trustees.yaml, root/apps.yaml, and root/authority.yaml; replace every placeholder.",
@@ -121,6 +135,10 @@ def render_profile(repo_name: str, base: dict | None = None) -> str:
     commands, and a ``project`` it can rely on.
     """
     profile: dict = dict(base) if isinstance(base, dict) else {}
+    # Keep only the keys the contract defines: a stray top-level entry carried
+    # from a hand-edited file is not structure worth preserving, and would make
+    # the repaired document depend on whatever happened to be in the old one.
+    profile = {key: value for key, value in profile.items() if key in PROFILE_KEYS}
     profile["schema"] = PROFILE_SCHEMA
     profile.setdefault("project", repo_name)
     if not profile.get("project"):
@@ -136,11 +154,62 @@ def render_profile(repo_name: str, base: dict | None = None) -> str:
         phase.setdefault("timeout", timeout)
         phases[name] = phase
     profile["phases"] = phases
-    profile.setdefault("cadences", {"verify": ["static", "tests"], "merge": ["static", "tests"]})
-    profile.setdefault("risks", {"R0": ["static"], "R1": ["static", "tests"]})
-    profile.setdefault("capability", {})
-    profile.setdefault("autonomy_ceiling", "R0")
-    return json.dumps(profile, indent=2) + "\n"
+    # Carry the rest of bootstrap's inferences only when they are shaped the way
+    # ``verification.load_profile`` will accept. A repair that writes a document
+    # the loader rejects reports success over a still-broken tree, which is the
+    # failure this whole change exists to stop -- so unusable values are dropped
+    # rather than passed through by ``setdefault``.
+    if not _is_name_list_map(profile.get("cadences")):
+        profile["cadences"] = {"verify": ["static", "tests"], "merge": ["static", "tests"]}
+    if not _is_name_list_map(profile.get("risks")):
+        profile["risks"] = {"R0": ["static"], "R1": ["static", "tests"]}
+    capability = profile.get("capability")
+    if not isinstance(capability, dict) or not all(
+        isinstance(value, bool) for value in capability.values()
+    ):
+        profile["capability"] = {}
+    if not isinstance(profile.get("autonomy_ceiling"), str):
+        profile["autonomy_ceiling"] = "R0"
+    # A phase whose timeout is not a number would fail the same way later; the
+    # skeleton only ever writes the default, so drop the bad value.
+    for name, phase in phases.items():
+        if not isinstance(phase.get("timeout"), int) or isinstance(phase.get("timeout"), bool):
+            phase["timeout"] = 900 if name == "tests" else 300
+    document = json.dumps(profile, indent=2) + "\n"
+    if base is not None and not _document_loads(document):
+        # Structure we cannot prove loadable is not worth keeping.
+        return render_profile(repo_name, None)
+    return document
+
+
+def _is_name_list_map(value: object) -> bool:
+    """Is this a ``{name: [phase, ...]}`` object, as cadences and risks are?"""
+    if not isinstance(value, dict):
+        return False
+    return all(
+        isinstance(names, list) and all(isinstance(item, str) for item in names)
+        for names in value.values()
+    )
+
+
+def _document_loads(text: str) -> bool:
+    """Would ``verification.load_profile`` accept a document with this text?
+
+    Checked by the loader itself rather than by a copy of its rules, so the
+    repair cannot drift from the contract it has to satisfy.
+    """
+    try:
+        from change_harness.verification import load_profile
+    except ImportError:  # pragma: no cover - scaffold also runs outside the package
+        return True
+    with tempfile.TemporaryDirectory() as directory:
+        candidate = Path(directory) / "profile.json"
+        candidate.write_text(text, encoding="utf-8", newline="\n")
+        try:
+            load_profile(candidate)
+        except (ValueError, OSError, TypeError):
+            return False
+    return True
 
 
 def plan_files(out: Path, mode: str) -> list[tuple[Path, Path]]:
