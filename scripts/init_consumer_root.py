@@ -98,6 +98,47 @@ LIGHTWEIGHT_NEXT_STEPS = (
 )
 
 
+def policy_document_rel(mode: str) -> str:
+    """The root document this layout signs; the step that must still run."""
+    return "root/lightweight-policy.json" if mode == "lightweight" else "root/gates.lock"
+
+
+def existing_root_note(mode: str, names: list[str], filled: list[str]) -> str:
+    """What to tell a consumer whose ``root/`` is already scaffolded.
+
+    ``ch onboard --apply`` writes ``root/*`` too, so the runbook step "run this
+    scaffold" reaches a tree that already has those files -- and the plain
+    invocation then refuses with "refusing to overwrite existing files". The
+    step is not optional: it is what writes ``lightweight-policy.json``, the
+    only document a shadow consumer signs. Naming the files and the way past
+    the guard turns a dead end into a next step.
+
+    The advice is "move the files aside", never ``--force``. A copy replaces
+    each file wholesale, and "is this still the untouched skeleton" cannot be
+    settled from the outside: a list document with one real entry and one
+    ``REPLACE_WITH_`` line has both markers and real content, and advising
+    ``--force`` for it silently deletes the real entry. ``filled`` (no marker
+    anywhere) is still worth naming -- "this one is someone's document" -- but
+    the offered way forward is the same for both cases.
+    """
+    policy = policy_document_rel(mode)
+    listed = ", ".join(names)
+    if filled:
+        return (
+            f"root/ already holds {listed}, and {', '.join(filled)} no longer looks "
+            "like the template (it carries no REPLACE_WITH_ marker), so it is a "
+            "document someone wrote. Move it aside (or fill it in place); the "
+            f"--mode {mode} step still has to write {policy}."
+        )
+    return (
+        f"root/ already holds {listed} (for example from `ch onboard --apply`), so the "
+        f"run above refused to overwrite them. That check runs before the --mode {mode} "
+        f"step, which still has to write {policy}. Move those files aside and rerun: "
+        "they can hold entries you already filled in among the placeholders, and the "
+        "copy replaces each file as a whole."
+    )
+
+
 class ScaffoldError(Exception):
     pass
 
@@ -263,6 +304,19 @@ def conflicts(plan: list[tuple[Path, Path]]) -> list[str]:
     return [str(target) for _, target in plan if target.exists()]
 
 
+def created_relatives(existing: list[str], plan: list[tuple[Path, Path]]) -> list[str]:
+    """``existing`` as root-relative ``root/...`` paths."""
+    by_target = {str(target): target for _, target in plan}
+    out_dir = Path(plan[0][1]).parents[1] if plan else None
+    relatives = []
+    for item in existing:
+        target = by_target.get(item)
+        if target is None or out_dir is None:
+            continue
+        relatives.append(target.relative_to(out_dir).as_posix())
+    return relatives
+
+
 def _read_json_object(path: Path) -> dict | None:
     """The document on disk if it is a JSON object, else ``None``.
 
@@ -337,11 +391,46 @@ def _plan_profile(out: Path, profile_rel: str, force: bool) -> tuple[str, Path |
     return "update", target
 
 
+def root_note_items(
+    mode: str, existing: list[str], planned: list[tuple[Path, Path]]
+) -> tuple[list[str], list[str]]:
+    """The root documents this plan would copy that already exist, and which are filled.
+
+    Both layouts share one pipeline: bootstrap's runbook runs this step after
+    onboarding, which already wrote every root document this plan would copy.
+    Refusing there is right (the copy would clobber whatever the consumer
+    edited); saying only "refusing to overwrite" leaves them stuck.
+
+    Returns ``(all_existing, filled)``. A file is "filled" when it carries no
+    ``REPLACE_WITH_`` marker: the planner's own test for "somebody's work".
+    """
+    relatives = created_relatives(existing, planned)
+    if not relatives:
+        return [], []
+    targets = {
+        target.relative_to(Path(planned[0][1]).parents[1]).as_posix(): target
+        for _, target in planned
+    }
+    filled = [
+        relative
+        for relative in relatives
+        if PROFILE_PLACEHOLDER
+        not in targets[relative].read_text(encoding="utf-8", errors="replace")
+    ]
+    return relatives, filled
+
+
 def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> dict:
     plan = plan_files(out, mode)
     existing = conflicts(plan)
     if existing and not force:
-        raise ScaffoldError("refusing to overwrite existing files: " + ", ".join(existing))
+        message = "refusing to overwrite existing files: " + ", ".join(existing)
+        named, filled = root_note_items(mode, existing, plan)
+        if not named:
+            raise ScaffoldError(message)
+        raise ScaffoldError(
+            message + " | " + existing_root_note(mode, named, filled)
+        )
     # Compute the whole plan, including the profile, before writing anything:
     # a run that fails must not leave four root files behind.
     profile_rel: str | None = None
@@ -383,6 +472,12 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
         next_steps.append(
             f"Replace every {PROFILE_PLACEHOLDER} command in {profile_rel} with your real "
             "static and test commands before enabling enforce."
+        )
+    if force and existing:
+        next_steps.append(
+            "Replaced the existing root/ files with the placeholder templates "
+            f"(--force): {', '.join(created_relatives(existing, plan))}. Any real "
+            "value those files held is gone; refill them before signing."
         )
     return {
         "mode": mode,
