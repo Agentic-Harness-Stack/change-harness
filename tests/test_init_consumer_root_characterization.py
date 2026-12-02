@@ -367,7 +367,15 @@ class ScaffoldTests(_Base):
     def test_full_scaffold_result_shape(self) -> None:
         result = te.scaffold(self.out, False, "full")
         self.assertEqual(
-            set(result), {"mode", "created", "profile", "profile_action", "next_steps"}
+            set(result),
+            {
+                "mode",
+                "created",
+                "profile",
+                "profile_action",
+                "skipped_filled",
+                "next_steps",
+            },
         )
         self.assertEqual(result["created"], sorted(result["created"]))
         self.assertEqual(result["created"], sorted(te.FULL_TEMPLATES.values()))
@@ -442,14 +450,38 @@ class ScaffoldTests(_Base):
         self.assertFalse((self.out / "root" / "apps.yaml").exists())
 
     def test_scaffold_force_overwrites_existing_targets(self) -> None:
+        """Changed contract: --force only replaces files still carrying a marker.
+
+        Old assertion: a target containing ``mine`` came back as the template
+        bytes. The new one seeds a *placeholder* file (which --force is still
+        meant to replace) and pins that a marker-less file is left alone.
+        """
         (self.out / "root").mkdir()
-        (self.out / "root" / "trustees.yaml").write_text("mine\n", encoding="utf-8")
+        (self.out / "root" / "trustees.yaml").write_text(
+            "trustees:\n  - id: REPLACE_WITH_YOUR_TRUSTEE_ID\n", encoding="utf-8"
+        )
         result = te.scaffold(self.out, True, "full")
         self.assertEqual(result["mode"], "full")
         self.assertEqual(
             (self.out / "root" / "trustees.yaml").read_bytes(),
             (te.TEMPLATE_DIR / "trustees.example.yaml").read_bytes(),
         )
+
+    def test_scaffold_force_leaves_a_filled_target_alone(self) -> None:
+        """Changed contract: --force skips a file with no placeholder marker.
+
+        Old assertion (test_scaffold_force_overwrites_existing_targets) wrote
+        ``mine`` and expected the template back -- that unconditional overwrite
+        is the defect. Without --force-filled the file must stay byte-identical.
+        """
+        (self.out / "root").mkdir()
+        keeper = self.out / "root" / "trustees.yaml"
+        keeper.write_text("mine\n", encoding="utf-8")
+        before = keeper.read_bytes()
+        result = te.scaffold(self.out, True, "full")
+        self.assertEqual(keeper.read_bytes(), before)
+        self.assertIn("root/trustees.yaml", result["skipped_filled"])
+        self.assertNotIn("root/trustees.yaml", result["created"])
 
     def test_lightweight_refuses_a_profile_that_escapes_the_root(self) -> None:
         with self.assertRaises(te.ScaffoldError) as ctx:
@@ -585,13 +617,26 @@ class MainTests(_Base):
 
     def test_main_explicit_full_matches_the_default(self) -> None:
         _, default_out, _ = self._invoke()
-        rc, explicit_out, _ = self._invoke("--mode", "full", "--force")
+        # --force is no longer an unconditional overwrite, so it is not the way
+        # to ask for "the same result again"; a clean tree in another dir is.
+        self.out = self.base / "consumer-explicit"
+        self.out.mkdir()
+        rc, explicit_out, _ = self._invoke("--mode", "full")
         self.assertEqual(rc, 0)
         self.assertEqual(json.loads(explicit_out)["created"], json.loads(default_out)["created"])
 
     def test_main_forwards_force(self) -> None:
+        """Changed contract: --force forwards overwrite *of placeholders*.
+
+        Old assertion wrote ``mine`` and expected the template back; that real
+        value is exactly what --force must not destroy. The forwarded-behaviour
+        claim now uses a still-placeholder file, and the preservation is pinned.
+        """
         (self.out / "root").mkdir()
-        (self.out / "root" / "trustees.yaml").write_text("mine\n", encoding="utf-8")
+        (self.out / "root" / "trustees.yaml").write_text(
+            "trustees:\n  - id: REPLACE_WITH_YOUR_TRUSTEE_ID\n", encoding="utf-8"
+        )
+        (self.out / "root" / "apps.yaml").write_text("mine\n", encoding="utf-8")
         rc, stdout, _ = self._invoke("--force")
         self.assertEqual(rc, 0)
         self.assertTrue(json.loads(stdout)["ok"])
@@ -599,6 +644,7 @@ class MainTests(_Base):
             (self.out / "root" / "trustees.yaml").read_bytes(),
             (te.TEMPLATE_DIR / "trustees.example.yaml").read_bytes(),
         )
+        self.assertEqual((self.out / "root" / "apps.yaml").read_text(encoding="utf-8"), "mine\n")
 
     def test_main_forwards_profile(self) -> None:
         rc, stdout, _ = self._invoke(
