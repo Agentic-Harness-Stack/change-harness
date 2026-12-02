@@ -98,6 +98,44 @@ LIGHTWEIGHT_NEXT_STEPS = (
 )
 
 
+def policy_document_rel(mode: str) -> str:
+    """The root document this layout signs; the step that must still run."""
+    return "root/lightweight-policy.json" if mode == "lightweight" else "root/gates.lock"
+
+
+def existing_root_note(mode: str, names: list[str], force: bool) -> str:
+    """What to tell a consumer whose ``root/`` is already scaffolded.
+
+    ``ch onboard --apply`` writes ``root/*`` too, so the runbook step "run this
+    scaffold" reaches a tree that already has those files -- and the plain
+    invocation then refuses with "refusing to overwrite existing files". The
+    step is not optional: it is what writes ``lightweight-policy.json``, the
+    only document a shadow consumer signs. Naming the files and the one flag
+    that proceeds turns a dead end into a next step.
+
+    ``--force`` is the way forward for the templates that dialog describes, and
+    that is what the message names: it is the same flag the existing copy
+    guard already used, and the files onboarding leaves behind are its own
+    skeleton. Reaching ``--force`` with a document that has no
+    ``REPLACE_WITH_`` markers is a separate path with its own answer.
+    """
+    policy = policy_document_rel(mode)
+    listed = ", ".join(names)
+    if force:
+        return (
+            f"root/ already holds {listed}, and they no longer look like the template "
+            f"(--force only replaces that). Move them aside, then rerun so the "
+            f"--mode {mode} step can write {policy}."
+        )
+    return (
+        f"root/ already holds {listed} (for example from `ch onboard --apply`), so the "
+        f"run above refused to overwrite them. That check runs before the --mode {mode} "
+        f"step, which still has to write {policy}. These are the placeholder "
+        "templates onboarding copied, so rerunning the same command with --force "
+        "replaces nothing but placeholders."
+    )
+
+
 class ScaffoldError(Exception):
     pass
 
@@ -263,6 +301,19 @@ def conflicts(plan: list[tuple[Path, Path]]) -> list[str]:
     return [str(target) for _, target in plan if target.exists()]
 
 
+def created_relatives(existing: list[str], plan: list[tuple[Path, Path]]) -> list[str]:
+    """``existing`` as root-relative ``root/...`` paths."""
+    by_target = {str(target): target for _, target in plan}
+    out_dir = Path(plan[0][1]).parents[1] if plan else None
+    relatives = []
+    for item in existing:
+        target = by_target.get(item)
+        if target is None or out_dir is None:
+            continue
+        relatives.append(target.relative_to(out_dir).as_posix())
+    return relatives
+
+
 def _read_json_object(path: Path) -> dict | None:
     """The document on disk if it is a JSON object, else ``None``.
 
@@ -337,11 +388,61 @@ def _plan_profile(out: Path, profile_rel: str, force: bool) -> tuple[str, Path |
     return "update", target
 
 
+def _guard_existing_clean_root(
+    mode: str, existing: list[str], planned: list[tuple[Path, Path]]
+) -> None:
+    """Refuse to trade a *filled* root for the placeholder skeleton.
+
+    ``--force`` exists to get past files the scaffold itself wrote. A root-level
+    document with real content is different: the onboarding runbook tells the
+    consumer to sign it, and one flag must not silently replace a signed
+    ``trust-policy.json`` with a document full of ``REPLACE_WITH_`` markers and
+    report success. The content audit belongs to ``ch doctor``; this is only the
+    "is this still the template we shipped" half of it.
+    """
+    root_dir = Path(planned[0][1]).parent if planned else None
+    if root_dir is None:
+        return
+    skipped = root_note_items(mode, existing, planned)
+    if not skipped:
+        return
+    for relative in skipped:
+        path = root_dir / Path(relative).name
+        text = path.read_text(encoding="utf-8", errors="replace")
+        if PROFILE_PLACEHOLDER not in text:
+            raise ScaffoldError(
+                f"refusing --force: {relative} no longer looks like the scaffold "
+                f"(no {PROFILE_PLACEHOLDER} markers), so it is someone's filled-in "
+                "document. Move it aside or fill it in place; --force only replaces "
+                "the placeholder templates this script writes."
+            )
+
+
+def root_note_items(
+    mode: str, existing: list[str], planned: list[tuple[Path, Path]]
+) -> list[str]:
+    """Is this the shape ``ch onboard --apply`` (or a past run) leaves behind?
+
+    Both layouts share one pipeline: bootstrap's runbook runs this step after
+    onboarding, which already wrote every root document this plan would copy.
+    Refusing there is right (the copy would clobber whatever the consumer
+    edited); saying only "refusing to overwrite" leaves them stuck.
+    """
+    relatives = created_relatives(existing, planned)
+    if relatives:
+        return relatives
+    return []
+
+
 def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> dict:
     plan = plan_files(out, mode)
     existing = conflicts(plan)
     if existing and not force:
-        raise ScaffoldError("refusing to overwrite existing files: " + ", ".join(existing))
+        message = "refusing to overwrite existing files: " + ", ".join(existing)
+        named = root_note_items(mode, existing, plan)
+        if not named:
+            raise ScaffoldError(message)
+        raise ScaffoldError(message + " | " + existing_root_note(mode, named, False))
     # Compute the whole plan, including the profile, before writing anything:
     # a run that fails must not leave four root files behind.
     profile_rel: str | None = None
@@ -383,6 +484,12 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
         next_steps.append(
             f"Replace every {PROFILE_PLACEHOLDER} command in {profile_rel} with your real "
             "static and test commands before enabling enforce."
+        )
+    if force and existing:
+        next_steps.append(
+            "Replaced the existing root/ files with the placeholder templates "
+            f"(--force): {', '.join(created_relatives(existing, plan))}. Any real "
+            "value those files held is gone; refill them before signing."
         )
     return {
         "mode": mode,
