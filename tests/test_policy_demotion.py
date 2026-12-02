@@ -101,11 +101,19 @@ class DemotionRuleTests(unittest.TestCase):
             load_policy(declared)["risk_overrides"]["src/gate/**"], "R0"
         )
 
-    def test_a_new_override_pattern_is_not_a_demotion(self) -> None:
-        """Naming a pattern the floor never set defines it; nothing is lowered."""
-        path = self._overlay("new-pattern.json", risk_overrides={"src/extra/**": "R0"})
+    def test_a_new_override_pattern_above_base_is_not_a_demotion(self) -> None:
+        """A new pattern that does not lower anything needs no declaration.
+
+        The old form of this test asserted that `src/extra/**`, which the base
+        already files R2 through `src/**`, could be set to R0 with no demotions.
+        That is exactly hole B-1 (ADR 0014 §5 rule 2: an override may only
+        raise), so it now holds at R2. What is still true is the legitimate
+        half: a new pattern that does not drop a path below the base is a
+        definition, not a demotion.
+        """
+        path = self._overlay("new-pattern.json", risk_overrides={"src/extra/**": "R3"})
         self.assertEqual(
-            load_policy(path)["risk_overrides"]["src/extra/**"], "R0"
+            load_policy(path)["risk_overrides"]["src/extra/**"], "R3"
         )
 
     def test_demotions_must_be_a_list_of_strings(self) -> None:

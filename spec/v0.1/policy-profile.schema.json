@@ -7,7 +7,12 @@
   "additionalProperties": false,
   "required": ["schema", "c0", "r3", "r2", "r1", "r0", "default_risk"],
   "properties": {
-    "schema": {"const": "change-harness/policy/v0.1"},
+    "schema": {
+      "enum": [
+        "change-harness/policy/v0.1",
+        "change-harness/policy-overlay/v0.1"
+      ]
+    },
     "profile": {"type": "string", "minLength": 1},
     "autonomy": {"type": "string", "minLength": 1},
     "risk_ceiling": {"enum": ["R0", "R1", "R2", "R3"]},
@@ -50,6 +55,11 @@
     "risk_overrides": {
       "type": "object",
       "additionalProperties": {"enum": ["R0", "R1", "R2", "R3", "C0"]}
+    },
+    "demotions": {
+      "description": "Fields an overlay explicitly lowers. Anything lowered without an entry here keeps the floor's value.",
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
     }
   },
   "$defs": {
