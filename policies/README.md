@@ -12,6 +12,17 @@ cleanup.
 | `default.policy.json` | An adopter-oriented tiering (`src/**` R2, `tests/**` R1, `deploy/**` R3, agent configuration and build files C0, `autonomy: L5`). |
 | `parity/cases.json` | Golden classification cases for Python and any future policy implementation. |
 
+The nine enforcement-core modules under `src/change_harness/`
+(`admission`, `attestation`, `merge_queue`, `permit`, `policy`, `receipt`,
+`registry`, `signature`, `verify`) are C0 in this repository. The rating lives
+in `change-harness.policy.json` -- this repo's own policy -- not in a constant in
+a gate script, so `classify()`, `ch root policy draft` and `policy_parity` all
+read the same answer.
+
+`default.policy.json` is the floor adopters inherit and does not rate
+`src/change_harness/**` at all; each deployment rates the mechanism's source
+under its own root (ADR 0014). See ADR 0024.
+
 Which name an overlay should `extends`, and how a lowering value is held at the
 floor, is documented for adopters in `../docs/operations/consumer-root.md`
 ("The risk-policy overlay"). The empty-`risk_policy` fallback in the reusable
