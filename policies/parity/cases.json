@@ -384,14 +384,14 @@
       }
     },
     {
-      "id": "r3-src",
-      "description": "Trust-root source files are R3 under this repository's self-restraint policy.",
+      "id": "c0-src",
+      "description": "The enforcement core is C0 under this repository's policy: these modules compute the verdict, so an R3 tier (which this repository never signs) would leave them effectively unguarded.",
       "paths": [
         "src/change_harness/policy.py"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -399,14 +399,14 @@
       }
     },
     {
-      "id": "r3-windows-src",
-      "description": "Windows-separated source paths normalize and remain R3.",
+      "id": "c0-windows-src",
+      "description": "Windows-separated source paths normalize and remain C0.",
       "paths": [
         ".\\src\\change_harness\\policy.py"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -485,22 +485,6 @@
         "match": true,
         "matched_paths": [
           "gate/github/merge_pr.mjs"
-        ]
-      }
-    },
-    {
-      "id": "r3-precedence-mixed",
-      "description": "The strictest R3 path wins over an R0 docs path and only R3 matches are reported.",
-      "paths": [
-        "docs/guide/intro.md",
-        "src/change_harness/policy.py"
-      ],
-      "expected": {
-        "risk": "R3",
-        "c0": false,
-        "match": true,
-        "matched_paths": [
-          "src/change_harness/policy.py"
         ]
       }
     },
@@ -591,7 +575,7 @@
     },
     {
       "id": "rename-old-src",
-      "description": "With --no-renames, an unmatched new path still forces a fail-closed C0 via the default.",
+      "description": "With --no-renames, both halves of a move out of the enforcement core land in C0: the deleted path matches an explicit c0 rule and the unmatched destination keeps the fail-closed default. Only the explicit match is reported.",
       "paths": [
         "src/change_harness/policy.py",
         "lib/policy.py"
@@ -599,8 +583,10 @@
       "expected": {
         "risk": "C0",
         "c0": true,
-        "match": false,
-        "matched_paths": []
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/policy.py"
+        ]
       }
     }
   ]
