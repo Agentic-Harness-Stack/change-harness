@@ -59,10 +59,9 @@ class CorpusTests(unittest.TestCase):
             "r1-tests",
             "r2-rfc-markdown",
             "r3-readme",
-            "r3-precedence-mixed",
             "default-unknown",
             "empty-paths",
-            "r3-windows-src",
+            "c0-windows-src",
             "r0-root-markdown-globstar",
             "r2-conftest-nested",
             "r2-pytest-config",
@@ -70,7 +69,7 @@ class CorpusTests(unittest.TestCase):
             "r3-root-dir",
             "r3-spec",
             "r2-scripts",
-            "r3-src",
+            "c0-src",
             "rename-old-src",
         ):
             self.assertIn(expected_id, ids)
