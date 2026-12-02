@@ -60,9 +60,10 @@ root/standing-grants.example.json    → root/standing-grants.example.json
 ```
 
 It never generates, reads, or writes key material, never creates a trust policy, and
-never produces a signed artifact. In particular it does **not** write
-`root/trust-policy.json` — the template `root/trust-policy.example.json` ships with the
-repository and you copy it yourself in step 6. It refuses to overwrite existing files without
+never produces a signed artifact. `init_consumer_root.py` alone does **not** write
+`root/trust-policy.json`; that file comes from step 6 (`ch onboard --apply`), which
+scaffolds it from the template `root/trust-policy.example.json` shipped with the
+package. It refuses to overwrite existing files without
 `--force`, and it refuses any tree that already contains `root/self-hosted.json` — that
 is a deployment instance, including this project's own repository.
 
@@ -149,20 +150,35 @@ them with your own operator session; `scripts/bootstrap.py` expects the document
 
 ## Step 6: create the trust policy from the template
 
-`ch onboard --apply` writes `root/trust-policy.json` from the shipped template as its
-last mechanical step, so an adopter who used `ch onboard` already has the file and only
-needs to fill it in. If you scaffolded by hand (`init_consumer_root.py`), the
-scaffolder does not write it — copy the template first, then fill in every placeholder
-with values you have already produced:
+**Run `ch onboard --apply` and let it write the file.** That is the stage that copies the
+shipped `root/trust-policy.example.json` template to `root/trust-policy.json`, so you
+only have to fill in the placeholders. You do not need a change-harness checkout: the
+template ships in the package (`pip install` puts it under
+`<python-prefix>/share/change-harness/root/`), so this works the same whether you
+installed from PyPI or cloned the repository.
+
+It never overwrites `root/trust-policy.json` when that file already exists, so re-running
+is safe. It also does **not** restore one you deleted: `root-scaffold` reports
+`satisfied - root templates already present` as soon as the other eight targets are on
+disk, and leaves the missing policy file alone. Copy it back by hand from the same
+template (the path in the previous paragraph) if you ever remove it.
 
 ```bash
-cp root/trust-policy.example.json root/trust-policy.json
+ch onboard --apply --repo local/<your-repo>
 ```
 
-(PowerShell desktop: `Copy-Item root/trust-policy.example.json root/trust-policy.json`.)
+`root/trust-policy.json` should now exist and be full of `REPLACE_WITH_*` placeholders.
+If it does not, see the checklist below before falling back to copying by hand.
 
-Both paths produce the same file; `ch onboard --apply` never overwrites an existing
-`root/trust-policy.json`.
+> **Fallback, if you must copy by hand.** The template is never written into *your* tree
+> under its `.example` name, so a copy from `root/` in your own repository fails. Take
+> it from wherever the package is installed:
+>
+> ```bash
+> python -c "import sysconfig, pathlib; print(pathlib.Path(sysconfig.get_path('data')) / 'share' / 'change-harness' / 'root' / 'trust-policy.example.json')"
+> ```
+>
+> (A source checkout is the other valid source: `<checkout>/root/trust-policy.example.json`.)
 
 > **Lightweight layout.** The `lightweight` scaffold (`init_consumer_root.py --mode
 > lightweight`) does not write `root/trust-policy.json`; it writes
@@ -341,7 +357,7 @@ For each stage it probes the tree first and reports the outcome:
 
 | Stage | What it does | Writes? |
 |---|---|---|
-| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the one template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json`) so step 6 has a file to fill. | `--apply` only |
+| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the one template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json`) so step 6 has a file to fill. This stage reads its templates from a change-harness checkout; it needs that checkout and `init_consumer_root.py` on the path (see Step 1). | `--apply` only |
 | `profile` | Writes `profiles/change-harness.json` (placeholder commands) when absent. | `--apply` only |
 | `placeholders` | Lists every `REPLACE_WITH_...` token still open, per file. | never |
 | `policy-bundle` | Says whether `root/trust-policy.json` (or the lightweight policy) has a sidecar bundle. | never |
