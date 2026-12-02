@@ -785,6 +785,33 @@ class GitHubSettingsClient:
             )
         )
 
+    def _load_ruleset_entries(
+        self, warnings: list[str]
+    ) -> tuple[list[Mapping[str, Any]], bool]:
+        rulesets_url = self._url(f"{self._repo_path}/rulesets?per_page=100")
+        response = self._request(
+            "GET", rulesets_url, permission="Administration: read"
+        )
+        if response.status == 404:
+            warnings.append(
+                "repository rulesets are not available (HTTP 404); checking classic branch "
+                "protection only"
+            )
+            return [], False
+        if response.status != 200:
+            raise self._response_error(
+                "GET", rulesets_url, response, "Administration: read"
+            )
+        payload = response.payload
+        if not isinstance(payload, list):
+            raise GitHubSettingsError("ruleset list response is not a JSON array")
+        entries: list[Mapping[str, Any]] = []
+        for item in payload:
+            if not isinstance(item, Mapping):
+                raise GitHubSettingsError("ruleset list entry is malformed")
+            entries.append(item)
+        return entries, True
+
     def _plan_rulesets(
         self,
         actions: list[SettingsAction],
@@ -792,30 +819,7 @@ class GitHubSettingsClient:
         warnings: list[str],
         checks: list[SettingsCheck],
     ) -> None:
-        rulesets_url = self._url(f"{self._repo_path}/rulesets?per_page=100")
-        response = self._request(
-            "GET", rulesets_url, permission="Administration: read"
-        )
-        rulesets_available = True
-        entries: list[Mapping[str, Any]] = []
-        if response.status == 404:
-            rulesets_available = False
-            warnings.append(
-                "repository rulesets are not available (HTTP 404); checking classic branch "
-                "protection only"
-            )
-        elif response.status != 200:
-            raise self._response_error(
-                "GET", rulesets_url, response, "Administration: read"
-            )
-        else:
-            payload = response.payload
-            if not isinstance(payload, list):
-                raise GitHubSettingsError("ruleset list response is not a JSON array")
-            for item in payload:
-                if not isinstance(item, Mapping):
-                    raise GitHubSettingsError("ruleset list entry is malformed")
-                entries.append(item)
+        entries, rulesets_available = self._load_ruleset_entries(warnings)
 
         managed_detail: Mapping[str, Any] | None = None
         managed_id: int | None = None
