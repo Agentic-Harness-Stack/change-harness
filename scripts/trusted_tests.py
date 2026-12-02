@@ -927,17 +927,40 @@ def run_trusted_tests(
             head_ids, removed_ids, weakened_ids, integrity_error = _head_test_integrity(
                 root, head, full_ids, base_counts, Path(tmp)
             )
-            result = subprocess.run(
-                argv,
-                cwd=worktree,
-                check=False,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                env=_child_env(pythonpath_entries, resolved_deps),
-            )
+            try:
+                result = subprocess.run(
+                    argv,
+                    cwd=worktree,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout,
+                    env=_child_env(pythonpath_entries, resolved_deps),
+                )
+            except subprocess.TimeoutExpired as exc:
+                # A timeout is a distinct outcome, not a generic subprocess
+                # failure. Without this branch it fell through to the caller's
+                # `except subprocess.SubprocessError`, which reports `failed: 1`
+                # and a ParseError - so an artifact could not tell "the suite
+                # timed out" apart from "a test failed", and the one fact an
+                # operator needs was the one missing from the record.
+                partial = (exc.stdout or "") + (exc.stderr or "")
+                if isinstance(partial, bytes):
+                    partial = partial.decode("utf-8", "replace")
+                counts = {
+                    "collected": None,
+                    "passed": None,
+                    "failed": None,
+                    "skipped": None,
+                    "summary_seen": False,
+                    "timed_out": True,
+                    "timeout_seconds": timeout,
+                    "reason": f"test run exceeded the {timeout}s timeout and was killed",
+                    "output_tail": _tail(partial),
+                }
+                return counts, executed_command
             output = result.stdout + result.stderr
             counts = parse_tests(output, result.returncode)
             if setup_evidence is not None:
