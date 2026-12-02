@@ -175,7 +175,7 @@ def _profile_summary(
     cadence: str,
 ) -> dict[str, Any]:
     return {
-        "path": str(path),
+        "path": Path(str(path)).as_posix(),
         "available": True,
         "project": profile.project,
         "cadence": cadence,
@@ -245,7 +245,7 @@ def _profile_plan(
     planned, unavailable = _plan(profile, risk)
     if planned is None:
         profile_summary: dict[str, Any] | None = {
-            "path": str(path),
+            "path": Path(str(path)).as_posix(),
             "available": False,
             "reason": unavailable,
         }
