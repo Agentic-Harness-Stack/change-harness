@@ -120,6 +120,12 @@ def existing_root_note(mode: str, names: list[str], filled: list[str]) -> str:
     ``--force`` for it silently deletes the real entry. ``filled`` (no marker
     anywhere) is still worth naming -- "this one is someone's document" -- but
     the offered way forward is the same for both cases.
+
+    ``--force`` itself now applies the same rule (see ``classify_targets``): it
+    only replaces files that still carry a marker, so the way past the guard
+    for a wholly untouched skeleton is ``--force``, and a document someone
+    wrote needs ``--force-filled`` -- which says out loud that a real value
+    will be replaced.
     """
     policy = policy_document_rel(mode)
     listed = ", ".join(names)
@@ -141,6 +147,127 @@ def existing_root_note(mode: str, names: list[str], filled: list[str]) -> str:
 
 class ScaffoldError(Exception):
     pass
+
+
+def file_is_filled(path: Path) -> bool:
+    """Is this an existing file somebody wrote, rather than our untouched template?
+
+    A shipped template is *entirely* schema scaffolding and placeholder values:
+    the only value tokens it carries are keys, schema lines and
+    ``REPLACE_WITH_*`` markers -- plus the fixed tokens that come from the
+    template body itself (``mode: solo``, ``epoch: 0``), which are collected
+    into a vocabulary built from those very templates. A human-authored file
+    adds a token the templates never use: ``alice-real-id``, a real SHA, a URL.
+
+    So a file is filled when either
+
+    * it carries no ``REPLACE_WITH_`` marker anywhere -- nothing marks it as a
+      skeleton; or
+    * it carries the marker but also a non-marker value token the templates
+      never use -- a half-filled document, where a whole-file copy would
+      delete the real entry.
+
+    A marker-bearing file whose non-marker tokens are all template vocabulary
+    is still a skeleton; that keeps untouched stubs like ``apps: []`` and the
+    four contract tests' ``--force`` behaviour intact.
+    """
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if PROFILE_PLACEHOLDER not in text:
+        return True
+    vocabulary = _template_value_vocabulary()
+    for line in text.splitlines():
+        if PROFILE_PLACEHOLDER in line:
+            continue
+        for token in _value_tokens(line):
+            if token not in vocabulary:
+                return True
+    return False
+
+
+def _value_tokens(line: str) -> list[str]:
+    """The value tokens on one line, with keys, brackets and quoting removed."""
+    body = line.strip().lstrip("- ").strip()
+    if not body or body in {"}", "]", "[", "{", "---"}:
+        return []
+    if ":" in body:
+        body = body.split(":", 1)[1]
+    body = body.strip().strip(",").strip()
+    if body.startswith("[") and body.endswith("]"):
+        body = body[1:-1]
+    tokens = []
+    for raw in body.split():
+        token = raw.strip().strip(",").strip('"\'').strip()
+        if token and token not in {"[", "]", "{", "}"}:
+            tokens.append(token)
+    return tokens
+
+
+def _template_value_vocabulary() -> set[str]:
+    """Every non-marker value token the shipped templates use.
+
+    Built from the templates themselves, so adding a token to a template never
+    requires touching this rule; the vocabulary is exactly "what a skeleton
+    already says".
+    """
+    global _TEMPLATE_VOCABULARY
+    cached = _TEMPLATE_VOCABULARY
+    if cached is not None:
+        return cached
+    vocabulary: set[str] = set()
+    for templates in (FULL_TEMPLATES, LIGHTWEIGHT_TEMPLATES):
+        for name in templates:
+            candidate = TEMPLATE_DIR / name
+            if not candidate.is_file():
+                continue
+            try:
+                text = candidate.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            for line in text.splitlines():
+                if PROFILE_PLACEHOLDER in line:
+                    continue
+                vocabulary.update(_value_tokens(line))
+    _TEMPLATE_VOCABULARY = vocabulary
+    return vocabulary
+
+
+_TEMPLATE_VOCABULARY: set[str] | None = None
+
+
+def classify_targets(
+    plan: list[tuple[Path, Path]], force: bool, force_filled: bool
+) -> tuple[list[tuple[Path, Path]], list[str], list[str]]:
+    """Split the plan into what gets copied and what is left alone.
+
+    Returns ``(copy_now, skipped_filled, replaced_filled)``.
+
+    * no existing target -> copy (nothing to lose); the refusal without
+      ``--force`` happens earlier and is a separate contract.
+    * existing and still a template (line-for-line the shipped skeleton, a
+      marker present and no real content beside it) -> copy when ``--force``
+      or ``--force-filled`` is given. This is the historical ``--force``
+      behaviour and four contract tests lock it.
+    * existing and filled (no marker at all, or real content beside a
+      marker) -> only ``--force-filled`` replaces it; plain ``--force`` skips
+      it and names it in ``next_steps``.
+    """
+    overwrite = force or force_filled
+    copy_now: list[tuple[Path, Path]] = []
+    skipped_filled: list[str] = []
+    replaced_filled: list[str] = []
+    for source, target in plan:
+        if not target.exists():
+            copy_now.append((source, target))
+            continue
+        filled = file_is_filled(target)
+        if filled and not force_filled:
+            skipped_filled.append(target.as_posix())
+            continue
+        if filled:
+            replaced_filled.append(target.as_posix())
+        if overwrite:
+            copy_now.append((source, target))
+    return copy_now, skipped_filled, replaced_filled
 
 
 def resolve_out(path: Path) -> Path:
@@ -420,10 +547,24 @@ def root_note_items(
     return relatives, filled
 
 
-def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> dict:
+def scaffold(
+    out: Path,
+    force: bool,
+    mode: str,
+    profile: str | None = None,
+    force_filled: bool = False,
+) -> dict:
+    """Write the root layout into ``out``.
+
+    ``force`` and ``force_filled`` both permit overwriting; the difference is
+    which existing files they are allowed to destroy. ``--force`` keeps any
+    file that no longer carries a template marker because it is somebody's
+    document; ``--force-filled`` is the explicit, separate opt-in to replace
+    that real content, and its ``next_steps`` says so.
+    """
     plan = plan_files(out, mode)
     existing = conflicts(plan)
-    if existing and not force:
+    if existing and not (force or force_filled):
         message = "refusing to overwrite existing files: " + ", ".join(existing)
         named, filled = root_note_items(mode, existing, plan)
         if not named:
@@ -447,8 +588,11 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
             profile_text = render_profile(
                 out.name, _read_json_object(profile_target)
             )
+    copy_now, skipped_filled, replaced_filled = classify_targets(
+        plan, force, force_filled
+    )
     created = []
-    for source, target in plan:
+    for source, target in copy_now:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         created.append(target.relative_to(out).as_posix())
@@ -473,17 +617,39 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
             f"Replace every {PROFILE_PLACEHOLDER} command in {profile_rel} with your real "
             "static and test commands before enabling enforce."
         )
-    if force and existing:
+    for skipped in skipped_filled:
+        relative = Path(skipped).relative_to(out.resolve()).as_posix()
         next_steps.append(
-            "Replaced the existing root/ files with the placeholder templates "
-            f"(--force): {', '.join(created_relatives(existing, plan))}. Any real "
-            "value those files held is gone; refill them before signing."
+            f"Did NOT overwrite {relative}: it is not the untouched template -- either no "
+            f"{PROFILE_PLACEHOLDER} marker at all or real content beside one -- so it "
+            f"looks like a document somebody wrote. Left it exactly as it was. Pass "
+            f"--force-filled if you really want the placeholder template back."
+        )
+    if replaced_filled:
+        relatives = [Path(item).relative_to(out.resolve()).as_posix() for item in replaced_filled]
+        next_steps.append(
+            "Replaced real content in "
+            f"{', '.join(relatives)} (--force-filled). The values these files held are "
+            "gone; refill them before signing."
+        )
+    overwritten = created_relatives(existing, plan)
+    template_overwritten = [
+        relative for relative in overwritten if relative not in
+        [Path(item).relative_to(out.resolve()).as_posix() for item in replaced_filled]
+    ]
+    if (force or force_filled) and template_overwritten:
+        next_steps.append(
+            "Replaced the existing root/ placeholder templates: "
+            f"{', '.join(template_overwritten)}. Refill them before signing."
         )
     return {
         "mode": mode,
         "created": sorted(created),
         "profile": profile_rel,
         "profile_action": profile_action,
+        "skipped_filled": [
+            Path(item).relative_to(out.resolve()).as_posix() for item in skipped_filled
+        ],
         "next_steps": next_steps,
     }
 
@@ -491,7 +657,19 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="init-consumer-root")
     parser.add_argument("--out", required=True, type=Path, help="consumer repository root")
-    parser.add_argument("--force", action="store_true", help="overwrite existing root files")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="overwrite existing root files that are still placeholder templates",
+    )
+    parser.add_argument(
+        "--force-filled",
+        action="store_true",
+        help=(
+            "also overwrite root files that no longer carry a placeholder (real "
+            "content someone wrote); --force alone leaves those alone"
+        ),
+    )
     parser.add_argument(
         "--mode",
         choices=("full", "lightweight"),
@@ -510,7 +688,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out = resolve_out(args.out)
         check_not_self_hosted(out)
-        result = scaffold(out, args.force, args.mode, args.profile)
+        result = scaffold(
+            out, args.force, args.mode, args.profile, args.force_filled
+        )
     except ScaffoldError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
         return 1

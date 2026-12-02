@@ -76,15 +76,48 @@ class ScaffoldReentryTests(unittest.TestCase):
                 self.assertNotIn("--force", self.refuse())
 
     def test_force_replaces_placeholder_scaffold(self) -> None:
+        """Changed contract: --force still replaces placeholders, and says what it replaced.
+
+        Old assertion looked for a step naming ``root/trustees.yaml`` *and*
+        ``--force``. The step that names --force is now reserved for the
+        force-filled case, so the words moved; the claim it encoded (the
+        placeholder files were replaced, and the run says so) is kept and made
+        stronger: ``created`` lists them and a step names them.
+        """
         self.seed_root()
         result = run("--out", str(self.out), "--mode", "lightweight", "--force")
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
         self.assertIn("root/lightweight-policy.json", payload["created"])
+        self.assertIn("root/trustees.yaml", payload["created"])
         self.assertTrue((self.out / "root/lightweight-policy.json").is_file())
         self.assertTrue(
             any(
-                "root/trustees.yaml" in step and "--force" in step
+                "root/trustees.yaml" in step and "Replaced" in step
+                for step in payload["next_steps"]
+            ),
+            payload["next_steps"],
+        )
+
+    def test_force_keeps_a_filled_root_file_and_names_it(self) -> None:
+        """Changed contract: --force must not wipe a document someone wrote.
+
+        Old behaviour replaced every root file wholesale, so one real entry
+        next to placeholders was deleted with no warning. With no marker in the
+        file at all, --force now skips it and the output names the file and
+        offers --force-filled as the explicit way past.
+        """
+        self.seed_root(**{"trustees.yaml": "trustees:\n  - id: alice-real-id\n"})
+        before = (self.out / "root/trustees.yaml").read_bytes()
+        result = run("--out", str(self.out), "--mode", "lightweight", "--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual((self.out / "root/trustees.yaml").read_bytes(), before)
+        self.assertNotIn("root/trustees.yaml", payload["created"])
+        self.assertIn("root/trustees.yaml", payload["skipped_filled"])
+        self.assertTrue(
+            any(
+                "root/trustees.yaml" in step and "--force-filled" in step
                 for step in payload["next_steps"]
             ),
             payload["next_steps"],

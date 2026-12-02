@@ -93,11 +93,41 @@ class InitConsumerRootTests(unittest.TestCase):
         self.assertEqual((self.out / "root/trustees.yaml").read_text(encoding="utf-8"), "mine\n")
 
     def test_force_overwrites_existing_files(self) -> None:
+        """Changed contract: --force replaces a *placeholder* file, not a real one.
+
+        Old assertion: a file containing only ``mine`` was replaced by the
+        template. That is the defect -- ``mine`` is somebody's document, and
+        ``--force`` silently destroyed it. The new assertion keeps the useful
+        half (a still-placeholder file is replaced) and pins the fix: a real
+        file survives ``--force`` and only ``--force-filled`` replaces it.
+        """
+        (self.out / "root").mkdir()
+        (self.out / "root/trustees.yaml").write_text(
+            "trustees:\n  - id: REPLACE_WITH_YOUR_TRUSTEE_ID\n", encoding="utf-8"
+        )
+        result = self.scaffold("--force")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("REPLACE_WITH_YOUR_TRUSTEE_ID", (self.out / "root/trustees.yaml").read_text(encoding="utf-8"))
+
+    def test_force_keeps_a_file_somebody_wrote(self) -> None:
+        """Changed contract: --force no longer deletes real content.
+
+        Old assertion (test_force_overwrites_existing_files) wrote ``mine`` and
+        expected the template back. ``--force`` wiping a real document with no
+        warning is exactly the defect this change removes.
+        """
         (self.out / "root").mkdir()
         (self.out / "root/trustees.yaml").write_text("mine\n", encoding="utf-8")
         result = self.scaffold("--force")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("REPLACE_WITH_YOUR_TRUSTEE_ID", (self.out / "root/trustees.yaml").read_text(encoding="utf-8"))
+        self.assertEqual((self.out / "root/trustees.yaml").read_text(encoding="utf-8"), "mine\n")
+        payload = json.loads(result.stdout)
+        self.assertIn("root/trustees.yaml", payload["skipped_filled"])
+        self.assertTrue(
+            any("root/trustees.yaml" in step and "Did NOT overwrite" in step
+                for step in payload["next_steps"]),
+            payload["next_steps"],
+        )
 
     def test_refuses_self_hosted_tree(self) -> None:
         (self.out / "root").mkdir()
