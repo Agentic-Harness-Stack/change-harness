@@ -601,6 +601,12 @@ jobs:
                 --require-verification-report-signature
               )
               ;;
+            R0)
+              # R0 is docs, tests and provenance-carrying dependency updates: the
+              # class every policy marks `auto_merge: true`. It carries no R1
+              # verification report and needs no root approval, so its evidence
+              # bundle is the whole record - same shape as C0, and it proceeds.
+              ;;
             C0)
               # ADR 0013: C0 needs the evidence bundle and a permit, but not
               # an R1 verification report. Its authority is the root approval,
