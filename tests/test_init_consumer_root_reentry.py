@@ -35,34 +35,45 @@ class ScaffoldReentryTests(unittest.TestCase):
         for name, text in files.items():
             (root / name).write_text(text, encoding="utf-8")
 
-    def test_refusal_names_force_and_the_step_that_still_must_run(self) -> None:
-        """`ch onboard --apply` then this step is our own pipeline, not misuse.
-
-        The plain run exits 1 either way; what a consumer needs is the flag and
-        the reason, so the refusal text is the behaviour under test.
-        """
-        self.seed_root()
+    def refuse(self) -> str:
         result = run("--out", str(self.out), "--mode", "lightweight")
         self.assertNotEqual(result.returncode, 0)
         message = json.loads(result.stderr)["error"]
         self.assertIn("refusing to overwrite", message)
-        self.assertIn("--force", message)
-        self.assertIn("root/lightweight-policy.json", message)
+        return message
 
-    def test_refusal_does_not_offer_force_over_a_filled_document(self) -> None:
-        """A document someone wrote must not be advertised as replaceable.
+    def test_refusal_names_the_document_the_step_still_writes(self) -> None:
+        """`ch onboard --apply` then this step is our own pipeline, not misuse.
 
-        The copy replaces whole files, so "--force replaces nothing but
-        placeholders" would be a promise the script cannot keep: following it
-        overwrites the filled file and reports success.
+        The plain run exits 1 either way; what a consumer needs is why, and
+        which file the runbook step is still responsible for.
         """
-        self.seed_root(**{"trustees.yaml": "schema: mine\ntrustees: [alice]\n"})
-        result = run("--out", str(self.out), "--mode", "lightweight")
-        self.assertNotEqual(result.returncode, 0)
-        message = json.loads(result.stderr)["error"]
-        self.assertIn("root/trustees.yaml", message)
-        self.assertIn("no REPLACE_WITH_ marker", message)
-        self.assertNotIn("with --force", message)
+        self.seed_root()
+        message = self.refuse()
+        self.assertIn("root/lightweight-policy.json", message)
+        self.assertIn("Move those files aside", message)
+
+    def test_refusal_never_suggests_force_over_root_files(self) -> None:
+        """--force replaces whole files, so it is never the offered way past this.
+
+        A list document with one real entry and one placeholder has both real
+        content and markers; advising --force for it deletes the real entry.
+        """
+        cases = {
+            "all_placeholders": {},
+            "one_filled": {"trustees.yaml": "schema: mine\ntrustees: [alice]\n"},
+            "partly_filled": {
+                "trustees.yaml": (
+                    "trustees:\n  - id: alice-real-id\n"
+                    "  - id: REPLACE_WITH_YOUR_TRUSTEE_ID\n"
+                )
+            },
+        }
+        for name, overrides in cases.items():
+            with self.subTest(case=name):
+                self.setUp()
+                self.seed_root(**overrides)
+                self.assertNotIn("--force", self.refuse())
 
     def test_force_replaces_placeholder_scaffold(self) -> None:
         self.seed_root()

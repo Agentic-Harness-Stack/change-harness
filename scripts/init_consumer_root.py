@@ -110,13 +110,16 @@ def existing_root_note(mode: str, names: list[str], filled: list[str]) -> str:
     scaffold" reaches a tree that already has those files -- and the plain
     invocation then refuses with "refusing to overwrite existing files". The
     step is not optional: it is what writes ``lightweight-policy.json``, the
-    only document a shadow consumer signs. Naming the files and the one flag
-    that proceeds turns a dead end into a next step.
+    only document a shadow consumer signs. Naming the files and the way past
+    the guard turns a dead end into a next step.
 
-    ``--force`` is only offered for the skeleton. ``filled`` is the subset that
-    carries no ``REPLACE_WITH_`` marker anywhere: that is somebody's document,
-    and telling them to force it would walk them into losing it, because the
-    copy replaces the whole file rather than the placeholders inside it.
+    The advice is "move the files aside", never ``--force``. A copy replaces
+    each file wholesale, and "is this still the untouched skeleton" cannot be
+    settled from the outside: a list document with one real entry and one
+    ``REPLACE_WITH_`` line has both markers and real content, and advising
+    ``--force`` for it silently deletes the real entry. ``filled`` (no marker
+    anywhere) is still worth naming -- "this one is someone's document" -- but
+    the offered way forward is the same for both cases.
     """
     policy = policy_document_rel(mode)
     listed = ", ".join(names)
@@ -124,16 +127,15 @@ def existing_root_note(mode: str, names: list[str], filled: list[str]) -> str:
         return (
             f"root/ already holds {listed}, and {', '.join(filled)} no longer looks "
             "like the template (it carries no REPLACE_WITH_ marker), so it is a "
-            "document someone wrote. Move it aside or fill it in place; the "
+            "document someone wrote. Move it aside (or fill it in place); the "
             f"--mode {mode} step still has to write {policy}."
         )
     return (
         f"root/ already holds {listed} (for example from `ch onboard --apply`), so the "
         f"run above refused to overwrite them. That check runs before the --mode {mode} "
-        f"step, which still has to write {policy}. If these are the placeholder "
-        "templates onboarding copied, rerunning the same command with --force "
-        "replaces them; check that each one still carries a REPLACE_WITH_ marker "
-        "before you do."
+        f"step, which still has to write {policy}. Move those files aside and rerun: "
+        "they can hold entries you already filled in among the placeholders, and the "
+        "copy replaces each file as a whole."
     )
 
 
@@ -387,28 +389,6 @@ def _plan_profile(out: Path, profile_rel: str, force: bool) -> tuple[str, Path |
     if _is_usable_profile(target):
         return "skip", target
     return "update", target
-
-
-def _guard_existing_clean_root(
-    mode: str, existing: list[str], planned: list[tuple[Path, Path]]
-) -> None:
-    """Refuse to trade a *filled* root for the placeholder skeleton.
-
-    ``--force`` exists to get past files the scaffold itself wrote. A root-level
-    document with real content is different: the onboarding runbook tells the
-    consumer to sign it, and one flag must not silently replace a signed
-    ``trust-policy.json`` with a document full of ``REPLACE_WITH_`` markers and
-    report success. The content audit belongs to ``ch doctor``; this is only the
-    "is this still the template we shipped" half of it.
-    """
-    _, filled = root_note_items(mode, existing, planned)
-    if filled:
-        raise ScaffoldError(
-            "refusing --force: " + ", ".join(filled) + " no longer look like the "
-            f"scaffold (no {PROFILE_PLACEHOLDER} marker), so they are someone's "
-            "filled-in documents. Move them aside or fill them in place; --force "
-            "only replaces the placeholder templates this script writes."
-        )
 
 
 def root_note_items(
