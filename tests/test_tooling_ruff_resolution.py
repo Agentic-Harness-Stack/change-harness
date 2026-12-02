@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -65,13 +66,39 @@ class ResolvesFromDepsDirWithoutPathTests(unittest.TestCase):
         ):
             self.assertIsNone(resolve_tool("ruff"))
 
-    def test_the_guard_itself_uses_the_resolver(self) -> None:
-        # If the decorator goes back to a bare shutil.which, this fails.
-        source = (
-            Path(__file__).resolve().parents[1] / "tests" / "test_tooling_baseline.py"
-        ).read_text(encoding="utf-8")
-        self.assertIn('skipUnless(resolve_tool("ruff")', source)
-        self.assertNotIn('skipUnless(shutil.which("ruff")', source)
+    def test_the_guard_is_not_skipped_when_only_the_deps_dir_has_ruff(self) -> None:
+        """Behaviour, not source text: the decorated function must be live.
+
+        ``skipUnless`` is evaluated once when the module is imported, so the
+        honest check is the imported function's own skip marker in a child
+        process shaped like the runner. Reading the source would still pass
+        after the decorator was changed back to a bare ``shutil.which``.
+        """
+
+        self._drop_a_tool()
+        repo = Path(__file__).resolve().parents[1]
+        probe = (
+            "import tests.test_tooling_baseline as m\n"
+            "f = m.ToolingBaselineTests.test_enforced_scope_is_lint_clean\n"
+            "print('SKIP', getattr(f, '__unittest_skip__', None))\n"
+        )
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key.upper() in {"SYSTEMROOT", "TEMP", "TMP", "USERPROFILE", "HOME"}
+        }
+        env["PATH"] = r"C:\Windows\system32;C:\Windows"
+        env["PYTHONPATH"] = os.pathsep.join([str(repo / "src"), str(repo)])
+        env["CH_DEPS_BIN"] = str(self.deps_bin)
+        completed = subprocess.run(
+            [sys.executable, "-c", probe],
+            cwd=str(repo),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertIn("SKIP None", completed.stdout, completed.stdout + completed.stderr)
 
 
 if __name__ == "__main__":

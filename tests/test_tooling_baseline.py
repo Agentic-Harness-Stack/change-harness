@@ -49,6 +49,12 @@ def resolve_tool(name: str) -> str | None:
     return None
 
 
+def _ruff_if_available() -> str | None:
+    """Resolve once at import time so the decorator and the body agree."""
+
+    return resolve_tool("ruff")
+
+
 class ToolingBaselineTests(unittest.TestCase):
     def test_ruff_config_pins_an_explicit_rule_set(self) -> None:
         data = tomllib.loads((REPO / "ruff.toml").read_text(encoding="utf-8"))
@@ -86,16 +92,11 @@ class ToolingBaselineTests(unittest.TestCase):
         self.assertIn("check:", makefile)
         self.assertIn("compileall", makefile)
 
-    @unittest.skipUnless(resolve_tool("ruff"), "ruff is not installed")
+    @unittest.skipUnless(_ruff_if_available(), "ruff is not installed")
     def test_enforced_scope_is_lint_clean(self) -> None:
+        ruff = _ruff_if_available() or "ruff"
         completed = subprocess.run(
-            [
-                resolve_tool("ruff") or "ruff",
-                "check",
-                "--config",
-                "ruff.toml",
-                "src/change_harness",
-            ],
+            [ruff, "check", "--config", "ruff.toml", "src/change_harness"],
             cwd=REPO,
             capture_output=True,
             text=True,
