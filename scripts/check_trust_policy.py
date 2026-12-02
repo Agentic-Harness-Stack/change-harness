@@ -242,7 +242,26 @@ def policy_is_c0(path: str, policy: dict[str, Any]) -> bool:
     the first matching lower-risk tier applies, and unmatched paths fall back to
     `default_risk` (C0 in this policy, so unknown paths still fail closed).
     """
+
+UNIVERSAL_C0_PATTERNS = (
+    # The enforcement core: the code that computes a verdict. A wrong
+    # edit here stays green, because these very modules judge the rest.
+    "src/change_harness/verify.py",
+    "src/change_harness/permit.py",
+    "src/change_harness/admission.py",
+    "src/change_harness/signature.py",
+    "src/change_harness/receipt.py",
+    "src/change_harness/attestation.py",
+    "src/change_harness/policy.py",
+    "src/change_harness/registry.py",
+    "src/change_harness/merge_queue.py",
+    "src/change_harness/test_manifest.py",
+    "scripts/check_plan.py",
+)
+
     if any(_policy_match(path, str(pattern)) for pattern in policy.get("c0") or ()):
+        return True
+    if any(_policy_match(path, str(p)) for p in UNIVERSAL_C0_PATTERNS):
         return True
     for tier in ("r3", "r2", "r1", "r0"):
         if any(_policy_match(path, str(pattern)) for pattern in policy.get(tier) or ()):
@@ -279,7 +298,11 @@ def extra_gate_files(
     extras = tracked - allowed
     if policy is None:
         return sorted(extras)
-    return sorted(path for path in extras if policy_is_c0(path, policy))
+    executed = {p for p in extras if p.startswith(("gate/", ".github/workflows/"))}
+    if policy is None:
+        return sorted(extras)
+    guarded = {p for p in extras - executed if policy_is_c0(p, policy)}
+    return sorted(executed | guarded)
 
 
 # Python (issuer) and Node (merger) must enforce the same permit lifetime.
