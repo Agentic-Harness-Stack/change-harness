@@ -43,6 +43,11 @@ _ADDITIVE_LIST_FIELDS = {
     "test_paths",
     "dependency_paths",
 }
+# Top-level scalars `_path_risk` reads after the overrides. Each names a path
+# family (``test_risk`` for `test_paths`, ``source_risk`` for `source_paths`),
+# so lowering one lowers every path the base filed under that family.
+_TOP_LEVEL_RISK_FIELDS = ("test_risk", "source_risk")
+_DEFAULT_FLOOR = "C0"
 _PACKAGE_LIST_FIELDS = (
     "roots",
     "source_globs",
@@ -138,6 +143,24 @@ def _strictest_risk(base: Any, overlay: Any, field: str) -> str:
     return base_risk
 
 
+def _tightest_ceiling(base: Any, overlay: Any, field: str) -> str:
+    """Stricter of two ceilings; ``risk_ceiling`` is a cap that only tightens.
+
+    A ceiling bounds the risk a change may reach, so its strictness follows
+    ``RISK_RANK`` directly: R0 (rank 0) admits least and is tightest, R3
+    admits R0-R3, C0 admits any single-tier change. Lowering the ceiling
+    raises the bar; raising it (or writing R3 over a tighter cap) loosens it
+    and is refused, leaving the base value in place.
+    """
+    overlay_risk = _validate_risk(overlay, field)
+    if base is None:
+        return overlay_risk
+    base_risk = _validate_risk(base, field)
+    if RISK_RANK[overlay_risk] <= RISK_RANK[base_risk]:
+        return overlay_risk
+    return base_risk
+
+
 def _declared_demotions(document: dict[str, Any]) -> set[str]:
     """Field keys the overlay explicitly says it is lowering.
 
@@ -198,9 +221,185 @@ def _merge_packages(
     return merged
 
 
+def _floor_risk(path: str, base: dict[str, Any]) -> str:
+    """What ``path`` is under ``base`` before this overlay touches it.
+
+    This is the counterfactual the old rule was missing: an override is only a
+    *definition* if the base had nothing to say about the path. When the base
+    already filed it (through `test_paths`/`source_paths`/tier lists) or left
+    it to ``default_risk``, an override below that is a demotion.
+
+    ``packages`` is skipped on purpose (see ``_path_risk``), and the package
+    classifier's own hard-coded fallbacks (source=R2, test=R1) are folded in
+    here so a path the base files as R2 via ``packages.roots`` cannot be
+    lowered by an override that the fallback, not a policy field, protects.
+    """
+    risk = _path_risk(path, base, via_packages=False, via_overrides=False)
+    if risk is None:
+        from_package = _package_risk_default(path, base)
+        if from_package is not None:
+            return from_package
+        return str(base.get("default_risk", _DEFAULT_FLOOR))
+    return risk
+
+
+def _package_risk_default(path: str, policy: dict[str, Any]) -> str | None:
+    """Package-category risk using the classifier's own fallbacks.
+
+    ``_package_risk`` returns ``packages.get(risk_key, fallback)``; a base that
+    lists ``source_globs`` but never writes ``source_risk`` still classifies at
+    R2. Reading that fallback here keeps the counterfactual honest.
+    """
+    packages = policy.get("packages")
+    if not isinstance(packages, dict):
+        return None
+    roots = packages.get("roots") or []
+    if not isinstance(roots, (list, tuple)):
+        return None
+    for root in roots:
+        if not isinstance(root, str) or not root:
+            continue
+        root = root.rstrip("/")
+        if not _glob_match(path, f"{root}/**"):
+            continue
+        categories = (
+            ("dependency_globs", "dependency_risk", "C0"),
+            ("build_config_globs", "build_config_risk", "R2"),
+            ("test_globs", "test_risk", "R1"),
+            ("source_globs", "source_risk", "R2"),
+        )
+        for glob_key, risk_key, fallback in categories:
+            globs = packages.get(glob_key) or []
+            if not isinstance(globs, (list, tuple)):
+                continue
+            for glob in globs:
+                if not isinstance(glob, str):
+                    continue
+                if _glob_match(path, f"{root}/{glob.lstrip('/')}"):
+                    risk = packages.get(risk_key, fallback)
+                    if isinstance(risk, str) and risk in RISK_RANK:
+                        return risk
+                    return fallback
+        return None
+    return None
+
+
+def _lowered(before: str, after: str) -> bool:
+    """True when ``after`` is a real loosening of ``before``.
+
+    A ``C0`` *entry* is the strictest thing a path can be, so anything below
+    it is a demotion. (The one place C0 means "nothing to loosen" is the
+    fail-closed ``default_risk`` fallback, which `_floor_risk` reports as
+    ``C0`` for paths the policy never names; callers decide there.)
+    """
+    if before == after:
+        return False
+    return RISK_RANK[after] < RISK_RANK[before]
+
+
+def _probe_is_unbounded(pattern: str) -> bool:
+    """True for a pattern whose first segment is a wildcard (e.g. ``"**"``)."""
+    return pattern.lstrip("/").startswith("*")
+
+
+def _probe_paths(pattern: str) -> list[str]:
+    """Concrete paths a glob like ``pattern`` could cover, for the probe.
+
+    A glob is classified by what it covers, never by its own literal spelling:
+    the base does not file the string ``"**"``, but it does file ``src/app.py``
+    at R2, and that is what ``{"**": "R0"}`` would lower.
+    """
+    if not isinstance(pattern, str) or not pattern:
+        return []
+    bare = pattern.lstrip("/")
+    if not any(marker in bare for marker in "*?"):
+        return [bare]
+    probe = re.sub(r"\*\*?|\?", "probe", bare)
+    probe = probe.strip("/").replace("//", "/")
+    if not probe:
+        return []
+    # A leading wildcard has no fixed first segment, so the glob covers every
+    # top-level family; probe each so `{"**": "R0"}` cannot hide a hit on
+    # `src/**`. A wildcard that starts after a segment is covered by the single
+    # representative.
+    if bare.startswith("*") and not probe.startswith("probe/"):
+        families = ("src", "test", "docs", "packages", "lib", "app", "pkg")
+        expanded = [f"{family}/{probe}" for family in families]
+        return [*expanded, probe]
+    return [probe]
+
+
+def _base_named_paths(policy: dict[str, Any]) -> list[str]:
+    """Patterns the base files, widened to concrete probes, for cross-pattern checks.
+
+    ``tests/**`` is what the base says, so the probe is ``tests/probe``: a
+    concrete path the glob describes. Globs are expanded, not dropped.
+    """
+    named: list[str] = []
+    for key in ("source_paths", "test_paths", "dependency_paths") + RISK_ORDER:
+        value = policy.get(key) or []
+        if isinstance(value, (list, tuple)):
+            named.extend(
+                str(item) for item in value if isinstance(item, str) and item
+            )
+    expanded: list[str] = []
+    for pattern in named:
+        expanded.extend(_probe_paths(pattern))
+    seen: set[str] = set()
+    unique: list[str] = []
+    for path in expanded:
+        if path not in seen:
+            seen.add(path)
+            unique.append(path)
+    return unique
+
+
+def _overlay_override_risk(
+    path: str,
+    base: dict[str, Any],
+    overlay: str,
+    demotions: set[str],
+    key: str,
+) -> str:
+    """Risk for one ``risk_overrides`` entry, demotion-guarded.
+
+    Two cases, decided by whether the base already names this exact pattern:
+
+    * The base sets it: its value is the floor. A lower overlay value is a
+      demotion and needs ``key`` in ``demotions``; nothing else (a wider glob,
+      a sample path) may be used to argue it down.
+    * The base does not: fall back to what the base would say about the paths
+      the pattern covers. A value below that is a demotion.
+    """
+    overlay_risk = _validate_risk(overlay, f"risk_overrides[{path!r}]")
+    exact = (base.get("risk_overrides") or {}).get(path)
+    if isinstance(exact, str) and exact in RISK_RANK:
+        if not _lowered(exact, overlay_risk) or key in demotions:
+            return overlay_risk
+        return exact
+
+    floors: list[str] = []
+    for sample in _probe_paths(path):
+        floor = _floor_risk(sample, base)
+        if _lowered(floor, overlay_risk):
+            floors.append(floor)
+    if not floors or key in demotions:
+        return overlay_risk
+    # A no-domain glob (`"**"`) is settled by the cross-pattern pass in
+    # `_merge_policy`, which sees every path the base files.
+    if _probe_is_unbounded(path):
+        return overlay_risk
+    sane = [item for item in floors if item != "C0"]
+    return max(sane, key=lambda item: RISK_RANK[item]) if sane else overlay_risk
+
+
 def _merge_policy(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
     merged = copy.deepcopy(base)
     demotions = _declared_demotions(overlay)
+    # The demotion check must ask "what did the base say *before* this overlay
+    # touched anything, including its own risk_overrides", so give it a frozen
+    # pre-merge copy rather than the dict we are about to write into.
+    floor_view = copy.deepcopy(base)
     for key, value in overlay.items():
         if key in {"schema", "extends"}:
             continue
@@ -219,17 +418,62 @@ def _merge_policy(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, An
             for pattern, risk in value.items():
                 if not isinstance(pattern, str) or not pattern:
                     raise PolicyError("risk_overrides keys must be path patterns")
-                overrides[pattern] = _overlay_risk(
-                    current.get(pattern),
+                overrides[pattern] = _overlay_override_risk(
+                    pattern,
+                    floor_view,
                     risk,
-                    f"risk_overrides[{pattern!r}]",
-                    demotions=demotions,
+                    demotions,
                     key=f"risk_overrides[{pattern}]",
                 )
+            # The per-pattern check cannot see across two patterns (a new
+            # `"**": "R0"` beside a new `"src/**": "R3"` looks fine one at a
+            # time). Re-check the merged result against every path the base
+            # files and hold each lowering overlay pattern at the LOWEST floor
+            # it would drop a base path to: holding at the highest would leave
+            # the R1/R2 families lowered, holding at the lowest cannot make any
+            # base path stricter than it already was.
+            holds: dict[str, str] = {}
+            for sample in _base_named_paths(floor_view):
+                applied = _risk_override(sample, {"risk_overrides": overrides})
+                if applied is None:
+                    continue
+                floor = _floor_risk(sample, floor_view)
+                if not _lowered(floor, applied):
+                    continue
+                for pat, risk in value.items():
+                    if not isinstance(pat, str) or not _glob_match(sample, pat):
+                        continue
+                    # A pattern the base already sets is governed by the exact-
+                    # entry rule above; re-holding it here against a wider,
+                    # unrelated family would loosen that deliberate C0.
+                    if pat in (base.get("risk_overrides") or {}):
+                        continue
+                    if f"risk_overrides[{pat}]" in demotions:
+                        continue
+                    if not isinstance(risk, str) or not _lowered(floor, risk):
+                        continue
+                    prior = holds.get(pat)
+                    if prior is None or RISK_RANK[floor] < RISK_RANK[prior]:
+                        holds[pat] = floor
+            for pat, floor in holds.items():
+                overrides[pat] = floor
             merged["risk_overrides"] = overrides
         elif key == "packages":
             merged["packages"] = _merge_packages(
                 merged.get("packages"), value, demotions
+            )
+        elif key == "risk_ceiling":
+            # audit.py tests `risk > risk_ceiling`, and `risk` is an R0..R3
+            # label, so the ceiling's authority is per-R-tier: R3 (the loosest)
+            # admits everything and is the neutral ceiling. A ceiling only
+            # "switches the check off" when it is R3, so only tightening below
+            # R3 is meaningful; R3 is where a no-op ceiling stays.
+            merged[key] = _tightest_ceiling(merged.get(key), value, key)
+        elif key in _TOP_LEVEL_RISK_FIELDS:
+            # `_path_risk` reads these after the overrides, so they lower every
+            # path the base filed under the matching `*_paths` family.
+            merged[key] = _overlay_risk(
+                merged.get(key), value, key, demotions=demotions, key=key
             )
         elif key in _TIGHTEN_ONLY_FIELDS:
             merged[key] = (
@@ -427,17 +671,34 @@ def _package_risk(path: str, policy: dict[str, Any]) -> str | None:
     return None
 
 
-def _path_risk(path: str, policy: dict[str, Any]) -> str | None:
+def _path_risk(
+    path: str,
+    policy: dict[str, Any],
+    *,
+    via_packages: bool = True,
+    via_overrides: bool = True,
+) -> str | None:
+    """Risk the policy assigns ``path``, or ``None`` if nothing names it.
+
+    ``via_overrides=False`` skips ``risk_overrides`` itself (the floor probe
+    must measure what the policy says without the entry under test).
+    ``via_packages=False`` skips the ``packages`` stage. `_floor_risk` needs
+    that: a new override is merged *before* the overlay's own ``packages``
+    block, so the base's counterfactual must not let the overlay's package
+    roots decide what the base would have said.
+    """
     if _matches(path, _c0_patterns(policy)):
         return "C0"
 
-    override = _risk_override(path, policy)
-    if override is not None:
-        return override
+    if via_overrides:
+        override = _risk_override(path, policy)
+        if override is not None:
+            return override
 
-    package_risk = _package_risk(path, policy)
-    if package_risk is not None:
-        return package_risk
+    if via_packages:
+        package_risk = _package_risk(path, policy)
+        if package_risk is not None:
+            return package_risk
 
     source_paths = policy.get("source_paths") or []
     if isinstance(source_paths, (list, tuple)) and _matches_any(

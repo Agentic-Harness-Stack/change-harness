@@ -140,6 +140,12 @@ class OverlayTests(unittest.TestCase):
                 "src/legacy/**": "R0",
                 "packages/*/src/**": "R1",
             },
+            # ADR 0014 5: the floor already rates src/legacy as R2, so taking it
+            # to R0 is a demotion and must be declared rather than assumed.
+            demotions=[
+                "risk_overrides[src/legacy/**]",
+                "risk_overrides[packages/*/src/**]",
+            ],
         )
         policy = load_policy(path)
         self.assertEqual(policy["profile"], "acme")
