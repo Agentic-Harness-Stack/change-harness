@@ -24,6 +24,24 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
 
 
+def load_script_module():
+    """Import the scaffold script itself, to reach its planning helpers.
+
+    The CLI is the surface users touch, but ``--force`` short-circuits before
+    the "is this profile already filled in" decision. Testing only through the
+    CLI leaves that branch unexercised, so the decision is asserted directly.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("init_consumer_root_under_test", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+init_consumer_root = load_script_module()
+
+
 class InitConsumerRootTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -179,6 +197,80 @@ class InitConsumerRootTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["profile_action"], "update")
         self.assertIn("REPLACE_WITH_STATIC_COMMAND", profile.read_text(encoding="utf-8"))
+
+    def test_lightweight_repairs_an_unparseable_profile(self) -> None:
+        """A truncated or empty profile is not somebody's finished work.
+
+        Treating it as "already filled in" left the adopter with a profile
+        ``ch verify-profile`` cannot load, while the scaffold reported success.
+        """
+        for name, content in (
+            ("empty", ""),
+            ("whitespace", "   \n\n"),
+            ("truncated", '{"schema": "change-harness/verification-profile/v0.1", "phases": {'),
+            ("wrong_schema", '{"schema": "other/v9", "phases": {"static": {"command": "x"}}}'),
+            ("empty_command", '{"schema": "change-harness/verification-profile/v0.1", '
+                              '"phases": {"static": {"command": ""}}}'),
+        ):
+            with self.subTest(case=name):
+                profile = self.out / "profiles/change-harness.json"
+                profile.parent.mkdir(parents=True, exist_ok=True)
+                profile.write_text(content, encoding="utf-8", newline="\n")
+                # Judged by the guard itself, independent of --force. This is
+                # the branch that decides "already filled in"; --force never
+                # reaches it, so testing only through the CLI would miss it.
+                action, _ = init_consumer_root._plan_profile(
+                    self.out, "profiles/change-harness.json", False
+                )
+                self.assertEqual(action, "update", name)
+                result = self.scaffold("--mode", "lightweight", "--force")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                payload = json.loads(result.stdout)
+                self.assertEqual(payload["profile_action"], "update", name)
+                document = json.loads(profile.read_text(encoding="utf-8"))
+                self.assertIn(
+                    "REPLACE_WITH_STATIC_COMMAND",
+                    document["phases"]["static"]["command"],
+                )
+
+    def test_lightweight_keeps_bootstrap_inferred_structure(self) -> None:
+        """Repairing a profile must not discard what bootstrap inferred.
+
+        Bootstrap reads the repository and records ``daily``/``weekly``
+        cadences, ``capability`` flags, and its own ``risks`` map. The skeleton
+        owns the commands, not that structure; rewriting it as an empty dict
+        silently lost every inference while reporting success.
+        """
+        profile = self.out / "profiles/change-harness.json"
+        profile.parent.mkdir(parents=True)
+        bootstrap = {
+            "schema": "change-harness/verification-profile/v0.1",
+            "project": "widgets",
+            "phases": {
+                "static": {"command": "REPLACE_WITH_STATIC_COMMAND", "timeout": 300},
+                "tests": {"command": "REPLACE_WITH_TEST_COMMAND", "timeout": 900},
+            },
+            "cadences": {
+                "verify": ["static", "tests"],
+                "merge": ["static", "tests"],
+                "daily": ["merge"],
+                "weekly": ["daily"],
+            },
+            "risks": {"R0": [], "R1": ["static", "tests"]},
+            "capability": {"build": False, "tests": True, "docs": False},
+            "autonomy_ceiling": "R0",
+        }
+        profile.write_text(json.dumps(bootstrap, indent=2) + "\n", encoding="utf-8", newline="\n")
+        result = self.scaffold("--mode", "lightweight")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["profile_action"], "update")
+        document = json.loads(profile.read_text(encoding="utf-8"))
+        self.assertEqual(document["project"], "widgets")
+        self.assertEqual(sorted(document["cadences"]), ["daily", "merge", "verify", "weekly"])
+        self.assertEqual(document["risks"]["R0"], [])
+        self.assertEqual(document["capability"]["tests"], True)
+        self.assertEqual(document["phases"]["static"]["command"], "REPLACE_WITH_STATIC_COMMAND")
+        self.assertEqual(document["phases"]["tests"]["timeout"], 900)
 
     def test_failed_precheck_leaves_no_files_behind(self) -> None:
         """No half-done tree: a refused run writes neither root/* nor the profile."""

@@ -106,25 +106,40 @@ def templates_for(mode: str) -> dict[str, str]:
     return LIGHTWEIGHT_TEMPLATES if mode == "lightweight" else FULL_TEMPLATES
 
 
-def render_profile(repo_name: str) -> str:
+def render_profile(repo_name: str, base: dict | None = None) -> str:
     """Build the placeholder verification profile the lightweight layout reads.
 
     Only phases and cadences the reusable callers validate are declared, so the
     profile loads and plans a verify run out of the box; the commands are
     placeholders that fail loud if enforce is enabled before they are filled.
+
+    ``base`` is the document already on disk, if any. Bootstrap infers real
+    structure from the repository -- ``daily``/``weekly`` cadences, ``capability``
+    flags, a ``risks`` map -- and the skeleton knows none of it. Rewriting over
+    that would silently throw away what bootstrap found, so the skeleton starts
+    from ``base`` and only forces the fields it owns: the schema, the placeholder
+    commands, and a ``project`` it can rely on.
     """
-    profile = {
-        "schema": PROFILE_SCHEMA,
-        "project": repo_name,
-        "phases": {
-            "static": {"command": f"{PROFILE_PLACEHOLDER}STATIC_COMMAND", "timeout": 300},
-            "tests": {"command": f"{PROFILE_PLACEHOLDER}TEST_COMMAND", "timeout": 900},
-        },
-        "cadences": {"verify": ["static", "tests"], "merge": ["static", "tests"]},
-        "risks": {"R0": ["static"], "R1": ["static", "tests"]},
-        "capability": {},
-        "autonomy_ceiling": "R0",
-    }
+    profile: dict = dict(base) if isinstance(base, dict) else {}
+    profile["schema"] = PROFILE_SCHEMA
+    profile.setdefault("project", repo_name)
+    if not profile.get("project"):
+        profile["project"] = repo_name
+    phases = dict(profile.get("phases") or {})
+    for name, placeholder, timeout in (
+        ("static", "STATIC", 300),
+        ("tests", "TEST", 900),
+    ):
+        existing = phases.get(name)
+        phase = dict(existing) if isinstance(existing, dict) else {}
+        phase["command"] = f"{PROFILE_PLACEHOLDER}{placeholder}_COMMAND"
+        phase.setdefault("timeout", timeout)
+        phases[name] = phase
+    profile["phases"] = phases
+    profile.setdefault("cadences", {"verify": ["static", "tests"], "merge": ["static", "tests"]})
+    profile.setdefault("risks", {"R0": ["static"], "R1": ["static", "tests"]})
+    profile.setdefault("capability", {})
+    profile.setdefault("autonomy_ceiling", "R0")
     return json.dumps(profile, indent=2) + "\n"
 
 
@@ -145,17 +160,52 @@ def conflicts(plan: list[tuple[Path, Path]]) -> list[str]:
     return [str(target) for _, target in plan if target.exists()]
 
 
-def _is_placeholder_profile(path: Path) -> bool:
-    """A profile this scaffold may replace: one it wrote and nobody filled in.
+def _read_json_object(path: Path) -> dict | None:
+    """The document on disk if it is a JSON object, else ``None``.
 
-    The scaffold's own output is the one thing it can rewrite without losing an
-    adopter's work, and the marker it writes is ``PROFILE_PLACEHOLDER``. A file
-    that no longer carries it is the adopter's real profile.
+    Used to carry bootstrap's inferred structure through a scaffold rewrite; a
+    file that does not parse simply contributes nothing.
     """
     try:
-        return PROFILE_PLACEHOLDER in path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _is_usable_profile(path: Path) -> bool:
+    """Is this a profile someone can actually verify with?
+
+    Mirrors the contract ``consumer_init._profile_is_usable`` holds bootstrap
+    output to: the document must parse, carry ``PROFILE_SCHEMA``, and give every
+    declared phase a non-empty command that is not still a
+    ``PROFILE_PLACEHOLDER``. Only such a file is somebody's finished work that
+    the scaffold must not touch.
+
+    Everything else -- an empty file, a truncated write, a hand-mangled or
+    wrong-schema document, or a skeleton still carrying placeholder commands --
+    is *not* usable. Those are exactly the cases the scaffold is there to
+    repair, and classifying them as "already filled in" would leave a broken
+    tree saying it was done (judge: silent success on a damaged profile).
+    """
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return False
+    if not isinstance(document, dict) or document.get("schema") != PROFILE_SCHEMA:
+        return False
+    phases = document.get("phases")
+    if not isinstance(phases, dict) or not phases:
+        return False
+    for phase in phases.values():
+        if not isinstance(phase, dict):
+            return False
+        command = phase.get("command")
+        if not isinstance(command, str) or not command.strip():
+            return False
+        if PROFILE_PLACEHOLDER in command:
+            return False
+    return True
 
 
 def _plan_profile(out: Path, profile_rel: str, force: bool) -> tuple[str, Path | None]:
@@ -175,10 +225,11 @@ def _plan_profile(out: Path, profile_rel: str, force: bool) -> tuple[str, Path |
         return "create", target
     if force:
         return "update", target
-    # Bootstrap already writes a real profile on this exact path. Overwriting it
-    # with placeholders turns a working tree into a broken one, and refusing
-    # outright leaves the adopter stuck; leave it alone and say so.
-    if not _is_placeholder_profile(target):
+    # Leave a profile someone can verify with alone: overwriting it with the
+    # skeleton turns a working tree into a broken one, and refusing outright
+    # leaves the adopter stuck. Anything unusable is repaired instead -- that
+    # includes bootstrap's own output, whose commands are still placeholders.
+    if _is_usable_profile(target):
         return "skip", target
     return "update", target
 
@@ -206,15 +257,20 @@ def scaffold(out: Path, force: bool, mode: str, profile: str | None = None) -> d
     # placeholder profile so a fresh lightweight consumer is verifiable as-is.
     if profile_target is not None and profile_action in {"create", "update"}:
         profile_target.parent.mkdir(parents=True, exist_ok=True)
-        profile_target.write_text(render_profile(out.name), encoding="utf-8", newline="\n")
+        profile_target.write_text(
+            render_profile(out.name, _read_json_object(profile_target)),
+            encoding="utf-8",
+            newline="\n",
+        )
         created.append(profile_rel)
     next_steps = list(
         LIGHTWEIGHT_NEXT_STEPS if mode == "lightweight" else FULL_NEXT_STEPS
     )
     if profile_action == "skip":
         next_steps.append(
-            f"Kept the existing {profile_rel}: it has no {PROFILE_PLACEHOLDER} command, so it "
-            "is already filled in. Pass --force to replace it with the placeholder skeleton."
+            f"Kept the existing {profile_rel}: it parses, matches {PROFILE_SCHEMA}, and has "
+            f"no {PROFILE_PLACEHOLDER} command, so it is already filled in. Pass --force to "
+            "replace it with the placeholder skeleton."
         )
     elif profile_rel is not None:
         next_steps.append(
