@@ -8,6 +8,7 @@ be installed - assert that the enforced scope is actually clean.
 from __future__ import annotations
 
 import configparser
+import os
 import shutil
 import subprocess
 import tomllib
@@ -15,6 +16,37 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+
+
+def resolve_tool(name: str) -> str | None:
+    """Absolute path to an executable, without widening ``PATH``.
+
+    The trusted-test runner deliberately does not put the deps directory on
+    ``PATH`` so PR-controlled code cannot inherit arbitrary directories. It
+    names that one directory in ``CH_DEPS_BIN`` instead. A guard that only asks
+    ``shutil.which`` therefore reports "not installed" for a tool the runner
+    *did* install, and the test silently skips in exactly the environment the
+    rule exists to police.
+
+    Lookup order: ``PATH`` first (an ordinary developer machine), then the
+    single directory the runner named. Nothing else is searched.
+    """
+
+    found = shutil.which(name)
+    if found:
+        return found
+    deps_bin = os.environ.get("CH_DEPS_BIN")
+    if not deps_bin:
+        return None
+    deps = Path(deps_bin)
+    # Windows console scripts land as .exe, and a small shim may be .cmd/.bat;
+    # honour the same extensions PATH lookup would.
+    extensions = ("", ".exe", ".cmd", ".bat") if os.name == "nt" else ("",)
+    for extension in extensions:
+        candidate = deps / f"{name}{extension}"
+        if candidate.is_file():
+            return str(candidate)
+    return None
 
 
 class ToolingBaselineTests(unittest.TestCase):
@@ -54,10 +86,16 @@ class ToolingBaselineTests(unittest.TestCase):
         self.assertIn("check:", makefile)
         self.assertIn("compileall", makefile)
 
-    @unittest.skipUnless(shutil.which("ruff"), "ruff is not installed")
+    @unittest.skipUnless(resolve_tool("ruff"), "ruff is not installed")
     def test_enforced_scope_is_lint_clean(self) -> None:
         completed = subprocess.run(
-            ["ruff", "check", "--config", "ruff.toml", "src/change_harness"],
+            [
+                resolve_tool("ruff") or "ruff",
+                "check",
+                "--config",
+                "ruff.toml",
+                "src/change_harness",
+            ],
             cwd=REPO,
             capture_output=True,
             text=True,
