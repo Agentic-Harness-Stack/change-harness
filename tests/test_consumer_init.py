@@ -1097,6 +1097,60 @@ class SingleModuleProjectTests(unittest.TestCase):
         # No "unfilled placeholder" refusal, and no "no tests ran" exit 5.
         self.assertTrue(report["passed"], report.get("runtime"))
 
+
+class MakeTargetMustActuallyRunTests(unittest.TestCase):
+    """A declared ``test:`` target is intent; it is not proof it runs here.
+
+    The generated profile used to take ``make test`` whenever the target name
+    existed. A consumer whose Makefile recipe calls ``python3`` therefore got a
+    profile that fails on a host with no ``python3`` on PATH, and the profile
+    runner reported it as ``phase 'tests' did not pass (exit=2)`` -- a message
+    that points at the tests, not at the interpreter.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        write(self.root / "tests/test_probe.py",
+              "import unittest\n\n"
+              "class Probe(unittest.TestCase):\n"
+              "    def test_one(self):\n"
+              "        self.assertTrue(True)\n")
+        write(self.root / "pyproject.toml",
+              '[project]\nname = "probe"\nversion = "0.1.0"\n')
+
+    def test_unrunnable_make_target_falls_back_to_a_working_command(self) -> None:
+        # This recipe cannot run where python3 is absent.  Which host the suite
+        # runs on decides whether the target is broken, so the test asserts the
+        # property that matters on both: whatever comes back must exit zero.
+        write(self.root / "Makefile",
+              "test:\n\tpython3 -m unittest discover -s tests\n")
+        detection = consumer_init.detect_repository(self.root)
+        command = consumer_init._tests_command(detection, self.root)
+
+        completed = subprocess.run(
+            command, shell=True, cwd=str(self.root), capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=120,
+        )
+        self.assertEqual(
+            completed.returncode, 0,
+            "chosen command %r exits %d: %s"
+            % (command, completed.returncode,
+               (completed.stdout or "") + (completed.stderr or "")),
+        )
+
+    def test_runnable_make_target_is_kept(self) -> None:
+        # The control: a recipe that works must still be preferred, so the fix
+        # cannot be "always ignore Makefiles".
+        interpreter = consumer_init._python_invocation()
+        write(self.root / "Makefile",
+              "test:\n\t%s -m unittest discover -s tests\n" % interpreter)
+        detection = consumer_init.detect_repository(self.root)
+        self.assertIn("test", detection.make_targets)
+        self.assertEqual(
+            consumer_init._tests_command(detection, self.root), "make test")
+
     def test_virtualenv_files_do_not_make_a_repo_python(self) -> None:
         """A committed .venv must not be what decides the language."""
         root = Path(self._tmp.name) / "js-app"
