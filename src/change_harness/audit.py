@@ -230,6 +230,46 @@ def _document_errors(
     return document_error, structural_errors
 
 
+def _profile_plan(
+    path: Path | str,
+    profile: Any,
+    risk: str,
+    reasons: list[dict[str, str]],
+) -> tuple[dict[str, Any] | None, bool]:
+    """Plan verification for one profile and append its reasons.
+
+    ``explain_decision`` and ``observe_repo`` used to carry this block twice,
+    verbatim. The surrounding presence/availability checks stay in the callers;
+    this helper owns only the plan, its summary and its blocked/missing reasons.
+    """
+    planned, unavailable = _plan(profile, risk)
+    if planned is None:
+        profile_summary: dict[str, Any] | None = {
+            "path": str(path),
+            "available": False,
+            "reason": unavailable,
+        }
+        reasons.append(
+            _reason("profile.plan_unavailable", "warning", unavailable or "")
+        )
+        return profile_summary, False
+    profile_summary = _profile_summary(path, profile, risk, planned, "merge")
+    profile_blocked = False
+    if planned.blocked:
+        profile_blocked = True
+        reasons.append(_reason("profile.plan_blocked", "error", planned.reason))
+    elif planned.missing:
+        profile_blocked = True
+        reasons.append(
+            _reason(
+                "profile.plan_missing",
+                "error",
+                "missing required phases: " + ", ".join(planned.missing),
+            )
+        )
+    return profile_summary, profile_blocked
+
+
 def explain_decision(
     change: str,
     *,
@@ -329,34 +369,10 @@ def explain_decision(
     profile_blocked = False
     if profile_path is not None:
         profile = _load_profile(profile_path)
-        planned, unavailable = _plan(profile, recomputed)
-        if planned is None:
-            profile_summary = {
-                "path": str(profile_path),
-                "available": False,
-                "reason": unavailable,
-            }
-            reasons.append(
-                _reason("profile.plan_unavailable", "warning", unavailable or "")
-            )
-        else:
-            profile_summary = _profile_summary(
-                profile_path, profile, recomputed, planned, "merge"
-            )
-            if planned.blocked:
-                profile_blocked = True
-                reasons.append(
-                    _reason("profile.plan_blocked", "error", planned.reason)
-                )
-            elif planned.missing:
-                profile_blocked = True
-                reasons.append(
-                    _reason(
-                        "profile.plan_missing",
-                        "error",
-                        "missing required phases: " + ", ".join(planned.missing),
-                    )
-                )
+        profile_summary, blocked = _profile_plan(
+            profile_path, profile, recomputed, reasons
+        )
+        profile_blocked = blocked
 
     if mismatched:
         result = "MISMATCH"
@@ -652,34 +668,10 @@ def observe_repo(
             over_ceiling = True
             if policy_summary is not None:
                 policy_summary["over_ceiling"] = True
-        planned, unavailable = _plan(profile, risk)
-        if planned is None:
-            profile_summary = {
-                "path": str(profile_file),
-                "available": False,
-                "reason": unavailable,
-            }
-            reasons.append(
-                _reason("profile.plan_unavailable", "warning", unavailable or "")
-            )
-        else:
-            profile_summary = _profile_summary(
-                profile_file, profile, risk, planned, "merge"
-            )
-            if planned.blocked:
-                profile_blocked = True
-                reasons.append(
-                    _reason("profile.plan_blocked", "error", planned.reason)
-                )
-            elif planned.missing:
-                profile_blocked = True
-                reasons.append(
-                    _reason(
-                        "profile.plan_missing",
-                        "error",
-                        "missing required phases: " + ", ".join(planned.missing),
-                    )
-                )
+        profile_summary, blocked = _profile_plan(
+            profile_file, profile, risk, reasons
+        )
+        profile_blocked = blocked
 
     if risk == "C0":
         reasons.append(
