@@ -139,6 +139,12 @@ def _child_env(
     know where that executable lives. Widening ``PATH`` would answer that by
     handing PR-controlled code every directory the parent had, so the single
     directory is named instead and tests resolve an absolute path from it.
+
+    ``CH_DEPS_PATH_EXTRA`` is a search list, not a ``PATH`` entry: it carries
+    only the deps directories, joined the way the platform joins ``PATH``, so a
+    test can look one up without the child ever resolving an arbitrary tool
+    from it. Without it, a test guarding a tool installed only into ``deps``
+    skipped on every runner and the zero-skip verdict could never pass.
     """
 
     env = {
@@ -150,6 +156,9 @@ def _child_env(
     if deps_dir is not None:
         env["CH_DEPS_BIN"] = str(deps_dir / "bin")
         env["CH_DEPS_SCRIPTS"] = str(deps_dir / "Scripts")
+        env["CH_DEPS_PATH_EXTRA"] = os.pathsep.join(
+            [str(deps_dir / "bin"), str(deps_dir / "Scripts")]
+        )
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONHASHSEED"] = "0"

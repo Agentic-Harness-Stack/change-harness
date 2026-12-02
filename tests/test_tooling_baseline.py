@@ -1,13 +1,22 @@
 """Guard the tooling baseline against silent regression (issue #320).
 
 `make lint` / `make type` used to be compileall in disguise. These tests keep
-the real tool wiring and the pinned rule set honest, and - when ruff happens to
-be installed - assert that the enforced scope is actually clean.
+the real tool wiring and the pinned rule set honest, and - when ruff can be
+found - assert that the enforced scope is actually clean.
+
+Where ruff is *found* matters. CI installs the test extras into an isolated
+directory and names it in ``CH_DEPS_PATH_EXTRA`` precisely so PR-controlled
+code does not get a wider ``PATH``. A guard that looked only at ``PATH`` would
+therefore skip on every runner, and the verdict's zero-skip rule turned that
+skip into "the whole repository can never be admitted" - including a PR fixing
+this very file. So the guard asks one question - can I find ruff at all? - and
+searches ``PATH`` first, then the explicitly named dependency directories.
 """
 
 from __future__ import annotations
 
 import configparser
+import os
 import shutil
 import subprocess
 import tomllib
@@ -15,6 +24,40 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+
+RUFF = "ruff"
+
+
+def resolve_tool(name: str) -> str | None:
+    """Find an executable the way the trusted-test child is told to.
+
+    ``PATH`` is the developer answer. The runner answer is that the tool lives in
+    the dependency directory named by ``CH_DEPS_PATH_EXTRA`` and is never on
+    ``PATH``; returning its absolute path keeps ``PATH`` narrow while still
+    letting the test run the real binary.
+    """
+
+    found = shutil.which(name)
+    if found:
+        return found
+    extra = os.environ.get("CH_DEPS_PATH_EXTRA", "")
+    # Same extension rules shutil.which uses: on Windows a bare name may match
+    # a recorded PATHEXT entry, and the extras must not be more forgiving than
+    # PATH is.
+    suffixes = [""]
+    if os.name == "nt":
+        pathext = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+        suffixes = [""] + [ext.strip() for ext in pathext.split(os.pathsep) if ext.strip()]
+        if Path(name).suffix:
+            suffixes = [""]
+    for raw in extra.split(os.pathsep):
+        if not raw:
+            continue
+        for suffix in suffixes:
+            candidate = Path(raw) / (name + suffix)
+            if candidate.is_file():
+                return str(candidate)
+    return None
 
 
 class ToolingBaselineTests(unittest.TestCase):
@@ -54,10 +97,12 @@ class ToolingBaselineTests(unittest.TestCase):
         self.assertIn("check:", makefile)
         self.assertIn("compileall", makefile)
 
-    @unittest.skipUnless(shutil.which("ruff"), "ruff is not installed")
+    @unittest.skipUnless(resolve_tool(RUFF), "ruff is not installed")
     def test_enforced_scope_is_lint_clean(self) -> None:
+        ruff = resolve_tool(RUFF)
+        assert ruff is not None  # the guard above already proved this
         completed = subprocess.run(
-            ["ruff", "check", "--config", "ruff.toml", "src/change_harness"],
+            [ruff, "check", "--config", "ruff.toml", "src/change_harness"],
             cwd=REPO,
             capture_output=True,
             text=True,
