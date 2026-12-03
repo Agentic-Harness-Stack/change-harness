@@ -33,7 +33,7 @@
       }
     },
     "externally_satisfied": {
-      "description": "Required phase names that a separate, pinned CI job covers instead of the verification report that this profile feeds (for change-harness: the schema and docs checks in ci.yml). An undeclared profile demands a result for every required phase, which is the behaviour every existing caller relies on. The field excuses a missing result only: a declared phase that runs and fails still fails the report, and the declaration never lifts the autonomy ceiling. 'tests' is rejected because tests are the merge authority; no profile may hand them to another job.",
+      "description": "Required phase names that a separate, pinned CI job covers instead of the verification report that this profile feeds (for change-harness: `compileall` and the schema-test suite, both run by the required `ci / test` job in ci.yml; `discover -s tests` runs a superset of `make validate`). An undeclared profile demands a result for every required phase, which is the behaviour every existing caller relies on. The field excuses a missing result only: a declared phase that runs and fails still fails the report, and the declaration never lifts the autonomy ceiling. 'tests' is rejected because tests are the merge authority; no profile may hand them to another job.",
       "type": "array",
       "default": [],
       "items": {
