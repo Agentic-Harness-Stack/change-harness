@@ -28,6 +28,13 @@ Never run these there:
   (`scripts/bootstrap.py`, `scripts/root_*`);
 - any job that publishes a required check or claims admission authority.
 
+One distinction is easy to miss: `evidence.yml` also runs on this runner, but
+the script it invokes is `scripts/ci_evidence.py`, which produces **raw
+measurement only** and needs no secrets. `scripts/trusted_evidence.py` is the
+trusted, secret-bearing verifier and never runs on the ECS runner. The two
+scripts are not interchangeable; a raw-evidence step on ECS does not cross the
+trust boundary described below.
+
 The installer enforces part of this: it refuses labels that imply a privileged
 role and refuses a `--token-env` name that looks like `CHANGE_HARNESS_*` or
 other key material. That check is a guardrail, not the security boundary.

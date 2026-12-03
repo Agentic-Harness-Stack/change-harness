@@ -600,6 +600,207 @@ class DepsDirTests(unittest.TestCase):
             self._run(Path(self._tmp.name + "-absent"))
         self.assertIn("deps dir does not exist", caught.exception.stderr)
 
+    def test_library_only_deps_dir_is_accepted_like_the_verdict_path(self) -> None:
+        # The verdict path (trusted_tests._validate_deps_dir) accepts any
+        # existing prefix. A consumer whose dependencies are libraries only has
+        # no console script to put on PATH; refusing that prefix here made the
+        # two measurements of one tree differ by the installer's output shape.
+        (self.deps).mkdir(parents=True, exist_ok=True)
+        (self.deps / "onlyindeps.py").write_text("VALUE = 41\n", encoding="utf-8")
+        self._suite(
+            "import unittest\n"
+            "import onlyindeps\n"
+            "class OkTests(unittest.TestCase):\n"
+            "    def test_ok(self):\n"
+            "        self.assertEqual(onlyindeps.VALUE, 41)\n"
+        )
+        returncode, evidence = self._run(self.deps)
+        self.assertEqual(returncode, 0, msg=evidence)
+        self.assertEqual(evidence["verdict"], "PASS")
+
+
+class TestOutputDiagnosticsTests(unittest.TestCase):
+    """A FAIL must leave the test output where a person can read it.
+
+    Zeren #271/#292: the raw evidence recorded ``Ran 1131 tests`` with no
+    result line and exit 1, and the captured output was dropped, so neither
+    the artifact nor the job log could tell a crash from a lost summary line.
+    The tail goes to stderr (the job log) and the full output to --test-log;
+    the bundle is untouched.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name)
+        git(self.repo, "init", "-q")
+        git(self.repo, "config", "user.email", "test@example.com")
+        git(self.repo, "config", "user.name", "test")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs" / "note.md").write_text("base\n", encoding="utf-8")
+        (self.repo / "tests").mkdir()
+        (self.repo / "tests" / "__init__.py").write_text("", encoding="utf-8")
+        self.policy = self.repo / "policy.json"
+        self.policy.write_text(json.dumps(MINIMAL_POLICY), encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "base")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+        (self.repo / "docs" / "note.md").write_text("base\nhead\n", encoding="utf-8")
+        (self.repo / "tests" / "test_sample.py").write_text(self._suite, encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "head")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+
+    _suite = (
+        "import unittest\n"
+        "import sys\n"
+        "class SampleTests(unittest.TestCase):\n"
+        "    def test_break(self):\n"
+        "        print('MARKER-FROM-TEST-OUTPUT')\n"
+        "        sys.stderr.flush()\n"
+        "        sys.exit(3)\n"
+    )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _run(self) -> tuple[int, str, str, Path]:
+        out_file = self.repo / "evidence.json"
+        log_file = self.repo / "evidence-test.log"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(CI_EVIDENCE),
+                "--repo", str(self.repo),
+                "--slug", "Agentic-Harness-Stack/example",
+                "--pr", "1",
+                "--base", self.base,
+                "--head", self.head,
+                "--policy", str(self.policy),
+                "--out", str(out_file),
+                "--test-cwd", str(self.repo),
+                "--test-log", str(log_file),
+                "--test-command", f"{sys.executable} -P -m unittest discover -s tests",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        return result.returncode, result.stdout, result.stderr, log_file
+
+    def test_fail_prints_the_tail_and_writes_the_log(self) -> None:
+        # The suite dies after printing its marker and before any result line:
+        # the #271 shape. The marker must reach the job log and the log file.
+        returncode, _, stderr, log_file = self._run()
+        self.assertNotEqual(returncode, 0)
+        self.assertIn("raw evidence is not PASS", stderr)
+        self.assertIn("test runner exit 1", stderr)
+        self.assertIn("MARKER-FROM-TEST-OUTPUT", stderr)
+        self.assertIn("MARKER-FROM-TEST-OUTPUT", log_file.read_text(encoding="utf-8"))
+
+    def test_pass_prints_no_tail(self) -> None:
+        (self.repo / "tests" / "test_sample.py").write_text(
+            "import unittest\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_ok(self):\n"
+            "        print('MARKER-FROM-TEST-OUTPUT')\n",
+            encoding="utf-8",
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "head2")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+        returncode, _, stderr, log_file = self._run()
+        self.assertEqual(returncode, 0)
+        self.assertNotIn("raw evidence is not PASS", stderr)
+        self.assertIn("MARKER-FROM-TEST-OUTPUT", log_file.read_text(encoding="utf-8"))
+
+    def test_tail_is_bounded(self) -> None:
+        (self.repo / "tests" / "test_sample.py").write_text(
+            "import unittest\n"
+            "import sys\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_break(self):\n"
+            "        for i in range(500):\n"
+            "            print(f'LINE-{i}')\n"
+            "        sys.exit(3)\n",
+            encoding="utf-8",
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "head2")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+        _, _, stderr, _ = self._run()
+        self.assertIn("last 60 of", stderr)
+        self.assertNotIn("LINE-0\n", stderr)
+        self.assertIn("LINE-499", stderr)
+
+    def test_log_keeps_the_end_of_an_unbounded_output(self) -> None:
+        # A runaway suite can print without limit; the log keeps the last
+        # megabyte, which is where the result line is.
+        (self.repo / "tests" / "test_sample.py").write_text(
+            "import unittest\n"
+            "import sys\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_break(self):\n"
+            "        sys.stdout.write('x' * (3 * 1024 * 1024))\n"
+            "        print('THE-END-MARKER')\n"
+            "        sys.exit(3)\n",
+            encoding="utf-8",
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "head2")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+        _, _, _, log_file = self._run()
+        data = log_file.read_bytes()
+        self.assertLessEqual(len(data), 1024 * 1024)
+        self.assertIn(b"THE-END-MARKER", data)
+
+    def test_credential_variables_do_not_reach_the_raw_suite(self) -> None:
+        # The consumer job carries the onboarding App's private key in its
+        # environment, and the raw suite runs pull request code whose output is
+        # now written to a log. A variable that names a credential is not
+        # inherited; an ordinary one still is.
+        (self.repo / "tests" / "test_sample.py").write_text(
+            "import unittest\n"
+            "import os\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_env(self):\n"
+            "        print('HAS_KEY=' + str('ONBOARD_APP_PRIVATE_KEY' in os.environ))\n"
+            "        print('HAS_TOKEN=' + str('MECHANISM_TOKEN' in os.environ))\n"
+            "        print('PLAIN=' + os.environ.get('PLAIN_SETTING', 'unset'))\n",
+            encoding="utf-8",
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "head2")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+        out_file = self.repo / "evidence.json"
+        log_file = self.repo / "evidence-test.log"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        env["ONBOARD_APP_PRIVATE_KEY"] = "not-a-real-key"
+        env["MECHANISM_TOKEN"] = "not-a-real-token"
+        env["PLAIN_SETTING"] = "kept"
+        result = subprocess.run(
+            [
+                sys.executable, str(CI_EVIDENCE),
+                "--repo", str(self.repo),
+                "--slug", "Agentic-Harness-Stack/example",
+                "--pr", "1",
+                "--base", self.base, "--head", self.head,
+                "--policy", str(self.policy),
+                "--out", str(out_file),
+                "--test-cwd", str(self.repo),
+                "--test-log", str(log_file),
+                "--test-command", f"{sys.executable} -P -m unittest discover -s tests",
+            ],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        log = log_file.read_text(encoding="utf-8")
+        self.assertIn("HAS_KEY=False", log)
+        self.assertIn("HAS_TOKEN=False", log)
+        self.assertIn("PLAIN=kept", log)
+
 
 if __name__ == "__main__":
     unittest.main()

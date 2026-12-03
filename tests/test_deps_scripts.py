@@ -68,7 +68,8 @@ class ScriptDirsTests(unittest.TestCase):
         self.assertEqual(deps_scripts.script_dirs_for(self.deps), [str(self.deps / "Scripts")])
 
     def test_a_prefix_with_no_executable_returns_nothing(self) -> None:
-        # Only package directories: the caller must fail, not skip.
+        # Only package directories: nothing goes on PATH; the prefix is still
+        # importable and a tool-gated skip is what the zero-skip rule catches.
         (self.deps / "change_harness").mkdir()
         (self.deps / "bin").mkdir()
         self.assertEqual(deps_scripts.script_dirs_for(self.deps), [])

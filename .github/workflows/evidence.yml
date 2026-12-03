@@ -17,12 +17,28 @@ permissions:
 
 jobs:
   evidence:
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    # Pinned to a hosted runner on purpose. This job carries no secrets (the
+    # steps below run `scripts/ci_evidence.py`, not `trusted_evidence.py`) and
+    # `evidence` is not a required check on the ruleset, so it does not belong in
+    # the queue for the two self-hosted ECS machines. Those two stay for the
+    # required checks (`test`, `test-311`, `ledger-integrity`), which is what
+    # stops 8 jobs per PR from starving them.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+      # Pinned so the interpreter the suite runs on does not depend on which
+      # image `ubuntu-latest` happens to point at. Two reasons for the version:
+      # the step below passes `-P` to python3, which only exists from 3.11 (a
+      # hosted image still on 3.10 would fail on an unknown option rather than on
+      # the pull request); and `pyproject.toml` declares
+      # `requires-python = ">=3.12"`, so the `pip install -e ".[test]"` below
+      # cannot resolve on 3.11. 3.12 satisfies both.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Prepare base-tree tests
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
