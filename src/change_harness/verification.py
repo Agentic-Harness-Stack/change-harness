@@ -11,6 +11,11 @@ SCHEMA = "change-harness/verification-profile/v0.1"
 CADENCES = ("verify", "merge", "daily", "weekly")
 RISKS = ("R0", "R1", "R2", "R3", "C0")
 CEILINGS = ("R0", "R1", "R2", "R3")
+# The phases a profile can never hand to another job. Tests are the merge
+# authority; if a profile could declare them externally satisfied, the report
+# would pass with no test result at all. That is the one back door this field
+# must not open, so it is refused at construction and at load time.
+NEVER_EXTERNAL = frozenset({"tests"})
 
 
 def _text(value: object, name: str) -> str:
@@ -49,6 +54,10 @@ class VerificationProfile:
     risks: dict[str, tuple[str, ...]]
     capability: dict[str, bool]
     autonomy_ceiling: str
+    # Required phases that a separate, pinned CI job covers instead of this
+    # report. Empty by default: an undeclared profile keeps the strict
+    # behaviour, so no existing caller is silently loosened.
+    externally_satisfied: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _text(self.project, "project")
@@ -69,6 +78,18 @@ class VerificationProfile:
                     raise ValueError(f"risk {risk} references unknown phase: {name}")
         if self.autonomy_ceiling not in CEILINGS:
             raise ValueError("autonomy_ceiling must be R0-R3")
+        if not isinstance(self.externally_satisfied, tuple):
+            raise ValueError("externally_satisfied must be a tuple of phase names")
+        for name in self.externally_satisfied:
+            if name in NEVER_EXTERNAL:
+                raise ValueError(
+                    f"phase {name!r} can never be externally satisfied: "
+                    "tests are the merge authority"
+                )
+            if name not in self.phases:
+                raise ValueError(
+                    f"externally_satisfied references unknown phase: {name}"
+                )
 
 
 _RISK_RANK = {"R0": 0, "R1": 1, "R2": 2, "R3": 3, "C0": 4}
@@ -148,6 +169,11 @@ def load_profile(path: Path | str) -> VerificationProfile:
     capability = data.get("capability", {})
     if not isinstance(capability, dict) or not all(isinstance(v, bool) for v in capability.values()):
         raise ValueError("capability must be a boolean object")
+    externally_satisfied = _names(
+        data.get("externally_satisfied", []), "externally_satisfied"
+    )
+    if len(set(externally_satisfied)) != len(externally_satisfied):
+        raise ValueError("externally_satisfied must not repeat a phase name")
     return VerificationProfile(
         project=data.get("project", ""),
         phases=phases,
@@ -155,6 +181,7 @@ def load_profile(path: Path | str) -> VerificationProfile:
         risks=risks,
         capability=capability,
         autonomy_ceiling=data.get("autonomy_ceiling", ""),
+        externally_satisfied=externally_satisfied,
     )
 
 
@@ -196,10 +223,20 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
     is kept in the report for schema compatibility and is always empty: failed
     phases are reported only in ``failed``. R0 and R2/R3 keep their own
     required-phase sets.
+
+    ``externally_satisfied`` (default: empty) names required phases that a
+    separate pinned CI job covers, so this report does not demand a result for
+    them. It excuses a *missing* result only: a declared phase that arrives
+    with a failed result still fails the report, and the declaration never
+    lifts ``blocked`` (the autonomy ceiling). ``tests`` cannot appear here; the
+    profile refuses to load it.
     """
 
+    external = set(profile.externally_satisfied)
     required = set(plan_value.required)
-    missing = list(plan_value.missing)
+    satisfied_elsewhere = tuple(sorted(required & external))
+    required_here = required - external
+    missing = [name for name in plan_value.missing if name not in external]
     failed: list[str] = []
     optional_not_run: list[str] = []
     for name in plan_value.selected:
@@ -211,6 +248,8 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
                 failed.append(name)
             continue
         if result is None:
+            if name not in required_here:
+                continue
             missing.append(name)
         elif not result.passed:
             failed.append(name)
@@ -225,6 +264,7 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
         "required": list(plan_value.required),
         "selected": list(plan_value.selected),
         "missing": missing,
+        "externally_satisfied": list(satisfied_elsewhere),
         "failed": failed,
         "optional_failed": [],
         "optional_not_run": optional_not_run,
