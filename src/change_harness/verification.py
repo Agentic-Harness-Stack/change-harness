@@ -246,12 +246,8 @@ def plan(profile: VerificationProfile, cadence: str, risk: str) -> Plan:
         # no phase result can satisfy a C0 change.
         return Plan(cadence, risk, selected, (), (), True, "C0 requires root approval")
     if risk not in profile.risks:
-        if risk == "C0":
-            # A policy that classifies paths as C0 makes C0 reachable; a
-            # profile that never declared it must not crash the run. The
-            # escalation is unconditional, so the plan is blocked with the
-            # same reason as the early return above.
-            return Plan(cadence, risk, selected, (), (), True, "C0 requires root approval")
+        # C0 never reaches here: it is resolved above, before this lookup, so
+        # a profile does not have to declare it.
         raise ValueError(f"risk is not defined: {risk}")
     required = profile.risks[risk]
     missing = tuple(name for name in required if name not in selected)

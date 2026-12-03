@@ -74,7 +74,7 @@ class PolicyTests(unittest.TestCase):
         # guarantee and survives the next tightening.
         policy = load_policy(CHANGE_POLICY)
         ordinary = {"R0", "R1", "R2"}
-        for path in ("README.md", "docs/status.md", "docs/plan.json", "docs/roadmap.md", "docs/design/x.md", "docs/reviews/x.md"):
+        for path in ("README.md", "README.zh-CN.md", "docs/status.md", "docs/plan.json", "docs/roadmap.md", "docs/design/x.md", "docs/reviews/x.md"):
             with self.subTest(path=path):
                 self.assertNotIn(classify([path], policy)["risk"], ordinary)
 

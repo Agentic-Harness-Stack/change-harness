@@ -48,21 +48,6 @@
       }
     },
     {
-      "id": "r0-readme-zh",
-      "description": "The non-English README is R0 rather than R3.",
-      "paths": [
-        "README.zh-CN.md"
-      ],
-      "expected": {
-        "risk": "R0",
-        "c0": false,
-        "match": true,
-        "matched_paths": [
-          "README.zh-CN.md"
-        ]
-      }
-    },
-    {
       "id": "markdown-globstar-nested",
       "description": "Deeply nested Markdown matches **/*.md and is R0.",
       "paths": [
@@ -335,6 +320,21 @@
         "match": true,
         "matched_paths": [
           "README.md"
+        ]
+      }
+    },
+    {
+      "id": "c0-readme-zh",
+      "description": "The Chinese README is the same truth document as README.md and is C0 too.",
+      "paths": [
+        "README.zh-CN.md"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "README.zh-CN.md"
         ]
       }
     },

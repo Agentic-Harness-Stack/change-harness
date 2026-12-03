@@ -6,6 +6,7 @@
   "default_risk": "C0",
   "c0": [
     "README.md",
+    "README.zh-CN.md",
     "docs/design/**",
     "docs/plan.json",
     "docs/reviews/**",
