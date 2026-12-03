@@ -56,6 +56,19 @@ class ChildEnvDepsBinTests(unittest.TestCase):
         env = subject._child_env([Path("src")])
         self.assertNotIn("CH_DEPS_BIN", env)
         self.assertNotIn("CH_DEPS_SCRIPTS", env)
+        self.assertNotIn("CH_DEPS_PATH_EXTRA", env)
+
+    def test_deps_dirs_are_exported_as_an_extra_search_list(self) -> None:
+        env = subject._child_env([Path("src")], self.deps)
+        entries = env["CH_DEPS_PATH_EXTRA"].split(os.pathsep)
+        self.assertEqual(
+            entries, [str(self.deps / "bin"), str(self.deps / "Scripts")]
+        )
+
+    def test_the_extra_search_list_stays_out_of_path(self) -> None:
+        env = subject._child_env([Path("src")], self.deps)
+        for entry in env["CH_DEPS_PATH_EXTRA"].split(os.pathsep):
+            self.assertNotIn(entry, env["PATH"].split(os.pathsep))
 
     def test_naming_the_directory_does_not_widen_path(self) -> None:
         before = os.environ.get("PATH", "")

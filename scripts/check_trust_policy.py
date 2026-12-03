@@ -36,6 +36,10 @@ GATE_SCRIPT_FILES = (
     "scripts/check_lightweight_trust.py",
     "scripts/consumer_init.py",
     "scripts/ci_evidence.py",
+    # The one place that answers "where did --target put the executables". Both
+    # the evidence and verdict runs build the child PATH from it; edited on one
+    # side only, the same test skips in one and runs in the other.
+    "scripts/deps_scripts.py",
     "scripts/diff_paths.py",
     "scripts/doctor.py",
     "scripts/fake_reviewer.py",

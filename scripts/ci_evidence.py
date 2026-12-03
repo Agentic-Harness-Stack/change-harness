@@ -19,6 +19,7 @@ from change_harness.verify import digest
 # used to carry byte-identical copies of ``parse_tests``; the copies drifted
 # apart once already (the skipped-ids loss, night board round 18), so this one
 # imports the trusted module instead of restating it.
+import deps_scripts
 from trusted_evidence import parse_tests
 
 # One spelling for the reason this bundle is refused. It mirrors the message
@@ -111,8 +112,8 @@ def main() -> int:
         type=Path,
         help="Isolated dependency prefix (a `pip install --target` directory). "
         "Appended to the child's PYTHONPATH and its console-script directory "
-        "prepended to PATH, exactly as trusted_tests.py does, so the evidence "
-        "run and the verdict run measure the same suite. Must exist when "
+        "prepended to PATH through deps_scripts.script_dirs_for, the one place that "
+        "answers where --target put them, so the evidence run and the verdict run "
         "given: a missing prefix would turn 'the installer never ran' into "
         "'the pull request broke imports'.",
     )
@@ -179,16 +180,26 @@ def main() -> int:
         [str(test_cwd), *extra_pythonpath, *deps_entries, *inherited]
     )
     if deps_dir is not None:
-        # `pip install --target` writes console scripts to `<dir>/bin` (POSIX)
-        # or `<dir>/Scripts` (Windows); neither is on the runner's PATH. The
-        # suite shells out to `ruff` by name and probes for the `ch` launcher,
-        # so without this both skip - and a skip fails the zero-skip rule.
-        script_dirs = [d for d in (deps_dir / "bin", deps_dir / "Scripts") if d.is_dir()]
-        if script_dirs:
-            runner_path = child_env.get("PATH", "")
-            child_env["PATH"] = os.pathsep.join(
-                [str(d) for d in script_dirs] + ([runner_path] if runner_path else [])
+        # The dirs that actually hold an executable, from the one place that
+        # knows how ``pip --target`` lays them out. ``is_dir()`` alone answered
+        # "did a directory exist": a self-hosted runner's reused temp directory
+        # keeps a stale, empty ``bin/``, pip then writes the script to the
+        # target root, and ``bin`` on PATH found nothing - the suite skipped and
+        # the zero-skip rule failed the run.
+        script_dirs = deps_scripts.script_dirs_for(deps_dir)
+        if not script_dirs:
+            # A prefix that exists but holds no executable is the installer
+            # failing, not the pull request. Say so here instead of letting a
+            # tool-gated test skip and report "N skipped".
+            contents = sorted(p.name for p in deps_dir.iterdir())
+            raise SystemExit(
+                f"deps dir {deps_dir} holds no executable; looked in bin/, "
+                f"Scripts/ and the target root. Contents: {contents}"
             )
+        runner_path = child_env.get("PATH", "")
+        child_env["PATH"] = os.pathsep.join(
+            [*script_dirs, *([runner_path] if runner_path else [])]
+        )
     test = subprocess.run(
         command,
         cwd=test_cwd,
