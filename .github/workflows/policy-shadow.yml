@@ -28,6 +28,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      # Pinned so the interpreter does not depend on which image
+      # `ubuntu-latest` points at. `policy_report.py` imports
+      # `change_harness.policy` and `change_harness.verify`, and `pyproject.toml`
+      # declares `requires-python = ">=3.12"`; an older hosted image would read
+      # the package with an interpreter it was never meant for. 3.12 matches
+      # `verdict.yml` and the pin added to `evidence.yml`.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Build policy report
         env:
           GH_TOKEN: ${{ github.token }}
