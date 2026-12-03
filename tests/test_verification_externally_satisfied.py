@@ -485,6 +485,64 @@ class ReportBuilderAndVerifierTests(unittest.TestCase):
 
         self.assertNotEqual(digests[0], digests[1])
 
+    def test_verifier_refuses_a_failed_result_for_an_external_phase(self) -> None:
+        """The declaration excuses a missing result, never a red one.
+
+        ``evaluate`` already fails such a report, but the verifier is what a
+        consumer runs against somebody else's report, so it must reach the
+        same verdict on its own. A bare ``continue`` there was fail-open: a
+        report could carry ``static: passed=false`` and still validate.
+        """
+        vr = _report_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            profile_path = Path(tmp) / "profile.json"
+            profile_path.write_text(
+                json.dumps(declared("docs"), indent=2) + "\n", encoding="utf-8"
+            )
+            trusted_path = Path(tmp) / "trusted.json"
+            trusted_path.write_text(json.dumps(_trusted()), encoding="utf-8")
+            report = vr.build_report(
+                profile_path=profile_path,
+                cadence="verify",
+                risk="R0",
+                trusted_tests_path=trusted_path,
+                base="a" * 40,
+                head="b" * 40,
+                tree="t" * 40,
+                artifact_digest="sha256:" + "c" * 64,
+            )
+            profile = load_profile(profile_path)
+
+        # The builder omits ``docs`` and the verifier accepts the omission.
+        self.assertEqual(report["externally_satisfied"], ["docs"])
+        self.assertTrue(report["passed"])
+        errors = vr.validate_report(
+            report,
+            profile=profile,
+            cadence="verify",
+            risk="R0",
+            base="a" * 40,
+            head="b" * 40,
+            tree="t" * 40,
+            artifact_digest="sha256:" + "c" * 64,
+        )
+        self.assertEqual(errors, [])
+
+        # Forge a red result for the externally satisfied phase.
+        forged = json.loads(json.dumps(report))
+        forged["phase_results"]["docs"] = {"passed": False, "detail": "forged"}
+        errors = vr.validate_report(
+            forged,
+            profile=profile,
+            cadence="verify",
+            risk="R0",
+            base="a" * 40,
+            head="b" * 40,
+            tree="t" * 40,
+            artifact_digest="sha256:" + "c" * 64,
+        )
+        self.assertIn("verification report phase did not pass: docs", errors)
+
 
 if __name__ == "__main__":
     unittest.main()

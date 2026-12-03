@@ -171,6 +171,14 @@ def validate_report(
         external = set(profile.externally_satisfied)
         for name in planned.required:
             if name in external:
+                # Omitted is fine: a separate required CI job supplies it.
+                # Reported as failed is not. The same rule as evaluate(): the
+                # declaration excuses a missing result, never a red one.
+                entry = phase_results.get(name)
+                if isinstance(entry, Mapping) and entry.get("passed") is not True:
+                    errors.append(
+                        f"verification report phase did not pass: {name}"
+                    )
                 continue
             entry = phase_results.get(name)
             if not isinstance(entry, Mapping):
