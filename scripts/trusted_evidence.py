@@ -208,13 +208,46 @@ def _git_subject(base: str, head: str) -> tuple[str, str]:
 
 
 _RAN_LINE = re.compile(r"^Ran (?P<count>\d+) tests? in ")
-_OK_LINE = re.compile(r"^OK(?: \(skipped=(?P<skipped>\d+)\))?$")
-_FAILED_LINE = re.compile(
-    r"^FAILED \(\s*"
-    r"(?:failures=(?P<failures>\d+))?"
-    r"(?:,?\s*errors=(?P<errors>\d+))?"
-    r"\s*\)$"
+# unittest prints every non-empty category on the result line, in a fixed
+# order, and omits the empty ones: ``OK (skipped=3, expected failures=1)``,
+# ``FAILED (skipped=25, errors=62)``. A grammar that only knows
+# ``failures=`` and ``errors=`` reads a failing run with any skip as "no
+# result line" and reports an abort (Zeren #271: 1131 tests, real failures,
+# filed as `summary_seen: false`). Each category is parsed by name, so the
+# order and the subset unittest chooses do not matter.
+_SUMMARY_HEAD = re.compile(
+    r"^(?P<word>OK|FAILED|NO TESTS RAN)(?: \((?P<details>[^)]*)\))?$"
 )
+_SUMMARY_DETAIL = re.compile(
+    r"^\s*(?P<key>skipped|failures|errors|expected failures|unexpected successes)"
+    r"\s*=\s*(?P<count>\d+)\s*$"
+)
+
+
+def _parse_summary_line(line: str) -> dict | None:
+    """Return the result line as counts, or ``None`` if it is not one."""
+    head = _SUMMARY_HEAD.match(line)
+    if head is None:
+        return None
+    word = head.group("word")
+    details = head.group("details")
+    if word == "FAILED" and details is None:
+        # unittest never prints a bare FAILED; its line always carries the
+        # categories. Something else printed this word.
+        return None
+    # "NO TESTS RAN" is what unittest prints in place of OK for an empty
+    # suite: a seen summary with nothing run, so the zero-collected rule names
+    # it instead of "aborted".
+    counts = {"ok": word == "OK"}
+    if details is not None:
+        if not details.strip():
+            return None
+        for item in details.split(","):
+            part = _SUMMARY_DETAIL.match(item)
+            if part is None:
+                return None
+            counts[part.group("key")] = int(part.group("count"))
+    return counts
 
 
 def parse_tests(output: str, returncode: int) -> dict:
@@ -243,15 +276,30 @@ def parse_tests(output: str, returncode: int) -> dict:
     for line in output.splitlines():
         if collected is None and (ran := _RAN_LINE.match(line)) is not None:
             collected = int(ran.group("count"))
-        elif (ok := _OK_LINE.match(line)) is not None:
+        elif (summary := _parse_summary_line(line)) is not None:
             summary_seen = True
-            skipped = int(ok.group("skipped") or 0)
-            failed = 0
-        elif (bad := _FAILED_LINE.match(line)) is not None:
-            summary_seen = True
-            failed = int(bad.group("failures") or 0) + int(bad.group("errors") or 0)
-    # ``skipped`` only appears on the OK line; a FAILED run does not report it
-    # separately, so a failure summary leaves it unknown rather than zero.
+            if summary["ok"]:
+                skipped = summary.get("skipped", 0)
+                failed = 0
+            else:
+                # Errors and unexpected successes both fail the run; a FAILED
+                # line reports skips only when there were some, so the count
+                # stays unknown rather than zero when unittest omitted it.
+                failed = (
+                    summary.get("failures", 0)
+                    + summary.get("errors", 0)
+                    + summary.get("unexpected successes", 0)
+                )
+                if "skipped" in summary:
+                    skipped = summary["skipped"]
+                elif failed == 0:
+                    # Only "NO TESTS RAN" gets here: a summary with no failure
+                    # category and nothing run. Record zero skips so the counts
+                    # stay arithmetic; the zero-collected rule fails it.
+                    skipped = 0
+    # ``skipped`` is read from whichever summary line carries it. unittest
+    # omits it when nothing skipped, so a FAILED line without ``skipped=``
+    # leaves the count unknown rather than zero.
     if collected is None:
         return {
             "collected": None,
@@ -285,7 +333,7 @@ def parse_tests(output: str, returncode: int) -> dict:
         "collected": collected,
         "passed": None,
         "failed": failed,
-        "skipped": None,
+        "skipped": skipped,
         "summary_seen": True,
     }
 

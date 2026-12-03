@@ -36,8 +36,10 @@ def script_dirs_for(deps_dir: Path) -> list[str]:
 
     The target root is included only when a script landed there, which happens
     when a stale ``bin/``/``Scripts/`` made pip bail on the normal location.
-    An empty list means the prefix holds no runnable tool at all - the caller
-    must then fail rather than let a tool-gated test skip.
+    An empty list means the prefix holds no runnable tool at all: a library-only
+    dependency set. Callers still put the prefix on PYTHONPATH and simply leave
+    PATH alone; a tool a test needs and cannot find then shows up as a skip,
+    which the zero-skip rule fails by name.
     """
 
     if not deps_dir.is_dir():
