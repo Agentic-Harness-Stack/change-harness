@@ -198,21 +198,23 @@ phases so a missing result is excused.
   "schema": "change-harness/verification-profile/v0.1",
   "project": "change-harness",
   "phases": {
-    "static": {"command": "python3 -m compileall -q src"},
-    "docs":   {"command": "make validate"},
-    "tests":  {"command": "make test"}
+    "static": {"command": "python3 -m compileall -q src", "timeout": 300},
+    "docs":   {"command": "make validate", "timeout": 300},
+    "tests":  {"command": "make test", "timeout": 900}
   },
-  "cadences": {"verify": ["tests"], "merge": ["static", "tests"]},
+  "cadences": {"verify": ["static", "docs", "tests"], "merge": ["static", "docs", "tests"]},
   "risks": {"R0": ["static", "docs"], "R1": ["tests"]},
   "externally_satisfied": ["docs"],
   "autonomy_ceiling": "R3"
 }
 ```
 
-Here `docs` is declared because `verdict.yml` never runs `make validate`; the
-`ci / test` job's `discover -s tests` step is what actually executes
-`tests.test_schemas`. The report then lists `docs` under `externally_satisfied`
-instead of `missing`.
+*(Abbreviated: the real profile also defines `daily`/`weekly` cadences and the `R2`/`R3` risk classes. The `externally_satisfied`, `autonomy_ceiling`, phase commands and `R0`/`R1` values above are exact.)*
+
+Here `docs` is declared because `verdict.yml` never runs `make validate` (grep: 0 occurrences); the
+`ci / test` job's `Schema tests` step (`ci.yml:46`, `discover -s tests -v`) is what actually executes
+the `tests.test_schemas` module. The report then lists `docs` under `externally_satisfied` instead of
+`missing`.
 
 ### What the declaration does and does not do
 
@@ -229,9 +231,10 @@ compute an empty authority set and report `passed: true` with no evidence:
 ValueError: risk R0 requires only externally_satisfied phases ['docs', 'static']: nothing would be verified
 ```
 
-**`tests` can never be declared here.** It is the merge authority; a profile
-that names it is refused at load time with
-`phase 'tests' can never be externally satisfied: tests are the merge authority`.
+**`tests` can never be declared here.** It is the merge authority for the `R1`/`R2`/`R3` risk classes;
+a profile that names it is refused at load time with
+`phase 'tests' can never be externally satisfied: tests are the merge authority`
+(`R0`'s authority is `static`, and a `C0` change has no profile-defined authority at all).
 `static` is likewise not declared by the shipped profile, because the required
 `ci / test` job already runs `compileall` itself, so a declaration would excuse
 a result that already exists.
@@ -242,13 +245,35 @@ one fails `check_trust_policy.py` (`gate-scripts`) until `root/gates.lock` is
 recomputed. That stops a silent edit; it does *not* by itself prove the
 covering step still covers the phase — see the open item below.
 
-**Open item (F-A).** The digest pins the *bytes*, not the *relationship*. The
-`docs` delegation is sound today because `unittest discover -s tests` collects
-`tests.test_schemas` (measured: 38 ids, vs 37 when the module is run directly).
-Nothing asserts that relationship, so narrowing the `discover` step — followed
-by a legitimate `gates.lock` recompute — would leave `docs` delegated to a step
-that no longer runs it. That check does not exist yet; this section records the
-gap rather than claiming it is closed.
+**Open item (F-A).** The digest pins the *bytes*, not the *relationship*. Neither side proves the
+other still covers the phase: narrowing the `discover` step and then recomputing `gates.lock`
+(which is a legitimate step, not a bypass) would leave `docs` delegated to a step that no longer runs
+`tests.test_schemas`, and nothing would report it. A second, closer drift surface: `docs` and the
+supplying step both run the *same* `tests/test_schemas.py` module, and `tests/` is not in
+`GATE_SCRIPT_FILES` — so an edit to that file moves both paths at once, without touching any digest.
+
+I have *not* asserted that coverage; I measured it (see below), which is weaker than checking it.
+That check does not exist yet, and this section records the gap rather than closing it.
+
+**How to re-measure (the command is part of the claim).** `discover` ids carry no `tests.` prefix,
+so compare by id, not by `set` of differently-prefixed names:
+
+```python
+import unittest
+l = unittest.defaultTestLoader
+def ids(x):
+    for t in x:
+        if isinstance(t, unittest.TestSuite):
+            yield from ids(t)
+        else:
+            yield t.id()
+direct = list(ids(l.loadTestsFromName('tests.test_schemas')))      # 37
+seen = [i for i in ids(l.discover('tests')) if 'test_schemas' in i]  # 37, module `test_schemas.`
+```
+
+Both paths collect **37** cases today: `make validate` runs them directly, and `ci.yml:46` runs them
+through `discover`. Matching count, different supply path — "who actually ran it" is decided by the
+workflow step, not by the module name.
 
 ## Tests that need an external environment
 
