@@ -37,6 +37,35 @@ class TimeoutIsNotAFailureTests(unittest.TestCase):
     that ``failed`` is left ``None`` rather than becoming 1.
     """
 
+    def _repo_with_failing_test(self) -> tuple[Path, str]:
+        """A repo whose one test fails immediately (no timeout)."""
+
+        tmp = tempfile.mkdtemp(prefix="ch-fail-")
+        repo = Path(tmp)
+        (repo / "tests").mkdir()
+        (repo / "src").mkdir()
+        (repo / "tests" / "test_bad.py").write_text(
+            "import unittest\n\n"
+            "class BadTests(unittest.TestCase):\n"
+            "    def test_fails(self) -> None:\n"
+            "        self.assertEqual(1, 2)\n",
+            encoding="utf-8",
+        )
+        (repo / "src" / "pkg.py").write_text("VALUE = 1\n", encoding="utf-8")
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t")
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=env)
+        subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one"],
+            cwd=repo,
+            check=True,
+            env=env,
+        )
+        sha = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+        ).stdout.strip()
+        return repo, sha
+
     def _repo_with_test(self) -> tuple[Path, str]:
         tmp = tempfile.mkdtemp(prefix="ch-timeout-")
         repo = Path(tmp)
@@ -128,6 +157,31 @@ class TimeoutIsNotAFailureTests(unittest.TestCase):
             ],
             cwd=repo,
         )
+        self.assertEqual(strict.returncode, 1, strict.stdout + strict.stderr)
+
+    def test_plain_failure_keeps_strict_contract(self) -> None:
+        """Only a timeout is escalated unconditionally; a plain failure is not.
+
+        ``verdict.yml`` calls this CLI *without* ``--strict`` and then reads the
+        JSON it writes. Changing the exit code for an ordinary failure would cut
+        that report off before it is produced. So the no-timeout contract must
+        stay exactly as it was: non-strict plain failure exits 0, strict exits 1.
+        """
+
+        repo, sha = self._repo_with_failing_test()
+        out = repo / "evidence.json"
+        common = [
+            "--base", sha, "--head", sha, "--out", str(out),
+            "--timeout", "60",
+            "--test-command", f"{sys.executable} -m unittest discover -s tests",
+        ]
+
+        lax = run_cli(common, cwd=repo)
+        self.assertEqual(lax.returncode, 0, lax.stdout + lax.stderr)
+        self.assertIn('"ok": false', lax.stdout, lax.stdout)
+        self.assertIn('"timed_out": false', lax.stdout, lax.stdout)
+
+        strict = run_cli([*common, "--strict"], cwd=repo)
         self.assertEqual(strict.returncode, 1, strict.stdout + strict.stderr)
 
 

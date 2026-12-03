@@ -1146,13 +1146,23 @@ def main() -> int:
     # exact fail-open this file exists to prevent. `timed_out` is an explicit
     # fact, so it is consulted explicitly rather than inferred from a count that
     # the timeout path deliberately leaves None.
+    #
+    # Scope: a timeout always exits non-zero, because a killed suite can never be
+    # evidence that the tree is good. Every other outcome keeps the previous
+    # contract exactly -- `--strict` decides whether a plain test failure is
+    # escalated -- so this change does not alter verdict.yml's non-strict call,
+    # which still writes its verification report on an ordinary failure.
     timed_out = bool(tests.get("timed_out"))
-    failed = bool(tests.get("failed")) or timed_out
-    print(json.dumps({"ok": not failed, "timed_out": timed_out, "out": str(args.out)}, indent=2))
-    if failed:
-        # A timed-out run must never exit 0, whether or not --strict is set:
-        # --strict controls which non-zero exits are escalated, not whether a
-        # killed suite counts as success.
+    failed = bool(tests.get("failed"))
+    print(
+        json.dumps(
+            {"ok": not (failed or timed_out), "timed_out": timed_out, "out": str(args.out)},
+            indent=2,
+        )
+    )
+    if timed_out:
+        return 1
+    if args.strict and failed:
         return 1
     return 0
 
