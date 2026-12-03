@@ -10,7 +10,14 @@ from typing import Any
 SCHEMA = "change-harness/verification-profile/v0.1"
 CADENCES = ("verify", "merge", "daily", "weekly")
 RISKS = ("R0", "R1", "R2", "R3", "C0")
-CEILINGS = ("R0", "R1", "R2", "R3")
+# `C0` is a ceiling value, not a loose label: a policy that files its
+# enforcement core under C0 hands R3-class changes to a verification profile,
+# and with R3 as the highest legal ceiling every one of them is refused with
+# "risk R3 exceeds autonomy ceiling R2". The authority for a C0 change does not
+# come from this ceiling anyway (`plan()` returns early with "C0 requires root
+# approval"), so allowing it here widens what a profile may *declare*, not what
+# it may approve.
+CEILINGS = ("R0", "R1", "R2", "R3", "C0")
 # The phases a profile can never hand to another job. Tests are the merge
 # authority; if a profile could declare them externally satisfied, the report
 # would pass with no test result at all. That is the one back door this field
@@ -92,7 +99,7 @@ class VerificationProfile:
                 if name not in self.phases:
                     raise ValueError(f"risk {risk} references unknown phase: {name}")
         if self.autonomy_ceiling not in CEILINGS:
-            raise ValueError("autonomy_ceiling must be R0-R3")
+            raise ValueError("autonomy_ceiling must be R0-R3 or C0")
         if not isinstance(self.externally_satisfied, tuple):
             raise ValueError("externally_satisfied must be a tuple of phase names")
         for name in self.externally_satisfied:
@@ -239,6 +246,12 @@ def plan(profile: VerificationProfile, cadence: str, risk: str) -> Plan:
         # no phase result can satisfy a C0 change.
         return Plan(cadence, risk, selected, (), (), True, "C0 requires root approval")
     if risk not in profile.risks:
+        if risk == "C0":
+            # A policy that classifies paths as C0 makes C0 reachable; a
+            # profile that never declared it must not crash the run. The
+            # escalation is unconditional, so the plan is blocked with the
+            # same reason as the early return above.
+            return Plan(cadence, risk, selected, (), (), True, "C0 requires root approval")
         raise ValueError(f"risk is not defined: {risk}")
     required = profile.risks[risk]
     missing = tuple(name for name in required if name not in selected)
