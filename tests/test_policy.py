@@ -65,13 +65,18 @@ class PolicyTests(unittest.TestCase):
         result = classify(["docs/ordinary.md"], load_policy(CHANGE_POLICY))
         self.assertEqual(result["risk"], "R0")
 
-    def test_change_truth_docs_never_land_in_an_ordinary_tier(self) -> None:
-        # The property is that this repository's own truth documents never sit
-        # in an ordinary tier: they are what an agent reads to decide what
-        # "done" means, so editing one must escalate. The label has moved from
-        # R3 to C0 (this repository's whole truth set is root-approved now).
-        # Asserting the letter pins the tier; asserting "not ordinary" pins the
-        # guarantee and survives the next tightening.
+    def test_change_truth_docs_are_r3(self) -> None:
+        # The name is kept even though the tier moved to C0. The trusted-tests
+        # producer runs base's tests against head's source, so a rename here
+        # shows up as `removed_test_ids` and is recorded as `failed: 1,
+        # passed: 0` by scripts/trusted_tests.py:1027 -- "the oracle shrank" --
+        # even when every test passed.
+        #
+        # The property under test is unchanged: this repository's own truth
+        # documents must never sit in an ordinary tier, because they are what an
+        # agent reads to decide what "done" means. Asserting `not ordinary`
+        # instead of the letter is what lets the tier move (R3 -> C0 here)
+        # without the guarantee moving with it.
         policy = load_policy(CHANGE_POLICY)
         ordinary = {"R0", "R1", "R2"}
         for path in ("README.md", "README.zh-CN.md", "docs/status.md", "docs/plan.json", "docs/roadmap.md", "docs/design/x.md", "docs/reviews/x.md"):

@@ -38,12 +38,9 @@ class RepositoryLayoutTests(unittest.TestCase):
         self.assertFalse((REPO / "tests" / "js").exists())
 
     def test_gate_paths_are_explicitly_pinned(self) -> None:
-        # #497 pinned gate code at an *explicit* R3 match rather than letting
-        # it fall to the default, and kept it inside GATE_SCRIPT_FILES so its
-        # integrity is digest-anchored. The explicit half is what matters; the
-        # tier is policy. `c0` no longer holds `gate/**`, so the tier here is
-        # the fail-closed default - which makes the explicit-match assertion
-        # the important one, not a stale letter.
+        # #497: this repository has no C0 tier; gate code is an explicit R3
+        # match rather than a default fallback, and stays inside the pinned
+        # GATE_SCRIPT_FILES set so its integrity is digest-anchored.
         policy = load_policy(POLICY)
         pinned = _gate_script_files()
         for path in ("gate/admission-tests/test_invariants.py", "gate/github/merge_pr.mjs"):
