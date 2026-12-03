@@ -482,6 +482,7 @@ class PreMergeStyleExemptionTests(unittest.TestCase):
             check=False,
         )
         return completed.returncode == 0
+
     def test_a_pinned_line_is_exempt(self) -> None:
         pinned = sorted(check_ledger.PRE_MERGE_STYLE_LINE_SHA256)
         self.assertTrue(pinned, "no lines pinned - the exemption would be inert")
@@ -535,8 +536,8 @@ class PreMergeStyleExemptionTests(unittest.TestCase):
             ).stdout
         except (OSError, subprocess.CalledProcessError):
             self.skipTest(
-                "no origin/ledger branch: run `git fetch origin ledger` to provide "
-                "the real ledger sample"
+                "origin/ledger exists but ledger/events.jsonl could not be read from "
+                "it; the sample moved or the branch was rewritten"
             )
         # Decode without newline translation: a line's exact bytes are what the
         # digest covers, so \r\n from the blob must be preserved if present.
