@@ -46,6 +46,8 @@ _ENV_ALLOWLIST = frozenset(
         "VIRTUAL_ENV",
         "UV_CACHE_DIR",
         "UV_INDEX_URL",
+        "DEPS_DIR",
+        "RUNNER_TEMP",
     }
 )
 
@@ -55,11 +57,21 @@ class ProfileRunError(RuntimeError):
 
 
 def _child_env() -> dict[str, str]:
-    return {
+    env = {
         key: value
         for key, value in os.environ.items()
         if key.upper() in _ENV_ALLOWLIST
     }
+    deps = env.get("DEPS_DIR", "").strip()
+    if deps:
+        existing = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = deps + (os.pathsep + existing if existing else "")
+    runner_temp = env.get("RUNNER_TEMP", "").strip()
+    if runner_temp:
+        uv_bin = Path(runner_temp) / "uv-tool" / "bin"
+        if uv_bin.is_dir():
+            env["PATH"] = str(uv_bin) + os.pathsep + env.get("PATH", "")
+    return env
 
 
 def _run_phase(command: str, timeout: int, root: Path) -> PhaseResult:
@@ -268,7 +280,26 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--report-out", type=Path)
     parser.add_argument("--tests-only", action="store_true")
     parser.add_argument("--trusted-tests-out", type=Path)
+    parser.add_argument(
+        "--print-summary",
+        action="store_true",
+        help="Print a unittest-style summary so ci_evidence.py can parse profile tests.",
+    )
     return parser
+
+
+def _print_test_summary(path: Path, passed: bool) -> None:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    collected = int(payload.get("collected", 0))
+    failed = int(payload.get("failed", 0))
+    skipped = int(payload.get("skipped", 0))
+    print(f"Ran {collected} tests in 0.000s")
+    if passed:
+        print(f"OK (skipped={skipped})" if skipped else "OK")
+        return
+    if failed == 0:
+        failed = 1
+    print(f"FAILED (failures={failed}, skipped={skipped})")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -284,6 +315,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 head=args.head,
                 trusted_tests_out=args.trusted_tests_out,
             )
+            if args.print_summary:
+                _print_test_summary(args.trusted_tests_out, bool(passed))
             print(
                 json.dumps(
                     {

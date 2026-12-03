@@ -51,6 +51,11 @@ on:
         required: false
         type: string
         default: ""
+      test_mode:
+        description: unittest runs the trusted unittest command; profile runs the verification profile tests phase and consumes its JUnit report.
+        required: false
+        type: string
+        default: unittest
     outputs:
       result:
         description: preflight result
@@ -194,9 +199,15 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           RISK_POLICY: ${{ inputs.risk_policy }}
+          TEST_MODE: ${{ inputs.test_mode }}
+          PROFILE: ${{ inputs.profile }}
         run: |
           set -euo pipefail
           POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
+          TEST_COMMAND="python3 -P -m unittest discover -s tests"
+          if [ "$TEST_MODE" = "profile" ]; then
+            TEST_COMMAND="python3 -P .change-harness/scripts/run_profile.py --tests-only --root . --profile $PROFILE --risk R1 --base $BASE --head $HEAD --trusted-tests-out $RUNNER_TEMP/raw-trusted-tests.json --print-summary"
+          fi
           # The verdict run hands its deps prefix to trusted_tests.py. The raw
           # run must see the same prefix, or the two measurements of one tree
           # differ by what was importable, not by what the pull request did.
@@ -211,7 +222,7 @@ jobs:
             --policy "$POLICY_FILE" \
             --out "$RUNNER_TEMP/evidence-raw.json" \
             --test-cwd . \
-            --test-command "python3 -P -m unittest discover -s tests" \
+            --test-command "$TEST_COMMAND" \
             --test-log "$RUNNER_TEMP/evidence-test.log" \
             --external-tests "${{ inputs.external_tests }}" \
             "${DEPS_ARGS[@]}" || true

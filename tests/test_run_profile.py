@@ -6,10 +6,12 @@ import importlib.util
 import io
 import contextlib
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from change_harness import cli
 
@@ -143,6 +145,64 @@ class RunProfileTests(unittest.TestCase):
         payload = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(payload["collected"], 2)
         self.assertEqual(payload["failed"], 0)
+
+    def test_tests_only_print_summary_is_unittest_parseable(self) -> None:
+        (self.root / ".junit.xml").write_text(
+            '<testsuite tests="2" failures="0" errors="0" skipped="0"></testsuite>',
+            encoding="utf-8",
+        )
+        self.profile.write_text(
+            json.dumps(
+                profile(
+                    f'"{sys.executable}" -c "pass"',
+                    risk="tests",
+                    junit=".junit.xml",
+                )
+            ),
+            encoding="utf-8",
+        )
+        out = self.root / "trusted.json"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = run_profile_module.main(
+                [
+                    "--root",
+                    str(self.root),
+                    "--profile",
+                    str(self.profile),
+                    "--base",
+                    "a" * 40,
+                    "--head",
+                    "b" * 40,
+                    "--tests-only",
+                    "--trusted-tests-out",
+                    str(out),
+                    "--print-summary",
+                ]
+            )
+        self.assertEqual(code, 0)
+        self.assertIn("Ran 2 tests", stdout.getvalue())
+        self.assertIn("OK", stdout.getvalue())
+
+    def test_child_env_carries_deps_and_uv_tool_paths(self) -> None:
+        deps = self.root / "deps"
+        uv_bin = self.root / "runner" / "uv-tool" / "bin"
+        deps.mkdir()
+        uv_bin.mkdir(parents=True)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "DEPS_DIR": str(deps),
+                "RUNNER_TEMP": str(self.root / "runner"),
+                "PATH": "base-path",
+                "SECRET_TOKEN": "must-not-pass",
+            },
+        ):
+            env = run_profile_module._child_env()
+        self.assertIn(str(deps), env["PYTHONPATH"])
+        self.assertTrue(env["PATH"].startswith(str(uv_bin) + os.pathsep))
+        self.assertNotIn("SECRET_TOKEN", env)
+
     def test_tests_phase_without_junit_declaration_is_refused(self) -> None:
         self.profile.write_text(
             json.dumps(profile(f'"{sys.executable}" -c "print(1)"', risk="tests")),
