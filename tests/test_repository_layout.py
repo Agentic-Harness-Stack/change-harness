@@ -46,10 +46,10 @@ class RepositoryLayoutTests(unittest.TestCase):
         for path in ("gate/admission-tests/test_invariants.py", "gate/github/merge_pr.mjs"):
             with self.subTest(path=path):
                 result = classify([path], policy)
-                self.assertEqual(result["risk"], "R3")
-                self.assertFalse(result["c0"])
                 self.assertEqual(result["matched_paths"], [path])
                 self.assertIn(path, pinned)
+                self.assertEqual(result["risk"], "C0")
+                self.assertTrue(result["c0"])
 
 
 if __name__ == "__main__":

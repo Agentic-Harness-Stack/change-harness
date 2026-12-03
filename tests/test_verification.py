@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness.verification import PhaseResult, evaluate, load_profile, plan
+from change_harness.verification import CEILINGS, PhaseResult, evaluate, load_profile, plan
 from change_harness.verify_profile import run_profile
 
 PROFILE = {
@@ -171,6 +171,10 @@ REPO_PROFILE = (
     Path(__file__).resolve().parent / "fixtures" / "profiles"
     / "change-harness.r1.fixture.json"
 )
+# The repository's real profile and policy, as a consumer would load them.
+REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_PROFILE_ACTUAL = REPO_ROOT / "profiles" / "change-harness.json"
+REPO_POLICY = REPO_ROOT / "policies" / "change-harness.policy.json"
 
 
 class RepositoryProfileR1Tests(unittest.TestCase):
@@ -311,6 +315,68 @@ class RepositoryProfileR1Tests(unittest.TestCase):
                 self.assertFalse(report["passed"])
                 self.assertTrue(report["blocked"])
                 self.assertEqual(report["missing"], ["docs", "static"])
+
+
+class RepositoryProfileFollowsItsPolicyTests(unittest.TestCase):
+    """The repository profile must be able to verify the risk its policy emits.
+
+    This is the failure that made #553's verdict red:
+
+        verification plan is blocked: risk R3 exceeds autonomy ceiling R2
+
+    Two separate properties, both read from the repository's own files:
+
+    1. every risk above R0 that the profile *declares phases for* must be
+       plannable - declaring "R3 needs static+docs+tests" and then refusing
+       every R3 change is a self-contradiction, and it is what happened;
+    2. C0 must be nameable as a ceiling, because a policy that emits C0 makes
+       it reachable and a ceiling set that cannot express it rejects the
+       profile describing such a policy.
+
+    Deliberately NOT written as "plan every risk the policy currently emits":
+    this policy emits R1/R2/C0, never R3, so that form passed with the ceiling
+    back at R2 and proved nothing. Verified by mutation (see the PR body).
+    """
+
+    def setUp(self) -> None:
+        self.profile = load_profile(REPO_PROFILE_ACTUAL)
+
+    def test_every_declared_risk_is_plannable(self) -> None:
+        declared = [risk for risk in self.profile.risks if risk != "C0"]
+        self.assertIn("R3", declared, "precondition: the profile declares R3 phases")
+        for risk in declared:
+            with self.subTest(risk=risk):
+                planned = plan(self.profile, "verify", risk)
+                self.assertFalse(
+                    planned.blocked,
+                    f"profile declares phases for {risk} but refuses to plan it: {planned.reason}",
+                )
+                self.assertTrue(planned.ok)
+
+    def test_ceiling_admits_every_declared_risk(self) -> None:
+        # The ceiling is the one field that can make the declarations above
+        # unreachable, so it is asserted directly rather than inferred from
+        # whatever the policy happens to emit today.
+        from change_harness.verification import _RISK_RANK
+
+        ceiling = self.profile.autonomy_ceiling
+        self.assertIn(ceiling, CEILINGS)
+        for risk in ("R1", "R2", "R3"):
+            with self.subTest(risk=risk):
+                self.assertGreaterEqual(
+                    _RISK_RANK[ceiling],
+                    _RISK_RANK[risk],
+                    f"autonomy_ceiling {ceiling} is below declared risk {risk}",
+                )
+
+    def test_ceiling_set_can_name_c0(self) -> None:
+        self.assertIn("C0", CEILINGS)
+
+    def test_c0_is_still_root_blocked_not_planned(self) -> None:
+        planned = plan(self.profile, "verify", "C0")
+        self.assertTrue(planned.blocked)
+        self.assertEqual(planned.required, ())
+        self.assertIn("root approval", planned.reason)
 
 
 class VerifyProfilePlaceholderSweepTests(unittest.TestCase):

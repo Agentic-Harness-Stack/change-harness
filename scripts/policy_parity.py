@@ -104,6 +104,74 @@ def load_corpus(path: Path | str) -> dict[str, Any]:
     return corpus
 
 
+_C0_PATTERN_KEYS = ("c0", "protected_paths", "truth_paths")
+
+
+def c0_patterns(policy: dict[str, Any]) -> list[str]:
+    """Every pattern the policy files under C0, in declaration order.
+
+    Mirrors ``change_harness.policy._c0_patterns``; duplicated on purpose so a
+    change to that private helper cannot make the corpus's own coverage check
+    quietly stop looking at a key.
+    """
+    patterns: list[str] = []
+    for key in _C0_PATTERN_KEYS:
+        value = policy.get(key) or []
+        if isinstance(value, (list, tuple)):
+            patterns.extend(str(item) for item in value)
+    return patterns
+
+
+def sample_path(pattern: str) -> str | None:
+    """A concrete path the C0 glob matches, or ``None`` when none can be built.
+
+    `**` becomes one directory, a single `*` becomes one extra character and a
+    trailing `/` becomes a prefix, which is how the classifier reads a bare
+    directory entry. An extension is kept so `**/*.md` samples a `.md` file.
+    """
+    text = pattern.strip()
+    if not text:
+        return None
+    text = text.rstrip("/") + "/**" if text.endswith("/") else text
+    out: list[str] = []
+    depth = 0
+    index = 0
+    while index < len(text):
+        if text.startswith("**/", index):
+            out.append(f"s{depth}")
+            depth += 1
+            index += 3
+            continue
+        if text.startswith("**", index):
+            out.append(f"s{depth}")
+            depth += 1
+            index += 2
+            continue
+        if text[index] == "*":
+            out.append("x")
+            index += 1
+            continue
+        out.append(text[index])
+        index += 1
+    sample = "".join(out)
+    return sample or None
+
+
+def matched_by(path: str, patterns: list[str]) -> list[str]:
+    """The patterns that name ``path``.
+
+    This is the rule level, not the outcome level. It deliberately does NOT
+    call ``classify``: "the path is C0" is not evidence that the C0 entry is
+    what made it C0. This repository's policy sets ``default_risk`` to C0, so a
+    path whose explicit entry was deleted classifies C0 anyway, by falling
+    through to the fail-closed default - a check built on the outcome would
+    report every demotion as healthy.
+    """
+    from change_harness.policy import _matches
+
+    return [pattern for pattern in patterns if _matches(path, [pattern])]
+
+
 def observe(paths: list[str], policy: dict[str, Any]) -> dict[str, Any]:
     result = classify(paths, policy)
     matched = list(result["matched_paths"])

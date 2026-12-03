@@ -155,8 +155,8 @@ class PolicyBoundaryTests(unittest.TestCase):
 
         self.assertEqual(decision["matched_paths"], [path])
         if POLICY.name == "change-harness.policy.json":
-            self.assertEqual(decision["risk"], "R3")
-            self.assertFalse(decision["c0"])
+            self.assertEqual(decision["risk"], "C0")
+            self.assertTrue(decision["c0"])
 
 
 class C0VerificationTests(unittest.TestCase):
