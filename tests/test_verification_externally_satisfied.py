@@ -55,7 +55,10 @@ THREE_PHASE_PROFILE = {
         "merge": ["static", "docs", "tests"],
     },
     "risks": {
-        "R0": ["docs"],
+        # R0 requires ``static`` + ``docs`` so that declaring ``docs``
+        # externally satisfied still leaves ``static`` to verify locally
+        # (r99). The shipped profile uses the same shape.
+        "R0": ["static", "docs"],
         "R1": ["tests"],
         "R2": ["static", "docs", "tests"],
         "R3": ["static", "docs", "tests"],
@@ -72,16 +75,23 @@ def load(document: dict) -> VerificationProfile:
         return load_profile(path)
 
 
-def declared(*names: str) -> dict:
+def declared(*names: str, r0: list[str] | None = None) -> dict:
     """A raw profile document; callers pass it to ``load_profile``.
 
     ``maxItems: 1`` in the schema is enforced by the JSON Schema, not by
     ``load_profile``: the loader accepts any set, and these tests need two
     phases to model the shipped R0/R2/R3 shape. ``SchemaAcceptanceTests``
     pins the cap.
+
+    ``r0`` overrides R0's required set. r99 made it illegal for a risk to
+    have every required phase delegated, so a test that declares ``docs``
+    must also give R0 a local phase (``static``) to stay a legal profile --
+    which is exactly what the shipped profile does.
     """
     document = json.loads(json.dumps(THREE_PHASE_PROFILE))
     document["externally_satisfied"] = list(names)
+    if r0 is not None:
+        document["risks"]["R0"] = list(r0)
     return document
 
 
@@ -119,41 +129,56 @@ class ShippedProfileDeclaresTheSupply(unittest.TestCase):
         self.assertEqual(report["missing"], [])
         self.assertTrue(report["passed"])
 
-    def test_shipped_profile_r0_keeps_the_ceiling(self) -> None:
-        # R0 is blocked for a different reason (ceiling), not a missing phase.
+    def test_shipped_profile_r0_still_needs_static(self) -> None:
+        # r99: R0 is ``static`` + ``docs``, so delegating ``docs`` leaves
+        # ``static`` local. Before r99 R0 was ``docs`` alone, and delegating it
+        # made R0 pass on zero evidence (Bishop B1 on PR #556).
         planned = plan(self.profile, "verify", "R0")
         report = evaluate(self.profile, planned, {"tests": PhaseResult("tests", True)})
 
+        self.assertEqual(report["missing"], ["static"])
+        self.assertFalse(report["passed"], "R0 must not pass on zero evidence")
+
+    def test_shipped_profile_r0_passes_once_static_is_reported(self) -> None:
+        planned = plan(self.profile, "verify", "R0")
+        report = evaluate(
+            self.profile, planned, {"static": PhaseResult("static", True)}
+        )
+
         self.assertEqual(report["missing"], [])
+        self.assertTrue(report["passed"])
 
 
 class ExternallySatisfiedEvaluationTests(unittest.TestCase):
     """Declaring phases external closes the supply gap for R0/R2, and only that."""
 
-    def test_r2_passes_when_static_and_docs_are_declared_external(self) -> None:
-        profile = load(declared("static", "docs"))
+    def test_r2_keeps_static_local_when_only_docs_is_declared(self) -> None:
+        # R2 requires static+docs+tests; declaring only ``docs`` external
+        # leaves static local, and a missing static result is still red.
+        profile = load(declared("docs"))
         planned = plan(profile, "verify", "R2")
 
         report = evaluate(profile, planned, {"tests": PhaseResult("tests", True)})
 
-        self.assertEqual(report["missing"], [])
-        self.assertEqual(report["failed"], [])
-        self.assertEqual(report["externally_satisfied"], ["docs", "static"])
-        self.assertTrue(report["passed"])
+        self.assertEqual(report["missing"], ["static"])
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["externally_satisfied"], ["docs"])
 
-    def test_r0_passes_when_docs_is_declared_external(self) -> None:
-        profile = load(declared("docs"))
-        planned = plan(profile, "verify", "R0")
-
-        report = evaluate(profile, planned, {"tests": PhaseResult("tests", True)})
-
-        self.assertTrue(report["passed"])
-        self.assertEqual(report["missing"], [])
+    def test_r0_cannot_be_declared_away_entirely(self) -> None:
+        # r99 (Bishop B1 on PR #556): R0 in this synthetic profile requires only
+        # ``docs``. Declaring that the one required phase is external leaves
+        # R0 with an empty authority set, and ``evaluate`` then reports
+        # ``passed: true`` with no evidence. The loader refuses the profile.
+        # The previous version of this test asserted the opposite -- that is
+        # exactly the hole this round closed.
+        with self.assertRaises(ValueError) as caught:
+            load(declared("docs", r0=["docs"]))
+        self.assertIn("R0", str(caught.exception))
 
     def test_r3_keeps_the_ceiling_block_even_when_phases_are_external(self) -> None:
-        # The declaration answers "who ran static/docs", not "may an R3 change
+        # The declaration answers "who ran docs", not "may an R3 change
         # merge". A ceiling is an autonomy decision and must survive.
-        profile = load(declared("static", "docs"))
+        profile = load(declared("docs"))
         planned = plan(profile, "verify", "R3")
 
         self.assertTrue(planned.blocked)
@@ -162,10 +187,10 @@ class ExternallySatisfiedEvaluationTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         self.assertTrue(report["blocked"])
         self.assertIn("autonomy ceiling", report["reason"])
-        self.assertEqual(report["missing"], [])
+        self.assertEqual(report["missing"], ["static"])
 
     def test_failed_tests_fail_every_risk_even_with_external_phases(self) -> None:
-        profile = load(declared("static", "docs"))
+        profile = load(declared("docs"))
         failing = {"tests": PhaseResult("tests", False, "suite failed")}
 
         for risk in ("R0", "R1", "R2"):
@@ -178,7 +203,7 @@ class ExternallySatisfiedEvaluationTests(unittest.TestCase):
     def test_external_phase_that_ran_and_failed_still_fails_the_report(self) -> None:
         # "Externally satisfied" excuses a phase that has no result here. It
         # never excuses a red result that this evaluator was given.
-        profile = load(declared("static", "docs"))
+        profile = load(declared("docs"))
         planned = plan(profile, "verify", "R2")
 
         report = evaluate(
@@ -265,6 +290,35 @@ class TestsPhaseCanNeverBeExternalTests(unittest.TestCase):
         with self.assertRaises(ValueError) as caught:
             load(declared("nope"))
         self.assertIn("nope", str(caught.exception))
+
+    def test_a_risk_fully_delegated_away_is_refused_at_load(self) -> None:
+        # Bishop B1 (r99): if every phase a risk requires is external, the
+        # report has nothing left to verify and comes out passed with zero
+        # evidence. That is not a delegation, it is an empty risk class. The
+        # loader must refuse it rather than let ``evaluate`` rubber-stamp it.
+        # Model it with R0 = ["docs"] (the shape PR #556 first shipped).
+        with self.assertRaises(ValueError) as caught:
+            load(declared("docs", r0=["docs"]))
+        self.assertIn("R0", str(caught.exception))
+
+    def test_a_risk_with_remaining_local_phases_is_allowed(self) -> None:
+        # Negative control for the rule above: R2/R3 still require ``tests``
+        # and ``static`` locally, so declaring ``docs`` stays legal.
+        profile = load(declared("docs"))
+        self.assertEqual(profile.externally_satisfied, ("docs",))
+
+    def test_the_shipped_profile_keeps_a_local_phase_for_every_risk(self) -> None:
+        # The real profile must survive the new rule: the whole point is that
+        # no risk class is left with nothing to verify.
+        profile = load_profile(REPO_PROFILE)
+        for risk, required in profile.risks.items():
+            with self.subTest(risk=risk):
+                local = set(required) - set(profile.externally_satisfied)
+                self.assertTrue(
+                    local,
+                    f"{risk} would be verified by nothing: every required phase "
+                    "is declared externally satisfied",
+                )
 
 
 class SchemaAcceptanceTests(unittest.TestCase):
@@ -400,11 +454,16 @@ class ReportBuilderAndVerifierTests(unittest.TestCase):
     """
 
     def test_report_omits_declared_phases_and_still_validates(self) -> None:
+        # r99: declare ``docs`` external on a profile whose R0/R2 still require
+        # ``static``. The builder omits ``docs`` from phase_results and the
+        # verifier must not complain about the omission; it may (and does)
+        # complain that the report did not pass, because ``static`` is missing.
+        # The assertion below isolates "no complaint about ``docs``".
         vr = _report_module()
         with tempfile.TemporaryDirectory() as tmp:
             profile_path = Path(tmp) / "profile.json"
             profile_path.write_text(
-                json.dumps(declared("static", "docs"), indent=2) + "\n",
+                json.dumps(declared("docs"), indent=2) + "\n",
                 encoding="utf-8",
             )
             trusted_path = Path(tmp) / "trusted.json"
@@ -421,8 +480,12 @@ class ReportBuilderAndVerifierTests(unittest.TestCase):
             )
             profile = load_profile(profile_path)
 
-        self.assertEqual(report["externally_satisfied"], ["docs", "static"])
-        self.assertEqual(report["missing"], [])
+        self.assertEqual(report["externally_satisfied"], ["docs"])
+        # ``static`` stays local under r99's rule (no risk may be fully
+        # delegated) so the builder reports it missing when nothing supplies
+        # it. The verifier accepts the report's own ``missing`` list, and it
+        # must never raise "missing phase result: docs" for the delegated one.
+        self.assertEqual(report["missing"], ["static"])
         errors = vr.validate_report(
             report,
             profile=profile,
@@ -433,7 +496,14 @@ class ReportBuilderAndVerifierTests(unittest.TestCase):
             tree="t" * 40,
             artifact_digest="sha256:" + "c" * 64,
         )
-        self.assertEqual(errors, [])
+        self.assertFalse(
+            any("docs" in error for error in errors),
+            f"verifier demanded the delegated phase: {errors}",
+        )
+        self.assertTrue(
+            any("missing phase result: static" in error for error in errors),
+            errors,
+        )
 
     def test_verifier_still_demands_an_undeclared_required_phase(self) -> None:
         # Negative control: the skip above is limited to declared names. A
@@ -487,7 +557,7 @@ class ReportBuilderAndVerifierTests(unittest.TestCase):
             digests = []
             for name, document in (
                 ("strict", THREE_PHASE_PROFILE),
-                ("declared", declared("static", "docs")),
+                ("declared", declared("docs")),
             ):
                 path = Path(tmp) / f"{name}.json"
                 path.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
@@ -523,23 +593,33 @@ class ReportBuilderAndVerifierTests(unittest.TestCase):
             )
             profile = load_profile(profile_path)
 
-        # The builder omits ``docs`` and the verifier accepts the omission.
+        # The builder omits ``docs``. R0 still needs ``static`` (r99), so the
+        # report is honestly ``missing: ["static"]``. The point of this test
+        # is the wrong result for a delegated phase, so force everything else
+        # green and only then forge a red ``docs``.
         self.assertEqual(report["externally_satisfied"], ["docs"])
-        self.assertTrue(report["passed"])
-        errors = vr.validate_report(
-            report,
-            profile=profile,
-            cadence="verify",
-            risk="R0",
-            base="a" * 40,
-            head="b" * 40,
-            tree="t" * 40,
-            artifact_digest="sha256:" + "c" * 64,
+        self.assertEqual(report["missing"], ["static"])
+        clean = json.loads(json.dumps(report))
+        clean["missing"] = []
+        clean["failed"] = []
+        clean["passed"] = True
+        clean["phase_results"]["static"] = {"passed": True, "detail": ""}
+        self.assertEqual(
+            vr.validate_report(
+                clean,
+                profile=profile,
+                cadence="verify",
+                risk="R0",
+                base="a" * 40,
+                head="b" * 40,
+                tree="t" * 40,
+                artifact_digest="sha256:" + "c" * 64,
+            ),
+            [],
         )
-        self.assertEqual(errors, [])
 
         # Forge a red result for the externally satisfied phase.
-        forged = json.loads(json.dumps(report))
+        forged = json.loads(json.dumps(clean))
         forged["phase_results"]["docs"] = {"passed": False, "detail": "forged"}
         errors = vr.validate_report(
             forged,
