@@ -695,8 +695,19 @@ jobs:
           # the publisher signs the same artefact the verifier saw. Skipping them
           # because the verdict is red would make the red verdict the unsigned one,
           # and nobody could tell a real failure from a tampered one.
-          case "${evidence_status}:$(jq -r '.conclusion // empty' "$RUNNER_TEMP/report.json")" in
-            0:success) ;;
+          # trusted_evidence.py writes --out-report only when it rejects: on success
+          # the record is evidence.json, and the success report is produced by
+          # `ch verify --report-out` in the next step. jq on a missing file printed
+          # nothing, so every accepted change landed in `0:*` and was refused
+          # (#535; Zeren #271 at 7b27f62, verdict run 47039011450: "succeeded but
+          # the report is not a success"). A missing report on exit 0 is the
+          # success shape; a present one must say success.
+          report_conclusion=none
+          if [ -f "$RUNNER_TEMP/report.json" ]; then
+            report_conclusion="$(jq -r '.conclusion // empty' "$RUNNER_TEMP/report.json")"
+          fi
+          case "${evidence_status}:${report_conclusion}" in
+            0:none|0:success) ;;
             0:*)
               echo "evidence script succeeded but the report is not a success; refusing" >&2
               exit 1
