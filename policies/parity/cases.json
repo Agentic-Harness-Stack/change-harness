@@ -385,13 +385,13 @@
     },
     {
       "id": "r3-src",
-      "description": "Trust-root source files are R3 under this repository's self-restraint policy.",
+      "description": "The enforcement core classifies C0 under this repository's own policy, so a change to it escalates instead of being risk-restrained.",
       "paths": [
         "src/change_harness/policy.py"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -400,13 +400,13 @@
     },
     {
       "id": "r3-windows-src",
-      "description": "Windows-separated source paths normalize and remain R3.",
+      "description": "Windows-separated enforcement-core paths normalize and classify C0.",
       "paths": [
         ".\\src\\change_harness\\policy.py"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -490,14 +490,14 @@
     },
     {
       "id": "r3-precedence-mixed",
-      "description": "The strictest R3 path wins over an R0 docs path and only R3 matches are reported.",
+      "description": "An R0 docs path cannot outrank an enforcement-core C0 path; the strictest class wins and only the C0 match is reported.",
       "paths": [
         "docs/guide/intro.md",
         "src/change_harness/policy.py"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -591,9 +591,9 @@
     },
     {
       "id": "rename-old-src",
-      "description": "With --no-renames, an unmatched new path still forces a fail-closed C0 via the default.",
+      "description": "With --no-renames, an unmatched new path still forces a fail-closed C0 via the default even when the paired path is an ordinary R2 module.",
       "paths": [
-        "src/change_harness/policy.py",
+        "src/change_harness/cli.py",
         "lib/policy.py"
       ],
       "expected": {
@@ -601,6 +601,126 @@
         "c0": true,
         "match": false,
         "matched_paths": []
+      }
+    },
+    {
+      "id": "c0-admission",
+      "description": "Enforcement core admission.py classifies C0 under this repository's policy.",
+      "paths": [
+        "src/change_harness/admission.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/admission.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-attestation",
+      "description": "Enforcement core attestation.py classifies C0 under this repository's policy.",
+      "paths": [
+        "src/change_harness/attestation.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/attestation.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-merge-queue",
+      "description": "Enforcement core merge_queue.py classifies C0 under this repository's policy.",
+      "paths": [
+        "src/change_harness/merge_queue.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/merge_queue.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-permit",
+      "description": "Enforcement core permit.py classifies C0 under this repository's policy.",
+      "paths": [
+        "src/change_harness/permit.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/permit.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-receipt",
+      "description": "Enforcement core receipt.py classifies C0 under this repository's policy.",
+      "paths": [
+        "src/change_harness/receipt.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/receipt.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-registry",
+      "description": "Enforcement core registry.py classifies C0 under this repository's policy.",
+      "paths": [
+        "src/change_harness/registry.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/registry.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-signature",
+      "description": "Enforcement core signature.py classifies C0 under this repository's policy.",
+      "paths": [
+        "src/change_harness/signature.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/signature.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-verify",
+      "description": "Enforcement core verify.py classifies C0 under this repository's policy.",
+      "paths": [
+        "src/change_harness/verify.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/verify.py"
+        ]
       }
     }
   ]

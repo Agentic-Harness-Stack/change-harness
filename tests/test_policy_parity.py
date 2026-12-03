@@ -82,6 +82,21 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(report["failed"], 0)
         self.assertEqual(report["passed"], report["cases"])
 
+    def test_every_c0_path_in_the_policy_has_a_case(self) -> None:
+        """The corpus must exercise every C0 path this repository's policy names.
+
+        Moving a module back to `r3` fails `test_policy.py`, but dropping the
+        corpus case that covers it used to fail nothing: the corpus would keep
+        its `C0` category through the other modules and the deleted case would
+        simply stop being run. Measured before adding this test — removing
+        `c0-signature` from `policies/parity/cases.json` left the suite at
+        `31 passed`. This assertion is what makes that removal visible.
+        """
+        corpus = self.module.load_corpus(CASES)
+        covered = {path for case in corpus["cases"] for path in case["paths"]}
+        missing = [path for path in self.policy["c0"] if path not in covered]
+        self.assertEqual(missing, [], "C0 paths with no parity case: %r" % (missing,))
+
 
 class MismatchTests(unittest.TestCase):
     def setUp(self) -> None:

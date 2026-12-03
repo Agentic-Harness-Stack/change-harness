@@ -4,17 +4,7 @@
   "autonomy": "R3-unrestricted",
   "risk_ceiling": "R3",
   "default_risk": "C0",
-  "c0": [],
-  "r3": [
-    "README.md",
-    "docs/design/**",
-    "docs/plan.json",
-    "docs/reviews/**",
-    "docs/roadmap.md",
-    "docs/status.md",
-    "gate/**",
-    "root/**",
-    "spec/**",
+  "c0": [
     "src/change_harness/admission.py",
     "src/change_harness/attestation.py",
     "src/change_harness/merge_queue.py",
@@ -24,6 +14,17 @@
     "src/change_harness/registry.py",
     "src/change_harness/signature.py",
     "src/change_harness/verify.py"
+  ],
+  "r3": [
+    "README.md",
+    "docs/design/**",
+    "docs/plan.json",
+    "docs/reviews/**",
+    "docs/roadmap.md",
+    "docs/status.md",
+    "gate/**",
+    "root/**",
+    "spec/**"
   ],
   "r2": [
     "**/*.pth",
