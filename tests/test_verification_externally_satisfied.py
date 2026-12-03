@@ -85,36 +85,46 @@ def declared(*names: str) -> dict:
     return document
 
 
-class ShippedProfileStructuralRedTests(unittest.TestCase):
-    """The P0 itself: R0/R2/R3 are red when only ``tests`` is supplied.
+class ShippedProfileDeclaresTheSupply(unittest.TestCase):
+    """The shipped profile names the phase another job covers: `docs`.
 
-    These run against the real shipped profile, not a synthetic one, so they
-    fail for the same reason the live CI check fails. They stay red on the
-    default (undeclared) profile by design: the default must not change.
+    r96 introduced `externally_satisfied`, and r98 turned it on for the real
+    profile -- verdict.yml never runs `make validate`, so no report it builds
+    can carry a `docs` result and every PR used to come out blocked with
+    "missing phase result: docs". `static` is deliberately NOT declared:
+    the same job derives it from `compileall`, so it must still be reported.
     """
 
     def setUp(self) -> None:
         self.profile = load_profile(REPO_PROFILE)
 
-    def test_shipped_profile_r2_is_red_with_only_tests(self) -> None:
+    def test_shipped_profile_declares_only_docs(self) -> None:
+        self.assertEqual(self.profile.externally_satisfied, ("docs",))
+
+    def test_shipped_profile_r2_still_needs_static(self) -> None:
         planned = plan(self.profile, "verify", "R2")
         report = evaluate(self.profile, planned, {"tests": PhaseResult("tests", True)})
 
-        self.assertEqual(report["missing"], ["docs", "static"])
-        self.assertFalse(report["passed"])
+        self.assertEqual(report["missing"], ["static"])
+        self.assertFalse(report["passed"], "compileall must still be reported")
 
-    def test_shipped_profile_r0_is_red_with_only_tests(self) -> None:
+    def test_shipped_profile_r2_passes_once_static_is_reported(self) -> None:
+        planned = plan(self.profile, "verify", "R2")
+        report = evaluate(
+            self.profile,
+            planned,
+            {"tests": PhaseResult("tests", True), "static": PhaseResult("static", True)},
+        )
+
+        self.assertEqual(report["missing"], [])
+        self.assertTrue(report["passed"])
+
+    def test_shipped_profile_r0_keeps_the_ceiling(self) -> None:
+        # R0 is blocked for a different reason (ceiling), not a missing phase.
         planned = plan(self.profile, "verify", "R0")
         report = evaluate(self.profile, planned, {"tests": PhaseResult("tests", True)})
 
-        self.assertEqual(report["missing"], ["docs"])
-        self.assertFalse(report["passed"])
-
-    def test_shipped_profile_does_not_declare_any_phase_as_external(self) -> None:
-        # Turning the declaration on for the shipped profile is a separate,
-        # reviewed change. Until then the gate above stays red, which is the
-        # honest state: the supply gap has not been closed in CI yet.
-        self.assertEqual(self.profile.externally_satisfied, ())
+        self.assertEqual(report["missing"], [])
 
 
 class ExternallySatisfiedEvaluationTests(unittest.TestCase):
