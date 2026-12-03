@@ -1,6 +1,7 @@
 # ADR 0024 — A phase the gate cannot run must be declared externally satisfied; the verdict never executes it
 
 - Status: Accepted (2026-12-04, after #556 landed at `fcd75c3`; re-verified against `main` at `413b09e`)
+- Amended by: ADR 0024-rev-1
 - Date: 2026-12-04
 - Supersedes: none
 - Related: ADR 0005 (human-minimal operating policy), ADR 0016 (structural skips), ADR 0022 (do not gate the ruler), issue ticket `2026-12-04-r96-p0-verdict-phase-supply`, PR #556 / #557 / #558

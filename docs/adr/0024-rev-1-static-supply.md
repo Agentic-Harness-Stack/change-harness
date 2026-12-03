@@ -1,6 +1,7 @@
 # ADR 0024-rev-1 — `static` is not "already produced by the same job"; the verdict never ran it
 
 - Status: Accepted (as a revision of an Accepted ADR 0024), 2026-12-04 — partially implemented; see "Verification against 413b09e" at the end for what shipped and what did not
+- Amends: ADR 0024
 - Date: 2026-12-04 (04:37 first draft; 04:56 adds D8.6 R0 exception + ruleset evidence + line-number corrections; re-verified against `413b09e` after #556/#557/#558 landed)
 - Supersedes: none — this file **amends** `0024-verdict-phase-supply-is-explicit.md` in place per D8; ADR 0024 is not withdrawn.
 - Related: ADR 0024 (D2/D3), ADR 0005 (human-minimal operating policy), ADR 0002 (agent-native authority: "opening R1-R3 requires … independent test evidence"), ADR 0016 (structural skips), ADR 0022 (do not gate the ruler), issue ticket `2026-12-04-r96-p0-verdict-phase-supply`, PR #556 / #557 / #558 (all landed)
@@ -154,7 +155,7 @@ externally_satisfied = {"static": {...}, "docs": {...}}  ->  LOAD FAIL
 
 Two measured facts make that message appear, and neither is a defect in the guard's *intent*:
 
-1. **Mainline `R0` is `["docs"]`** (`git show 92aba10:profiles/change-harness.json`). §555's guard lives in `VerificationProfile.__post_init__` (`src/change_harness/verification.py` on that branch, the `if names and not (set(names) - external)` arm). With `docs` declared external, R0's entire required set is external, so the arm fires.
+1. **Mainline `R0` is `["docs"]`** (`git show 92aba10:profiles/change-harness.json`). #555's guard lives in `VerificationProfile.__post_init__` (`src/change_harness/verification.py` on that branch, the `if names and not (set(names) - external)` arm). With `docs` declared external, R0's entire required set is external, so the arm fires.
 2. **R0 never reaches `evaluate()`.** The report step is gated on the three risks that build a report:
 
    `verdict.yml:256-257`
@@ -190,13 +191,13 @@ Two measured facts make that message appear, and neither is a defect in the guar
 
 **Decision.** The guard applies to risks that build a report. R0 is excluded from the "required set fully external" refusal:
 
-- **R1/R2/R3: unchanged, still refused.** If `R2 = ["static","docs","tests"]` and two of those are external while `tests` is not, that is fine (a real authority remains). If every required phase of an R2/R3 is external, the profile is refused — that is the hole §555 closed and it stays closed. `tests` remains non-delegatable regardless (the `NEVER_EXTERNAL` arm, unchanged).
+- **R1/R2/R3: unchanged, still refused.** If `R2 = ["static","docs","tests"]` and two of those are external while `tests` is not, that is fine (a real authority remains). If every required phase of an R2/R3 is external, the profile is refused — that is the hole #555 closed and it stays closed. `tests` remains non-delegatable regardless (the `NEVER_EXTERNAL` arm, unchanged).
 - **R0: loads.** A profile that delegates `docs`/`static` for R0 loads even though R0's required set is then fully external. This is not a weakening of the merge authority: R0's merge is decided by `verdict.yml:776-777`, not by a report.
 - **An empty required set stays refused when a delegation claim is present** (the `not names and external` arm) — that is a self-contradicting profile, not an R0 carve-out.
 
 **Why this is not a loophole, stated plainly.** The only thing the exemption buys is that a risk which *does not consult phase results* may declare its phases supplied elsewhere. It does not buy an R2/R3 pass: those risks still need a report, a report is only built when `verdict.yml:257` is true, and the report's `passed` requires every required-but-not-external phase to have a passing result. The exemption is scoped by the same condition that scopes the risk's authority — **if the scope were widened to R1-R3, that would be the vulnerability**, and the test below exists to prevent exactly that.
 
-**Tests the implementing PR must add** (the §555 guard had **zero** coverage at 92aba10 — `git grep "nothing would be verified" -- tests/` on `origin/fix/profile-phase-supply-declared` exited 1; **at 413b09e it is covered**, see the note after the table):
+**Tests the implementing PR must add** (the #555 guard had **zero** coverage at 92aba10 — `git grep "nothing would be verified" -- tests/` on `origin/fix/profile-phase-supply-declared` exited 1; **at 413b09e it is covered**, see the note after the table):
 
 | # | Shape | Expected |
 |---|---|---|
