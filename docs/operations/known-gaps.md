@@ -91,6 +91,101 @@ Until this is written down, a red verdict that names `cosign` cannot be
 distinguished from a red verdict for any other reason by anyone reading the
 check alone.
 
+## 4. The package needs Python 3.11+, and nothing says so
+
+`pyproject.toml` declares `requires-python = ">=3.12"`, which governs
+installation. It does not govern anything that runs `change_harness` from source
+with `PYTHONPATH=src`, and that is how several jobs run it.
+
+Those jobs still cannot run below 3.11, because the code uses a standard-library
+name that only exists from 3.11:
+
+```
+$ git grep -c "from datetime import UTC" origin/main -- "*.py" | wc -l
+50
+```
+
+`datetime.UTC` is new in 3.11. On 3.10 the import fails before any code in the
+module runs:
+
+```
+$ UV_PYTHON_PREFERENCE=only-managed uv python install 3.10
+$ PYTHONPATH=src uv run --python 3.10 python -c 'import change_harness.ledger'
+ImportError: cannot import name 'UTC' from 'datetime'
+```
+
+Measured on 2026-12-03 at `origin/main` = `34a405d`, with every module under
+`src/change_harness` imported separately:
+
+| interpreter | OK | FAIL | total |
+|---|---|---|---|
+| 3.10.22 | 24 | **17** | 41 |
+| 3.12.10 | 41 | 0 | 41 |
+
+The seventeen that fail on 3.10:
+
+```
+admission            attestation          audit                cli
+grants               keyless              ledger               merge_queue
+permit               policy               registry             report
+reviewers            root_approval        root_approval_upload
+verification_report  verify
+```
+
+All seventeen fail with the same error, `ImportError: cannot import name 'UTC'
+from 'datetime'`. The twenty-four that pass are the ones whose import chain never
+reaches a `datetime.UTC` reference.
+
+This is not a handful of modules with a stray import. `cli` is on the list, so on
+3.10 the `ch` command does not start at all; `admission`, `policy` and `verify`
+are on it too, so nothing that decides anything runs. The package needs 3.11 or
+newer as a whole.
+
+### Why it has not failed yet
+
+Both places that run it happen to satisfy the floor:
+
+- the self-hosted runners ship a `python3` newer than 3.11;
+- `ubuntu-latest` points at 24.04, whose system Python is 3.12.
+
+Nothing enforced either. `evidence.yml` and `policy-shadow.yml` had no
+`setup-python` step at all until #542 added one to each. `ci.yml`'s
+`ledger-integrity` still has none and relies on whatever the runner provides.
+
+So `ledger-integrity` passes today because its machine happens to be new enough,
+not because anything asked it to be. The same holds for every job that runs the
+package from source: a pass is an observation about that host, not a guarantee
+the configuration makes.
+
+The difference between "works because the interpreter is new enough" and "works
+because we asked for a new enough interpreter" is the whole gap.
+
+### What would close it
+
+Either raise the floor explicitly everywhere the package runs — a `setup-python`
+step, or a check that fails the job when the interpreter is below 3.11 — or
+record 3.11 as a supported minimum somewhere a reader of the workflows will see
+it. Today it is recorded nowhere.
+
+Note that adding `setup-python` to every job would not make the package run on
+3.10. It would only make the failure arrive at a point where someone can read
+it. If 3.10 support is ever wanted, the 50 imports are the work.
+
+### Reproducing
+
+```bash
+UV_PYTHON_PREFERENCE=only-managed uv python install 3.10
+for m in src/change_harness/*.py; do
+  mod="change_harness.$(basename "$m" .py)"
+  PYTHONPATH=src uv run --python 3.10 python -c "import $mod" 2>/dev/null \
+    || echo "FAIL $mod"
+done
+```
+
+The `UV_PYTHON_PREFERENCE=only-managed` matters: a stale registry entry for a
+removed interpreter makes `uv python find 3.10` fail before it considers
+downloading one.
+
 ## Not listed here
 
 Defects that were found and fixed are in the pull requests that fixed them,
