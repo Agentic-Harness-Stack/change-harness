@@ -65,10 +65,18 @@ class PolicyTests(unittest.TestCase):
         result = classify(["docs/ordinary.md"], load_policy(CHANGE_POLICY))
         self.assertEqual(result["risk"], "R0")
 
-    def test_change_truth_docs_are_r3(self) -> None:
+    def test_change_truth_docs_never_land_in_an_ordinary_tier(self) -> None:
+        # The property is that this repository's own truth documents never sit
+        # in an ordinary tier: they are what an agent reads to decide what
+        # "done" means, so editing one must escalate. The label has moved from
+        # R3 to C0 (this repository's whole truth set is root-approved now).
+        # Asserting the letter pins the tier; asserting "not ordinary" pins the
+        # guarantee and survives the next tightening.
+        policy = load_policy(CHANGE_POLICY)
+        ordinary = {"R0", "R1", "R2"}
         for path in ("README.md", "docs/status.md", "docs/plan.json", "docs/roadmap.md", "docs/design/x.md", "docs/reviews/x.md"):
             with self.subTest(path=path):
-                self.assertEqual(classify([path], load_policy(CHANGE_POLICY))["risk"], "R3")
+                self.assertNotIn(classify([path], policy)["risk"], ordinary)
 
     def test_globstar_conftest(self) -> None:
         result = classify(["a/b/conftest.py"], load_policy(CHANGE_POLICY))

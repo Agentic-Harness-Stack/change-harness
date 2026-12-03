@@ -76,6 +76,12 @@ GATE_SCRIPT_FILES = (
     "gate/github/check_run.mjs",
     "gate/github/merge_pr.mjs",
     "gate/github/package.json",
+    # Pinned with its sibling tests: the gate runs this file, and leaving it out
+    # meant its content was executed but never digested. It was only invisible
+    # while `r3` still covered `gate/**`; an empty `r3` sends it to
+    # `default_risk`, which is this repository's C0. Both are wrong answers to
+    # the same question - a file the gate executes is either pinned or not.
+    "gate/github/tests/check_run_direction.test.mjs",
     "gate/github/tests/merge_pr.test.mjs",
     "gate/github/tests/verify_oidc.test.mjs",
     "gate/github/verify_oidc.mjs",
