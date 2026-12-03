@@ -1,159 +1,135 @@
+<div align="center">
+  <img src="brand/change-harness.png" alt="Change Harness" width="128" />
+
 # Change Harness
 
-**给 Agent 写的代码补上授权链：谁批准的、凭什么批、合进去的是不是被审过的那一版。**
+**让 Agent 自己合并变更，但不把仓库的钥匙交给它们。**
 
-[English](README.md) | 简体中文
+Change Harness 是架在你的 AI Agent 与代码托管平台之间的一道准许闸门。
+代码由 Agent 写，这个精确的变更能不能落库由 Change Harness 裁决——并留下依据。
 
-> **状态：设计阶段，实验性 red mode，不适用于生产。**
->
-> v0.1 只支持 **GitHub.com**。v0.1 已实现 split trusted verifier、App-owned required verdict、cosign 签名的 evidence/permit/report，以及独立 merger 自动合并。Ledger 仍是 per-run；GitLab/Gerrit 和 merge_group 属于 post-v0.1。
->
-> red mode 的含义是：自治运行（当前 v0.1 仅 R0 自动合并）、无逐 PR 人工审批、无阻塞式上线门禁、solo 1-of-1 离线根密钥。请只在随时能从零重建的仓库上使用。密钥丢失可能不可恢复。App 可能持有 `contents: write` 并能 push；防护依赖 ruleset 和审计。LLM reviewer 仍可能被 prompt injection；最终 verdict 必须由机器检查承载。
+<p>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
+  <a href="pyproject.toml"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue.svg"/></a>
+  <a href="docs/program-status.md"><img alt="Status: preview" src="https://img.shields.io/badge/status-preview-orange.svg"/></a>
+</p>
 
-## 为什么需要它
+[English](README.md) · **简体中文**
 
-Agent 已经能写完一个 PR，卡住的只剩“合并”这一步。可选的路只有两条，都不好走：人继续逐 PR 点 approve，成为瓶颈；或者把合并权限直接交给 Agent 和 CI。
+[**快速开始**](#快速开始) · [**它做什么**](#它做什么) · [**你得到什么**](#你得到什么) · [**现状**](#现状) · [**文档**](#文档)
 
-现有工具能跑测试、能写评论、能排队合并，却没有一个能回答三个问题：
+</div>
 
-> 这次合并是谁授权的？依据哪份证据？落地的是不是被审过的那棵树？
+## 问题
 
-标签、评论、机器人点赞、PR 描述里的“已自查”，都不算证据。
+Agent 写代码的速度已经超过你能评审的速度。瓶颈因此移动了：每个 Agent 写的 PR
+仍在等一个人说“同意”，而当人一整天都在点“同意”时，他已经不再读了。
 
-具体来说：
+现有的控制手段是按人的吞吐设计的：
 
-- **审批是 prose**：LGTM、label、PR 描述、check 名字都可能被当成授权；PR 里的 workflow 还可能自己产生同名 check。
-- **审的 commit 不是落地的树**：required check 在 PR head 上通过，rebase 或 merge queue 之后落地的是另一棵树。
-- **Agent 自证**：作者、评审、fixer 共享 vendor/model/context；测试被改成通过；证据只是 agent 自己写的布尔值。
-- **事后无法重建决策**：几个月后审计要问谁批准、依据哪份策略、哪棵树；答案只剩 Slack 和过期日志。
+- **批准是一句结论。** “LGTM”和绿色检查就是授权——而 PR 里的一个 workflow
+  往往自己就能造出那个绿色检查。
+- **被批准的提交不是落库的那棵树。** 一次 rebase 或合并队列就把批准的 head
+  变成了别的东西。
+- **没人能还原那次决定。** 几个月后：这次合并是谁放的行、依据什么证据、
+  用的是哪一版策略？答案躺在过期的 CI 日志里。
+
+Change Harness 回答的是另一个问题：
+
+> **这个精确的变更是否被允许落库——由谁授权、落在哪棵树上、依据什么证据——
+> 而且你之后还能验证吗？**
 
 ## 它做什么
 
-Change Harness 是源码变更的**准入控制器**，站在 agent 和 forge 之间。
+Change Harness 不写代码、不跑测试、不替换你的 CI。它组合你已经在用的
+Agent、CI 和签名工具，补上它们缺的那一层：**授权与证据**。
 
-v0.1 目标流水线（GitHub preview 已实现）：
+配置完成后，一个 Agent 写的变更会自己走向合并。人的界面是策略和一把离线
+root 密钥，而不是一排等着批准的 PR。
 
-```text
-ChangeSet -> EvidenceBundle -> PolicyDecision -> MergePermit -> Merge -> Receipt
+- **Agent 提议。** Agent 照常开 PR。
+- **闸门裁决。** 证据在 PR 之外被采集并复核，风险由你的策略和真实 diff 算出，
+  闸门签发一张**一次性、短时效、绑定到将要落库的那棵精确代码树**的许可。
+- **另一个独立身份合并。** merger 持有 `contents: write`，只合并许可授权的
+  内容。Agent 永远拿不到钥匙。
+- **每个决定都留回执。** 追加式、哈希成链的账本记录谁提议、验证了什么、
+  依据哪一版策略、最终落了哪个提交——任何一次过去的裁决都能事后复核。
+
+## 你得到什么
+
+**你不再逐个评审 PR，但你握着宪法。** 策略、风险分级、吊销、预算、冻结和
+离线 root 都在人手里。闸门本身、策略和签名密钥属于 C0——只有 root 才能授权的
+一类变更。Agent 无法修改裁决它的规则。
+
+| 原生控制手段 | Change Harness |
+| --- | --- |
+| 强制一个检查**名字** | 验证**证据是谁产生的、覆盖的是哪棵树** |
+| “LGTM”即授权 | 只有证据和策略允许时才签发许可 |
+| 决定躺在 CI 日志里 | 防篡改回执，几个月后仍可重新验证 |
+| 人在合并回路里 | 人持有 root，Agent 在策略内合并 |
+
+## 快速开始
+
+需要 Python 3.12+，CLI 无运行时依赖。
+
+```bash
+pip install .
+ch onboard --repo owner/name    # 为你的仓库规划接入
+ch onboard --repo owner/name --apply
+ch doctor                       # 只读就绪检查
 ```
 
-- **ChangeSet**：这次变更的 base/head 树和 patch digest。
-- **EvidenceBundle**：绑定到 exact tree 和 policy version 的签名证据。
-- **PolicyDecision**：OPA/Rego 的确定性结论，不读评论、不看标签。
-- **MergePermit**：一次性、短时、绑定实际落地树的合并许可。
-- **Receipt**：真正落地结果的 tamper-evident 记录。
+接入过程会引导你创建两个 GitHub App（裁决与 merger）、完成授权、并写下 root
+恢复短语。之后没有任何需要你逐 PR 批准的事。见
+[接入指南](docs/operations/pilot.md)与
+[GitHub App 配置](docs/operations/github-app-setup.md)。
 
-它不写代码、不做代码审查、不跑测试、不排队。它复用现有的 agent、CI、policy engine、签名工具和原生 merge queue，补的是它们缺少的授权与证据层。
+随时查看决定（只读——这些命令从不授权合并）：
 
-## 它是什么 / 不是什么
-
-**是**：源码变更的准入控制层。它验证独立产生的证据，根据 base-tree policy 和真实 diff 计算风险，用 OPA/Rego 做确定性决策，签发 exact-tree permit，并记录签名 receipt。
-
-**不是**：不是 coding agent，不是 LLM reviewer，不是 CI runner，不是 merge queue，不是策略语言，不是签名库，不是透明日志，不是 IdP，不是 deploy 工具，不是 dashboard，也不是多租户 SaaS。它不会让 agent 变正确；它让 agent 的变更在策略下可准入、可归因、可审计。
-
-v0.1 只支持 **GitHub.com**。GitLab、Gerrit 只有设计稿，没有实现；Gitee 不支持。
-
-## 为什么不一样
-
-1. **两阶段 exact-tree 绑定**：admission 绑定 PR head 和证据；consumption 绑定 merge queue 候选树。只绑定 head 的审批，永远不能授权另一棵树。
-2. **Verdict 是算出来的，不是声明的**：gate 重算 digest 和结论，从 base-tree policy + 真实 diff 推导风险，行为变更 PR 修改测试则测试不能作为证据，缺证据按 INCOMPLETE 拒绝。Agent 自报只是输入，不是授权。
-3. **Root 是宪法，不是超级管理员**：人类退出逐 PR 评审，但保留离线密钥、策略、撤销、预算和冻结权。C0 变更（gate、policy、root、agent 权限、签名密钥）必须带签名的 `RootApproval`；agent 不能自动合并约束自己的规则。
-4. **组合，不替代**：原生 merge queue、现有 agent、CI、Sigstore、OPA 都保留。Seat 是角色，adapter 是厂商；gate 是一条轻量 check，不是平台迁移。
-5. **Tamper-evident receipt，不叫 proof**：一次性 permit 通过受保护 git ref 上的 compare-and-swap 消费；ledger 记录 `issued -> consumed -> merged`。在 `contents: write` 下，它是 tamper-evident，不是 tamper-proof。
-
-## 为什么不是只靠 rulesets + CODEOWNERS + required checks
-
-这些要用，但不够：
-
-- 它们只校验 check **名字**，不校验是谁产生的、覆盖了哪棵树；
-- 它们不产生可移植的 evidence bundle 或一次性 permit；
-- 它们无法把日常操作层和宪法 root 分开；
-- 它们不能跨 GitHub、GitLab、Gerrit。
-
-Change Harness 用这些原生机制作为执行底座，补上缺失的授权来源证明。
-
-## 当前状态与范围
-
-| 区域 | 状态 |
-|---|---|
-| RFC、威胁模型、C0/root 设计、review findings | 已写 |
-| contract/evidence/permit/decision/receipt/root-approval JSON Schema | 已写 |
-| `ch verify` 结构报告（head/tree/digest/tests） | 可用 |
-| `ch why`、`ch observe` | 可用：只读决策审计；`why` 解释单次决策，`observe` 导出仓库决策轨迹；二者都不授权合并 |
-| cosign evidence/permit/report 验证 | 可用 |
-| Schema/verifier/report/ledger 测试、CI | 可用 |
-| GitHub App 安装与 check-run 写入 | 已用 adjudicator app 验证 |
-| Solo 1-of-1 root key 与公钥 fingerprint | 完成 |
-| verify report → App-owned check-run | 可用 |
-| zeren/doc-harness shadow | 策略基线和 live open-PR 报告完成 |
-| 非 required 的 PR policy shadow report | 仅 advisory artifact |
-| App-owned verdict gate | 成功/失败路径可用 |
-| 签名证据验证（cosign，A1） | 本地可用 |
-| Permit 签发与签名 | 本地可用 |
-| Required verdict check | 已启用；signed report + auto-merge |
-| Trusted verifier + required verdict | 可用 |
-| GitLab/Gerrit adapter | 未实现 |
-| 本地单次消费 ledger（实验性、单机） | 可用 |
-| Ledger-backed verify report（只读查询） | 可用 |
-| GitHub ref permit ledger、append-only receipts | 未实现；当前 per-run local ledger |
-| zeren / doc-harness 试点、自动合并 | 未开始 |
-
-**v0.1 范围**：GitHub.com，仅 R0 自动合并收敛；C0 仅 root；R1-R3 需评审 quorum 与独立证明后才启用；无自动 deploy/release；实验性 red mode；无阻塞式上线门禁。
-
-**v0.1 不做**：GitLab/Gerrit 实现、自动 deploy/release、dashboard、多租户 SaaS、自定义 crypto/signing、自定义 merge queue。
-
-## 仓库结构
-
-```text
-root/        宪法/信任锚、authority、policy、gate pins（C0）
-gate/        主控 admission tests 与生产 Node merge gate（C0）
-spec/v0.1/   JSON Schema
-docs/        RFC、C0/root 设计、review findings、roadmap
-upstream/    上游 pins 与兼容性记录
-src/         包、CLI 与结构校验器
-tests/       PR 可编辑测试；不承载 hidden oracle
-scripts/     待抽取到 src 的 pinned gate/CI 入口
-integrations/ 第三方项目注册表与扩展边界
-tools/       开发者与采用方工具（不是 gate 的家）
-policies/    规范 policy
-profiles/    验证 profile
-.github/     CI 与 CODEOWNERS
+```bash
+ch why <decision>     # 解释一次裁决
+ch observe            # 导出仓库的裁决轨迹
 ```
+
+## 现状
+
+v0.1 仅支持 GitHub.com。R0 自动合并与 C0 root 准许路径已在真实仓库上验证。
+R1–R3 自动合并需要评审席法定人数，尚未启用。请只在你能从零重建的仓库上使用，
+并妥善保管 root 恢复短语——密钥丢失可能无法恢复。
+
+## 所属组织
+
+Change Harness 是 [Agentic Harness Stack](https://github.com/Agentic-Harness-Stack) 的一员。
+同一个标识，每个项目一处形状变化：**一个环与一条缰绳——驾驭强大的力量。**
+栈里每个项目共享同一个理念：Agent 提议，确定性闸门裁决，人持有 root，
+回执证明发生过什么。
+
+| 项目 | 管什么 | 标识 |
+| --- | --- | --- |
+| [Zeren](https://github.com/Agentic-Harness-Stack/Zeren) | **动作**——为每个 Agent 动作授权，在一个出口执行 | <img src="brand/zeren.png" width="40" alt="Zeren" /> 许可结点 |
+| [doc-harness](https://github.com/Agentic-Harness-Stack/doc-harness) | **文档**——AI 起草的文档在发出前先审计 | <img src="brand/doc-harness.png" width="40" alt="doc-harness" /> 页面折角 |
+| **change-harness** | **变更**——裁决 Agent 的变更能否落库 | <img src="brand/change-harness.png" width="40" alt="change-harness" /> 合并汇合点 |
 
 ## 文档
 
-- [RFC 0001: Change Harness v0.1](docs/rfc/0001-change-harness.md)
-- [C0、嵌入式 root、trusted gate](docs/design/c0-and-root.md)
-- [Root key ceremony](docs/design/root-ceremony.md)
-- [Trusted verifier](docs/design/trusted-verifier.md)
-- [历史报告与快照索引](docs/reports/README.md)
-- [Signature stack decision](docs/design/signature-choice.md)
-- [A1 evidence signing](docs/design/a1-evidence.md)
-- [Permit signing](docs/design/permit-signing.md)
-- [Production secrets](docs/design/production-secrets.md)
-- [Review findings 与设计修正](docs/reviews/0001-findings.md)
-- [Roadmap](docs/roadmap.md)
-- [可机检的 plan DAG](docs/plan.json)
-- [v0.1 release notes](docs/releases/v0.1.md)
-- [项目状态](docs/status.md)
-- [Shadow baseline 2026-11-22](docs/shadow/2026-11-22-baseline.md)
-- [Live shadow 2026-11-22](docs/shadow/2026-11-22-live.md)
-- [v0.1 roadmap issue](https://github.com/Agentic-Harness-Stack/change-harness/issues/1)
+- [RFC 0001：Change Harness v0.1](docs/rfc/0001-change-harness.md)
+- [C0、内嵌 root 与可信闸门](docs/design/c0-and-root.md)
+- [与作者无关的准许（ADR 0009）](docs/adr/0009-author-agnostic-admission.md)
+- [许可与账本语义](docs/operations/permit-and-ledger.md)
+- [业界对标与标准采纳](docs/design/prior-art.md)
+- [项目状态](docs/program-status.md)
+- [路线图](docs/roadmap.md)
 
-## 参与方式
+## 评估与贡献
 
-这是设计阶段，但已有安装路径：`python3.12 -m venv .venv` → `python -m pip install -e .` → `ch --help`（详见 [install.md](docs/operations/install.md)）。执行门禁仍是预览态（仅 R0 自动合并）。最有价值的参与方式是读 RFC 和 review findings，然后挑战威胁模型。
+有价值的评估路径是读 RFC 和评审发现，然后挑战威胁模型。好的 issue：
+一个具体的闸门绕过或许可重放路径、一个被错误归级的 C0 路径、一个跨托管平台的
+语义缺口、一个评审 prompt 注入场景、合并队列里的成本爆炸。
 
-欢迎报这些 issue：
+项目文件：[贡献](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [治理](GOVERNANCE.md) · [变更日志](CHANGELOG.md)。
 
-- 具体的 gate 绕过或 replay 路径；
-- 被误分类的 C0 路径；
-- 跨 forge 语义缺口；
-- reviewer prompt injection 场景；
-- merge queue 成本放大路径。
+安全问题：请勿开公开 issue，见 [SECURITY.md](SECURITY.md)。
 
-安全问题不要开公开 issue，见 [SECURITY.md](SECURITY.md)。目前维护者只有一人（solo root），响应可能慢；这是已知取舍，不是失联。
+## 许可
 
-## License
-
-Apache-2.0。贡献使用 DCO sign-off。
+Apache-2.0，贡献采用 DCO sign-off。

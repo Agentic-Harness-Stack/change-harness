@@ -142,6 +142,10 @@ TIER_DIRECTORY_NAMES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "documentation",
             "changelog",
             "website",
+            # Brand marks and logos: presentation assets, as inert as the docs
+            # they illustrate. Unnamed, the directory fell to default_risk.
+            "brand",
+            "assets",
         ),
     ),
 )

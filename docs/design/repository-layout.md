@@ -39,6 +39,7 @@ fall back to `default_risk: C0`.
 | `.github/` | CI workflows, issue/PR templates, `CODEOWNERS`, dependabot config. | YAML | C0; root principal | Yes — all 8 workflows via `gate_workflows_digest` | `python3 scripts/check_workflow_boundaries.py --root . --environment admission` |
 | `deploy/` | Deployment assets (systemd unit + README). | Config / Markdown | C0 by default | No | Manual review; no CI job |
 | `docs/` | Design contracts, ADRs, RFCs, reviews, reports, operations notes, plan. | Markdown / JSON | R0 (`**/*.md`); `docs/design/**` is R3 | No | `tests.test_docs_layout` (zero broken links, no duplicate dirs) |
+| `brand/` | Organization and project logo marks (PNG) plus the brand grammar. Presentation assets, never authority. | PNG / Markdown | R0 | No | `tests.test_layout_contract` (top-level directory contract) |
 | `examples/` | Example consumer configs and manifests; documentation only, never authority. | JSON / YAML / Markdown | R0 for Markdown | No | No CI entrypoint; consumed by hand |
 | `gate/` | Main-controlled gate: `gate/admission-tests/` (Python hidden oracle) and `gate/github/` (Node merge/verdict gate + tests). | Python + Node ESM | C0; root principal | Yes — all 8 files under `gate/` are in `GATE_SCRIPT_FILES` | `node --test gate/github/tests/*.test.mjs` (manual; see Node gate boundaries) |
 | `integrations/` | One manifest per third-party project; indexes adapter, upstream pin, conformance, tools, examples, docs. Never code, never authority. | JSON / Markdown | R2 metadata; authority `none` | No | Schema tests in `tests/` |
