@@ -31,6 +31,6 @@ ADR status is authoritative only when the implementation and truth documents agr
 
 - [ADR 0023: Live-root placeholder scope](0023-live-root-placeholder-scope.md) (Accepted)
 
-- [ADR 0024: A phase the gate cannot run must be declared externally satisfied](0024-verdict-phase-supply-is-explicit.md) (Proposed)
-- [ADR 0024-rev-1: `static`/`docs` supply, the D8.6 R0 exception, and why `ci / test` is the right delegate](0024-rev-1-static-supply.md) (Proposed — amends ADR 0024)
+- [ADR 0024: A phase the gate cannot run must be declared externally satisfied](0024-verdict-phase-supply-is-explicit.md) (Accepted — implemented by #556/#557/#558)
+- [ADR 0024-rev-1: `static`/`docs` supply, the D8.6 R0 exception, and why `ci / test` is the right delegate](0024-rev-1-static-supply.md) (Accepted as an amendment — partially implemented; D8.2/D8.3/D8.4/D8.6 did not ship; see the ADR's "Verification against 413b09e")
 - [ADR 0027: The evidence tree takes the head's pinned files and the head's lock](0027-evidence-tree-follows-pins.md) (Proposed)
