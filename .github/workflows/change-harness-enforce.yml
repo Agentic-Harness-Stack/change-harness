@@ -592,20 +592,28 @@ jobs:
       # resolve the newest successful upload that actually carries a
       # root-approval artifact, then download across runs by run-id. Without the
       # run-id the action defaults to this workflow_run and never finds the pair.
-      - name: Resolve the latest root-approval upload run
+      - name: Resolve the root-approval upload run bound to this pull request
         id: upload-run
         if: needs.test.outputs.risk == 'C0'
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import io
           import json
           import os
           import urllib.request
+          import zipfile
 
           api = os.environ["GITHUB_API_URL"].rstrip("/")
           repo = os.environ["GITHUB_REPOSITORY"]
+          pr_number = str(os.environ["PR_NUMBER"]).strip()
+          if not pr_number:
+              raise SystemExit(
+                  "this job needs a pull_request event to select a root approval"
+              )
           headers = {
               "Authorization": "Bearer " + os.environ["GH_TOKEN"],
               "Accept": "application/vnd.github+json",
@@ -616,22 +624,81 @@ jobs:
               with urllib.request.urlopen(req) as resp:
                   return json.load(resp)
 
+          # The head sha is read from the API rather than from the event payload:
+          # this job holds the admission environment, so it must not pull a ref
+          # out of the untrusted pull_request context.
+          pr_head = str(
+              get(f"{api}/repos/{repo}/pulls/{pr_number}")["head"]["sha"]
+          )
+
+          def fetch_zip(url):
+              # The artifact endpoint redirects to object storage, and that
+              # presigned URL rejects a forwarded Authorization header.
+              req = urllib.request.Request(url, headers={})
+              with urllib.request.urlopen(req) as resp:
+                  return zipfile.ZipFile(io.BytesIO(resp.read()))
+
+          def read_json(archive, name):
+              try:
+                  return json.loads(archive.read(name).decode("utf-8"))
+              except KeyError:
+                  return None
+
+          def approval_matches(archive):
+              """Return (ok, reason) for an artifact that claims to be an approval."""
+              meta = read_json(archive, "pr.json")
+              doc = read_json(archive, "root-approval.json")
+              if not isinstance(meta, dict) or not isinstance(doc, dict):
+                  return False, "artifact is missing pr.json or root-approval.json"
+              try:
+                  bound_pr = str(int(meta.get("pr")))
+              except (TypeError, ValueError):
+                  return False, "pr.json has no usable pr number"
+              if bound_pr != pr_number:
+                  return False, "approval is bound to PR #" + bound_pr
+              head = str(doc.get("head_sha") or "")
+              if pr_head and head != pr_head:
+                  return False, "approval head_sha " + head[:12] + " is not this PR head"
+              signature = doc.get("signature")
+              sig = ""
+              if isinstance(signature, dict):
+                  sig = str(signature.get("sig") or "")
+              if not sig or sig == "UNSIGNED":
+                  return False, "approval is still unsigned"
+              return True, "matched"
+
           runs = get(
               f"{api}/repos/{repo}/actions/runs"
-              "?event=workflow_dispatch&per_page=30"
+              "?event=workflow_dispatch&per_page=50"
           )["workflow_runs"]
+
+          reasons = []
           for run in runs:
               if run.get("conclusion") != "success":
                   continue
               arts = get(run["artifacts_url"])["artifacts"]
-              if any(a["name"] == "root-approval" for a in arts):
-                  rid = str(run["id"])
-                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                      out.write("run-id=" + rid + "\n")
-                  print("resolved upload run:", rid)
-                  break
+              chosen = [a for a in arts if a["name"] == "root-approval"]
+              if not chosen:
+                  continue
+              artifact = chosen[0]
+              if artifact.get("expired"):
+                  reasons.append(f"run {run['id']}: artifact expired")
+                  continue
+              ok, reason = approval_matches(fetch_zip(artifact["archive_download_url"]))
+              if not ok:
+                  reasons.append(f"run {run['id']}: {reason}")
+                  continue
+              rid = str(run["id"])
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+                  out.write("run-id=" + rid + "\n")
+              print("resolved upload run:", rid, "for PR #" + pr_number)
+              break
           else:
-              raise SystemExit("no successful root-approval upload run found")
+              detail = "; ".join(reasons) if reasons else "no root-approval artifacts"
+              raise SystemExit(
+                  "no signed root-approval upload run is bound to PR #"
+                  + pr_number + " (" + detail + ")"
+              )
           PY
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: needs.test.outputs.risk == 'C0'
