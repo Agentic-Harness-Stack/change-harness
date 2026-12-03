@@ -28,9 +28,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SHIPPED_PROFILE = REPO_ROOT / "profiles" / "change-harness.json"
 
 # Phases a required CI job produces itself, so declaring them external would
-# excuse a result that already exists: `static` from `ci.yml:30` (compileall),
-# `tests` from the trusted-evidence job.
-PRODUCED_BY_VERDICT = frozenset({"static", "tests"})
+# excuse a result that already exists: `static` from the required `ci / test`
+# job (`ci.yml:30`, compileall), `tests` from the trusted-evidence job. Named
+# for the property, not for a workflow -- an earlier name said verdict.yml and
+# was wrong (Bishop N2, r99 round 3).
+PRODUCED_BY_REQUIRED_CI = frozenset({"static", "tests"})
 
 
 def _load() -> V.VerificationProfile:
@@ -57,13 +59,13 @@ class ShippedProfileDeclaresSupply(unittest.TestCase):
             "verdict.yml never runs `make validate`, so no report can carry it",
         )
 
-    def test_declared_phase_is_not_related_to_one_the_report_produces(self) -> None:
-        overlap = set(_load().externally_satisfied) & PRODUCED_BY_VERDICT
+    def test_declared_phase_is_not_related_to_one_required_ci_produces(self) -> None:
+        overlap = set(_load().externally_satisfied) & PRODUCED_BY_REQUIRED_CI
         self.assertEqual(
             overlap,
             set(),
-            f"{sorted(overlap)} is produced by verdict.yml itself; declaring it "
-            "external would excuse a result the workflow already has",
+            f"{sorted(overlap)} is produced by a required CI job; declaring it "
+            "external would excuse a result that job already produces",
         )
 
     def test_declaration_is_bounded_and_never_tests(self) -> None:
