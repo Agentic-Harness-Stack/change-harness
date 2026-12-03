@@ -8,6 +8,10 @@ notes, or the active findings registry.
 required or planned capability that is not implemented; no target item below should
 be read as available automation.
 
+**Before you rely on anything here, read [known-gaps.md](known-gaps.md).** It lists
+places where this deployment does not yet match what the runbooks describe. Those
+are open, observed gaps, not historical notes.
+
 ## New adopter: read in this order
 
 If you are adopting Change Harness in a repository of your own, this is the path.
@@ -41,6 +45,7 @@ command needs `ch`. Step 4 last, because it checks the output of 1–3.
 | Secret and environment policy | [SECURITY.md](../../SECURITY.md); [Trusted verifier](../design/trusted-verifier.md); [Production secrets for R0](../design/production-secrets.md) (historical pre-R0 checklist) | PR jobs are keyless; App/evidence/permit keys are provisioned as repo-scoped Actions secrets. `production-secrets.md` records the historical R0 checklist, not a new policy. | Protected environment or external signer; secret scanning/rotation automation. Tracked as D-08 in the [active findings registry](../reviews/README.md). |
 | Branch hygiene | [Branch hygiene](../design/branch-hygiene.md) | Manual rules. `delete_branch_on_merge` is enabled, but there is no CI enforcement or stale-branch reclamation job. | Automated stale-branch detection and same-session cleanup verification. |
 | Release | [Change Harness v0.1 release notes](../releases/v0.1.md) | Manual preview notes. No release workflow, tagging automation, or auto-deploy exists in this repository. | Evidence-bound tagged release pipeline. |
+| Known gaps | [Known gaps](known-gaps.md) | Open: two self-hosted runners serve every job, so one hanging checkout stalls the queue; `ecs-runner.md` names `trusted_evidence.py` as forbidden on the ECS runner while `evidence.yml` runs the differently-named `ci_evidence.py` there, which reads as a contradiction; the process publishing `change-harness/verdict` has no `cosign`. Each entry names the run that showed it. | Close them and replace the entry with what changed and which run proved it. |
 | Incident and freeze | [C0 and root: Freeze and incident](../design/c0-and-root.md#freeze-and-incident); [SECURITY.md reporting](../../SECURITY.md) | Emergency stop is manual: root bypass, App suspension, and key rotation. The signed freeze file / gate flag is design intent only. | Implemented signed freeze on a protected ref, gate-level pause, and automatic degrade; not present. |
 | gh-aw agent execution (Proposed) | [gh-aw integration](../design/gh-aw-integration.md); [ADR 0008](../adr/0008-gh-aw-agent-execution-adoption.md); [adoption runbook](gh-aw-adoption.md) | Phase 0 advisory only: keyless reviewer artifact + advisory check. No signing, quorum, permit, merge, or R1 authority. | main-controlled signer, pinned gh-aw release/SBOM, compile/lock conformance, static no-write scanner, negative tests, ADR/root approval. |
 | gh-aw ECS runner (Proposed) | [gh-aw ECS guidance](gh-aw-ecs.md) | Phase 0 advisory topology notes only: EC2 Docker or ARC DinD; Fargate unsupported; Cloud Hypervisor not self-hosted; runner holds no keys. No deployed ECS runner and no AWS/GitHub verification. | main-controlled signer stays hosted; ECS topology approval, live firewall verification, and runner-image probes remain manual and unproven. |
