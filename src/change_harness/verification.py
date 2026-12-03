@@ -90,15 +90,31 @@ class VerificationProfile:
                 raise ValueError(
                     f"externally_satisfied references unknown phase: {name}"
                 )
-        # A risk with no locally verified phase has nothing left to check
-        # here: ``evaluate`` would compute an empty authority set and return
-        # ``passed: true`` with no evidence at all. Two ways to get there, and
-        # both are empty risk classes, not delegations: a required list that is
-        # empty (Bishop B2), or one whose every phase is externally satisfied
-        # (Bishop B1). Refuse both at load time (r99, PR #556).
+        # A risk whose *every* required phase is declared externally satisfied
+        # has nothing left to check here: ``evaluate`` would compute an empty
+        # authority set and ``passed: true`` with no evidence. Refuse that at
+        # load time (r99, Bishop B1 on PR #556).
+        #
+        # An empty required list is NOT refused. ``ch bootstrap`` writes
+        # ``risks.R0 = []`` for a project with no docs command, and #291's test
+        # ``test_bootstrap_without_docs_phase_passes_doctor`` requires that
+        # profile to load and pass. The hole is the combination -- no local
+        # phase *and* a declaration that pretends one is covered elsewhere --
+        # not an empty class on its own (Bishop B2 narrowed to what is real).
         external = set(self.externally_satisfied)
         for risk, names in self.risks.items():
-            if not (set(names) - external):
+            # ``names`` empty is a legitimate adopter shape (#291: a project
+            # with no docs command bootstraps ``R0 = []``, and ``ch doctor``
+            # must pass). It is only a hole when the *same* profile also
+            # declares phases external: an empty class plus a delegation claim
+            # is a profile contradicting itself, and ``evaluate`` then reports
+            # ``passed: true`` for a risk that verified nothing.
+            if not names and external:
+                raise ValueError(
+                    f"risk {risk} requires nothing while externally_satisfied "
+                    f"is non-empty: an empty risk class cannot be delegated"
+                )
+            if names and not (set(names) - external):
                 raise ValueError(
                     f"risk {risk} requires only externally_satisfied phases "
                     f"{sorted(set(names))}: nothing would be verified"

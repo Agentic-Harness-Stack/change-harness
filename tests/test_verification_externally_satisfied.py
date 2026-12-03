@@ -75,7 +75,12 @@ def load(document: dict) -> VerificationProfile:
         return load_profile(path)
 
 
-def declared(*names: str, r0: list[str] | None = None) -> dict:
+def declared(
+    *names: str,
+    r0: list[str] | None = None,
+    r1: list[str] | None = None,
+    r0_only: bool = False,
+) -> dict:
     """A raw profile document; callers pass it to ``load_profile``.
 
     ``maxItems: 1`` in the schema is enforced by the JSON Schema, not by
@@ -89,9 +94,12 @@ def declared(*names: str, r0: list[str] | None = None) -> dict:
     which is exactly what the shipped profile does.
     """
     document = json.loads(json.dumps(THREE_PHASE_PROFILE))
-    document["externally_satisfied"] = list(names)
+    if not r0_only:
+        document["externally_satisfied"] = list(names)
     if r0 is not None:
         document["risks"]["R0"] = list(r0)
+    if r1 is not None:
+        document["risks"]["R1"] = list(r1)
     return document
 
 
@@ -301,15 +309,32 @@ class TestsPhaseCanNeverBeExternalTests(unittest.TestCase):
             load(declared("docs", r0=["docs"]))
         self.assertIn("R0", str(caught.exception))
 
-    def test_an_empty_required_set_is_refused_at_load(self) -> None:
-        # Bishop B2 (r99 round 2): the first version of the guard skipped a
-        # risk whose required list was already empty (``if names and ...``),
-        # so ``risks.R0 = []`` loaded fine and ``evaluate`` returned
-        # ``passed: true`` with nothing to verify. That is the same hole as B1
-        # through a different door. An empty risk class is not a delegation.
+    def test_an_empty_required_set_plus_a_declaration_is_refused(self) -> None:
+        # Bishop B2 (r99 round 2), narrowed to what is real. An empty risk class
+        # is legitimate on its own (#291). An empty class *plus* an external
+        # declaration is a profile contradicting itself: it says "this risk is
+        # covered elsewhere" and "this risk has nothing to cover" at once, and
+        # ``evaluate`` then reports ``passed: true`` for a risk that verified
+        # nothing.
+        document = declared("docs")
+        document["risks"]["R0"] = []
         with self.assertRaises(ValueError) as caught:
-            load(declared("docs", r0=[]))
+            load(document)
         self.assertIn("R0", str(caught.exception))
+
+    def test_an_empty_required_set_without_a_declaration_still_loads(self) -> None:
+        # Negative control, and the reason the guard is scoped this way:
+        # ``ch bootstrap`` writes ``risks.R0 = []`` for a project with no docs
+        # command, and #291's
+        # ``test_bootstrap_without_docs_phase_passes_doctor`` requires that
+        # profile to load and pass ``ch doctor``. An empty risk class is a real
+        # adopter shape, not an attack.
+        profile = load(declared(r0=[], r0_only=True))
+        self.assertEqual(profile.risks["R0"], ())
+        planned = plan(profile, "verify", "R0")
+        report = evaluate(profile, planned, {})
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["required"], [])
 
     def test_a_risk_with_remaining_local_phases_is_allowed(self) -> None:
         # Negative control for the rule above: R2/R3 still require ``tests``
