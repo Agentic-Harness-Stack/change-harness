@@ -219,14 +219,71 @@ class InitConsumerRootTests(unittest.TestCase):
         self.assertIn("REPLACE_WITH_TEST_COMMAND", text)
         self.assertEqual(json.loads(text)["project"], self.out.name)
 
-    def test_lightweight_force_replaces_a_filled_in_profile(self) -> None:
+    def test_lightweight_force_keeps_a_filled_in_profile(self) -> None:
+        """Changed contract: no flag resets a working profile.
+
+        Old assertion: a filled profile was replaced by the placeholder
+        skeleton under plain --force. That is the same defect the root
+        documents had -- the profile is somebody's working verification
+        config, and destroying it silently turns a verifiable tree into a
+        broken one. Now every flag combination keeps it, and the run says how
+        to get the skeleton back (delete or move the file, not a flag).
+        """
         profile = self.out / "profiles/change-harness.json"
         profile.parent.mkdir(parents=True)
-        profile.write_text('{"real": true}\n', encoding="utf-8", newline="\n")
+        profile.write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "project": "widgets",
+                    "phases": {
+                        "static": {"command": "ruff check .", "timeout": 300},
+                        "tests": {"command": "python -m unittest", "timeout": 900},
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        before = profile.read_bytes()
         result = self.scaffold("--mode", "lightweight", "--force")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout)["profile_action"], "update")
-        self.assertIn("REPLACE_WITH_STATIC_COMMAND", profile.read_text(encoding="utf-8"))
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["profile_action"], "skip")
+        self.assertEqual(profile.read_bytes(), before)
+        joined = "\n".join(payload["next_steps"])
+        self.assertIn("Kept the existing profiles/change-harness.json", joined)
+        self.assertIn("your work", joined)
+
+    def test_lightweight_force_filled_also_keeps_a_filled_profile(self) -> None:
+        """--force-filled governs the root documents, not a verifiable config."""
+        profile = self.out / "profiles/change-harness.json"
+        profile.parent.mkdir(parents=True)
+        profile.write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-profile/v0.1",
+                    "project": "widgets",
+                    "phases": {
+                        "static": {"command": "ruff check .", "timeout": 300},
+                        "tests": {"command": "python -m unittest", "timeout": 900},
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        before = profile.read_bytes()
+        result = self.scaffold("--mode", "lightweight", "--force-filled")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["profile_action"], "skip")
+        self.assertEqual(profile.read_bytes(), before)
+        self.assertNotIn("profiles/change-harness.json", payload["created"])
 
     def test_lightweight_repair_produces_a_loadable_profile(self) -> None:
         """A repair must leave a file ``load_profile`` accepts, not just parseable.
