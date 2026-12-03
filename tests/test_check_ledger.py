@@ -475,6 +475,13 @@ class PreMergeStyleExemptionTests(unittest.TestCase):
     letting history stand - and a re-forged history does not reproduce the digests.
     """
 
+    def _has_ref(self, ref: str) -> bool:
+        completed = subprocess.run(
+            ["git", "-C", str(REPO), "show-ref", "--verify", "--quiet", ref],
+            capture_output=True,
+            check=False,
+        )
+        return completed.returncode == 0
     def test_a_pinned_line_is_exempt(self) -> None:
         pinned = sorted(check_ledger.PRE_MERGE_STYLE_LINE_SHA256)
         self.assertTrue(pinned, "no lines pinned - the exemption would be inert")
@@ -493,8 +500,33 @@ class PreMergeStyleExemptionTests(unittest.TestCase):
         # not a repository file, so read it through git rather than an absolute
         # path - a hard-coded developer path made this test skip on every CI.
         #
-        # Missing ref -> skip, but say *which* thing is missing so an
-        # environment gap is not mistaken for "there is no sample".
+        # `actions/checkout` fetches one ref only, so `origin/ledger` is absent
+        # on a CI checkout even though the branch exists upstream. Fetching it
+        # here is the difference between "this test can run" and "this test
+        # skips everywhere it matters" - the whole point of the fix above.
+        if not self._has_ref("refs/remotes/origin/ledger"):
+            try:
+                subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(REPO),
+                        "fetch",
+                        "--no-tags",
+                        "origin",
+                        "+refs/heads/ledger:refs/remotes/origin/ledger",
+                    ],
+                    capture_output=True,
+                    check=True,
+                    timeout=120,
+                )
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                # Offline or no ledger branch: skip, but name the missing thing
+                # so an environment gap is not mistaken for a passing check.
+                self.skipTest(
+                    "origin/ledger is not available (fetch failed): provide the "
+                    "ledger branch to exercise the real sample"
+                )
         try:
             raw = subprocess.run(
                 ["git", "-C", str(REPO), "show", "origin/ledger:ledger/events.jsonl"],
