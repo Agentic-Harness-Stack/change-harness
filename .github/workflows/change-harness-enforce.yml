@@ -199,7 +199,13 @@ jobs:
           if-no-files-found: error
 
   test:
-    if: ${{ ! inputs.root_approval_upload }}
+    # The same precondition `inspect` and `verify` use, and for the same reason:
+    # this job's outputs feed `verify`, which does not run when the calling
+    # workflow did not succeed. Running the suite anyway spends a runner and
+    # produces a risk class that nothing consumes, and it makes the two jobs
+    # disagree about when the gate applies -- which is how a pull request ends
+    # up with no verdict at all: test ran, verify did not, nobody published.
+    if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
     runs-on: ${{ fromJSON(inputs.runner) }}
     outputs:
       risk: ${{ steps.verify_inputs.outputs.risk }}
