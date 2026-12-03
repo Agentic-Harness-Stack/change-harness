@@ -49,8 +49,9 @@
       "static",
       "docs",
       "tests"
-    ]
+    ],
+    "C0": []
   },
   "capability": {},
-  "autonomy_ceiling": "R2"
+  "autonomy_ceiling": "R3"
 }
