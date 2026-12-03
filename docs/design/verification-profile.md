@@ -185,6 +185,71 @@ phase that actually runs under an R1 verification and fails is a real failure
 and does fail the report; if that is not what you want, remove the phase from
 the cadence instead of relying on optionality to swallow it.
 
+## Phases another job supplies: `externally_satisfied`
+
+A verification report only proves the phases *it* ran. When a required phase is
+produced by a separate pinned CI job rather than by the report, `verified` would
+come out `passed: false` on every PR with `missing phase result: <name>` —
+forever, and independently of the change. `externally_satisfied` names those
+phases so a missing result is excused.
+
+```json
+{
+  "schema": "change-harness/verification-profile/v0.1",
+  "project": "change-harness",
+  "phases": {
+    "static": {"command": "python3 -m compileall -q src"},
+    "docs":   {"command": "make validate"},
+    "tests":  {"command": "make test"}
+  },
+  "cadences": {"verify": ["tests"], "merge": ["static", "tests"]},
+  "risks": {"R0": ["static", "docs"], "R1": ["tests"]},
+  "externally_satisfied": ["docs"],
+  "autonomy_ceiling": "R3"
+}
+```
+
+Here `docs` is declared because `verdict.yml` never runs `make validate`; the
+`ci / test` job's `discover -s tests` step is what actually executes
+`tests.test_schemas`. The report then lists `docs` under `externally_satisfied`
+instead of `missing`.
+
+### What the declaration does and does not do
+
+**It excuses a missing result, and only a missing result.** A phase that is
+declared here and *does* arrive with a failed result still lands in `failed`
+and still fails the report. The declaration never lifts `blocked`: it does not
+raise `autonomy_ceiling` and it does not make a `C0` change mergeable.
+
+**A risk cannot be emptied by it.** If *every* phase a risk requires is
+declared external, the profile refuses to load — otherwise `evaluate` would
+compute an empty authority set and report `passed: true` with no evidence:
+
+```
+ValueError: risk R0 requires only externally_satisfied phases ['docs', 'static']: nothing would be verified
+```
+
+**`tests` can never be declared here.** It is the merge authority; a profile
+that names it is refused at load time with
+`phase 'tests' can never be externally satisfied: tests are the merge authority`.
+`static` is likewise not declared by the shipped profile, because the required
+`ci / test` job already runs `compileall` itself, so a declaration would excuse
+a result that already exists.
+
+**Both sides are digest-pinned.** `profiles/change-harness.json` and
+`.github/workflows/ci.yml` are both in `GATE_SCRIPT_FILES`, so changing either
+one fails `check_trust_policy.py` (`gate-scripts`) until `root/gates.lock` is
+recomputed. That stops a silent edit; it does *not* by itself prove the
+covering step still covers the phase — see the open item below.
+
+**Open item (F-A).** The digest pins the *bytes*, not the *relationship*. The
+`docs` delegation is sound today because `unittest discover -s tests` collects
+`tests.test_schemas` (measured: 38 ids, vs 37 when the module is run directly).
+Nothing asserts that relationship, so narrowing the `discover` step — followed
+by a legitimate `gates.lock` recompute — would leave `docs` delegated to a step
+that no longer runs it. That check does not exist yet; this section records the
+gap rather than claiming it is closed.
+
 ## Tests that need an external environment
 
 The trusted-tests gate runs the repository's test suites keyless and rejects a
