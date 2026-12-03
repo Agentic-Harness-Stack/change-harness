@@ -475,6 +475,14 @@ class PreMergeStyleExemptionTests(unittest.TestCase):
     letting history stand - and a re-forged history does not reproduce the digests.
     """
 
+    def _has_ref(self, ref: str) -> bool:
+        completed = subprocess.run(
+            ["git", "-C", str(REPO), "show-ref", "--verify", "--quiet", ref],
+            capture_output=True,
+            check=False,
+        )
+        return completed.returncode == 0
+
     def test_a_pinned_line_is_exempt(self) -> None:
         pinned = sorted(check_ledger.PRE_MERGE_STYLE_LINE_SHA256)
         self.assertTrue(pinned, "no lines pinned - the exemption would be inert")
@@ -487,13 +495,53 @@ class PreMergeStyleExemptionTests(unittest.TestCase):
         """Changing one byte must lose the exemption."""
 
         from change_harness.ledger import parse_events
-        import tempfile
-        from pathlib import Path as _Path
 
-        events = _Path(r"D:\openclaw-data\tmp-ledger-events.jsonl")
-        if not events.exists():
-            self.skipTest("real ledger sample not available")
-        text = events.read_text(encoding="utf-8")
+        # The sample lives on the `ledger` branch, the same ref CI feeds the
+        # checker (ci.yml: `git show origin/ledger:ledger/events.jsonl`). It is
+        # not a repository file, so read it through git rather than an absolute
+        # path - a hard-coded developer path made this test skip on every CI.
+        #
+        # `actions/checkout` fetches one ref only, so `origin/ledger` is absent
+        # on a CI checkout even though the branch exists upstream. Fetching it
+        # here is the difference between "this test can run" and "this test
+        # skips everywhere it matters" - the whole point of the fix above.
+        if not self._has_ref("refs/remotes/origin/ledger"):
+            try:
+                subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(REPO),
+                        "fetch",
+                        "--no-tags",
+                        "origin",
+                        "+refs/heads/ledger:refs/remotes/origin/ledger",
+                    ],
+                    capture_output=True,
+                    check=True,
+                    timeout=120,
+                )
+            except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                # Offline or no ledger branch: skip, but name the missing thing
+                # so an environment gap is not mistaken for a passing check.
+                self.skipTest(
+                    "origin/ledger is not available (fetch failed): provide the "
+                    "ledger branch to exercise the real sample"
+                )
+        try:
+            raw = subprocess.run(
+                ["git", "-C", str(REPO), "show", "origin/ledger:ledger/events.jsonl"],
+                capture_output=True,
+                check=True,
+            ).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest(
+                "origin/ledger exists but ledger/events.jsonl could not be read from "
+                "it; the sample moved or the branch was rewritten"
+            )
+        # Decode without newline translation: a line's exact bytes are what the
+        # digest covers, so \r\n from the blob must be preserved if present.
+        text = raw.decode("utf-8")
 
         # A pinned line's digest must NOT match once the text is altered.
         for _index, event, line in parse_events(text):
@@ -506,7 +554,11 @@ class PreMergeStyleExemptionTests(unittest.TestCase):
             altered_digest = hashlib.sha256(altered.encode("utf-8")).hexdigest()
             self.assertNotIn(altered_digest, check_ledger.PRE_MERGE_STYLE_LINE_SHA256)
             return
-        self.skipTest("no pinned MERGED line found in the sample")
+        self.fail(
+            "origin/ledger sample has no MERGED line in PRE_MERGE_STYLE_LINE_SHA256; "
+            "the sample exists but the exemption under test does not - the test "
+            "would pass vacuously. Refresh the pin set or the sample."
+        )
 
     def test_a_new_event_still_needs_a_style(self) -> None:
         """The rule the exemption protects must still fire for unpinned lines."""
