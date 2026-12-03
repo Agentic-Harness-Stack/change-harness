@@ -30,3 +30,5 @@ ADR status is authoritative only when the implementation and truth documents agr
 - [ADR 0016: Structural skips are classified out of the zero-skip rule](0016-structural-skips-are-not-failures.md) (Proposed)
 
 - [ADR 0023: Live-root placeholder scope](0023-live-root-placeholder-scope.md) (Accepted)
+
+- [ADR 0027: The evidence tree takes the head's pinned files and the head's lock](0027-evidence-tree-follows-pins.md) (Proposed)
