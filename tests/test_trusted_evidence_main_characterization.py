@@ -573,7 +573,19 @@ class RiskDispatchTests(_MainCase):
         )
 
     def test_r3_requires_report_and_quorum_inputs(self) -> None:
-        res = self._run(subject=_subject_doc(files=_paths("docs/design/probe.md")))
+        # R3 comes from the classifier, and this repository's policy no longer
+        # emits it for any path it ships (docs moved to C0, gate/** is not in
+        # `c0` but `docs/design/probe.md` used to be the R3 sample here). The
+        # branch under test is "an R3 change must carry a report", so the
+        # classifier is injected - the same way the R0 test above injects it
+        # rather than depending on which tier the shipped policy happens to
+        # assign.
+        fake = {"risk": "R3", "policy_digest": "x", "matched_paths": ["docs/design/probe.md"],
+                "schema": "change-harness/shadow-decision/v0.1", "c0": False}
+        res = self._run(
+            subject=_subject_doc(files=_paths("docs/design/probe.md")),
+            patches={"classify": mock.Mock(return_value=fake)},
+        )
         self.assertEqual(res.rc, 1)
         self.assertIn("R3 change requires a verification report", res.errors)
 

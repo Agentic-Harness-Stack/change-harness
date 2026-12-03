@@ -57,7 +57,7 @@
       "type": "object",
       "additionalProperties": {"type": "boolean"}
     },
-    "autonomy_ceiling": {"enum": ["R0", "R1", "R2", "R3"]}
+    "autonomy_ceiling": {"enum": [ "R0", "R1", "R2", "R3", "C0" ]}
   },
   "$defs": {
     "phaseList": {
