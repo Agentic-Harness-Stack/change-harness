@@ -492,11 +492,23 @@ def _is_usable_profile(path: Path) -> bool:
     return True
 
 
-def _plan_profile(out: Path, profile_rel: str, force: bool) -> tuple[str, Path | None]:
+def _plan_profile(
+    out: Path, profile_rel: str, force: bool, force_filled: bool = False
+) -> tuple[str, Path | None]:
     """Decide what the lightweight run does to the verification profile.
 
     Returns ``(action, target)`` where ``action`` is ``create``, ``update`` or
     ``skip`` and ``target`` is ``None`` only when the path escapes the root.
+
+    The decision is usability-only (issue #526): a usable profile is a working
+    verification config -- somebody's finished work, and ``render_profile``
+    refuses to throw real commands away even when it rewrites -- so every flag
+    combination keeps it, and the run says so in ``next_steps``. An unusable
+    profile is repaired either way -- that is the #524 contract and both flags
+    keep it. ``force``/``force_filled`` govern the root documents
+    (``classify_targets``); they cannot order the scaffold to destroy a
+    verifiable config, because "please fix tests" must never cost a correct
+    static command.
     """
     target = (out / profile_rel).resolve()
     try:
@@ -507,8 +519,6 @@ def _plan_profile(out: Path, profile_rel: str, force: bool) -> tuple[str, Path |
         ) from exc
     if not target.exists():
         return "create", target
-    if force:
-        return "update", target
     # Leave a profile someone can verify with alone: overwriting it with the
     # skeleton turns a working tree into a broken one, and refusing outright
     # leaves the adopter stuck. Anything unusable is repaired instead -- that
@@ -580,7 +590,9 @@ def scaffold(
     profile_text: str | None = None
     if mode == "lightweight":
         profile_rel = profile or DEFAULT_PROFILE
-        profile_action, profile_target = _plan_profile(out, profile_rel, force)
+        profile_action, profile_target = _plan_profile(
+            out, profile_rel, force, force_filled
+        )
         if profile_target is not None and profile_action in {"create", "update"}:
             # Rendered here, not after the copy loop: rendering reads and
             # validates the existing document and can fail, and a failure at
@@ -609,8 +621,9 @@ def scaffold(
     if profile_action == "skip":
         next_steps.append(
             f"Kept the existing {profile_rel}: it parses, matches {PROFILE_SCHEMA}, and has "
-            f"no {PROFILE_PLACEHOLDER} command, so it is already filled in. Pass --force to "
-            "replace it with the placeholder skeleton."
+            f"no {PROFILE_PLACEHOLDER} command, so it is already filled in. No scaffold flag "
+            "resets it -- the commands in it are your work. Delete the file or move it aside "
+            "if you want the placeholder skeleton back."
         )
     elif profile_rel is not None:
         next_steps.append(
