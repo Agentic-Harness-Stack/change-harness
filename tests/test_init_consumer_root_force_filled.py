@@ -161,6 +161,79 @@ class ForcePreservesFilledTests(unittest.TestCase):
             (init_consumer_root.TEMPLATE_DIR / "trustees.example.yaml").read_bytes(),
         )
 
+    # --- the verification profile follows the same rule -------------------
+
+    def seed_usable_profile(self) -> Path:
+        target = self.out / "profiles" / "change-harness.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(
+                {
+                    "schema": init_consumer_root.PROFILE_SCHEMA,
+                    "project": "widgets",
+                    "phases": {
+                        "static": {"command": "ruff check .", "timeout": 300},
+                        "tests": {"command": "python -m unittest", "timeout": 900},
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        return target
+
+    def test_force_keeps_a_usable_profile(self) -> None:
+        """A working profile is somebody's work: no flag may reset it.
+
+        Before the profile followed the usability-only rule, --force replaced
+        a verifiable config with the placeholder skeleton and reported success
+        -- the exact silent destruction this module exists to prevent.
+        """
+        target = self.seed_usable_profile()
+        before = target.read_bytes()
+        payload = self.scaffold("--force")
+        self.assertEqual(target.read_bytes(), before)
+        self.assertEqual(payload["profile_action"], "skip")
+        self.assertNotIn("profiles/change-harness.json", payload["created"])
+        self.assertTrue(
+            any(
+                "profiles/change-harness.json" in step and "Kept" in step
+                for step in payload["next_steps"]
+            ),
+            payload["next_steps"],
+        )
+
+    def test_force_filled_also_keeps_a_usable_profile(self) -> None:
+        """--force-filled governs the root documents, not a verifiable config."""
+        target = self.seed_usable_profile()
+        before = target.read_bytes()
+        payload = self.scaffold("--force-filled")
+        self.assertEqual(target.read_bytes(), before)
+        self.assertEqual(payload["profile_action"], "skip")
+        self.assertNotIn("profiles/change-harness.json", payload["created"])
+
+    def test_plan_profile_usability_decides_regardless_of_flags(self) -> None:
+        """Usable -> keep under every flag combination; unusable -> repair."""
+        usable = self.seed_usable_profile()
+        broken = self.out / "profiles" / "broken.json"
+        broken.write_text("not json\n", encoding="utf-8", newline="\n")
+        for force, force_filled in ((False, False), (True, False), (False, True), (True, True)):
+            with self.subTest(force=force, force_filled=force_filled):
+                action, _ = init_consumer_root._plan_profile(
+                    self.out,
+                    "profiles/change-harness.json",
+                    force=force,
+                    force_filled=force_filled,
+                )
+                self.assertEqual(action, "skip")
+        action, _ = init_consumer_root._plan_profile(
+            self.out, "profiles/broken.json", force=False, force_filled=False
+        )
+        self.assertEqual(action, "update")
+        self.assertTrue(init_consumer_root._is_usable_profile(usable))
+
     # --- planning helper, asserted directly --------------------------------
 
     def test_classify_targets_splits_template_and_filled(self) -> None:

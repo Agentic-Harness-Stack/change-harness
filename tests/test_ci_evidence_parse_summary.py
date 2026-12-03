@@ -51,6 +51,56 @@ class ParseTestsSummaryTests(unittest.TestCase):
         self.assertEqual(counts["failed"], 9)
         self.assertEqual(counts["collected"], 40)
 
+    def test_failed_line_with_skips_is_a_failure_not_an_abort(self) -> None:
+        # Python 3.12 lists every non-empty category on the FAILED line, skips
+        # first. Zeren #271: a real failure with 25 skips was filed as
+        # `summary_seen: false` - "aborted after Ran 1131 tests" - because the
+        # grammar knew only failures= and errors=.
+        output = "Ran 104 tests in 0.6s\n\nFAILED (skipped=25, errors=62)\n"
+        counts = trusted_evidence.parse_tests(output, 1)
+        self.assertTrue(counts["summary_seen"])
+        self.assertEqual(counts["failed"], 62)
+        self.assertEqual(counts["skipped"], 25)
+        self.assertNotIn("aborted", counts.get("reason", ""))
+
+    def test_every_unittest_category_is_read_in_any_order(self) -> None:
+        output = "Ran 10 tests in 0.1s\n\nFAILED (errors=1, unexpected successes=2, failures=3, skipped=4)\n"
+        counts = trusted_evidence.parse_tests(output, 1)
+        self.assertEqual(counts["failed"], 6)
+        self.assertEqual(counts["skipped"], 4)
+
+    def test_ok_line_with_expected_failures_is_green(self) -> None:
+        output = "Ran 10 tests in 0.1s\n\nOK (skipped=2, expected failures=1)\n"
+        counts = trusted_evidence.parse_tests(output, 0)
+        self.assertEqual(counts["failed"], 0)
+        self.assertEqual(counts["skipped"], 2)
+        self.assertEqual(counts["passed"], 8)
+
+    def test_unknown_summary_key_is_not_a_result_line(self) -> None:
+        # A line that merely starts with FAILED is not unittest's summary.
+        output = "Ran 3 tests in 0.1s\nFAILED (reason=whatever)\n"
+        counts = trusted_evidence.parse_tests(output, 1)
+        self.assertFalse(counts["summary_seen"])
+        self.assertIsNone(counts["failed"])
+
+    def test_bare_failed_word_is_not_a_summary(self) -> None:
+        # unittest always prints the categories after FAILED; a bare word is
+        # some test's own output and must not be read as "0 failed".
+        output = "Ran 3 tests in 0.1s\nFAILED\n"
+        counts = trusted_evidence.parse_tests(output, 1)
+        self.assertFalse(counts["summary_seen"])
+        self.assertIsNone(counts["failed"])
+
+    def test_no_tests_ran_is_a_summary_with_nothing_collected(self) -> None:
+        # unittest prints this in place of OK for an empty suite (3.12). It is
+        # a seen summary, so the run is named "no tests collected", not aborted.
+        output = "Ran 0 tests in 0.000s\n\nNO TESTS RAN\n"
+        counts = trusted_evidence.parse_tests(output, 5)
+        self.assertTrue(counts["summary_seen"])
+        self.assertEqual(counts["collected"], 0)
+        self.assertEqual(counts["failed"], 0)
+        self.assertEqual(counts["passed"], 0)
+
     def test_aborted_run_names_the_abort_instead_of_a_failure_count(self) -> None:
         # This is the #414 shape: "Ran 2481" present, no result line, exit 1.
         output = "....\n----\nRan 2481 tests in 240.0s\n"

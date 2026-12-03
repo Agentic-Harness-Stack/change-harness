@@ -19,6 +19,7 @@ from change_harness.ledger import check_ledger_text  # noqa: E402
 MERGE = "1" * 40
 TREE = "2" * 40
 AT = "2026-11-25T00:00:00Z"
+HEAD = "3" * 40
 
 
 def event(lines: list[str], payload: dict) -> str:
@@ -75,6 +76,8 @@ class LedgerRecordTests(unittest.TestCase):
             "result_tree": TREE,
             "reason": "root bypass: operator unblocked a base-tree defect",
             "at": AT,
+            "head_sha": HEAD,
+            "merge_style": "squash",
         }
         values.update(overrides)
         return ledger_record.record(self.path.read_text(encoding="utf-8"), **values)
@@ -90,6 +93,22 @@ class LedgerRecordTests(unittest.TestCase):
         self.assertTrue(merged["permit_id"].startswith("root-bypass-42-"))
         self.assertEqual(merged["merge_commit_sha"], MERGE)
 
+    def test_merged_event_names_head_and_style(self) -> None:
+        # check_ledger --repo ties a MERGED event to its commit through head_sha
+        # and, for a single-parent commit, merge_style. Without them that check
+        # refuses the event the documented command produced.
+        updated, _ = self.run_record()
+        merged = json.loads(updated.splitlines()[-1])
+        self.assertEqual(merged["type"], "MERGED")
+        self.assertEqual(merged["head_sha"], HEAD)
+        self.assertEqual(merged["merge_style"], "squash")
+
+    def test_bad_head_or_style_is_refused(self) -> None:
+        with self.assertRaises(ledger_record.RecordError):
+            self.run_record(head_sha="nope")
+        with self.assertRaises(ledger_record.RecordError):
+            self.run_record(merge_style="fast-forward")
+
     def test_missing_trailing_newline_is_repaired(self) -> None:
         text = base_ledger().rstrip("\n")
         updated, _ = ledger_record.record(
@@ -100,6 +119,8 @@ class LedgerRecordTests(unittest.TestCase):
             result_tree=TREE,
             reason="x",
             at=AT,
+            head_sha=HEAD,
+            merge_style="squash",
         )
         errors, _ = check_ledger_text(updated)
         self.assertEqual(errors, [])
@@ -114,6 +135,8 @@ class LedgerRecordTests(unittest.TestCase):
                 result_tree=TREE,
                 reason="x",
                 at=AT,
+                head_sha=HEAD,
+                merge_style="squash",
             )
 
     def test_duplicate_merge_is_refused(self) -> None:
@@ -127,6 +150,8 @@ class LedgerRecordTests(unittest.TestCase):
                 result_tree=TREE,
                 reason="again",
                 at=AT,
+                head_sha=HEAD,
+                merge_style="squash",
             )
 
     def test_broken_chain_is_refused(self) -> None:
@@ -140,6 +165,8 @@ class LedgerRecordTests(unittest.TestCase):
                 result_tree=TREE,
                 reason="x",
                 at=AT,
+                head_sha=HEAD,
+                merge_style="squash",
             )
 
     def test_bad_object_ids_are_refused(self) -> None:
@@ -165,6 +192,10 @@ class LedgerRecordTests(unittest.TestCase):
                 "operator unblocked a base-tree defect",
                 "--at",
                 AT,
+                "--head-sha",
+                HEAD,
+                "--merge-style",
+                "squash",
             ],
             capture_output=True,
             text=True,
@@ -194,6 +225,10 @@ class LedgerRecordTests(unittest.TestCase):
                 "duplicate",
                 "--at",
                 AT,
+                "--head-sha",
+                HEAD,
+                "--merge-style",
+                "squash",
             ],
             capture_output=True,
             text=True,

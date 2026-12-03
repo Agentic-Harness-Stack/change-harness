@@ -199,7 +199,13 @@ jobs:
           if-no-files-found: error
 
   test:
-    if: ${{ ! inputs.root_approval_upload }}
+    # The same precondition `inspect` and `verify` use, and for the same reason:
+    # this job's outputs feed `verify`, which does not run when the calling
+    # workflow did not succeed. Running the suite anyway spends a runner and
+    # produces a risk class that nothing consumes, and it makes the two jobs
+    # disagree about when the gate applies -- which is how a pull request ends
+    # up with no verdict at all: test ran, verify did not, nobody published.
+    if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
     runs-on: ${{ fromJSON(inputs.runner) }}
     outputs:
       risk: ${{ steps.verify_inputs.outputs.risk }}
@@ -660,6 +666,11 @@ jobs:
               exit 1
               ;;
           esac
+          # `set -e` would end the step at the first non-zero exit, and a rejected
+          # change still needs its report signed and published so the author is told
+          # why. Suspending it around this one call gives the real status; `if ! cmd`
+          # would not, because `!` inverts the result and `$?` then always reads 0.
+          set +e
           PYTHONPATH=.change-harness/src python3 .change-harness/scripts/trusted_evidence.py \
             --raw "$RUNNER_TEMP/evidence-sanitized/evidence-raw.json" \
             --subject-evidence "$RUNNER_TEMP/subject-evidence/subject-evidence.json" \
@@ -672,7 +683,44 @@ jobs:
             --hidden-tests "$RUNNER_TEMP/hidden-tests/hidden-tests.json" \
             --out-evidence "$RUNNER_TEMP/evidence.json" \
             --out-report "$RUNNER_TEMP/report.json" \
-            "${REPORT_ARGS[@]}" || true
+            "${REPORT_ARGS[@]}"
+          evidence_status=$?
+          set -e
+          if [ "$evidence_status" -ne 0 ] && [ ! -f "$RUNNER_TEMP/report.json" ]; then
+            echo "evidence computation failed (exit $evidence_status) and produced no report; refusing" >&2
+            exit 1
+          fi
+          echo "evidence exit status: $evidence_status"
+          # Signatures over a report that says "do not merge" are still produced, so
+          # the publisher signs the same artefact the verifier saw. Skipping them
+          # because the verdict is red would make the red verdict the unsigned one,
+          # and nobody could tell a real failure from a tampered one.
+          # trusted_evidence.py writes --out-report only when it rejects: on success
+          # the record is evidence.json, and the success report is produced by
+          # `ch verify --report-out` in the next step. jq on a missing file printed
+          # nothing, so every accepted change landed in `0:*` and was refused
+          # (#535; Zeren #271 at 7b27f62, verdict run 47039011450: "succeeded but
+          # the report is not a success"). A missing report on exit 0 is the
+          # success shape; a present one must say success.
+          report_conclusion=none
+          if [ -f "$RUNNER_TEMP/report.json" ]; then
+            report_conclusion="$(jq -r '.conclusion // empty' "$RUNNER_TEMP/report.json")"
+          fi
+          case "${evidence_status}:${report_conclusion}" in
+            0:none|0:success) ;;
+            0:*)
+              echo "evidence script succeeded but the report is not a success; refusing" >&2
+              exit 1
+              ;;
+            *:success)
+              echo "evidence script failed but the report claims success; refusing" >&2
+              exit 1
+              ;;
+            *)
+              echo "evidence was rejected; publishing the failure, skipping signing and consumption"
+              exit 0
+              ;;
+          esac
       - name: Sign, consume, verify
         env:
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
@@ -702,7 +750,13 @@ jobs:
           if [ -z "$ROOT_KEY_ID" ]; then echo "root/trustees.yaml has no key_id for the first trustee; refusing" >&2; exit 1; fi
           POLICY_EPOCH=$(jq -r '.epoch' root/lightweight-policy.json)
           export PYTHONPATH=.change-harness/src
-          if [ -f "$RUNNER_TEMP/report.json" ]; then exit 0; fi
+          # A report on disk is not a reason to stop. The old line here was
+          # `if [ -f report.json ]; then exit 0; fi`, which skipped signing the
+          # evidence, issuing the permit, consuming it and verifying it whenever
+          # a report was present -- including the failure report the evidence
+          # script writes precisely when it rejects a change. The verdict was
+          # then published from an artefact that no verifier had ever seen.
+          # The evidence step above exits 0 only for a report worth signing.
           /tmp/cosign signing-config create --no-default-fulcio --no-default-oidc --no-default-rekor --no-default-tsa --out "$RUNNER_TEMP/signing-config.json" >/dev/null
           COSIGN_PASSWORD="$EVIDENCE_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/evidence.key" --bundle "$RUNNER_TEMP/evidence.bundle" --signing-config "$RUNNER_TEMP/signing-config.json" "$RUNNER_TEMP/evidence.json"
           APP_ARGS=()

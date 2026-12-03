@@ -7,6 +7,11 @@ cannot tell an authorized bypass from history that predates the gate.
 This tool appends the two events that describe such a merge, labelled with a
 ``root-bypass-`` permit id and a reason, after validating that the existing chain
 is intact. It refuses to touch a broken chain and refuses to record a merge twice.
+
+The ``MERGED`` event names the reviewed ``head_sha`` and the ``merge_style`` the
+forge used. ``scripts/check_ledger.py --repo`` ties every ``MERGED`` event to the
+commit it names, and a single-parent commit can only be tied by declaring the
+style; an event without those fields is refused by that check.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from change_harness.ledger import check_ledger_text, parse_events  # noqa: E402
 
 SCHEMA = "change-harness/ledger-event/v0.1"
 _SHA1 = re.compile(r"^[0-9a-f]{40}$")
+_MERGE_STYLES = frozenset({"squash", "rebase", "merge"})
 
 
 class RecordError(RuntimeError):
@@ -53,9 +59,13 @@ def record(
     result_tree: str,
     reason: str,
     at: str,
+    head_sha: str,
+    merge_style: str,
 ) -> tuple[str, list[int]]:
-    if not _SHA1.fullmatch(merge_commit) or not _SHA1.fullmatch(result_tree):
-        raise RecordError("merge_commit and result_tree must be 40-character hex ids")
+    if not all(_SHA1.fullmatch(value) for value in (merge_commit, result_tree, head_sha)):
+        raise RecordError("merge_commit, result_tree and head_sha must be 40-character hex ids")
+    if merge_style not in _MERGE_STYLES:
+        raise RecordError("merge_style must be one of: " + ", ".join(sorted(_MERGE_STYLES)))
     errors, _legacy = check_ledger_text(text)
     if errors:
         raise RecordError("refusing to append to a ledger that does not validate: " + "; ".join(errors[:3]))
@@ -90,6 +100,8 @@ def record(
             "consumed_seq": len(lines),
             "merge_commit_sha": merge_commit,
             "result_tree_sha": result_tree,
+            "head_sha": head_sha,
+            "merge_style": merge_style,
         },
     )
     lines.append(merged)
@@ -116,6 +128,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--result-tree", required=True)
     parser.add_argument("--reason", required=True)
     parser.add_argument("--at", required=True)
+    parser.add_argument("--head-sha", required=True,
+                        help="the reviewed PR head commit, as the forge recorded it")
+    parser.add_argument("--merge-style", required=True, choices=sorted(_MERGE_STYLES),
+                        help="how the forge merged the pull request")
     args = parser.parse_args(argv)
     try:
         text = args.events.read_bytes().decode("utf-8")
@@ -131,6 +147,8 @@ def main(argv: list[str] | None = None) -> int:
             result_tree=args.result_tree,
             reason=args.reason,
             at=args.at,
+            head_sha=args.head_sha,
+            merge_style=args.merge_style,
         )
     except RecordError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)

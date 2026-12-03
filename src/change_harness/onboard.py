@@ -269,7 +269,11 @@ def stage_root_scaffold(root: Path, apply: bool) -> Stage:
     # skipping only when *every* target exists is what left a half-filled tree
     # permanently reporting ``satisfied`` with a file still missing.
     planned = _plan_files(root)
-    if len(existing) == len(planned):
+    # ``POLICY_TEMPLATE`` is not part of ``plan_files`` (``scaffold`` never
+    # copies it), so a tree missing only that file still matches on length and
+    # used to report ``satisfied`` while ``root/trust-policy.json`` was absent.
+    policy_missing = not (root / POLICY_TEMPLATE[1]).is_file()
+    if len(existing) == len(planned) and not policy_missing:
         return Stage(name, "satisfied", "root templates already present", existing)
     module = _load_script("init_consumer_root")
     if not apply:

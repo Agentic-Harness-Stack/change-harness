@@ -5,6 +5,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -108,6 +109,12 @@ def main() -> int:
     parser.add_argument("--test-command", default="python -m unittest discover -s tests")
     parser.add_argument("--test-cwd", type=Path)
     parser.add_argument(
+        "--test-log",
+        type=Path,
+        help="Write the captured test runner output to this file as diagnostics. "
+        "It is not part of the evidence bundle.",
+    )
+    parser.add_argument(
         "--deps-dir",
         type=Path,
         help="Isolated dependency prefix (a `pip install --target` directory). "
@@ -167,7 +174,19 @@ def main() -> int:
     # suite stops importing ``change_harness``, and hundreds of import errors
     # are reported as if the pull request had broken them (#418/#414 evidence:
     # collected 2481 / passed 0 / failed 1 against a tree that runs green).
-    child_env = dict(os.environ)
+    child_env = {
+        key: value
+        for key, value in os.environ.items()
+        # The job-level environment carries the onboarding App's private key
+        # (consumer PR workflow, `env:` block). The raw suite runs pull request
+        # code, and its output is now written to a log; a credential handed to
+        # that process is one `print(os.environ)` away from an artifact. The
+        # verdict path already runs behind an allowlist (trusted_tests); the
+        # raw path keeps its inherited environment minus anything that names a
+        # credential. A consumer whose tests need such a variable is asking the
+        # pull request job to hold a secret, which is the thing to refuse.
+        if not _CREDENTIAL_ENV.search(key)
+    }
     existing_path = child_env.get("PYTHONPATH", "")
     inherited = [
         entry
@@ -186,16 +205,12 @@ def main() -> int:
         # keeps a stale, empty ``bin/``, pip then writes the script to the
         # target root, and ``bin`` on PATH found nothing - the suite skipped and
         # the zero-skip rule failed the run.
+        # No executable at all is not an error: the verdict path
+        # (``trusted_tests._validate_deps_dir``) accepts any existing prefix, and
+        # a consumer whose dependencies are libraries only has no console
+        # scripts to put on PATH. The prefix still goes on PYTHONPATH; a tool a
+        # test needs and cannot find surfaces as a skip the zero-skip rule fails.
         script_dirs = deps_scripts.script_dirs_for(deps_dir)
-        if not script_dirs:
-            # A prefix that exists but holds no executable is the installer
-            # failing, not the pull request. Say so here instead of letting a
-            # tool-gated test skip and report "N skipped".
-            contents = sorted(p.name for p in deps_dir.iterdir())
-            raise SystemExit(
-                f"deps dir {deps_dir} holds no executable; looked in bin/, "
-                f"Scripts/ and the target root. Contents: {contents}"
-            )
         runner_path = child_env.get("PATH", "")
         child_env["PATH"] = os.pathsep.join(
             [*script_dirs, *([runner_path] if runner_path else [])]
@@ -209,6 +224,18 @@ def main() -> int:
         text=True,
         encoding="utf-8",
     )
+    test_output = test.stdout + test.stderr
+    if args.test_log is not None:
+        # The captured output is the only record of *why* the suite ended the
+        # way it did. Kept nowhere, a FAIL read as "aborted after Ran N tests"
+        # with nothing to tell a crash, a lost summary line and a real failure
+        # apart (Zeren #271/#292 raw evidence). The log is diagnostics, not
+        # evidence: it never enters the bundle or a verdict. It is written from
+        # the end, bounded, because a runaway suite can print without limit and
+        # the result is always at the end.
+        args.test_log.write_bytes(
+            test_output.encode("utf-8", errors="replace")[-_TEST_LOG_MAX_BYTES:]
+        )
     counts = parse_tests(test.stdout + test.stderr, test.returncode)
     # ``None`` means "the output did not say", which is not the same as zero and
     # must never be folded into a verdict as if it were (see parse_tests).
@@ -352,7 +379,37 @@ def main() -> int:
         }
     args.out.write_text(json.dumps(evidence, indent=2, sort_keys=True), encoding="utf-8")
     print(json.dumps({"ok": tests_ok, "risk": decision["risk"], "out": str(args.out)}, indent=2))
+    if evidence["verdict"] != "PASS":
+        _print_test_tail(test_output, test.returncode)
     return 0 if tests_ok and not policy_blocked else 1
+
+
+_TEST_TAIL_LINES = 60
+_TEST_TAIL_LINE_WIDTH = 400
+_TEST_LOG_MAX_BYTES = 1024 * 1024
+_CREDENTIAL_ENV = re.compile(
+    r"PRIVATE_KEY|SECRET|TOKEN|PASSWORD|PASSPHRASE|CREDENTIAL", re.IGNORECASE
+)
+
+
+def _print_test_tail(test_output: str, returncode: int) -> None:
+    """Echo the end of the captured test output to the job log.
+
+    The evidence step ends with ``|| true``, so a FAIL is otherwise a one-line
+    JSON summary whose ``reason`` cannot distinguish a crash from a lost result
+    line. The tail is printed for the person reading the run; the gate keeps
+    reading only the bundle.
+    """
+    lines = [line[:_TEST_TAIL_LINE_WIDTH] for line in test_output.splitlines()]
+    tail = lines[-_TEST_TAIL_LINES:]
+    print(
+        f"\n--- raw evidence is not PASS: test runner exit {returncode}; "
+        f"last {len(tail)} of {len(lines)} output lines ---",
+        file=sys.stderr,
+    )
+    for line in tail:
+        print(f"  | {line}", file=sys.stderr)
+    print("--- end of test output tail ---", file=sys.stderr)
 
 
 if __name__ == "__main__":

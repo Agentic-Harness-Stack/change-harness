@@ -397,6 +397,21 @@ def _normalize_setup(command: str | None) -> list[str] | None:
     return list(argv)
 
 
+def _timeout_stream_text(value: str | bytes | None) -> str:
+    """Coerce a captured stream fragment from a killed subprocess to text.
+
+    ``subprocess.run`` attaches partial output to ``TimeoutExpired`` in mixed
+    types on CPython (str stdout, bytes stderr, either None when empty). A
+    caller that joins first and checks ``isinstance`` afterwards never runs the
+    check: the concatenation itself raises. Coerce per piece here.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return value
+
+
 def _tail(text: str) -> str:
     text = text.strip()
     if len(text) <= _STDERR_TAIL_LIMIT:
@@ -955,9 +970,17 @@ def run_trusted_tests(
                 # and a ParseError - so an artifact could not tell "the suite
                 # timed out" apart from "a test failed", and the one fact an
                 # operator needs was the one missing from the record.
-                partial = (exc.stdout or "") + (exc.stderr or "")
-                if isinstance(partial, bytes):
-                    partial = partial.decode("utf-8", "replace")
+                # CPython quirk (bpo-39012-ish, still true on 3.12): with
+                # capture_output+text=True, TimeoutExpired.stdout is str but
+                # .stderr is raw bytes from _check_timeout. Joining them as-is
+                # raises TypeError - str + bytes - which is not in main()'s
+                # `except subprocess.SubprocessError` net, so a timed-out suite
+                # died with an empty stdout instead of reporting anything
+                # (observed on CI: exit 1, no JSON). Decode each piece, never
+                # the joined result.
+                partial = _timeout_stream_text(
+                    exc.stdout
+                ) + _timeout_stream_text(exc.stderr)
                 counts = {
                     "collected": None,
                     "passed": None,
