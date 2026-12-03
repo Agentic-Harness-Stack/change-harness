@@ -18,6 +18,21 @@ CEILINGS = ("R0", "R1", "R2", "R3")
 NEVER_EXTERNAL = frozenset({"tests"})
 
 
+def _is_never_external(name: str) -> bool:
+    """True when ``name`` designates the test phase under any spelling.
+
+    An exact-set membership test is not enough: the schema's phase-name
+    pattern encourages dotted names (``tests.unit``), and a profile that
+    renames its test phase to one would otherwise slip past
+    ``NEVER_EXTERNAL`` and hand the merge authority to another job. The
+    comparison is therefore case-insensitive and matches the ``tests``
+    prefix at a segment boundary (``tests``, ``tests.unit``, ``Tests.unit``),
+    while leaving unrelated names such as ``tests_unit`` alone.
+    """
+    lowered = name.strip().lower()
+    return lowered in NEVER_EXTERNAL or lowered.startswith("tests.")
+
+
 def _text(value: object, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be a non-empty string")
@@ -81,7 +96,7 @@ class VerificationProfile:
         if not isinstance(self.externally_satisfied, tuple):
             raise ValueError("externally_satisfied must be a tuple of phase names")
         for name in self.externally_satisfied:
-            if name in NEVER_EXTERNAL:
+            if _is_never_external(name):
                 raise ValueError(
                     f"phase {name!r} can never be externally satisfied: "
                     "tests are the merge authority"

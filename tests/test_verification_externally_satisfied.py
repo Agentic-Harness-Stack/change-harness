@@ -342,6 +342,70 @@ class TestsPhaseCanNeverBeExternalTests(unittest.TestCase):
         profile = load(declared("docs"))
         self.assertEqual(profile.externally_satisfied, ("docs",))
 
+    def test_a_dotted_test_phase_name_cannot_be_declared_external(self) -> None:
+        # Bishop F1 on PR #556. ``NEVER_EXTERNAL`` was an exact-name frozenset,
+        # but the schema's phase-name pattern encourages dotted names. A profile
+        # that calls its test phase ``tests.unit`` therefore slipped past the
+        # guard, and R1 -- the risk whose authority *is* the tests -- came out
+        # ``passed: true`` with no test result at all. Reproduced end to end:
+        # schema PASS -> loader ACCEPTED -> evaluate passed=True.
+        document = {
+            "schema": "change-harness/verification-profile/v0.1",
+            "project": "adopter",
+            "phases": {
+                "build": {"command": "make build"},
+                "tests.unit": {"command": "pytest -q"},
+            },
+            "cadences": {"verify": ["build", "tests.unit"]},
+            "risks": {"R1": ["build", "tests.unit"]},
+            "autonomy_ceiling": "R3",
+            "externally_satisfied": ["tests.unit"],
+        }
+        with self.assertRaises(ValueError) as caught:
+            load(document)
+        self.assertIn("tests.unit", str(caught.exception))
+
+    def test_test_phase_spellings_are_all_refused(self) -> None:
+        # The guard has to hold for every spelling a profile may plausibly use,
+        # not just the literal ``tests``. Case and surrounding whitespace are
+        # normalisations, not different phases.
+        for spelling in ("tests", "tests.unit", "tests.integration", "TESTS", "Tests.Unit"):
+            with self.subTest(spelling=spelling):
+                with self.assertRaises(ValueError):
+                    VerificationProfile(
+                        project="direct",
+                        # ``build`` stays local so this reaches the
+                        # NEVER_EXTERNAL guard rather than being rejected
+                        # earlier by "nothing would be verified".
+                        phases={"build": Phase("build", "make build"), spelling: Phase(spelling, "make test")},
+                        cadences={"verify": ("build", spelling)},
+                        risks={"R1": ("build", spelling)},
+                        capability={},
+                        autonomy_ceiling="R1",
+                        externally_satisfied=(spelling,),
+                    )
+
+    def test_a_non_test_phase_with_a_similar_name_still_loads(self) -> None:
+        # Negative control: the wider guard must not swallow unrelated names.
+        # ``tests_unit`` is a different phase; only a ``tests`` prefix at a dot
+        # boundary is the merge authority.
+        document = {
+            "schema": "change-harness/verification-profile/v0.1",
+            "project": "adopter",
+            "phases": {
+                "build": {"command": "make build"},
+                "tests_unit": {"command": "pytest -q"},
+            },
+            "cadences": {"verify": ["build", "tests_unit"]},
+            # ``build`` stays local so this exercises the NEVER_EXTERNAL guard
+            # alone, not the "nothing left to verify" rule.
+            "risks": {"R1": ["build", "tests_unit"]},
+            "autonomy_ceiling": "R3",
+            "externally_satisfied": ["tests_unit"],
+        }
+        profile = load(document)
+        self.assertEqual(profile.externally_satisfied, ("tests_unit",))
+
     def test_the_shipped_profile_keeps_a_local_phase_for_every_risk(self) -> None:
         # The real profile must survive the new rule: the whole point is that
         # no risk class is left with nothing to verify.
