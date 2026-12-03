@@ -116,6 +116,33 @@ class RunProfileTests(unittest.TestCase):
         phases = json.loads(self.phases.read_text(encoding="utf-8"))
         self.assertTrue(phases["phases"]["tests"]["passed"])
 
+    def test_tests_only_writes_trusted_counts(self) -> None:
+        (self.root / ".junit.xml").write_text(
+            '<testsuite tests="2" failures="0" errors="0" skipped="0"></testsuite>',
+            encoding="utf-8",
+        )
+        self.profile.write_text(
+            json.dumps(
+                profile(
+                    f'"{sys.executable}" -c "pass"',
+                    risk="tests",
+                    junit=".junit.xml",
+                )
+            ),
+            encoding="utf-8",
+        )
+        out = self.root / "trusted.json"
+        passed = run_profile_module.run_tests_only(
+            root=self.root,
+            profile_path=self.profile,
+            base="a" * 40,
+            head="b" * 40,
+            trusted_tests_out=out,
+        )
+        self.assertTrue(passed)
+        payload = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(payload["collected"], 2)
+        self.assertEqual(payload["failed"], 0)
     def test_tests_phase_without_junit_declaration_is_refused(self) -> None:
         self.profile.write_text(
             json.dumps(profile(f'"{sys.executable}" -c "print(1)"', risk="tests")),

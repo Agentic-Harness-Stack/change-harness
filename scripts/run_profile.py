@@ -211,6 +211,50 @@ def run_profile(
     return report
 
 
+def run_tests_only(
+    *,
+    root: Path,
+    profile_path: Path,
+    base: str,
+    head: str,
+    trusted_tests_out: Path,
+) -> bool:
+    """Run the profile tests phase and write trusted-test counts.
+
+    This is the profile-based counterpart of ``trusted_tests.py`` for projects
+    whose tests already emit JUnit (for example pytest). It intentionally runs
+    only the tests phase; the caller runs the hidden/admission tests separately.
+    """
+    profile = load_profile(profile_path)
+    planned = plan(profile, "verify", "R1")
+    if not planned.ok:
+        raise ProfileRunError(planned.reason or "verification plan is blocked")
+    if "tests" not in planned.required:
+        raise ProfileRunError("R1 profile does not require the tests phase")
+    phase = profile.phases["tests"]
+    if phase.junit is None:
+        raise ProfileRunError("tests phase must declare a junit path")
+    result = _run_phase(phase.command, phase.timeout, root)
+    junit_path = root / phase.junit
+    if not junit_path.is_file():
+        raise ProfileRunError(f"tests phase did not produce {junit_path}")
+    counts = _junit_counts(junit_path)
+    payload = {
+        "base_sha": base,
+        "head_sha": head,
+        **counts,
+    }
+    trusted_tests_out.write_text(
+        json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return (
+        result.passed
+        and counts["failed"] == 0
+        and counts["collected"] > 0
+        and counts["skipped"] == 0
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="change-harness-run-profile")
     parser.add_argument("--root", type=Path, default=Path("."))
@@ -219,15 +263,41 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--risk", default="R0")
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
-    parser.add_argument("--tree", required=True)
-    parser.add_argument("--phase-results-out", required=True, type=Path)
-    parser.add_argument("--report-out", required=True, type=Path)
+    parser.add_argument("--tree")
+    parser.add_argument("--phase-results-out", type=Path)
+    parser.add_argument("--report-out", type=Path)
+    parser.add_argument("--tests-only", action="store_true")
+    parser.add_argument("--trusted-tests-out", type=Path)
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        if args.tests_only:
+            if args.trusted_tests_out is None:
+                raise ProfileRunError("--tests-only requires --trusted-tests-out")
+            passed = run_tests_only(
+                root=args.root.resolve(),
+                profile_path=args.profile,
+                base=args.base,
+                head=args.head,
+                trusted_tests_out=args.trusted_tests_out,
+            )
+            print(
+                json.dumps(
+                    {
+                        "ok": bool(passed),
+                        "trusted_tests": str(args.trusted_tests_out),
+                    },
+                    sort_keys=True,
+                )
+            )
+            return 0 if passed else 1
+        if not args.tree or args.phase_results_out is None or args.report_out is None:
+            raise ProfileRunError(
+                "normal profile execution requires --tree, --phase-results-out, and --report-out"
+            )
         report = run_profile(
             root=args.root.resolve(),
             profile_path=args.profile,
