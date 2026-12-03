@@ -598,7 +598,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -611,7 +610,6 @@ jobs:
           api = os.environ["GITHUB_API_URL"].rstrip("/")
           repo = os.environ["GITHUB_REPOSITORY"]
           pr_number = str(os.environ["PR_NUMBER"]).strip()
-          pr_head = str(os.environ["PR_HEAD"]).strip()
           if not pr_number:
               raise SystemExit(
                   "this job needs a pull_request event to select a root approval"
@@ -625,6 +623,13 @@ jobs:
               req = urllib.request.Request(url, headers=headers)
               with urllib.request.urlopen(req) as resp:
                   return json.load(resp)
+
+          # The head sha is read from the API rather than from the event payload:
+          # this job holds the admission environment, so it must not pull a ref
+          # out of the untrusted pull_request context.
+          pr_head = str(
+              get(f"{api}/repos/{repo}/pulls/{pr_number}")["head"]["sha"]
+          )
 
           def fetch_zip(url):
               # The artifact endpoint redirects to object storage, and that
