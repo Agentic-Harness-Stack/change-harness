@@ -301,6 +301,16 @@ class TestsPhaseCanNeverBeExternalTests(unittest.TestCase):
             load(declared("docs", r0=["docs"]))
         self.assertIn("R0", str(caught.exception))
 
+    def test_an_empty_required_set_is_refused_at_load(self) -> None:
+        # Bishop B2 (r99 round 2): the first version of the guard skipped a
+        # risk whose required list was already empty (``if names and ...``),
+        # so ``risks.R0 = []`` loaded fine and ``evaluate`` returned
+        # ``passed: true`` with nothing to verify. That is the same hole as B1
+        # through a different door. An empty risk class is not a delegation.
+        with self.assertRaises(ValueError) as caught:
+            load(declared("docs", r0=[]))
+        self.assertIn("R0", str(caught.exception))
+
     def test_a_risk_with_remaining_local_phases_is_allowed(self) -> None:
         # Negative control for the rule above: R2/R3 still require ``tests``
         # and ``static`` locally, so declaring ``docs`` stays legal.

@@ -90,14 +90,15 @@ class VerificationProfile:
                 raise ValueError(
                     f"externally_satisfied references unknown phase: {name}"
                 )
-        # A risk whose every required phase is delegated has nothing left to
-        # verify here: ``evaluate`` would compute an empty authority set and
-        # return ``passed: true`` with no evidence at all. That is not a
-        # delegation, it is an empty risk class, so refuse it at load time
-        # (r99, Bishop B1 on PR #556).
+        # A risk with no locally verified phase has nothing left to check
+        # here: ``evaluate`` would compute an empty authority set and return
+        # ``passed: true`` with no evidence at all. Two ways to get there, and
+        # both are empty risk classes, not delegations: a required list that is
+        # empty (Bishop B2), or one whose every phase is externally satisfied
+        # (Bishop B1). Refuse both at load time (r99, PR #556).
         external = set(self.externally_satisfied)
         for risk, names in self.risks.items():
-            if names and not (set(names) - external):
+            if not (set(names) - external):
                 raise ValueError(
                     f"risk {risk} requires only externally_satisfied phases "
                     f"{sorted(set(names))}: nothing would be verified"

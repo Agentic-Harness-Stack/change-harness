@@ -10,8 +10,9 @@ Every verification report therefore came out blocked with
 "missing phase result: docs" -- for every PR, independently of its content.
 
 These tests are the anti-regression ratchet for that wiring. `static` is NOT
-declared: verdict.yml derives it from `python3 -m compileall -q src`, so a
-declaration would excuse a result the workflow already produces.
+declared: the required `ci / test` job runs `python3 -m compileall -q src`
+(`ci.yml:30`), so a declaration would excuse a result another required job
+already produces.
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ from change_harness import verification as V
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SHIPPED_PROFILE = REPO_ROOT / "profiles" / "change-harness.json"
 
-# Phases the verdict workflow produces itself (compileall in the same job).
+# Phases a required CI job produces itself, so declaring them external would
+# excuse a result that already exists: `static` from `ci.yml:30` (compileall),
+# `tests` from the trusted-evidence job.
 PRODUCED_BY_VERDICT = frozenset({"static", "tests"})
 
 
