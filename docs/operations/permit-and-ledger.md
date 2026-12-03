@@ -85,12 +85,19 @@ python3 scripts/ledger_record.py --events ledger/events.jsonl \
   --repo owner/repo --pr 42 \
   --merge-commit <sha> --result-tree <tree> \
   --reason "operator unblocked a base-tree defect" \
-  --at 2026-11-25T00:00:00Z
+  --at 2026-11-25T00:00:00Z \
+  --head-sha <pr-head-sha> --merge-style squash
 ```
 
 It appends one `CONSUMED` and one `MERGED` with a `root-bypass-<pr>-<sha12>`
 permit id and the reason, but only after validating the existing chain; it refuses
-a broken chain, a malformed object id, or a merge it already records. The
+a broken chain, a malformed object id, or a merge it already records.
+`--head-sha` is the PR head the forge recorded and `--merge-style` is how the
+forge merged. Both go on the `MERGED` event: `scripts/check_ledger.py --repo`
+ties every `MERGED` event to its commit through `head_sha`, and a single-parent
+commit can only be tied by naming the style. An event written without them
+passes the file-only chain check and fails the anchored one (the first write of
+Zeren's nine recorded bypasses, seq 17–34, was exactly that). The
 coverage report then counts that merge as recorded while the permit id keeps it
 distinguishable from a gate decision.
 
