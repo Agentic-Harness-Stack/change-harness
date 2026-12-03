@@ -197,6 +197,11 @@ jobs:
         run: |
           set -euo pipefail
           POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
+          # The verdict run hands its deps prefix to trusted_tests.py. The raw
+          # run must see the same prefix, or the two measurements of one tree
+          # differ by what was importable, not by what the pull request did.
+          DEPS_ARGS=()
+          if [ -n "${DEPS_DIR:-}" ]; then DEPS_ARGS=(--deps-dir "$DEPS_DIR"); fi
           PYTHONPATH=.change-harness/src python3 .change-harness/scripts/ci_evidence.py \
             --repo . \
             --slug "${{ github.repository }}" \
@@ -207,7 +212,9 @@ jobs:
             --out "$RUNNER_TEMP/evidence-raw.json" \
             --test-cwd . \
             --test-command "python3 -P -m unittest discover -s tests" \
-            --external-tests "${{ inputs.external_tests }}" || true
+            --test-log "$RUNNER_TEMP/evidence-test.log" \
+            --external-tests "${{ inputs.external_tests }}" \
+            "${DEPS_ARGS[@]}" || true
           test -f "$RUNNER_TEMP/evidence-raw.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: inputs.mode == 'enforce'
@@ -215,6 +222,13 @@ jobs:
           name: evidence-raw
           path: ${{ runner.temp }}/evidence-raw.json
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: inputs.mode == 'enforce'
+        with:
+          # Diagnostics only: the captured test output, so a FAIL can be read.
+          name: evidence-test-log
+          path: ${{ runner.temp }}/evidence-test.log
+          if-no-files-found: ignore
 
       - name: Write preflight report
         id: report
