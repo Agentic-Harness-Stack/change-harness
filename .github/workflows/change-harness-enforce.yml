@@ -849,6 +849,12 @@ jobs:
       && !inputs.root_approval_upload
       && (needs.verify.result == 'failure' || needs.verify.result == 'skipped')
     runs-on: ${{ fromJSON(inputs.runner) }}
+    # Every CHANGE_HARNESS_* secret is stored on this environment, not on the
+    # repository. Without the declaration below they resolve to the empty
+    # string, `app.pem` is written as a zero-byte file, and the publisher fails
+    # while signing its JWT -- before any network call, which makes the failure
+    # look like a bad key rather than a missing scope.
+    environment: admission
     permissions:
       contents: read
       checks: write
