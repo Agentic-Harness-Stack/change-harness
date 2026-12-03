@@ -20,7 +20,12 @@ permissions:
 
 jobs:
   shadow:
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    # Pinned to a hosted runner on purpose. This job carries no secrets (it only
+    # runs `scripts/policy_report.py`) and `shadow` is not a required check on the
+    # ruleset, so it does not belong in the queue for the two self-hosted ECS
+    # machines. Those two stay for the required checks (`test`, `test-311`,
+    # `ledger-integrity`), which is what stops 8 jobs per PR from starving them.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Build policy report
