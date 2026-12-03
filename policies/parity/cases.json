@@ -324,14 +324,14 @@
       }
     },
     {
-      "id": "r3-readme",
+      "id": "c0-readme",
       "description": "README.md is R3, taking precedence over R0.",
       "paths": [
         "README.md"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "README.md"
@@ -339,14 +339,14 @@
       }
     },
     {
-      "id": "r3-status",
+      "id": "c0-status",
       "description": "The status document is R3.",
       "paths": [
         "docs/status.md"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "docs/status.md"
@@ -354,14 +354,14 @@
       }
     },
     {
-      "id": "r3-design-markdown",
+      "id": "c0-design-markdown",
       "description": "Design Markdown under docs/design is R3.",
       "paths": [
         "docs/design/architecture.md"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "docs/design/architecture.md"
@@ -369,14 +369,14 @@
       }
     },
     {
-      "id": "r3-reviews",
+      "id": "c0-reviews",
       "description": "Review Markdown under docs/reviews is R3.",
       "paths": [
         "docs/reviews/2026-11-23-external-review.md"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "docs/reviews/2026-11-23-external-review.md"
@@ -384,14 +384,14 @@
       }
     },
     {
-      "id": "r3-src",
-      "description": "Trust-root source files are R3 under this repository's self-restraint policy.",
+      "id": "c0-src",
+      "description": "Trust-root source files are C0 under this repository's self-restraint policy.",
       "paths": [
         "src/change_harness/policy.py"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -399,14 +399,14 @@
       }
     },
     {
-      "id": "r3-windows-src",
+      "id": "c0-windows-src",
       "description": "Windows-separated source paths normalize and remain R3.",
       "paths": [
         ".\\src\\change_harness\\policy.py"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -414,14 +414,14 @@
       }
     },
     {
-      "id": "r3-root-dir",
-      "description": "Root trust material is R3 here via root/**.",
+      "id": "c0-root-dir",
+      "description": "Root trust material is C0 here via root/**.",
       "paths": [
         "root/trust-policy.json"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "root/trust-policy.json"
@@ -429,14 +429,14 @@
       }
     },
     {
-      "id": "r3-root-glob",
-      "description": "Any file under root/ is R3 here via the directory globstar.",
+      "id": "c0-root-glob",
+      "description": "Any file under root/ is C0 here via the directory globstar.",
       "paths": [
         "root/anything.txt"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "root/anything.txt"
@@ -444,14 +444,14 @@
       }
     },
     {
-      "id": "r3-spec",
-      "description": "Spec paths are R3 here.",
+      "id": "c0-spec",
+      "description": "Spec paths are C0 here.",
       "paths": [
         "spec/schemas/v1/policy.json"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "spec/schemas/v1/policy.json"
@@ -459,14 +459,14 @@
       }
     },
     {
-      "id": "r3-gate-hidden",
-      "description": "Hidden oracle files under gate/ are R3 here.",
+      "id": "c0-gate-hidden",
+      "description": "Hidden oracle files under gate/ are C0 here.",
       "paths": [
         "gate/admission-tests/test_invariants.py"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "gate/admission-tests/test_invariants.py"
@@ -474,14 +474,14 @@
       }
     },
     {
-      "id": "r3-gate-github",
-      "description": "Production Node gate files under gate/github/ are R3 here.",
+      "id": "c0-gate-github",
+      "description": "Production Node gate files under gate/github/ are C0 here.",
       "paths": [
         "gate/github/merge_pr.mjs"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "gate/github/merge_pr.mjs"
@@ -489,15 +489,15 @@
       }
     },
     {
-      "id": "r3-precedence-mixed",
-      "description": "The strictest R3 path wins over an R0 docs path and only R3 matches are reported.",
+      "id": "c0-precedence-mixed",
+      "description": "The strictest C0 path wins over an R0 docs path and only C0 matches are reported.",
       "paths": [
         "docs/guide/intro.md",
         "src/change_harness/policy.py"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -505,15 +505,15 @@
       }
     },
     {
-      "id": "r3-precedence-readme-makefile",
-      "description": "An R3 README wins over an R2 Makefile.",
+      "id": "c0-precedence-readme-makefile",
+      "description": "An C0 README wins over an R2 Makefile.",
       "paths": [
         "README.md",
         "Makefile"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "README.md"
@@ -522,14 +522,14 @@
     },
     {
       "id": "rename-old-truth-doc",
-      "description": "The explicit old docs/status.md path still forces R3 after a move.",
+      "description": "The explicit old docs/status.md path still forces the engine-core C0 class after a move.",
       "paths": [
         "docs/status.md",
         "docs/notes/status.md"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "docs/status.md"
@@ -537,15 +537,15 @@
       }
     },
     {
-      "id": "r3-rename-design-doc",
-      "description": "The explicit old docs/design path still forces R3 after a move.",
+      "id": "c0-rename-design-doc",
+      "description": "The explicit old docs/design path still forces the engine-core C0 class after a move.",
       "paths": [
         "docs/design/old.md",
         "docs/archive/old.md"
       ],
       "expected": {
-        "risk": "R3",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "docs/design/old.md"
@@ -591,9 +591,9 @@
     },
     {
       "id": "rename-old-src",
-      "description": "With --no-renames, an unmatched new path still forces a fail-closed C0 via the default.",
+      "description": "With --no-renames, an unmatched new path still forces a fail-closed C0 via the default. The matched half is cli.py, which this policy files under R2: naming a C0 path here would let the case pass because the path legitimately matches, not because the default caught the unknown one.",
       "paths": [
-        "src/change_harness/policy.py",
+        "src/change_harness/cli.py",
         "lib/policy.py"
       ],
       "expected": {
@@ -601,6 +601,156 @@
         "c0": true,
         "match": false,
         "matched_paths": []
+      }
+    },
+    {
+      "id": "c0-core-plan-json",
+      "description": "Engine-core file docs/plan.json is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "docs/plan.json"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "docs/plan.json"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-roadmap-md",
+      "description": "Engine-core file docs/roadmap.md is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "docs/roadmap.md"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "docs/roadmap.md"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-admission",
+      "description": "Engine-core file src/change_harness/admission.py is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "src/change_harness/admission.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/admission.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-attestation",
+      "description": "Engine-core file src/change_harness/attestation.py is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "src/change_harness/attestation.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/attestation.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-merge_queue",
+      "description": "Engine-core file src/change_harness/merge_queue.py is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "src/change_harness/merge_queue.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/merge_queue.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-permit",
+      "description": "Engine-core file src/change_harness/permit.py is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "src/change_harness/permit.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/permit.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-receipt",
+      "description": "Engine-core file src/change_harness/receipt.py is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "src/change_harness/receipt.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/receipt.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-registry",
+      "description": "Engine-core file src/change_harness/registry.py is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "src/change_harness/registry.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/registry.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-signature",
+      "description": "Engine-core file src/change_harness/signature.py is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "src/change_harness/signature.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/signature.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-core-verify",
+      "description": "Engine-core file src/change_harness/verify.py is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "src/change_harness/verify.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/verify.py"
+        ]
       }
     }
   ]

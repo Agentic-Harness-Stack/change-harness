@@ -4,8 +4,7 @@
   "autonomy": "R3-unrestricted",
   "risk_ceiling": "R3",
   "default_risk": "C0",
-  "c0": [],
-  "r3": [
+  "c0": [
     "README.md",
     "docs/design/**",
     "docs/plan.json",
@@ -108,5 +107,6 @@
     "requirements.txt"
   ],
   "autonomy_target": "L5-agent-native",
-  "target_risk_ceiling": "R3"
+  "target_risk_ceiling": "R3",
+  "r3": []
 }
