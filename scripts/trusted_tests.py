@@ -397,6 +397,21 @@ def _normalize_setup(command: str | None) -> list[str] | None:
     return list(argv)
 
 
+def _timeout_stream_text(value: str | bytes | None) -> str:
+    """Coerce a captured stream fragment from a killed subprocess to text.
+
+    ``subprocess.run`` attaches partial output to ``TimeoutExpired`` in mixed
+    types on CPython (str stdout, bytes stderr, either None when empty). A
+    caller that joins first and checks ``isinstance`` afterwards never runs the
+    check: the concatenation itself raises. Coerce per piece here.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return value
+
+
 def _tail(text: str) -> str:
     text = text.strip()
     if len(text) <= _STDERR_TAIL_LIMIT:
@@ -936,17 +951,48 @@ def run_trusted_tests(
             head_ids, removed_ids, weakened_ids, integrity_error = _head_test_integrity(
                 root, head, full_ids, base_counts, Path(tmp)
             )
-            result = subprocess.run(
-                argv,
-                cwd=worktree,
-                check=False,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout,
-                env=_child_env(pythonpath_entries, resolved_deps),
-            )
+            try:
+                result = subprocess.run(
+                    argv,
+                    cwd=worktree,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout,
+                    env=_child_env(pythonpath_entries, resolved_deps),
+                )
+            except subprocess.TimeoutExpired as exc:
+                # A timeout is a distinct outcome, not a generic subprocess
+                # failure. Without this branch it fell through to the caller's
+                # `except subprocess.SubprocessError`, which reports `failed: 1`
+                # and a ParseError - so an artifact could not tell "the suite
+                # timed out" apart from "a test failed", and the one fact an
+                # operator needs was the one missing from the record.
+                # CPython quirk (bpo-39012-ish, still true on 3.12): with
+                # capture_output+text=True, TimeoutExpired.stdout is str but
+                # .stderr is raw bytes from _check_timeout. Joining them as-is
+                # raises TypeError - str + bytes - which is not in main()'s
+                # `except subprocess.SubprocessError` net, so a timed-out suite
+                # died with an empty stdout instead of reporting anything
+                # (observed on CI: exit 1, no JSON). Decode each piece, never
+                # the joined result.
+                partial = _timeout_stream_text(
+                    exc.stdout
+                ) + _timeout_stream_text(exc.stderr)
+                counts = {
+                    "collected": None,
+                    "passed": None,
+                    "failed": None,
+                    "skipped": None,
+                    "summary_seen": False,
+                    "timed_out": True,
+                    "timeout_seconds": timeout,
+                    "reason": f"test run exceeded the {timeout}s timeout and was killed",
+                    "output_tail": _tail(partial),
+                }
+                return counts, executed_command
             output = result.stdout + result.stderr
             counts = parse_tests(output, result.returncode)
             if setup_evidence is not None:
@@ -1118,8 +1164,27 @@ def main() -> int:
         ),
         encoding="utf-8",
     )
+    # A timeout is a failed run, not an unknown count. `bool(None)` is False, so
+    # reading only `failed` reported a timed-out suite as ok:true / exit 0 -- the
+    # exact fail-open this file exists to prevent. `timed_out` is an explicit
+    # fact, so it is consulted explicitly rather than inferred from a count that
+    # the timeout path deliberately leaves None.
+    #
+    # Scope: a timeout always exits non-zero, because a killed suite can never be
+    # evidence that the tree is good. Every other outcome keeps the previous
+    # contract exactly -- `--strict` decides whether a plain test failure is
+    # escalated -- so this change does not alter verdict.yml's non-strict call,
+    # which still writes its verification report on an ordinary failure.
+    timed_out = bool(tests.get("timed_out"))
     failed = bool(tests.get("failed"))
-    print(json.dumps({"ok": not failed, "out": str(args.out)}, indent=2))
+    print(
+        json.dumps(
+            {"ok": not (failed or timed_out), "timed_out": timed_out, "out": str(args.out)},
+            indent=2,
+        )
+    )
+    if timed_out:
+        return 1
     if args.strict and failed:
         return 1
     return 0
