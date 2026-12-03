@@ -53,8 +53,13 @@ this ADR is about.
 
 - **Test files stay base.** The author still cannot weaken the suite by editing
   `tests/`.
-- **`src/` stays base except the verifier**, which is already pinned and covered by
-  `verifier_digest`.
+- **`src/` follows the pins, not the author's whole tree.** Every file under
+  `src/change_harness/` that is listed in the pin set (25 today, `verification.py`
+  and `verify_profile.py` among them) comes from the head, because it is part of
+  `gate_scripts_digest` and a head that edits one without re-pinning must fail
+  here. `src/` files outside the pin set stay base. So the guard is
+  "everything pinned is the head's, everything else is the base's" - not "only
+  the verifier is the head's".
 - **A head that edits a gate file without re-pinning still fails.** Negative
   control, run by executing this workflow step verbatim (w64devkit `sh`) against base
   `92aba10`: with the step's copy in place, `tools/live_pins.py --root .` returns

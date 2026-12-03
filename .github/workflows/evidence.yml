@@ -68,8 +68,8 @@ jobs:
           # digest said. Take the head copies of every pinned file and the
           # head lock: a head that rewrites a gate file without re-pinning
           # it now fails here, and one that re-pins correctly passes. Every
-          # file under judgement (tests/, src/ except the pinned verifier)
-          # still comes from the base tree.
+          # file under judgement that is *not* pinned (tests/, and src/ files
+          # outside the pin set) still comes from the base tree.
           # `--list-inputs --json` reports `groups.<pin>.files`; flatten it
           # so the shell loop gets one path per line.
           python3 tools/live_pins.py --list-inputs --json > "$RUNNER_TEMP/pins.json"
