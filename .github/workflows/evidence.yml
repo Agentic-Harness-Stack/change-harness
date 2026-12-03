@@ -80,10 +80,12 @@ jobs:
               for path in group["files"]:
                   print(path)
           PY
+          test -s "$RUNNER_TEMP/pins.txt" || { echo "no pinned inputs listed" >&2; exit 1; }
+          echo "copying $(grep -c . "$RUNNER_TEMP/pins.txt") pinned files from the head"
           while IFS= read -r f; do
             mkdir -p "$(dirname "$RUNNER_TEMP/base-tests/$f")"
             cp "$f" "$RUNNER_TEMP/base-tests/$f"
-          done
+          done < "$RUNNER_TEMP/pins.txt"
           cp root/gates.lock "$RUNNER_TEMP/base-tests/root/gates.lock"
 
       - name: Prepare the suite's dependencies (no secrets)

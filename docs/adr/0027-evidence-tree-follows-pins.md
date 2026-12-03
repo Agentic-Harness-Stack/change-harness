@@ -19,14 +19,17 @@ base tree recompute those digests from the tree they run in:
 
 They were correct when every change was a `src/` change. Once a change also edits a
 pinned file - which is exactly what "re-rate the enforcement core" does - the
-assembled tree holds the **base** `scripts/` against the **base** lock while the
-measured change is "the pinned set differs". The pair is self-consistent, so
-`live_pins` reports the base digest... but the base lock is then compared with the
-base files and passes, and the head's intent is never tested. The result observed on
-PR #553 (run 47153639385) was the opposite failure mode: six failures reported from
-the base tree whose `scripts/` had already been merged with head semantics in the
-base lock expectation, so an honest, correctly re-pinned change could not be
-evidence-green at all.
+audited tree holds the **head** pinned files (the head checkout is where the job
+runs) but the **base** `root/gates.lock`. Neither pin can pass: the lock declares the
+base digests while the files are the head's, and the change under review *is* "the
+pinned set differs". An honest, correctly re-pinned change can therefore never be
+evidence-green.
+
+Measured, not assumed: PR #553 at `7b7f5ca` (run 47153639385) failed
+`test_unmodified_copy_passes`, `test_unmodified_tracked_copy_passes`,
+`test_current_repository_has_no_drift` and `test_expected_digests_are_full_sha256_values`
+for `gate_scripts_digest` (declared `sha256:5cb4e011...`, base lock; expected
+`sha256:cf0df9bf...`, the head's real digest).
 
 The deciding fact, measured on this repository: on PR #553's merge tree
 (`9ee8150`) `tools/live_pins.py` reports `ok: true`, `check_trust_policy.py`
@@ -36,7 +39,7 @@ change is correct; the tree that judges it is not.**
 
 ## Decision
 
-The assembled tree takes the head's copies of every pinned file and the head's
+The audited tree takes the head's copies of every pinned file and the head's
 `root/gates.lock`. Every other file under judgement stays on the base tree: `tests/`,
 and `src/` except the pinned verifier (`src/change_harness/verify.py`).
 
@@ -52,22 +55,31 @@ this ADR is about.
   `tests/`.
 - **`src/` stays base except the verifier**, which is already pinned and covered by
   `verifier_digest`.
-- **A head that edits a gate file without re-pinning now fails here.** Negative
-  control, run locally on the assembled tree: replace `gate_scripts_digest` with the
-  base pin while `scripts/` is the head's, and `live_pins` returns `ok: false`,
-  `check_trust_policy` exits 1, and six tests fail. Before this ADR the same tree
-  passed, because the base `scripts/` matched the base lock. So the change makes
-  evidence **stricter** on the bypass that matters, not looser.
+- **A head that edits a gate file without re-pinning still fails.** Negative
+  control, run by executing this workflow step verbatim (w64devkit `sh`) against base
+  `92aba10`: with the step's copy in place, `tools/live_pins.py --root .` returns
+  `"ok": true` and `tests.test_live_pins` + `tests.test_check_trust_policy` are
+  `Ran 45 tests ... OK`. Replacing `gate_scripts_digest` in the audited tree's
+  `root/gates.lock` with the base pin (`sha256:5cb4e011...`) while `scripts/` is the
+  head's gives `"ok": false` and `FAILED (failures=6)`: `test_live_pins`
+  (`test_current_repository_has_no_drift`, `test_expected_digests_are_full_sha256_values`)
+  and `test_check_trust_policy` (`test_modified_gate_critical_file_changes_gate_pin`,
+  `test_modified_r2_allowlisted_file_does_not_change_gate_pin`, `test_unmodified_copy_passes`,
+  `test_unmodified_tracked_copy_passes`). The un-re-pinned head is caught; the
+  correctly re-pinned head passes.
 - **The lock is not self-certifying.** The head's lock is what the head *declares*;
   the digests are recomputed from the head's files, so a lock that disagrees with its
   own tree fails. Nothing here lets a head choose a passing digest.
 
 ## Consequences
 
-- `evidence.yml` gains one loop (~15 lines) and copies at most 91 files.
+- `evidence.yml` gains one loop and copies at most 91 pinned files (83 + 8 today).
+  The loop refuses an empty list (`test -s`) so a silent no-op cannot pass as a copy,
+  and prints the count it copied. That guard is not decoration: the first version of
+  this step omitted `< "$RUNNER_TEMP/pins.txt"`, copied nothing, and still exited 0.
 - `root/gates.lock` must be re-pinned for `gate_workflows_digest` in the same change,
   because this change edits `evidence.yml`, which is a pinned workflow. The pin was
-  recomputed with `tools/live_pins.py`, not chosen.
+  recomputed with `tools/live_pins.py` (`--root .`, `ok: true`), not chosen.
 - PR #553 becomes mergeable; the "A or B" question from the night board is answered
   as **A (the audited tree follows head's gate code), with the test surface still
   held to base.**
