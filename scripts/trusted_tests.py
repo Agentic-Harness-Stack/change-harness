@@ -1141,9 +1141,18 @@ def main() -> int:
         ),
         encoding="utf-8",
     )
-    failed = bool(tests.get("failed"))
-    print(json.dumps({"ok": not failed, "out": str(args.out)}, indent=2))
-    if args.strict and failed:
+    # A timeout is a failed run, not an unknown count. `bool(None)` is False, so
+    # reading only `failed` reported a timed-out suite as ok:true / exit 0 -- the
+    # exact fail-open this file exists to prevent. `timed_out` is an explicit
+    # fact, so it is consulted explicitly rather than inferred from a count that
+    # the timeout path deliberately leaves None.
+    timed_out = bool(tests.get("timed_out"))
+    failed = bool(tests.get("failed")) or timed_out
+    print(json.dumps({"ok": not failed, "timed_out": timed_out, "out": str(args.out)}, indent=2))
+    if failed:
+        # A timed-out run must never exit 0, whether or not --strict is set:
+        # --strict controls which non-zero exits are escalated, not whether a
+        # killed suite counts as success.
         return 1
     return 0
 

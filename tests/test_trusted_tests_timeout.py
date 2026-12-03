@@ -11,6 +11,21 @@ from unittest import mock
 from trusted_tests import run_trusted_tests
 
 
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "trusted_tests.py"
+
+
+def run_cli(argv: list[str], *, cwd: Path):
+    """Invoke the CLI as a subprocess so the exit code is the real one."""
+
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), *argv],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+
+
 class TimeoutIsNotAFailureTests(unittest.TestCase):
     """A timed-out run must not be recorded as `failed: 1`.
 
@@ -80,6 +95,40 @@ class TimeoutIsNotAFailureTests(unittest.TestCase):
         self.assertIs(counts.get("summary_seen"), False, counts)
         # The tail names the test that was executing when the clock ran out.
         self.assertIn("test_sleeps", counts.get("output_tail", ""), counts)
+
+    def test_timeout_cli_exits_nonzero(self) -> None:
+        """The CLI must not report a timed-out suite as ok.
+
+        The first version of this fix left the dict correct (`failed: None`,
+        `timed_out: True`) but the CLI computed `failed = bool(tests["failed"])`,
+        so `bool(None)` made a killed suite print ``ok: true`` and exit 0 -- even
+        with ``--strict``. Checking the dict alone could never see that; only the
+        exit code can. These assertions pin the exit code, not the field.
+        """
+
+        repo, sha = self._repo_with_test()
+        out = repo / "evidence.json"
+        cli = run_cli(
+            [
+                "--base", sha, "--head", sha, "--out", str(out),
+                "--timeout", "5",
+                "--test-command", f"{sys.executable} -m unittest discover -s tests",
+            ],
+            cwd=repo,
+        )
+        self.assertEqual(cli.returncode, 1, cli.stdout + cli.stderr)
+        self.assertIn('"ok": false', cli.stdout, cli.stdout)
+        self.assertIn('"timed_out": true', cli.stdout, cli.stdout)
+
+        strict = run_cli(
+            [
+                "--base", sha, "--head", sha, "--out", str(out),
+                "--timeout", "5", "--strict",
+                "--test-command", f"{sys.executable} -m unittest discover -s tests",
+            ],
+            cwd=repo,
+        )
+        self.assertEqual(strict.returncode, 1, strict.stdout + strict.stderr)
 
 
 if __name__ == "__main__":
