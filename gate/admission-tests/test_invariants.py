@@ -139,19 +139,24 @@ class PolicyBoundaryTests(unittest.TestCase):
         self.assertEqual(decision["decision"], "ESCALATE")
         self.assertEqual(decision["matched_paths"], [])
 
-    def test_admission_tests_are_r3_by_this_policy(self) -> None:
+    def test_admission_tests_resolve_through_an_explicit_pattern(self) -> None:
         # 58565eb5 separated the floor consumers extend from this repository's
         # own gate: this policy is R3-unrestricted with an empty `c0`, so
         # `gate/**` is rated R3 here and the consumer floor is what protects
-        # adopters. The invariant this test can still state is the one that
-        # matters for this repository: admission tests resolve through an
-        # explicit pattern rather than falling through to `default_risk`.
+        # adopters. The invariant that holds under every policy these tests
+        # run against - this repository's own and a consumer's trusted policy,
+        # published through CHANGE_HARNESS_POLICY_FILE - is that admission
+        # tests resolve through an explicit pattern rather than falling
+        # through to `default_risk`. The rating itself is the policy's to make:
+        # under the consumer floor `gate/**` is C0 (Zeren #271 after repinning
+        # past #512, which had pinned this assertion to this repository's R3).
         path = "gate/admission-tests/test_invariants.py"
         decision = classify([path], _policy())
 
-        self.assertEqual(decision["risk"], "R3")
-        self.assertFalse(decision["c0"])
         self.assertEqual(decision["matched_paths"], [path])
+        if POLICY.name == "change-harness.policy.json":
+            self.assertEqual(decision["risk"], "R3")
+            self.assertFalse(decision["c0"])
 
 
 class C0VerificationTests(unittest.TestCase):
