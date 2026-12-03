@@ -56,6 +56,14 @@ check that claim.
 The fix is a sentence in both files saying which script runs on which runner.
 It is small, and until it exists the two documents read as contradictory.
 
+**Resolved (2026-12-03):** `docs/operations/ecs-runner.md` now states the
+distinction explicitly: `evidence.yml` runs `ci_evidence.py` (raw measurement,
+no secrets) on this runner, while `trusted_evidence.py` is the secret-bearing
+verifier that never runs on ECS. A reader starting from that page can no longer
+conclude the reverse. The matching note inside `evidence.yml` itself is left
+for whoever can push a workflow-scoped change (the runbook page is the
+authoritative one; this note is authoritative wherever it is readable).
+
 ## 3. Whatever publishes the verdict has no cosign
 
 `change-harness/verdict` appears as a check-run with `app = change-harness-bot`,
