@@ -239,11 +239,12 @@ a profile that names it is refused at load time with
 `ci / test` job already runs `compileall` itself, so a declaration would excuse
 a result that already exists.
 
-**Both sides are digest-pinned.** `profiles/change-harness.json` and
-`.github/workflows/ci.yml` are both in `GATE_SCRIPT_FILES`, so changing either
-one fails `check_trust_policy.py` (`gate-scripts`) until `root/gates.lock` is
-recomputed. That stops a silent edit; it does *not* by itself prove the
-covering step still covers the phase — see the open item below.
+**Both sides carry a byte lock, on two different lists.** `profiles/change-harness.json` is in
+`GATE_SCRIPT_FILES` (pinned by `gate_scripts_digest`, reported under `gate-scripts`), while
+`.github/workflows/ci.yml` is in `GATE_WORKFLOW_FILES` (pinned by `gate_workflows_digest`, reported
+under `gate-workflows`). Changing either one fails `check_trust_policy.py` until `root/gates.lock` is
+recomputed. That is a **byte** lock, not a supply-relationship lock: it stops a silent edit, and it
+does *not* by itself prove the covering step still covers the phase — see the open item below.
 
 **Open item (F-A).** The digest pins the *bytes*, not the *relationship*. Neither side proves the
 other still covers the phase: narrowing the `discover` step and then recomputing `gates.lock`
@@ -267,8 +268,11 @@ def ids(x):
             yield from ids(t)
         else:
             yield t.id()
-direct = list(ids(l.loadTestsFromName('tests.test_schemas')))      # 37
-seen = [i for i in ids(l.discover('tests')) if 'test_schemas' in i]  # 37, module `test_schemas.`
+direct = list(ids(l.loadTestsFromName('tests.test_schemas')))      # 37, ids start with 'tests.'
+seen = [i for i in ids(l.discover('tests')) if 'test_schemas' in i]  # 37, ids start with 'test_schemas.'
+# discover ids carry NO 'tests.' prefix, so strip it before comparing sets:
+strip = lambda s: s[len('tests.'):] if s.startswith('tests.') else s
+assert {strip(i) for i in direct} == {strip(i) for i in seen}
 ```
 
 Both paths collect **37** cases today: `make validate` runs them directly, and `ci.yml:46` runs them
