@@ -830,6 +830,124 @@ jobs:
           fi
           echo "Verdict conclusion is success."
 
+  # `verify` publishes the verdict only if it gets that far. When `test` fails,
+  # `verify` is skipped and nothing publishes: the required check is simply
+  # absent, which reads the same as one that has not run yet. This job supplies
+  # the verdict that would otherwise be missing, and never a passing one.
+  #
+  # The condition is a whitelist of the two results where the real verdict is
+  # absent. `cancelled` is deliberately excluded: a cancelled run is a run that
+  # never reached a conclusion, and publishing against it would make the head
+  # permanently red, because #534 refuses to let a later success overwrite a
+  # failure. `failure` and `skipped` are the two states that mean "verify tried
+  # and did not succeed" and "verify never started", and for both the head
+  # should not sit without a verdict.
+  verdict-missing:
+    needs: [inspect, test, verify]
+    if: |
+      always()
+      && !inputs.root_approval_upload
+      && (needs.verify.result == 'failure' || needs.verify.result == 'skipped')
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    permissions:
+      contents: read
+      checks: write
+    env:
+      ONBOARD_APP_ID: ${{ secrets.onboard_app_id }}
+      ONBOARD_APP_PRIVATE_KEY: ${{ secrets.onboard_app_private_key }}
+    steps:
+      - name: Resolve the harness repository owner and name
+        id: harness-repo
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          owner="${WORKFLOW_REPOSITORY%%/*}"
+          name="${WORKFLOW_REPOSITORY##*/}"
+          if [ -z "$owner" ] || [ -z "$name" ] || [ "$owner" = "$name" ]; then
+            echo "job.workflow_repository is not owner/name: $WORKFLOW_REPOSITORY" >&2
+            exit 1
+          fi
+          echo "owner=$owner" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Mint a token that can read the harness
+        id: harness-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.onboard_app_id }}
+          private-key: ${{ secrets.onboard_app_private_key }}
+          owner: ${{ steps.harness-repo.outputs.owner }}
+          repositories: ${{ steps.harness-repo.outputs.name }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ steps.harness-repo.outputs.owner }}/${{ steps.harness-repo.outputs.name }}
+          token: ${{ steps.harness-token.outputs.token }}
+          path: .change-harness
+      - name: Publish the missing verdict as failed
+        env:
+          GH_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
+          GH_INSTALLATION_ID: ${{ secrets.CHANGE_HARNESS_INSTALLATION_ID }}
+          GH_APP_KEY: ${{ runner.temp }}/app.pem
+          GH_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_REPO: ${{ github.repository }}
+          APP_KEY: ${{ secrets.CHANGE_HARNESS_APP_PRIVATE_KEY }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$APP_KEY" > "$GH_APP_KEY"
+          if [ -z "$GH_HEAD_SHA" ]; then
+            echo "workflow_run.head_sha is empty; refusing to publish an unbound verdict" >&2
+            exit 1
+          fi
+          # A report shaped exactly like the verifier's, so the publisher keeps
+          # deriving the conclusion from a report instead of gaining a second
+          # way to state one. The reason says which of the two absences this is;
+          # "verify failed" and "verify never ran" must not read as one thing.
+          if [ "$VERIFY_RESULT" = "skipped" ]; then
+            reason="no verdict was published: verification did not run (the test job did not succeed)"
+          else
+            reason="no verdict was published: verification ran and did not succeed"
+          fi
+          PYTHONPATH=.change-harness/src python3 - "$reason" <<'PY'
+          import json, os, sys, uuid
+          from datetime import datetime, UTC
+          from change_harness.verify import digest
+
+          repo = os.environ["GH_REPO"]
+          head = os.environ["GH_HEAD_SHA"]
+          reason = sys.argv[1]
+
+          report = {
+              "schema": "change-harness/verify-report/v0.1",
+              "report_id": str(uuid.uuid4()),
+              "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+              "tool": {"name": "change-harness", "version": "0.1.0.dev0"},
+              "inputs": {"repo": repo, "base_sha": "", "head_sha": head},
+              "verification": {
+                  "scope": "trusted-verifier",
+                  "structural_ok": False,
+                  "signatures_verified": False,
+                  "errors": [reason],
+              },
+              "consumption": {"checked": False, "state": "NOT_CHECKED", "consumed": False},
+              "verdict": "FAIL",
+              "conclusion": "failure",
+              "exit_code": 1,
+              "external_id": "chf:" + digest({"repo": repo, "base": "", "head": head})[7:39],
+              "authorizes_merge": False,
+              "check_run": None,
+          }
+          digest_input = dict(report)
+          digest_input.pop("report_digest", None)
+          report["report_digest"] = digest(digest_input)
+          out = os.path.join(os.environ["RUNNER_TEMP"], "missing-verdict-report.json")
+          with open(out, "w", encoding="utf-8") as fh:
+              json.dump(report, fh, indent=2, sort_keys=True)
+          print(out)
+          PY
+          PYTHONPATH=.change-harness/src node .change-harness/gate/github/check_run.mjs --report "$RUNNER_TEMP/missing-verdict-report.json"
+
   merge:
     needs: verify
     if: github.event.workflow_run.conclusion == 'success' && !inputs.root_approval_upload
