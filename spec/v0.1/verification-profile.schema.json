@@ -32,6 +32,23 @@
         "pattern": "^(tests\\.)?[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
       }
     },
+    "externally_satisfied": {
+      "description": "Required phase names that a separate, pinned CI job covers instead of the verification report that this profile feeds (for change-harness: `compileall` and the schema-test suite, both run by the required `ci / test` job in ci.yml; `discover -s tests` runs a superset of `make validate`). An undeclared profile demands a result for every required phase, which is the behaviour every existing caller relies on. The field excuses a missing result only: a declared phase that runs and fails still fails the report, and the declaration never lifts the autonomy ceiling. 'tests' is rejected because tests are the merge authority; no profile may hand them to another job.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "not": {"const": "tests"}
+      },
+      "allOf": [
+        {
+          "description": "A profile declares at most one externally satisfied phase. The shipped profiles need one (docs for R0/R2/R3, static alongside it where that job covers it); more is a sign the declaration is being used to write off a set of checks rather than to name the one job that covers them. Uniqueness is implied: a one-element list cannot repeat.",
+          "type": "array",
+          "maxItems": 1
+        }
+      ]
+    },
     "cadences": {
       "type": "object",
       "additionalProperties": false,

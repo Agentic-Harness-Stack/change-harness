@@ -144,7 +144,11 @@ class AdmissionShadowTests(unittest.TestCase):
         self.assertTrue(shadow["ok"])
         self.assertEqual(shadow["risk"], "R0")
         self.assertIn("docs", shadow["selected"])
-        self.assertEqual(shadow["required"], ["docs"])
+        # r99: R0 requires ``static`` + ``docs`` so that delegating ``docs``
+        # to another CI job still leaves ``static`` to verify here. R0 used to
+        # require ``docs`` alone, which made R0 pass on zero evidence once
+        # ``docs`` was declared externally satisfied (PR #556 Bishop B1).
+        self.assertEqual(shadow["required"], ["static", "docs"])
         self.assertEqual(shadow["missing"], [])
         self.assertEqual(shadow["reasons"], [])
         self.assertFalse(shadow["authorizes_merge"])
@@ -158,7 +162,9 @@ class AdmissionShadowTests(unittest.TestCase):
 
         self.assertFalse(shadow["ok"])
         self.assertEqual(shadow["risk"], "R0")
-        self.assertEqual(shadow["required"], ["docs"])
+        # The verify cadence in this test is ``["static"]`` only, so ``docs``
+        # (r99: R0 = static + docs) is the phase that is required and absent.
+        self.assertEqual(shadow["required"], ["static", "docs"])
         self.assertEqual(shadow["missing"], ["docs"])
         self.assertTrue(
             any("missing required phase: docs" in reason for reason in shadow["reasons"])

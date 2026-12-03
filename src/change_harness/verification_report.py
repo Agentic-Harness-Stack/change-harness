@@ -26,7 +26,8 @@ def profile_digest(profile: VerificationProfile) -> str:
 
     The digest is independent of JSON formatting and file order, so a profile
     can be reformatted without invalidating reports while any semantic change
-    (phases, cadences, risks, capability, ceiling) changes the digest.
+    (phases, cadences, risks, capability, ceiling, externally satisfied phases)
+    changes the digest.
     """
 
     material = {
@@ -44,6 +45,10 @@ def profile_digest(profile: VerificationProfile) -> str:
         "risks": {name: list(names) for name, names in profile.risks.items()},
         "capability": dict(profile.capability),
         "autonomy_ceiling": profile.autonomy_ceiling,
+        # A profile that newly declares a phase external must produce a
+        # different digest, or a report signed under the stricter profile would
+        # verify against the looser one.
+        "externally_satisfied": list(profile.externally_satisfied),
     }
     return digest(material)
 
@@ -159,7 +164,22 @@ def validate_report(
         # cadence offers but the risk does not require (for example static or
         # docs for a tests-only R1 change) remain separate CI/R0 checks and may
         # be absent or advisory in the report.
+        # A phase the profile declares externally satisfied is supplied by a
+        # separate required CI job; this report legitimately omits it. The
+        # subtraction is the same one evaluate() applies, so the builder and
+        # the verifier cannot disagree about the authority set.
+        external = set(profile.externally_satisfied)
         for name in planned.required:
+            if name in external:
+                # Omitted is fine: a separate required CI job supplies it.
+                # Reported as failed is not. The same rule as evaluate(): the
+                # declaration excuses a missing result, never a red one.
+                entry = phase_results.get(name)
+                if isinstance(entry, Mapping) and entry.get("passed") is not True:
+                    errors.append(
+                        f"verification report phase did not pass: {name}"
+                    )
+                continue
             entry = phase_results.get(name)
             if not isinstance(entry, Mapping):
                 errors.append(f"verification report is missing phase result: {name}")

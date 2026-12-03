@@ -11,6 +11,26 @@ SCHEMA = "change-harness/verification-profile/v0.1"
 CADENCES = ("verify", "merge", "daily", "weekly")
 RISKS = ("R0", "R1", "R2", "R3", "C0")
 CEILINGS = ("R0", "R1", "R2", "R3")
+# The phases a profile can never hand to another job. Tests are the merge
+# authority; if a profile could declare them externally satisfied, the report
+# would pass with no test result at all. That is the one back door this field
+# must not open, so it is refused at construction and at load time.
+NEVER_EXTERNAL = frozenset({"tests"})
+
+
+def _is_never_external(name: str) -> bool:
+    """True when ``name`` designates the test phase under any spelling.
+
+    An exact-set membership test is not enough: the schema's phase-name
+    pattern encourages dotted names (``tests.unit``), and a profile that
+    renames its test phase to one would otherwise slip past
+    ``NEVER_EXTERNAL`` and hand the merge authority to another job. The
+    comparison is therefore case-insensitive and matches the ``tests``
+    prefix at a segment boundary (``tests``, ``tests.unit``, ``Tests.unit``),
+    while leaving unrelated names such as ``tests_unit`` alone.
+    """
+    lowered = name.strip().lower()
+    return lowered in NEVER_EXTERNAL or lowered.startswith("tests.")
 
 
 def _text(value: object, name: str) -> str:
@@ -49,6 +69,10 @@ class VerificationProfile:
     risks: dict[str, tuple[str, ...]]
     capability: dict[str, bool]
     autonomy_ceiling: str
+    # Required phases that a separate, pinned CI job covers instead of this
+    # report. Empty by default: an undeclared profile keeps the strict
+    # behaviour, so no existing caller is silently loosened.
+    externally_satisfied: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _text(self.project, "project")
@@ -69,6 +93,47 @@ class VerificationProfile:
                     raise ValueError(f"risk {risk} references unknown phase: {name}")
         if self.autonomy_ceiling not in CEILINGS:
             raise ValueError("autonomy_ceiling must be R0-R3")
+        if not isinstance(self.externally_satisfied, tuple):
+            raise ValueError("externally_satisfied must be a tuple of phase names")
+        for name in self.externally_satisfied:
+            if _is_never_external(name):
+                raise ValueError(
+                    f"phase {name!r} can never be externally satisfied: "
+                    "tests are the merge authority"
+                )
+            if name not in self.phases:
+                raise ValueError(
+                    f"externally_satisfied references unknown phase: {name}"
+                )
+        # A risk whose *every* required phase is declared externally satisfied
+        # has nothing left to check here: ``evaluate`` would compute an empty
+        # authority set and ``passed: true`` with no evidence. Refuse that at
+        # load time (r99, Bishop B1 on PR #556).
+        #
+        # An empty required list is NOT refused. ``ch bootstrap`` writes
+        # ``risks.R0 = []`` for a project with no docs command, and #291's test
+        # ``test_bootstrap_without_docs_phase_passes_doctor`` requires that
+        # profile to load and pass. The hole is the combination -- no local
+        # phase *and* a declaration that pretends one is covered elsewhere --
+        # not an empty class on its own (Bishop B2 narrowed to what is real).
+        external = set(self.externally_satisfied)
+        for risk, names in self.risks.items():
+            # ``names`` empty is a legitimate adopter shape (#291: a project
+            # with no docs command bootstraps ``R0 = []``, and ``ch doctor``
+            # must pass). It is only a hole when the *same* profile also
+            # declares phases external: an empty class plus a delegation claim
+            # is a profile contradicting itself, and ``evaluate`` then reports
+            # ``passed: true`` for a risk that verified nothing.
+            if not names and external:
+                raise ValueError(
+                    f"risk {risk} requires nothing while externally_satisfied "
+                    f"is non-empty: an empty risk class cannot be delegated"
+                )
+            if names and not (set(names) - external):
+                raise ValueError(
+                    f"risk {risk} requires only externally_satisfied phases "
+                    f"{sorted(set(names))}: nothing would be verified"
+                )
 
 
 _RISK_RANK = {"R0": 0, "R1": 1, "R2": 2, "R3": 3, "C0": 4}
@@ -148,6 +213,11 @@ def load_profile(path: Path | str) -> VerificationProfile:
     capability = data.get("capability", {})
     if not isinstance(capability, dict) or not all(isinstance(v, bool) for v in capability.values()):
         raise ValueError("capability must be a boolean object")
+    externally_satisfied = _names(
+        data.get("externally_satisfied", []), "externally_satisfied"
+    )
+    if len(set(externally_satisfied)) != len(externally_satisfied):
+        raise ValueError("externally_satisfied must not repeat a phase name")
     return VerificationProfile(
         project=data.get("project", ""),
         phases=phases,
@@ -155,6 +225,7 @@ def load_profile(path: Path | str) -> VerificationProfile:
         risks=risks,
         capability=capability,
         autonomy_ceiling=data.get("autonomy_ceiling", ""),
+        externally_satisfied=externally_satisfied,
     )
 
 
@@ -196,10 +267,20 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
     is kept in the report for schema compatibility and is always empty: failed
     phases are reported only in ``failed``. R0 and R2/R3 keep their own
     required-phase sets.
+
+    ``externally_satisfied`` (default: empty) names required phases that a
+    separate pinned CI job covers, so this report does not demand a result for
+    them. It excuses a *missing* result only: a declared phase that arrives
+    with a failed result still fails the report, and the declaration never
+    lifts ``blocked`` (the autonomy ceiling). ``tests`` cannot appear here; the
+    profile refuses to load it.
     """
 
+    external = set(profile.externally_satisfied)
     required = set(plan_value.required)
-    missing = list(plan_value.missing)
+    satisfied_elsewhere = tuple(sorted(required & external))
+    required_here = required - external
+    missing = [name for name in plan_value.missing if name not in external]
     failed: list[str] = []
     optional_not_run: list[str] = []
     for name in plan_value.selected:
@@ -211,6 +292,8 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
                 failed.append(name)
             continue
         if result is None:
+            if name not in required_here:
+                continue
             missing.append(name)
         elif not result.passed:
             failed.append(name)
@@ -225,6 +308,7 @@ def evaluate(profile: VerificationProfile, plan_value: Plan, results: dict[str, 
         "required": list(plan_value.required),
         "selected": list(plan_value.selected),
         "missing": missing,
+        "externally_satisfied": list(satisfied_elsewhere),
         "failed": failed,
         "optional_failed": [],
         "optional_not_run": optional_not_run,

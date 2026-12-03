@@ -35,6 +35,7 @@
   },
   "risks": {
     "R0": [
+      "static",
       "docs"
     ],
     "R1": [
@@ -52,5 +53,8 @@
     ]
   },
   "capability": {},
+  "externally_satisfied": [
+    "docs"
+  ],
   "autonomy_ceiling": "R2"
 }
