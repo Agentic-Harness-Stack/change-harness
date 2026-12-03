@@ -187,6 +187,21 @@ if (matching.length === 1) {
     console.log(JSON.stringify({ ok: true, state: "NOOP", id: existing.id, conclusion }, null, 2));
     process.exit(0);
   }
+  // A re-run must not be able to turn a red verdict green. Without this, any
+  // retry that happens to produce a passing report would flip the check on the
+  // same head, and the head that was once rejected would read as approved --
+  // the failure would survive only in the run history nobody reads.
+  //
+  // The legitimate transition is the other way: a later run that finds a real
+  // problem may downgrade success -> failure. Equality is already handled by
+  // the NOOP branch above, so anything reaching here is a change of verdict.
+  if (existing.conclusion !== "success" && existing.conclusion !== null && conclusion === "success") {
+    fail(
+      "refusing to overwrite a non-success verdict with success on the same head "
+        + `(existing=${existing.conclusion}); a failed verdict stands until a new commit`,
+      6,
+    );
+  }
 }
 const requestBody = { ...body };
 if (method === "PATCH") delete requestBody.head_sha;
