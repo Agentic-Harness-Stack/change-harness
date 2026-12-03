@@ -31,6 +31,7 @@ trust:
   permit_public_key: root/trusted-permit.pub
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
+<<<<<<< HEAD
 pins:
-  gate_scripts_digest: sha256:511dfb6e40417028d19f2766f64435db9afb65958efa4a312e628ed6caf72cf3
-  gate_workflows_digest: sha256:5db1bb3e7183b8f368c0a1422f590d5cd319a85acabf6e41f622bb513f0c61b5
+  gate_scripts_digest: sha256:55068bffd888b88ca7ed4897bb22be4033c8eae535b1ebac596838bd15a7abd1
+  gate_workflows_digest: sha256:00cf2262c0c00ecc7e4b27e17c43319446ff31249aafb114be0e8f8b91c1ea36
