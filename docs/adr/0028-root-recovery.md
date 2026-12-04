@@ -1,0 +1,214 @@
+# ADR 0028: A deployment whose root key is unavailable can recover its root
+
+Status: Proposed
+Date: 2026-12-04
+
+## Context
+
+Change Harness ships a solo 1-of-1 root. `docs/design/root-ceremony.md` is
+explicit about the consequence:
+
+```text
+- Document that loss of the only key may be unrecoverable.
+- A freeze token must be usable without the offline key.
+- Publish a successor key before rotation.
+- Rotation is a C0 change and requires the root principal.
+```
+
+The second and fourth lines together define a state from which a deployment
+cannot escape:
+
+1. Every change under `root/**` is C0 (`docs/design/c0-and-root.md`).
+2. C0 requires a root approval (ADR 0013), and a root approval must be signed
+   by the root key.
+3. Rotation is a C0 change.
+
+So a deployment that loses the private half of its root key cannot rotate the
+root, because rotating requires the key it no longer has. It cannot change
+`root/**` at all. It cannot sign an approval for anything C0, including the
+one change that would give it a working key back. The deployment stops being
+able to protect itself, and the tooling offers no path out other than editing
+the repository's protection settings by hand.
+
+`root/revocations.json` exists and carries an epoch, but it is a *record*, not
+a recovery path: as its own description says, "an entry here does not by
+itself block anything until the gate checks it". Nothing in the tree turns a
+revocation into a usable successor root.
+
+### This is not hypothetical
+
+Zeren is in exactly this state today. `root/trustees.yaml` pins
+`11:c9:af:83:da:22:29:54:85:05:36:45:89:42:05:04:79:4d:5c:ea:a6:00:ca:a2:d0:1f:a6:d5:b5:2f:ac:8d`;
+`root/trustees.public.pem` matches it; the committed
+`root/lightweight-policy.bundle` verifies against that public key, so all of
+it is internally consistent and passes every check the harness runs. The
+private half does not exist: a full scan of the host found 35 private keys and
+277 public-key copies, none exporting that public key, and the commit that
+introduced the identity (`149278234`, 2026-11-26) added the public files
+without ever running a ceremony.
+
+Every open Zeren pull request that touches C0 is therefore permanently
+blocked, and the harness reports it as `C0 change requires root approval`,
+which is true but describes a state the deployment cannot act on.
+
+A second, worse property: nothing in the tooling notices. `doctor` reports
+`PASS live-root-identity` because the files carry no factory identity and no
+unfilled placeholders. A copied-and-never-generated identity is as internally
+consistent as a real one. The deployment is told it is healthy.
+
+## Decision
+
+A deployment may perform a **root recovery** without the outgoing root key,
+provided the recovery is explicit, auditable, and narrower than ordinary
+rotation.
+
+Root recovery is not a bypass of C0. It is the one operation for which the
+root principal's authority comes from repository ownership rather than from
+the outgoing key, and it is admitted only when the deployment declares that
+the outgoing key is unavailable.
+
+### What a recovery must contain
+
+A recovery pull request changes exactly these files:
+
+```text
+root/trustees.yaml              the new trustee id, key id and fingerprint,
+                                plus a recovery record naming the outgoing root
+root/trustees.public.pem        the new public half
+root/lightweight-policy.json     root_fingerprint moved to the new root
+root/lightweight-policy.bundle  signed by the new root
+root/recovery.json              new: what happened, and why
+```
+
+and nothing else. A recovery pull request that touches any other path is
+classified C0 by the ordinary rules and needs an ordinary approval.
+
+### `root/recovery.json`
+
+```json
+{
+  "schema": "change-harness/root-recovery/v0.1",
+  "kind": "lost-key",
+  "outgoing": {
+    "key_id": "zeren-root-2026-11",
+    "fingerprint": "11:c9:af:83:...:ac:8d",
+    "last_good_ref": "<sha of the last commit where the outgoing root was valid>"
+  },
+  "incoming": {
+    "key_id": "zeren-root-2026-12",
+    "fingerprint": "a9:9e:86:3d:...:eb:2f"
+  },
+  "reason": "free text: what happened to the outgoing key",
+  "operator": "the human who performed the ceremony",
+  "declared_at": "2026-12-04T03:00:00Z"
+}
+```
+
+`kind` is `lost-key` or `compromised`. The two differ in what the gate does
+with permits already issued under the outgoing root: a `lost-key` recovery
+leaves the ledger intact, and a `compromised` recovery revokes outstanding
+permits by bumping `epoch` in `root/gates.lock`.
+
+`last_good_ref` is what makes the claim checkable. The harness re-reads the
+outgoing identity as of that ref and confirms it names the fingerprint being
+retired, so a recovery cannot silently discard a root that was working.
+
+### Why ownership is enough
+
+The threat C0 defends against is an agent changing the rules that govern it
+(`docs/design/c0-and-root.md`: "If an agent can change C0, it can authorize
+itself"). A recovery pull request is authored by the repository's owner, who
+already holds the ability to change every protection setting, delete the
+branch, and edit `root/**` through the host's own admin bypass. Requiring a
+root signature for it does not withhold authority from anyone who lacks it;
+it only withholds the ability to *record the change in the repository* from
+the one party who has every other way to make it.
+
+The gate therefore admits a recovery on these terms:
+
+- the actor is the repository owner, verified from the token the gate runs
+  with, not from a claim in the commit;
+- the pull request changes only the five files listed above;
+- `root/recovery.json` parses, its `outgoing.last_good_ref` resolves, and the
+  identity at that ref names the retired fingerprint;
+- the incoming identity is internally consistent: `trustees.yaml`,
+  `trustees.public.pem`, and the policy's `root_fingerprint` all agree, and
+  the policy is sealed by a signature;
+- the incoming fingerprint differs from the outgoing one.
+
+If any of those fail, the pull request is an ordinary C0 change again and
+needs an ordinary approval.
+
+### What it does not do
+
+- It does not let a deployment recover without a repository owner. Recovery is
+  performed by the owner, offline, exactly like a first ceremony.
+- It does not make a lost key recoverable. The lost key is lost. This ADR is
+  about the deployment continuing to function with a new root, and it exists
+  because the alternative is a deployment that can never merge another C0
+  change.
+- It does not relax anything for the incoming root. The first C0 change after
+  a recovery needs a root approval signed by the *new* key, like any other.
+- It does not cover a deployment whose `root/**` is protected by something
+  other than the harness's own verdict check. There the host's ruleset is the
+  authority and this ADR is silent.
+
+## Consequences
+
+### A deployment in this state is diagnosable
+
+`doctor` gains a `root-signature` check. It cannot verify cryptography without
+becoming a signer, but it can and must catch the states that produce the
+symptom: a pinned fingerprint that does not match the shipped public key, a
+policy that names a different root than `trustees.yaml`, and a bundle sealed
+with the literal `UNSIGNED`. Those are the shapes a botched or copied ceremony
+leaves behind.
+
+It cannot distinguish a working root from a correctly-copied one; nothing
+offline can. That limitation is recorded here rather than papered over. A
+deployment that needs to know whether it can produce an approval runs a real
+`cosign sign-blob` with its key, or watches its first C0 change fail.
+
+### The recovery path is the only one
+
+Rotation still requires the root principal, and rotation still requires the
+outgoing key. Recovery exists beside it for the case where that key is gone.
+The distinction is worth keeping: rotation is routine and should never be
+needed as an escape hatch, because an escape hatch that is always available
+is an escape hatch someone will use.
+
+### Recorders
+
+`root/recovery.json` is committed history. `git log root/recovery.json` is the
+list of every root this deployment has ever had, and why each was replaced.
+That is more than the previous design offered, where a recovered deployment
+left no trace beyond a changed fingerprint.
+
+## Alternatives considered
+
+**Trust the host's admin bypass and say nothing in the repository.** This is
+what an operator does today when they hit this wall: they merge with a bypass
+and the reason lives in a chat message. It works, and it leaves no record, and
+it teaches every future reader that the C0 path has a hole. The gate should
+say what it means.
+
+**Let a standing grant authorize recovery.** Rejected: a standing grant is
+signed by the root, and the root is the thing that is missing.
+
+**Pretend a first ceremony is not a C0 change.** A first ceremony adds
+`root/**` to a repository that had none, so the ordinary rules classify it
+C0. Carving out `root/**` when the directory is new would mean any deployment
+could add a root without review. Recovery, which states its reason and is
+checkable against history, is the narrower permission.
+
+**Have the harness hold a copy of every consumer root.** Rejected by ADR 0007:
+the harness does not ship a root a consumer can inherit, and holding one would
+make it a custodian of every deployment's key material.
+
+## References
+
+- [ADR 0007: The root of trust belongs to each deployment](0007-root-is-per-deployment.md)
+- [ADR 0013: The C0 approval path](0013-c0-change-approval-path.md)
+- [C0, embedded root, and trusted gate](../design/c0-and-root.md)
+- [Root key ceremony (T0)](../design/root-ceremony.md)
+- [Consumer root onboarding](../operations/consumer-root.md)
