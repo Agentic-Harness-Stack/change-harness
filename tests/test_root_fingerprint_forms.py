@@ -63,8 +63,26 @@ class FingerprintForm(unittest.TestCase):
         self.assertIsNotNone(
             re_est._consistency_error(self.tree, re_est._normalise("sha256:" + self._other())))
 
+    def test_prefix_variants_are_all_the_same_key(self):
+        """`sha-256:`, `SHA256:` and `sha256 :` must not each mean something else."""
+        canonical = re_est._normalise(self.plain)
+        for written in (self.colon, "sha256:" + self.plain,
+                        "sha-256:" + self.plain, "SHA256:" + self.plain,
+                        "sha256:" + self.colon):
+            self.assertEqual(re_est._normalise(written), canonical, written)
+
+    def test_a_bare_prefix_digests_nothing(self):
+        """`sha256:` with no digest behind it is not a name for any key."""
+        self.assertIsNone(re_est._normalise("sha256:"))
+
     def test_a_short_fingerprint_keeps_its_old_meaning(self):
-        """Narrow inputs are not canonically sized; the fix must not touch them."""
+        """Narrow inputs are not canonically sized; the fix must not touch them.
+
+        These shapes appear as fixtures in ``test_root_establishment.py``, so a
+        change here would rewrite the meaning of tests that were written for a
+        different purpose. The old implementation stripped non-hex characters
+        and lowercased; that is exactly what still happens.
+        """
         self.assertEqual(re_est._normalise("11:c9:af:83"), "11c9af83")
         self.assertEqual(re_est._normalise("  abcd  "), "abcd")
 
