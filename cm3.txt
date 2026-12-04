@@ -1,8 +1,0 @@
-docs(root): stop claiming the digest is always 32 bytes
-
-`_normalise` also returns `11c9af83` for the short shapes the existing fixtures
-use, so the docstring was describing a length the function never enforced.
-Review flagged it as P2; no behaviour change.
-
-The edit moves `gate_scripts_digest` (this module is a gate script), so the lock
-is re-pinned from `tools/live_pins.py` output rather than hand-chosen.
