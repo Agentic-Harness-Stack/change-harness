@@ -11,6 +11,9 @@ import re
 import shutil
 import sys
 import sysconfig
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
@@ -644,7 +647,28 @@ def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             "the actor entitled to install a root, as established by the caller "
             "from a token - never from a commit message or a document field. "
-            "Absent, the establishment path declines to judge"
+            "This is only asking whether this login MAY act on --repository; "
+            "it does not prove the login is who pushed. Absent, the "
+            "establishment path declines to judge"
+        ),
+    )
+    parser.add_argument(
+        "--repository",
+        default=None,
+        help=(
+            "the repository being changed, as owner/name. The establishment "
+            "path asks --gate-token whether the actor may act on THIS "
+            "repository; naming it explicitly keeps the question from being "
+            "answered about a fork or about whatever the checkout is pointing at"
+        ),
+    )
+    parser.add_argument(
+        "--gate-token",
+        default=None,
+        help=(
+            "token used to ask GitHub whether the establishment owner may act "
+            "on --repository (default: $GITHUB_TOKEN). Never passed to the "
+            "verifier itself, so it cannot leak into evidence"
         ),
     )
     parser.add_argument(
@@ -748,6 +772,58 @@ def _gates_lock_section_value(gates: Path, section: str, key: str) -> str | None
     return None
 
 
+def _establishment_authority(
+    args: argparse.Namespace,
+) -> Callable[[str | None], bool | None] | None:
+    """Build the "may this actor act on this repository" question, or nothing.
+
+    `None` when no actor is claimed or nothing can answer: the establishment
+    path then declines to judge, which is the same outcome as today's refusal.
+
+    The question is pinned to the repository named by ``--repository`` and the
+    token in ``--gate-token``. Both are arguments rather than environment reads
+    for one reason: a pull request can influence its own environment, and the
+    answer here decides whether a root may be installed. The caller has to name
+    the repository being changed; nothing in the diff does.
+
+    Only ``admin`` and ``maintain`` count. ``write`` is not enough to install a
+    root: it lets an account push a branch, not change the repository's trust
+    configuration. A role that the API does not report is ``None`` (unknown),
+    not ``False`` (refused), so a network failure declines to judge rather than
+    reporting an entitlement that was never checked. Both refuse, and the
+    difference is what the caller gets told.
+    """
+
+    repository = getattr(args, "repository", None)
+    token = getattr(args, "gate_token", None) or os.environ.get("GITHUB_TOKEN")
+    if not repository or not token:
+        return None
+
+    permitted = {"admin", "maintain"}
+
+    def ask(actor: str | None) -> bool | None:
+        if not actor:
+            return None
+        url = "https://api.github.com/repos/%s/collaborators/%s/permission" % (
+            repository, urllib.parse.quote(str(actor), safe=""))
+        request = urllib.request.Request(url, headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": "Bearer " + token,
+            "X-GitHub-Api-Version": "2022-11-28",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                payload = json.load(response)
+        except (urllib.error.URLError, OSError, ValueError):
+            return None
+        role = payload.get("role_name") if isinstance(payload, dict) else None
+        if role not in permitted and role != "admin":
+            return False
+        return True
+
+    return ask
+
+
 def _root_approval_inputs(
     args: argparse.Namespace, permit: dict
 ) -> dict:
@@ -848,8 +924,9 @@ def _root_approval_inputs(
             if args.root_approval is not None
             else None
         ),
-            "head_tree": args.head_tree,
+        "head_tree": args.head_tree,
         "establishment_owner": args.establishment_owner,
+        "establishment_authority": _establishment_authority(args),
     }
 
 

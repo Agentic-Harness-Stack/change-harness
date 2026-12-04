@@ -82,10 +82,39 @@ class WiringTest(unittest.TestCase):
             base_tree=base, head_tree=head, owner="owner",
             changed=["root/trustees.yaml", "root/trustees.public.pem",
                      "root/lightweight-policy.json",
-                     "root/lightweight-policy.bundle"])
+                     "root/lightweight-policy.bundle"],
+            authority=lambda actor: actor == "owner")
 
         self.assertTrue(verdict.admitted, verdict.reason)
         self.assertEqual(verdict.kind, re_est.GENESIS)
+
+    def test_an_authority_that_says_no_keeps_the_c0_failure(self) -> None:
+        """Same trees, same actor: only the authority's answer changed."""
+        base = self._dir("base")
+        head = self._genesis_head()
+
+        verdict = verify._establishment_verdict(
+            base_tree=base, head_tree=head, owner="owner",
+            changed=["root/trustees.yaml", "root/trustees.public.pem",
+                     "root/lightweight-policy.json",
+                     "root/lightweight-policy.bundle"],
+            authority=lambda actor: False)
+
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertEqual(verdict.kind, re_est.OWNER_NOT_ESTABLISHED)
+
+    def test_no_authority_keeps_the_c0_failure(self) -> None:
+        """A token that could not ask is a refusal, not a pass."""
+        base = self._dir("base")
+        head = self._genesis_head()
+
+        verdict = verify._establishment_verdict(
+            base_tree=base, head_tree=head, owner="owner",
+            changed=["root/trustees.yaml", "root/trustees.public.pem",
+                     "root/lightweight-policy.json",
+                     "root/lightweight-policy.bundle"])
+
+        self.assertFalse(verdict.admitted, verdict.reason)
 
     def test_no_owner_refuses_without_a_reason(self) -> None:
         """A missing owner falls through to the ordinary C0 failure."""
