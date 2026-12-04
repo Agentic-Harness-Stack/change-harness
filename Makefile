@@ -18,7 +18,7 @@ help:
 	@echo "check    - dependency-free syntax check (compileall)"
 	@echo "lint     - ruff over src/change_harness (requires: pip install ruff)"
 	@echo "type     - mypy over src/change_harness (requires: pip install mypy)"
-	@echo "           NOTE: 48 known diagnostics, see issue #329 and mypy.ini"
+	@echo "           baseline is zero diagnostics, see mypy.ini"
 	@echo "Override PYTHON / RUFF / MYPY, for example: make test PYTHON=python"
 
 install:

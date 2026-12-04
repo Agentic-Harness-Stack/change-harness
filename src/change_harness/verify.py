@@ -8,7 +8,7 @@ import re
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
@@ -688,8 +688,11 @@ def _c0_approval_errors(
     changed_paths = list(root_approval_paths or [])
     if not changed_paths and base_tree is not None:
         try:
+            # The target schema types both shas as strings; the dict is only
+            # ``Any`` here, and an absent one must still fail in git, not be
+            # silently coerced.
             changed_paths = git_changed_paths(
-                Path(base_tree), target["base_sha"], target["head_sha"]
+                Path(base_tree), cast(str, target["base_sha"]), cast(str, target["head_sha"])
             )
         except (RuntimeError, OSError) as exc:
             return [C0_APPROVAL_ERROR,

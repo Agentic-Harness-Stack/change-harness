@@ -11,10 +11,10 @@ import re
 import shutil
 import sys
 import sysconfig
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 from . import __version__
 from . import repo_root
@@ -479,6 +479,19 @@ def _run_onboard(args: argparse.Namespace) -> int:
     return 0 if document["ok"] else 1
 
 
+def _onboard_list(key: str) -> Callable[[Mapping[str, object]], list[Any]]:
+    """The producer always fills these keys with lists; the JSON typed them ``object``."""
+    def read(document: Mapping[str, object]) -> list[Any]:
+        return cast(list[Any], document.get(key, []))
+    return read
+
+
+_onboard_errors = _onboard_list("errors")
+_onboard_stages = _onboard_list("stages")
+_onboard_files = _onboard_list("files")
+_onboard_open = _onboard_list("open")
+
+
 def _onboard_human(document: Mapping[str, object]) -> str:
     lines = [
         f"ch onboard ({document.get('mode')}) for {document.get('repo')}",
@@ -486,23 +499,24 @@ def _onboard_human(document: Mapping[str, object]) -> str:
     ]
     if document.get("refused"):
         lines.append(f"  REFUSED: {document['refused']}")
-        for error in document.get("errors", []):
+        for error in _onboard_errors(document):
             lines.append(f"  error: {error}")
         return "\n".join(lines)
-    for stage in document.get("stages", []):
+    for stage_raw in _onboard_stages(document):
+        stage = cast(Mapping[str, object], stage_raw)
         lines.append(
             f"  {stage['name']}: {stage['action']} - {stage['detail']}"
         )
-        for path in stage.get("files", []):
+        for path in _onboard_files(stage):
             lines.append(f"    {path}")
-        for item in stage.get("open", []):
+        for item in _onboard_open(stage):
             lines.append(f"    open: {item}")
     key = "written" if document.get("mode") == "apply" else "would_write"
-    written = document.get(key, [])
+    written = cast(list[Any], document.get(key, []))
     lines.append(f"{key}: {len(written)}")
     for path in written:
         lines.append(f"  {path}")
-    next_actions = document.get("next", [])
+    next_actions = cast(list[Any], document.get("next", []))
     if next_actions:
         lines.append("next:")
         for action in next_actions:
@@ -1841,13 +1855,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "self-review":
         try:
             agent_map = load_agent_email_map(args.agents)
-            payload = json.loads(args.commits.read_text(encoding="utf-8-sig"))
-            if isinstance(payload, dict):
-                payload = payload.get("commits", [])
-            if not isinstance(payload, list):
+            commits: object = json.loads(args.commits.read_text(encoding="utf-8-sig"))
+            if isinstance(commits, dict):
+                commits = commits.get("commits", [])
+            if not isinstance(commits, list):
                 raise ValueError("commits file must be a JSON list or {\"commits\": [...]}")
             reviewers = [r.strip() for r in args.reviewers.split(",") if r.strip()]
-            review_report = check_self_review(payload, reviewers, agent_map)
+            review_report = check_self_review(commits, reviewers, agent_map)
         except (OSError, ValueError) as exc:
             failed = error_document("self-review", str(exc))
             print(json.dumps(failed, indent=2, sort_keys=True))
