@@ -110,6 +110,12 @@ _UNITTEST_RE = re.compile(
     r"(?:^|[\s;&|])(?:\S*/)?python[0-9.]*\s+-m\s+unittest\s+(?P<rest>.*)$"
 )
 _UNITTEST_TARGET_RE = re.compile(r"(?:^|[\s;&|])unittest\s+(?P<rest>.*)$")
+# A command wrapped in a shell: `bash -c "python3 -m unittest ..."`. The inner
+# command is what runs, so it is what has to be parsed. Without this the step
+# returned None and dropped out of the comparison entirely (Bishop P2, r103).
+_SHELL_WRAP_RE = re.compile(
+    r"(?:^|[\s;&|])(?:bash|sh|zsh|dash)\s+-[a-z]*c\s+(?P<inner>.+)$"
+)
 
 
 def _unittest_args(text: str) -> list[str] | None:
@@ -120,6 +126,17 @@ def _unittest_args(text: str) -> list[str] | None:
     ``.py'`` half and dropped the step's real pattern, which turned the red
     proof green.
     """
+    wrapped = _SHELL_WRAP_RE.search(text)
+    if wrapped is not None:
+        # Strip the shell quoting, then parse what it would actually run.
+        try:
+            inner = shlex.split(wrapped.group("inner"))
+        except ValueError:  # pragma: no cover - defensive
+            inner = []
+        if len(inner) >= 1:
+            nested = _unittest_args(" ".join(inner))
+            if nested is not None:
+                return nested
     match = _UNITTEST_RE.search(text) or _UNITTEST_TARGET_RE.search(text)
     if match is None:
         return None
@@ -317,6 +334,38 @@ class MakefileIsReadable(unittest.TestCase):
             invocations,
             "ci.yml must contain at least one `unittest discover` run step: it "
             "is the only job that supplies an `externally_satisfied` phase",
+        )
+
+
+class ParserSeesEveryStep(unittest.TestCase):
+    """A parser that silently skips a step turns this whole check green.
+
+    ``_unittest_args`` returns ``None`` for text it does not recognise. For a
+    step that is not meant to be a unittest run that is correct; for a step
+    that *is* one, it means the narrowing step vanished from the comparison and
+    the remaining steps can still pass. The shapes below all reach the same
+    loader, so a check that only looks at what it recognised can be walked
+    around by rewriting one line.
+    """
+
+    SHAPES = [
+        "python3 -m unittest discover -s tests",
+        "PYTHONPATH=src python3 -m unittest discover -s tests -v",
+        "set -euo pipefail\npython3 -m unimtest discover -s tests".replace("unimtest", "unittest"),
+        'bash -c "python3 -m unittest discover -s tests"',
+    ]
+
+    def test_indirected_or_wrapped_discover_is_not_silently_dropped(self) -> None:
+        unrecognised = [
+            shape for shape in self.SHAPES if _unittest_args(shape) is None
+        ]
+        self.assertEqual(
+            unrecognised,
+            [],
+            'a step that runs `unittest discover` but is not recognised is '
+            'dropped from the comparison: narrowing it would leave the '
+            'externally_satisfied check green. Shapes not recognised: '
+            f"{unrecognised}. Extend _unittest_args, or fail here.",
         )
 
 
