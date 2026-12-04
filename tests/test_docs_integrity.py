@@ -100,11 +100,11 @@ class DocsIntegrityTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertEqual(payload[key], sorted(set(payload[key])))
         # Zero is the intended end state for a debt class, not a missing
-        # entry: the plan-reference debt has been paid off, the other two are
-        # still open. Pin that explicitly so it cannot silently grow back.
+        # entry: dangling plan references and duplicate Markdown basenames
+        # have both been paid off. Pin that explicitly so they cannot grow back.
         self.assertEqual(payload["plan_missing_refs"], [])
         self.assertGreater(len(payload["docs_root_files"]), 0)
-        self.assertGreater(len(payload["duplicate_basenames"]), 0)
+        self.assertEqual(payload["duplicate_basenames"], [])
 
     def test_list_baseline_without_json_is_an_argument_error(self) -> None:
         completed = run_tool(None, "--list-baseline")
@@ -134,7 +134,7 @@ class DocsIntegrityTests(unittest.TestCase):
     def test_removing_a_declared_file_also_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = make_tree(tmp, baseline())
-            victim = "r0-actions-canary.md"
+            victim = "roadmap.md"
             (root / "docs" / victim).unlink()
             completed = run_tool(root, "--json")
             self.assertEqual(completed.returncode, 1)

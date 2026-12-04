@@ -8,7 +8,22 @@ Canonical current status: [`program-status.md`](program-status.md). `status.md` 
 - [Active design contracts](design/README.md)
 - [RFCs](rfc/)
 - [Review registry](reviews/README.md)
+- [Operational runbooks](operations/README.md)
+- [Reports and historical snapshots](reports/README.md)
 - [Release notes](releases/)
 - [Shadow reports](shadow/)
+
+## Directory contract
+
+- `operations/` holds current runbooks and operating instructions.
+- `reviews/` holds findings; `reviews/README.md` is the only active registry.
+- `reports/` holds dated audits and historical snapshots. Canary and smoke-drill
+  notes belong in `reports/smoke/`, never as loose files at the `docs/` root.
+- `shadow/` holds read-only shadow-run observations; `design/`, `adr/`, and
+  `rfc/` hold their respective design records.
+
+The root is reserved for this index, the glossary, the roadmap/plan, and the two
+status documents named by the integrity baseline. Do not invent parallel
+`ops/` or `review/` directories.
 
 Current boundary: R0-only preview. R1-R3 are not enabled until admission/quorum/verification and the secret boundary land.
