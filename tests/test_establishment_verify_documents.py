@@ -78,7 +78,7 @@ class VerifyDocumentsTest(unittest.TestCase):
             encoding="utf-8")
         return head
 
-    def _errors(self, *, base, head, owner, changed):
+    def _errors(self, *, base, head, owner, changed, authority=None):
         p = permit()
         return verify.verify_documents(
             {"schema": "change-harness/evidence-bundle/v0.1"},
@@ -87,6 +87,7 @@ class VerifyDocumentsTest(unittest.TestCase):
             base_tree=base,
             head_tree=head,
             establishment_owner=owner,
+            establishment_authority=authority,
         )
 
     def test_a_judged_refusal_reaches_the_error_list(self) -> None:
@@ -122,9 +123,24 @@ class VerifyDocumentsTest(unittest.TestCase):
                               changed=["root/trustees.yaml",
                                        "root/trustees.public.pem",
                                        "root/lightweight-policy.json",
-                                       "root/lightweight-policy.bundle"])
+                                       "root/lightweight-policy.bundle"],
+                              authority=lambda actor: True)
 
         self.assertNotIn(verify.C0_APPROVAL_ERROR, errors)
+
+    def test_a_refused_authority_keeps_the_c0_failure(self) -> None:
+        """The same documents, admitted only because an authority said yes."""
+        base = self._dir("base")
+        head = self._genesis_head()
+
+        errors = self._errors(base=base, head=head, owner="owner",
+                              changed=["root/trustees.yaml",
+                                       "root/trustees.public.pem",
+                                       "root/lightweight-policy.json",
+                                       "root/lightweight-policy.bundle"],
+                              authority=lambda actor: False)
+
+        self.assertIn(verify.C0_APPROVAL_ERROR, errors)
 
 
 if __name__ == "__main__":

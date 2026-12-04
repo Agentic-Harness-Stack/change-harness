@@ -360,6 +360,7 @@ def _establishment_verdict(
     head_tree: Path | None,
     owner: str | None,
     changed: list[str] | None,
+    authority: Any = None,
 ) -> "root_establishment.Verdict":
     """Ask the establishment classifier, declining to judge when it cannot.
 
@@ -369,6 +370,11 @@ def _establishment_verdict(
     fails exactly as it does today. Absence of an input must never become an
     admission: that is the property `_c0_approval_errors` is built on, and it
     holds here too.
+
+    `authority` answers "may this actor act on this repository" from something
+    the pull request does not control. It is injected rather than looked up
+    here so the admission path stays pure: a genesis is the one admission with
+    no signature to check, and the answer must not come from the diff.
     """
 
     from . import root_establishment
@@ -379,7 +385,8 @@ def _establishment_verdict(
     if not Path(base_tree).is_dir() or not Path(head_tree).is_dir():
         return root_establishment.Verdict(root_establishment.NOT_ESTABLISHMENT, "")
 
-    return root_establishment.classify(Path(base_tree), Path(head_tree), changed)
+    return root_establishment.classify_for_actor(
+        Path(base_tree), Path(head_tree), changed, owner, authority)
 
 
 def verify_documents(
@@ -397,6 +404,7 @@ def verify_documents(
     base_tree: Path | None = None,
     head_tree: Path | None = None,
     establishment_owner: str | None = None,
+    establishment_authority: Any = None,
     root_approval_schema: dict[str, Any] | None = None,
     root_approval_policy: dict[str, Any] | None = None,
     root_approval_classify: Any = None,
@@ -548,6 +556,7 @@ def verify_documents(
             head_tree=head_tree,
             owner=establishment_owner,
             changed=root_approval_paths,
+            authority=establishment_authority,
         )
         if establishment.admitted:
             # Admitted: record which path admitted it. Metadata, not an error -

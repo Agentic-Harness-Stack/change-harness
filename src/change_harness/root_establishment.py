@@ -43,7 +43,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 RECOVERY_SCHEMA = "change-harness/root-recovery/v0.1"
 
@@ -88,6 +88,15 @@ class Verdict:
     def admitted(self) -> bool:
         return self.kind in ADMITTED
 
+    def as_kwargs(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "reason": self.reason,
+            "outgoing": self.outgoing,
+            "incoming": self.incoming,
+            "extra": self.extra,
+        }
+
     def as_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "kind": self.kind,
@@ -131,6 +140,73 @@ def _read_json(path: Path) -> dict[str, Any] | None:
     except (OSError, ValueError):
         return None
     return value if isinstance(value, dict) else None
+
+
+#: Why an admission may be refused because of who is asking, rather than
+#: because of what the trees say.
+OWNER_NOT_ESTABLISHED = "not-owner"
+
+
+@dataclass
+class EstablishmentVerdict(Verdict):
+    """A :class:`Verdict` that also says whether the actor was corroborated.
+
+    ``owner`` is the login the caller derived from a token. ``owner_verified``
+    is ``True`` only when an authority function independent of the pull request
+    said this actor may act on this repository. A genesis is admitted on that
+    authority alone; every other verdict is decided by the trees.
+    """
+
+    owner: str | None = None
+    owner_verified: bool = False
+
+
+def classify_for_actor(
+    base: Path,
+    head: Path,
+    changed: Iterable[str],
+    owner: str | None,
+    authority: Callable[[str | None], bool | None] | None,
+) -> EstablishmentVerdict:
+    """`classify`, with the actor's authority consulted for a genesis.
+
+    ``authority(owner)`` must answer a question that is true for *this*
+    repository and false for a repository the actor controls. ``True`` admits,
+    ``False`` refuses, and ``None`` means the authority could not be
+    established - which refuses, because absence of an input must never become
+    an admission.
+
+    Only :data:`GENESIS` consults it. A recovery, a no-op and a tampering
+    verdict are properties of the trees; tying them to a login would make a
+    correct change fail because of who pushed it.
+    """
+
+    verdict = classify(base, head, changed)
+    if verdict.kind != GENESIS:
+        return EstablishmentVerdict(**verdict.as_kwargs())
+
+    if not owner or authority is None:
+        return EstablishmentVerdict(
+            OWNER_NOT_ESTABLISHED,
+            "installing a root needs an actor whose authority is established",
+            incoming=verdict.incoming)
+
+    allowed = authority(owner)
+    if allowed is None:
+        return EstablishmentVerdict(
+            OWNER_NOT_ESTABLISHED,
+            "could not establish whether %r may act on this repository" % owner,
+            incoming=verdict.incoming, owner=owner)
+    if not allowed:
+        return EstablishmentVerdict(
+            OWNER_NOT_ESTABLISHED,
+            "%r may not act on this repository without a root signature" % owner,
+            incoming=verdict.incoming, owner=owner)
+
+    return EstablishmentVerdict(
+        verdict.kind, verdict.reason, outgoing=verdict.outgoing,
+        incoming=verdict.incoming, extra=verdict.extra, owner=owner,
+        owner_verified=True)
 
 
 def anchor_of(tree: Path) -> tuple[str | None, Path | None, bool]:
@@ -239,6 +315,12 @@ def classify(
     ``base`` and ``head`` are trees on disk; ``changed`` is the pull request's
     file list. Both trees are required: reading one side cannot detect a
     removal, and that blind spot is what the first draft of this design had.
+
+    This function does **not** see the actor and therefore cannot admit a
+    genesis: installing a root where none is pinned has no signature to check,
+    so the only thing that separates it from "anyone may install a root" is
+    who is asking. :func:`classify_for_actor` is the entry point for callers
+    that have an actor; this one is the tree comparison underneath it.
     """
 
     changed_set = {str(path) for path in changed}
@@ -391,3 +473,6 @@ def _consistency_error(tree: Path, fingerprint: str) -> str | None:
         if not sealed:
             return why
     return None
+
+
+
