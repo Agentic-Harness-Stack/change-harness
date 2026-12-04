@@ -104,9 +104,24 @@ class Verdict:
 
 
 def _normalise(fingerprint: object) -> str | None:
+    """The digest a fingerprint names, however it was written.
+
+    A deployment may publish its root fingerprint colon separated (what
+    ``scripts/root_keygen.mjs`` prints, and what ``check_lightweight_trust.py``
+    compares byte for byte), bare hex, or in the ``sha256:`` form this
+    repository uses for other digests. Stripping every non-hex character
+    conflates the first three but corrupts the last one: the literal ``sha256``
+    contributes its own hex characters and a correct key reads as a mismatch.
+    """
     if not isinstance(fingerprint, str):
         return None
-    stripped = re.sub(r"[^0-9a-fA-F]", "", fingerprint).lower()
+    text = fingerprint.strip()
+    lowered = text.lower()
+    for prefix in ("sha256:", "sha-256:"):
+        if lowered.startswith(prefix):
+            text = text[len(prefix):]
+            break
+    stripped = re.sub(r"[^0-9a-fA-F]", "", text).lower()
     return stripped or None
 
 
