@@ -128,9 +128,11 @@ The gate therefore admits a recovery on these terms:
 
 - the actor is the repository owner, verified from the token the gate runs
   with, not from a claim in the commit;
-- the pull request changes only the five files listed above;
+- the pull request changes only the listed files;
 - `root/recovery.json` parses, its `outgoing.last_good_ref` resolves, and the
   identity at that ref names the retired fingerprint;
+- `root/recovery.sig` is a signature by the **outgoing** root over the
+  recovery's commitment, and it verifies against the base root's public key;
 - the incoming identity is internally consistent: `trustees.yaml`,
   `trustees.public.pem`, and the policy's `root_fingerprint` all agree, and
   the policy is sealed by a signature;
@@ -138,6 +140,95 @@ The gate therefore admits a recovery on these terms:
 
 If any of those fail, the pull request is an ordinary C0 change again and
 needs an ordinary approval.
+
+### Genesis: where the seal comes from
+
+This ADR was written for recovery, where an outgoing root exists and the
+incoming one arrives *already signed*: a deployment with a working private
+half runs the ceremony before it says the old key is gone. A first
+ceremony - genesis - has no such predecessor. The repository has never had
+a root, so there is no outgoing key to seal the first policy with, and the
+policy that installs the first root cannot be sealed by a root that does
+not yet exist.
+
+The admission rule is therefore stated once per state:
+
+| state | policy seal required at admission |
+|---|---|
+| genesis (base pins no root) | the incoming `trustees.yaml`,
+`trustees.public.pem`, and the policy `root_fingerprint` must agree; a
+`*.bundle` that is present must be a real signature, but its absence is
+allowed |
+| recovery (base pins a root) | the incoming policy must be sealed, because
+the deployment still holds the key that can produce a seal |
+
+Verified on this repository's own tree: with the seal demanded
+unconditionally, a first ceremony built from the real `root/` files fails
+with `no signature bundle beside trust-policy.json` while the identity is
+otherwise perfectly consistent. Genesis therefore calls the consistency
+check with the seal not required; it still refuses a bundle carrying the
+literal `UNSIGNED`, which is a placeholder and not an absence.
+
+The refused case is unchanged and is why this relaxation is narrow: a
+deployment that *had* a root cannot re-enter genesis by deleting it. The
+base tree's signed policy still pins the old fingerprint, so the deletion
+is `tampering`, not a first ceremony.
+
+### Recovery rests on the retiring root's signature; genesis rests on the owner
+
+The two admissions have **different credentials**, and neither implies the
+other:
+
+- A **recovery** is admitted on a signature by the *outgoing* root - the key
+the base tree pins. The recovery pull request carries `root/recovery.sig`, a
+signature by that retiring key over the recovery's commitment, and the
+classifier refuses the change unless a verifier built against the base
+root's `trustees.public.pem` accepts it. The owner's login is not consulted;
+a recovery that only the owner could push is not one the outgoing key signed.
+- A **genesis** has no outgoing key and therefore no signature to check. It
+is admitted on the actor's authority instead, established from a token
+against *this* repository.
+
+So "recovery is a property of the trees" is true only because the trees carry
+the retiring root's signature. Before this was so, the seal was a string in a
+JSON file that was never checked: a change that repointed the root at a
+freshly generated key, with a well-formed `recovery.json`, was classified a
+recovery and admitted - by anyone who could open a pull request, without the
+old key. Verifying the seal against the base root's key is what makes the
+sentence mean what it says.
+
+The incoming policy's own seal - the `*.bundle` - is still required, but it
+proves only that the deployment can sign with the key it is installing. It is
+not the credential a recovery rests on, for the same reason a genesis is not:
+anyone can generate a key and sign their own policy with it. The band between
+them is the retiring root's key, which only a deployment that held it can
+use.
+
+### The retiring key is derived from the base tree, never named by the caller
+
+`classify` is a plain function, so "the caller passed the outgoing key" is a
+claim rather than a fact. If the caller named the **head's** key as the
+outgoing root, a freshly generated key would sign its own swap and every
+signature would verify: the recovery would be admitted on evidence the
+attacker produced. That is exactly the shape this document's "signature by the
+retiring key" sentence is meant to exclude, so the key cannot be an input the
+caller chooses.
+
+The rule the code enforces (`root_establishment._outgoing_key_error`): in the
+recovery branch, the key a signature is checked against is
+`root/trustees.public.pem` **as the base tree ships it**, and the caller's
+`outgoing_key` argument is only cross-checked against it - by the SHA-256 of
+its PEM body, the same digest the pinned fingerprint is. A caller that passes
+any other key, or a key that is not a readable PEM, is refused as `tampering`
+before a signature is consulted. A verifier with no key to bind it is refused
+too, because which key it is bound to is then unknown.
+
+This closes an ambiguity rather than an exploitable path: `verify.enforce`
+already passed the base tree's key, so no shipped admission was wrong. But a
+function whose safety rests on every caller passing the right value is one
+that will one day be called by someone who does not, and the sentence above
+would then be false. Pinning the source in the classifier is what makes it
+true by construction.
 
 ### What it does not do
 

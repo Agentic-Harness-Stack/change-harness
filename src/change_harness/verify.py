@@ -354,6 +354,9 @@ def live_binding_errors(
     return errors
 
 
+_MISSING_ESTABLISHMENT_VERIFIER = object()
+
+
 def _establishment_verdict(
     *,
     base_tree: Path | None,
@@ -361,6 +364,10 @@ def _establishment_verdict(
     owner: str | None,
     changed: list[str] | None,
     authority: Any = None,
+    outgoing_verifier_for: Any = _MISSING_ESTABLISHMENT_VERIFIER,
+    root_cosign_verifier: Any = None,
+    root_public_key_digest: str | None = None,
+    root_public_key: Path | None = None,
 ) -> "root_establishment.Verdict":
     """Ask the establishment classifier, declining to judge when it cannot.
 
@@ -375,7 +382,17 @@ def _establishment_verdict(
     the pull request does not control. It is injected rather than looked up
     here so the admission path stays pure: a genesis is the one admission with
     no signature to check, and the answer must not come from the diff.
+
+    A recovery is the other way round: its answer comes from a signature by the
+    root being retired. `outgoing_verifier_for(path)` returns a
+    ``(payload, signature) -> bool`` verifier against that root's public key
+    found in the **base** tree - never the head tree, which the change
+    controls. When it is not supplied, the caller falls back to the C0 approval
+    verifier the permit already carries when its key is the *base* root's. When
+    neither can be built, a recovery is refused; a seal nobody checked is not
+    proof of anything.
     """
+
 
     from . import root_establishment
 
@@ -385,8 +402,74 @@ def _establishment_verdict(
     if not Path(base_tree).is_dir() or not Path(head_tree).is_dir():
         return root_establishment.Verdict(root_establishment.NOT_ESTABLISHMENT, "")
 
+    if outgoing_verifier_for is _MISSING_ESTABLISHMENT_VERIFIER:
+        outgoing_verifier_for = _default_outgoing_verifier(
+            Path(base_tree), root_cosign_verifier,
+            root_public_key_digest=root_public_key_digest,
+            root_public_key=root_public_key)
+
+    changed_paths = list(changed)
+    for removal in getattr(base_tree, "deleted", None) or ():
+        if str(removal) not in changed_paths:
+            changed_paths.append(str(removal))
     return root_establishment.classify_for_actor(
-        Path(base_tree), Path(head_tree), changed, owner, authority)
+        Path(base_tree), Path(head_tree), changed_paths, owner, authority,
+        outgoing_key=root_establishment.outgoing_root_key(Path(base_tree)),
+        outgoing_verifier_for=outgoing_verifier_for)
+
+
+def _default_outgoing_verifier(
+    base_tree: Path,
+    root_cosign_verifier: Any,
+    *,
+    root_public_key_digest: str | None = None,
+    root_public_key: Path | None = None,
+) -> Any:
+    """A cosign verifier that can be trusted to use the base root's key.
+
+    A recovery's seal is a signature that must be produced by the *outgoing*
+    root - the key pinned in the base tree. The permit's ``root_cosign_verifier``
+    was built from the caller's ``--root-public-key``. That is acceptable ONLY
+    if the caller also pinned it to the base root's key digest. Without that
+    binding, a verifier built against *some other* key would happily verify a
+    signature the attacker made with their own key and admit the swap; that is
+    the exact hole this path exists to close.
+
+    So this returns a verifier only when the shipped key digest matches the base
+    tree's ``root/trustees.public.pem``. Otherwise it returns None, and the
+    classifier refuses the recovery with "no verifier ... supplied", which is
+    the safe answer when trust cannot be anchored.
+    """
+
+    if root_cosign_verifier is None:
+        return None
+    key = root_establishment.outgoing_root_key(base_tree)
+    if key is None:
+        return None
+    expected = root_establishment._public_key_fingerprint(base_tree)
+    if not expected:
+        return None
+    if root_public_key_digest:
+        # The caller declared which key the verifier uses; require it to name
+        # the base root's digest. Accept "sha256:<hex>" and the bare hex form.
+        declared = root_public_key_digest.lower()
+        if declared.startswith("sha256:"):
+            declared = declared[len("sha256:"):]
+        if declared != expected:
+            return None
+    elif root_public_key is not None:
+        actual = "sha256:" + __import__("hashlib").sha256(root_public_key.read_bytes()).hexdigest()
+        if actual != "sha256:" + expected:
+            return None
+    else:
+        # No key identity is available for the verifier; do not pretend the
+        # signature was checked against the retiring root.
+        return None
+
+    def verify_for(_policy: Path):
+        return root_cosign_verifier
+
+    return verify_for
 
 
 def verify_documents(
@@ -399,6 +482,8 @@ def verify_documents(
     root_approval: dict[str, Any] | None = None,
     root_approval_bundle: dict[str, Any] | None = None,
     root_cosign_verifier: Any = None,
+    root_public_key_digest: str | None = None,
+    root_public_key: Path | None = None,
     root_key_id: str | None = None,
     root_approval_paths: list[str] | None = None,
     base_tree: Path | None = None,
@@ -557,6 +642,9 @@ def verify_documents(
             owner=establishment_owner,
             changed=root_approval_paths,
             authority=establishment_authority,
+            root_cosign_verifier=root_cosign_verifier,
+            root_public_key_digest=root_public_key_digest,
+            root_public_key=root_public_key,
         )
         if establishment.admitted:
             # Admitted: record which path admitted it. Metadata, not an error -

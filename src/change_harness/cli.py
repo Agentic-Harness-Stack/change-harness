@@ -910,6 +910,14 @@ def _root_approval_inputs(
         "root_approval": document,
         "root_approval_bundle": bundle,
         "root_cosign_verifier": verifier,
+        # The identity of the key the verifier was built against, so the
+        # establishment path can refuse a recovery unless it is the *base*
+        # root's key. In the lightweight layout the key is the anchor itself;
+        # otherwise the caller's pinned digest is what the verifier was
+        # checked against.
+        "root_public_key": args.root_public_key,
+        "root_public_key_digest": (
+            public_key_digest if not lightweight else None),
         "root_key_id": args.root_key_id,
         "root_approval_paths": list(args.root_approval_paths or []),
         "base_tree": args.base_tree,

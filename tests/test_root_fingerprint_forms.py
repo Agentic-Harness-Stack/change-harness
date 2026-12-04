@@ -43,30 +43,33 @@ class FingerprintForm(unittest.TestCase):
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE",
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAF")).replace(":", "")
 
+    def _shape_only(self, fingerprint: str):
+        # These cases are about how a fingerprint is *written*, not about a
+        # signature; the seal is a shape check here, and verification by a real
+        # key is covered in test_root_establishment. Without this, every case
+        # would pass or fail on the seal rather than on the normalisation.
+        return re_est._consistency_error(
+            self.tree, re_est._normalise(fingerprint), verify_seal=False)
+
     def test_colon_form_matches_what_keygen_prints(self):
-        self.assertIsNone(
-            re_est._consistency_error(self.tree, re_est._normalise(self.colon)))
+        self.assertIsNone(self._shape_only(self.colon))
 
     def test_sha256_prefixed_form_names_the_same_key(self):
         self.assertEqual(re_est._normalise("sha256:" + self.plain),
                          re_est._normalise(self.plain))
 
     def test_sha256_form_is_consistent(self):
-        self.assertIsNone(
-            re_est._consistency_error(self.tree, re_est._normalise("sha256:" + self.plain)))
+        self.assertIsNone(self._shape_only("sha256:" + self.plain))
 
     def test_uppercase_form_is_accepted(self):
-        self.assertIsNone(
-            re_est._consistency_error(self.tree, re_est._normalise(self.colon.upper())))
+        self.assertIsNone(self._shape_only(self.colon.upper()))
 
     def test_a_different_key_is_still_rejected(self):
-        self.assertIsNotNone(
-            re_est._consistency_error(self.tree, re_est._normalise(self._other())))
+        self.assertIsNotNone(self._shape_only(self._other()))
 
     def test_a_different_key_in_sha256_form_is_still_rejected(self):
         """The fix must not turn the prefix handling into a wildcard."""
-        self.assertIsNotNone(
-            re_est._consistency_error(self.tree, re_est._normalise("sha256:" + self._other())))
+        self.assertIsNotNone(self._shape_only("sha256:" + self._other()))
 
     def test_prefix_variants_are_all_the_same_key(self):
         """`sha-256:`, `SHA256:` and `sha256 :` must not each mean something else."""

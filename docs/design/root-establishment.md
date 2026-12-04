@@ -217,6 +217,42 @@ which is how Zeren shipped an identity that passed every gate while being
 unable to sign anything. They belong here because this is where a root is
 introduced, and they cost nothing to add.
 
+**The seal is verified; it is not read.** Step 7b originally meant "the bundle
+holds a string that is not UNSIGNED". That string proved nothing, and a
+recovery was therefore admitted for a change that repointed the root at a
+freshly generated key: the old bundle was left untouched, a well-formed
+`recovery.json` was written, and every shape check passed while no key that
+could sign had been held. Verifying the seal against the base root's key
+closed that.
+
+For a recovery the proof is now three-layered, each layer closing a different
+gap:
+
+```
+8. (recovery only)
+     a. trustees, trustees.public.pem, policy and gates.lock all agree with the
+        incoming root (7a/7c, plus the public key fingerprint)
+     b. the incoming policy's bundle is a signature *shape* this module can
+        parse - sigstore ``messageSignature`` or a change-harness envelope;
+        anything else is refused, never guessed at
+     c. ``root/recovery.sig`` is a change-harness envelope carrying a
+        signature by the **outgoing** root over the recovery's commitment
+        (``recovery.json`` with its own ``signature_digest`` removed, canonical
+        compact JSON). It is verified against the base tree's
+        ``root/trustees.public.pem``. The outgoing root also proves it is by
+        verifying the base policy's own bundle with that key.
+```
+
+A ``recovery.sig`` with no retirement to bind is refused too: a credential
+staged ahead of the change it is meant to authorize is evidence of someone
+producing a recovery without the old key.
+
+What the seal does not do: it does not prove the incoming key can be used
+(nothing offline can), and it does not tie the recovery to a repository
+owner. A recovery rests on the outgoing root's signature; genesis rests on the
+owner. The two credentials are different and neither derives the other.
+
+
 ### Verified branch by branch
 
 The classifier was implemented as a throwaway harness and run against eight

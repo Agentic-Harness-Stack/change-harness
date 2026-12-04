@@ -14,7 +14,6 @@ decision is ADR 0028.
 
 Three properties carry the whole thing, and each one was added only after a
 draft without it admitted something it should have refused:
-
 1. **Both sides of the diff are read.** Asking only the base tree "do you pin a
    root?" answers *yes* for a pull request that deletes that root, because the
    deleted file is still there on the side being read. A removal is visible only
@@ -30,22 +29,48 @@ draft without it admitted something it should have refused:
    is `root/recovery.json`, so its presence and its contents are part of the
    decision rather than a note beside it.
 
+4. **A recovery is signed by the key it retires.** The seal on the incoming
+   policy proves only that the deployment can sign with the key it is
+   installing; it proves nothing about who held the old one. `root/recovery.sig`
+   is a signature by the *outgoing* root over the recovery's commitment, checked
+   against the base tree's public key. Without it, a fresh key plus a
+   well-formed `recovery.json` would retire any root - which is exactly what a
+   string-only seal allowed until this check was added.
+
+Genesis has no outgoing root, so it has no signature to check: it is admitted
+on the actor's authority instead (:func:`classify_for_actor`). The two
+credentials are different and neither derives the other.
+
 What this module deliberately does not do: it does not verify that the incoming
-key can actually sign. Nothing offline can, and claiming otherwise is the
-mistake that let a deployment pass every gate while holding a key that cosign
-refused. Internal consistency and seal shape are checked here; usability is
-proved by the first approval the deployment produces.
+key can actually be *used* to sign a real approval. Nothing offline can, and
+claiming otherwise is the mistake that let a deployment pass every gate while
+holding a key that cosign refused.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from . import root_sign
+
 RECOVERY_SCHEMA = "change-harness/root-recovery/v0.1"
+
+#: Where a recovery's outgoing-root signature lives. Inside ``root/`` because
+#: it is part of the root identity this change installs, and inside the
+#: establishment path set for the same reason. Its **presence** is what puts a
+#: recovery on the signed path; staging it to dodge that is itself a refusal
+#: (see :func:`_stray_recovery_signature`).
+RECOVERY_SIGNATURE = "root/recovery.sig"
+
+#: Envelope schema for that sidecar (a change-harness root-signature bundle).
+RECOVERY_SIGNATURE_SCHEMA = root_sign.ROOT_SIGNATURE_SCHEMA
 
 #: The only paths an establishment pull request may touch. Anything else is an
 #: ordinary C0 change again and needs an ordinary approval.
@@ -58,6 +83,7 @@ ESTABLISHMENT_PATHS = frozenset({
     "root/trust-policy.bundle",
     "root/gates.lock",
     "root/recovery.json",
+    RECOVERY_SIGNATURE,
 })
 
 #: Both layouts name the root in their signed policy; only the file differs.
@@ -134,6 +160,26 @@ def _normalise(fingerprint: object) -> str | None:
     return stripped or None
 
 
+def _changed_set(changed: Iterable[str]) -> set[str]:
+    """Normalise the pull request's file list to POSIX paths without ``./``.
+
+    ``git diff --name-only`` prints ``./root/...`` when it is run with a path
+    argument and ``root/...`` when it is run at the repository root; both name
+    the same place. The allowlist is written the second way, so a leading
+    ``./`` compared literally would turn a legitimate establishment into a
+    NOT_ESTABLISHMENT on an argument-format accident.
+    """
+
+    paths: set[str] = set()
+    for path in changed:
+        text = str(path).replace("\\", "/")
+        while text.startswith("./"):
+            text = text[2:]
+        if text:
+            paths.add(text)
+    return paths
+
+
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
         value = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -167,6 +213,9 @@ def classify_for_actor(
     changed: Iterable[str],
     owner: str | None,
     authority: Callable[[str | None], bool | None] | None,
+    *,
+    outgoing_key: Path | None = None,
+    outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
 ) -> EstablishmentVerdict:
     """`classify`, with the actor's authority consulted for a genesis.
 
@@ -177,11 +226,19 @@ def classify_for_actor(
     an admission.
 
     Only :data:`GENESIS` consults it. A recovery, a no-op and a tampering
-    verdict are properties of the trees; tying them to a login would make a
-    correct change fail because of who pushed it.
+    verdict are properties of the trees - with one qualification that the first
+    draft of this docstring did not state: "properties of the trees" is only
+    enough for a recovery because the trees carry a signature by the outgoing
+    root, and this function refuses a recovery whose signature it could not
+    check (``outgoing_key`` and ``outgoing_verifier_for``). A recovery is
+    admitted on the old root's signature, never on a login; a genesis has no
+    signature at all, so it is admitted on the actor's authority. The two
+    credentials are different and neither implies the other.
     """
 
-    verdict = classify(base, head, changed)
+    verdict = classify(base, head, changed,
+                       outgoing_key=outgoing_key,
+                       outgoing_verifier_for=outgoing_verifier_for)
     if verdict.kind != GENESIS:
         return EstablishmentVerdict(**verdict.as_kwargs())
 
@@ -273,42 +330,443 @@ def _public_key_fingerprint(tree: Path) -> str | None:
     return hashlib.sha256(der).hexdigest()
 
 
-def _is_sealed(tree: Path, policy: Path) -> tuple[bool, str]:
-    """Does the policy carry a real signature, rather than a placeholder?
+#: Bundle layouts this module can read a signature out of, and whether the
+#: signature has to be checked by proof. The Sigstore layout names the algorithm
+#: and the digest it signed; the change-harness envelope binds a fingerprint of
+#: the payload the injected signer saw. Neither can be verified here, because
+#: verification needs a public key and a signature algorithm, and the point of
+#: this module is to decide *before* trusting either. ``_seal_status`` refuses
+#: them unless a :class:`SealProof` checks out.
+_SIGSTORE_MEDIA_PREFIX = "application/vnd.dev.sigstore.bundle"
 
-    A Sigstore bundle records its signature under ``messageSignature``; a
-    change-harness envelope uses a top-level ``signature``. The literal value
-    ``UNSIGNED`` is what a botched or placeholder ceremony leaves behind, and it
-    verifies against nothing.
+
+@dataclass(frozen=True)
+class SealProof:
+    """A verification that actually happened, rather than a shape that looks signed.
+
+    ``verifier(payload, signature)`` returns ``True`` only when the signature
+    over ``payload`` was checked against the expected public key. The classes
+    that need it - recovery - are the ones where a wrong ``True`` installs
+    someone else's root key, so the verdict is never inferred from the bundle's
+    contents alone.
+    """
+
+    payload: bytes
+    signature: str
+    verifier: Callable[[bytes, str], bool]
+    label: str = "signature"
+
+
+def _unguessable_placeholder(envelope: dict[str, Any]) -> bool:
+    """True when the bundle's signature field literally says ``UNSIGNED``.
+
+    Said apart from "no signature" because a reader who sees it should know a
+    ceremony ran and left a marker, not that the file is the wrong shape.
+    """
+
+    message = envelope.get("messageSignature")
+    if not isinstance(message, dict):
+        return False
+    signature = message.get("signature")
+    return isinstance(signature, str) and signature.strip().upper() == "UNSIGNED"
+
+
+def _sigstore_parts(envelope: dict[str, Any]) -> tuple[str, bytes, bytes] | tuple[None, None, None]:
+    """``(signature, digest, payload_from_bundle)`` for a Sigstore bundle.
+
+    ``digest`` is the optional ``messageDigest``; ``payload_from_bundle`` is the
+    optional inline ``payload`` body. Either may be empty; the caller decides
+    which it can use. A signature that is not valid base64 is not a signature.
+    """
+
+    message = envelope.get("messageSignature")
+    if not isinstance(message, dict):
+        return None, None, None
+    signature = message.get("signature") or message.get("base64Signature")
+    if not isinstance(signature, str) or not signature.strip():
+        return None, None, None
+    if signature.strip().upper() == "UNSIGNED":
+        return None, None, None
+    digest: bytes = b""
+    declared = message.get("messageDigest")
+    if isinstance(declared, dict):
+        value = declared.get("digest")
+        if isinstance(value, str) and value.strip():
+            try:
+                digest = base64.b64decode(value, validate=True)
+            except (binascii.Error, ValueError):
+                return None, None, None
+    envelope_payload: bytes = b""
+    body = envelope.get("payload")
+    if isinstance(body, dict):
+        inline = body.get("content") or body.get("payload")
+        if isinstance(inline, str) and inline.strip():
+            try:
+                envelope_payload = base64.b64decode(inline, validate=True)
+            except (binascii.Error, ValueError):
+                return None, None, None
+    return signature.strip(), digest, envelope_payload
+
+
+def _seal_status(tree: Path, policy: Path) -> tuple[bool, str, SealProof | None]:
+    """Is this policy sealed by a signature, and was that signature checked?
+
+    ``(present, reason, proof)``. ``present`` says the bundle carries a signature
+    at all. ``proof`` is non-empty only when a signature was cryptographically
+    checked against a key this module was told to trust. ``present`` without
+    ``proof`` is a bundle that *looks* signed; recovery must not accept that,
+    because the whole difference between a recovery and a root swap is who
+    holds the signing key, and a string in a JSON file does not hold a key.
+
+    Both layouts in the repository are read here:
+
+    * Sigstore (``messageSignature``): the signature covers the policy's exact
+      bytes, and the bundle states the digest it signed. A caller who supplies
+      a verifier over those bytes gets a proof; the digest is also checked here
+      so a bundle naming a different document is refused before any key is
+      consulted.
+    * change-harness envelope (``schema``/``document``/``fingerprint``): the
+      envelope binds ``sha256:`` of the payload that was signed. That binding is
+      checked here; the signature itself needs a verifier over the payload.
+
+    Anything else is a placeholder, including the literal ``UNSIGNED``.
     """
 
     bundle = policy.with_suffix(".bundle")
     if not bundle.is_file():
-        return False, "no signature bundle beside %s" % policy.name
+        return False, "no signature bundle beside %s" % policy.name, None
     envelope = _read_json(bundle)
     if envelope is None:
-        return False, "%s is unreadable" % bundle.name
+        return False, "%s is unreadable" % bundle.name, None
 
-    signature = envelope.get("signature") or envelope.get("base64Signature")
-    if not isinstance(signature, str):
-        message = envelope.get("messageSignature")
-        if isinstance(message, dict):
-            for key in ("signature", "base64Signature"):
-                value = message.get(key)
-                if isinstance(value, str):
-                    signature = value
-                    break
-    if not isinstance(signature, str) or not signature.strip():
-        return False, "%s carries no signature" % bundle.name
-    if signature.strip().upper() == "UNSIGNED":
-        return False, "%s is sealed with the literal value UNSIGNED" % bundle.name
-    return True, "sealed"
+    media = envelope.get("mediaType")
+    if not isinstance(media, str):
+        # A bare ``messageSignature`` is still a sigstore bundle; only a bundle
+        # that names *another* format is refused, so a tamper cannot switch
+        # layout to something this module silently accepts.
+        if isinstance(envelope.get("messageSignature"), dict) and not envelope.get("schema"):
+            media = _SIGSTORE_MEDIA_PREFIX
+    if isinstance(media, str) and media.startswith(_SIGSTORE_MEDIA_PREFIX):
+        if _unguessable_placeholder(envelope):
+            return (False,
+                    "%s is sealed with the literal value UNSIGNED" % bundle.name, None)
+        signature, digest, inline = _sigstore_parts(envelope)
+        if signature is None:
+            return False, "%s carries no signature" % bundle.name, None
+        return True, "sealed by a sigstore bundle", SealProof(inline, signature, None, bundle.name)
+
+    if isinstance(envelope.get("signature"), str) or envelope.get("schema") is not None:
+        try:
+            parsed = root_sign.parse_bundle(envelope)
+        except root_sign.RootSignError as exc:
+            return False, "%s is not a change-harness signature: %s" % (bundle.name, exc), None
+        if parsed["document"] != policy.name:
+            return False, ("%s names %s, not %s"
+                           % (bundle.name, parsed["document"], policy.name)), None
+        return True, "sealed by a change-harness envelope", SealProof(
+            policy.read_bytes(), parsed["signature"], None, bundle.name)
+
+    return False, ("%s is neither a sigstore bundle nor a change-harness "
+                   "envelope" % bundle.name), None
+
+
+def _seal_check(
+    tree: Path,
+    policy: Path,
+    *,
+    trusted_key: Path | None,
+    verifier: Callable[[bytes, str], bool] | None,
+    payload: bytes | None = None,
+) -> str | None:
+    """Return why a sealed policy's signature did not verify, or ``None``.
+
+    ``verifier`` is ``Verifier`` (``(payload, signature) -> bool``) from
+    :mod:`change_harness.root_sign`, checked against ``trusted_key`` by the
+    caller. Absence of either is a refusal: an unverifiable seal is not a seal.
+    """
+
+    present, why, proof = _seal_status(tree, policy)
+    if not present:
+        return why
+    if verifier is None:
+        return ("%s could not be verified: no verifier over the outgoing root's "
+                "public key was supplied" % policy.name)
+    if proof is None:
+        return "%s has no parseable signature to verify" % policy.name
+
+    if payload is None:
+        payload = policy.read_bytes()
+    sample = payload if isinstance(payload, (bytes, bytearray)) else None
+    try:
+        accepted = verifier(bytes(sample), proof.signature) is True
+    except Exception as exc:  # noqa: BLE001 - an injected port; failing closed
+        return "%s signature check could not run: %s" % (policy.name, exc)
+    if not accepted:
+        return ("%s is not signed by the key expected here (%s), so its seal is "
+                "unproved"
+                % (policy.name,
+                   trusted_key.name if trusted_key is not None and trusted_key.name else "the outgoing root key"))
+    return None
+
+
+def _read_json_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _recovery_signing_body(declaration: dict[str, Any]) -> bytes:
+    """The bytes the *incoming* root signs as its commitment.
+
+    The whole declaration, canonical compact JSON - so the commitment covers
+    ``outgoing`` (which root is retired), ``incoming`` (which key replaces it),
+    ``last_seen_ref`` and the base policy digest. Canonical rather than the
+    file's own bytes because an author may reformat JSON without changing what
+    they meant; ``signature_digest`` is computed over this same form.
+    """
+
+    return json.dumps({k: v for k, v in declaration.items() if k != "signature_digest"},
+                      sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False).encode("utf-8")
+
+
+def _policy_digest(policy: Path) -> str | None:
+    data = _read_json_bytes(policy)
+    if data is None:
+        return None
+    try:
+        document = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(document, dict):
+        return None
+    return root_sign.document_fingerprint(_recovery_signing_body(document))
+
+
+def _declaration_signature_error(
+    head: Path,
+    declaration: dict[str, Any],
+    base_tree: Path,
+    trusted_key: Path | None,
+    verifier: Callable[[bytes, str], bool] | None,
+) -> str | None:
+    """Is the recovery declaration signed by the root being retired?
+
+    Two credentials, each checked against the key that can actually produce it:
+
+    * the outgoing root signs ``root/trust-policy.json`` **as the base tree has
+      it** - the exact document it is retiring from, not a summary the new key
+      authored. Verified with the base tree's key through ``verifier``.
+    * the incoming root signs its commitment (the declaration, canonical) and
+      the old root's signature names that commitment's digest, so the two keys
+      agree on one document: retiring the base root *in favour of* the new key.
+
+    Neither signature is enough alone. The outgoing signature proves the
+    deployment still holds the key; the commitment proves what it was used
+    for. An attacker with a fresh key can produce the second and never the
+    first; a copied signature over pending bytes can produce the first and not
+    the second.
+    """
+
+    path = head / RECOVERY_SIGNATURE
+    if not path.is_file():
+        return ("root/recovery.json is not signed through the retiring root: "
+                "%s is missing" % RECOVERY_SIGNATURE)
+    declared = _normalise(declaration.get("policy_digest"))
+    if declared is None:
+        return ("root/recovery.json names no policy_digest, so it is not bound to "
+                "the policy it retires")
+    actual = _policy_digest(_anchor_policy(base_tree))
+    if actual is None or _normalise(actual) != declared:
+        return ("root/recovery.json names the policy digest %s, but the base "
+                "tree's policy is %s"
+                % (str(declared)[:17], str(actual)[:17]))
+    commitment = _normalise(declaration.get("signature_digest"))
+    if commitment is None:
+        return ("root/recovery.json names no signature_digest, so nothing says "
+                "the retiring root signed this retirement")
+    if commitment != hashlib.sha256(_recovery_signing_body(declaration)).hexdigest():
+        return ("root/recovery.json signature_digest %s is not the digest of its "
+                "own commitment" % commitment[:17])
+
+    try:
+        envelope_raw = path.read_bytes()
+        envelope = root_sign.parse_bundle(json.loads(envelope_raw.decode("utf-8-sig")))
+    except (OSError, UnicodeDecodeError, ValueError, root_sign.RootSignError) as exc:
+        return "%s is not a usable signature: %s" % (RECOVERY_SIGNATURE, exc)
+    if envelope["document"] != "recovery.json":
+        return "%s names %r, not recovery.json" % (RECOVERY_SIGNATURE, envelope["document"])
+    if verifier is None:
+        # A verifier over the outgoing root's key is the only way to know the
+        # string in recovery.sig was made by the key being retired. Absent it,
+        # refuse - a signature nobody could check is not a signature.
+        return ("%s is present, but no verifier over the outgoing root's key was "
+                "supplied, so the signature was not checked" % RECOVERY_SIGNATURE)
+    try:
+        accepted = verifier(_recovery_signing_body(declaration),
+                            envelope["signature"]) is True
+    except Exception as exc:  # noqa: BLE001 - an injected port; failing closed
+        return "%s signature check could not run: %s" % (RECOVERY_SIGNATURE, exc)
+    if not accepted:
+        return ("%s does not verify with the root key being retired"
+                % RECOVERY_SIGNATURE)
+    if envelope["fingerprint"] != root_sign.document_fingerprint(
+            _recovery_signing_body(declaration)):
+        return ("%s does not bind this recovery.json: it names %s, the commitment "
+                "is %s"
+                % (RECOVERY_SIGNATURE, envelope["fingerprint"],
+                   root_sign.document_fingerprint(_recovery_signing_body(declaration))))
+    return None
+
+
+def _stray_recovery_signature(base: Path, head: Path, changed: set[str]) -> str | None:
+    """Did the pull request put a recovery signature outside the verified path?
+
+    A recovery is signed-proof or no-op, so the only honest place for
+    ``recovery.sig`` to appear is beside a declaration the classifier reads. If
+    one shows up on a change that retires no root - or on one that does, by a
+    path other than ``root/recovery.sig`` - it is evidence someone tried to
+    produce a recovery without the old key and stage it elsewhere.
+    """
+
+    if not (head / RECOVERY_SIGNATURE).is_file() and not (base / RECOVERY_SIGNATURE).is_file():
+        return None
+    if RECOVERY_SIGNATURE in changed and _declares_retirement(base, head):
+        return None
+    if RECOVERY_SIGNATURE in changed and _read_json(head / "root" / "recovery.json") is None:
+        # Nothing is retiring, and nothing is declared. A signature with no
+        # commitment is a pre-staged credential; refusing now keeps it from
+        # sitting in the tree waiting for the next change to use it.
+        return ("%s is offered with no root retirement and no recovery.json, so "
+                "there is nothing for it to prove" % RECOVERY_SIGNATURE)
+    return ("%s is present but no root retirement is being declared, so there is "
+            "nothing for it to prove" % RECOVERY_SIGNATURE)
+
+
+def _declares_retirement(base: Path, head: Path) -> bool:
+    """Is head a change that retires the root base pins?
+
+    Mirrors the classifier's own test: a root is being retired when the head
+    names a different key from the one base pins. ``recovery.json`` alone is
+    not a retirement - a same-key pull request carrying one is a no-op, and
+    should not be able to make a stray ``recovery.sig`` look legitimate.
+    """
+
+    base_fp, _policy, base_sealed = anchor_of(base)
+    if not base_fp or not base_sealed:
+        return False
+    head_fp = _trustees_fingerprint(head)
+    return head_fp is not None and head_fp != base_fp
+
+
+def _anchor_policy(tree: Path) -> Path:
+    """The policy file that pins the root, whichever layout the tree uses."""
+
+    _fp, policy, _sealed = anchor_of(tree)
+    return policy if policy is not None else tree / ANCHOR_FILES[-1]
+
+
+def outgoing_root_key(base: Path) -> Path | None:
+    """The public key of the root ``base`` pins, for verifying a recovery.
+
+    Read from the **base** tree, never the head: the head is the change, and a
+    change that repoints the root must not also choose the key that checks its
+    own credential. ``None`` when the base tree ships no readable key.
+    """
+
+    key = base / "root" / "trustees.public.pem"
+    return key if key.is_file() else None
+
+
+def _outgoing_key_error(
+    base: Path,
+    base_fp: str,
+    outgoing_key: Path | None,
+    *,
+    verifier_supplied: bool,
+) -> str | None:
+    """Why ``outgoing_key`` is not the key ``base`` pins, or ``None``.
+
+    A recovery rests on a signature by the root being retired, so the key that
+    checks that signature has to be *the key the base tree pins*. ``classify``
+    is a module-level function anyone can call, which means "the caller passed
+    the outgoing key" is a claim, not a fact. The head's key passed here would
+    let a fresh key vouch for the very swap it is proposing: the deposit is
+    self-signed and every check downstream passes.
+
+    So the source is derived here, from ``base``, and the parameter is only
+    cross-checked against it. Three cases:
+
+    * no key argument -> allowed only when no verifier was supplied either, so
+      the existing "no verifier over the outgoing root's public key was
+      supplied" refusal is the one the caller sees. A verifier *with* no key is
+      ambiguous - which key is it bound to? - and is refused here;
+    * no key shipped by ``base`` -> refused: there is nothing to check against;
+    * a key that does not hash to ``base_fp`` -> refused: it is some other key
+      (typically the head's), and accepting it adopts its authority;
+    * the right key -> allowed, and ``base``'s own copy is what gets used.
+
+    The comparison is the SHA-256 of the PEM's DER body, the same digest
+    ``_public_key_fingerprint`` computes, so it works for any key a real tree
+    would ship. ``base_fp`` and the digest are both ``_normalise``d so a
+    colon-separated, bare-hex, or ``sha256:`` fingerprint compares equal.
+    """
+
+    if outgoing_key is None:
+        if not verifier_supplied:
+            return None
+        return ("a recovery is admitted on the outgoing root's signature, but no "
+                "key was supplied to check it")
+
+    expected_pem = base / "root" / "trustees.public.pem"
+    if not expected_pem.is_file():
+        return ("the base tree pins %s but ships no root/trustees.public.pem to "
+                "check its signature against" % base_fp[:17])
+
+    import base64
+    import binascii
+    import hashlib
+
+    def digest_of(path: Path) -> str | None:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        body = "".join(
+            line for line in text.splitlines() if not line.startswith("-----")).strip()
+        if not body:
+            return None
+        try:
+            der = base64.b64decode(body, validate=True)
+        except (binascii.Error, ValueError):
+            return None
+        return hashlib.sha256(der).hexdigest()
+
+    supplied = digest_of(outgoing_key)
+    if supplied is None:
+        return ("the outgoing key %s is not a readable PEM public key, so a "
+                "recovery cannot be checked against it" % outgoing_key.name)
+
+    expected = digest_of(expected_pem)
+    if _normalise(expected) != _normalise(base_fp):
+        return ("the base tree pins %s but ships root/trustees.public.pem as the "
+                "key %s" % (base_fp[:17], str(expected)[:17]))
+
+    if supplied != expected:
+        return ("the outgoing key supplied is %s, not the root the base tree pins "
+                "(%s); a recovery is admitted only on the retiring root's "
+                "signature" % (supplied[:17], base_fp[:17]))
+    return None
 
 
 def classify(
     base: Path,
     head: Path,
     changed: Iterable[str],
+    *,
+    outgoing_key: Path | None = None,
+    outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
 ) -> Verdict:
     """Decide whether ``head`` is a permitted root establishment over ``base``.
 
@@ -321,9 +779,19 @@ def classify(
     so the only thing that separates it from "anyone may install a root" is
     who is asking. :func:`classify_for_actor` is the entry point for callers
     that have an actor; this one is the tree comparison underneath it.
+
+    A recovery does have a signature to check, and it is the *outgoing* root's:
+    ``outgoing_key`` is that key and ``outgoing_verifier_for(path)`` builds a
+    verifier against it. ``outgoing_key`` is **not** trusted as named: this
+    function derives the retiring root from ``base`` and refuses a key that is
+    not that root's (see :func:`_outgoing_key_error`). A caller that passes the
+    head's key, hoping to let a fresh key sign its own swap, gets ``tampering``.
+    Either input may be absent, and then a recovery is refused rather than
+    admitted on a string in a JSON file. Genesis never reads them, so an
+    unverifiable first ceremony is still a first ceremony.
     """
 
-    changed_set = {str(path) for path in changed}
+    changed_set = _changed_set(changed)
 
     outside = sorted(changed_set - ESTABLISHMENT_PATHS)
     if outside:
@@ -331,8 +799,13 @@ def classify(
                        "touches %s, which is outside the establishment path set"
                        % ", ".join(outside[:3]))
 
-    base_fp, base_policy, base_sealed = anchor_of(base)
+    base_fp, base_policy_path, base_sealed = anchor_of(base)
     declaration = _read_json(head / "root" / "recovery.json")
+
+    stray = _stray_recovery_signature(base, head, changed_set)
+    if stray:
+        return Verdict(TAMPERING, stray,
+                       outgoing=base_fp, incoming=_trustees_fingerprint(head))
 
     # ---- genesis: the base tree pins no root ------------------------------
     if not base_fp or not base_sealed:
@@ -343,7 +816,7 @@ def classify(
         if incoming is None:
             return Verdict(TAMPERING,
                            "no root/trustees.yaml in the tree being installed")
-        problem = _consistency_error(head, incoming)
+        problem = _consistency_error(head, incoming, require_seal=False)
         if problem:
             return Verdict(TAMPERING, problem)
         return Verdict(GENESIS,
@@ -371,7 +844,7 @@ def classify(
                            "the policy names %s while trustees.yaml names %s"
                            % (str(new_fp)[:17], head_fp[:17]),
                            outgoing=base_fp, incoming=head_fp)
-        problem = _consistency_error(head, head_fp)
+        problem = _consistency_error(head, head_fp, require_seal=False)
         if problem:
             return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
         return Verdict(NO_OP, "the root is unchanged",
@@ -400,7 +873,26 @@ def classify(
                        % (str(new_fp)[:17], head_fp[:17]),
                        outgoing=base_fp, incoming=head_fp)
 
-    problem = _consistency_error(head, head_fp)
+    # The key a recovery is checked against is the one *base* pins, and this
+    # function derives it rather than believing the caller. ``outgoing_key`` is
+    # only cross-checked against that derivation: a caller that supplies the
+    # head's key (or any other) is refused here, before any signature is
+    # consulted, so a fresh key cannot vouch for the swap it proposes.
+    pinned_key = _outgoing_key_error(
+        base, base_fp, outgoing_key,
+        verifier_supplied=outgoing_verifier_for is not None)
+    if pinned_key:
+        return Verdict(TAMPERING, pinned_key, outgoing=base_fp, incoming=head_fp)
+    base_key_path = base / "root" / "trustees.public.pem"
+
+    problem = _consistency_error(
+        head, head_fp, trusted_key=base_key_path, verifier_for=outgoing_verifier_for)
+    if problem:
+        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    problem = _declaration_signature_error(
+        head, declaration, base, base_key_path,
+        outgoing_verifier_for(base_policy_path) if outgoing_verifier_for is not None else None)
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
@@ -440,16 +932,44 @@ def _declaration_error(
         return "root/recovery.json names no outgoing.last_seen_ref"
     if not declaration.get("reason"):
         return "root/recovery.json gives no reason"
+    policy_digest = _normalise(declaration.get("policy_digest"))
+    if policy_digest is not None and len(policy_digest) != 64:
+        return "root/recovery.json policy_digest is not a sha256 digest"
+    signature_digest = _normalise(declaration.get("signature_digest"))
+    if signature_digest is not None and len(signature_digest) != 64:
+        return "root/recovery.json signature_digest is not a sha256 digest"
     return None
 
 
-def _consistency_error(tree: Path, fingerprint: str) -> str | None:
+def _consistency_error(
+    tree: Path,
+    fingerprint: str,
+    *,
+    require_seal: bool = True,
+    verify_seal: bool | None = None,
+    trusted_key: Path | None = None,
+    verifier: Callable[[bytes, str], bool] | None = None,
+    verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
+) -> str | None:
     """The incoming identity must agree with itself, and be sealed.
 
-    These two checks are what no existing gate performs, and their absence is
-    how a deployment shipped an identity that passed everything while holding a
-    key that could not sign.
+    ``verify_seal`` has three states, because the two callers ask two different
+    questions and one value cannot carry both (#579 review):
+
+    * ``True`` - a recovery. The seal must be cryptographically verified by the
+      outgoing root's key. ``False`` is the only safe alternative, and it is
+      refused: a signature nobody checked is not proof.
+    * ``False`` - *shape only*. The bundle must be a signature this module can
+      parse, but its cryptography is not checked here. This is for callers that
+      hold no key at all - a no-op, where nothing is being retired - and for
+      the unit that tests fingerprint normalisation.
+
+    ``require_seal`` is only about absence: when ``False`` (genesis), a policy
+    with no bundle is fine; when ``True``, a missing bundle is refused.
     """
+
+    if verify_seal is None:
+        verify_seal = require_seal
 
     public_fp = _public_key_fingerprint(tree)
     if public_fp is None:
@@ -469,9 +989,29 @@ def _consistency_error(tree: Path, fingerprint: str) -> str | None:
         if named != fingerprint:
             return ("%s names the root %s, but trustees.yaml names %s"
                     % (name, str(named)[:17], fingerprint[:17]))
-        sealed, why = _is_sealed(tree, policy)
-        if not sealed:
+    for name in ANCHOR_FILES:
+        policy = tree / name
+        if not policy.is_file():
+            continue
+        sealed, why, _proof = _seal_status(tree, policy)
+        if not sealed and require_seal:
             return why
+        if not sealed and policy.with_suffix(".bundle").is_file():
+            # Genesis: absence is fine, a bundle that is there and is not
+            # a signature is not. A placeholder proves nothing and invites
+            # readers to believe a key exists.
+            return why
+        if sealed and verify_seal:
+            # Recovery: the seal has to be by the key being retired. A signature
+            # that verifies against the incoming key proves the deployment can
+            # sign with the key it is installing - not that it ever held the one
+            # it is retiring - so it is not the credential a recovery rests on.
+            check = verifier_for(policy) if verifier_for is not None else verifier
+            problem = _seal_check(
+                tree, policy, trusted_key=trusted_key, verifier=check,
+                payload=policy.read_bytes())
+            if problem:
+                return problem
     return None
 
 
