@@ -87,6 +87,10 @@ ch onboard --repo owner/name --apply
 ch doctor                       # read-only readiness check
 ```
 
+Developers running the full test suite should install the test extras instead:
+`python -m pip install -e ".[test]"`. See
+[docs/operations/install.md](docs/operations/install.md).
+
 Onboarding walks you through creating the two GitHub Apps (verdict and merger),
 granting their consents, and writing down the root recovery phrase. After that
 there is nothing to approve per PR. See
@@ -129,6 +133,7 @@ happened.
 - [Permit and ledger semantics](docs/operations/permit-and-ledger.md)
 - [Prior art and standards adoption](docs/design/prior-art.md)
 - [Project status](docs/program-status.md)
+- [Glossary](docs/glossary.md)
 - [Roadmap](docs/roadmap.md)
 
 ## Evaluate and contribute
