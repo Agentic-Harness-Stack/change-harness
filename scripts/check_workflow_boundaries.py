@@ -608,6 +608,79 @@ def _check_environment_pr_head(path: Path, job_name: str, job: _Map) -> list[Fin
     return findings
 
 
+_REUSABLE_ENFORCE = re.compile(
+    r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/change-harness-enforce\.yml@[0-9a-f]{40}$'
+)
+_SIMPLE_SECRET = re.compile(r'^\$\{\{\s*secrets\.([A-Za-z0-9_]+)\s*\}\}$')
+_REUSABLE_SECRETS = frozenset(
+    {
+        'mechanism_token',
+        'onboard_app_id',
+        'onboard_app_private_key',
+        'CHANGE_HARNESS_APP_ID',
+        'CHANGE_HARNESS_APP_PRIVATE_KEY',
+        'CHANGE_HARNESS_INSTALLATION_ID',
+        'CHANGE_HARNESS_MERGER_APP_ID',
+        'CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY',
+        'CHANGE_HARNESS_MERGER_INSTALLATION_ID',
+        'CHANGE_HARNESS_EVIDENCE_KEY',
+        'CHANGE_HARNESS_EVIDENCE_PASSWORD',
+        'CHANGE_HARNESS_PERMIT_KEY',
+        'CHANGE_HARNESS_PERMIT_PASSWORD',
+    }
+)
+
+
+def _reusable_call_findings(path: Path, job_name: str, job: _Map) -> list[Finding] | None:
+    """Allow only a thin, pinned forwarding call to the enforce workflow.
+
+    A reusable-workflow call job cannot declare ``environment`` (GitHub rejects
+    it); the called workflow's privileged jobs do. The caller must still pass
+    the environment secret names, so a blanket "no secrets without
+    environment" rule rejects the documented wiring. The allowance is narrow:
+    the target must be the pinned enforce workflow, every forwarded value must
+    be a simple ``secrets.NAME`` expression, and the names must be part of the
+    documented contract. Anything else keeps the normal environment rule.
+    """
+
+    uses = job.get('uses')
+    if not isinstance(uses, str) or _REUSABLE_ENFORCE.match(uses) is None:
+        return None
+    findings: list[Finding] = []
+    secrets = job.get('secrets')
+    if not isinstance(secrets, _Map) or not secrets:
+        findings.append(
+            Finding(
+                path,
+                job.key_lines.get('secrets', job.line),
+                f'job {job_name!r} calls the enforce workflow but forwards no secrets mapping',
+            )
+        )
+        return findings
+    for name, value in secrets.items():
+        line = secrets.value_lines.get(name, secrets.line)
+        match = _SIMPLE_SECRET.match(value) if isinstance(value, str) else None
+        if match is None:
+            findings.append(
+                Finding(
+                    path,
+                    line,
+                    f'job {job_name!r} forwards {name!r} using a value that is not a simple secrets expression',
+                )
+            )
+            continue
+        expected_source = 'MECHANISM_TOKEN' if name == 'mechanism_token' else name
+        if name not in _REUSABLE_SECRETS or match.group(1) != expected_source:
+            findings.append(
+                Finding(
+                    path,
+                    line,
+                    f'job {job_name!r} forwards {name!r} outside the documented enforce secret contract',
+                )
+            )
+    return findings
+
+
 def check_workflow(path: Path, environment: str = DEFAULT_ENVIRONMENT) -> list[Finding]:
     try:
         text = path.read_text(encoding='utf-8')
@@ -639,6 +712,11 @@ def check_workflow(path: Path, environment: str = DEFAULT_ENVIRONMENT) -> list[F
         if not isinstance(job, _Map):
             findings.append(Finding(path, job_line, f'job {job_name!r} is not a mapping; cannot verify'))
             continue
+        if 'uses' in job and 'runs-on' not in job and 'steps' not in job:
+            forwarded = _reusable_call_findings(path, job_name, job)
+            if forwarded is not None:
+                findings.extend(forwarded)
+                continue
         secret_labels: list[str] = []
         for value, _line in _walk(job, job_line):
             if not isinstance(value, str):

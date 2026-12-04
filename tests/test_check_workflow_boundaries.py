@@ -84,6 +84,49 @@ jobs:
         run: echo materialize
 '''
 
+REUSABLE_CALL = '''\
+name: reusable-call
+on:
+  workflow_run:
+    workflows: [change-harness-pr]
+    types: [completed]
+jobs:
+  enforce:
+    uses: Agentic-Harness-Stack/change-harness/.github/workflows/change-harness-enforce.yml@0123456789abcdef0123456789abcdef01234567
+    with:
+      mode: enforce
+    secrets:
+      mechanism_token: ${{ secrets.MECHANISM_TOKEN }}
+      CHANGE_HARNESS_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
+      CHANGE_HARNESS_EVIDENCE_KEY: ${{ secrets.CHANGE_HARNESS_EVIDENCE_KEY }}
+'''
+
+REUSABLE_CALL_UNPINNED = '''\
+name: reusable-unpinned
+on:
+  workflow_run:
+    workflows: [change-harness-pr]
+    types: [completed]
+jobs:
+  enforce:
+    uses: Agentic-Harness-Stack/change-harness/.github/workflows/change-harness-enforce.yml@main
+    secrets:
+      CHANGE_HARNESS_APP_ID: ${{ secrets.CHANGE_HARNESS_APP_ID }}
+'''
+
+REUSABLE_CALL_DYNAMIC_SECRET = '''\
+name: reusable-dynamic
+on:
+  workflow_run:
+    workflows: [change-harness-pr]
+    types: [completed]
+jobs:
+  enforce:
+    uses: Agentic-Harness-Stack/change-harness/.github/workflows/change-harness-enforce.yml@0123456789abcdef0123456789abcdef01234567
+    secrets:
+      CHANGE_HARNESS_APP_ID: ${{ secrets[format('CHANGE_HARNESS_{0}', 'APP_ID')] }}
+'''
+
 PULL_REQUEST_TARGET = '''\
 name: target
 on:
@@ -317,6 +360,30 @@ class WorkflowBoundaryTests(unittest.TestCase):
             self.assertIn('FAIL .github/workflows/missing.yml:5:', result.stdout)
             self.assertIn('no job-level environment', result.stdout)
             self.assertIn("expected 'admission'", result.stdout)
+
+    def test_reusable_enforce_call_may_forward_environment_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_workflow(root, 'reusable.yml', REUSABLE_CALL)
+            result = run_checker(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('PASS .github/workflows/reusable.yml', result.stdout)
+
+    def test_reusable_call_requires_a_pinned_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_workflow(root, 'unpinned.yml', REUSABLE_CALL_UNPINNED)
+            result = run_checker(root)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('no job-level environment', result.stdout)
+
+    def test_reusable_call_rejects_dynamic_secret_forwarding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_workflow(root, 'dynamic.yml', REUSABLE_CALL_DYNAMIC_SECRET)
+            result = run_checker(root)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('not a simple secrets expression', result.stdout)
 
     def test_pull_request_target_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

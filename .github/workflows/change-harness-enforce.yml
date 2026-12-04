@@ -115,6 +115,36 @@ on:
       mechanism_token:
         description: Optional read token for the private change-harness repository; empty falls back to github.token (public repositories).
         required: false
+      CHANGE_HARNESS_APP_ID:
+        description: Adjudicator App id from the consumer admission environment.
+        required: false
+      CHANGE_HARNESS_APP_PRIVATE_KEY:
+        description: Adjudicator App private key from the consumer admission environment.
+        required: false
+      CHANGE_HARNESS_INSTALLATION_ID:
+        description: Adjudicator App installation id from the consumer admission environment.
+        required: false
+      CHANGE_HARNESS_MERGER_APP_ID:
+        description: Merger App id from the consumer admission environment.
+        required: false
+      CHANGE_HARNESS_MERGER_APP_PRIVATE_KEY:
+        description: Merger App private key from the consumer admission environment.
+        required: false
+      CHANGE_HARNESS_MERGER_INSTALLATION_ID:
+        description: Merger App installation id from the consumer admission environment.
+        required: false
+      CHANGE_HARNESS_EVIDENCE_KEY:
+        description: Evidence signing key from the consumer admission environment.
+        required: false
+      CHANGE_HARNESS_EVIDENCE_PASSWORD:
+        description: Evidence key password from the consumer admission environment.
+        required: false
+      CHANGE_HARNESS_PERMIT_KEY:
+        description: Permit signing key from the consumer admission environment.
+        required: false
+      CHANGE_HARNESS_PERMIT_PASSWORD:
+        description: Permit key password from the consumer admission environment.
+        required: false
 
 permissions:
   contents: read
