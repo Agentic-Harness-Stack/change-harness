@@ -35,6 +35,14 @@ key can actually sign. Nothing offline can, and claiming otherwise is the
 mistake that let a deployment pass every gate while holding a key that cosign
 refused. Internal consistency and seal shape are checked here; usability is
 proved by the first approval the deployment produces.
+
+The acting party is checked against the **base** tree's trustees: an owner may
+install a root only if it is a trustee the outgoing root already names. The
+incoming tree is never the authority for who may install it - that would be the
+takeover this path is meant to refuse - so a recovery can replace the key but
+cannot promote a name that the live root never listed. Genesis has no base
+trustees to compare against, so there the name is recorded as declared rather
+than verified; ``Verdict.owner_verified`` says which of the two happened.
 """
 
 from __future__ import annotations
@@ -69,6 +77,7 @@ TAMPERING = "tampering"
 NOT_ESTABLISHMENT = "not-establishment"
 NOT_DECLARED = "not-declared"
 NO_OP = "no-op"
+NOT_OWNER = "not-owner"
 
 #: Classifications that admit the change without a root approval.
 ADMITTED = frozenset({GENESIS, RECOVERY, NO_OP})
@@ -82,6 +91,11 @@ class Verdict:
     reason: str
     outgoing: str | None = None
     incoming: str | None = None
+    #: The actor the caller vouched for, and whether the tree corroborated it.
+    #: ``owner_verified=False`` on a genesis admission means the name came from
+    #: the caller alone: no base trustees existed to check it against.
+    owner: str | None = None
+    owner_verified: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -98,6 +112,9 @@ class Verdict:
             payload["outgoing"] = self.outgoing
         if self.incoming:
             payload["incoming"] = self.incoming
+        if self.owner:
+            payload["owner"] = self.owner
+            payload["owner_verified"] = self.owner_verified
         if self.extra:
             payload["extra"] = self.extra
         return payload
@@ -164,6 +181,50 @@ def _trustees_fingerprint(tree: Path) -> str | None:
         return None
     match = re.search(r"^\s*fingerprint:\s*\"?([0-9a-fA-F:]+)\"?\s*$", text, re.MULTILINE)
     return _normalise(match.group(1)) if match else None
+
+
+def _trustee_ids(tree: Path) -> list[str] | None:
+    """The trustee entries named by ``root/trustees.yaml``.
+
+    Parsed by the same shape the fingerprint is: a list of ``- id: <name>``
+    entries. There is no YAML loader in the admission path, and adding one to
+    read a single field would be a new failure mode on a file an attacker is
+    trying to shape. ``None`` means the file is absent or unreadable, which
+    callers must treat as "cannot check", never as "nobody is listed".
+    """
+
+    path = tree / "root" / "trustees.yaml"
+    if not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    ids = [
+        match.group(1)
+        for match in re.finditer(r"^\s*-\s+id:\s*[\"']?([A-Za-z0-9._-]+)[\"']?\s*$",
+                                 text, re.MULTILINE)
+    ]
+    return ids
+
+
+def _owner_error(tree: Path, owner: str) -> str | None:
+    """Why ``owner`` may not install a root over ``tree``, or ``None`` if it may.
+
+    ``tree`` is the **base**: the trustees of the root that already exists. The
+    incoming tree is deliberately never consulted here - letting the pull
+    request name its own installer is the takeover this check exists to stop.
+    """
+
+    ids = _trustee_ids(tree)
+    if ids is None:
+        return ("the base tree has no readable root/trustees.yaml, so %r cannot "
+                "be checked as a trustee" % owner)
+    if owner not in ids:
+        return ("%r is not a trustee in the base tree's root/trustees.yaml "
+                "(lists %s), so it cannot install a root"
+                % (owner, ", ".join(ids) if ids else "no trustee ids"))
+    return None
 
 
 def _public_key_fingerprint(tree: Path) -> str | None:
@@ -233,12 +294,20 @@ def classify(
     base: Path,
     head: Path,
     changed: Iterable[str],
+    owner: str | None = None,
 ) -> Verdict:
     """Decide whether ``head`` is a permitted root establishment over ``base``.
 
     ``base`` and ``head`` are trees on disk; ``changed`` is the pull request's
     file list. Both trees are required: reading one side cannot detect a
     removal, and that blind spot is what the first draft of this design had.
+
+    ``owner`` is the acting party, taken by the caller from the token the gate
+    runs with. It is not optional in effect: without it this refuses to admit,
+    because a verdict that says "somebody may install a root" is the bug this
+    parameter exists to remove. A recovery additionally requires ``owner`` to be
+    a trustee of the **base** tree, so an actor can rotate the root it inherited
+    but cannot mint standing for itself.
     """
 
     changed_set = {str(path) for path in changed}
@@ -248,6 +317,10 @@ def classify(
         return Verdict(NOT_ESTABLISHMENT,
                        "touches %s, which is outside the establishment path set"
                        % ", ".join(outside[:3]))
+
+    if not owner:
+        return Verdict(NOT_ESTABLISHMENT,
+                       "no acting party was supplied, so no owner can be held to it")
 
     base_fp, base_policy, base_sealed = anchor_of(base)
     declaration = _read_json(head / "root" / "recovery.json")
@@ -264,18 +337,29 @@ def classify(
         problem = _consistency_error(head, incoming)
         if problem:
             return Verdict(TAMPERING, problem)
+        # No base trustees exist to check the actor against. The name is
+        # recorded, and owner_verified says plainly that the tree did not
+        # corroborate it - nothing here can, which is what a first ceremony is.
         return Verdict(GENESIS,
                        "the base tree pins no root; installing %s" % incoming[:17],
-                       incoming=incoming)
+                       incoming=incoming, owner=owner, owner_verified=False)
 
     # ---- a root is pinned. Both sides have to agree about it. -------------
+
+    # Who may act is decided by the root that already exists, before the pull
+    # request's own claims are read. This is what owner passed in verify.py was
+    # documented to do and did not: a non-empty string used to be enough.
+    problem = _owner_error(base, owner)
+    if problem:
+        return Verdict(NOT_OWNER, problem, owner=owner, owner_verified=False)
+
     head_fp = _trustees_fingerprint(head)
     if head_fp is None:
         return Verdict(
             TAMPERING,
             "the base tree pins %s but the pull request has no root/trustees.yaml"
             % base_fp[:17],
-            outgoing=base_fp)
+            outgoing=base_fp, owner=owner, owner_verified=True)
 
     if head_fp == base_fp:
         # Same key. Only legitimate if the policy was not quietly re-pointed.
@@ -283,17 +367,21 @@ def classify(
         if not new_sealed:
             return Verdict(TAMPERING,
                            "the pull request leaves the policy unsealed",
-                           outgoing=base_fp, incoming=new_fp)
+                           outgoing=base_fp, incoming=new_fp,
+                           owner=owner, owner_verified=True)
         if new_fp != base_fp:
             return Verdict(TAMPERING,
                            "the policy names %s while trustees.yaml names %s"
                            % (str(new_fp)[:17], head_fp[:17]),
-                           outgoing=base_fp, incoming=head_fp)
+                           outgoing=base_fp, incoming=head_fp,
+                           owner=owner, owner_verified=True)
         problem = _consistency_error(head, head_fp)
         if problem:
-            return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+            return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp,
+                           owner=owner, owner_verified=True)
         return Verdict(NO_OP, "the root is unchanged",
-                       outgoing=base_fp, incoming=head_fp)
+                       outgoing=base_fp, incoming=head_fp,
+                       owner=owner, owner_verified=True)
 
     # ---- a different key: this is a retirement, and must be declared ------
     if declaration is None:
@@ -301,30 +389,35 @@ def classify(
             NOT_DECLARED,
             "the root changes from %s to %s with no root/recovery.json"
             % (base_fp[:17], head_fp[:17]),
-            outgoing=base_fp, incoming=head_fp)
+            outgoing=base_fp, incoming=head_fp, owner=owner, owner_verified=True)
 
     problem = _declaration_error(declaration, base_fp, head_fp)
     if problem:
-        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp,
+                       owner=owner, owner_verified=True)
 
     new_fp, _, new_sealed = anchor_of(head)
     if not new_sealed:
         return Verdict(TAMPERING,
                        "the recovered policy is not sealed",
-                       outgoing=base_fp, incoming=head_fp)
+                       outgoing=base_fp, incoming=head_fp,
+                       owner=owner, owner_verified=True)
     if new_fp != head_fp:
         return Verdict(TAMPERING,
                        "the policy names %s while trustees.yaml names %s"
                        % (str(new_fp)[:17], head_fp[:17]),
-                       outgoing=base_fp, incoming=head_fp)
+                       outgoing=base_fp, incoming=head_fp,
+                       owner=owner, owner_verified=True)
 
     problem = _consistency_error(head, head_fp)
     if problem:
-        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp,
+                       owner=owner, owner_verified=True)
 
     return Verdict(RECOVERY,
                    "retiring %s, installing %s" % (base_fp[:17], head_fp[:17]),
-                   outgoing=base_fp, incoming=head_fp)
+                   outgoing=base_fp, incoming=head_fp,
+                   owner=owner, owner_verified=True)
 
 
 def _declaration_error(

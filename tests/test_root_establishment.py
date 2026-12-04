@@ -76,6 +76,10 @@ def _other_key() -> tuple[str, str]:
 
 _OTHER_FP, _OTHER_PEM = _other_key()
 
+#: The trustee every adoption case installs; also the actor each call
+#: vouches for. The owner check exists because this name used to be ignored.
+OWNER = "adopter-root"
+
 
 class Tree:
     """A throwaway repository tree with the files a layout has."""
@@ -84,13 +88,16 @@ class Tree:
         self.root = root
         (root / "root").mkdir(parents=True, exist_ok=True)
 
-    def trustees(self, fingerprint: str, pem: str | None = None) -> "Tree":
+    def trustees(self, fingerprint: str, pem: str | None = None, *,
+                 ids: tuple[str, ...] = ("adopter-root",)) -> "Tree":
+        entries = "".join(
+            "  - id: %s\n"
+            "    key_id: %s-2026-12\n"
+            '    fingerprint: "%s"\n' % (name, name, fingerprint)
+            for name in ids)
         (self.root / "root" / "trustees.yaml").write_text(
             "schema: change-harness/trustees/v0.1\n"
-            "trustees:\n"
-            "  - id: adopter-root\n"
-            "    key_id: adopter-root-2026-12\n"
-            '    fingerprint: "%s"\n' % fingerprint,
+            "trustees:\n" + entries,
             encoding="utf-8")
         if pem is not None:
             (self.root / "root" / "trustees.public.pem").write_text(pem, encoding="utf-8")
@@ -153,7 +160,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json", "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.json", "root/lightweight-policy.bundle"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.GENESIS, verdict.reason)
         self.assertTrue(verdict.admitted)
@@ -165,7 +172,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.bundle"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.GENESIS, verdict.reason)
 
@@ -180,7 +187,7 @@ class EstablishmentTestCase(unittest.TestCase):
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
-            "root/recovery.json"])
+            "root/recovery.json"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)
         self.assertTrue(verdict.admitted)
@@ -194,7 +201,7 @@ class EstablishmentTestCase(unittest.TestCase):
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
-            "root/recovery.json"])
+            "root/recovery.json"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.NO_OP, verdict.reason)
 
@@ -207,7 +214,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.bundle"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertFalse(verdict.admitted)
@@ -220,7 +227,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.bundle"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.NOT_DECLARED, verdict.reason)
         self.assertFalse(verdict.admitted)
@@ -233,7 +240,7 @@ class EstablishmentTestCase(unittest.TestCase):
         head = self.tree("head").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
 
         verdict = re_est.classify(base.root, head.root, [
-            "root/trustees.yaml", "src/change_harness/verify.py"])
+            "root/trustees.yaml", "src/change_harness/verify.py"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.NOT_ESTABLISHMENT, verdict.reason)
         self.assertFalse(verdict.admitted)
@@ -247,7 +254,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle", "root/recovery.json"])
+            "root/lightweight-policy.bundle", "root/recovery.json"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
 
@@ -258,7 +265,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle", "root/recovery.json"])
+            "root/lightweight-policy.bundle", "root/recovery.json"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertIn("last_seen_ref", verdict.reason)
@@ -271,7 +278,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle", "root/recovery.json"])
+            "root/lightweight-policy.bundle", "root/recovery.json"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
 
@@ -285,7 +292,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json"])
+            "root/lightweight-policy.json"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
 
@@ -297,7 +304,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json", "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.json", "root/lightweight-policy.bundle"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertIn("UNSIGNED", verdict.reason)
@@ -310,7 +317,7 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json", "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.json", "root/lightweight-policy.bundle"], owner=OWNER)
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertIn("root/trustees.public.pem", verdict.reason)

@@ -369,6 +369,10 @@ def _establishment_verdict(
     fails exactly as it does today. Absence of an input must never become an
     admission: that is the property `_c0_approval_errors` is built on, and it
     holds here too.
+
+    `owner` is passed through to the classifier rather than being consumed as a
+    truthy flag. Dropping it here made every non-empty actor - including a name
+    the tree had never heard of - receive the same genesis admission.
     """
 
     from . import root_establishment
@@ -379,7 +383,8 @@ def _establishment_verdict(
     if not Path(base_tree).is_dir() or not Path(head_tree).is_dir():
         return root_establishment.Verdict(root_establishment.NOT_ESTABLISHMENT, "")
 
-    return root_establishment.classify(Path(base_tree), Path(head_tree), changed)
+    return root_establishment.classify(
+        Path(base_tree), Path(head_tree), changed, owner=owner)
 
 
 def verify_documents(
