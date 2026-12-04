@@ -628,6 +628,26 @@ def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
         help="trusted root key id from root/trustees.yaml (required for C0)",
     )
     parser.add_argument(
+        "--head-tree",
+        type=Path,
+        default=None,
+        help=(
+            "checkout of the change being verified. Required for the root "
+            "establishment path, which compares base against head; without it "
+            "the establishment path declines to judge and every C0 change fails "
+            "exactly as before"
+        ),
+    )
+    parser.add_argument(
+        "--establishment-owner",
+        default=None,
+        help=(
+            "the actor entitled to install a root, as established by the caller "
+            "from a token - never from a commit message or a document field. "
+            "Absent, the establishment path declines to judge"
+        ),
+    )
+    parser.add_argument(
         "--root-public-key",
         type=Path,
         default=Path("root/trustees.public.pem"),
@@ -828,6 +848,8 @@ def _root_approval_inputs(
             if args.root_approval is not None
             else None
         ),
+            "head_tree": args.head_tree,
+        "establishment_owner": args.establishment_owner,
     }
 
 
