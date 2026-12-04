@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[1]
 TESTS = REPO / "tests"
 
 _CROSS_IMPORT = re.compile(
-    r"^\s*(?:from|import)\s+(test_[A-Za-z0-9_]+)", re.MULTILINE
+    r"^\s*(?:from|import)\s+(?:tests\.)?(test_[A-Za-z0-9_]+)", re.MULTILINE
 )
 
 # `python -m unittest tests.test_<name>` loads a module as part of the
@@ -60,8 +60,9 @@ class HelpersContractTests(unittest.TestCase):
                 self.assertIn("def %s(" % name, text)
 
     def test_suite_has_zero_test_to_test_imports(self) -> None:
-        # Zero tolerance, no allowlist. Any `from test_X import ...` loads
-        # another module's TestCase classes and regresses #322 (both phases).
+        # Zero tolerance, no allowlist. Both `from test_X import ...` and
+        # `from tests.test_X import ...` load another module's TestCase classes
+        # and regress #322; the package spelling must not bypass the ratchet.
         violations: list[tuple[str, str]] = []
         for path in sorted(TESTS.glob("*.py")):
             text = path.read_text(encoding="utf-8", errors="replace")

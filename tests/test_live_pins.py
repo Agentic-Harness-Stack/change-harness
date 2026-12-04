@@ -105,6 +105,16 @@ class LivePinsTests(unittest.TestCase):
         self.assertEqual(result["drift"], {})
         self.assertEqual(result["missing"], [])
 
+    def test_checked_in_lock_has_no_duplicate_top_level_keys(self) -> None:
+        # YAML silently keeps the last duplicate, which once hid an empty
+        # ``pins:`` left by a stale repin. Make the parsed meaning unambiguous.
+        keys = [
+            line.split(":", 1)[0]
+            for line in GATES.read_text(encoding="utf-8").splitlines()
+            if line and not line[0].isspace() and not line.startswith("#") and ":" in line
+        ]
+        self.assertEqual(len(keys), len(set(keys)), "duplicate top-level keys in gates.lock")
+
     def test_json_report_has_the_documented_shape(self) -> None:
         result = report(REPO)
         self.assertEqual(
