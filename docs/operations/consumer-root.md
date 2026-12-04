@@ -278,6 +278,64 @@ cosign verify-blob --key root/trustees.public.pem \
   `CHANGE_HARNESS_*` secrets.
 - Repository-scoped copies of those secrets: none.
 
+## The risk-policy overlay: which policy your `extends` names
+
+`root/trust-policy.json` (step 6) is about *authority*: who may approve. Which
+paths of **your** repository land in which risk class is the other input, the
+`risk_policy` the reusable workflows take (`change-harness-enforce.yml`,
+`change-harness-pr.yml`). It is a policy overlay:
+
+```json
+{
+  "schema": "change-harness/policy-overlay/v0.1",
+  "profile": "<your-project>",
+  "extends": "universal",
+  "demotions": [],
+  "risk_overrides": {
+    "src/**": "R2",
+    "tests/**": "R1"
+  }
+}
+```
+
+`ch onboard --apply` (and `scripts/consumer_init.py`) writes the first version of
+this file as `policies/consumer.policy.json`. Commit it and pass its path as
+`risk_policy`.
+
+**Extend `universal`, never `change-harness`.** A bare `extends` name resolves
+against the overlay's directory, the working directory and the harness package's
+built-in policies, as `<name>.policy.json`:
+
+| Name | What it is | For |
+|---|---|---|
+| `universal` | The floor: the C0 paths whose weakening would let a verdict be forged (`root/**`, `gate/**`, `spec/**`, the permit, admission, verify, signature, receipt, attestation, policy, registry and merge-queue modules). Additive: an overlay cannot remove or demote its C0 entries. | Consumers |
+| `default` | An adopter-oriented tiering (`src/**` R2, `tests/**` R1, `deploy/**` R3, agent configuration and build files C0). | A source of paths to copy into your overlay |
+| `change-harness` | This repository's **own** self-restraint. | The harness only |
+
+Extending `change-harness` from a consumer repository inherits the harness's
+opinion about its own tree: `.kilo/settings.json` and `Makefile`, which the floor
+leaves at C0, classify **R2** there (#353, #573).
+
+**`default_risk` is `C0`; an overlay cannot lower it.** Any path you do not name
+is the strictest class. Name the paths you own under `risk_overrides`; `c0` is
+additive, so a pattern there makes paths C0. A value that would take a path below
+what the floor allows is **held, not applied**: an overlay that writes
+`"default_risk": "R0"` or `"root/**": "R0"` loads without an error, and the merged
+policy still reports `C0` for every one of those paths. Check a file without a
+workflow:
+
+```bash
+PYTHONPATH=<checkout>/src python3 -c "from change_harness.policy import load_policy, classify; print(classify(['src/x.py', 'Makefile'], load_policy('policies/consumer.policy.json')))"
+```
+
+**Pass `risk_policy` every time.** When a caller passes none, the reusable
+workflows currently fall back to the harness's own policy (#573), with the R2
+result above for agent configuration and build files.
+
+Authority is not a workflow input: `root/trust-policy.json` or
+`root/lightweight-policy.json`, `root/gates.lock` and the seat registry are read
+from *your* checkout so their digests can be bound into every permit.
+
 ## Acceptance checklist
 
 - [ ] `python3 scripts/check_trust_policy.py ...` exits 0.
