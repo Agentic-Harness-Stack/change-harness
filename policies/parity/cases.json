@@ -664,7 +664,7 @@
       }
     },
     {
-      "id": "c0-core-merge_queue",
+      "id": "c0-core-merge-queue",
       "description": "Engine-core file src/change_harness/merge_queue.py is C0 under this repository's self-restraint policy.",
       "paths": [
         "src/change_harness/merge_queue.py"
