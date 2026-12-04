@@ -20,6 +20,11 @@ from typing import Any
 # live in `GATE_R2_ALLOWLIST` so routine R2 work does not force a root/pin
 # regeneration. See `docs/adr/0004-c0-minimization.md`.
 GATE_SCRIPT_FILES = (
+    # ADR 0028: decides whether a root may be installed without a root's
+    # signature. It carries admission authority, so it is pinned rather than
+    # allowlisted; the policy floors it at C0 and gate-r2-allowlist-safe
+    # would reject it in the other list.
+    "src/change_harness/root_establishment.py",
     "scripts/attach_oidc.py",
     "scripts/agent_attest.py",
     "scripts/agent_key_check.py",
