@@ -27,9 +27,6 @@ draft without it admitted something it should have refused:
 3. **The declaration is a condition, not documentation.** A genuine recovery
    and a silent root swap are the same two trees; the only thing separating them
    is `root/recovery.json`, so its presence and its contents are part of the
-3. **The declaration is a condition, not documentation.** A genuine recovery
-   and a silent root swap are the same two trees; the only thing separating them
-   is `root/recovery.json`, so its presence and its contents are part of the
    decision rather than a note beside it.
 
 4. **A recovery is signed by the key it retires.** The seal on the incoming
@@ -242,8 +239,6 @@ def classify_for_actor(
     verdict = classify(base, head, changed,
                        outgoing_key=outgoing_key,
                        outgoing_verifier_for=outgoing_verifier_for)
-
-    verdict = classify(base, head, changed)
     if verdict.kind != GENESIS:
         return EstablishmentVerdict(**verdict.as_kwargs())
 

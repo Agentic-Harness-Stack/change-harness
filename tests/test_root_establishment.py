@@ -124,6 +124,55 @@ class EstablishmentTestCase(unittest.TestCase):
         self.assertTrue(verdict.admitted)
         self.assertNotEqual(policy_bytes, base_policy_bytes)
 
+    def test_declared_recovery_is_admitted_through_classify_for_actor(self) -> None:
+        """The same genuine retirement, but through the entry point CI uses.
+
+        `verify.enforce` calls `classify_for_actor`, never `classify`. An earlier
+        draft of this change computed the verdict with the outgoing key and then
+        recomputed it *without* one and returned the second answer, so every
+        recovery - genuine or not - was refused as `tampering` because "no
+        verifier was supplied". Calling `classify` alone passed; the production
+        path never did. This test exercises the production path so the two
+        cannot diverge again.
+        """
+
+        base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)
+        head_tree = head
+
+        def recovery(*args, **kwargs):
+            kwargs["policy_digest"] = _policy_digest(base.root / "root" / "lightweight-policy.json")
+            made = Tree.recovery(head_tree, *args, **kwargs)
+            declaration = json.loads(
+                (made.root / "root" / "recovery.json").read_text(encoding="utf-8"))
+            declaration["signature_digest"] = hashlib.sha256(
+                _recovery_signing_body(declaration)).hexdigest()
+            signed_document = _recovery_signing_body(declaration)
+            (made.root / "root" / "recovery.json").write_text(
+                json.dumps(declaration, indent=2), encoding="utf-8")
+            (made.root / "root" / "recovery.sig").write_text(
+                json.dumps(recovery_envelope(signed_document)), encoding="utf-8")
+            return made, signed_document
+
+        head, signed_document = recovery(_REAL_FP, _OTHER_FP)
+        policy_bytes = (head.root / "root" / "lightweight-policy.json").read_bytes()
+
+        def verifier_for(path):
+            return lambda payload, signature: bool(signature) and (
+                payload == signed_document or payload == policy_bytes)
+
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, [
+                "root/trustees.yaml", "root/trustees.public.pem",
+                "root/lightweight-policy.json", "root/lightweight-policy.bundle",
+                "root/recovery.json", "root/recovery.sig"],
+            "owner", lambda _actor: True,
+            outgoing_key=re_est.outgoing_root_key(base.root),
+            outgoing_verifier_for=verifier_for)
+
+        self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)
+        self.assertTrue(verdict.admitted)
+
     def test_recovery_signed_only_by_the_incoming_key_is_refused(self) -> None:
         """The whole hole: a fresh key repoints the root and signs everything.
 
