@@ -93,6 +93,13 @@ check alone.
 
 ## 4. The package needs Python 3.11+, and nothing says so
 
+**Resolved (2026-12-04):** the package metadata, compatibility manifest, README,
+install/runner documentation, and both lint/type targets now declare Python
+3.11 as the minimum. The dedicated `test-311` job runs the full suite on 3.11;
+`mypy --python-version 3.11` checks the source at the same floor. Python 3.12
+remains in the classifiers and the primary CI job. The analysis below is kept as
+the original evidence for why 3.10 cannot be supported by declaration alone.
+
 `pyproject.toml` declares `requires-python = ">=3.12"`, which governs
 installation. It does not govern anything that runs `change_harness` from source
 with `PYTHONPATH=src`, and that is how several jobs run it.

@@ -37,10 +37,11 @@ def installed_distribution() -> importlib.metadata.Distribution | None:
 
 
 class PackagingMetadataTests(unittest.TestCase):
-    def test_project_requires_python_312_and_declares_ch(self) -> None:
+    def test_project_requires_python_311_and_declares_ch(self) -> None:
         project = load_pyproject()["project"]
-        self.assertEqual(project["requires-python"], ">=3.12")
+        self.assertEqual(project["requires-python"], ">=3.11")
         self.assertEqual(project["scripts"]["ch"], "change_harness.cli:main")
+        self.assertIn("Programming Language :: Python :: 3.11", project["classifiers"])
         self.assertIn("Programming Language :: Python :: 3.12", project["classifiers"])
         self.assertIn("Typing :: Typed", project["classifiers"])
         self.assertTrue(project["urls"])

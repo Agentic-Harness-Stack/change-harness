@@ -6,6 +6,6 @@
     "opa": "not-yet-in-gate",
     "in_toto": "not-yet-in-gate",
     "runner": "ubuntu-latest",
-    "python": ">=3.12"
+    "python": ">=3.11"
   }
 }

@@ -11,7 +11,7 @@ is allowed to land — and records why.
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
-  <a href="pyproject.toml"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue.svg"/></a>
+  <a href="pyproject.toml"><img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-blue.svg"/></a>
   <a href="docs/program-status.md"><img alt="Status: preview" src="https://img.shields.io/badge/status-preview-orange.svg"/></a>
 </p>
 
@@ -78,7 +78,7 @@ root can authorize. Agents cannot edit the rules that judge them.
 
 ## Get started
 
-Requires Python 3.12+. The CLI has no runtime dependencies.
+Requires Python 3.11+. The CLI has no runtime dependencies.
 
 **Try it now, no setup.** Two read-only commands work on any clone with no
 credentials, apps, or keys:

@@ -14,7 +14,7 @@ contract table.
 
 | Runtime | Where | Toolchain / entrypoint |
 |---|---|---|
-| Python 3.11 + 3.12 | `src/`, `scripts/*.py`, `tests/`, `tools/`, `gate/admission-tests/`, `upstream/` | `pyproject.toml` (`requires-python >=3.12`), CI matrix in `ci.yml`, `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
+| Python 3.11 + 3.12 | `src/`, `scripts/*.py`, `tests/`, `tools/`, `gate/admission-tests/`, `upstream/` | `pyproject.toml` (`requires-python >=3.11`), CI matrix in `ci.yml`, `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | Node ESM (no package manager) | `gate/github/*.mjs`, `gate/github/tests/*.test.mjs`, `scripts/root_decrypt_key.mjs`, `scripts/root_keygen.mjs` | `node --test`; **zero third-party dependencies** (see below) |
 | PowerShell | `scripts/root_ceremony.ps1`, `scripts/root_sign_grants.ps1`, `scripts/root_sign_policy.ps1` | Offline root ceremony only; never executed in CI |
 

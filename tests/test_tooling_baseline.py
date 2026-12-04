@@ -63,15 +63,15 @@ def resolve_tool(name: str) -> str | None:
 class ToolingBaselineTests(unittest.TestCase):
     def test_ruff_config_pins_an_explicit_rule_set(self) -> None:
         data = tomllib.loads((REPO / "ruff.toml").read_text(encoding="utf-8"))
-        self.assertEqual(data["target-version"], "py312")
+        self.assertEqual(data["target-version"], "py311")
         # An explicit select is the whole point: an implicit default drifts
         # between ruff releases, so this must never be removed.
         self.assertEqual(data["lint"]["select"], ["E4", "E7", "E9", "F"])
 
-    def test_mypy_config_targets_312_and_src(self) -> None:
+    def test_mypy_config_targets_311_and_src(self) -> None:
         parser = configparser.ConfigParser()
         self.assertTrue(parser.read(REPO / "mypy.ini"), "mypy.ini must be readable")
-        self.assertEqual(parser["mypy"]["python_version"], "3.12")
+        self.assertEqual(parser["mypy"]["python_version"], "3.11")
         self.assertIn("src/change_harness", parser["mypy"]["files"])
 
     def test_pre_commit_config_is_present_and_uses_local_hooks(self) -> None:

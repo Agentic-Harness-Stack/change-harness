@@ -13,7 +13,7 @@ tests skip when a tool is absent:
 tests are the anti-regression: the extra must *actually* carry both
 distributions, parsed from ``pyproject.toml`` rather than matched as text.
 
-Deliberately stdlib-only (``tomllib`` is 3.11+; ``requires-python`` is 3.12), and
+Deliberately stdlib-only (``tomllib`` and the ``requires-python`` floor are 3.11+), and
 no interpreter probing, so the result does not depend on which venv runs it.
 """
 

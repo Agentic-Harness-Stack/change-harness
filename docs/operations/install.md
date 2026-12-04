@@ -4,8 +4,8 @@ Status: current install path (2026-11-25). Scope: install the `change-harness`
 package and its `ch` command in a local checkout or on an ECS runner without
 setting `PYTHONPATH`.
 
-Change Harness requires **Python 3.12 or newer**. `pip` refuses the package on
-3.11 and older.
+Change Harness requires **Python 3.11 or newer**. `pip` refuses the package on
+3.10 and older. CI runs the full suite on both 3.11 and 3.12.
 
 The test suite is standard-library `unittest`, but it is not dependency-free:
 `tests/test_gh_aw_attest.py` imports PyNaCl behind `skipUnless(HAVE_NACL)`, so
@@ -27,7 +27,7 @@ still declares no dependencies - the signer stays optional.
 From the repository root:
 
 ```bash
-python3.12 -m venv .venv
+python3.11 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -e ".[test]"
@@ -57,22 +57,22 @@ operator-only (see [Privileged bootstrap](#privileged-bootstrap-is-not-ch-bootst
 python -m pip install -e ".[bootstrap]"
 ```
 
-The `dev` and `test` extras are declared but intentionally empty: the tests use
-only the standard library, and no linter or type checker is pinned. Install your
-own tooling separately if you want it.
+The `dev` extra is declared but intentionally empty. The `test` extra installs
+the optional signer, YAML parser, and linter needed for a zero-skip suite. No
+type checker is pinned; install your own tooling separately if you want it.
 
 ## ECS install
 
-A Python 3.12 interpreter must exist in the task image. Many Linux images still
-ship Python 3.10 or 3.11 as `python3`, which is below the package minimum.
-Install 3.12 explicitly, create a dedicated virtual environment, and install
+A Python 3.11-or-newer interpreter must exist in the task image. Many Linux
+images still ship Python 3.10 as `python3`, which is below the package minimum.
+Install 3.11 explicitly, create a dedicated virtual environment, and install
 from the pinned checkout:
 
 ```bash
 # Ubuntu 22.04 example; use the package source approved for your image.
 sudo apt-get update
-sudo apt-get install -y python3.12 python3.12-venv
-python3.12 -m venv /opt/change-harness/venv
+sudo apt-get install -y python3.11 python3.11-venv
+python3.11 -m venv /opt/change-harness/venv
 /opt/change-harness/venv/bin/python -m pip install --upgrade pip
 /opt/change-harness/venv/bin/python -m pip install -e /opt/change-harness/src
 /opt/change-harness/venv/bin/ch --help
@@ -80,7 +80,7 @@ python3.12 -m venv /opt/change-harness/venv
 ```
 
 Use the absolute `ch` path in a runner job when the virtual environment is not
-activated. If the image already has Python 3.12 and `venv`, skip the OS package
+activated. If the image already has Python 3.11 or newer and `venv`, skip the OS package
 step. Do not install into the system interpreter; use the virtual environment.
 
 The ECS runner remains untrusted, ephemeral compute. Do not put
@@ -166,7 +166,7 @@ make validate   # install, then run tests.test_schemas
 make check      # dependency-free compileall over src tests scripts gate tools
 make lint       # ruff over src/change_harness (requires: python -m pip install ruff)
 make type       # mypy --config-file mypy.ini (requires: python -m pip install mypy;
-                #   reports the errors recorded in that baseline, so it can exit non-zero)
+                #   zero diagnostics is the baseline; any new one fails the target)
 ```
 
 On Windows or when only `python` is on `PATH`, override the interpreter:
@@ -193,8 +193,8 @@ make install INSTALL_ARGS=--no-build-isolation
   command only works if the package is importable in the running interpreter, so
   check it first: `python -c "import change_harness"`; if that fails, run
   `python -m pip install -e .` with the same interpreter.
-- **`requires-python` error**: `python3` is older than 3.12. Check
-  `python3 --version`, install 3.12, and recreate the virtual environment.
+- **`requires-python` error**: `python3` is older than 3.11. Check
+  `python3 --version`, install 3.11 or newer, and recreate the virtual environment.
 - **`pip` installs elsewhere**: run `python -m pip` rather than a bare `pip` so
   the install lands in the interpreter you intend to use.
 - **A data file is missing after install**: run

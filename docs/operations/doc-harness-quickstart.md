@@ -12,7 +12,7 @@ those writes and `doctor` verifies them.
 
 - An audited Change Harness checkout. Set `CH` to that directory and check out
   the commit you intend to trust. The generated workflows must be pinned to it.
-- Python 3.12 and the repository's own `uv` toolchain for the profile phases.
+- Python 3.11+ and the repository's own `uv` toolchain for the profile phases.
 - Work on a branch and open a pull request. Never push generated files to
   `main` directly.
 - One `change-harness.yaml` for bootstrap and `consumer-apply`. This is the

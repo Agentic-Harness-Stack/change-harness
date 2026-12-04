@@ -10,7 +10,7 @@ Change Harness 是架在你的 AI Agent 与代码托管平台之间的一道准�
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
-  <a href="pyproject.toml"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue.svg"/></a>
+  <a href="pyproject.toml"><img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-blue.svg"/></a>
   <a href="docs/program-status.md"><img alt="Status: preview" src="https://img.shields.io/badge/status-preview-orange.svg"/></a>
 </p>
 
@@ -70,7 +70,7 @@ root 密钥，而不是一排等着批准的 PR。
 
 ## 快速开始
 
-需要 Python 3.12+，CLI 无运行时依赖。
+需要 Python 3.11+，CLI 无运行时依赖。
 
 **现在就试，无需任何配置。** 两条只读命令在任何克隆上都能运行，
 不需要凭证、App 或密钥：

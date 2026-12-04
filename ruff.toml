@@ -10,7 +10,7 @@
 # `scripts/` and `gate/admission-tests/` still carry 34 E402 sys.path
 # bootstraps and 15 F401s from the #317 layering debt. They are NOT hidden by
 # blanket ignores here - they get their own PR once #317 is addressed.
-target-version = "py312"
+target-version = "py311"
 line-length = 100
 extend-exclude = ["upstream", "gate/github/node_modules"]
 

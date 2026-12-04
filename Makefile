@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-# Python 3.12+ is required. Override on Windows or when only `python` exists:
+# Python 3.11+ is required. Override on Windows or when only `python` exists:
 #   make test PYTHON=python
 PYTHON ?= python3
 PIP ?= $(PYTHON) -m pip
@@ -11,7 +11,7 @@ MYPY ?= mypy
 .PHONY: help install test runtime validate check lint type upstream-check
 
 help:
-	@echo "install  - editable install with the test extra (PyNaCl) into the current Python 3.12+ environment"
+	@echo "install  - editable install with the test extra (PyNaCl) into the current Python 3.11+ environment"
 	@echo "test     - install then run the full stdlib unittest suite"
 	@echo "runtime  - install then run the runtime smoke tests"
 	@echo "validate - install then run the schema tests"

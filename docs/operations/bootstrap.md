@@ -29,7 +29,7 @@ second time. The full one-command bootstrap remains available.
 - A GitHub token in `GITHUB_TOKEN` (or the variable named by `--token-env`).
   The token needs administration/environment write and Actions secrets write
   permission. Do not paste it into shared terminals, logs, or agent context.
-- Python 3.12 or newer.
+- Python 3.11 or newer.
 - PyNaCl is needed only for a real upload. Install it with `pip install pynacl`
   or install this repository's optional dependency with
   `pip install -e ".[bootstrap]"`. `--dry-run` never imports PyNaCl.
