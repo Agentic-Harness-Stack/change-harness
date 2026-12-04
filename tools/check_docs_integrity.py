@@ -45,6 +45,8 @@ from typing import Any
 
 DOCS_ROOT_BASELINE: tuple[str, ...] = (
     "README.md",
+    # Deliberate top-level navigation doc (glossary), linked from README.
+    "glossary.md",
     "plan.json",
     "program-status.md",
     "r0-actions-canary.md",

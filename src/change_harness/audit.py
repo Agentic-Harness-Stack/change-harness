@@ -553,35 +553,21 @@ def _observe_git(
     return repo_path, head_sha, branch, dirty, base_ref, base_sha
 
 
-def observe_repo(
-    repo: Path | str,
-    *,
-    policy_path: Path | str | None = None,
-    profile_path: Path | str | None = None,
-    base: str | None = None,
-    head: str | None = None,
-) -> dict[str, Any]:
-    """Summarise a local worktree in observe-only mode.
-
-    Only read-only git commands and file reads are used.  No merge, permit,
-    signature, ledger, or network action is performed.
-    """
-
-    repo_path, head_sha, branch, dirty, base_ref, base_sha = _observe_git(
-        repo, base=base, head=head
-    )
-
-    reasons: list[dict[str, str]] = []
-    policy_file = (
-        Path(policy_path) if policy_path is not None else _discover_policy(repo_path)
-    )
-    policy: dict[str, Any] | None = None
-    decision: dict[str, Any] | None = None
-    changed_paths: list[str] = []
-    policy_summary: dict[str, Any] | None = None
-    risk: str | None = None
-    over_ceiling = False
-
+def _observe_policy(
+    repo_path: Path,
+    base_sha: str | None,
+    head_sha: str,
+    policy_file: Path | None,
+    reasons: list[dict[str, str]],
+) -> tuple[
+    dict[str, Any] | None,
+    dict[str, Any] | None,
+    list[str],
+    dict[str, Any] | None,
+    str | None,
+    bool,
+]:
+    """Behaviour-preserving extraction: load the policy and recompute risk."""
     if policy_file is None:
         reasons.append(
             _reason(
@@ -590,51 +576,63 @@ def observe_repo(
                 "no policy specified and none discovered in the repository",
             )
         )
-    else:
-        policy = _load_policy(policy_file)
-        try:
-            if base_sha is not None:
-                decision = evaluate_git(repo_path, base_sha, head_sha, policy)
-                changed_paths = list(decision["paths"])
-            else:
-                decision = classify([], policy)
-        except (AttributeError, TypeError, KeyError) as exc:
-            raise AuditError(f"policy is malformed: {exc}") from exc
-        risk = decision["risk"]
-        ceiling = policy.get("risk_ceiling")
-        over_ceiling = (
-            isinstance(ceiling, str)
-            and ceiling in _RISK_RANK
-            and _RISK_RANK.get(risk, 0) > _RISK_RANK[ceiling]
-        )
-        policy_summary = {
-            "path": str(policy_file),
-            "profile": decision.get("profile"),
-            "autonomy": decision.get("autonomy"),
-            "risk_ceiling": ceiling,
-            "risk": risk,
-            "over_ceiling": over_ceiling,
-            "c0": decision["c0"],
-            "decision": decision["decision"],
-            "paths": decision["paths"],
-            "matched_paths": decision["matched_paths"],
-            "policy_digest": decision["policy_digest"],
-        }
-        reasons.append(
-            _reason(
-                "policy.recomputed",
-                "info",
-                f"recomputed {risk}: {decision['decision']}",
-            )
-        )
+        return None, None, [], None, None, False
 
+    policy = _load_policy(policy_file)
+    changed_paths: list[str] = []
+    try:
+        if base_sha is not None:
+            decision = evaluate_git(repo_path, base_sha, head_sha, policy)
+            changed_paths = list(decision["paths"])
+        else:
+            decision = classify([], policy)
+    except (AttributeError, TypeError, KeyError) as exc:
+        raise AuditError(f"policy is malformed: {exc}") from exc
+    risk = decision["risk"]
+    ceiling = policy.get("risk_ceiling")
+    over_ceiling = (
+        isinstance(ceiling, str)
+        and ceiling in _RISK_RANK
+        and _RISK_RANK.get(risk, 0) > _RISK_RANK[ceiling]
+    )
+    policy_summary = {
+        "path": str(policy_file),
+        "profile": decision.get("profile"),
+        "autonomy": decision.get("autonomy"),
+        "risk_ceiling": ceiling,
+        "risk": risk,
+        "over_ceiling": over_ceiling,
+        "c0": decision["c0"],
+        "decision": decision["decision"],
+        "paths": decision["paths"],
+        "matched_paths": decision["matched_paths"],
+        "policy_digest": decision["policy_digest"],
+    }
+    reasons.append(
+        _reason(
+            "policy.recomputed",
+            "info",
+            f"recomputed {risk}: {decision['decision']}",
+        )
+    )
+    return policy, decision, changed_paths, policy_summary, risk, over_ceiling
+
+
+def _observe_profile(
+    repo_path: Path,
+    policy: dict[str, Any] | None,
+    risk: str | None,
+    profile_path: Path | str | None,
+    reasons: list[dict[str, str]],
+    policy_summary: dict[str, Any] | None,
+    over_ceiling: bool,
+) -> tuple[dict[str, Any] | None, bool, bool]:
+    """Behaviour-preserving extraction: discover the profile and plan it."""
     profile_file = (
         Path(profile_path)
         if profile_path is not None
         else _discover_profile(repo_path, policy)
     )
-    profile_summary: dict[str, Any] | None = None
-    profile_blocked = False
     if profile_file is None:
         reasons.append(
             _reason(
@@ -643,7 +641,8 @@ def observe_repo(
                 "no verification profile specified or discovered",
             )
         )
-    elif risk is None:
+        return None, False, over_ceiling
+    if risk is None:
         reasons.append(
             _reason(
                 "profile.unavailable",
@@ -651,28 +650,37 @@ def observe_repo(
                 "verification profile needs a policy risk",
             )
         )
-    else:
-        profile = _load_profile(profile_file)
-        # The profile's autonomy_ceiling is this execution subject's grant
-        # bound. It is independent of whether a phase set is defined for the
-        # risk, so it must be evaluated before the plan lookup: a risk missing
-        # from ``profile.risks`` must not bypass the grant ceiling (the
-        # ``risk is not defined`` path below is only a warning, not a block).
-        profile_ceiling = getattr(profile, "autonomy_ceiling", None)
-        if (
-            risk != "C0"
-            and isinstance(profile_ceiling, str)
-            and profile_ceiling in _RISK_RANK
-            and _RISK_RANK.get(risk, 0) > _RISK_RANK[profile_ceiling]
-        ):
-            over_ceiling = True
-            if policy_summary is not None:
-                policy_summary["over_ceiling"] = True
-        profile_summary, blocked = _profile_plan(
-            profile_file, profile, risk, reasons
-        )
-        profile_blocked = blocked
+        return None, False, over_ceiling
+    profile = _load_profile(profile_file)
+    # The profile's autonomy_ceiling is this execution subject's grant
+    # bound. It is independent of whether a phase set is defined for the
+    # risk, so it must be evaluated before the plan lookup: a risk missing
+    # from ``profile.risks`` must not bypass the grant ceiling (the
+    # ``risk is not defined`` path below is only a warning, not a block).
+    profile_ceiling = getattr(profile, "autonomy_ceiling", None)
+    if (
+        risk != "C0"
+        and isinstance(profile_ceiling, str)
+        and profile_ceiling in _RISK_RANK
+        and _RISK_RANK.get(risk, 0) > _RISK_RANK[profile_ceiling]
+    ):
+        over_ceiling = True
+        if policy_summary is not None:
+            policy_summary["over_ceiling"] = True
+    profile_summary, blocked = _profile_plan(
+        profile_file, profile, risk, reasons
+    )
+    return profile_summary, blocked, over_ceiling
 
+
+def _observe_reasons(
+    reasons: list[dict[str, str]],
+    policy: dict[str, Any] | None,
+    risk: str | None,
+    over_ceiling: bool,
+    base_sha: str | None,
+) -> None:
+    """Behaviour-preserving extraction: append the fixed status reasons."""
     if risk == "C0":
         reasons.append(
             _reason(
@@ -710,6 +718,38 @@ def observe_repo(
             "observe mode does not execute a merge or external action",
         )
     )
+
+
+def observe_repo(
+    repo: Path | str,
+    *,
+    policy_path: Path | str | None = None,
+    profile_path: Path | str | None = None,
+    base: str | None = None,
+    head: str | None = None,
+) -> dict[str, Any]:
+    """Summarise a local worktree in observe-only mode.
+
+    Only read-only git commands and file reads are used.  No merge, permit,
+    signature, ledger, or network action is performed.
+    """
+
+    repo_path, head_sha, branch, dirty, base_ref, base_sha = _observe_git(
+        repo, base=base, head=head
+    )
+
+    reasons: list[dict[str, str]] = []
+    policy_file = (
+        Path(policy_path) if policy_path is not None else _discover_policy(repo_path)
+    )
+
+    policy, decision, changed_paths, policy_summary, risk, over_ceiling = (
+        _observe_policy(repo_path, base_sha, head_sha, policy_file, reasons)
+    )
+    profile_summary, profile_blocked, over_ceiling = _observe_profile(
+        repo_path, policy, risk, profile_path, reasons, policy_summary, over_ceiling
+    )
+    _observe_reasons(reasons, policy, risk, over_ceiling, base_sha)
 
     blocked = risk == "C0" or profile_blocked or over_ceiling
     attention = (

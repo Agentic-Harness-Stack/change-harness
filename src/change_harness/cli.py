@@ -817,11 +817,7 @@ def _root_approval_inputs(
     }
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="ch")
-    parser.add_argument("--version", action="version", version=__version__)
-    sub = parser.add_subparsers(dest="command")
-
+def _add_verify_parser(sub: argparse._SubParsersAction) -> None:
     verify = sub.add_parser("verify", help="verify an evidence bundle and permit")
     verify.add_argument("--bundle", required=True, type=Path)
     verify.add_argument("--permit", required=True, type=Path)
@@ -843,6 +839,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_root_approval_arguments(verify)
 
+
+def _add_why_parser(sub: argparse._SubParsersAction) -> None:
     why = sub.add_parser(
         "why", help="explain a decision without authorizing a merge"
     )
@@ -859,6 +857,8 @@ def build_parser() -> argparse.ArgumentParser:
     why.add_argument("--head")
     why.add_argument("--now")
 
+
+def _add_observe_parser(sub: argparse._SubParsersAction) -> None:
     observe = sub.add_parser(
         "observe", help="run a read-only observe-only dry run"
     )
@@ -868,6 +868,8 @@ def build_parser() -> argparse.ArgumentParser:
     observe.add_argument("--base")
     observe.add_argument("--head")
 
+
+def _add_self_review_parser(sub: argparse._SubParsersAction) -> None:
     self_review = sub.add_parser(
         "self-review",
         help=(
@@ -897,6 +899,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     self_review.add_argument("--out", type=Path)
 
+
+def _add_runtime_parser(sub: argparse._SubParsersAction) -> None:
     runtime = sub.add_parser("runtime", help="collect adopter runtime evidence")
     runtime.add_argument("--command", dest="runtime_command", required=True)
     runtime.add_argument("--out", required=True, type=Path)
@@ -905,11 +909,15 @@ def build_parser() -> argparse.ArgumentParser:
     runtime.add_argument("--head")
     runtime.add_argument("--junit", type=Path)
 
+
+def _add_profile_parser(sub: argparse._SubParsersAction) -> None:
     profile = sub.add_parser("profile", help="plan a verification profile")
     profile.add_argument("--file", required=True, type=Path)
     profile.add_argument("--cadence", required=True)
     profile.add_argument("--risk", required=True)
 
+
+def _add_verify_profile_parser(sub: argparse._SubParsersAction) -> None:
     execute = sub.add_parser("verify-profile", help="execute a verification profile")
     # Defaults make the intuitive invocation work: the profile path that
     # bootstrap writes, the cadence a pull request uses, and a report path
@@ -936,6 +944,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     execute.add_argument("--artifact", action="append", default=[], type=Path)
 
+
+def _add_consume_parser(sub: argparse._SubParsersAction) -> None:
     consume = sub.add_parser("consume", help="verify and consume a permit")
     consume.add_argument("--bundle", required=True, type=Path)
     consume.add_argument("--permit", required=True, type=Path)
@@ -956,6 +966,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_root_approval_arguments(consume)
 
+
+def _add_consumer_apply_parser(sub: argparse._SubParsersAction) -> None:
     consumer = sub.add_parser(
         "consumer-apply", help="plan or apply GitHub consumer settings"
     )
@@ -968,6 +980,8 @@ def build_parser() -> argparse.ArgumentParser:
     consumer.add_argument("--api-base")
     consumer.add_argument("--json", action="store_true")
 
+
+def _add_bootstrap_parser(sub: argparse._SubParsersAction) -> None:
     bootstrap = sub.add_parser(
         "bootstrap", help="generate thin consumer wiring without calling GitHub"
     )
@@ -992,6 +1006,8 @@ def build_parser() -> argparse.ArgumentParser:
     bootstrap.add_argument("--dry-run", action="store_true", help="print the plan only")
     bootstrap.add_argument("--force", action="store_true", help="overwrite generated files")
 
+
+def _add_settings_parsers(sub: argparse._SubParsersAction) -> None:
     def add_settings_parser(name: str, description: str) -> argparse.ArgumentParser:
         item = sub.add_parser(name, help=description)
         item.add_argument(
@@ -1006,6 +1022,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_settings_parser("plan", "plan GitHub settings; never writes (default)")
     add_settings_parser("apply", "apply GitHub settings explicitly and idempotently")
 
+
+def _add_doctor_parser(sub: argparse._SubParsersAction) -> None:
     doctor = sub.add_parser("doctor", help="read-only readiness check")
     doctor.add_argument(
         "--repo",
@@ -1020,6 +1038,8 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--token-env", default="GITHUB_TOKEN")
     doctor.add_argument("--json", action="store_true")
 
+
+def _add_onboard_parser(sub: argparse._SubParsersAction) -> None:
     # Steps 2-4 of the new-adopter path in one staged, re-entrant command. It
     # plans by default, like ``plan``/``apply``: nothing is written without
     # ``--apply``. It never touches key material; root signing stays offline.
@@ -1058,8 +1078,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     onboard.add_argument("--json", action="store_true")
-    sub.add_parser("version", help="print the version")
 
+
+def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
     root = sub.add_parser("root", help="sign or verify a consumer root document")
     root_sub = root.add_subparsers(dest="root_command", required=True)
     root_sign = root_sub.add_parser(
@@ -1190,6 +1211,28 @@ def build_parser() -> argparse.ArgumentParser:
         help="policy profile schema (default: spec/v0.1/policy-profile.schema.json beside the package)",
     )
     root_policy.add_argument("--json", action="store_true")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="ch")
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command")
+
+    _add_verify_parser(sub)
+    _add_why_parser(sub)
+    _add_observe_parser(sub)
+    _add_self_review_parser(sub)
+    _add_runtime_parser(sub)
+    _add_profile_parser(sub)
+    _add_verify_profile_parser(sub)
+    _add_consume_parser(sub)
+    _add_consumer_apply_parser(sub)
+    _add_bootstrap_parser(sub)
+    _add_settings_parsers(sub)
+    _add_doctor_parser(sub)
+    _add_onboard_parser(sub)
+    sub.add_parser("version", help="print the version")
+    _add_root_parsers(sub)
     return parser
 
 
