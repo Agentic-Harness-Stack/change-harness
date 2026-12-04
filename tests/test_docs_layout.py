@@ -77,6 +77,26 @@ class DocsLayoutTests(unittest.TestCase):
         self.assertTrue((DOCS / "reviews" / "0001-findings.md").is_file())
         self.assertTrue((DOCS / "reviews" / "README.md").is_file())
 
+    def test_canary_and_smoke_notes_live_under_reports(self) -> None:
+        loose = sorted(
+            path.name
+            for path in DOCS.iterdir()
+            if path.is_file() and ("canary" in path.name or "smoke" in path.name)
+        )
+        self.assertEqual(loose, [], "canary/smoke notes belong in docs/reports/smoke/")
+        self.assertTrue((DOCS / "reports" / "smoke" / "README.md").is_file())
+        for name in (
+            "r0-actions-canary.md",
+            "r0-env-secrets-canary.md",
+            "r0-environment-canary.md",
+            "r0-keyless-smoke.md",
+            "r0-smoke-2.md",
+            "r0-smoke-oidc-main.md",
+            "r0-subject-evidence-canary.md",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue((DOCS / "reports" / "smoke" / name).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

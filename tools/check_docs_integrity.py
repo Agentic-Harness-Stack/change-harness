@@ -5,8 +5,8 @@ Four structural smells are easy to reintroduce and are not covered by
 
 1. loose files directly under ``docs/`` (canary drills, status snapshots,
    plan.json) - a flat root that grows silently;
-2. the same Markdown basename living in two docs directories (for example
-   ``docs/r0-smoke.md`` and ``docs/design/r0-smoke.md``);
+2. the same Markdown basename living in two docs directories (for example,
+   a smoke drill kept beside a design note with the same name);
 3. ``evidence`` entries in ``docs/plan.json`` that name repository paths which
    do not exist (zero tolerance since the two v0.1 retired snapshots were
    rewritten as descriptive, catalogued notes);
@@ -49,19 +49,13 @@ DOCS_ROOT_BASELINE: tuple[str, ...] = (
     "glossary.md",
     "plan.json",
     "program-status.md",
-    "r0-actions-canary.md",
-    "r0-env-secrets-canary.md",
-    "r0-environment-canary.md",
-    "r0-smoke-2.md",
-    "r0-smoke-oidc-main.md",
-    "r0-smoke.md",
-    "r0-subject-evidence-canary.md",
     "roadmap.md",
     "status.md",
 )
 
-# Basenames that currently exist under two different docs/ directories.
-DUPLICATE_BASENAME_BASELINE: tuple[str, ...] = ("r0-smoke.md",)
+# No Markdown basename is intentionally duplicated across docs directories.
+# An empty baseline is zero tolerance: a new duplicate must be renamed.
+DUPLICATE_BASENAME_BASELINE: tuple[str, ...] = ()
 
 # plan.json "evidence" paths that do not exist on disk. The two historical
 # 2026-11-22 review snapshots were rewritten in the v0.1 plan as descriptive,

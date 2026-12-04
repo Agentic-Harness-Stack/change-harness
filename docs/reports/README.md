@@ -19,16 +19,12 @@ approval. Active findings remain only in
    consumption, and the required verdict still apply.
 5. Reports are history. Do not delete one merely because its finding is fixed.
 
-## Current vs target layout
+## Layout contract
 
-**Current:** active reports live in `docs/shadow/` and under `docs/`.
-The date-stamped audit/incident snapshots that used to sit in `docs/reviews/`
-were removed in an earlier cleanup; their names are retained below for
-traceability, but they are no longer linkable files at this HEAD.
-
-**Target:** new point-in-time reports land here as `YYYY-MM-DD-<slug>.md`. Existing
-paths stay valid until a dedicated move change updates their links. The active
-registry stays at [docs/reviews/README.md](../reviews/README.md) and is not a report.
+Point-in-time reports land here as `YYYY-MM-DD-<slug>.md`; short canary and
+smoke-drill notes live under [`smoke/`](smoke/README.md). Neither location is
+an active findings registry. The active registry stays at
+[docs/reviews/README.md](../reviews/README.md) and is not a report.
 
 ## Shadow reports (existing)
 
@@ -37,11 +33,14 @@ registry stays at [docs/reviews/README.md](../reviews/README.md) and is not a re
 - [2026-11-22 live](../shadow/2026-11-22-live.md) - read-only live shadow over open
   PRs; no check-runs or merges.
 
-## Historical smoke documents (existing)
+## Historical smoke documents
 
-- [R0 smoke](../r0-smoke.md) - early keyless/OIDC auto-merge drill.
-- [R0 smoke 2](../r0-smoke-2.md) - second keyless/OIDC drill.
-- [Main OIDC smoke](../r0-smoke-oidc-main.md) - main-run verdict OIDC drill.
+The [smoke drill index](smoke/README.md) catalogues the seven short notes moved
+out of the `docs/` root. The three originally indexed here are:
+
+- [R0 smoke](smoke/r0-keyless-smoke.md) - early keyless/OIDC auto-merge drill.
+- [R0 smoke 2](smoke/r0-smoke-2.md) - second keyless/OIDC drill.
+- [Main OIDC smoke](smoke/r0-smoke-oidc-main.md) - main-run verdict OIDC drill.
 - [R0 verdict smoke, 2026-11-22](../design/r0-smoke.md) - explicitly historical
   pre-split verdict smoke with run and check IDs.
 
