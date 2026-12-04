@@ -185,6 +185,100 @@ phase that actually runs under an R1 verification and fails is a real failure
 and does fail the report; if that is not what you want, remove the phase from
 the cadence instead of relying on optionality to swallow it.
 
+## Phases another job supplies: `externally_satisfied`
+
+A verification report only proves the phases *it* ran. When a required phase is
+produced by a separate pinned CI job rather than by the report, `verified` would
+come out `passed: false` on every PR with `missing phase result: <name>` —
+forever, and independently of the change. `externally_satisfied` names those
+phases so a missing result is excused.
+
+```json
+{
+  "schema": "change-harness/verification-profile/v0.1",
+  "project": "change-harness",
+  "phases": {
+    "static": {"command": "python3 -m compileall -q src", "timeout": 300},
+    "docs":   {"command": "make validate", "timeout": 300},
+    "tests":  {"command": "make test", "timeout": 900}
+  },
+  "cadences": {"verify": ["static", "docs", "tests"], "merge": ["static", "docs", "tests"]},
+  "risks": {"R0": ["static", "docs"], "R1": ["tests"]},
+  "externally_satisfied": ["docs"],
+  "autonomy_ceiling": "R3"
+}
+```
+
+*(Abbreviated: the real profile also defines `daily`/`weekly` cadences and the `R2`/`R3` risk classes. The `externally_satisfied`, `autonomy_ceiling`, phase commands and `R0`/`R1` values above are exact.)*
+
+Here `docs` is declared because `verdict.yml` never runs `make validate` (grep: 0 occurrences); the
+`ci / test` job's `Schema tests` step (`ci.yml:46`, `discover -s tests -v`) is what actually executes
+the `tests.test_schemas` module. The report then lists `docs` under `externally_satisfied` instead of
+`missing`.
+
+### What the declaration does and does not do
+
+**It excuses a missing result, and only a missing result.** A phase that is
+declared here and *does* arrive with a failed result still lands in `failed`
+and still fails the report. The declaration never lifts `blocked`: it does not
+raise `autonomy_ceiling` and it does not make a `C0` change mergeable.
+
+**A risk cannot be emptied by it.** If *every* phase a risk requires is
+declared external, the profile refuses to load — otherwise `evaluate` would
+compute an empty authority set and report `passed: true` with no evidence:
+
+```
+ValueError: risk R0 requires only externally_satisfied phases ['docs', 'static']: nothing would be verified
+```
+
+**`tests` can never be declared here.** It is the merge authority for the `R1`/`R2`/`R3` risk classes;
+a profile that names it is refused at load time with
+`phase 'tests' can never be externally satisfied: tests are the merge authority`
+(`R0`'s authority is `static`, and a `C0` change has no profile-defined authority at all).
+`static` is likewise not declared by the shipped profile, because the required
+`ci / test` job already runs `compileall` itself, so a declaration would excuse
+a result that already exists.
+
+**Both sides carry a byte lock, on two different lists.** `profiles/change-harness.json` is in
+`GATE_SCRIPT_FILES` (pinned by `gate_scripts_digest`, reported under `gate-scripts`), while
+`.github/workflows/ci.yml` is in `GATE_WORKFLOW_FILES` (pinned by `gate_workflows_digest`, reported
+under `gate-workflows`). Changing either one fails `check_trust_policy.py` until `root/gates.lock` is
+recomputed. That is a **byte** lock, not a supply-relationship lock: it stops a silent edit, and it
+does *not* by itself prove the covering step still covers the phase — see the open item below.
+
+**Open item (F-A).** The digest pins the *bytes*, not the *relationship*. Neither side proves the
+other still covers the phase: narrowing the `discover` step and then recomputing `gates.lock`
+(which is a legitimate step, not a bypass) would leave `docs` delegated to a step that no longer runs
+`tests.test_schemas`, and nothing would report it. A second, closer drift surface: `docs` and the
+supplying step both run the *same* `tests/test_schemas.py` module, and `tests/` is not in
+`GATE_SCRIPT_FILES` — so an edit to that file moves both paths at once, without touching any digest.
+
+I have *not* asserted that coverage; I measured it (see below), which is weaker than checking it.
+That check does not exist yet, and this section records the gap rather than closing it.
+
+**How to re-measure (the command is part of the claim).** `discover` ids carry no `tests.` prefix,
+so compare by id, not by `set` of differently-prefixed names:
+
+```python
+import unittest
+l = unittest.defaultTestLoader
+def ids(x):
+    for t in x:
+        if isinstance(t, unittest.TestSuite):
+            yield from ids(t)
+        else:
+            yield t.id()
+direct = list(ids(l.loadTestsFromName('tests.test_schemas')))      # 37, ids start with 'tests.'
+seen = [i for i in ids(l.discover('tests')) if 'test_schemas' in i]  # 37, ids start with 'test_schemas.'
+# discover ids carry NO 'tests.' prefix, so strip it before comparing sets:
+strip = lambda s: s[len('tests.'):] if s.startswith('tests.') else s
+assert {strip(i) for i in direct} == {strip(i) for i in seen}
+```
+
+Both paths collect **37** cases today: `make validate` runs them directly, and `ci.yml:46` runs them
+through `discover`. Matching count, different supply path — "who actually ran it" is decided by the
+workflow step, not by the module name.
+
 ## Tests that need an external environment
 
 The trusted-tests gate runs the repository's test suites keyless and rejects a
