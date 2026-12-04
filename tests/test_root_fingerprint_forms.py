@@ -1,0 +1,77 @@
+"""A fingerprint names a key, whichever way it is written.
+
+``_normalise`` used to strip every non-hex character. That conflated the colon
+separated form ``scripts/root_keygen.mjs`` prints with bare hex -- which is the
+behaviour the classifier needs -- but it corrupted the ``sha256:`` form this
+repository uses for every other digest: the literal ``sha256`` contributed its
+own hex characters, so ``sha256:<correct key>`` read as a *different* key.
+
+The checks below pin both halves: the forms that must agree, and the
+discrimination that must survive.
+"""
+
+import pathlib
+import tempfile
+import unittest
+
+from tests.test_root_establishment import Tree, _fingerprint_of, _KEYS, FP_OLD
+from change_harness import root_establishment as re_est
+
+
+def _colon(plain: str) -> str:
+    return ":".join(plain[i:i + 2] for i in range(0, len(plain), 2))
+
+
+class FingerprintForm(unittest.TestCase):
+    def setUp(self) -> None:
+        pem = _KEYS[FP_OLD]
+        self.pem = pem
+        self.plain = _fingerprint_of(pem).replace(":", "")
+        self.colon = _colon(self.plain)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        Tree(pathlib.Path(tmp.name)).trustees(self.colon, pem).policy(self.colon)
+        self.tree = pathlib.Path(tmp.name)
+
+    def _other(self) -> str:
+        return _fingerprint_of(self.pem.replace(
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE",
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAF")).replace(":", "")
+
+    def test_colon_form_matches_what_keygen_prints(self):
+        self.assertIsNone(
+            re_est._consistency_error(self.tree, re_est._normalise(self.colon)))
+
+    def test_sha256_prefixed_form_names_the_same_key(self):
+        self.assertEqual(re_est._normalise("sha256:" + self.plain),
+                         re_est._normalise(self.plain))
+
+    def test_sha256_form_is_consistent(self):
+        self.assertIsNone(
+            re_est._consistency_error(self.tree, re_est._normalise("sha256:" + self.plain)))
+
+    def test_uppercase_form_is_accepted(self):
+        self.assertIsNone(
+            re_est._consistency_error(self.tree, re_est._normalise(self.colon.upper())))
+
+    def test_a_different_key_is_still_rejected(self):
+        self.assertIsNotNone(
+            re_est._consistency_error(self.tree, re_est._normalise(self._other())))
+
+    def test_a_different_key_in_sha256_form_is_still_rejected(self):
+        """The fix must not turn the prefix handling into a wildcard."""
+        self.assertIsNotNone(
+            re_est._consistency_error(self.tree, re_est._normalise("sha256:" + self._other())))
+
+    def test_a_short_fingerprint_keeps_its_old_meaning(self):
+        """Narrow inputs are not canonically sized; the fix must not touch them."""
+        self.assertEqual(re_est._normalise("11:c9:af:83"), "11c9af83")
+        self.assertEqual(re_est._normalise("  abcd  "), "abcd")
+
+    def test_unusable_input_is_still_none(self):
+        for value in ("", "   ", "-----", None, 123):
+            self.assertIsNone(re_est._normalise(value), repr(value))
+
+
+if __name__ == "__main__":
+    unittest.main()
