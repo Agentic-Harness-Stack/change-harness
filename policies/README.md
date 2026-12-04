@@ -21,11 +21,17 @@ read the same answer.
 
 That set is closed by intent, not by omission. Every other module under
 `src/change_harness/**` is held to R2 by the same policy, and
-`tests/test_policy.py` walks the tree rather than a typed list: a new module, a
-new subpackage, or a new glob that would auto-allow mechanism source turns the
-test red. Adding a tenth enforcement module means editing
-`ENFORCEMENT_MODULES` in that test *and* the policy -- one without the other is a
-red build, by design.
+`tests/test_policy.py` walks the tree rather than a typed list: a new module or
+subpackage is graded the moment it appears, and a new glob that would put
+mechanism source in an auto-allow tier (R0/R1) turns the test red without anyone
+editing the test.
+
+What the test does *not* catch is the reverse case: a new module that lands in
+R2, or one that is explicitly added to the policy's `r2` list. That is a
+deliberate, reviewable diff rather than a silent default, but it is a choice
+someone makes, not a guarantee the test enforces. Moving one of the nine above
+out of `c0` *and* adding it to `ENFORCEMENT_MODULES` would also pass -- keep
+those two in step by review.
 
 `default.policy.json` is the floor adopters inherit and does not rate
 `src/change_harness/**` at all; each deployment rates the mechanism's source
