@@ -11,11 +11,16 @@ discrimination that must survive.
 """
 
 import pathlib
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 
-from tests.test_root_establishment import Tree, _fingerprint_of, _KEYS, FP_OLD
-from change_harness import root_establishment as re_est
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from helpers import FP_OLD, Tree, _KEYS, _fingerprint_of  # noqa: E402
+from change_harness import root_establishment as re_est  # noqa: E402
 
 
 def _colon(plain: str) -> str:
