@@ -8,7 +8,7 @@ import re
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
@@ -35,6 +35,10 @@ _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]
 #: ``_c0_approval_errors`` always appends it. The specific reasons are reported
 #: as well, so a red PR says *why*.
 C0_APPROVAL_ERROR = "C0 change requires root approval"
+
+if TYPE_CHECKING:  # pragma: no cover - type-checking only
+    from . import root_establishment
+
 
 
 def git_changed_paths(repo: Path, base: str, head: str) -> list[str]:
@@ -350,6 +354,34 @@ def live_binding_errors(
     return errors
 
 
+def _establishment_verdict(
+    *,
+    base_tree: Path | None,
+    head_tree: Path | None,
+    owner: str | None,
+    changed: list[str] | None,
+) -> "root_establishment.Verdict":
+    """Ask the establishment classifier, declining to judge when it cannot.
+
+    The classifier needs a base tree, a head tree, an owner and a changed-path
+    set. When any of those is missing this returns a refused verdict with no
+    reason, so the caller falls through to the ordinary C0 path and the change
+    fails exactly as it does today. Absence of an input must never become an
+    admission: that is the property `_c0_approval_errors` is built on, and it
+    holds here too.
+    """
+
+    from . import root_establishment
+
+    if base_tree is None or head_tree is None or not owner or not changed:
+        return root_establishment.Verdict(root_establishment.NOT_ESTABLISHMENT, "")
+
+    if not Path(base_tree).is_dir() or not Path(head_tree).is_dir():
+        return root_establishment.Verdict(root_establishment.NOT_ESTABLISHMENT, "")
+
+    return root_establishment.classify(Path(base_tree), Path(head_tree), changed)
+
+
 def verify_documents(
     bundle: dict[str, Any],
     permit: dict[str, Any],
@@ -363,6 +395,8 @@ def verify_documents(
     root_key_id: str | None = None,
     root_approval_paths: list[str] | None = None,
     base_tree: Path | None = None,
+    head_tree: Path | None = None,
+    establishment_owner: str | None = None,
     root_approval_schema: dict[str, Any] | None = None,
     root_approval_policy: dict[str, Any] | None = None,
     root_approval_classify: Any = None,
@@ -504,27 +538,49 @@ def verify_documents(
     if permit.get("phase") != "consumption":
         errors.append("permit phase is not consumption")
     if permit.get("risk_class") == "C0":
-        errors.extend(
-            _c0_approval_errors(
-                bundle,
-                permit,
-                now=current,
-                root_approval=root_approval,
-                root_approval_bundle=root_approval_bundle,
-                root_cosign_verifier=root_cosign_verifier,
-                root_key_id=root_key_id,
-                root_approval_paths=root_approval_paths,
-                base_tree=base_tree,
-                root_approval_schema=root_approval_schema,
-                root_approval_policy=root_approval_policy,
-                root_approval_classify=root_approval_classify,
-                root_approval_schema_path=root_approval_schema_path,
-                root_approval_policy_path=root_approval_policy_path,
-                root_approval_epoch=root_approval_epoch,
-                root_approval_pr=root_approval_pr,
-                root_approval_artifact_pr=root_approval_artifact_pr,
-            )
+        # A root establishment is the one C0 class whose approval cannot be a
+        # root signature: it is the change that installs the key. It is admitted
+        # by the classifier instead, and only on that module's terms - an owner
+        # actor, the establishment path allowlist, both trees present, and a
+        # declaration when a root is being retired.
+        establishment = _establishment_verdict(
+            base_tree=base_tree,
+            head_tree=head_tree,
+            owner=establishment_owner,
+            changed=root_approval_paths,
         )
+        if establishment.admitted:
+            # Admitted: record which path admitted it. Metadata, not an error -
+            # any entry in `errors` fails the change, and the classifier has
+            # already decided.
+            permit.setdefault("establishment", {}).update(establishment.as_dict())
+        else:
+            errors.extend(
+                _c0_approval_errors(
+                    bundle,
+                    permit,
+                    now=current,
+                    root_approval=root_approval,
+                    root_approval_bundle=root_approval_bundle,
+                    root_cosign_verifier=root_cosign_verifier,
+                    root_key_id=root_key_id,
+                    root_approval_paths=root_approval_paths,
+                    base_tree=base_tree,
+                    root_approval_schema=root_approval_schema,
+                    root_approval_policy=root_approval_policy,
+                    root_approval_classify=root_approval_classify,
+                    root_approval_schema_path=root_approval_schema_path,
+                    root_approval_policy_path=root_approval_policy_path,
+                    root_approval_epoch=root_approval_epoch,
+                    root_approval_pr=root_approval_pr,
+                    root_approval_artifact_pr=root_approval_artifact_pr,
+                )
+            )
+            # Why the establishment path did not admit it, when it looked at all.
+            # With no head tree it declines to judge and says nothing, so the
+            # verdict reads exactly as it does today.
+            if establishment.reason:
+                errors.append(establishment.reason)
     if permit.get("evidence_bundle_digest") != digest(bundle):
         errors.append("permit evidence_bundle_digest does not match bundle")
     ci_oidc = bundle.get("ci_oidc", {})
