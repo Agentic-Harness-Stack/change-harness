@@ -1,0 +1,24 @@
+{
+  "cosign": "v3.1.4",
+  "evidence": {
+    "public_key": "evidence.pub",
+    "public_key_digest": "sha256:f1b1f3e12f75986932d9a9db3fb4a28a76c1090d9f412b3826763be82fef67c7",
+    "signature_bundle": "evidence.sig.json"
+  },
+  "files": {
+    "evidence.bundle.json": "sha256:b5ff327019a1ea2ba3fe5fd36e13a09be76f48bff61df43647a0d65b54a30fbc",
+    "evidence.pub": "sha256:f1b1f3e12f75986932d9a9db3fb4a28a76c1090d9f412b3826763be82fef67c7",
+    "evidence.sig.json": "sha256:a055b5bd041da243677090150b356b9fdc255fcc08c2bee9a607bb0fe3adefc5",
+    "lightweight-policy.json": "sha256:724867fcd8ccb0cfa779c4e2e0b1fa030f9528c18c9d34473e23d6a00f36ce1b",
+    "permit.json": "sha256:7254c3057d9d4d51bb92472dd3c48e9e241e9824c284144f9bd1d95e0b3b6e2c",
+    "permit.pub": "sha256:5966d05e47ee8d958968343eaa936f12cc862aa26781039fdb41d5d2d5857845",
+    "permit.sig.json": "sha256:60ba536ef7002923da84252bd61b2e7be95fee0dc287cfcf11fe4ec85fbb2c90"
+  },
+  "generated_at": "2026-12-04T03:56:23Z",
+  "lightweight_policy_digest": "sha256:724867fcd8ccb0cfa779c4e2e0b1fa030f9528c18c9d34473e23d6a00f36ce1b",
+  "permit": {
+    "public_key": "permit.pub",
+    "public_key_digest": "sha256:5966d05e47ee8d958968343eaa936f12cc862aa26781039fdb41d5d2d5857845",
+    "signature_bundle": "permit.sig.json"
+  }
+}

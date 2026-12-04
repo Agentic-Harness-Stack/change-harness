@@ -1,0 +1,34 @@
+{
+  "apps": {
+    "adjudicator": {
+      "app_id": 0,
+      "installation_id": 0
+    },
+    "merger": {
+      "app_id": 0,
+      "installation_id": 0
+    }
+  },
+  "boundary_allowlist": [],
+  "constraints": {
+    "max_permit_ttl_seconds": 600
+  },
+  "epoch": 1,
+  "evidence": {
+    "digest": "sha256:f1b1f3e12f75986932d9a9db3fb4a28a76c1090d9f412b3826763be82fef67c7",
+    "public_key": "evidence.pub"
+  },
+  "external_tests": [],
+  "permit": {
+    "digest": "sha256:5966d05e47ee8d958968343eaa936f12cc862aa26781039fdb41d5d2d5857845",
+    "public_key": "permit.pub"
+  },
+  "reuse": {
+    "ref": "demo",
+    "repository": "Agentic-Harness-Stack/change-harness"
+  },
+  "root_fingerprint": "DEMO-NO-ROOT-KEY (see examples/offline-receipt/README.md)",
+  "schema": "change-harness/lightweight-policy/v0.1",
+  "valid_from": "2026-12-04T03:56:23Z",
+  "valid_until": "2036-12-01T03:56:23Z"
+}
