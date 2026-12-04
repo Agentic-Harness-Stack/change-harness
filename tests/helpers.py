@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 
 from change_harness import root_establishment as re_est
+from change_harness import root_sign
 from change_harness.test_manifest import TestManifest, manifest_digest
 from change_harness.verify import digest
 
@@ -83,7 +84,6 @@ _OTHER_FP, _OTHER_PEM = _other_key()
 
 class Tree:
     """A throwaway repository tree with the files a layout has."""
-
     def __init__(self, root: Path) -> None:
         self.root = root
         (root / "root").mkdir(parents=True, exist_ok=True)
@@ -111,16 +111,29 @@ class Tree:
         }, indent=2), encoding="utf-8")
         bundle = path.with_suffix(".bundle")
         if sealed:
-            bundle.write_text(json.dumps({
-                "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
-                "messageSignature": {"signature": signature},
-            }), encoding="utf-8")
+            # A stray envelope field would make this bundle unparseable as a
+            # change-harness envelope, which is itself a refusal; the literal
+            # UNSIGNED marker is carried inside either layout.
+            if signature.strip().upper() == "UNSIGNED":
+                bundle.write_text(json.dumps({
+                    "messageSignature": {"signature": signature},
+                }), encoding="utf-8")
+            else:
+                bundle.write_text(json.dumps({
+                    "mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json",
+                    "messageSignature": {"signature": signature},
+                }), encoding="utf-8")
         return self
+
+    def policy_bytes(self, name: str = "root/lightweight-policy.json") -> bytes:
+        return (self.root / name).read_bytes()
 
     def recovery(self, outgoing: str, incoming: str, *,
                  last_seen: str | None = "abc123",
                  schema: str = re_est.RECOVERY_SCHEMA,
                  kind: str = "lost-key",
+                 policy_digest: str | None = None,
+                 signature_digest: str | None = None,
                  reason: str = "the private half was never generated") -> "Tree":
         payload = {
             "schema": schema,
@@ -133,9 +146,47 @@ class Tree:
         }
         if last_seen is not None:
             payload["outgoing"]["last_seen_ref"] = last_seen
+        if policy_digest is not None:
+            payload["policy_digest"] = policy_digest
+        if signature_digest is not None:
+            payload["signature_digest"] = signature_digest
         (self.root / "root" / "recovery.json").write_text(
             json.dumps(payload, indent=2), encoding="utf-8")
         return self
+
+
+def token_verifier(accepted: bytes | None = None):
+    """A verifier for a recovery's two signatures, keyed by the bytes signed.
+
+    ``accepted`` is the exact byte string the (simulated) outgoing root signed.
+    A call with those bytes and any signature verifies; a call with any other
+    bytes does not. That models a second, unrelated key: it is real evidence
+    that a verifier was consulted and *which* bytes it was shown.
+    """
+
+    def verify(payload: bytes, signature: str) -> bool:
+        return accepted is not None and payload == accepted and bool(signature)
+
+    return verify
+
+
+def recovery_envelope(document: bytes, signature: str = "RECOVERY-SIG") -> dict:
+    """The sidecar an outgoing root publishes beside `recovery.json`."""
+
+    return {
+        "schema": re_est.RECOVERY_SIGNATURE_SCHEMA,
+        "document": "recovery.json",
+        "key_id": "adopter-root-2026-12",
+        "fingerprint": root_sign.document_fingerprint(document),
+        "signature": signature,
+    }
+
+
+def recovery_commitment(declaration: dict) -> bytes:
+    """The bytes the incoming root signs and the outgoing signature binds."""
+
+    return json.dumps(declaration, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False).encode("utf-8")
 
 
 def make_bundle() -> dict:

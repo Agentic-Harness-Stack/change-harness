@@ -14,6 +14,8 @@ not the design in the header of the module.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -27,6 +29,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from change_harness import root_establishment as re_est  # noqa: E402
+from change_harness.root_establishment import _policy_digest, _recovery_signing_body  # noqa: E402
 
 from helpers import (  # noqa: E402
     FP_OLD,
@@ -35,6 +38,9 @@ from helpers import (  # noqa: E402
     _OTHER_FP,
     _OTHER_PEM,
     _REAL_FP,
+    recovery_commitment,
+    recovery_envelope,
+    token_verifier,
 )
 
 
@@ -76,31 +82,209 @@ class EstablishmentTestCase(unittest.TestCase):
     # -- recovery -----------------------------------------------------------
 
     def test_declared_recovery_is_admitted(self) -> None:
-        """A real retirement: a different key, and a declaration saying so."""
+        """A real retirement: a different key, a declaration saying so, and the
+        outgoing root's signature over the policy it is retiring from."""
+
         base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
         head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)
-        head.recovery(_REAL_FP, _OTHER_FP)
+        head_tree = head
+        base_policy_bytes = (base.root / "root" / "lightweight-policy.json").read_bytes()
+
+        def recovery(*args, **kwargs):
+            kwargs["policy_digest"] = _policy_digest(base.root / "root" / "lightweight-policy.json")
+            made = Tree.recovery(head_tree, *args, **kwargs)
+            declaration = json.loads(
+                (made.root / "root" / "recovery.json").read_text(encoding="utf-8"))
+            declaration["signature_digest"] = hashlib.sha256(
+                _recovery_signing_body(declaration)).hexdigest()
+            signed_document = _recovery_signing_body(declaration)
+            (made.root / "root" / "recovery.json").write_text(
+                json.dumps(declaration, indent=2), encoding="utf-8")
+            (made.root / "root" / "recovery.sig").write_text(
+                json.dumps(recovery_envelope(signed_document)), encoding="utf-8")
+            return made, signed_document
+
+        head, signed_document = recovery(_REAL_FP, _OTHER_FP)
+        policy_bytes = (head.root / "root" / "lightweight-policy.json").read_bytes()
+
+        def verifier_for(path):
+            # The outgoing root signs this recovery's commitment; the incoming
+            # key signs the new policy. A token verifier that accepts only
+            # those bytes models a real deployment that held the old key.
+            return lambda payload, signature: bool(signature) and (
+                payload == signed_document or payload == policy_bytes)
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
-            "root/recovery.json"])
+            "root/recovery.json", "root/recovery.sig"],
+            outgoing_verifier_for=verifier_for)
 
         self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)
         self.assertTrue(verdict.admitted)
+        self.assertNotEqual(policy_bytes, base_policy_bytes)
+
+    def test_recovery_signed_only_by_the_incoming_key_is_refused(self) -> None:
+        """The whole hole: a fresh key repoints the root and signs everything.
+
+        New Ed25519-style key in trustees.public.pem, trustees.yaml and policy
+        repointed, old bundle untouched, a valid-looking recovery.json. Every
+        check except "was this signed by the key being retired" passes. An
+        authority that always refuses is supplied to prove the answer does not
+        come from a login.
+        """
+
+        base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)
+        head.recovery(_REAL_FP, _OTHER_FP)
+
+        called = []
+
+        def authority(_actor):
+            called.append(_actor)
+            return False
+
+        verdict = re_est.classify_for_actor(
+            base.root, head.root,
+            ["root/trustees.yaml", "root/trustees.public.pem",
+             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
+             "root/recovery.json"],
+            "outsider", authority)
+
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+        self.assertEqual(called, [], "a recovery must not consult the actor")
+
+        # And a verifier that only accepts bytes nobody signed cannot rescue it.
+        verdict = re_est.classify(
+            base.root, head.root,
+            ["root/trustees.yaml", "root/trustees.public.pem",
+             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
+             "root/recovery.json"],
+            outgoing_verifier_for=lambda path: token_verifier(b"someone else's policy"))
+        self.assertFalse(verdict.admitted, verdict.reason)
 
     def test_recovery_that_reinstalls_the_same_key_is_not_a_recovery(self) -> None:
         """Declaring a retirement of the key you are installing means nothing."""
         base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
         head = self.tree("head").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
-        head.recovery(_REAL_FP, _REAL_FP)
+        base_policy_bytes = (base.root / "root" / "lightweight-policy.json").read_bytes()
+        head_tree = head
+        head.recovery(_REAL_FP, _REAL_FP,
+                      policy_digest=_policy_digest(base.root / "root" / "lightweight-policy.json"),
+                      signature_digest="0" * 64)
+        declaration = json.loads(
+            (head.root / "root" / "recovery.json").read_text(encoding="utf-8"))
+        # A same-key change is a no-op, not a retirement: a signature that
+        # proves nothing gets refused (recovery.sig on the allowlist is checked
+        # harder than an ordinary file), so leave it out.
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
-            "root/recovery.json"])
+            "root/recovery.json"],
+            outgoing_verifier_for=lambda path: (
+                lambda payload, signature: bool(signature) and payload in (
+                    base_policy_bytes, (head.root / "root" / "lightweight-policy.json").read_bytes(),
+                    recovery_commitment(declaration))))
 
         self.assertEqual(verdict.kind, re_est.NO_OP, verdict.reason)
+
+    def test_a_root_swap_signed_by_nobody_is_refused_end_to_end(self) -> None:
+        """The probe that reopened #579, as a test.
+
+        Attacker: a fresh key in trustees.public.pem, trustees.yaml and the
+        policy repointed at it, the old bundle untouched, and a well-formed
+        recovery.json. An authority that always refuses is supplied, to prove
+        the answer does not come from a login. Before the seal was verified,
+        this was `recovery`, admitted. It must be `tampering`.
+        """
+
+        from change_harness import verify as verify_mod
+
+        base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)
+        head.recovery(_REAL_FP, _OTHER_FP)
+
+        called: list = []
+
+        def authority(_actor):
+            called.append(_actor)
+            return False
+
+        verdict = verify_mod._establishment_verdict(
+            base_tree=base.root, head_tree=head.root, owner="outsider",
+            changed=["root/trustees.yaml", "root/trustees.public.pem",
+                     "root/lightweight-policy.json",
+                     "root/lightweight-policy.bundle", "root/recovery.json"],
+            authority=authority)
+
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+        self.assertEqual(called, [])
+
+    def test_a_seal_that_verifies_but_is_not_bound_to_the_recovery_is_refused(self) -> None:
+        """A valid old-key signature over *something else* is not a recovery.
+
+        The seal proves the key exists. The commitment is what binds it to this
+        retirement; without a signature_digest naming the commitment, an
+        attacker who copies an old signature over an unrelated document gets
+        nothing.
+        """
+
+        base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)
+        head.recovery(_REAL_FP, _OTHER_FP,
+                      policy_digest=_policy_digest(base.root / "root" / "lightweight-policy.json"))
+        (head.root / "root" / "recovery.sig").write_text(json.dumps({
+            "schema": "change-harness/root-signature/v0.1",
+            "document": "recovery.json",
+            "key_id": "adopted-root",
+            "fingerprint": "sha256:" + "0" * 64,
+            "signature": "STOLEN-SIG",
+        }), encoding="utf-8")
+
+        verdict = re_est.classify(base.root, head.root, [
+            "root/trustees.yaml", "root/trustees.public.pem",
+            "root/lightweight-policy.json", "root/lightweight-policy.bundle",
+            "root/recovery.json", "root/recovery.sig"],
+            outgoing_verifier_for=lambda path: lambda payload, signature: True)
+
+        self.assertFalse(verdict.admitted, verdict.reason)
+
+    def test_recovery_signature_outside_the_declaration_is_refused(self) -> None:
+        """A recovery.sig with nothing being retired is evidence of a dodge."""
+
+        base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        head = self.tree("head").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        (head.root / "root" / "recovery.sig").write_text(
+            json.dumps(recovery_envelope(b"whatever")), encoding="utf-8")
+
+        verdict = re_est.classify(base.root, head.root, [
+            "root/trustees.yaml", "root/lightweight-policy.json",
+            "root/lightweight-policy.bundle", "root/recovery.sig"])
+
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+        self.assertIn("recovery.sig", verdict.reason)
+
+    def test_an_unreadable_bundle_is_refused_not_guessed(self) -> None:
+        """A bundle in neither known layout refuses; it does not fail open."""
+
+        base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)
+        (head.root / "root" / "lightweight-policy.bundle").write_text(
+            json.dumps({"something": "else"}), encoding="utf-8")
+        head.recovery(_REAL_FP, _OTHER_FP,
+                      policy_digest=_policy_digest(base.root / "root" / "lightweight-policy.json"),
+                      signature_digest="0" * 64)
+
+        verdict = re_est.classify(base.root, head.root, [
+            "root/trustees.yaml", "root/trustees.public.pem",
+            "root/lightweight-policy.json", "root/lightweight-policy.bundle",
+            "root/recovery.json"],
+            outgoing_verifier_for=lambda path: lambda payload, signature: True)
+
+        self.assertFalse(verdict.admitted, verdict.reason)
 
     # -- the two regressions ------------------------------------------------
 
