@@ -702,6 +702,10 @@ def _c0_approval_errors(
         return [C0_APPROVAL_ERROR, "root approval inputs are inconsistent"]
 
     try:
+        # All three branches assign this; the missing-schema branch assigns
+        # None, so declare the Optional explicitly instead of letting the first
+        # branch narrow the variable to dict for mypy.
+        schema: dict[str, Any] | None
         if isinstance(root_approval_schema, dict):
             schema = root_approval_schema
         elif root_approval_schema_path is not None:
