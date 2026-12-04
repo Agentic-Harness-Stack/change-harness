@@ -13,8 +13,9 @@ with the CLI on your `PATH` (`pip install .`), or prefix each with
 
 ## 60 seconds: the cold receipt
 
-The checked-in receipt was signed when this directory was generated. Load the
-trusted public-key digests, then judge it:
+The checked-in receipt was generated at the `generated_at` in `digests.json`
+and its permit expired ten minutes later, so it is late by the time anyone
+reads it. Load the trusted public-key digests, then judge it:
 
 ```bash
 d() { python3 -c "import json;print(json.load(open('digests.json'))$1)"; }
@@ -24,18 +25,22 @@ S="--signature-bundle evidence.sig.json --public-key evidence.pub \
    --permit-public-key-digest $(d "['permit']['public_key_digest']")"
 C="--bundle evidence.bundle.json --permit permit.json --lightweight-policy lightweight-policy.json"
 
-ch verify $C        # INCOMPLETE, exit 3
-ch verify $C $S     # FAIL, exit 1 — every signature verified; the one error is "permit is expired"
+ch verify $C        # FAIL, exit 1 — "permit is expired"; signatures_verified: false
+ch verify $C $S     # FAIL, exit 1 — every signature verified; the one error is still "permit is expired"
 ```
 
-The first call shows the documents and the live anchor agree, but nobody has
-proved a signature. The second proves both signatures and still refuses: a
+Both calls refuse, and the second is the interesting one: both cosign
+signatures verify over the exact bytes on disk, the bundle, permit and live
+anchor agree on every bound field, and the only error left is the clock. A
 permit lives for ten minutes at most (the policy's `max_permit_ttl_seconds`),
-so a receipt left on disk for later is correctly refused for being late. That is
-the single-use, short-lived permit design, not a defect. `digests.json` records
-`generated_at`; the permit's `issued_at`/`expires_at` are inside `permit.json`.
+so a receipt left on disk for later is correctly refused for being late. That
+is the single-use, short-lived permit design, not a defect; the next section
+mints a fresh one and shows the other exit codes. (`INCOMPLETE`, exit 3, is
+what the first call returns while the permit is still inside its window: no
+error, but no signature proven.)
 
-Now break it and watch the error name the break:
+Every tamper below is judged against the expired permit, so each row's errors
+come with `permit is expired`; what the row lists is what the tamper adds:
 
 | What you change | What `ch verify` says (all `FAIL`, exit 1) |
 |---|---|
