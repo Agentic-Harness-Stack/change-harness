@@ -744,7 +744,7 @@ def classify(paths: list[str], policy: dict[str, Any]) -> dict[str, Any]:
 
     if not resolved:
         risk = default_risk
-        matched = []
+        matched: list[str] = []
     elif needs_default and default_risk not in RISK_RANK:
         # A path actually fell back to an invalid default. Surface the invalid
         # label (rather than KeyError on the rank lookup) so the caller's

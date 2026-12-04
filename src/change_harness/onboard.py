@@ -549,14 +549,16 @@ def run(
     # profile on --apply; the readiness check must wait for that rather than
     # call the file's absence a failure. Any other state still fails loudly.
     profile_stage = next((s for s in stages if s.name == "profile"), None)
-    deferred_profile = (not apply) and profile_stage is not None and (
-        profile_stage.action == "planned"
-    )
+    deferred_profile = False
+    if profile_stage is not None and not apply:
+        deferred_profile = profile_stage.action == "planned"
     # The audit stage counts the open tokens in the five live root files. A
     # filled tree reports "no placeholders remain"; a tree that never got past
     # the scaffold reports one open token per marker the template shipped.
     placeholders_stage = next((s for s in stages if s.name == "placeholders"), None)
-    placeholders_expected = bool(placeholders_stage) and placeholders_stage.action == "planned"
+    placeholders_expected = False
+    if placeholders_stage is not None:
+        placeholders_expected = placeholders_stage.action == "planned"
     try:
         readiness, failed = stage_doctor(
             root,

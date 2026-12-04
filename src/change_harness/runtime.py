@@ -103,7 +103,8 @@ def _windows_job_assign(proc: subprocess.Popen[str]) -> tuple[Any, Any] | None:
         import ctypes
         from ctypes import wintypes
 
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        # Windows-only attribute; a Linux mypy cannot see it.
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
         kernel32.CreateJobObjectW.restype = wintypes.HANDLE
         kernel32.CreateJobObjectW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p)
         kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -221,7 +222,8 @@ def _execute(
 ) -> tuple[int, str, str, bool, bool]:
     group_kwargs: dict[str, Any]
     if os.name == "nt":
-        group_kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        # Windows-only constant; a Linux mypy cannot see it.
+        group_kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}  # type: ignore[attr-defined]
     else:
         group_kwargs = {"start_new_session": True}
     proc: subprocess.Popen[str] = subprocess.Popen(

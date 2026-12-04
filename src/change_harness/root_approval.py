@@ -640,8 +640,11 @@ def inspect(
     return errors
 
 
-def read_pr_binding(path: Path) -> str | None:
+def read_pr_binding(path: Path) -> str | int | None:
     """The ``pr`` value in a binding file, or ``None`` when there is none.
+
+    A JSON integer comes back as an ``int`` and a bare number as text comes
+    back as ``str``; :func:`pr_binding_errors` accepts both and normalises.
 
     A malformed file returns its raw text so :func:`pr_binding_errors` reports
     "not a number" instead of "no PR number": the two are different and a reader
