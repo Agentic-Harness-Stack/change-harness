@@ -72,11 +72,26 @@ root 密钥，而不是一排等着批准的 PR。
 
 需要 Python 3.12+，CLI 无运行时依赖。
 
+**现在就试，无需任何配置。** 两条只读命令在任何克隆上都能运行，
+不需要凭证、App 或密钥：
+
 ```bash
 pip install .
+cd change-harness        # 或任何你想查看的仓库
+ch doctor                 # 就绪检查；PASS/WARN/FAIL，从不合并
+ch observe --repo .       # 重新计算真实代码树的风险；只读
+```
+
+`ch observe` 从第一性原理重新计算策略风险并解释结果。在本仓库上它会给出
+`BLOCKED` 和 `risk C0`：本仓库把自己的执行核心定为 C0，改动它需要走
+root 准许路径。这正是设计在起作用——红色答案也是一个答案，绝不是静默放行。
+`authorizes_merge` 永远为 `false`。
+
+**需要真正的准许控制时，再接入你的仓库：**
+
+```bash
 ch onboard --repo owner/name    # 为你的仓库规划接入
 ch onboard --repo owner/name --apply
-ch doctor                       # 只读就绪检查
 ```
 
 接入过程会引导你创建两个 GitHub App（裁决与 merger）、完成授权、并写下 root
@@ -87,8 +102,8 @@ ch doctor                       # 只读就绪检查
 随时查看决定（只读——这些命令从不授权合并）：
 
 ```bash
-ch why <decision>     # 解释一次裁决
-ch observe            # 导出仓库的裁决轨迹
+ch why <decision>            # 解释一次裁决
+ch observe --repo .          # 导出仓库的裁决轨迹
 ```
 
 ## 现状
