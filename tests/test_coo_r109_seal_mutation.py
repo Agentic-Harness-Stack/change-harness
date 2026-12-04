@@ -24,14 +24,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from change_harness import root_establishment as re_est  # noqa: E402
 from helpers import (  # noqa: E402
-    recovery_commitment, recovery_envelope, token_verifier,
-)
-from tests.test_root_establishment import (  # noqa: E402
-    _KEYS, _OTHER_FP, _OTHER_PEM, _REAL_FP, FP_OLD, Tree,
+    FP_OLD,
+    _KEYS,
+    _OTHER_FP,
+    _OTHER_PEM,
+    _REAL_FP,
+    Tree,
+    recovery_commitment,
+    recovery_envelope,
+    token_verifier,
 )
 
 ENVELOPE_BUNDLE = {

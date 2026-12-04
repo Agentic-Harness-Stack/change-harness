@@ -32,7 +32,10 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from change_harness import root_establishment as re_est  # noqa: E402
-from change_harness.root_establishment import _recovery_signing_body  # noqa: E402
+from change_harness.root_establishment import (  # noqa: E402
+    _policy_digest,
+    _recovery_signing_body,
+)
 
 from helpers import (  # noqa: E402
     FP_OLD,
@@ -46,7 +49,6 @@ from helpers import (  # noqa: E402
 import tempfile  # noqa: E402
 
 from helpers import Tree  # noqa: E402
-from test_root_establishment import _policy_digest  # noqa: E402
 
 RECOVERY_PATHS = [
     "root/trustees.yaml", "root/trustees.public.pem",
