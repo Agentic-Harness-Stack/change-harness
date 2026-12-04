@@ -602,7 +602,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
 
 
 def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
-    """ADR 0013 ?4c: the C0 approval pair, plus the trust anchors it needs.
+    """ADR 0013 §4c: the C0 approval pair, plus the trust anchors it needs.
 
     The approval is read only when the permit's ``risk_class`` is ``C0``. The
     other arguments are the trust anchors the approval is checked against: the
@@ -1217,7 +1217,7 @@ def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
     root_verify.add_argument("--cosign", default="cosign")
     root_verify.add_argument("--json", action="store_true")
 
-    # ADR 0013 ?6: the upload half. The approval pair is offered to the verdict
+    # ADR 0013 §6: the upload half. The approval pair is offered to the verdict
     # workflow through `workflow_dispatch`; the workflow mints the artifact the
     # verdict job downloads by name. There is no ref and no commit.
     root_upload = root_sub.add_parser(
@@ -1225,7 +1225,7 @@ def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
         aliases=["upload"],
         help=(
             "dispatch the verdict workflow with a signed C0 approval so its "
-            "run carries the root-approval artifact (ADR 0013 ?6)"
+            "run carries the root-approval artifact (ADR 0013 §6)"
         ),
     )
     root_upload.add_argument("--document", required=True, type=Path)
@@ -1516,7 +1516,7 @@ def _run_root_policy(args: argparse.Namespace) -> int:
 
 
 def _run_root_upload(args: argparse.Namespace) -> int:
-    """ADR 0013 ?6: offer the signed pair to the verdict workflow.
+    """ADR 0013 §6: offer the signed pair to the verdict workflow.
 
     The transport is ``gh api`` because ``gh`` is the one authenticated GitHub
     client an owner already has; the only secret it uses is that session, never a
@@ -1983,4 +1983,3 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
