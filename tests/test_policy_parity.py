@@ -88,6 +88,14 @@ class CorpusTests(unittest.TestCase):
             "c0-spec",
             "r2-scripts",
             "c0-src",
+            "c0-core-admission",
+            "c0-core-attestation",
+            "c0-core-merge-queue",
+            "c0-core-permit",
+            "c0-core-receipt",
+            "c0-core-registry",
+            "c0-core-signature",
+            "c0-core-verify",
             "rename-old-src",
         ):
             self.assertIn(expected_id, ids)
