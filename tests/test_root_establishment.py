@@ -52,7 +52,7 @@ def _fingerprint_of(pem: str) -> str:
     import base64
     import hashlib
 
-    body = "".join(l for l in pem.splitlines() if not l.startswith("-----"))
+    body = "".join(line for line in pem.splitlines() if not line.startswith("-----"))
     der = base64.b64decode(body)
     return ":".join("%02x" % b for b in hashlib.sha256(der).digest())
 
