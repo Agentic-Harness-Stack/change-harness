@@ -104,7 +104,7 @@ class Verdict:
 
 
 def _normalise(fingerprint: object) -> str | None:
-    """The 32-byte digest a fingerprint names, however it was written.
+    """The digest a fingerprint names, however it was written.
 
     A deployment may publish its root fingerprint colon separated (what
     ``scripts/root_keygen.mjs`` prints, and what ``check_lightweight_trust.py``
