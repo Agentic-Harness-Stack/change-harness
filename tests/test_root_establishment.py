@@ -118,6 +118,7 @@ class EstablishmentTestCase(unittest.TestCase):
             "root/trustees.yaml", "root/trustees.public.pem",
             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
             "root/recovery.json", "root/recovery.sig"],
+            outgoing_key=re_est.outgoing_root_key(base.root),
             outgoing_verifier_for=verifier_for)
 
         self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)

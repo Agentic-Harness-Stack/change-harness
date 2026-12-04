@@ -679,6 +679,87 @@ def outgoing_root_key(base: Path) -> Path | None:
     return key if key.is_file() else None
 
 
+def _outgoing_key_error(
+    base: Path,
+    base_fp: str,
+    outgoing_key: Path | None,
+    *,
+    verifier_supplied: bool,
+) -> str | None:
+    """Why ``outgoing_key`` is not the key ``base`` pins, or ``None``.
+
+    A recovery rests on a signature by the root being retired, so the key that
+    checks that signature has to be *the key the base tree pins*. ``classify``
+    is a module-level function anyone can call, which means "the caller passed
+    the outgoing key" is a claim, not a fact. The head's key passed here would
+    let a fresh key vouch for the very swap it is proposing: the deposit is
+    self-signed and every check downstream passes.
+
+    So the source is derived here, from ``base``, and the parameter is only
+    cross-checked against it. Three cases:
+
+    * no key argument -> allowed only when no verifier was supplied either, so
+      the existing "no verifier over the outgoing root's public key was
+      supplied" refusal is the one the caller sees. A verifier *with* no key is
+      ambiguous - which key is it bound to? - and is refused here;
+    * no key shipped by ``base`` -> refused: there is nothing to check against;
+    * a key that does not hash to ``base_fp`` -> refused: it is some other key
+      (typically the head's), and accepting it adopts its authority;
+    * the right key -> allowed, and ``base``'s own copy is what gets used.
+
+    The comparison is the SHA-256 of the PEM's DER body, the same digest
+    ``_public_key_fingerprint`` computes, so it works for any key a real tree
+    would ship. ``base_fp`` and the digest are both ``_normalise``d so a
+    colon-separated, bare-hex, or ``sha256:`` fingerprint compares equal.
+    """
+
+    if outgoing_key is None:
+        if not verifier_supplied:
+            return None
+        return ("a recovery is admitted on the outgoing root's signature, but no "
+                "key was supplied to check it")
+
+    expected_pem = base / "root" / "trustees.public.pem"
+    if not expected_pem.is_file():
+        return ("the base tree pins %s but ships no root/trustees.public.pem to "
+                "check its signature against" % base_fp[:17])
+
+    import base64
+    import binascii
+    import hashlib
+
+    def digest_of(path: Path) -> str | None:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        body = "".join(
+            line for line in text.splitlines() if not line.startswith("-----")).strip()
+        if not body:
+            return None
+        try:
+            der = base64.b64decode(body, validate=True)
+        except (binascii.Error, ValueError):
+            return None
+        return hashlib.sha256(der).hexdigest()
+
+    supplied = digest_of(outgoing_key)
+    if supplied is None:
+        return ("the outgoing key %s is not a readable PEM public key, so a "
+                "recovery cannot be checked against it" % outgoing_key.name)
+
+    expected = digest_of(expected_pem)
+    if _normalise(expected) != _normalise(base_fp):
+        return ("the base tree pins %s but ships root/trustees.public.pem as the "
+                "key %s" % (base_fp[:17], str(expected)[:17]))
+
+    if supplied != expected:
+        return ("the outgoing key supplied is %s, not the root the base tree pins "
+                "(%s); a recovery is admitted only on the retiring root's "
+                "signature" % (supplied[:17], base_fp[:17]))
+    return None
+
+
 def classify(
     base: Path,
     head: Path,
@@ -700,11 +781,14 @@ def classify(
     that have an actor; this one is the tree comparison underneath it.
 
     A recovery does have a signature to check, and it is the *outgoing* root's:
-    ``outgoing_key`` is that key (as shipped by ``base``) and
-    ``outgoing_verifier_for(path)`` builds a verifier against it. Either may be
-    absent, and then a recovery is refused rather than admitted on a string in
-    a JSON file. Genesis never reads them, so an unverifiable first ceremony is
-    still a first ceremony.
+    ``outgoing_key`` is that key and ``outgoing_verifier_for(path)`` builds a
+    verifier against it. ``outgoing_key`` is **not** trusted as named: this
+    function derives the retiring root from ``base`` and refuses a key that is
+    not that root's (see :func:`_outgoing_key_error`). A caller that passes the
+    head's key, hoping to let a fresh key sign its own swap, gets ``tampering``.
+    Either input may be absent, and then a recovery is refused rather than
+    admitted on a string in a JSON file. Genesis never reads them, so an
+    unverifiable first ceremony is still a first ceremony.
     """
 
     changed_set = _changed_set(changed)
@@ -789,8 +873,20 @@ def classify(
                        % (str(new_fp)[:17], head_fp[:17]),
                        outgoing=base_fp, incoming=head_fp)
 
+    # The key a recovery is checked against is the one *base* pins, and this
+    # function derives it rather than believing the caller. ``outgoing_key`` is
+    # only cross-checked against that derivation: a caller that supplies the
+    # head's key (or any other) is refused here, before any signature is
+    # consulted, so a fresh key cannot vouch for the swap it proposes.
+    pinned_key = _outgoing_key_error(
+        base, base_fp, outgoing_key,
+        verifier_supplied=outgoing_verifier_for is not None)
+    if pinned_key:
+        return Verdict(TAMPERING, pinned_key, outgoing=base_fp, incoming=head_fp)
+    base_key_path = base / "root" / "trustees.public.pem"
+
     problem = _consistency_error(
-        head, head_fp, trusted_key=base_policy_path, verifier_for=outgoing_verifier_for)
+        head, head_fp, trusted_key=base_key_path, verifier_for=outgoing_verifier_for)
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
@@ -801,7 +897,7 @@ def classify(
             return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
     problem = _declaration_signature_error(
-        head, declaration, base, base_policy_path,
+        head, declaration, base, base_key_path,
         outgoing_verifier_for(base_policy_path) if outgoing_verifier_for is not None else None)
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)

@@ -204,6 +204,32 @@ anyone can generate a key and sign their own policy with it. The band between
 them is the retiring root's key, which only a deployment that held it can
 use.
 
+### The retiring key is derived from the base tree, never named by the caller
+
+`classify` is a plain function, so "the caller passed the outgoing key" is a
+claim rather than a fact. If the caller named the **head's** key as the
+outgoing root, a freshly generated key would sign its own swap and every
+signature would verify: the recovery would be admitted on evidence the
+attacker produced. That is exactly the shape this document's "signature by the
+retiring key" sentence is meant to exclude, so the key cannot be an input the
+caller chooses.
+
+The rule the code enforces (`root_establishment._outgoing_key_error`): in the
+recovery branch, the key a signature is checked against is
+`root/trustees.public.pem` **as the base tree ships it**, and the caller's
+`outgoing_key` argument is only cross-checked against it - by the SHA-256 of
+its PEM body, the same digest the pinned fingerprint is. A caller that passes
+any other key, or a key that is not a readable PEM, is refused as `tampering`
+before a signature is consulted. A verifier with no key to bind it is refused
+too, because which key it is bound to is then unknown.
+
+This closes an ambiguity rather than an exploitable path: `verify.enforce`
+already passed the base tree's key, so no shipped admission was wrong. But a
+function whose safety rests on every caller passing the right value is one
+that will one day be called by someone who does not, and the sentence above
+would then be false. Pinning the source in the classifier is what makes it
+true by construction.
+
 ### What it does not do
 
 - It does not let a deployment recover without a repository owner. Recovery is
