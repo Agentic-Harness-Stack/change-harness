@@ -241,11 +241,11 @@ jobs:
           python3 --version
       - name: Install pinned cosign
         # Bound the transfer so a stalled download fails visibly instead of eating
-        # the job budget (#571). Worst case is 4 attempts x (10s connect + 120s
-        # transfer) + 3 x 5s retry delay = 535s, which leaves more than half of
-        # the 20-minute job budget for the rehearsal.
-        # the rehearsal. --retry-all-errors is deliberately not used: it needs
-        # curl >= 7.71 and an unknown option would fail this step outright.
+        # the job budget (#571). Worst case is 4 attempts x 120s + 4 x 5s retry
+        # delay = 500s: --max-time already includes the connect phase, so the 10s
+        # connect timeout cannot add to it. That leaves more than half of the
+        # 20-minute job budget for the rehearsal. --retry-all-errors is not used:
+        # it needs curl >= 7.71 and an unknown option would fail this step outright.
         run: |
           curl -fsSL --retry 3 --retry-delay 5 \
             --connect-timeout 10 --max-time 120 \

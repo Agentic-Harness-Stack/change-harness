@@ -52,10 +52,17 @@ def job_block(text: str | None = None) -> str:
 def download_step(job: str) -> str:
     """The body of the step whose name is ``STEP_NAME``, whatever quoting it uses."""
     lines = job.splitlines()
+    # A step can be switched off by `if:` above its `- name:` line. Anything inside the
+    # step is then decoration, so a bound read from a disabled step is not a bound.
+    disabled = _disabled_step_names(lines)
     start = None
     for index, line in enumerate(lines):
         match = re.fullmatch(r"(\s*)- name:\s*([\"']?)%s\2\s*" % re.escape(STEP_NAME), line)
         if match:
+            if STEP_NAME in disabled:
+                raise AssertionError(
+                    "step %r is gated off by an `if:`; its bound is not checked by CI" % STEP_NAME
+                )
             start = index
             break
     if start is None:
@@ -68,6 +75,33 @@ def download_step(job: str) -> str:
             break
         body.append(line)
     return "\n".join(body)
+
+
+def _disabled_step_names(lines: list[str]) -> set[str]:
+    """Names of steps carrying an ``if:`` anywhere above their ``run:``.
+
+    ``if:`` may sit before or after ``name:``, and comments may be interleaved; only a
+    new ``- `` list item ends a step's header, so the whole header is scanned.
+    """
+    disabled: set[str] = set()
+    name: str | None = None
+    gated = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("- "):
+            if name is not None and gated:
+                disabled.add(name)
+            name, gated = None, False
+        match = re.fullmatch(r"- name:\s*(.+?)\s*", stripped) or re.fullmatch(r"name:\s*(.+?)\s*", stripped)
+        if match and name is None:
+            name = match.group(1).strip("'\"")
+        if re.fullmatch(r"(?:- )?if:.*", stripped):
+            gated = True
+        if re.fullmatch(r"(?:- )?run:.*", stripped):
+            if name is not None and gated:
+                disabled.add(name)
+            name, gated = None, False
+    return disabled
 
 
 def curl_command(step: str) -> str:
@@ -99,14 +133,21 @@ def worst_case_seconds(command: str) -> int:
     """Longest this command may run.
 
     curl re-arms ``--max-time`` for every attempt, and ``--max-time`` itself includes
-    the connect phase, so a single attempt is bounded by max(max-time, connect-timeout)
-    and retries add their delay. With no ``--retry`` there is exactly one attempt.
+    the connect phase (measured: ``--max-time 3`` with ``--connect-timeout 60`` aborts
+    at 3.1s), so an attempt is bounded by max-time alone and retries only add delays.
+    With no ``--retry`` there is exactly one attempt.
     """
     retries = _seconds(command, "retry") or 0
     delay = _seconds(command, "retry-delay") or 0
-    per_attempt = max(_seconds(command, "max-time") or 0, _seconds(command, "connect-timeout") or 0)
     attempts = 1 + retries
-    return attempts * per_attempt + retries * delay
+    return attempts * (_seconds(command, "max-time") or 0) + attempts * delay
+
+
+# A retry budget is only a bound if it is also bounded: without --retry a stalled
+# transfer fails on the first attempt and the rehearsal never runs, and without
+# --retry-delay curl's default backoff applies with no ceiling of its own.
+SHORT_FLAGS = set("fsSL")
+REQUIRED_LONG_FLAGS = ("retry", "retry-delay", "max-time")
 
 
 class CosignDownloadIsBoundedTests(unittest.TestCase):
@@ -138,6 +179,25 @@ class CosignDownloadIsBoundedTests(unittest.TestCase):
         # --retry-all-errors needs curl >= 7.71 and this repository pins no curl
         # version; an unknown option fails the step outright instead of bounding it.
         self.assertNotIn("--retry-all-errors", self.command)
+        self.assertNotIn("--continue-at", self.command, "-C is not a bound")
+
+    def test_the_download_still_fails_loudly_on_an_http_error(self) -> None:
+        # -f turns a 404 into an exit status; without it curl writes the error page as
+        # the "binary" and only the checksum catches it, several steps later.
+        tokens = self.command.split()
+        self.assertTrue(
+            any(token.startswith("-") and not token.startswith("--") and set("fsSL") <= set(token) for token in tokens),
+            "curl lost -f/-s/-S/-L: " + self.command,
+        )
+
+    def test_every_required_flag_is_present(self) -> None:
+        for flag in REQUIRED_LONG_FLAGS:
+            self.assertIsNotNone(
+                _seconds(self.command, flag),
+                "missing --%s: a missing flag makes the bound look better than it is" % flag,
+            )
+        self.assertGreater(_seconds(self.command, "retry") or 0, 0)
+        self.assertGreater(_seconds(self.command, "retry-delay") or 0, 0)
 
 
 def _red_count(text: str) -> int:
@@ -152,6 +212,8 @@ _ASSERTIONS = (
     "test_no_option_the_runner_may_not_know",
     "test_the_step_still_verifies_the_checksum",
     "test_the_step_fetches_the_pinned_asset",
+    "test_every_required_flag_is_present",
+    "test_the_download_still_fails_loudly_on_an_http_error",
 )
 
 
@@ -201,6 +263,25 @@ class TheGuardCanFailTests(unittest.TestCase):
     def test_the_guard_goes_red_when_the_step_is_disabled(self) -> None:
         text = self._mutated("      - name: Install pinned cosign\n", "      - name: Install pinned cosign\n        if: false\n")
         self.assertGreater(_disabled_step_red(text), 0, "an `if:` on the step is invisible to the guard")
+
+    def test_the_guard_goes_red_when_the_if_precedes_the_name(self) -> None:
+        text = self._mutated("      - name: Install pinned cosign\n", "      - if: false\n        name: Install pinned cosign\n")
+        self.assertGreater(_disabled_step_red(text), 0, "an `if:` above `name:` is invisible to the guard")
+
+    def test_the_guard_goes_red_when_the_if_follows_a_comment(self) -> None:
+        text = self._mutated(
+            "      - name: Install pinned cosign\n",
+            "      # why this is here\n      - name: Install pinned cosign\n        # why this is off\n        if: false\n",
+        )
+        self.assertGreater(_disabled_step_red(text), 0, "an `if:` below a comment is invisible to the guard")
+
+    def test_removing_the_retry_budget_turns_the_guard_red(self) -> None:
+        text = self._mutated("--retry 3 --retry-delay 5 \\", "")
+        self.assertGreater(_red_count(text), 0, "a download with no retries left the guard green")
+
+    def test_removing_only_the_retry_delay_turns_the_guard_red(self) -> None:
+        text = self._mutated("--retry-delay 5 \\", "")
+        self.assertGreater(_red_count(text), 0, "a retry budget with no delay left the guard green")
 
 
 class TheGuardIsNotFragileTests(unittest.TestCase):
@@ -254,8 +335,11 @@ def _mutant_red(old: str, new: str) -> int:
 
 def _disabled_step_red(text: str) -> int:
     """A step gated off by ``if:`` still parses; the guard must say it is not running."""
-    step = download_step(job_block(text))
-    return 1 if "if:" in step.splitlines()[1] else 0
+    try:
+        download_step(job_block(text))
+    except AssertionError:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
