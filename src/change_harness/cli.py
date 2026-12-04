@@ -647,7 +647,9 @@ def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             "the actor entitled to install a root, as established by the caller "
             "from a token - never from a commit message or a document field. "
-            "Absent, the establishment path declines to judge"
+            "This is only asking whether this login MAY act on --repository; "
+            "it does not prove the login is who pushed. Absent, the "
+            "establishment path declines to judge"
         ),
     )
     parser.add_argument(
