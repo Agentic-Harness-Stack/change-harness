@@ -804,6 +804,7 @@ jobs:
             --policy "$POLICY_FILE" \
             --test-evidence "$RUNNER_TEMP/trusted-tests/trusted-tests.json" \
             --hidden-tests "$RUNNER_TEMP/hidden-tests/hidden-tests.json" \
+            --cosign /tmp/cosign \
             --out-evidence "$RUNNER_TEMP/evidence.json" \
             --out-report "$RUNNER_TEMP/report.json" \
             "${REPORT_ARGS[@]}"
