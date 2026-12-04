@@ -890,12 +890,6 @@ def classify(
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
-        problem = _consistency_error(head, head_fp, require_seal=True,
-                                     verify_seal=False,
-                                     verifier_for=outgoing_verifier_for)
-        if problem:
-            return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
-
     problem = _declaration_signature_error(
         head, declaration, base, base_key_path,
         outgoing_verifier_for(base_policy_path) if outgoing_verifier_for is not None else None)
