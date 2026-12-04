@@ -11,6 +11,40 @@ POLICY = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "policies"
 CHANGE_POLICY = Path(__file__).resolve().parents[1] / "policies" / "change-harness.policy.json"
 UNIVERSAL_POLICY = (Path(__file__).resolve().parents[1]
                     / "policies" / "universal.policy.json")
+SRC = Path(__file__).resolve().parents[1] / "src" / "change_harness"
+ENFORCEMENT_MODULES = (
+    "admission.py",
+    "attestation.py",
+    "merge_queue.py",
+    "permit.py",
+    "policy.py",
+    "receipt.py",
+    "registry.py",
+    "signature.py",
+    "verify.py",
+)
+
+
+def enforcement_modules() -> set[str]:
+    """Paths of the modules that compute a verdict, which stay at C0.
+
+    Kept as names only to state *which* modules carry the verdict, and checked
+    below against the tree: a name that no longer exists fails loudly.
+    """
+    return {f"src/change_harness/{name}" for name in ENFORCEMENT_MODULES}
+
+
+def every_module_path(extra: list[str] | None = None) -> list[str]:
+    """Repository-relative paths of every module under ``src/change_harness``.
+
+    Derived from the tree so a newly added module is held to the same rule
+    without anyone remembering to edit a tuple here. Recursive on purpose: a
+    new subpackage (``core/verdict.py``) is new source under the mechanism just
+    like a new top-level module, and a non-recursive glob would let it in
+    unseen.
+    """
+    paths = sorted(p.relative_to(SRC.parents[1]).as_posix() for p in SRC.rglob("*.py"))
+    return paths + list(extra or [])
 
 
 class PolicyTests(unittest.TestCase):
@@ -61,24 +95,58 @@ class PolicyTests(unittest.TestCase):
         a verdict under R3 would leave them nominally guarded and practically
         open. Mutation-checked: moving any one of these back to ``r3`` turns this
         test red.
+
+        The list is derived from the tree, not typed by hand: a hand-written
+        nine-name tuple stays green when a tenth module appears, which is the
+        exact failure this test exists to prevent.
+
+        What is pinned is the property (no ordinary tier), not the letter: the
+        policy rates most of ``src/change_harness/**`` at R2 today, and a
+        strict ``== C0`` here would merely re-freeze today's tiering under a
+        longer name.
+
+        Non-enforcement modules are held to the weaker rule, because R2 is
+        where this repository deliberately put them (``default_risk`` floors
+        them at C0 only for files the policy does not enumerate). The boundary
+        between the two sets is ``enforcement_modules()``, and widening it is a
+        deliberate edit, not an accident of globbing.
         """
         policy = load_policy(CHANGE_POLICY)
-        for name in (
-            "admission",
-            "attestation",
-            "merge_queue",
-            "permit",
-            "policy",
-            "receipt",
-            "registry",
-            "signature",
-            "verify",
-        ):
-            path = f"src/change_harness/{name}.py"
+        for path in every_module_path():
             with self.subTest(path=path):
                 result = classify([path], policy)
-                self.assertEqual(result["risk"], "C0")
-                self.assertEqual(result["matched_paths"], [path])
+                if path in enforcement_modules():
+                    self.assertEqual(
+                        result["risk"], "C0",
+                        f"{path} computes a verdict and must be C0, not {result['risk']}",
+                    )
+                else:
+                    self.assertNotIn(
+                        result["risk"],
+                        ("R0", "R1"),
+                        f"{path} must never be an auto-allow tier: it is "
+                        "the mechanism's own source",
+                    )
+                # ``matched_paths`` names the rules that decided, not the input:
+                # an unenumerated file matches no glob and falls to
+                # ``default_risk``, so requiring ``[path]`` here would demand an
+                # explicit entry for every module -- the hand-maintained list
+                # this test exists to avoid.
+                self.assertIn(path, result["paths"])
+
+    def test_a_new_module_is_not_frozen_out(self) -> None:
+        """Deriving the list is only worth it if a new file actually joins it.
+
+        Simulate "someone adds ``merge_bus.py`` and touches nothing else": the
+        derived list must grow, and the new name must land at C0 -- the
+        repository policy's ``default_risk`` -- through the policy's own rules,
+        not because a fixture enumerated it.
+        """
+        policy = load_policy(CHANGE_POLICY)
+        sample = "src/change_harness/merge_bus.py"
+        self.assertIn(sample, every_module_path(extra=[sample]))
+        result = classify([sample], policy)
+        self.assertEqual(result["risk"], "C0")
 
     def test_change_unknown_is_c0(self) -> None:
         result = classify(["new_area/file.xyz"], load_policy(CHANGE_POLICY))

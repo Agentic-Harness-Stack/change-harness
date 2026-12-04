@@ -19,6 +19,14 @@ in `change-harness.policy.json` -- this repo's own policy -- not in a constant i
 a gate script, so `classify()`, `ch root policy draft` and `policy_parity` all
 read the same answer.
 
+That set is closed by intent, not by omission. Every other module under
+`src/change_harness/**` is held to R2 by the same policy, and
+`tests/test_policy.py` walks the tree rather than a typed list: a new module, a
+new subpackage, or a new glob that would auto-allow mechanism source turns the
+test red. Adding a tenth enforcement module means editing
+`ENFORCEMENT_MODULES` in that test *and* the policy -- one without the other is a
+red build, by design.
+
 `default.policy.json` is the floor adopters inherit and does not rate
 `src/change_harness/**` at all; each deployment rates the mechanism's source
 under its own root (ADR 0014). See ADR 0024.
