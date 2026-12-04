@@ -5,12 +5,17 @@
 This directory is C0: edit it through the root/policy ceremony, not as ordinary
 cleanup.
 
-| File | Owner |
+| File | What it is |
 |---|---|
-| `change-harness.policy.json` | This repository's own admission policy. |
-| `default.policy.json` | Baseline adopter policy. |
-| `zeren.policy.json` | Zeren adopter example. |
+| `change-harness.policy.json` | This repository's **own** self-restraint. Not a base for consumers: an overlay that `extends` it inherits this tree's opinions (`.kilo/settings.json`, `Makefile` at R2). |
+| `universal.policy.json` | The floor consumers `extends`. Additive C0 entries that a descendant cannot remove or demote; `default_risk: C0`. |
+| `default.policy.json` | An adopter-oriented tiering (`src/**` R2, `tests/**` R1, `deploy/**` R3, agent configuration and build files C0, `autonomy: L5`). |
 | `parity/cases.json` | Golden classification cases for Python and any future policy implementation. |
+
+Which name an overlay should `extends`, and how a lowering value is held at the
+floor, is documented for adopters in `../docs/operations/consumer-root.md`
+("The risk-policy overlay"). The empty-`risk_policy` fallback in the reusable
+workflows still points at this repository's own policy; see #573.
 
 Profiles in `../profiles/` are **verification** profiles (phases and cadences),
 not path-risk policies. Run the parity corpus with:
