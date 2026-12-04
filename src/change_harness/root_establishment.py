@@ -134,6 +134,26 @@ def _normalise(fingerprint: object) -> str | None:
     return stripped or None
 
 
+def _changed_set(changed: Iterable[str]) -> set[str]:
+    """Normalise the pull request's file list to POSIX paths without ``./``.
+
+    ``git diff --name-only`` prints ``./root/...`` when it is run with a path
+    argument and ``root/...`` when it is run at the repository root; both name
+    the same place. The allowlist is written the second way, so a leading
+    ``./`` compared literally would turn a legitimate establishment into a
+    NOT_ESTABLISHMENT on an argument-format accident.
+    """
+
+    paths: set[str] = set()
+    for path in changed:
+        text = str(path).replace("\\", "/")
+        while text.startswith("./"):
+            text = text[2:]
+        if text:
+            paths.add(text)
+    return paths
+
+
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
         value = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -323,7 +343,7 @@ def classify(
     that have an actor; this one is the tree comparison underneath it.
     """
 
-    changed_set = {str(path) for path in changed}
+    changed_set = _changed_set(changed)
 
     outside = sorted(changed_set - ESTABLISHMENT_PATHS)
     if outside:
@@ -343,7 +363,7 @@ def classify(
         if incoming is None:
             return Verdict(TAMPERING,
                            "no root/trustees.yaml in the tree being installed")
-        problem = _consistency_error(head, incoming)
+        problem = _consistency_error(head, incoming, require_seal=False)
         if problem:
             return Verdict(TAMPERING, problem)
         return Verdict(GENESIS,
@@ -443,7 +463,12 @@ def _declaration_error(
     return None
 
 
-def _consistency_error(tree: Path, fingerprint: str) -> str | None:
+def _consistency_error(
+    tree: Path,
+    fingerprint: str,
+    *,
+    require_seal: bool = True,
+) -> str | None:
     """The incoming identity must agree with itself, and be sealed.
 
     These two checks are what no existing gate performs, and their absence is
@@ -470,7 +495,12 @@ def _consistency_error(tree: Path, fingerprint: str) -> str | None:
             return ("%s names the root %s, but trustees.yaml names %s"
                     % (name, str(named)[:17], fingerprint[:17]))
         sealed, why = _is_sealed(tree, policy)
-        if not sealed:
+        if not sealed and require_seal:
+            return why
+        if not sealed and policy.with_suffix(".bundle").is_file():
+            # Genesis: absence is fine, a bundle that is there and is not
+            # a signature is not. A placeholder proves nothing and invites
+            # readers to believe a key exists.
             return why
     return None
 

@@ -139,6 +139,39 @@ The gate therefore admits a recovery on these terms:
 If any of those fail, the pull request is an ordinary C0 change again and
 needs an ordinary approval.
 
+### Genesis: where the seal comes from
+
+This ADR was written for recovery, where an outgoing root exists and the
+incoming one arrives *already signed*: a deployment with a working private
+half runs the ceremony before it says the old key is gone. A first
+ceremony - genesis - has no such predecessor. The repository has never had
+a root, so there is no outgoing key to seal the first policy with, and the
+policy that installs the first root cannot be sealed by a root that does
+not yet exist.
+
+The admission rule is therefore stated once per state:
+
+| state | policy seal required at admission |
+|---|---|
+| genesis (base pins no root) | the incoming `trustees.yaml`,
+`trustees.public.pem`, and the policy `root_fingerprint` must agree; a
+`*.bundle` that is present must be a real signature, but its absence is
+allowed |
+| recovery (base pins a root) | the incoming policy must be sealed, because
+the deployment still holds the key that can produce a seal |
+
+Verified on this repository's own tree: with the seal demanded
+unconditionally, a first ceremony built from the real `root/` files fails
+with `no signature bundle beside trust-policy.json` while the identity is
+otherwise perfectly consistent. Genesis therefore calls the consistency
+check with the seal not required; it still refuses a bundle carrying the
+literal `UNSIGNED`, which is a placeholder and not an absence.
+
+The refused case is unchanged and is why this relaxation is narrow: a
+deployment that *had* a root cannot re-enter genesis by deleting it. The
+base tree's signed policy still pins the old fingerprint, so the deletion
+is `tampering`, not a first ceremony.
+
 ### What it does not do
 
 - It does not let a deployment recover without a repository owner. Recovery is

@@ -385,8 +385,12 @@ def _establishment_verdict(
     if not Path(base_tree).is_dir() or not Path(head_tree).is_dir():
         return root_establishment.Verdict(root_establishment.NOT_ESTABLISHMENT, "")
 
+    changed_paths = list(changed)
+    for removal in getattr(base_tree, "deleted", None) or ():
+        if str(removal) not in changed_paths:
+            changed_paths.append(str(removal))
     return root_establishment.classify_for_actor(
-        Path(base_tree), Path(head_tree), changed, owner, authority)
+        Path(base_tree), Path(head_tree), changed_paths, owner, authority)
 
 
 def verify_documents(

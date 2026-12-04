@@ -751,6 +751,10 @@ jobs:
       - name: Recompute trusted evidence
         env:
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
+          # Used only to ask the API whether this run's actor is the
+          # repository owner (ADR 0028). Added here rather than in a later
+          # step because ESTABLISHMENT_ARGS is built in this one.
+          GH_TOKEN: ${{ github.token }}
           RISK: ${{ needs.test.outputs.risk }}
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
@@ -874,16 +878,26 @@ jobs:
           if [ -z "$ROOT_KEY_ID" ]; then echo "root/trustees.yaml has no key_id for the first trustee; refusing" >&2; exit 1; fi
           # ADR 0028: who may install a root without a root's signature.
           #
-          # ESTABLISHMENT_OWNER is the runner's authenticated view of the actor.
-          # It is never copied out of the diff: if a pull request could name its
-          # own owner, the path would admit whoever typed the right string, which
-          # is exactly what it exists to prevent.
+          # The actor is github.actor - who triggered this run - and that alone
+          # entitles nobody: for a pull request from a fork it is an outside
+          # contributor. It is only the question. `--repository` names the
+          # repository the question is asked about, and `--gate-token` (this
+          # job's token) is what asks GitHub whether that actor may act on it.
+          # Only admin/maintain count; a missing token, a network failure, or
+          # an unknown role is a refusal, never an admission. Neither value is
+          # read from the diff, and the token is passed as an argument, never
+          # echoed and never written to the evidence.
           ESTABLISHMENT_OWNER="${{ github.actor }}"
-          # Best effort. Absent the checkout the classifier receives a path that
-          # does not exist, declines to judge, and C0 changes keep failing.
-          ESTABLISHMENT_HEAD_DIR="_head"
-          if [ ! -d "$ESTABLISHMENT_HEAD_DIR" ]; then
-            echo "::warning::head-tree checkout unavailable; the root establishment path declines to judge and C0 changes keep failing as before"
+          # The head tree is a second checkout of the SAME repository, reached
+          # through PR_HEAD_SHA, which "Resolve PR authorization" read from the
+          # API and matched against the subject evidence before this step runs.
+          ESTABLISHMENT_HEAD_DIR="$RUNNER_TEMP/head"
+          if [ ! -f "$ESTABLISHMENT_HEAD_DIR/root/trustees.yaml" ] && [ ! -f "$ESTABLISHMENT_HEAD_DIR/root/trust-policy.json" ]; then
+            echo "::warning::head-tree checkout unavailable at $ESTABLISHMENT_HEAD_DIR; the root establishment path declines to judge and C0 changes keep failing as before"
+          fi
+          ESTABLISHMENT_ARGS=(--establishment-owner "$ESTABLISHMENT_OWNER" --repository "${{ github.repository }}" --head-tree "$ESTABLISHMENT_HEAD_DIR")
+          if [ -n "$GH_TOKEN" ]; then
+            ESTABLISHMENT_ARGS+=(--gate-token "$GH_TOKEN")
           fi
           POLICY_EPOCH=$(jq -r '.epoch' root/lightweight-policy.json)
           export PYTHONPATH=.change-harness/src
@@ -909,14 +923,14 @@ jobs:
             "${APP_ARGS[@]}"
           COSIGN_PASSWORD="$PERMIT_PASSWORD" /tmp/cosign sign-blob --key "$RUNNER_TEMP/permit.key" --bundle "$RUNNER_TEMP/permit.bundle" --signing-config "$RUNNER_TEMP/signing-config.json" "$RUNNER_TEMP/permit.json"
           if python3 -m change_harness.cli consume --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --request-id "$GITHUB_RUN_ID" --ledger-dir "$RUNNER_TEMP/ledger" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml \
-              --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" --establishment-owner "$ESTABLISHMENT_OWNER" --head-tree "$ESTABLISHMENT_HEAD_DIR" \
+              --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" "${ESTABLISHMENT_ARGS[@]}" \
               --base-tree . --root-approval-policy root/risk-policy.overlay.json --root-approval-schema .change-harness/spec/v0.1/root-approval.schema.json --root-approval-pr "$PR"; then
             python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --ledger-dir "$RUNNER_TEMP/ledger" --request-id "$GITHUB_RUN_ID" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" \
-              --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" --establishment-owner "$ESTABLISHMENT_OWNER" --head-tree "$ESTABLISHMENT_HEAD_DIR" \
+              --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" "${ESTABLISHMENT_ARGS[@]}" \
               --base-tree . --root-approval-policy root/risk-policy.overlay.json --root-approval-schema .change-harness/spec/v0.1/root-approval.schema.json --root-approval-pr "$PR" || true
           else
             python3 -m change_harness.cli verify --bundle "$RUNNER_TEMP/evidence.json" --permit "$RUNNER_TEMP/permit.json" --signature-bundle "$RUNNER_TEMP/evidence.bundle" --public-key root/trusted-evidence.pub --public-key-digest "$EVIDENCE_DIGEST" --permit-signature-bundle "$RUNNER_TEMP/permit.bundle" --permit-public-key root/trusted-permit.pub --permit-public-key-digest "$PERMIT_DIGEST" --cosign /tmp/cosign --lightweight-policy root/lightweight-policy.json --expected-workflow-path .github/workflows/change-harness-verdict.yml --report-out "$RUNNER_TEMP/report.json" \
-              --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" --establishment-owner "$ESTABLISHMENT_OWNER" --head-tree "$ESTABLISHMENT_HEAD_DIR" \
+              --root-approval "$RUNNER_TEMP/root-approval/root-approval.json" --root-approval-bundle "$RUNNER_TEMP/root-approval/root-approval.json.bundle" --root-key-id "$ROOT_KEY_ID" "${ESTABLISHMENT_ARGS[@]}" \
               --base-tree . --root-approval-policy root/risk-policy.overlay.json --root-approval-schema .change-harness/spec/v0.1/root-approval.schema.json --root-approval-pr "$PR" || true
           fi
       - name: Publish App-owned verdict
@@ -1056,14 +1070,21 @@ jobs:
         # ADR 0028: the establishment classifier compares the base tree against the
         # head tree. Reading only the base tree cannot detect a removal - the
         # deleted file is still there on the side being read - so this checkout is
-        # a precondition, not a convenience. If it fails, --head-tree points at
-        # nothing, the classifier declines to judge, and every C0 change keeps
-        # failing exactly as it does today.
+        # a precondition, not a convenience.
+        #
+        # This is a whole repository tree, so it must not land inside the base
+        # tree. `path: _head` would put it at `./_head` within the base checkout,
+        # next to that checkout's `.change-harness`, and any relative --head-tree
+        # would then be resolved against whatever process cwd the step happens to
+        # have. `runner.temp` is outside the workspace and its absolute path is
+        # what --head-tree is given; nothing depends on the working directory.
+        # If the checkout fails, --head-tree points at nothing, the classifier
+        # declines to judge, and C0 keeps failing as today.
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ env.PR_HEAD_SHA }}
-          path: _head
+          path: ${{ runner.temp }}/head
           fetch-depth: 1
           persist-credentials: false
       - name: Install pinned cosign

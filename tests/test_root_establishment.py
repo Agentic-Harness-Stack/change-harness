@@ -181,7 +181,18 @@ class EstablishmentTestCase(unittest.TestCase):
 
     # -- internal consistency and the seal ----------------------------------
 
-    def test_unsealed_policy_is_refused(self) -> None:
+    def test_genesis_may_install_a_policy_that_cannot_yet_be_sealed(
+            self) -> None:
+        """The first ceremony has no key to sign with, and that is the point.
+
+        This case used to demand TAMPERING for an unsealed incoming policy on
+        an empty base - the same demand a recovery makes. For genesis that
+        demand cannot be met: the key that would seal the policy is the key
+        being installed. Verified on this repository's own tree, the old
+        rule refused a real first ceremony with "no signature bundle beside
+        trust-policy.json" while the tree was otherwise consistent.
+        """
+
         base = self.tree("base")
         (base.root / "root").mkdir(parents=True, exist_ok=True)
         head = self.tree("head").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(
@@ -191,7 +202,64 @@ class EstablishmentTestCase(unittest.TestCase):
             "root/trustees.yaml", "root/trustees.public.pem",
             "root/lightweight-policy.json"])
 
+        self.assertEqual(verdict.kind, re_est.GENESIS, verdict.reason)
+        self.assertTrue(verdict.admitted)
+
+    def test_genesis_still_needs_the_identity_to_agree(self) -> None:
+        """Relaxing the seal must not relax consistency.
+
+        Same unsealed genesis as above, but the policy names a different root
+        than trustees.yaml. The bundle requirement is gone; the check that
+        makes the ceremony a ceremony is not.
+        """
+
+        base = self.tree("base")
+        (base.root / "root").mkdir(parents=True, exist_ok=True)
+        head = self.tree("head").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(
+            _OTHER_FP, sealed=False)
+
+        verdict = re_est.classify(base.root, head.root, [
+            "root/trustees.yaml", "root/trustees.public.pem",
+            "root/lightweight-policy.json"])
+
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+
+    def test_recovery_still_requires_a_sealed_policy(self) -> None:
+        """A deployment that had a root can still sign.
+
+        An unsealed recovery claims a retirement it cannot confirm with the
+        key it is retiring.
+        """
+
+        base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(
+            _OTHER_FP, sealed=False)
+        head.recovery(_REAL_FP, _OTHER_FP)
+
+        verdict = re_est.classify(base.root, head.root, [
+            "root/trustees.yaml", "root/trustees.public.pem",
+            "root/lightweight-policy.json", "root/recovery.json"])
+
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+        self.assertIn("not sealed", verdict.reason)
+
+    def test_a_dot_slash_prefix_is_the_same_path(self) -> None:
+        """`git diff --name-only ./root` prints `./root/...`.
+
+        The allowlist is written without it; comparing the two literally turns
+        a legitimate ceremony into NOT_ESTABLISHMENT on an argument format.
+        """
+
+        base = self.tree("base")
+        (base.root / "root").mkdir(parents=True, exist_ok=True)
+        head = self.tree("head").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+
+        verdict = re_est.classify(base.root, head.root, [
+            "./root/trustees.yaml", "./root/trustees.public.pem",
+            "./root/lightweight-policy.json",
+            "./root/lightweight-policy.bundle"])
+
+        self.assertEqual(verdict.kind, re_est.GENESIS, verdict.reason)
 
     def test_literal_unsigned_seal_is_refused(self) -> None:
         base = self.tree("base")
