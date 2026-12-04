@@ -80,11 +80,27 @@ root can authorize. Agents cannot edit the rules that judge them.
 
 Requires Python 3.12+. The CLI has no runtime dependencies.
 
+**Try it now, no setup.** Two read-only commands work on any clone with no
+credentials, apps, or keys:
+
 ```bash
 pip install .
+cd change-harness        # or any repository you want to look at
+ch doctor                 # readiness check; PASS/WARN/FAIL, never merges
+ch observe --repo .       # recompute the risk of a real tree; read-only
+```
+
+`ch observe` recomputes policy risk from first principles and explains the
+result. On this repository it reports `BLOCKED` with `risk C0`: this
+repository rates its own enforcement core as C0, so a change to it needs the
+root approval path. That is the design working — a red answer is an answer,
+never a silent pass. `authorizes_merge` is always `false`.
+
+**Set up your repository** when you want real admission:
+
+```bash
 ch onboard --repo owner/name    # plan the setup for your repository
 ch onboard --repo owner/name --apply
-ch doctor                       # read-only readiness check
 ```
 
 Developers running the full test suite should install the test extras instead:
@@ -100,8 +116,8 @@ there is nothing to approve per PR. See
 Inspect decisions any time (read-only — these never authorize a merge):
 
 ```bash
-ch why <decision>     # explain one decision
-ch observe            # export the repository's decision trail
+ch why <decision>            # explain one decision
+ch observe --repo .          # export the repository's decision trail
 ```
 
 ## Status

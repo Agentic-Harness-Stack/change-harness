@@ -1596,9 +1596,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SystemExit as exc:
         # A usage error already printed the complaint. Add one complete,
         # executable command so the reader does not have to assemble the
-        # flags from --help or from a design document.
+        # flags from --help or from a design document. verify-profile is the
+        # most common entry point, so a top-level mistake (no subcommand
+        # recognised) and a verify-profile mistake both get its full example.
+        # Any other recognised subcommand gets a generic pointer instead, so
+        # `ch observe` is never told to run verify-profile.
         if exc.code not in (0, None):
-            print(f"try: {VERIFY_PROFILE_EXAMPLE}", file=sys.stderr)
+            words = list(sys.argv[1:] if argv is None else argv)
+            subcommands = next(
+                (
+                    set(action.choices)
+                    for action in parser._actions
+                    if isinstance(action, argparse._SubParsersAction)
+                ),
+                set(),
+            )
+            if "verify-profile" in words or not subcommands.intersection(words):
+                print(f"try: {VERIFY_PROFILE_EXAMPLE}", file=sys.stderr)
+            else:
+                print("try: ch <command> --help", file=sys.stderr)
         raise
     if args.command == "verify-profile" and args.out is None:
         args.out = Path(DEFAULT_REPORT_PATH)
