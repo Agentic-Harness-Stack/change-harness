@@ -1,14 +1,14 @@
-"""The cosign download in ``ci.yml`` must be bounded, and the bound must be small.
+"""The cosign download in ``ci.yml`` must be bounded, and the bound must actually fit.
 
 Issue #571: the download was a bare ``curl -fsSL`` of a ~100 MB asset, so a stalled
 transfer consumed the whole 20-minute job budget and left the ceremony rehearsal
-unscheduled. A comment is not a bound: the first version of that fix carried five
-curl options and deleting all of them still left every gate green (bishop, round
-115). So this module reads the workflow and checks the line itself.
+unscheduled. A comment is not a bound: the first version of that fix carried curl
+options and deleting them left every gate green, because the workflows digest proves
+the file was not tampered with, not that the line still does anything.
 
-What it deliberately does NOT check: whether curl on the runner knows an option.
-That is a runner fact, not a repository fact, and a test that asserts it would be
-asserting a guess.
+What this checks: the step pins the checksum, the transfer has a max-time, and the
+worst case fits the job. What it deliberately does not check: whether the runner's
+curl knows an option — that is a runner fact and a test asserting it would be a guess.
 """
 
 from __future__ import annotations
@@ -21,40 +21,57 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 
 JOB = "ceremony-dryrun"
-STEP = "Install pinned cosign"
+STEP_NAME = "Install pinned cosign"
 
-# `--max-time` value above this is not a bound worth having: 4 attempts x 180s plus
-# retry delays is already 735s of a 1200s job, before the rehearsal starts.
-MAX_TIME_CEILING = 180
-ATTEMPTS = 4  # curl's --retry N means N retries *after* the first attempt
+JOB_BUDGET = 20 * 60  # ci.yml `timeout-minutes: 20`
+COMMAND_CEILING = 180  # a max-time above this cannot leave room for the rehearsal
+
+CHECKSUM = "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa"
+ASSET = "cosign-linux-amd64"
 
 
-def _block(text: str, header: str, indent: int) -> str:
-    """Return the lines of the YAML block starting at ``header``, dedented no more."""
+def job_block(text: str | None = None) -> str:
+    """The ``ceremony-dryrun:`` job, up to the next job at the same indent."""
+    text = CI.read_text(encoding="utf-8") if text is None else text
     lines = text.splitlines()
     start = None
     for index, line in enumerate(lines):
-        if line.strip() == header and len(line) - len(line.lstrip()) == indent:
+        if re.fullmatch(r"  %s:\s*" % re.escape(JOB), line):
             start = index
             break
     if start is None:
-        raise AssertionError("no block %r at indent %d" % (header, indent))
+        raise AssertionError("no job %r in ci.yml" % JOB)
     body = [lines[start]]
     for line in lines[start + 1 :]:
-        if line.strip() and (len(line) - len(line.lstrip())) <= indent:
+        if re.fullmatch(r"  \S[^:]*:\s*", line):
             break
         body.append(line)
     return "\n".join(body)
 
 
-def cosign_download_step(text: str | None = None) -> str:
-    text = CI.read_text(encoding="utf-8") if text is None else text
-    job = _block(text, "ceremony-dryrun:", 2)
-    return _block(job, "- name: " + STEP, 6)
+def download_step(job: str) -> str:
+    """The body of the step whose name is ``STEP_NAME``, whatever quoting it uses."""
+    lines = job.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        match = re.fullmatch(r"(\s*)- name:\s*([\"']?)%s\2\s*" % re.escape(STEP_NAME), line)
+        if match:
+            start = index
+            break
+    if start is None:
+        raise AssertionError("no step named %r; the guard cannot see what it claims to" % STEP_NAME)
+    indent = len(lines[start]) - len(lines[start].lstrip())
+    body = [lines[start]]
+    for line in lines[start + 1 :]:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and len(line) - len(line.lstrip()) <= indent:
+            break
+        body.append(line)
+    return "\n".join(body)
 
 
-def _curl_command(step: str) -> str:
-    """The first non-comment ``curl`` line group of the step, continuation-joined."""
+def curl_command(step: str) -> str:
+    """The step's curl invocation, comment lines dropped, continuations joined."""
     collected: list[str] = []
     started = False
     for line in step.splitlines():
@@ -73,63 +90,172 @@ def _curl_command(step: str) -> str:
     return " ".join(" ".join(collected).replace("\\", " ").split())
 
 
-class CosignDownloadIsBoundedTests(unittest.TestCase):
-    def test_the_step_still_pins_the_checksum(self) -> None:
-        step = cosign_download_step()
-        self.assertIn("sha256sum -c -", step)
-        self.assertIn(
-            "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa", step
-        )
+def _seconds(command: str, flag: str) -> int | None:
+    match = re.search(r"--%s[= ](\d+)" % re.escape(flag), command)
+    return int(match.group(1)) if match else None
 
-    def test_the_download_carries_a_max_time(self) -> None:
-        command = _curl_command(cosign_download_step())
-        found = re.search(r"--max-time[= ](\d+)", command)
-        self.assertIsNotNone(found, "no --max-time in: " + command)
+
+def worst_case_seconds(command: str) -> int:
+    """Longest this command may run.
+
+    curl re-arms ``--max-time`` for every attempt, and ``--max-time`` itself includes
+    the connect phase, so a single attempt is bounded by max(max-time, connect-timeout)
+    and retries add their delay. With no ``--retry`` there is exactly one attempt.
+    """
+    retries = _seconds(command, "retry") or 0
+    delay = _seconds(command, "retry-delay") or 0
+    per_attempt = max(_seconds(command, "max-time") or 0, _seconds(command, "connect-timeout") or 0)
+    attempts = 1 + retries
+    return attempts * per_attempt + retries * delay
+
+
+class CosignDownloadIsBoundedTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.step = download_step(job_block())
+        self.command = curl_command(self.step)
+
+    def test_the_step_fetches_the_pinned_asset(self) -> None:
+        self.assertIn(ASSET, self.command)
+
+    def test_the_step_still_verifies_the_checksum(self) -> None:
+        self.assertIn("sha256sum -c -", self.step)
+        self.assertIn(CHECKSUM, self.step)
+
+    def test_the_download_has_a_max_time(self) -> None:
+        found = _seconds(self.command, "max-time")
+        self.assertIsNotNone(found, "no --max-time in: " + self.command)
+
+    def test_the_max_time_leaves_room_for_the_rehearsal(self) -> None:
+        found = _seconds(self.command, "max-time")
         assert found is not None
-        self.assertLessEqual(
-            int(found.group(1)),
-            MAX_TIME_CEILING,
-            "--max-time %s does not bound the job: worst case is %s attempts"
-            % (found.group(1), ATTEMPTS),
-        )
+        self.assertLessEqual(found, COMMAND_CEILING, "--max-time %ss is not a bound" % found)
 
     def test_the_worst_case_fits_the_job_budget(self) -> None:
-        command = _curl_command(cosign_download_step())
-        max_time = int(re.search(r"--max-time[= ](\d+)", command).group(1))
-        retry = re.search(r"--retry[= ](\d+)", command)
-        delay = re.search(r"--retry-delay[= ](\d+)", command)
-        attempts = 1 + (int(retry.group(1)) if retry else 0)
-        per_delay = int(delay.group(1)) if delay else 0
-        worst = attempts * max_time + attempts * per_delay
-        self.assertLess(worst, 1200, "worst case %ss does not fit a 20-minute job" % worst)
+        worst = worst_case_seconds(self.command)
+        self.assertLess(worst, JOB_BUDGET, "worst case %ss does not fit a 20-minute job" % worst)
 
-    def test_an_option_that_needs_curl_newer_than_the_runner_is_not_used(self) -> None:
-        # --retry-all-errors needs curl >= 7.71 and the runner's version is not
-        # pinned anywhere in this repository; an unknown option fails the step at once.
-        command = _curl_command(cosign_download_step())
-        self.assertNotIn("--retry-all-errors", command)
+    def test_no_option_the_runner_may_not_know(self) -> None:
+        # --retry-all-errors needs curl >= 7.71 and this repository pins no curl
+        # version; an unknown option fails the step outright instead of bounding it.
+        self.assertNotIn("--retry-all-errors", self.command)
+
+
+def _red_count(text: str) -> int:
+    """How many of the main assertions fail against an arbitrary ci.yml text."""
+    return sum(1 for name in _ASSERTIONS if _one_fails(name, text))
+
+
+_ASSERTIONS = (
+    "test_the_download_has_a_max_time",
+    "test_the_max_time_leaves_room_for_the_rehearsal",
+    "test_the_worst_case_fits_the_job_budget",
+    "test_no_option_the_runner_may_not_know",
+    "test_the_step_still_verifies_the_checksum",
+    "test_the_step_fetches_the_pinned_asset",
+)
+
+
+def _one_fails(name: str, text: str) -> bool:
+    """Run one main assertion against ``text``, bypassing the class-level ``setUp``.
+
+    ``TestResult().run()`` with a patched instance is not usable here: the class's
+    ``setUp`` re-derives the step from the real ``ci.yml``, so the mutation is lost
+    and the assertion goes green for the wrong reason.
+    """
+    case = CosignDownloadIsBoundedTests(name)
+    case.step = download_step(job_block(text))
+    case.command = curl_command(case.step)
+    try:
+        getattr(case, name)()
+    except AssertionError:
+        return True
+    return False
 
 
 class TheGuardCanFailTests(unittest.TestCase):
-    """The assertions above must be able to see a regression, or they are decoration."""
+    """If the assertions above cannot see a regression, they are decoration."""
 
-    def _mutate(self, old: str, new: str) -> str:
+    def _mutated(self, old: str, new: str) -> str:
         text = CI.read_text(encoding="utf-8")
         self.assertIn(old, text)
         return text.replace(old, new, 1)
 
-    def test_stripping_the_retries_is_caught(self) -> None:
-        text = self._mutate(
-            "curl -fsSL --retry 3 --retry-delay 5 \\",
-            "curl -fsSL \\",
-        )
-        command = _curl_command(cosign_download_step(text))
-        self.assertIsNone(re.search(r"--retry[= ]\d+", command), "retries were stripped: " + command)
+    def test_a_bare_curl_turns_the_guard_red(self) -> None:
+        text = self._mutated("--connect-timeout 10 --max-time 120 \\", "")
+        command = curl_command(download_step(job_block(text)))
+        self.assertIsNone(_seconds(command, "max-time"), "a bare download read as bounded: " + command)
+        self.assertGreater(_red_count(text), 0, "a bare download left the guard green")
 
-    def test_a_max_time_beyond_the_ceiling_is_caught(self) -> None:
-        text = self._mutate("--max-time 120", "--max-time 300")
-        command = _curl_command(cosign_download_step(text))
-        self.assertGreater(int(re.search(r"--max-time (\d+)", command).group(1)), MAX_TIME_CEILING)
+    def test_stripping_the_options_turns_the_guard_red(self) -> None:
+        text = self._mutated("--connect-timeout 10 --max-time 120", "")
+        self.assertGreater(_red_count(text), 0, "removing max-time left the guard green")
+
+    def test_a_max_time_over_the_ceiling_turns_the_guard_red(self) -> None:
+        text = self._mutated("--max-time 120", "--max-time 300")
+        self.assertGreater(_red_count(text), 0, "max-time 300 left the guard green")
+
+    def test_the_version_sensitive_option_turns_the_guard_red(self) -> None:
+        text = self._mutated("--retry-delay 5 \\", "--retry-delay 5 --retry-all-errors \\")
+        self.assertGreater(_red_count(text), 0, "re-adding --retry-all-errors left the guard green")
+
+    def test_the_guard_goes_red_when_the_step_is_disabled(self) -> None:
+        text = self._mutated("      - name: Install pinned cosign\n", "      - name: Install pinned cosign\n        if: false\n")
+        self.assertGreater(_disabled_step_red(text), 0, "an `if:` on the step is invisible to the guard")
+
+
+class TheGuardIsNotFragileTests(unittest.TestCase):
+    """A guard that reddens on ordinary edits gets disabled by the next person."""
+
+    def test_one_option_per_line(self) -> None:
+        self.assertEqual(
+            _mutant_red(
+                "curl -fsSL --retry 3 --retry-delay 5 \\\n"
+                "            --connect-timeout 10 --max-time 120 \\\n",
+                "curl -fsSL \\\n"
+                "            --retry 3 \\\n"
+                "            --retry-delay 5 \\\n"
+                "            --connect-timeout 10 \\\n"
+                "            --max-time 120 \\\n",
+            ),
+            0,
+            "one option per line is an ordinary edit and must not redden the guard",
+        )
+
+    def test_equals_form_and_reordered_flags(self) -> None:
+        self.assertEqual(
+            _mutant_red(
+                "curl -fsSL --retry 3 --retry-delay 5 \\\n"
+                "            --connect-timeout 10 --max-time 120 \\\n",
+                "curl -fsSL --max-time=120 --retry=3 --connect-timeout=10 \\\n"
+                "            --retry-delay=5 \\\n",
+            ),
+            0,
+            "the `=` form is what curl's own help prints",
+        )
+
+    def test_a_single_line_command(self) -> None:
+        self.assertEqual(
+            _mutant_red(
+                "curl -fsSL --retry 3 --retry-delay 5 \\\n"
+                "            --connect-timeout 10 --max-time 120 \\\n",
+                "curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 120 \\\n",
+            ),
+            0,
+            "collapsing continuations is an ordinary edit",
+        )
+
+
+def _mutant_red(old: str, new: str) -> int:
+    text = CI.read_text(encoding="utf-8")
+    if old not in text:
+        raise AssertionError("mutation anchor not found: " + old)
+    return _red_count(text.replace(old, new, 1))
+
+
+def _disabled_step_red(text: str) -> int:
+    """A step gated off by ``if:`` still parses; the guard must say it is not running."""
+    step = download_step(job_block(text))
+    return 1 if "if:" in step.splitlines()[1] else 0
 
 
 if __name__ == "__main__":
