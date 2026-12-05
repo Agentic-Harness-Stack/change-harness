@@ -8,6 +8,13 @@ refused ("evidence script succeeded but the report is not a success"). Zeren
 #271 measured it at change-harness 7b27f62 (verdict run 47039011450): raw
 evidence PASS, trusted tests 1131/1131, hidden tests 9/9, then this refusal.
 
+The rejection path used to exit 0, so the *next* step signed a file a rejection
+never produces and died with "open ...: no such file or directory" - the real
+reason never reached the PR (#612, Zeren #291). The gate now exits 1 and names
+``report.json``'s errors; a separate always-run step publishes the report that
+the failing run still has on disk. The two rejection cases below encode the new
+contract: a reason on stderr, and no claim of success.
+
 These tests run the step's own status gate, extracted from the workflow text,
 under the four states the script can leave behind.
 """
@@ -70,9 +77,11 @@ class EvidenceStatusGateTests(unittest.TestCase):
         self.assertIn("not a success", result.stderr)
 
     def test_exit_nonzero_with_a_failure_report_publishes_it(self) -> None:
-        # The rejected path exits 0 so the Sign step signs and publishes the report.
+        # A rejection fails the step and names the reason, rather than passing 0
+        # to a signature step that would then report a missing file instead.
         result = run_gate(self.tmp, 1, '{"conclusion": "failure"}')
-        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(result.returncode, 1, msg=result.stderr)
+        self.assertIn("evidence computation was rejected", result.stderr)
 
     def test_exit_nonzero_with_a_success_report_is_refused(self) -> None:
         result = run_gate(self.tmp, 1, '{"conclusion": "success"}')
@@ -82,9 +91,11 @@ class EvidenceStatusGateTests(unittest.TestCase):
     def test_exit_nonzero_without_a_report_publishes_the_rejection(self) -> None:
         # The step before the gate already refused "no report on failure"; if a
         # report disappears between the two, the gate still must not pass it on
-        # as accepted.
+        # as accepted. It fails closed for the same reason as a rejection with a
+        # report: nothing downstream may sign a file that does not exist.
         result = run_gate(self.tmp, 1, None)
-        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(result.returncode, 1, msg=result.stderr)
+        self.assertIn("no evidence bundle was produced", result.stderr)
 
 
 if __name__ == "__main__":
