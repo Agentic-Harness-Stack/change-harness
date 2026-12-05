@@ -496,6 +496,154 @@ jobs:
           printf '%s' "$EVIDENCE_KEY" > "$RUNNER_TEMP/evidence.key"
           printf '%s' "$PERMIT_KEY" > "$RUNNER_TEMP/permit.key"
 
+      - name: Resolve admission quorum inputs
+        id: quorum-inputs
+        env:
+          SEAT_REGISTRY: ${{ vars.CHANGE_HARNESS_SEAT_REGISTRY }}
+          SEAT_REGISTRY_BUNDLE: ${{ vars.CHANGE_HARNESS_SEAT_REGISTRY_BUNDLE }}
+          SEAT_REGISTRY_PUBLIC_KEY: ${{ vars.CHANGE_HARNESS_SEAT_REGISTRY_PUBLIC_KEY }}
+          ATTESTATIONS: ${{ vars.CHANGE_HARNESS_ATTESTATIONS }}
+          QUORUM_POLICY: ${{ vars.CHANGE_HARNESS_QUORUM_POLICY }}
+          ATTESTATION_KEYS_DIR: ${{ vars.CHANGE_HARNESS_ATTESTATION_KEYS_DIR }}
+          REQUIRED_SEATS: ${{ vars.CHANGE_HARNESS_REQUIRED_SEATS }}
+          GH_TOKEN: ${{ github.token }}
+          # Same source as the evidence step below. RISK has to be here, not
+          # read later: this step is what decides whether a verdict is built.
+          RISK: ${{ needs.test.outputs.risk }}
+          # The subject the verdict binds to. Read from the API, never from
+          # the workflow_run payload: the head sha in the event is the
+          # contributor's value, and `pull/heads/<ref>` is what the server
+          # actually fetched for this run.
+          #
+          # One read feeds both check_admission_inputs.py and trusted_evidence.py,
+          # so a verdict can never be built for one subject and judged against
+          # another.
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          # R1/R2/R3 need the signed seat registry, the reviewer attestations,
+          # the quorum policy and the per-agent public keys passed to
+          # `scripts/trusted_evidence.py`. Passing all five flags is not enough:
+          # `--seat-registry` without its detached bundle, trusted public key
+          # and pinned key digest refuses, and `--attestations` without
+          # `--attestation-public-keys-dir` refuses. So "the wiring exists" is
+          # these six values together, and the earlier all-or-nothing test lives
+          # in this step rather than in six separate scripts. Each value is a
+          # repository-relative path to a file the deployment already commits;
+          # none of them carries key material.
+          case "$RISK" in
+            R1|R2|R3) ;;
+            *) exit 0 ;;
+          esac
+          # The subject, read once from the API. `pull/heads/<ref>` is the head
+          # the server fetched for this run; `^` inside a commit endpoint is its
+          # parent, which is the base the run was dispatched against. Both are
+          # facts of the run being judged, not values carried in on the event.
+          SUBJECT_HEAD=$(gh api "repos/$GITHUB_REPOSITORY/commits/pull/heads/$(printf '%s' "${PR_NUMBER}")" --jq .sha 2>/dev/null || true)
+          if [ -z "$SUBJECT_HEAD" ]; then
+            echo "cannot resolve the head for PR #${PR_NUMBER} from the API; refusing to build a verdict for an unknown subject" >&2
+            exit 1
+          fi
+          SUBJECT_BASE=$(gh api "repos/$GITHUB_REPOSITORY/commits/${SUBJECT_HEAD}^" --jq .sha 2>/dev/null || true)
+          if [ -z "$SUBJECT_BASE" ]; then
+            echo "cannot resolve the merge base parent for ${SUBJECT_HEAD}; refusing" >&2
+            exit 1
+          fi
+          QUORUM_ARGS=()
+          MISSING=()
+          require() {
+            # $1 name the operator sees, $2 value, $3 flag, $4 extra path side
+            if [ -z "$2" ]; then MISSING+=("$1"); return 0; fi
+            # The last argument selects the check: a file must exist, a
+            # directory must exist (the per-agent key directory is a
+            # directory). Both are refused by name, so the operator is told
+            # which variable is wrong rather than which flag failed.
+            case "$4" in
+              path)
+                [ -f "$2" ] || {
+                  echo "admission input $1 names $2, which is not a file in this checkout; refusing" >&2
+                  exit 1
+                }
+                ;;
+              dir)
+                [ -d "$2" ] || {
+                  echo "admission input $1 names $2, which is not a directory in this checkout; refusing" >&2
+                  exit 1
+                }
+                ;;
+            esac
+            QUORUM_ARGS+=("$3" "$2")
+          }
+          require CHANGE_HARNESS_SEAT_REGISTRY "$SEAT_REGISTRY" --seat-registry path
+          require CHANGE_HARNESS_SEAT_REGISTRY_BUNDLE "$SEAT_REGISTRY_BUNDLE" --seat-registry-signature-bundle path
+          require CHANGE_HARNESS_SEAT_REGISTRY_PUBLIC_KEY "$SEAT_REGISTRY_PUBLIC_KEY" --seat-registry-public-key path
+          require CHANGE_HARNESS_ATTESTATIONS "$ATTESTATIONS" --attestations path
+          require CHANGE_HARNESS_QUORUM_POLICY "$QUORUM_POLICY" --quorum-policy path
+          require CHANGE_HARNESS_ATTESTATION_KEYS_DIR "$ATTESTATION_KEYS_DIR" --attestation-public-keys-dir dir
+          if [ -n "$SEAT_REGISTRY_PUBLIC_KEY" ]; then
+            # The public key is a committed file; its digest is the pin the
+            # registry signature verifies against. Hash the file rather than
+            # asking for a second variable that could silently disagree with
+            # the key actually checked.
+            QUORUM_ARGS+=(--seat-registry-public-key-digest "sha256:$(sha256sum "$SEAT_REGISTRY_PUBLIC_KEY" | cut -d' ' -f1)")
+          fi
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            echo "$RISK needs a signed seat registry, its bundle, its public key, the reviewer attestations, the quorum policy, and the attestation public-keys directory; missing: ${MISSING[*]}" >&2
+            echo "Set these repository variables (Settings -> Secrets and variables -> Actions -> Variables): ${MISSING[*]}. See docs/operations/r1-canary.md." >&2
+            # A quorum size is the one value with no path to check, so it is
+            # named in the same report rather than in a second run that would
+            # cost the author another round trip.
+            if [ -z "${REQUIRED_SEATS:-}" ] || [ "$REQUIRED_SEATS" -lt 1 ]; then
+              echo "Also set CHANGE_HARNESS_REQUIRED_SEATS to the integer seat count for $RISK; this workflow never invents a quorum size." >&2
+            fi
+            exit 1
+          fi
+          ADMISSION_INPUTS=""
+          if [ -f "$ATTESTATIONS" ] && grep -q '"schema": *"change-harness/admission-inputs/v0.1"' "$ATTESTATIONS"; then
+            # The value already points at a verdict produced by
+            # scripts/check_admission_inputs.py: that IS the admission-inputs
+            # verdict, so nothing is rebuilt.
+            ADMISSION_INPUTS="$ATTESTATIONS"
+          fi
+          # `trusted_evidence.py` refuses a quorum-bearing risk without
+          # --admission-inputs. When the deployment published no verdict, one is
+          # produced here from the same signed registry and attestations, with
+          # the deployment's own harness scripts. Building it in CI does not
+          # weaken anything: the registry signature, the attestation signatures
+          # and the quorum still have to verify. It is the reason an R1 PR has
+          # a path at all - the missing verdict is what blocked every non-C0 PR.
+          if [ -z "$ADMISSION_INPUTS" ]; then
+            ADMISSION_INPUTS="$RUNNER_TEMP/admission-inputs.json"
+            if [ -z "${REQUIRED_SEATS:-}" ] || [ "$REQUIRED_SEATS" -lt 1 ]; then
+              echo "$RISK has no CHANGE_HARNESS_REQUIRED_SEATS; refusing to invent a quorum size" >&2
+              exit 1
+            fi
+            python3 "$HARNESS/scripts/check_admission_inputs.py" \
+              --seat-registry "$SEAT_REGISTRY" \
+              --attestations "$ATTESTATIONS" \
+              --repo "$GITHUB_REPOSITORY" \
+              --pr "$PR_NUMBER" \
+              --base "$SUBJECT_BASE" \
+              --head "$SUBJECT_HEAD" \
+              --required-seats "$REQUIRED_SEATS" \
+              --public-key "$SEAT_REGISTRY_PUBLIC_KEY" \
+              --agent-keys-dir "$ATTESTATION_KEYS_DIR" \
+              --cosign /tmp/cosign \
+              --out "$ADMISSION_INPUTS" || ADMISSION_STATUS=$?
+            # "did not pass" (exit 1) is a rejection, not a broken workflow: the
+            # verdict file is written and trusted_evidence.py names the failing
+            # seat or signature for the author. Exit 2, or a nonzero exit with no
+            # file, is unusable input - that is a workflow error.
+            if [ "${ADMISSION_STATUS:-0}" -ne 0 ] && [ ! -f "$ADMISSION_INPUTS" ]; then
+              echo "check_admission_inputs.py failed ($ADMISSION_STATUS) and produced no verdict" >&2
+              exit 1
+            fi
+          fi
+          {
+            echo "quorum_args<<EOF"
+            printf '%s\n' "${QUORUM_ARGS[@]}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "admission_inputs=$ADMISSION_INPUTS" >> "$GITHUB_OUTPUT"
       - name: Recompute trusted evidence
         env:
           EVIDENCE_PASSWORD: ${{ secrets.CHANGE_HARNESS_EVIDENCE_PASSWORD }}
@@ -503,6 +651,14 @@ jobs:
         run: |
           set -euo pipefail
           REPORT_ARGS=()
+          # Declared for every risk: an empty array expands to nothing, so an
+          # R0/C0 run passes no admission flag at all. Declaring it only in the
+          # R1+ arm left the trusted_evidence call referencing an unset array
+          # (`set -u` aborts), and a pre-declared empty string passed
+          # `--admission-inputs ""`, which is a path, not "absent".
+          ADMISSION_ARGS=()
+          # The harness checkout this workflow already made: the identical scripts run here, so the verdict and the evidence agree byte for byte.
+          HARNESS="."
           # The approval must name the trustee's *key* id (`key_id:`), not the
           # trustee id. `key_id` is a continuation line inside the first trustee
           # block, so it is matched without the leading "- " that marks the
@@ -543,6 +699,15 @@ jobs:
                 --verification-report-public-key-digest "$EVIDENCE_DIGEST"
                 --require-verification-report-signature
               )
+              # Quorum inputs resolve in their own step so a missing one names
+              # every missing variable at once, and so a risk that does not
+              # need them never reads them. ADMISSION_ARGS is empty for a
+              # deployment with no signed registry - `trusted_evidence.py`
+              # then rejects the R1+ change instead of this workflow guessing.
+              ADMISSION_ARGS=(
+                ${{ steps.quorum-inputs.outputs.quorum_args }}
+                --admission-inputs "${{ steps.quorum-inputs.outputs.admission_inputs }}"
+              )
               ;;
             C0)
               ;;
@@ -561,6 +726,7 @@ jobs:
             --policy policies/change-harness.policy.json \
             --test-evidence "$RUNNER_TEMP/trusted-tests/trusted-tests.json" \
             --hidden-tests "$RUNNER_TEMP/hidden-tests/hidden-tests.json" \
+            "${ADMISSION_ARGS[@]}" \
             --out-evidence "$RUNNER_TEMP/evidence.json" \
             --out-report "$RUNNER_TEMP/report.json" \
             "${REPORT_ARGS[@]}" || true
