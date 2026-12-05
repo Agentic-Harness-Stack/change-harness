@@ -180,22 +180,29 @@ class WiringEvidenceTest(unittest.TestCase):
         writer makes this test red; nothing else does.
         """
 
-        text = _ledger_text(
-            {"kind": "consume", "root_key_id": "some-other-key"},
-            {"kind": "consume", "root_key_id": None},
-        )
-        result = self._verdict(text)
-        self.assertTrue(result.admitted, result.reason)
+        # Call the tree-level classifier directly so the *key* assertion is what
+        # can fail, not an earlier admission check. Through classify_for_actor a
+        # renamed key makes the gate refuse, so admission fails first and the
+        # key check is never reached - red for the wrong reason, which is worth
+        # nothing. Here a renamed key is harmless to the return value and only
+        # this assertion notices it.
+        base, head = self._keyless_trees()
+        verdict = re_est.classify(
+            base.root, head.root, CHANGED,
+            root_evidence=re_est.RootEvidence(
+                verdict="not-involved", detail="no event names this key"))
+        self.assertEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
 
-        extra = result.extra
-        self.assertIsInstance(extra, dict, "an admitted retirement must carry extra")
+        extra = verdict.extra
+        self.assertIsInstance(extra, dict, "a keyless retirement must carry extra")
         self.assertIn(
             "evidence_proves_unused", extra,
             "the gate reads this exact key; a writer that spells it differently "
-            "leaves the gate welded shut: %r" % (extra,))
+            "leaves the gate welded shut, so key-name-wrong is indistinguishable "
+            "from value-False: %r" % (extra,))
         self.assertIs(
             extra["evidence_proves_unused"], True,
-            "the gate must see a real True on the admitted path, not a default")
+            "the gate must see a real True from real evidence, not a default")
 
     def test_an_unknowable_ledger_refuses(self) -> None:
         """No event carries root_key_id: the ledger cannot say, so nobody may."""
