@@ -354,6 +354,30 @@ class RootApprovalWinsTests(unittest.TestCase):
         self.assertEqual(granted_permit["delegation"]["path"], "standing-grant")
 
 
+class NoDelegationDeclaredTests(unittest.TestCase):
+    """A policy without c0_delegation admits nothing, and says nothing new."""
+
+    def test_a_policy_without_a_delegation_refuses_and_records_nothing(self) -> None:
+        # This is the `else` arm: no policy supplied a delegation, so no grant was
+        # evaluated. The change must be refused with the unchanged sentinel, and
+        # the permit must not gain a delegation record - otherwise a later reader
+        # could mistake "never examined" for "examined and admitted".
+        errors, permit = _run(paths=["root/trustees.yaml"], policy=_policy())
+        self.assertEqual(errors[0], C0_APPROVAL_ERROR)
+        self.assertNotIn("delegation", permit)
+
+    def test_an_admitted_grant_does_record_a_delegation(self) -> None:
+        # The mirror image: when the grant does admit it, the permit must carry
+        # the record. Without both halves, neither state is pinned.
+        grant = _grant(scopes=[{"paths": ["docs/**"], "risk": "C0-scoped"}])
+        errors, permit = _run(
+            paths=["docs/design/a.md"],
+            policy=_policy(c0_delegation=_delegation(grant=grant)),
+        )
+        self.assertEqual(errors, [])
+        self.assertIsInstance(permit.get("delegation"), dict)
+
+
 class HardProtectedPathTests(unittest.TestCase):
     """The six structural barriers, independent of the grant document."""
 

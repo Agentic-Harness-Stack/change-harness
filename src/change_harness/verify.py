@@ -826,17 +826,17 @@ def verify_documents(
                         base_tree=base_tree,
                         root_approval_paths=root_approval_paths,
                     )
-                    # An empty error list is produced by two different things: a
-                    # grant that admitted the change, and a chain that never got
-                    # as far as evaluating one. ``_c0_delegation_errors`` records
-                    # the admission on the permit, so read that rather than
-                    # inferring from the list being empty - otherwise a caller
-                    # that assigns meaning to "no errors" cannot tell an
-                    # authorised C0 change from an unexamined one.
-                    admitted_by_grant = not delegation_errors and isinstance(
-                        permit.get("delegation"), dict
-                    )
+                    # ``_c0_delegation_errors`` returns empty only on admission,
+                    # and it is called only when a policy supplied a delegation.
+                    # "No policy to evaluate" is the ``else`` arm below, which sets
+                    # this False explicitly - so an empty list here is an
+                    # admission, and reading the permit on top of it would add a
+                    # condition that can never be false.
+                    admitted_by_grant = not delegation_errors
                 else:
+                    # No policy, so no grant was evaluated. Nothing admits the
+                    # change on this path; the root-approval reasons are the whole
+                    # verdict.
                     delegation_errors = []
                     admitted_by_grant = False
                 if not admitted_by_grant:
