@@ -390,6 +390,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="offline Sigstore trusted_root.json for keyless verification",
     )
     parser.add_argument("--now")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        help=(
+            "write the verdict JSON here as well as stdout; CI consumes the "
+            "file as trusted_evidence.py --admission-inputs. The exit code is "
+            "unchanged (0 pass, 1 shortfall, 2 unusable input) so a failing "
+            "verdict is still a rejection the author can read."
+        ),
+    )
     args = parser.parse_args(argv)
 
     verify_raw = cosign_verifier(args.cosign, args.public_key)
@@ -423,6 +433,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2, sort_keys=True))
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(
+            json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     return 0 if result["ok"] else 1
 
 
