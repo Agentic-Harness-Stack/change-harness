@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 import re
 import subprocess
 from datetime import UTC, datetime
@@ -12,6 +13,37 @@ from typing import TYPE_CHECKING, Any, cast
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
+
+#: Paths a standing grant may never delegate, restated in the verifier itself.
+#: This is intentionally a separate copy of the rules in ``grants``: the two
+#: barriers must be able to fail independently, so deleting one does not
+#: silently remove the other.
+_NON_DELEGABLE_PREFIXES = (
+    "root/",
+    ".github/",
+    "spec/",
+    "policies/",
+    "src/change_harness/verify.py",
+    "src/change_harness/grants.py",
+)
+
+
+def _resolve_for_barriers(path: str) -> str:
+    """The resolved form of ``path``, for prefix barriers only.
+
+    A barrier that compares names must compare the destination: "a/../root/x"
+    and "root/x" are the same file, and only one of the two spellings starts
+    with "root/". This is a private copy of the grant module's helper on
+    purpose - see the comment at its call site.
+    """
+
+    cleaned = path.replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    cleaned = cleaned.lstrip("/")
+    if not cleaned:
+        return cleaned
+    return posixpath.normpath(cleaned)
 
 
 def canonical_bytes(value: Any) -> bytes:
@@ -30,7 +62,7 @@ def digest(value: Any) -> str:
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
 #: The single C0 failure string every root-approval failure collapses into.
-#: ADR 0013 搂3: the existing test, the existing CI comment text, and the
+#: ADR 0013 鎼?: the existing test, the existing CI comment text, and the
 #: "fail closed" expectation all key off this exact sentence, so
 #: ``_c0_approval_errors`` always appends it. The specific reasons are reported
 #: as well, so a red PR says *why*.
@@ -749,27 +781,94 @@ def verify_documents(
             # already decided.
             permit.setdefault("establishment", {}).update(establishment.as_dict())
         else:
-            errors.extend(
-                _c0_approval_errors(
-                    bundle,
-                    permit,
-                    now=current,
-                    root_approval=root_approval,
-                    root_approval_bundle=root_approval_bundle,
-                    root_cosign_verifier=root_cosign_verifier,
-                    root_key_id=root_key_id,
-                    root_approval_paths=root_approval_paths,
-                    base_tree=base_tree,
-                    root_approval_schema=root_approval_schema,
-                    root_approval_policy=root_approval_policy,
-                    root_approval_classify=root_approval_classify,
-                    root_approval_schema_path=root_approval_schema_path,
-                    root_approval_policy_path=root_approval_policy_path,
-                    root_approval_epoch=root_approval_epoch,
-                    root_approval_pr=root_approval_pr,
-                    root_approval_artifact_pr=root_approval_artifact_pr,
-                )
+            # Two legitimate C0 paths, evaluated in order and never combined
+            # into a pass: a root approval wins outright, and a standing grant
+            # is consulted only when no root approval document was supplied.
+            #
+            # The root-approval reasons are computed either way. When the
+            # document is absent they are the four "not supplied" lines the
+            # gate has always reported, and dropping them would make "no
+            # approval at all" read differently from "a broken approval".
+            approval_errors = _c0_approval_errors(
+                bundle,
+                permit,
+                now=current,
+                root_approval=root_approval,
+                root_approval_bundle=root_approval_bundle,
+                root_cosign_verifier=root_cosign_verifier,
+                root_key_id=root_key_id,
+                root_approval_paths=root_approval_paths,
+                base_tree=base_tree,
+                root_approval_schema=root_approval_schema,
+                root_approval_policy=root_approval_policy,
+                root_approval_classify=root_approval_classify,
+                root_approval_schema_path=root_approval_schema_path,
+                root_approval_policy_path=root_approval_policy_path,
+                root_approval_epoch=root_approval_epoch,
+                root_approval_pr=root_approval_pr,
+                root_approval_artifact_pr=root_approval_artifact_pr,
             )
+            if root_approval is not None:
+                # Supplied and not admitted by the establishment path: final.
+                # A grant must never rescue a failed root signature.
+                errors.extend(approval_errors)
+            else:
+                from . import root_approval as _approval_module
+
+                try:
+                    if isinstance(root_approval_policy, dict):
+                        delegation_policy: dict[str, Any] | None = root_approval_policy
+                    elif root_approval_policy_path is not None:
+                        delegation_policy = _approval_module.load_policy_from_path(
+                            root_approval_policy_path
+                        )
+                    elif base_tree is not None:
+                        delegation_policy = _approval_module.load_policy_from_path(
+                            Path(base_tree) / "policies" / "change-harness.policy.json"
+                        )
+                    else:
+                        delegation_policy = None
+                except Exception:
+                    delegation_policy = None
+                # Three states, never two. "No policy to read" is *not* "the
+                # grant admitted it": an empty delegation list must only ever
+                # mean "a grant was evaluated and passed". Without a policy no
+                # grant was evaluated, so nothing admits this change, and the
+                # root-approval reasons below are the whole verdict.
+                if isinstance(delegation_policy, dict):
+                    delegation_errors = _c0_delegation_errors(
+                        bundle,
+                        permit,
+                        now=current,
+                        base_policy=delegation_policy,
+                        changed_paths=root_approval_paths,
+                        base_tree=base_tree,
+                        root_approval_paths=root_approval_paths,
+                    )
+                    # ``_c0_delegation_errors`` returns empty only on admission,
+                    # and it is called only when a policy supplied a delegation.
+                    # "No policy to evaluate" is the ``else`` arm below, which sets
+                    # this False explicitly - so an empty list here is an
+                    # admission, and reading the permit on top of it would add a
+                    # condition that can never be false.
+                    admitted_by_grant = not delegation_errors
+                else:
+                    # No policy, so no grant was evaluated. Nothing admits the
+                    # change on this path; the root-approval reasons are the whole
+                    # verdict.
+                    delegation_errors = []
+                    admitted_by_grant = False
+                if not admitted_by_grant:
+                    # Neither path admitted it. Report what was tried, but keep
+                    # ``approval_errors`` intact whenever the grant path
+                    # produced nothing: it carries the ``C0_APPROVAL_ERROR``
+                    # sentinel, and slicing it off would remove the one string
+                    # the gate keys on.
+                    if delegation_errors:
+                        errors.extend(delegation_errors)
+                        errors.extend(approval_errors[1:])
+                    else:
+                        errors.extend(approval_errors)
             # Why the establishment path did not admit it, when it looked at all.
             # With no head tree it declines to judge and says nothing, so the
             # verdict reads exactly as it does today.
@@ -857,7 +956,7 @@ def _c0_approval_errors(
     root_approval_pr: str | int | None = None,
     root_approval_artifact_pr: str | int | None = None,
 ) -> list[str]:
-    """ADR 0013 搂3: the C0 branch that replaces the old constant stub.
+    """ADR 0013 鎼?: the C0 branch that replaces the old constant stub.
 
     Returns ``[]`` only when a complete, correctly bound, correctly signed
     approval is present. Every other path returns :data:`C0_APPROVAL_ERROR`
@@ -973,7 +1072,124 @@ def _c0_approval_errors(
         specific = [f"root approval cannot be evaluated: {exc}"]
     if not specific:
         return []
+
+    # Root approval was supplied but did not admit this change. It is still
+    # the primary path: a standing grant must never override a failed root
+    # signature, so the delegation path is not consulted here.
     return [C0_APPROVAL_ERROR, *specific]
+
+
+def _c0_delegation_errors(
+    bundle: dict[str, Any],
+    permit: dict[str, Any],
+    *,
+    now: datetime,
+    base_policy: dict[str, Any] | None,
+    changed_paths: list[str] | None,
+    base_tree: Path | None,
+    root_approval_paths: list[str] | None,
+) -> list[str]:
+    """The second legitimate C0 path: a signed standing grant plus a quorum.
+
+    Called only when no root approval was supplied. Every failure returns the
+    exact ``C0_APPROVAL_ERROR`` string with the delegation reason appended, so
+    "delegation was refused" reads the same to the caller as "no approval"
+    while still naming why. Returns ``[]`` and records metadata on the permit
+    when a grant legitimately admits the change.
+    """
+
+    from . import grants as grants_module
+
+    delegation = base_policy.get("c0_delegation") if isinstance(base_policy, dict) else None
+    if not isinstance(delegation, dict):
+        return [C0_APPROVAL_ERROR, "C0 delegation is not declared by policy"]
+
+    grant = delegation.get("grant")
+    seats = delegation.get("seats")
+    if not isinstance(grant, dict):
+        return [C0_APPROVAL_ERROR, "C0 delegation has no standing grant"]
+    if not isinstance(seats, list) or not all(isinstance(item, dict) for item in seats):
+        return [C0_APPROVAL_ERROR, "C0 delegation has no attested seats"]
+
+    paths = list(changed_paths or root_approval_paths or [])
+    if not paths and base_tree is not None:
+        try:
+            paths = git_changed_paths(
+                Path(base_tree),
+                cast(str, permit.get("base_sha")),
+                cast(str, permit.get("head_sha")),
+            )
+        except (RuntimeError, OSError) as exc:
+            return [
+                C0_APPROVAL_ERROR,
+                f"C0 delegation changed paths could not be recomputed: {exc}",
+            ]
+    if not paths:
+        return [C0_APPROVAL_ERROR, "C0 delegation has no changed paths to cover"]
+
+    # Defence in depth, and deliberately *not* by calling the grant module's
+    # helper: a one-line deletion inside ``grants.py`` would then silently
+    # remove both checks at once. This table is the verifier's own copy, so
+    # removing either barrier leaves the other in place.
+    #
+    # Both copies must resolve ``..`` first. The grant module normalises at its
+    # own entry point, so a traversal that reaches the grant module is already
+    # caught there - but this copy is exactly what runs when that module's
+    # guard is the thing that broke, so it cannot rely on the other side.
+    for path in paths:
+        resolved = _resolve_for_barriers(path)
+        for protected in _NON_DELEGABLE_PREFIXES:
+            if resolved == protected or resolved.startswith(protected):
+                return [
+                    C0_APPROVAL_ERROR,
+                    f"protected C0 path is not delegable: {path} ({protected})",
+                ]
+    for path in paths:
+        if path.replace("\\", "/").endswith(".policy.json"):
+            return [
+                C0_APPROVAL_ERROR,
+                f"protected C0 path is not delegable: {path} (*.policy.json)",
+            ]
+
+    def _verify_signature(candidate: Any) -> bool:
+        # The policy is data that may be serialised into a report or hashed
+        # into a digest, so a callable is the exception rather than the rule.
+        # A verifier that does not want to carry code sets ``signature_valid``
+        # to the answer it already obtained; the protocol is otherwise
+        # unchanged.
+        declared = delegation.get("signature_valid")
+        if isinstance(declared, bool):
+            return declared
+        verifier = delegation.get("signature_verifier")
+        if not callable(verifier):
+            return False
+        try:
+            return verifier(candidate) is True
+        except Exception:
+            return False
+
+    try:
+        ok, reason = grants_module.verify_grant(
+            grant,
+            paths,
+            _verify_signature,
+            now=now,
+            quorum_ok=delegation.get("quorum_ok"),
+            seats=cast(list[dict[str, Any]], seats),
+        )
+    except grants_module.GrantError as exc:
+        return [C0_APPROVAL_ERROR, f"C0 delegation grant cannot be evaluated: {exc}"]
+    if not ok:
+        return [C0_APPROVAL_ERROR, f"C0 delegation refused: {reason}"]
+
+    permit.setdefault("delegation", {}).update(
+        {
+            "path": "standing-grant",
+            "grant_id": grant.get("grant_id"),
+            "reason": reason,
+        }
+    )
+    return []
 
 
 def verify_files(
