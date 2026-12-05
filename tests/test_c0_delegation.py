@@ -393,6 +393,43 @@ class HardProtectedPathTests(unittest.TestCase):
             self.assertEqual(errors[0], C0_APPROVAL_ERROR, path)
             self.assertIn("protected C0 path", " ".join(errors), path)
 
+    def test_a_policy_json_outside_policies_is_still_refused(self) -> None:
+        # The prefix barrier covers `policies/`; a second barrier covers any
+        # `*.policy.json` anywhere else. Without this case, deleting the second
+        # barrier left the suite green, because every existing test used a path
+        # the prefix table already caught.
+        grant = _grant(
+            scopes=[{"paths": ["**"], "risk": "C0-scoped"}],
+            forbidden_paths=[],
+        )
+        for path in (
+            "adapters/consumer.policy.json",
+            "nested/deep/thing.policy.json",
+            "change-harness.policy.json",
+        ):
+            errors, _ = _run(
+                paths=[path],
+                policy=_policy(c0_delegation=_delegation(grant=grant)),
+            )
+            self.assertEqual(errors[0], C0_APPROVAL_ERROR, path)
+            self.assertIn(".policy.json", " ".join(errors), path)
+
+    def test_the_grant_module_refuses_a_policy_json_too(self) -> None:
+        grant = _grant(
+            scopes=[{"paths": ["**"], "risk": "C0-scoped"}],
+            forbidden_paths=[],
+        )
+        ok, reason = grants_module.authorize_c0(
+            grant,
+            ["adapters/consumer.policy.json"],
+            now=NOW,
+            signature_verified=True,
+            quorum_ok=True,
+            seats=_seats(),
+        )
+        self.assertFalse(ok)
+        self.assertIn("protected C0 path", reason)
+
     def test_grant_authorize_refuses_protected_directly(self) -> None:
         grant = _grant(
             scopes=[{"paths": ["**"], "risk": "C0-scoped"}],

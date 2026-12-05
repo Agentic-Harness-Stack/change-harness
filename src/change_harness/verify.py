@@ -826,7 +826,16 @@ def verify_documents(
                         base_tree=base_tree,
                         root_approval_paths=root_approval_paths,
                     )
-                    admitted_by_grant = not delegation_errors
+                    # An empty error list is produced by two different things: a
+                    # grant that admitted the change, and a chain that never got
+                    # as far as evaluating one. ``_c0_delegation_errors`` records
+                    # the admission on the permit, so read that rather than
+                    # inferring from the list being empty - otherwise a caller
+                    # that assigns meaning to "no errors" cannot tell an
+                    # authorised C0 change from an unexamined one.
+                    admitted_by_grant = not delegation_errors and isinstance(
+                        permit.get("delegation"), dict
+                    )
                 else:
                     delegation_errors = []
                     admitted_by_grant = False
