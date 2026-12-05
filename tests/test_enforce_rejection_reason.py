@@ -25,6 +25,7 @@ has (``check_run.mjs --report``); both are asserted by ``assert_refused_with``.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -96,15 +97,49 @@ def tool_shim_dir(directory: Path, tools: dict[str, str]) -> str:
 
 
 def posix_path(path: Path) -> str:
-    """``path`` as POSIX sh must receive it: no drive colon, forward slashes.
+    """``path`` in the form this host's shell actually accepts.
 
-    The shell here is msys, so a Windows path interpolated into a command is
-    mangled by ``set -euo pipefail``-safe bashing of ``C:\\x`` into ``C:x``.
+    Two conventions exist. msys/Cygwin map ``C:\\x`` to ``/c/x``; the
+    w64devkit sh used on this development host understands ``C:/x`` and
+    rejects ``/c/x`` outright. Assuming the wrong one makes every guard that
+    *does* read a real file fail as if the file were missing - which is
+    exactly the failure this module exists to catch, so it must not be
+    hard-coded. Probe once and cache.
     """
-    text = str(path)
-    if re.match(r"^[A-Za-z]:", text):
-        return "/" + text[0].lower() + text[2:].replace("\\", "/")
-    return text.replace("\\", "/")
+    return _posix_form(str(path))
+
+
+@functools.lru_cache(maxsize=1)
+def _drive_style() -> str:
+    """'slash' for /c/x, 'native' for C:/x, decided by asking the shell."""
+    shell = bash()
+    probe = Path(tempfile.mkdtemp())
+    sample = probe / "probe.txt"
+    sample.write_text("ok", encoding="utf-8")
+    native = str(sample).replace("\\", "/")
+    slashed = "/" + native[0].lower() + native[2:]
+    for style, candidate in (("slash", slashed), ("native", native)):
+        result = subprocess.run(
+            [shell, "-c", 'cat "%s" 2>/dev/null' % candidate],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            shutil.rmtree(probe, ignore_errors=True)
+            return style
+    shutil.rmtree(probe, ignore_errors=True)
+    return "native"
+
+
+@functools.lru_cache(maxsize=256)
+def _posix_form(path_text: str) -> str:
+    text = path_text
+    if not re.match(r"^[A-Za-z]:", text):
+        return text.replace("\\", "/")
+    native = text.replace("\\", "/")
+    if _drive_style() == "native":
+        return native
+    return "/" + native[0].lower() + native[2:]
 
 
 def bash() -> str:
@@ -212,14 +247,36 @@ def _permit_guard(text: str) -> str:
         raise AssertionError("permit_issue.py runs without a success check")
     # `false` accepts arguments, so the run survives an empty array under a
     # non-bash sh just as the real permit_issue.py would under bash.
+    # Three guards in a row: permit_issue.py failed, it wrote no permit.json,
+    # and the permit signer produced an empty bundle. All three are the same
+    # contract - a step may only consume what the step before produced.
     first = text.find("\nfi\n", start) + len("\nfi\n")
     second = text.find("\nfi\n", first) + len("\nfi\n")
-    return (text[start:first] + text[first:second]).replace('"${APP_ARGS[@]}"', '"${APP_ARGS}"')
+    third = text.find("\nfi\n", second) + len("\nfi\n")
+    if third <= second:
+        raise AssertionError("the permit.bundle guard is gone from the Sign step")
+    return (text[start:third]).replace('"${APP_ARGS[@]}"', '"${APP_ARGS}"')
 
 
 def _permit_guard_shell(text: str) -> str:
     """permit_issue.py replaced by a failing stub, for dash-compatible runs."""
     return _permit_guard(text).replace("python3 .change-harness/scripts/permit_issue.py", "false")
+
+
+def _permit_guard_passing(text: str) -> str:
+    """permit_issue.py replaced by a stub that succeeds, so later guards run.
+
+    `true` ignores the continuation arguments, so execution reaches the
+    permit.json and permit.bundle checks that follow it. The cosign call that
+    writes the bundle is stubbed to `true` as well: this test decides what the
+    guard does with a bundle, not whether cosign can produce one.
+    """
+    guard = _permit_guard(text).replace("python3 .change-harness/scripts/permit_issue.py", "true")
+    return re.sub(
+        r"COSIGN_PASSWORD=\"\$PERMIT_PASSWORD\"[^\n]*sign-blob[^\n]*",
+        "true",
+        guard,
+    )
 
 
 class RejectionPathTests(unittest.TestCase):
@@ -368,6 +425,33 @@ class RejectionPathTests(unittest.TestCase):
         result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
         self.assertEqual(result.returncode, 1)
         self.assertIn("wrote no permit.json", result.stderr)
+
+    def test_an_empty_permit_bundle_is_refused(self) -> None:
+        # permit_issue.py can exit 0 having written permit.json while the
+        # cosign call that follows produces a zero-length bundle. The downstream
+        # consumer reads that bundle as a permit; an empty file is not one.
+        # This case had a production guard but no test, so removing the guard
+        # left the suite green.
+        step = _run_block("Sign, consume, verify")
+        guard = _permit_guard_passing(step).replace("$RUNNER_TEMP", self.posix_tmp)
+        (self.tmp / "permit.json").write_text('{"schema": "x"}', encoding="utf-8")
+        (self.tmp / "permit.bundle").write_text("", encoding="utf-8")
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
+        self.assertIn("permit signature bundle is missing", result.stderr)
+
+    def test_a_non_empty_permit_bundle_is_accepted(self) -> None:
+        # Guards against the test above passing for the wrong reason: a bundle
+        # with bytes in it must still get past this guard.
+        step = _run_block("Sign, consume, verify")
+        guard = _permit_guard_passing(step).replace("$RUNNER_TEMP", self.posix_tmp)
+        (self.tmp / "permit.json").write_text('{"schema": "x"}', encoding="utf-8")
+        (self.tmp / "permit.bundle").write_text("bundle-bytes", encoding="utf-8")
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        # The guard chain ends here; anything past this is cosign/cli territory
+        # and is stubbed out by _permit_guard's slice, so a clean exit means
+        # the bundle check passed.
+        self.assertNotIn("permit signature bundle is missing", result.stderr)
 
 
 class ArtifactManifestTests(unittest.TestCase):
