@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import importlib.util
 import json
@@ -678,6 +679,18 @@ def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
         help="pinned root public key (default: root/trustees.public.pem)",
     )
     parser.add_argument(
+        "--root-ledger",
+        type=Path,
+        default=None,
+        help=(
+            "local copy of the ledger's events.jsonl, used to answer whether "
+            "the root the base tree pins was ever used. Without it the ledger "
+            "is taken from --ledger-dir, then the GitHub ledger branch of "
+            "--repository; if none is readable, the establishment path treats "
+            "the ledger as absent, which refuses a keyless retirement"
+        ),
+    )
+    parser.add_argument(
         "--root-public-key-digest",
         help="trusted root public key digest (default: gates.lock schemas.public-key)",
     )
@@ -935,7 +948,79 @@ def _root_approval_inputs(
         "head_tree": args.head_tree,
         "establishment_owner": args.establishment_owner,
         "establishment_authority": _establishment_authority(args),
+        **_root_ledger_inputs(args),
     }
+
+
+def _root_ledger_inputs(args: argparse.Namespace) -> dict:
+    """The ledger text for the establishment path's evidence, or why there is none.
+
+    Only a keyless retirement consults it, and that path is C0, so this costs
+    nothing on the ordinary hot path. The sources are tried in order: an
+    explicit ``--root-ledger`` file, a ledger-dir checkout, then the GitHub
+    ledger branch. Returning both keys empty is legal and means "nobody
+    supplied a ledger", which verify turns into absent evidence and refuses -
+    the caller never gets a silent ``not-involved``.
+    """
+
+    explicit = getattr(args, "root_ledger", None)
+    if explicit is not None:
+        return _read_root_ledger(explicit, "root-ledger")
+
+    ledger_dir = getattr(args, "ledger_dir", None)
+    if ledger_dir is not None:
+        candidate = Path(ledger_dir) / "ledger" / "events.jsonl"
+        if not candidate.is_file():
+            candidate = Path(ledger_dir) / "events.jsonl"
+        if candidate.is_file():
+            return _read_root_ledger(candidate, "ledger-dir")
+
+    repository = getattr(args, "repository", None)
+    token = getattr(args, "gate_token", None) or os.environ.get("GITHUB_TOKEN")
+    if repository and token:
+        return _fetch_root_ledger(repository, token)
+    return {}
+
+
+def _read_root_ledger(path: Path, source: str) -> dict:
+    try:
+        return {"root_ledger_text": Path(path).read_text(encoding="utf-8")}
+    except OSError as exc:
+        return {"root_ledger_error": "the %s ledger is unreadable: %s" % (source, exc)}
+
+
+def _fetch_root_ledger(repository: str, token: str) -> dict:
+    """Read ``ledger/events.jsonl`` from the ``ledger`` branch, as the script does.
+
+    The same endpoint ``scripts/root_activation_evidence.py`` reads, so the
+    shipped evidence tool and this path see one ledger. Every failure is an
+    error string, never an empty document: a missing branch is "no events" only
+    if it is read as such, and it is not read as such here.
+    """
+
+    url = "https://api.github.com/repos/%s/contents/ledger/events.jsonl?ref=ledger" % repository
+    request = urllib.request.Request(url, headers={
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + token,
+        "X-GitHub-Api-Version": "2022-11-28",
+    })
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            payload = json.load(response)
+    except Exception as exc:  # noqa: BLE001 - every failure is "not read"
+        code = getattr(exc, "code", None)
+        if isinstance(code, int):
+            return {"root_ledger_error":
+                    "the ledger branch could not be read (HTTP %s)" % code}
+        return {"root_ledger_error": "the ledger could not be read: %s" % (exc,)}
+    if not isinstance(payload, dict) or not isinstance(payload.get("content"), str):
+        return {"root_ledger_error": "the ledger response is not a file object"}
+    try:
+        text = base64.b64decode(payload["content"]).decode("utf-8")
+    except (ValueError, UnicodeDecodeError) as exc:
+        return {"root_ledger_error": "the ledger content could not be decoded: %s"
+                % (exc,)}
+    return {"root_ledger_text": text}
 
 
 def _add_verify_parser(sub: argparse._SubParsersAction) -> None:

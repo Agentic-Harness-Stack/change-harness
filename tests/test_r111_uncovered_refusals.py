@@ -89,7 +89,8 @@ class TheUncoveredRefusalsBite(unittest.TestCase):
         return re_est.classify(
             base.root, head.root, RECOVERY_PATHS,
             outgoing_key=re_est.outgoing_root_key(base.root),
-            outgoing_verifier_for=verifier_for)
+            outgoing_verifier_for=verifier_for,
+            root_evidence=re_est.RootEvidence.absent())
 
     def test_the_fixture_is_admitted_as_a_control(self) -> None:
         """Without this, a refused variant proves nothing about *which* guard."""
