@@ -179,14 +179,22 @@ A ledger begins when it begins. Events recorded before it existed were never
 written, and no later record can retroactively establish that nothing happened
 then.
 
-This is not hypothetical. Zeren's ledger starts at seq 1 on 2026-11-27 with
-PR #253; the repository had merged 204 pull requests, and the root was declared
-on 2026-11-26. Every event in it predates `root_key_id`, so
-`root_authorization` returns `unknowable` - correctly:
+This is not hypothetical, and the deployed example is worth stating precisely
+because the loose version of it is wrong. Zeren's root is declared, its public
+key is present, and its policy carries a real sigstore seal - all three name
+`11:c9:af:83...`, so the root is not a placeholder. What cannot be established
+is whether that key ever *signed an approval*. Its ledger starts at seq 1 on
+2026-11-27 with PR #253, the root was declared on 2026-11-26, the repository
+had already merged pull requests before either date, and every event predates
+`root_key_id`:
 
 ```
 events 36 | carrying root_key_id 0 | root_authorization unknowable
 ```
+
+`unknowable` is the correct answer here, and it is not a defect to be fixed by
+improving the reader. The period before the ledger began was never recorded, and
+no later record can retroactively establish that nothing happened in it.
 
 **Such a deployment cannot take the keyless path. This is a property of the
 evidence, not a gap to be worked around.** The tempting workaround - read
