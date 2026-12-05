@@ -44,6 +44,11 @@ test = [
   "PyNaCl>=1.5",
   "PyYAML>=6.0",
   "ruff>=0.6",
+  # The type-clean guard in test_tooling_baseline.py must find mypy in the
+  # trusted-test deps directory on CI, just as the lint-clean guard finds ruff.
+  # Without it the guard skips on every runner and mypy regressions like #586
+  # reach main with CI green.
+  "mypy>=1.0",
 ]
 # Developer tooling is intentionally not pinned here. Use the base package plus
 # the standard-library tests, or install your own linter/type checker separately.
