@@ -91,21 +91,27 @@ ANCHOR_FILES = ("root/lightweight-policy.json", "root/trust-policy.json")
 
 @dataclass(frozen=True)
 class RootEvidence:
-    """What a ledger can say about whether a root ever authorized anything.
+    """What a ledger says about whether a root ever authorized anything.
 
-    Only ``readable and not authorized`` admits a keyless retirement. An unreadable
-    ledger proves nothing: a deleted branch and a branch with no events both read as
-    empty, so treating either as 'never used' would let anyone obtain the evidence by
-    destroying it.
+    Carries the ledger module's three-state verdict, not a boolean. The distinction is
+    the whole point: ``unknowable`` means the ledger cannot speak for this key - every
+    event predates ``root_key_id``, or the branch is gone - and it is symmetric, so it
+    cannot be read as either used or unused.
+
+    An earlier version of this class had ``readable`` and ``authorized`` booleans, and
+    the caller mapped ``unknowable`` onto ``authorized=False``. That silently turned
+    "nobody can tell" into "proof it was never used", which is precisely the collapse
+    the three-state reader was built to stop. A field that cannot express the third
+    state will eventually lose it.
     """
 
-    readable: bool
-    authorized: bool
+    verdict: str
     detail: str = ""
 
     @property
     def proves_unused(self) -> bool:
-        return self.readable and not self.authorized
+        # One value admits. Anything else, including an unrecognised string, refuses.
+        return self.verdict == "not-involved"
 
 
 GENESIS = "genesis"
