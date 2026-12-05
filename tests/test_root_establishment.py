@@ -125,6 +125,68 @@ class EstablishmentTestCase(unittest.TestCase):
         self.assertTrue(verdict.admitted)
         self.assertNotEqual(policy_bytes, base_policy_bytes)
 
+    def _compromised_recovery(self, base_epoch: int, head_epoch: int):
+        """A recovery declaring kind=compromised, with the given policy epochs."""
+
+        base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)
+
+        for tree, epoch in ((base, base_epoch), (head, head_epoch)):
+            policy_path = tree.root / "root" / "lightweight-policy.json"
+            document = json.loads(policy_path.read_text(encoding="utf-8"))
+            document["epoch"] = epoch
+            policy_path.write_text(json.dumps(document, indent=2), encoding="utf-8")
+
+        def recovery(*args, **kwargs):
+            kwargs["policy_digest"] = _policy_digest(
+                base.root / "root" / "lightweight-policy.json")
+            made = Tree.recovery(head, *args, **kwargs)
+            declaration = json.loads(
+                (made.root / "root" / "recovery.json").read_text(encoding="utf-8"))
+            declaration["kind"] = "compromised"
+            body = _recovery_signing_body(declaration)
+            declaration["signature_digest"] = hashlib.sha256(body).hexdigest()
+            (made.root / "root" / "recovery.json").write_text(
+                json.dumps(declaration, indent=2), encoding="utf-8")
+            (made.root / "root" / "recovery.sig").write_text(
+                json.dumps(recovery_envelope(body)), encoding="utf-8")
+            return made, body
+
+        made, body = recovery(_REAL_FP, _OTHER_FP)
+        policy_bytes = (made.root / "root" / "lightweight-policy.json").read_bytes()
+
+        def verifier_for(path):
+            return lambda payload, signature: bool(signature) and (
+                payload == body or payload == policy_bytes)
+
+        verdict = re_est.classify(base.root, made.root, [
+            "root/trustees.yaml", "root/trustees.public.pem",
+            "root/lightweight-policy.json", "root/lightweight-policy.bundle",
+            "root/recovery.json", "root/recovery.sig"],
+            outgoing_key=re_est.outgoing_root_key(base.root),
+            outgoing_verifier_for=verifier_for)
+        return verdict
+
+    def test_compromised_recovery_without_an_epoch_advance_is_refused(self) -> None:
+        """ADR 0028 promises a compromised recovery revokes outstanding permits.
+
+        verify.live_binding_errors enforces that by refusing permits with a stale
+        epoch, so the promise only holds if the epoch actually moves. Accepting the
+        label without the effect would leave every outstanding permit valid while
+        the declaration says the old root is compromised.
+        """
+
+        verdict = self._compromised_recovery(base_epoch=1, head_epoch=1)
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+        self.assertIn("epoch", verdict.reason)
+
+    def test_compromised_recovery_with_an_epoch_advance_is_admitted(self) -> None:
+        """The same trees, one number different: the effect makes it legitimate."""
+
+        verdict = self._compromised_recovery(base_epoch=1, head_epoch=2)
+        self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)
+        self.assertTrue(verdict.admitted)
+
     def test_declared_recovery_is_admitted_through_classify_for_actor(self) -> None:
         """The same genuine retirement, but through the entry point CI uses.
 
