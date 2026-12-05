@@ -13,6 +13,7 @@ SCRIPT = REPO / "scripts" / "check_ledger.py"
 sys.path.insert(0, str(REPO / "src"))
 
 from change_harness.ledger import check_ledger_text  # noqa: E402
+from change_harness import ledger  # noqa: E402
 
 sys.path.insert(0, str(REPO / "scripts"))
 import check_ledger  # noqa: E402
@@ -222,6 +223,64 @@ class LedgerBuilder:
         }
         event.update(extra)
         self.text += json.dumps(event) + "\n"
+
+
+class RootAuthorizationTests(unittest.TestCase):
+    """Three answers, and the third is not a failure.
+
+    An event written before root_key_id existed cannot name its authorizing root,
+    and the root-approval artifacts that could answer expired after 7 days.  So
+    'no event names this key' means two very different things depending on whether
+    any event carries the field at all, and the reader must not merge them: doing
+    so would let a deployment claim 'my root was never used' from a ledger that
+    simply cannot speak.
+    """
+
+    def build(self, *calls):
+        builder = LedgerBuilder()
+        for extra in calls:
+            builder.add("CONSUMED", **extra)
+        return ledger.parse_events(builder.text)
+
+    def test_an_event_naming_the_key_is_authorized(self) -> None:
+        events = self.build({"root_key_id": "K1"})
+        verdict, seq = ledger.root_authorization(events, "K1")
+        self.assertEqual(verdict, ledger.ROOT_AUTHORIZED)
+        self.assertEqual(seq, 1)
+
+    def test_explicit_null_means_no_root_was_involved(self) -> None:
+        events = self.build({"root_key_id": None})
+        self.assertEqual(ledger.root_authorization(events, "K1")[0],
+                         ledger.ROOT_NOT_INVOLVED)
+
+    def test_a_different_key_means_not_involved(self) -> None:
+        events = self.build({"root_key_id": "K2"})
+        self.assertEqual(ledger.root_authorization(events, "K1")[0],
+                         ledger.ROOT_NOT_INVOLVED)
+
+    def test_events_without_the_field_are_unknowable(self) -> None:
+        events = self.build({}, {})
+        verdict, seq = ledger.root_authorization(events, "K1")
+        self.assertEqual(verdict, ledger.ROOT_UNKNOWABLE)
+        self.assertIsNone(seq)
+
+    def test_an_empty_ledger_is_unknowable_not_absent(self) -> None:
+        # 'no events' cannot mean 'this root was not used'; nothing was recorded.
+        self.assertEqual(ledger.root_authorization([], "K1")[0],
+                         ledger.ROOT_UNKNOWABLE)
+
+    def test_mixed_ledger_still_answers_when_the_key_appears(self) -> None:
+        events = self.build({}, {"root_key_id": "K1"})
+        verdict, seq = ledger.root_authorization(events, "K1")
+        self.assertEqual(verdict, ledger.ROOT_AUTHORIZED)
+        self.assertEqual(seq, 2)
+
+    def test_mixed_ledger_without_the_key_is_not_involved(self) -> None:
+        # Authorization is recorded at consume time; a later consume that carries
+        # the field and names another key (or null) rules this key out.
+        events = self.build({"root_key_id": None}, {"root_key_id": "K2"})
+        self.assertEqual(ledger.root_authorization(events, "K1")[0],
+                         ledger.ROOT_NOT_INVOLVED)
 
 class LedgerIntegrityTests(unittest.TestCase):
     def test_valid_chain_passes(self) -> None:
