@@ -7,6 +7,7 @@ import io
 import contextlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -99,7 +100,7 @@ class RunProfileTests(unittest.TestCase):
 
     def test_r1_parses_junit_and_binds_test_counts(self) -> None:
         (self.root / ".junit.xml").write_text(
-            '<testsuite tests="2" failures="0" errors="0" skipped="0"></testsuite>',
+            '<testsuite tests="2" failures="0" errors="0" skipped="0"><testcase classname="tests.test_sample" name="test_one"/><testcase classname="tests.test_sample" name="test_two"/></testsuite>',
             encoding="utf-8",
         )
         self.profile.write_text(
@@ -120,7 +121,7 @@ class RunProfileTests(unittest.TestCase):
 
     def test_tests_only_writes_trusted_counts(self) -> None:
         (self.root / ".junit.xml").write_text(
-            '<testsuite tests="2" failures="0" errors="0" skipped="0"></testsuite>',
+            '<testsuite tests="2" failures="0" errors="0" skipped="0"><testcase classname="tests.test_sample" name="test_one"/><testcase classname="tests.test_sample" name="test_two"/></testsuite>',
             encoding="utf-8",
         )
         self.profile.write_text(
@@ -145,10 +146,100 @@ class RunProfileTests(unittest.TestCase):
         payload = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(payload["collected"], 2)
         self.assertEqual(payload["failed"], 0)
+        tests = payload["tests"]
+        self.assertTrue(tests["ran_on_head"])
+        self.assertTrue(tests["trusted_test_set"])
+        self.assertEqual(
+            tests["expected_ids"],
+            ["tests.test_sample.test_one", "tests.test_sample.test_two"],
+        )
+        self.assertEqual(tests["actual_ids"], tests["expected_ids"])
+        self.assertEqual(tests["missing_ids"], [])
+        self.assertEqual(tests["unexpected_ids"], [])
+        self.assertTrue(tests["expected_digest"].startswith("sha256:"))
+        self.assertEqual(tests["removed_test_ids"], [])
+        self.assertEqual(tests["weakened_test_ids"], [])
+        self.assertEqual(tests["skipped_ids"], [])
+
+    def test_tests_only_compares_base_test_ids_and_assertion_counts(self) -> None:
+        (self.root / "tests").mkdir()
+        (self.root / "tests" / "test_sample.py").write_text(
+            "def test_one():\n    assert 1 == 1\n\n"
+            "def test_two():\n    assert 1 == 1\n    assert 2 == 2\n",
+            encoding="utf-8",
+        )
+        (self.root / "make_junit.py").write_text(
+            "import ast\n"
+            "import pathlib\n"
+            "import xml.etree.ElementTree as ET\n"
+            "root = pathlib.Path(__file__).parent\n"
+            "suite = ET.Element('testsuite')\n"
+            "count = 0\n"
+            "for path in sorted((root / 'tests').glob('test_*.py')):\n"
+            "    module = path.relative_to(root).with_suffix('').as_posix().replace('/', '.')\n"
+            "    tree = ast.parse(path.read_bytes())\n"
+            "    for node in tree.body:\n"
+            "        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test_'):\n"
+            "            ET.SubElement(suite, 'testcase', classname=module, name=node.name)\n"
+            "            count += 1\n"
+            "suite.set('tests', str(count))\n"
+            "suite.set('failures', '0')\n"
+            "suite.set('errors', '0')\n"
+            "suite.set('skipped', '0')\n"
+            "ET.ElementTree(suite).write(root / '.junit.xml')\n",
+            encoding="utf-8",
+        )
+
+        def git(*args: str) -> str:
+            completed = subprocess.run(
+                ["git", "-C", str(self.root), *args],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return completed.stdout.strip()
+
+        git("init")
+        git("config", "user.name", "fixture")
+        git("config", "user.email", "fixture@example.invalid")
+        git("add", "tests/test_sample.py", "make_junit.py")
+        git("commit", "-m", "base")
+        base_sha = git("rev-parse", "HEAD")
+        (self.root / "tests" / "test_sample.py").write_text(
+            "def test_two():\n    assert 1 == 1\n",
+            encoding="utf-8",
+        )
+        git("add", "tests/test_sample.py")
+        git("commit", "-m", "head")
+        head_sha = git("rev-parse", "HEAD")
+        self.profile.write_text(
+            json.dumps(
+                profile(
+                    f'"{sys.executable}" make_junit.py',
+                    risk="tests",
+                    junit=".junit.xml",
+                )
+            ),
+            encoding="utf-8",
+        )
+        out = self.root / "trusted.json"
+        passed = run_profile_module.run_tests_only(
+            root=self.root,
+            profile_path=self.profile,
+            base=base_sha,
+            head=head_sha,
+            trusted_tests_out=out,
+            require_base=True,
+        )
+        self.assertFalse(passed)
+        payload = json.loads(out.read_text(encoding="utf-8"))
+        tests = payload["tests"]
+        self.assertEqual(tests["removed_test_ids"], ["tests.test_sample.test_one"])
+        self.assertEqual(tests["weakened_test_ids"], ["tests.test_sample.test_two"])
 
     def test_tests_only_print_summary_is_unittest_parseable(self) -> None:
         (self.root / ".junit.xml").write_text(
-            '<testsuite tests="2" failures="0" errors="0" skipped="0"></testsuite>',
+            '<testsuite tests="2" failures="0" errors="0" skipped="0"><testcase classname="tests.test_sample" name="test_one"/><testcase classname="tests.test_sample" name="test_two"/></testsuite>',
             encoding="utf-8",
         )
         self.profile.write_text(

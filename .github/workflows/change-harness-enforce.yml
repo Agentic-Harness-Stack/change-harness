@@ -806,6 +806,7 @@ jobs:
             --base "$BASE" \
             --head "$PR_HEAD_SHA" \
             --policy "$POLICY_FILE" \
+            --admission-profile "${{ inputs.profile }}" \
             --test-evidence "$RUNNER_TEMP/trusted-tests/trusted-tests.json" \
             --hidden-tests "$RUNNER_TEMP/hidden-tests/hidden-tests.json" \
             --cosign /tmp/cosign \

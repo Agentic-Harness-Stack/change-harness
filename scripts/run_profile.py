@@ -12,9 +12,12 @@ writes a merge permit.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,6 +32,7 @@ for path in (_REPO_SRC, _SCRIPTS):
         sys.path.insert(0, str(path))
 
 from change_harness.runtime import is_placeholder_command, placeholder_error
+from change_harness.test_manifest import TestManifest, manifest_digest
 from change_harness.verification import PhaseResult, load_profile, plan
 from change_harness.verification_report import REPORT_SCHEMA
 from verification_report import build_report, write_report
@@ -110,6 +114,210 @@ def _junit_counts(path: Path) -> dict[str, int]:
         "collected": tests,
         "failed": failures + errors,
         "skipped": skipped,
+    }
+
+
+_TEST_FILE = re.compile(r"(^|/)(test_[^/]*\.py|[^/]*_test\.py)$")
+_EXCLUDED_TEST_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        "venv",
+        "__pycache__",
+        "node_modules",
+        ".change-harness",
+        ".tox",
+        ".mypy_cache",
+        ".pytest_cache",
+    }
+)
+
+
+def _junit_cases(path: Path) -> list[dict[str, Any]]:
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError) as exc:
+        raise ProfileRunError(f"cannot read JUnit report: {exc}") from exc
+    cases: list[dict[str, Any]] = []
+    for case in root.iter("testcase"):
+        classname = (case.get("classname") or "").strip()
+        name = (case.get("name") or "").strip()
+        if not name:
+            continue
+        test_id = f"{classname}.{name}" if classname else name
+        tags = {child.tag for child in case}
+        cases.append(
+            {
+                "id": test_id,
+                "skipped": "skipped" in tags,
+                "failed": bool(tags & {"failure", "error"}),
+            }
+        )
+    if not cases:
+        raise ProfileRunError("JUnit report contains no testcase entries")
+    return cases
+
+
+def _junit_evidence(path: Path) -> tuple[list[str], list[str], int]:
+    cases = _junit_cases(path)
+    actual_ids = sorted({case["id"] for case in cases})
+    skipped_ids = sorted({case["id"] for case in cases if case["skipped"]})
+    failed = sum(1 for case in cases if case["failed"])
+    return actual_ids, skipped_ids, failed
+
+
+def _assertion_count(node: ast.AST) -> int:
+    count = 0
+    for child in ast.walk(node):
+        if isinstance(child, ast.Assert):
+            count += 1
+        elif isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute):
+            if child.func.attr.startswith("assert"):
+                count += 1
+    return count
+
+
+def _source_test_id(test_id: str) -> str:
+    return test_id.split("[", 1)[0]
+
+
+def _collect_test_sources(tree: Path) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for path in sorted(tree.rglob("*.py")):
+        relative = path.relative_to(tree)
+        if any(part in _EXCLUDED_TEST_DIRS for part in relative.parts):
+            continue
+        if _TEST_FILE.search(relative.as_posix()) is None:
+            continue
+        try:
+            document = ast.parse(path.read_bytes(), filename=relative.as_posix())
+        except (OSError, SyntaxError, ValueError) as exc:
+            raise ProfileRunError(
+                f"cannot read test source {relative.as_posix()}: {exc}"
+            ) from exc
+        module = relative.with_suffix("").as_posix().replace("/", ".")
+        for node in document.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if node.name.startswith("test_"):
+                    counts[f"{module}.{node.name}"] = _assertion_count(node)
+                continue
+            if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+                for item in node.body:
+                    if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        if item.name.startswith("test_"):
+                            counts[f"{module}.{node.name}.{item.name}"] = _assertion_count(
+                                item
+                            )
+    return counts
+
+
+def _git_commit_exists(root: Path, ref: str) -> bool:
+    result = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--verify", f"{ref}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def _base_test_evidence(
+    *,
+    root: Path,
+    base: str,
+    command: str,
+    junit: str,
+    timeout: int,
+) -> tuple[list[str], dict[str, int]] | None:
+    """Run the profile tests on the base commit in an isolated worktree.
+
+    The base run supplies the actual test IDs and source assertion counts the
+    head run is compared against. The worktree is temporary and removed in all
+    paths. A missing base command/report is a failure, never an empty oracle.
+    """
+
+    if not _git_commit_exists(root, base):
+        return None
+    temp = Path(tempfile.mkdtemp(prefix="change-harness-base-"))
+    worktree = temp / "repo"
+    try:
+        added = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(root),
+                "worktree",
+                "add",
+                "--detach",
+                "--force",
+                str(worktree),
+                base,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if added.returncode != 0:
+            raise ProfileRunError(f"cannot create base worktree: {added.stderr.strip()}")
+        _run_phase(command, timeout, worktree)
+        report = worktree / junit
+        if not report.is_file():
+            raise ProfileRunError(f"base tests did not produce {report}")
+        base_ids, _skipped, _failed = _junit_evidence(report)
+        return base_ids, _collect_test_sources(worktree)
+    finally:
+        subprocess.run(
+            ["git", "-C", str(root), "worktree", "remove", "--force", str(worktree)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def _trusted_test_payload(
+    *,
+    base: str,
+    head: str,
+    actual_ids: list[str],
+    skipped_ids: list[str],
+    failed: int,
+    removed: list[str],
+    weakened: list[str],
+) -> dict[str, Any]:
+    # Additions are allowed for R1. The base comparison is carried separately
+    # by removed_test_ids/weakened_test_ids; expected_ids therefore describes
+    # the trusted set the head actually ran, not the base manifest.
+    expected_ids = sorted(set(actual_ids))
+    expected_digest = manifest_digest(
+        TestManifest(
+            ids=tuple(expected_ids),
+            digest="sha256:" + "0" * 64,
+            file_count=0,
+            files=(),
+        )
+    )
+    return {
+        "base_sha": base,
+        "head_sha": head,
+        "collected": len(expected_ids),
+        "failed": failed,
+        "skipped": len(skipped_ids),
+        "tests": {
+            "actual_ids": expected_ids,
+            "collected": len(expected_ids),
+            "expected_digest": expected_digest,
+            "expected_ids": expected_ids,
+            "failed": failed,
+            "missing_ids": [],
+            "ran_on_head": True,
+            "removed_test_ids": removed,
+            "skipped": len(skipped_ids),
+            "skipped_ids": skipped_ids,
+            "trusted_test_set": True,
+            "unexpected_ids": [],
+            "weakened_test_ids": weakened,
+        },
     }
 
 
@@ -230,6 +438,7 @@ def run_tests_only(
     base: str,
     head: str,
     trusted_tests_out: Path,
+    require_base: bool = False,
 ) -> bool:
     """Run the profile tests phase and write trusted-test counts.
 
@@ -250,20 +459,56 @@ def run_tests_only(
     junit_path = root / phase.junit
     if not junit_path.is_file():
         raise ProfileRunError(f"tests phase did not produce {junit_path}")
-    counts = _junit_counts(junit_path)
-    payload = {
-        "base_sha": base,
-        "head_sha": head,
-        **counts,
-    }
+    actual_ids, skipped_ids, failed = _junit_evidence(junit_path)
+    head_counts = _collect_test_sources(root)
+    if base == head:
+        base_ids = actual_ids
+        base_counts = head_counts
+    else:
+        base_evidence = _base_test_evidence(
+            root=root,
+            base=base,
+            command=phase.command,
+            junit=phase.junit,
+            timeout=phase.timeout,
+        )
+        if base_evidence is None:
+            if require_base:
+                raise ProfileRunError(
+                    f"base commit {base} is not available for trusted-test comparison"
+                )
+            base_ids = actual_ids
+            base_counts = head_counts
+        else:
+            base_ids, base_counts = base_evidence
+    head_set = set(actual_ids)
+    removed = sorted(set(base_ids) - head_set)
+    weakened = sorted(
+        test_id
+        for test_id in base_ids
+        if test_id in head_set
+        and head_counts.get(_source_test_id(test_id), 0)
+        < base_counts.get(_source_test_id(test_id), 0)
+    )
+    payload = _trusted_test_payload(
+        base=base,
+        head=head,
+        actual_ids=actual_ids,
+        skipped_ids=skipped_ids,
+        failed=failed,
+        removed=removed,
+        weakened=weakened,
+    )
     trusted_tests_out.write_text(
         json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8"
     )
     return (
         result.passed
-        and counts["failed"] == 0
-        and counts["collected"] > 0
-        and counts["skipped"] == 0
+        and failed == 0
+        and payload["collected"] > 0
+        and not skipped_ids
+        and not removed
+        and not weakened
     )
 
 
@@ -308,12 +553,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.tests_only:
             if args.trusted_tests_out is None:
                 raise ProfileRunError("--tests-only requires --trusted-tests-out")
+            root = args.root.resolve()
             passed = run_tests_only(
-                root=args.root.resolve(),
+                root=root,
                 profile_path=args.profile,
                 base=args.base,
                 head=args.head,
                 trusted_tests_out=args.trusted_tests_out,
+                require_base=_git_commit_exists(root, args.base),
             )
             if args.print_summary:
                 _print_test_summary(args.trusted_tests_out, bool(passed))
