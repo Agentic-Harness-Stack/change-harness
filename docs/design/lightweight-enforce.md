@@ -150,6 +150,15 @@ jobs:
     # check_lightweight_trust；物化 App/签名密钥；trusted_evidence 重算；
     # sign evidence；permit_issue（epoch 与 gate digest 取自 lightweight-policy）；sign permit；
     # cli consume/verify；adjudicator App 经 check_run.mjs 发布 verdict
+    #
+    # Step contract: a step consumes only what the previous step produced.
+    # A rejected change emits no evidence.json, so sign/consume refuses and
+    # prints the reasons from report.json instead of letting cosign report a
+    # file-not-found. The same guard covers permit_issue.py failing, exiting
+    # zero without writing permit.json, and producing an empty permit.bundle.
+    # Verify failing on a rejection is expected: the merge job still runs so
+    # the App can publish the verdict, and every step that actually merges
+    # still requires verdict conclusion == success.
   merge:
     needs: verify
     environment: admission
