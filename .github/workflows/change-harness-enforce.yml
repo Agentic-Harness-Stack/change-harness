@@ -1056,6 +1056,14 @@ jobs:
             ${{ runner.temp }}/verification.bundle
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        # The merge job's authorisation is this artefact. On a rejection the
+        # steps above have already failed, so a default `success()` would skip
+        # the upload and the merge job would find nothing to read - the
+        # published rejection would never reach the check. This upload is part
+        # of publishing a rejection, so it runs exactly when the rejection
+        # publisher does. Its path list still names files a rejection does not
+        # produce, hence `if-no-files-found: warn` below rather than `error`.
+        if: always() && !cancelled()
         with:
           name: verdict-report
           path: |

@@ -263,13 +263,53 @@ def _step_env(name: str) -> str:
         if (len(line) - len(line.lstrip())) <= indent:
             break
         match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*):", line)
-        if match:
-            keys.append(match.group(1))
+        if not match:
+            continue
+        # A key with an empty value is the same as no key: GitHub resolves an
+        # unset secret to "", and check_run.mjs treats "" as missing. Asserting
+        # only on the name let ``GH_APP_ID: ""`` pass as present.
+        value = line.split(":", 1)[1].strip().strip("\"'")
+        if not value or value == "${{ }}":
+            raise AssertionError(
+                f"step {name!r} declares {match.group(1)} with an empty value; "
+                "an unset secret is indistinguishable from a missing key"
+            )
+        keys.append(match.group(1))
     return "\n".join(keys)
 
 
 def _upload_with(artifact: str, key: str) -> str | None:
     """A scalar key on the ``upload-artifact`` step that publishes ``artifact``."""
+    block = _upload_block(artifact)
+    for line in block:
+        match = re.match(rf"^\s*{re.escape(key)}:\s*(\S+)\s*$", line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _upload_setting(artifact: str, key: str) -> str | None:
+    """A step-level key (e.g. ``if``) on the upload that publishes ``artifact``.
+
+    Unlike ``_upload_with`` this matches step-level keys only: an ``if:`` nested
+    inside ``with:`` is not a condition and must not be mistaken for one.
+    """
+    block = _upload_block(artifact)
+    header = next(i for i, line in enumerate(block) if "actions/upload-artifact" in line)
+    indent = len(block[header]) - len(block[header].lstrip())
+    for line in block[header + 1 :]:
+        if not line.strip():
+            continue
+        if (len(line) - len(line.lstrip())) <= indent:
+            break
+        match = re.match(rf"^\s*{re.escape(key)}:\s*(.+?)\s*$", line)
+        if match:
+            return match.group(1).strip("\"'")
+    return None
+
+
+def _upload_block(artifact: str) -> list[str]:
+    """The lines of the ``upload-artifact`` step that publishes ``artifact``."""
     blocks: list[list[str]] = []
     current: list[str] | None = None
     for line in _workflow_text().splitlines():
@@ -283,11 +323,7 @@ def _upload_with(artifact: str, key: str) -> str | None:
             continue
         if not any(re.match(rf"^\s*name:\s*{re.escape(artifact)}\s*$", line) for line in block):
             continue
-        for line in block:
-            match = re.match(rf"^\s*{re.escape(key)}:\s*(\S+)\s*$", line)
-            if match:
-                return match.group(1)
-        return None
+        return block
     raise AssertionError(f"no upload-artifact step publishes {artifact!r}")
 
 
@@ -589,6 +625,37 @@ class ArtifactManifestTests(unittest.TestCase):
         """
         upload = _upload_with("verdict-report", "if-no-files-found")
         self.assertEqual(upload, "warn")
+
+    def test_the_verdict_upload_runs_on_a_rejection(self) -> None:
+        """A step in a job that has failed is skipped unless it says otherwise.
+
+        ``verify`` fails on a rejection before the upload. An upload without a
+        condition is implicitly ``success()``, so it would never run and the
+        merge job would find no artefact - the rejection would be published to
+        the log and nowhere else. The upload is how a rejection travels.
+        """
+        self.assertEqual(
+            _upload_setting("verdict-report", "if"), "always() && !cancelled()"
+        )
+
+    def test_the_publisher_refuses_when_the_app_key_is_absent(self) -> None:
+        """check_run.mjs exits 2 without a readable app key.
+
+        Publishing is the step's only purpose, so its absence must be named
+        here rather than surfaced as a generic exit 2 from a node script.
+        """
+        # Static, because the guard's position (before any signing call) is the
+        # fact under test and running the shell here would need bash + cosign.
+        lines = _step_lines("Explain the evidence rejection")
+        guard = [
+            i for i, line in enumerate(lines) if "adjudicator app key is missing" in line
+        ]
+        self.assertTrue(guard, "the publisher names no missing-key failure")
+        key_check = [
+            i for i, line in enumerate(lines) if "app.pem" in line and "-f" in line
+        ]
+        self.assertTrue(key_check, "the publisher never checks for app.pem")
+        self.assertLess(key_check[0], guard[0], "the check must name the failure")
 
 
 if __name__ == "__main__":
