@@ -1,0 +1,498 @@
+"""A rejected change must report *why*, not a signer's file-not-found.
+
+The enforce workflow computes evidence in one step and signs/consumes it in the
+next. A rejection only leaves ``report.json`` (the reason); ``evidence.json``
+is never written. The "Sign, consume, verify" step used to sign
+``$RUNNER_TEMP/evidence.json`` unconditionally, so the signer failed on a
+missing file and the real rejection never reached the PR.
+
+Measured on Zeren #291 (enforce run 47389860612)::
+
+    Using payload from: /home/runner/work/_temp/evidence.json
+    Error: signing /home/runner/work/_temp/evidence.json: getting payload:
+    open /home/runner/work/_temp/evidence.json: no such file or directory
+    ##[error]Process completed with exit code 1.
+
+The check the App posts is therefore red with no reason, and every consumer PR
+stays blocked. These tests run the workflow's own status gate and its pre-sign
+guard under bash, excerpted from the YAML so they cannot drift from the file
+that runs on a runner. Each excerpt runs behind ``set -euo pipefail`` exactly
+as GitHub runs a ``run:`` step.
+
+A refusal may either name the reason directly or publish the report it already
+has (``check_run.mjs --report``); both are asserted by ``assert_refused_with``.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "change-harness-enforce.yml"
+
+# The reason the evidence script writes into report.json when it rejects.
+REASON = "trusted tests collected 3 but 4 were expected"
+REJECTION_REPORT = {
+    "schema": "change-harness/verify-report/v0.1",
+    "conclusion": "failure",
+    "verdict": "FAIL",
+    "verification": {
+        "scope": "trusted-verifier",
+        "structural_ok": False,
+        "signatures_verified": False,
+        "errors": [REASON],
+    },
+    "consumption": {"checked": False, "state": "NOT_CHECKED", "consumed": False},
+    "authorizes_merge": False,
+}
+
+# Stands in for the two `jq -r` reads the workflow makes: a field lookup
+# (`.conclusion // empty`) and the rejection reasons
+# (`.verification.errors[]? // empty`). Strings print raw as real jq -r does,
+# an absent or unreachable field prints nothing, and a failed parse exits
+# non-zero. The callers decide whether that is fatal (report_conclusion is
+# read under `set -e`) or ignored (`|| true`, as around the reasons read).
+JQ_SHIM = """#!/bin/sh
+if [ "$1" = "-r" ]; then
+  python3 - "$2" "$3" <<'PY'
+import json, sys
+expr, path = sys.argv[1], sys.argv[2]
+try:
+    report = json.load(open(path, encoding="utf-8"))
+except Exception:
+    sys.exit(2)
+if expr == ".conclusion // empty":
+    value = report.get("conclusion")
+    if value is not None:
+        print(value)
+elif expr == ".verification.errors[]? // empty":
+    for error in report.get("verification", {}).get("errors") or []:
+        print(error)
+else:
+    sys.exit(f"jq shim: unsupported filter {expr!r}")
+PY
+  exit $?
+fi
+exit 1
+"""
+
+
+def tool_shim_dir(directory: Path, tools: dict[str, str]) -> str:
+    """Write executable shims into ``directory`` and return its POSIX path."""
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, body in tools.items():
+        target = directory / name
+        target.write_text(body, encoding="utf-8", newline="\n")
+        target.chmod(0o755)
+    return str(directory)
+
+
+def posix_path(path: Path) -> str:
+    """``path`` in the form this host's shell actually accepts.
+
+    Two conventions exist. msys/Cygwin map ``C:\\x`` to ``/c/x``; the
+    w64devkit sh used on this development host understands ``C:/x`` and
+    rejects ``/c/x`` outright. Assuming the wrong one makes every guard that
+    *does* read a real file fail as if the file were missing - which is
+    exactly the failure this module exists to catch, so it must not be
+    hard-coded. Probe once and cache.
+    """
+    return _posix_form(str(path))
+
+
+@functools.lru_cache(maxsize=1)
+def _drive_style() -> str:
+    """'slash' for /c/x, 'native' for C:/x, decided by asking the shell."""
+    shell = bash()
+    probe = Path(tempfile.mkdtemp())
+    sample = probe / "probe.txt"
+    sample.write_text("ok", encoding="utf-8")
+    native = str(sample).replace("\\", "/")
+    slashed = "/" + native[0].lower() + native[2:]
+    for style, candidate in (("slash", slashed), ("native", native)):
+        result = subprocess.run(
+            [shell, "-c", 'cat "%s" 2>/dev/null' % candidate],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            shutil.rmtree(probe, ignore_errors=True)
+            return style
+    shutil.rmtree(probe, ignore_errors=True)
+    return "native"
+
+
+@functools.lru_cache(maxsize=256)
+def _posix_form(path_text: str) -> str:
+    text = path_text
+    if not re.match(r"^[A-Za-z]:", text):
+        return text.replace("\\", "/")
+    native = text.replace("\\", "/")
+    if _drive_style() == "native":
+        return native
+    return "/" + native[0].lower() + native[2:]
+
+
+def bash() -> str:
+    """A bash or POSIX sh we can run a workflow excerpt under.
+
+    Linux CI has ``bash``; the Windows development host used here ships only
+    dash as ``sh``, and a skipped guard is no guard at all (lesson #90).
+    """
+    for name in ("bash", "sh"):
+        found = shutil.which(name)
+        if found:
+            return found
+    raise unittest.SkipTest("no bash/sh on PATH; the workflow shells are untested here")
+
+
+def _workflow_text() -> str:
+    return WORKFLOW.read_text(encoding="utf-8")
+
+
+def _run_block(name: str) -> str:
+    """The shell of the step called ``name``, dedented and runnable.
+
+    Read by indentation rather than by a YAML parser: a ``run: |`` block ends
+    where the indentation returns to the key's level. Either a full workflow or
+    a single job's step list is accepted, so a job excerpt can be tested alone.
+    """
+    lines = _workflow_text().splitlines()
+    for index, line in enumerate(lines):
+        match = re.match(r"^(\s*)- name:\s*(.*?)\s*$", line)
+        if not match or match.group(2).strip("\"'") != name:
+            continue
+        step_indent = len(match.group(1))
+        run_index = None
+        run_indent = None
+        for offset in range(index + 1, len(lines)):
+            current = lines[offset]
+            stripped = current.strip()
+            if stripped and (len(current) - len(current.lstrip())) <= step_indent:
+                break
+            run_match = re.match(r"^(\s*)run:\s*[|>][-+]?\s*$", current)
+            if run_match:
+                run_index = offset
+                run_indent = len(run_match.group(1))
+                break
+        if run_index is None:
+            raise AssertionError(f"step {name!r} has no block run: in {WORKFLOW}")
+        body: list[str] = []
+        for current in lines[run_index + 1 :]:
+            if not current.strip():
+                body.append("")
+                continue
+            indent = len(current) - len(current.lstrip())
+            if indent <= run_indent:
+                break
+            body.append(current[run_indent + 2 :])
+        return "\n".join(body).rstrip() + "\n"
+    raise AssertionError(f"step {name!r} not found in {WORKFLOW}")
+
+
+def _status_gate(text: str) -> str:
+    """The bash between `report_conclusion=none` and the closing `esac`."""
+    match = re.search(
+        r"^(?P<indent>\s*)report_conclusion=none\n(?P<body>.*?\n)(?P=indent)esac\n",
+        text,
+        re.S | re.M,
+    )
+    if match is None:
+        raise AssertionError("status gate not found in the evidence step")
+    indent = match.group("indent")
+    body = "report_conclusion=none\n" + match.group("body") + "esac\n"
+    return (
+        "\n".join(
+            line[len(indent) :] if line.startswith(indent) else line for line in body.splitlines()
+        )
+        + "\n"
+    )
+
+
+def _guard(text: str) -> str:
+    """The pre-sign guard: from the evidence.json check to its `exit 1`."""
+    marker = 'if [ ! -f "$RUNNER_TEMP/evidence.json" ]; then'
+    index = text.find(marker)
+    start = text.rfind("\n", 0, index) + 1 if index >= 0 else -1
+    if start < 0 or text[start:index].strip():
+        raise AssertionError(
+            "the Sign step has no evidence.json guard; a rejected change would "
+            "be signed from a file that does not exist"
+        )
+    end = text.find("\nfi\n", start)
+    if end < 0:
+        raise AssertionError("the evidence.json guard has no closing fi")
+    return text[start : end + len("\nfi\n")]
+
+
+def _permit_guard(text: str) -> str:
+    """The decision perimeter around permit_issue.py.
+
+    Both actions follow the same rule: a failed permit_issue.py, or a
+    successful run that wrote no permit, refuses the step and says so. Each is
+    checked below the surrounding ``APP_ARGS=()`` setup, which bash supports
+    and dash does not.
+    """
+    start = text.find("if ! python3 .change-harness/scripts/permit_issue.py")
+    if start < 0:
+        raise AssertionError("permit_issue.py runs without a success check")
+    # `false` accepts arguments, so the run survives an empty array under a
+    # non-bash sh just as the real permit_issue.py would under bash.
+    # Three guards in a row: permit_issue.py failed, it wrote no permit.json,
+    # and the permit signer produced an empty bundle. All three are the same
+    # contract - a step may only consume what the step before produced.
+    first = text.find("\nfi\n", start) + len("\nfi\n")
+    second = text.find("\nfi\n", first) + len("\nfi\n")
+    third = text.find("\nfi\n", second) + len("\nfi\n")
+    if third <= second:
+        raise AssertionError("the permit.bundle guard is gone from the Sign step")
+    return (text[start:third]).replace('"${APP_ARGS[@]}"', '"${APP_ARGS}"')
+
+
+def _permit_guard_shell(text: str) -> str:
+    """permit_issue.py replaced by a failing stub, for dash-compatible runs."""
+    return _permit_guard(text).replace("python3 .change-harness/scripts/permit_issue.py", "false")
+
+
+def _permit_guard_passing(text: str) -> str:
+    """permit_issue.py replaced by a stub that succeeds, so later guards run.
+
+    `true` ignores the continuation arguments, so execution reaches the
+    permit.json and permit.bundle checks that follow it. The cosign call that
+    writes the bundle is stubbed to `true` as well: this test decides what the
+    guard does with a bundle, not whether cosign can produce one.
+    """
+    guard = _permit_guard(text).replace("python3 .change-harness/scripts/permit_issue.py", "true")
+    return re.sub(
+        r"COSIGN_PASSWORD=\"\$PERMIT_PASSWORD\"[^\n]*sign-blob[^\n]*",
+        "true",
+        guard,
+    )
+
+
+class RejectionPathTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.posix_tmp = posix_path(self.tmp)
+        self.shell = bash()
+        self.text = _workflow_text()
+        # Tool shims land here; see tool_shim_dir().
+        self.shims = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.shims, True)
+        self.failing_python_dir = tool_shim_dir(
+            self.shims / "failing-python", {"python3": "#!/bin/sh\nexit 1\n"}
+        )
+        # The runner has jq; this dev host may not. Every excerpt runs verbatim,
+        # against a shim that does what the real jq call in the guard does.
+        self.has_jq = shutil.which("jq") is not None
+        if not self.has_jq:
+            self.junit_shims = tool_shim_dir(
+                self.shims / "jq",
+                {"jq": JQ_SHIM, "python3": self._python3_wrapper()},
+            )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def run_shell(self, script: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return self._run(script, env)
+
+    def run_workflow_excerpt(self, script: str, **env: str) -> subprocess.CompletedProcess[str]:
+        """Run an excerpt with a jq on PATH, exactly as the runner has one."""
+        if not self.has_jq:
+            env.setdefault("PATH", f"{self.junit_shims}{os.pathsep}{os.environ['PATH']}")
+        return self._run(script, env)
+
+    def _run(self, script: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        merged = dict(os.environ)
+        merged.update(env)
+        return subprocess.run(
+            [self.shell, "-c", script],
+            capture_output=True,
+            text=True,
+            cwd=self.tmp,
+            env=merged,
+        )
+
+    def _python3_wrapper(self) -> str:
+        """A python3 that resolves this host's interpreter for POSIX sh.
+
+        The runner's python3 is on PATH already. Windows dev hosts have none,
+        so the jq shim parses JSON through the interpreter running the tests.
+        """
+        exe = sys.executable.replace("\\", "/")
+        return f'#!/bin/sh\nexec "{exe}" "$@"\n'
+
+    def write_report(self, payload: dict | None = REJECTION_REPORT) -> None:
+        (self.tmp / "evidence.json").unlink(missing_ok=True)
+        (self.tmp / "report.json").unlink(missing_ok=True)
+        if payload is not None:
+            (self.tmp / "report.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    def assert_refused_with(self, result: subprocess.CompletedProcess[str]) -> None:
+        # Fails closed: a rejected change must not succeed the step.
+        self.assertNotEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        combined = result.stdout + result.stderr
+        # The real reason travels; the signer's own message does not appear
+        # because no signing is attempted on this path.
+        self.assertIn(REASON, combined, msg=combined)
+        self.assertNotIn("no such file or directory", combined, msg=combined)
+
+    # ------------------------------------------------------------------
+    # Step A: the status gate. A rejection is now a real failure, and it
+    # names the report's reason instead of handing an absent file onward.
+    # ------------------------------------------------------------------
+
+    def gate_script(self, evidence_status: int) -> str:
+        gate = _status_gate(self.text).replace("$RUNNER_TEMP", str(self.tmp))
+        return f"set -euo pipefail\nevidence_status={evidence_status}\n{gate}"
+
+    def test_a_rejection_exits_nonzero_and_names_the_reason(self) -> None:
+        self.write_report()
+        result = self.run_workflow_excerpt(self.gate_script(1))
+        self.assert_refused_with(result)
+
+    def test_a_rejection_without_a_report_still_fails_closed(self) -> None:
+        # No report and a non-zero evidence status: the previous step's own
+        # "no report on failure" check should have caught it, but if it slips
+        # through the gate must not report success.
+        self.write_report(None)
+        result = self.run_workflow_excerpt(self.gate_script(1))
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_an_accepted_change_exits_zero(self) -> None:
+        self.write_report(None)
+        result = self.run_workflow_excerpt(self.gate_script(0))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+
+    def test_a_success_reported_after_failure_is_still_refused(self) -> None:
+        self.write_report({"conclusion": "success", "verification": {"errors": []}})
+        result = self.run_workflow_excerpt(self.gate_script(1))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("claims success", result.stderr)
+
+    # ------------------------------------------------------------------
+    # Step B: the guard in front of signing. Even if step A were changed
+    # back to `exit 0`, the signer must refuse to touch an absent bundle
+    # and print the reason the report already holds.
+    # ------------------------------------------------------------------
+
+    def sign_guard_script(self) -> str:
+        step = _run_block("Sign, consume, verify")
+        return "set -euo pipefail\n" + _guard(step).replace("$RUNNER_TEMP", str(self.tmp))
+
+    def test_the_signer_refuses_a_rejected_change_and_states_the_reason(self) -> None:
+        self.write_report()
+        result = self.run_workflow_excerpt(self.sign_guard_script())
+        self.assert_refused_with(result)
+
+    def test_the_signer_proceeds_when_the_evidence_bundle_exists(self) -> None:
+        self.write_report()
+        (self.tmp / "evidence.json").write_text('{"schema": "x"}', encoding="utf-8")
+        result = self.run_workflow_excerpt(self.sign_guard_script())
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+
+    # ------------------------------------------------------------------
+    # The permit is the second artefact the chain uses unconditionally:
+    # permit_issue.py writes none when it refuses, and the permit signer
+    # would then die on its own file-not-found.
+    # ------------------------------------------------------------------
+
+    def test_the_permit_guard_refuses_without_a_permit(self) -> None:
+        step = _run_block("Sign, consume, verify")
+        # permit_issue.py is replaced by `false` so the guard's decision is
+        # what runs, not the real gate.
+        guard = _permit_guard_shell(step).replace("$RUNNER_TEMP", self.posix_tmp)
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no permit was issued", result.stderr)
+
+    def test_a_permit_that_exits_zero_without_a_file_is_refused(self) -> None:
+        step = _run_block("Sign, consume, verify")
+        guard = _permit_guard_shell(step).replace("if ! false", "if ! true", 1)
+        guard = guard.replace("$RUNNER_TEMP", self.posix_tmp)
+        (self.tmp / "permit.json").unlink(missing_ok=True)
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("wrote no permit.json", result.stderr)
+
+    def test_an_empty_permit_bundle_is_refused(self) -> None:
+        # permit_issue.py can exit 0 having written permit.json while the
+        # cosign call that follows produces a zero-length bundle. The downstream
+        # consumer reads that bundle as a permit; an empty file is not one.
+        # This case had a production guard but no test, so removing the guard
+        # left the suite green.
+        step = _run_block("Sign, consume, verify")
+        guard = _permit_guard_passing(step).replace("$RUNNER_TEMP", self.posix_tmp)
+        (self.tmp / "permit.json").write_text('{"schema": "x"}', encoding="utf-8")
+        (self.tmp / "permit.bundle").write_text("", encoding="utf-8")
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
+        self.assertIn("permit signature bundle is missing", result.stderr)
+
+    def test_a_non_empty_permit_bundle_is_accepted(self) -> None:
+        # Guards against the test above passing for the wrong reason: a bundle
+        # with bytes in it must still get past this guard.
+        step = _run_block("Sign, consume, verify")
+        guard = _permit_guard_passing(step).replace("$RUNNER_TEMP", self.posix_tmp)
+        (self.tmp / "permit.json").write_text('{"schema": "x"}', encoding="utf-8")
+        (self.tmp / "permit.bundle").write_text("bundle-bytes", encoding="utf-8")
+        result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
+        # The guard chain ends here; anything past this is cosign/cli territory
+        # and is stubbed out by _permit_guard's slice, so a clean exit means
+        # the bundle check passed.
+        self.assertNotIn("permit signature bundle is missing", result.stderr)
+
+
+class ArtifactManifestTests(unittest.TestCase):
+    """The verdict artefact must carry exactly the files the merge job downloads.
+
+    A refusal produces report.json and report.bundle but no evidence/permit,
+    and the download step in the merge job requires all six. If the upload
+    step, or the download step, still fails on "not found", the rejection is
+    published but the run is red in a way that reads as a tooling fault.
+    """
+
+    def setUp(self) -> None:
+        self.text = _workflow_text()
+
+    def paths_in(self, step_marker: str, after: int = 0) -> list[str]:
+        index = self.text.find(step_marker, after)
+        if index < 0:
+            raise AssertionError(f"{step_marker!r} not found")
+        block = self.text[index : index + 2000]
+        return sorted(re.findall(r"\$\{\{ runner\.temp \}\}/([A-Za-z0-9_.-]+)", block))
+
+    def test_every_downloaded_file_is_an_uploaded_file(self) -> None:
+        upload = self.paths_in(
+            "name: verdict-report", self.text.find("- uses: actions/upload-artifact")
+        )
+        download = self.paths_in(
+            "name: verdict-report", self.text.find("actions/download-artifact")
+        )
+        # artifacts written elsewhere in the job (signing config, key) are not
+        # part of the verdict bundle and are not downloaded.
+        self.assertEqual(sorted(set(download) - set(upload)), [])
+
+    def test_the_merge_job_runs_after_a_failed_verify(self) -> None:
+        # Verify fails on a rejection by design; the merge job publishes the
+        # verdict, so it must not be gated on needs.verify succeeding.
+        merge = self.text[self.text.find("\n  merge:\n") :]
+        head = merge[: merge.find("- name:")]
+        self.assertNotIn("needs.verify.result", head)
+        self.assertIn("!cancelled()", head)
+        self.assertNotIn("needs: verify\n    if: github.event.workflow_run", head)
+
+
+if __name__ == "__main__":
+    unittest.main()
