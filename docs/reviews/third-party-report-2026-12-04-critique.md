@@ -28,7 +28,7 @@
 | F3.2 runner 调用方指定 | 特权 job 可被调度到不可信 host | 需核验，属 consumer 侧 + GitHub settings | 待核验，偏 owner 面 |
 | F3.3 C0 审批读错事件字段 | reusable 路径必失败 | `enforce.yml:630` 确为 `github.event.pull_request.number`，而同文件多处用 `workflow_run.pull_requests[0]` | **成立**（一行修复，fail-closed 方向） |
 | F4 配置即代码 RCE | reviewer command 任意 argv + 继承 env + cwd=PR worktree | `reviewers.py:526` `dict(os.environ)`、`:566` `cwd=worktree`；`consumer_config.py` command 无白名单；`cli.py:106` `CHANGE_HARNESS_SCRIPTS` 注入 | **成立** |
-| F5 C0 floor 打洞 | 单条 override 把 C0 降到 R0 | 实测：`base default_risk=C0` + `risk_overrides{docs/random.md:R0}` 无 demotions → classify=R0 | **成立**（fail-open），且测试文件声称 universal C0 不可降级——保护的是显式 c0_paths，不含 default_risk 兜底 |
+| F5 C0 floor 打洞 | 单条 override 把 C0 降到 R0 | 实测复现成立（未知路径经 `risk_overrides` 可降到 R0），但报告复现例子 `docs/random.md` 在 default policy 里本就是 R0（`r0: docs/**`），选错例子；更关键：`r0: ["zzz/**"]` 这类 additive tier 列表同样免 demotion 达成 R0（`_ADDITIVE_LIST_FIELDS` 无 guard），删掉 `sane` 只堵一条等价入口 | **事实内核成立，但结论越界，已撤回**：这是 ADR 0014 §1 明确授权的 consumer 自有路径分类能力，`_lowered` docstring 明说兜底 C0 "nothing to loosen, callers decide"；真正收紧需改 ADR（Proposed）+ 同时 guard tier-list，属 owner 决策面 |
 | F5 autonomy 覆盖 | 名义 tighten-only 实为原样覆盖 | 实测：`_merge_policy` 中 autonomy 走 `copy.deepcopy`，base R0 + overlay R3-unrestricted → R3 | **成立** |
 | F6 跨语言 parity 名存实亡 | TTL 常量 6+ 处，注释谎称 fails CI | `merge_pr.mjs:10-12` 注释与 `check_trust_policy.py` 实现一致地被证伪；无跨语言比对测试 | **成立**（性价比最高） |
 | F7/F8/F9 成本/时序/文档 | 多类 | 多为 owner 面或需计量实现 | 部分成立，偏路线图 |
@@ -44,18 +44,25 @@
 
 验证：mypy 0 errors / ruff 全绿 / 3082 tests OK（skipped 29）/ live_pins ok+drift 空 / CI 全绿。
 
-### 下一批认可、待推进
+### 第二轮推进（本轮）：选点、批判性复核、落地
 
-按"安全增益 × 可验证 × 不越 owner 决策面"排序：
+按用户要求选出"两个最认可的点"并先核验 GitHub 是否已有 PR/Issue 或已入库：两点均未入库、无对应 PR/Issue（#353/#573 是 extends 策略、#323 是 Node lockfile、#588 是模块 parity，机制均不同）。
 
-1. **F5 C0 floor 打洞**（fail-open，实测成立，23 测试基线保护，改动小）——`policy.py` 丢弃 C0 floor 的逻辑。
-2. **F5 autonomy 覆盖**（与 C0 floor 同族，但 autonomy 词汇表设计需谨慎，先评估再定）。
-3. **F6 跨语言 parity 测试**（纯测试新增，零生产语义风险，性价比最高）。
-4. **F3.3 C0 审批事件字段**（一行修复，fail-closed 方向，workflow 在 pin 集需 repin）。
-5. **F1 重复 pins 键** —— 已修，不重复劳动。
-6. **F2#1 epoch 文档债** —— 随 F3.3 一并修正 builder 的误导性注释。
+1. **F6 跨语言 TTL parity（已实施）**：`merge_pr.mjs:10-12` 声称 TTL 漂移"fails CI"，实际无人检查 merger 侧常量。新增 `tests/test_cross_language_parity.py`，正则提取 JS 的 `MAX_PERMIT_TTL_SECONDS`，与 `check_trust_policy.py`/`check_lightweight_trust.py` 常量及 `trust-policy.json` 约束比对，含"提取器能发现漂移"的负向测试。纯测试新增、零 pin 影响、CI 的 `unittest discover -s tests` 会收集。
+2. **F3.3 C0 审批事件字段（已实施）**：`enforce.yml` 由 workflow_run 触发、payload 无 `pull_request` 对象，但 :630 用 `github.event.pull_request.number` → C0 审批解析必然失败（:566 已用正确的 `workflow_run.pull_requests[0].number`）。改为同源读取 + 静态断言测试，repin `gate_workflows_digest`。
 
-暂不强推（owner 决策面 / 需协议设计）：F1 签名锚、F2 nonce/threshold/revoked（compromised 提升已由 #594 修复）、F3.1 secrets 正则、F3.2 runner、F4 RCE 沙箱、F7/F8。这些将整理为带证据的 issue 或后续批次，不擅自改变信任模型。
+### F5 的批判性撤回（重要）
+
+第一次核验把 F5 C0 floor 列为"实测成立、待推进"。**第二轮深挖后撤回**：
+
+- 报告复现例子 `docs/random.md` 在 default policy 里本就是 R0（`r0: docs/**`、`**/*.md`），选错例子；真正的未知路径（`zzz/unknown.xyz`）经 `risk_overrides` 降到 R0 确实成立，但 `r0: ["zzz/**"]` 这类 additive tier 列表**同样免 demotion 达成 R0**（`_ADDITIVE_LIST_FIELDS` 无 guard）。
+- 删掉 `sane` 的 C0 过滤只堵住 `risk_overrides` 一条入口，tier-list 入口仍开——制造不一致，不是补洞。
+- ADR 0014 §1 明确授权 consumer 命名自有路径并分类；`_lowered` docstring 明说兜底 C0 是 "nothing to loosen, callers decide there"，`sane` 正是那个 caller 决定。`_floor_risk` docstring 的"demotion"措辞才是偏差。
+- 结论：真正收紧需改 ADR 0014（仍 Proposed）+ 同时 guard tier-list，属 **owner 决策面**，不作为 fail-closed 正确性修复自主推进。实验性改动已回滚。
+
+### 暂不强推（owner 决策面 / 需协议设计）
+
+F1 签名锚、F2 nonce/threshold/revoked（compromised 提升已由 #594 修复）、F3.1 secrets 正则、F3.2 runner、F4 RCE 沙箱、F5（见上）、F7/F8。整理为带证据的 issue 或后续批次，不擅自改变信任模型。
 
 ## 四、全局执行约束（认可报告这一条）
 
