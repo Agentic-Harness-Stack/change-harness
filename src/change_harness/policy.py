@@ -221,8 +221,12 @@ def _merge_packages(
     return merged
 
 
-def _floor_risk(path: str, base: dict[str, Any]) -> str:
+def _floor_risk(path: str, base: dict[str, Any]) -> str | None:
     """What ``path`` is under ``base`` before this overlay touches it.
+
+    Returns ``None`` when the base has nothing to say and the path falls
+    through to the policy's ``default_risk`` fallback; the caller decides
+    how much authority that backstop carries.
 
     This is the counterfactual the old rule was missing: an override is only a
     *definition* if the base had nothing to say about the path. When the base
@@ -239,7 +243,7 @@ def _floor_risk(path: str, base: dict[str, Any]) -> str:
         from_package = _package_risk_default(path, base)
         if from_package is not None:
             return from_package
-        return str(base.get("default_risk", _DEFAULT_FLOOR))
+        return None
     return risk
 
 
@@ -287,10 +291,9 @@ def _package_risk_default(path: str, policy: dict[str, Any]) -> str | None:
 def _lowered(before: str, after: str) -> bool:
     """True when ``after`` is a real loosening of ``before``.
 
-    A ``C0`` *entry* is the strictest thing a path can be, so anything below
-    it is a demotion. (The one place C0 means "nothing to loosen" is the
-    fail-closed ``default_risk`` fallback, which `_floor_risk` reports as
-    ``C0`` for paths the policy never names; callers decide there.)
+    A ``C0`` entry is the strictest thing a path can be, so anything below
+    it is a demotion - including for entries the base files through its
+    tier lists, which the floor probe measures with `_floor_risk`.
     """
     if before == after:
         return False
@@ -381,7 +384,7 @@ def _overlay_override_risk(
     floors: list[str] = []
     for sample in _probe_paths(path):
         floor = _floor_risk(sample, base)
-        if _lowered(floor, overlay_risk):
+        if floor is not None and _lowered(floor, overlay_risk):
             floors.append(floor)
     if not floors or key in demotions:
         return overlay_risk
@@ -390,7 +393,18 @@ def _overlay_override_risk(
     if _probe_is_unbounded(path):
         return overlay_risk
     sane = [item for item in floors if item != "C0"]
-    return max(sane, key=lambda item: RISK_RANK[item]) if sane else overlay_risk
+    if sane:
+        return max(sane, key=lambda item: RISK_RANK[item])
+    # Every probe that lowered landed on a floor the base *named as C0*
+    # (a c0-list glob, not the default_risk fallback, which `_floor_risk`
+    # reports as None for unnamed paths). Per the docstring above, a value
+    # below what the base says is a demotion - and a listed C0 is the
+    # strictest statement a base can make about a path. Dropping that floor
+    # (the old `return overlay_risk`) let a more-specific overlay pattern
+    # silently exempt a base-listed C0 path, e.g. base `c0: ["root/**"]`
+    # plus overlay `risk_overrides: {"root/pin.json": "R0"}`. Hold the line
+    # at C0; a declared ``demotions`` entry remains the reviewed way down.
+    return "C0"
 
 
 def _merge_policy(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
@@ -438,7 +452,7 @@ def _merge_policy(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, An
                 if applied is None:
                     continue
                 floor = _floor_risk(sample, floor_view)
-                if not _lowered(floor, applied):
+                if floor is None or not _lowered(floor, applied):
                     continue
                 for pat, risk in value.items():
                     if not isinstance(pat, str) or not _glob_match(sample, pat):
