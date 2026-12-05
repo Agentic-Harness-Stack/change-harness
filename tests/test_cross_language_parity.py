@@ -76,17 +76,23 @@ class CrossLanguageTtlParityTests(unittest.TestCase):
         )
 
     def test_extraction_detects_a_drifted_merger_constant(self) -> None:
-        # Guard the guard: if the regex stopped matching (e.g. the JS constant
-        # were reformatted) a drift would go unnoticed. A changed value must be
-        # extracted as changed.
+        # Guard the guard: a changed value must be extracted as changed. Build
+        # the drifted text from the *current* value/format rather than a
+        # hardcoded "600", so syncing all three sites or reformatting the
+        # declaration does not produce a misleading false failure.
         original = MJS.read_text(encoding="utf-8")
-        drifted = original.replace(
-            "export const MAX_PERMIT_TTL_SECONDS = 600;",
-            "export const MAX_PERMIT_TTL_SECONDS = 86400;",
-            1,
-        )
-        self.assertNotEqual(_mjs_ttl(drifted), _mjs_ttl(original))
-        self.assertEqual(_mjs_ttl(drifted), 86400)
+        matched = _MJS_TTL.search(original)
+        if matched is None:
+            raise AssertionError("merge_pr.mjs has no exported MAX_PERMIT_TTL_SECONDS")
+        current = int(matched.group(1))
+        drift_value = current + 1
+        # Replace only the number inside the matched declaration, preserving
+        # whatever spacing/export form the file actually uses.
+        declaration = matched.group(0)
+        drifted_declaration = declaration.replace(str(current), str(drift_value), 1)
+        drifted = original[: matched.start()] + drifted_declaration + original[matched.end() :]
+        self.assertEqual(_mjs_ttl(drifted), drift_value)
+        self.assertNotEqual(_mjs_ttl(drifted), current)
 
 
 if __name__ == "__main__":
