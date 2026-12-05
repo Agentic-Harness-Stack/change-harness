@@ -1,10 +1,10 @@
 """Guard the tooling baseline against silent regression (issue #320).
 
 `make lint` / `make type` used to be compileall in disguise. These tests keep
-the real tool wiring and the pinned rule set honest, and - when ruff can be
-found - assert that the enforced scope is actually clean.
+the real tool wiring and the pinned rule set honest, and - when the tools can be
+found - assert that the enforced scope is actually clean for both ruff and mypy.
 
-Where ruff is *found* matters. CI installs the test extras into an isolated
+Where a tool is *found* matters. CI installs the test extras into an isolated
 directory and names it in ``CH_DEPS_PATH_EXTRA`` precisely so PR-controlled
 code does not get a wider ``PATH``. A guard that looked only at ``PATH`` would
 therefore skip on every runner, and the verdict's zero-skip rule turned that
@@ -26,6 +26,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 
 RUFF = "ruff"
+MYPY = "mypy"
 
 
 def resolve_tool(name: str) -> str | None:
@@ -103,6 +104,28 @@ class ToolingBaselineTests(unittest.TestCase):
         assert ruff is not None  # the guard above already proved this
         completed = subprocess.run(
             [ruff, "check", "--config", "ruff.toml", "src/change_harness"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(
+            completed.returncode, 0, completed.stdout + completed.stderr
+        )
+
+    @unittest.skipUnless(resolve_tool(MYPY), "mypy is not installed")
+    def test_enforced_scope_is_type_clean(self) -> None:
+        """CI must actually run mypy, not just assert its config exists.
+
+        #586 shipped four type errors with CI green because only ruff had a
+        # real execution guard; mypy had a config-only test. mypy is now in the
+        # ``[test]`` extras, so the trusted-test deps directory carries it and
+        # this guard runs on the zero-skip verdict path as well.
+        """
+        mypy = resolve_tool(MYPY)
+        assert mypy is not None  # the guard above already proved this
+        completed = subprocess.run(
+            [mypy, "--config-file", "mypy.ini"],
             cwd=REPO,
             capture_output=True,
             text=True,
