@@ -443,6 +443,11 @@ async function main() {
         result_tree_sha: permit.result_tree_sha,
         report_digest: report.report_digest,
         evidence_bundle_digest: permit.evidence_bundle_digest,
+        // Which root authorized this event, or null for a change that needed none.
+        // The permit carries this from the verified root-approval document. The
+        // key is always written, even when null: a reader must be able to tell
+        // "no root was used" from "this event predates the field" (unknowable).
+        root_key_id: permit.root_key_id ?? null,
         at: new Date().toISOString(),
         ...extra,
       };

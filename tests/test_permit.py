@@ -55,6 +55,24 @@ class PermitTests(unittest.TestCase):
                 permit = build_permit(bundle, now=NOW)
                 self.assertEqual(permit["risk_class"], risk)
 
+    def test_root_key_id_is_copied_and_typed(self) -> None:
+        # Explicit null when no root was involved. This is a statement, not an
+        # absence: a permit that needs a root and carries null must be refused
+        # downstream, so "field missing" and "no root" have to be different.
+        permit = build_permit(make_bundle(), now=NOW)
+        self.assertIn("root_key_id", permit)
+        self.assertIsNone(permit["root_key_id"])
+
+        bundle = make_bundle()
+        bundle["root_key_id"] = "zeren-root-2026-12"
+        bound = build_permit(bundle, now=NOW)
+        self.assertEqual(bound["root_key_id"], "zeren-root-2026-12")
+
+        bad = make_bundle()
+        bad["root_key_id"] = 12345
+        with self.assertRaises(ValueError):
+            build_permit(bad, now=NOW)
+
     def test_verification_binding(self) -> None:
         bundle = make_bundle()
         bundle["verification"] = {

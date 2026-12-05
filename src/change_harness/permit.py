@@ -170,6 +170,19 @@ def build_permit(
         else digest({"gate": "change-harness", "version": "0.1.0.dev0"})
     )
 
+    # Which root authorized this change, if any. Copied from the verified
+    # root-approval document, never from the bundle's own say-so: a bundle can
+    # claim any key id, and only the approval document is signature-checked
+    # against the trustees record (root_approval.py:495).
+    #
+    # None is a statement in its own right - "no root was involved" - and is
+    # different from "this permit predates the field". A permit that needs a
+    # root and carries None must be refused downstream; that decision does not
+    # belong here, where nothing is known about what the change touches.
+    effective_root_key_id = bundle.get("root_key_id")
+    if effective_root_key_id is not None and not isinstance(effective_root_key_id, str):
+        raise ValueError("root_key_id must be a string or None")
+
     permit = {
         "schema": "change-harness/merge-permit/v0.1",
         "permit_id": str(uuid.uuid4()),
@@ -187,6 +200,7 @@ def build_permit(
         "gate_digest": effective_gate_digest,
         "evidence_bundle_digest": digest(bundle),
         "authority_set_hash": effective_authority_set_hash,
+        "root_key_id": effective_root_key_id,
         "risk_class": policy["risk_class"],
         "epoch": effective_epoch,
         "revocation_digest": effective_revocation_digest,
