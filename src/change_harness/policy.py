@@ -410,16 +410,22 @@ def _overlay_override_risk(
     sane = [item for item in floors if item != "C0"]
     if sane:
         return max(sane, key=lambda item: RISK_RANK[item])
-    # Every probe that lowered landed on a floor the base *named as C0*
-    # (a c0-list glob, not the default_risk fallback, which `_floor_risk`
-    # reports as None for unnamed paths). Per the docstring above, a value
-    # below what the base says is a demotion - and a listed C0 is the
-    # strictest statement a base can make about a path. Dropping that floor
-    # (the old `return overlay_risk`) let a more-specific overlay pattern
-    # silently exempt a base-listed C0 path, e.g. base `c0: ["root/**"]`
-    # plus overlay `risk_overrides: {"root/pin.json": "R0"}`. Hold the line
-    # at C0; a declared ``demotions`` entry remains the reviewed way down.
-    return "C0"
+    # Every lowering floor is C0. Two ways a probe reaches C0: the base
+    # *lists* it (a ``c0`` glob or a c0 tier entry, which `_path_risk`
+    # reports as ``"C0"``), or the base leaves it unnamed and the
+    # ``default_risk`` fallback kicks in. Only a *listed* C0 is a real
+    # statement about the path that an override must not silently exempt --
+    # base ``c0: ["root/**"]`` plus overlay ``risk_overrides:
+    # {"root/pin.json": "R0"}`` has to stay C0. The ``default_risk``
+    # fallback is not such a statement: an override cannot itself produce
+    # C0 (overrides are R0-R3 only), so a raise above the default is not a
+    # loosening and must pass. Without this split, a base whose
+    # ``default_risk`` is C0 (the shipped default) rejected every override,
+    # including a strict one like R3. A declared ``demotions`` entry remains
+    # the reviewed way down for a genuinely listed C0 path.
+    if any(_path_risk(sample, base, via_overrides=False) == "C0" for sample in _probe_paths(path)):
+        return "C0"
+    return overlay_risk
 
 
 def _merge_policy(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
