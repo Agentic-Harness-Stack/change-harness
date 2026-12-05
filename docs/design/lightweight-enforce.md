@@ -150,6 +150,13 @@ jobs:
     # check_lightweight_trust；物化 App/签名密钥；trusted_evidence 重算；
     # sign evidence；permit_issue（epoch 与 gate digest 取自 lightweight-policy）；sign permit；
     # cli consume/verify；adjudicator App 经 check_run.mjs 发布 verdict
+    #
+    # 步骤契约：每一步只消费上一步确实产出的文件。evidence 被拒时不产出
+    # evidence.json，Sign/consume 步骤因此显式以 report.json 里的真实原因
+    # 失败，而不是让 cosign 报 file-not-found；permit_issue 失败或未写
+    # permit.json 时同样拒绝签名与消费。verify 因拒绝而失败是预期结果，
+    # merge job 仍以 !cancelled() 运行，用它发布 App 的 verdict check；
+    # 真正执行合并的每一步仍以 verdict conclusion == success 为前提。
   merge:
     needs: verify
     environment: admission
