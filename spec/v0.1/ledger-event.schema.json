@@ -95,6 +95,10 @@
       "type": "string",
       "minLength": 1
     },
+    "root_key_id": {
+      "type": ["string", "null"],
+      "description": "The root key that authorized this event, copied from the verified root-approval document via the permit. null means no root was involved (an R0/R1 change). The key being ABSENT is a third state, not null: events written before this field existed cannot be backfilled, because the root-approval artifacts expire after 7 days. A reader must treat absence as unknowable and must not read it as 'no root was used'."
+    },
     "signature": {
       "type": "object",
       "additionalProperties": false,
