@@ -187,6 +187,150 @@ class EstablishmentTestCase(unittest.TestCase):
         self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)
         self.assertTrue(verdict.admitted)
 
+    def _keyless_recovery(self, *, kind="lost-key"):
+        """Trees for retiring a key the deployment does not hold (ADR 0028's case)."""
+
+        base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
+        head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)
+
+        def recovery(*args, **kwargs):
+            kwargs["policy_digest"] = _policy_digest(
+                base.root / "root" / "lightweight-policy.json")
+            made = Tree.recovery(head, *args, **kwargs)
+            declaration = json.loads(
+                (made.root / "root" / "recovery.json").read_text(encoding="utf-8"))
+            declaration["kind"] = kind
+            body = _recovery_signing_body(declaration)
+            declaration["signature_digest"] = hashlib.sha256(body).hexdigest()
+            (made.root / "root" / "recovery.json").write_text(
+                json.dumps(declaration, indent=2), encoding="utf-8")
+            return made, body
+
+        made, _body = recovery(_REAL_FP, _OTHER_FP)
+        changed = ["root/trustees.yaml", "root/trustees.public.pem",
+                   "root/lightweight-policy.json", "root/lightweight-policy.bundle",
+                   "root/recovery.json"]
+        return base, made, changed
+
+    def test_classify_never_admits_a_keyless_retirement(self) -> None:
+        """classify() has neither actor nor evidence; it can only name the case."""
+
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify(base.root, head.root, changed)
+        self.assertEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
+        self.assertFalse(verdict.admitted)
+        self.assertNotIn(verdict.kind, re_est.ADMITTED)
+
+    def test_owner_plus_proof_of_non_use_admits(self) -> None:
+        """ADR 0028: the key never existed, the owner says so, the ledger agrees."""
+
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="the-owner", authority=lambda who: True,
+            root_evidence=re_est.RootEvidence(
+                readable=True, authorized=False, detail="no event names this key"))
+        self.assertEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
+        self.assertTrue(verdict.admitted)
+        self.assertTrue(verdict.owner_verified)
+
+    def test_ownership_alone_does_not_admit(self) -> None:
+        """The hole: write access plus a fresh key would swap any root."""
+
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="the-owner", authority=lambda who: True)
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+
+    def test_an_unreadable_ledger_proves_nothing(self) -> None:
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="the-owner", authority=lambda who: True,
+            root_evidence=re_est.RootEvidence(
+                readable=False, authorized=False, detail="ledger branch missing"))
+        self.assertFalse(verdict.admitted, verdict.reason)
+
+    def test_evidence_that_the_key_was_used_blocks(self) -> None:
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="the-owner", authority=lambda who: True,
+            root_evidence=re_est.RootEvidence(
+                readable=True, authorized=True, detail="consumed at seq 7"))
+        self.assertFalse(verdict.admitted, verdict.reason)
+
+    def test_a_stranger_with_proof_is_refused(self) -> None:
+        """Evidence does not substitute for ownership."""
+
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="a-stranger", authority=lambda who: False,
+            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+        self.assertFalse(verdict.admitted, verdict.reason)
+
+    def test_an_unanswerable_authority_refuses(self) -> None:
+        """None means 'could not establish'. Absence is not admission."""
+
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="the-owner", authority=lambda who: None,
+            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+        self.assertFalse(verdict.admitted, verdict.reason)
+
+    def test_a_compromised_key_cannot_use_the_keyless_path(self) -> None:
+        """A leaked key signs, so its recovery must be signed and bump the epoch."""
+
+        base, head, changed = self._keyless_recovery(kind="compromised")
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="the-owner", authority=lambda who: True,
+            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+        self.assertNotEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY)
+        self.assertFalse(verdict.admitted)
+
+    def test_a_missing_owner_is_refused_even_when_authority_says_yes(self) -> None:
+        """The owner gate must stand on its own.
+
+        Without this case, deleting the 'not owner' check leaves every other test
+        green, because they all either pass an owner or fail the authority call.
+        """
+
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner=None, authority=lambda who: True,
+            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertEqual(verdict.kind, re_est.OWNER_NOT_ESTABLISHED, verdict.reason)
+
+    def test_compromised_is_refused_on_the_keyless_path_even_with_epoch_advanced(self) -> None:
+        """A leak must not be handled as a loss.
+
+        The compromised test above fails the epoch check first, so it would stay green
+        even if compromised were allowed onto the keyless path. This one advances the
+        epoch - so the epoch gate passes - leaving kind as the only thing that refuses.
+        """
+
+        base, head, changed = self._keyless_recovery(kind="compromised")
+
+        for tree, epoch in ((base, 1), (head, 2)):
+            policy_path = tree.root / "root" / "lightweight-policy.json"
+            document = json.loads(policy_path.read_text(encoding="utf-8"))
+            document["epoch"] = epoch
+            policy_path.write_text(json.dumps(document, indent=2), encoding="utf-8")
+
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="the-owner", authority=lambda who: True,
+            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+        self.assertNotEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
+        self.assertFalse(verdict.admitted, verdict.reason)
+
     def test_declared_recovery_is_admitted_through_classify_for_actor(self) -> None:
         """The same genuine retirement, but through the entry point CI uses.
 
@@ -264,8 +408,16 @@ class EstablishmentTestCase(unittest.TestCase):
             "outsider", authority)
 
         self.assertFalse(verdict.admitted, verdict.reason)
-        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
-        self.assertEqual(called, [], "a recovery must not consult the actor")
+        # Refused. A keyless retirement consults the actor before the evidence,
+        # so an outsider is stopped at ownership rather than at the seal. Which
+        # gate fired first is not the point; what matters is that it is never
+        # admitted on the keyless path without evidence.
+        self.assertNotEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
+        self.assertTrue(
+            called,
+            "a retirement without a signature must consult the actor: "
+            "ownership is the credential that replaces the missing key",
+        )
 
         # And a verifier that only accepts bytes nobody signed cannot rescue it.
         verdict = re_est.classify(
@@ -332,8 +484,14 @@ class EstablishmentTestCase(unittest.TestCase):
             authority=authority)
 
         self.assertFalse(verdict.admitted, verdict.reason)
-        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
-        self.assertEqual(called, [])
+        # Refused, and not via the keyless path: no evidence of non-use was
+        # supplied, which is exactly what an attacker cannot produce.
+        self.assertNotEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
+        self.assertTrue(
+            called,
+            "a retirement without a signature must consult the actor: "
+            "ownership is the credential that replaces the missing key",
+        )
 
     def test_a_seal_that_verifies_but_is_not_bound_to_the_recovery_is_refused(self) -> None:
         """A valid old-key signature over *something else* is not a recovery.
