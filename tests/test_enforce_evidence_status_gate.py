@@ -70,9 +70,13 @@ class EvidenceStatusGateTests(unittest.TestCase):
         self.assertIn("not a success", result.stderr)
 
     def test_exit_nonzero_with_a_failure_report_publishes_it(self) -> None:
-        # The rejected path exits 0 so the Sign step signs and publishes the report.
+        # A rejected change has no evidence.json, so the step fails here and
+        # names the reasons from report.json. Exiting 0 used to hand an absent
+        # file to the signer, which reported "no such file or directory" instead
+        # of the rejection - see the module docstring.
         result = run_gate(self.tmp, 1, '{"conclusion": "failure"}')
-        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
+        self.assertNotIn("no such file or directory", result.stderr)
 
     def test_exit_nonzero_with_a_success_report_is_refused(self) -> None:
         result = run_gate(self.tmp, 1, '{"conclusion": "success"}')
@@ -81,10 +85,10 @@ class EvidenceStatusGateTests(unittest.TestCase):
 
     def test_exit_nonzero_without_a_report_publishes_the_rejection(self) -> None:
         # The step before the gate already refused "no report on failure"; if a
-        # report disappears between the two, the gate still must not pass it on
-        # as accepted.
+        # report disappears between the two, the gate must still refuse rather
+        # than pass an evidence-less change on as accepted.
         result = run_gate(self.tmp, 1, None)
-        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
