@@ -233,6 +233,11 @@ class EvidenceStepTests(unittest.TestCase):
         Guarding on `--admission-inputs ""` alone misses the case where a
         non-quorum risk still assembles a non-empty flag list: the gate would
         then judge a change against quorum inputs it was never classified for.
+
+        The check runs over the `case "$RISK" ... esac` region rather than a
+        single literal line, so reformatting the arm (indentation, `*) ;;`
+        followed by a separate `exit 0`) changes the code being tested, not the
+        error the test reports.
         """
 
         for name, source in workflows():
@@ -240,18 +245,27 @@ class EvidenceStepTests(unittest.TestCase):
             code = "\n".join(
                 line for line in step.splitlines() if not line.lstrip().startswith("#")
             )
-            lines = code.splitlines()
             with self.subTest(workflow=name):
-                short_circuit = next(
-                    (i for i, line in enumerate(lines) if line.strip() == "*) exit 0 ;;"),
-                    None,
+                start = code.find('case "$RISK" in')
+                self.assertGreaterEqual(start, 0, "no risk dispatch in the resolve step")
+                end = code.find("esac", start)
+                self.assertGreater(end, start, "the risk dispatch has no esac")
+                region = code[start : end + len("esac")]
+
+                # The non-quorum arm must exit, and it must exit before any
+                # argument is appended: a risk change classified below R1 must
+                # never be judged against quorum inputs it was not classified for.
+                self.assertIn("exit 0", region, "the non-quorum arm does not exit")
+                self.assertNotIn(
+                    "QUORUM_ARGS+=",
+                    region,
+                    "a non-quorum risk appends admission arguments inside the risk dispatch",
                 )
-                self.assertIsNotNone(short_circuit, "the non-quorum arm does not exit")
-                appends = [i for i, line in enumerate(lines) if "QUORUM_ARGS+=" in line]
-                self.assertTrue(appends, "no flag was ever added")
-                # Every append happens after the risk check exited, so a
-                # non-quorum risk can never reach one.
-                self.assertLess(short_circuit, min(appends))
+
+                # Appends may only appear after the dispatch, where only the
+                # quorum arms have reached.
+                after = code[end:]
+                self.assertIn("QUORUM_ARGS+=", after, "no flag was ever added")
 
 
 class SubjectBindingTests(unittest.TestCase):
