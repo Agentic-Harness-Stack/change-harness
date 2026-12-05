@@ -448,10 +448,10 @@ class RejectionPathTests(unittest.TestCase):
         (self.tmp / "permit.json").write_text('{"schema": "x"}', encoding="utf-8")
         (self.tmp / "permit.bundle").write_text("bundle-bytes", encoding="utf-8")
         result = self.run_shell('set -euo pipefail\nAPP_ARGS=""\nPOLICY_EPOCH=1\n' + guard)
-        # The guard chain ends here; anything past this is cosign/cli territory
-        # and is stubbed out by _permit_guard's slice, so a clean exit means
-        # the bundle check passed.
-        self.assertNotIn("permit signature bundle is missing", result.stderr)
+        # The guard chain ends at the bundle check; anything past it is cosign/cli
+        # territory, outside the _permit_guard slice. So a clean exit means this
+        # guard let a real bundle through.
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
 
 
 class ArtifactManifestTests(unittest.TestCase):
