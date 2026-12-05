@@ -364,7 +364,7 @@ def _establishment_verdict(
     owner: str | None,
     changed: list[str] | None,
     authority: Any = None,
-    root_evidence: Any = None,
+    root_evidence: Any,
     outgoing_verifier_for: Any = _MISSING_ESTABLISHMENT_VERIFIER,
     root_cosign_verifier: Any = None,
     root_public_key_digest: str | None = None,
@@ -413,12 +413,6 @@ def _establishment_verdict(
     for removal in getattr(base_tree, "deleted", None) or ():
         if str(removal) not in changed_paths:
             changed_paths.append(str(removal))
-    if root_evidence is None:
-        # No base tree: the classifier already declined to judge above, so this
-        # is unreachable. Say so in the type the classifier reads rather than
-        # leaving None, which is what the old wiring passed and the reason a
-        # keyless retirement was judged tampering in production.
-        root_evidence = root_establishment.RootEvidence.absent()  # local import above
     return root_establishment.classify_for_actor(
         Path(base_tree), Path(head_tree), changed_paths, owner, authority,
         outgoing_key=root_establishment.outgoing_root_key(Path(base_tree)),
@@ -738,6 +732,10 @@ def verify_documents(
             owner=establishment_owner,
             changed=root_approval_paths,
             authority=establishment_authority,
+            # Explicit ``None`` here means "there is no base tree to ask about",
+            # and the classifier declines to judge before reading evidence.
+            # This is NOT the old forgotten-default: ``root_evidence`` has no
+            # default, so a caller cannot omit it and get this behaviour.
             root_evidence=_root_evidence_for(base_tree, root_ledger_text,
                                              root_ledger_error)
             if base_tree is not None else None,

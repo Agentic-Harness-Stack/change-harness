@@ -541,7 +541,8 @@ class EstablishmentTestCase(unittest.TestCase):
             changed=["root/trustees.yaml", "root/trustees.public.pem",
                      "root/lightweight-policy.json",
                      "root/lightweight-policy.bundle", "root/recovery.json"],
-            authority=authority)
+            authority=authority,
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted, verdict.reason)
         # Refused, and not via the keyless path: no evidence of non-use was

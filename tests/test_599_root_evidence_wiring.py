@@ -271,6 +271,48 @@ class WiringEvidenceTest(unittest.TestCase):
         base, _ = self._keyless_trees()
         self.assertEqual(verify._pinned_key_id(base.root), "adopter-root-2026-12")
 
+    def test_the_verify_entry_refuses_to_be_called_without_evidence(self) -> None:
+        """The required kwarg must hold at the verify.py layer too.
+
+        ``classify_for_actor`` made ``root_evidence`` required, and a first fix
+        at this layer re-opened the same hole by giving ``_establishment_verdict``
+        a default of ``None`` - so "caller forgot" was silently downgraded to
+        "absent" one frame up. Red for the original reason, just elsewhere.
+
+        A missing keyword here must be a ``TypeError``, not a quiet refuse.
+        """
+
+        base, head = self._keyless_trees()
+        with self.assertRaises(TypeError):
+            verify._establishment_verdict(  # type: ignore[call-arg]
+                base_tree=base.root,
+                head_tree=head.root,
+                owner="the-owner",
+                changed=CHANGED,
+                authority=lambda who: True,
+            )
+
+    def test_explicit_none_is_still_accepted_and_refuses(self) -> None:
+        """``None`` stays expressible - it means "there is no evidence".
+
+        Required is not the same as non-nullable: what was removed is the
+        *default*, so forgetting is impossible while explicitly saying "nothing"
+        is still possible - and still refuses.
+        """
+
+        base, head = self._keyless_trees()
+        verdict = verify._establishment_verdict(
+            base_tree=base.root,
+            head_tree=head.root,
+            owner="the-owner",
+            changed=CHANGED,
+            authority=lambda who: True,
+            root_evidence=None,
+            outgoing_verifier_for=lambda _path: token_verifier(b""),
+        )
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+        self.assertFalse(verdict.admitted, verdict.reason)
+
 
 class VerifyDocumentsWiringTest(unittest.TestCase):
     """The real production path: verify_documents -> _establishment_verdict.
