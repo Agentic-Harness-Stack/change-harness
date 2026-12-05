@@ -335,7 +335,18 @@ def check_live_root_identity(root: Path) -> tuple[str, str]:
     offenders = []
     for path in live:
         text = path.read_text(encoding="utf-8", errors="replace")
-        offenders.extend(f"{path.name}: {token}" for token in FACTORY_IDENTITY_TOKENS if token in text)
+        # ``reuse.repository`` and ``reuse.ref`` name the *harness source* the
+        # consumer borrows from, which is the harness repository by design
+        # (root/lightweight-policy.example.json asks for exactly that in
+        # REPLACE_WITH_CHANGE_HARNESS_REPOSITORY). Matching the raw text made
+        # every correctly-filled consumer look like it had inherited the
+        # factory's identity: a new adopter following the scaffold got a FAIL
+        # they could not fix without editing a field that is supposed to say
+        # this. The reuse block is therefore dropped before the identity tokens
+        # are looked for; whether it points at the right ref is a separate
+        # check, not an identity question.
+        scanned = _without_reuse_block(text)
+        offenders.extend(f"{path.name}: {token}" for token in FACTORY_IDENTITY_TOKENS if token in scanned)
     if offenders:
         return FAIL, "live root inherits another deployment's identity: " + "; ".join(offenders)
     # A tree that only ran `ch onboard --apply` and filled nothing in is not
@@ -356,6 +367,21 @@ def check_live_root_identity(root: Path) -> tuple[str, str]:
         f"{len(live)} live root file(s) carry no factory App ids, trustee ids, "
         "fingerprints, or REPLACE_WITH_ placeholders"
     )
+
+
+_REUSE_BLOCK = re.compile(
+    r'"reuse"\s*:\s*\{(?:[^{}]|\{[^{}]*\})*\}', re.DOTALL)
+
+
+def _without_reuse_block(text: str) -> str:
+    """``text`` with the policy's ``reuse`` object removed.
+
+    Only JSON documents carry it (``root/lightweight-policy.json``); for a YAML
+    file there is no such key and the text comes back unchanged, which keeps
+    this a cheap no-op for the files that never had the problem.
+    """
+
+    return _REUSE_BLOCK.sub('"reuse": {}', text)
 
 
 def _placeholder_tokens(text: str) -> list[str]:
