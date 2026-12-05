@@ -804,15 +804,13 @@ jobs:
             R1|R2|R3) ;;
             *) exit 0 ;;
           esac
-          # The subject, read once from the API. `pull/heads/<ref>` is the head
-          # the server fetched for this run; `^` inside a commit endpoint is its
-          # parent, which is the base the run was dispatched against. Both are
-          # facts of the run being judged, not values carried in on the event.
-          SUBJECT_HEAD=$(gh api "repos/$GITHUB_REPOSITORY/commits/pull/heads/$(printf '%s' "${PR_NUMBER}")" --jq .sha 2>/dev/null || true)
-          if [ -z "$SUBJECT_HEAD" ]; then
-            echo "cannot resolve the head for PR #${PR_NUMBER} from the API; refusing to build a verdict for an unknown subject" >&2
-            exit 1
-          fi
+          # The subject is the head "Resolve PR authorization" already fetched
+          # from `/pulls/<n>` and cross-checked against the evidence at
+          # `SUBJECT_HEAD != PR_HEAD -> exit 1`. Reading it again here from
+          # `commits/pull/heads/<n>` would be a second, independent read of the
+          # same fact: a force-push between the two reads would attest one head
+          # and merge another. One read, one subject.
+          SUBJECT_HEAD="$PR_HEAD_SHA"
           SUBJECT_BASE=$(gh api "repos/$GITHUB_REPOSITORY/commits/${SUBJECT_HEAD}^" --jq .sha 2>/dev/null || true)
           if [ -z "$SUBJECT_BASE" ]; then
             echo "cannot resolve the merge base parent for ${SUBJECT_HEAD}; refusing" >&2

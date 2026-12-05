@@ -17,7 +17,6 @@ is covered by their own suites (``test_check_admission_inputs.py``,
 
 from __future__ import annotations
 
-import re
 import unittest
 from pathlib import Path
 
@@ -59,7 +58,7 @@ def step_block(source: str, name: str) -> str:
     if start is None:
         raise AssertionError(f"step {name!r} not found")
     block = [lines[start]]
-    for line in lines[start + 1:]:
+    for line in lines[start + 1 :]:
         current = len(line) - len(line.lstrip())
         if line.strip() and current < indent:
             break
@@ -115,7 +114,7 @@ class ResolveStepTests(unittest.TestCase):
             step = step_block(source, RESOLVE_STEP)
             with self.subTest(workflow=name):
                 self.assertIn(
-                    'require CHANGE_HARNESS_ATTESTATION_KEYS_DIR '
+                    "require CHANGE_HARNESS_ATTESTATION_KEYS_DIR "
                     '"$ATTESTATION_KEYS_DIR" --attestation-public-keys-dir dir',
                     step,
                 )
@@ -141,7 +140,7 @@ class ResolveStepTests(unittest.TestCase):
                     for index, line in enumerate(lines)
                     if 'echo "$RISK needs a signed seat registry' in line
                 )
-                tail = [line.strip() for line in lines[report + 1:report + 9]]
+                tail = [line.strip() for line in lines[report + 1 : report + 9]]
                 self.assertIn(
                     'echo "Set these repository variables',
                     "\n".join(tail),
@@ -157,7 +156,6 @@ class ResolveStepTests(unittest.TestCase):
                 # so in the same report, not on the next attempt.
                 self.assertIn('echo "Also set CHANGE_HARNESS_REQUIRED_SEATS', step)
                 self.assertIn("refusing to invent a quorum size", step)
-
 
     def test_registry_key_digest_is_computed_from_the_checked_file(self) -> None:
         """A second variable could silently disagree with the key verified."""
@@ -175,21 +173,26 @@ class ResolveStepTests(unittest.TestCase):
         """The verdict's subject must be the run's, not the event's claim.
 
         The privileged job is boundary-checked not to read base/head out of the
-        workflow_run payload; ``pull/heads/<n>`` is what the server fetched and
-        ``^`` is the parent the run was dispatched against. Both reads are
-        refused when they come back empty, so a verdict is never bound to an
-        unresolvable subject.
+        workflow_run payload. The head is the `PR_HEAD_SHA` that "Resolve PR
+        authorization" read from `/pulls/<n>` and cross-checked against the
+        evidence; the base is that head's parent, which is the commit the run
+        was dispatched against. Neither is taken from the event.
         """
 
         for name, source in workflows():
             step = step_block(source, RESOLVE_STEP)
+            code = "\n".join(
+                line for line in step.splitlines() if not line.lstrip().startswith("#")
+            )
             with self.subTest(workflow=name):
-                self.assertIn('SUBJECT_HEAD=$(gh api "repos/$GITHUB_REPOSITORY/commits/pull/heads/', step)
-                self.assertIn('SUBJECT_BASE=$(gh api "repos/$GITHUB_REPOSITORY/commits/${SUBJECT_HEAD}^"', step)
-                self.assertNotIn("workflow_run.pull_requests[0].head.sha", step)
-                self.assertNotIn("workflow_run.pull_requests[0].base.sha", step)
-                self.assertIn("refusing to build a verdict for an unknown subject", step)
-                self.assertIn("refusing to invent a quorum size", step)
+                self.assertIn('SUBJECT_HEAD="$PR_HEAD_SHA"', code)
+                self.assertIn(
+                    'SUBJECT_BASE=$(gh api "repos/$GITHUB_REPOSITORY/commits/${SUBJECT_HEAD}^"',
+                    code,
+                )
+                self.assertNotIn("workflow_run.pull_requests[0].head.sha", code)
+                self.assertNotIn("workflow_run.pull_requests[0].base.sha", code)
+                self.assertIn("refusing to invent a quorum size", code)
 
     def test_the_verdict_step_runs_where_attestations_are_not_already_a_verdict(self) -> None:
         """A deployment may publish the verdict itself; then nothing is rebuilt."""
@@ -198,7 +201,7 @@ class ResolveStepTests(unittest.TestCase):
             step = step_block(source, RESOLVE_STEP)
             with self.subTest(workflow=name):
                 self.assertIn("check_admission_inputs.py", step)
-                self.assertIn("'\"schema\": *\"change-harness/admission-inputs/v0.1\"'", step)
+                self.assertIn('\'"schema": *"change-harness/admission-inputs/v0.1"\'', step)
 
 
 class EvidenceStepTests(unittest.TestCase):
@@ -220,11 +223,71 @@ class EvidenceStepTests(unittest.TestCase):
         for name, source in workflows():
             with self.subTest(workflow=name):
                 code = "\n".join(
-                    line
-                    for line in source.splitlines()
-                    if not line.lstrip().startswith("#")
+                    line for line in source.splitlines() if not line.lstrip().startswith("#")
                 )
                 self.assertNotIn('--admission-inputs ""', code)
+
+    def test_a_non_quorum_risk_builds_no_admission_arguments_at_all(self) -> None:
+        """The R0/C0 short-circuit must leave the array empty, not fill it later.
+
+        Guarding on `--admission-inputs ""` alone misses the case where a
+        non-quorum risk still assembles a non-empty flag list: the gate would
+        then judge a change against quorum inputs it was never classified for.
+        """
+
+        for name, source in workflows():
+            step = step_block(source, RESOLVE_STEP)
+            code = "\n".join(
+                line for line in step.splitlines() if not line.lstrip().startswith("#")
+            )
+            lines = code.splitlines()
+            with self.subTest(workflow=name):
+                short_circuit = next(
+                    (i for i, line in enumerate(lines) if line.strip() == "*) exit 0 ;;"),
+                    None,
+                )
+                self.assertIsNotNone(short_circuit, "the non-quorum arm does not exit")
+                appends = [i for i, line in enumerate(lines) if "QUORUM_ARGS+=" in line]
+                self.assertTrue(appends, "no flag was ever added")
+                # Every append happens after the risk check exited, so a
+                # non-quorum risk can never reach one.
+                self.assertLess(short_circuit, min(appends))
+
+
+class SubjectBindingTests(unittest.TestCase):
+    """One run must attest one head, and merge that same head.
+
+    Bishop's review found `--head` taking `PR_HEAD_SHA` (from /pulls/<n>) while the
+    admission inputs took a second, independently read `SUBJECT_HEAD` (from
+    commits/pull/heads/<n>). A force-push between the two reads would attest one
+    commit and merge another.
+    """
+
+    def test_the_subject_head_is_the_one_read_that_was_cross_checked(self) -> None:
+        for name, source in workflows():
+            with self.subTest(workflow=name):
+                step = step_block(source, RESOLVE_STEP)
+                code = "\n".join(
+                    line for line in step.splitlines() if not line.lstrip().startswith("#")
+                )
+                self.assertIn('SUBJECT_HEAD="$PR_HEAD_SHA"', code)
+                # A second API read of the same fact is what must not come back.
+                self.assertNotIn("commits/pull/heads/", code)
+
+    def test_both_consumers_receive_the_same_head(self) -> None:
+        for name, source in workflows():
+            with self.subTest(workflow=name):
+                resolve = step_block(source, RESOLVE_STEP)
+                evidence = step_block(source, "Recompute trusted evidence")
+                resolve_code = "\n".join(
+                    line for line in resolve.splitlines() if not line.lstrip().startswith("#")
+                )
+                # admission inputs are built from SUBJECT_HEAD...
+                self.assertIn('--head "$SUBJECT_HEAD"', resolve_code)
+                # ...and the evidence is judged against PR_HEAD_SHA. Since
+                # SUBJECT_HEAD is now defined as PR_HEAD_SHA, these are one value.
+                self.assertIn('--head "$PR_HEAD_SHA"', evidence)
+                self.assertIn('SUBJECT_HEAD="$PR_HEAD_SHA"', resolve_code)
 
 
 class ConsumerRenderingTests(unittest.TestCase):

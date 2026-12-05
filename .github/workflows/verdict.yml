@@ -510,14 +510,14 @@ jobs:
           # Same source as the evidence step below. RISK has to be here, not
           # read later: this step is what decides whether a verdict is built.
           RISK: ${{ needs.test.outputs.risk }}
-          # The subject the verdict binds to. Read from the API, never from
-          # the workflow_run payload: the head sha in the event is the
-          # contributor's value, and `pull/heads/<ref>` is what the server
-          # actually fetched for this run.
+          # The subject the verdict binds to is `PR_HEAD_SHA`, read once from
+          # `/pulls/<n>` by "Resolve PR authorization" and cross-checked against
+          # the evidence. It is never taken from the workflow_run payload: the
+          # head sha in the event is the contributor's value.
           #
-          # One read feeds both check_admission_inputs.py and trusted_evidence.py,
-          # so a verdict can never be built for one subject and judged against
-          # another.
+          # One read feeds every consumer of the subject - check_admission_inputs.py
+          # and trusted_evidence.py both receive `PR_HEAD_SHA`, so a verdict can
+          # never be built for one subject and judged against another.
           PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
           # R1/R2/R3 need the signed seat registry, the reviewer attestations,
@@ -534,15 +534,13 @@ jobs:
             R1|R2|R3) ;;
             *) exit 0 ;;
           esac
-          # The subject, read once from the API. `pull/heads/<ref>` is the head
-          # the server fetched for this run; `^` inside a commit endpoint is its
-          # parent, which is the base the run was dispatched against. Both are
-          # facts of the run being judged, not values carried in on the event.
-          SUBJECT_HEAD=$(gh api "repos/$GITHUB_REPOSITORY/commits/pull/heads/$(printf '%s' "${PR_NUMBER}")" --jq .sha 2>/dev/null || true)
-          if [ -z "$SUBJECT_HEAD" ]; then
-            echo "cannot resolve the head for PR #${PR_NUMBER} from the API; refusing to build a verdict for an unknown subject" >&2
-            exit 1
-          fi
+          # The subject is the head "Resolve PR authorization" already fetched
+          # from `/pulls/<n>` and cross-checked against the evidence at
+          # `SUBJECT_HEAD != PR_HEAD -> exit 1`. Reading it again here from
+          # `commits/pull/heads/<n>` would be a second, independent read of the
+          # same fact: a force-push between the two reads would attest one head
+          # and merge another. One read, one subject.
+          SUBJECT_HEAD="$PR_HEAD_SHA"
           SUBJECT_BASE=$(gh api "repos/$GITHUB_REPOSITORY/commits/${SUBJECT_HEAD}^" --jq .sha 2>/dev/null || true)
           if [ -z "$SUBJECT_BASE" ]; then
             echo "cannot resolve the merge base parent for ${SUBJECT_HEAD}; refusing" >&2
