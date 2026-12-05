@@ -445,8 +445,9 @@ async function main() {
         evidence_bundle_digest: permit.evidence_bundle_digest,
         // Which root authorized this event, or null for a change that needed none.
         // The permit carries this from the verified root-approval document. The
-        // key is always written, even when null: a reader must be able to tell
-        // "no root was used" from "this event predates the field" (unknowable).
+        // key is always written, even when null, so a reader can distinguish a
+        // null (no root was needed) from a missing key (the event predates the
+        // field, so the answer is unknowable).
         root_key_id: permit.root_key_id ?? null,
         at: new Date().toISOString(),
         ...extra,
