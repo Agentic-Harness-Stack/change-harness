@@ -311,3 +311,54 @@ def check_ledger_text(text: str) -> tuple[list[str], int]:
     if not lines:
         errors.append("ledger is empty")
     return errors, legacy
+
+
+#: What a root's authorization record says about a specific key.
+#:
+#: These are three outcomes, not two, and the third is not a failure: an event
+#: written before ``root_key_id`` existed cannot say who authorized it, and the
+#: artifacts that could have answered have expired (7-day retention).  Collapsing
+#: that into ``unused`` would turn a question nobody can answer into a historical
+#: claim - the exact mistake this field was added to prevent.
+ROOT_AUTHORIZED = "authorized"
+ROOT_NOT_INVOLVED = "not-involved"
+ROOT_UNKNOWABLE = "unknowable"
+
+
+def root_authorization(events: list[tuple[int, dict[str, Any], str]],
+                       key_id: str) -> tuple[str, int | None]:
+    """Did ``key_id`` ever authorize an event in ``events``?
+
+    Returns ``(verdict, seq)`` where seq is the first authorizing event's number.
+
+    ``authorized``      some event names this exact key id
+    ``not-involved``    every event either names a different key or states ``null``,
+                        and at least one event carries the field
+    ``unknowable``      no event carries the field at all, so the ledger cannot
+                        speak to this question for any key
+                        (every event written before the field existed)
+
+    A mixed ledger - some events with the field, some without - answers
+    ``not-involved`` only if no event names the key: the silent events cannot have
+    used it, because authorization is recorded at consume time and every consume
+    after the field existed carries it.  A consume that names another key is not
+    this key's use.
+
+    The caller must pass events whose chain already verified.  This answers an
+    authorization question; it does not validate the ledger.
+    """
+
+    named = 0
+    carries_field = 0
+    for seq, event, _ in events:
+        if "root_key_id" not in event:
+            continue
+        carries_field += 1
+        if event.get("root_key_id") == key_id:
+            named += 1
+            return ROOT_AUTHORIZED, seq
+
+    if carries_field == 0:
+        return ROOT_UNKNOWABLE, None
+    return ROOT_NOT_INVOLVED, None
+
