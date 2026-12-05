@@ -85,6 +85,39 @@ class OverlayDemotionGuardTests(unittest.TestCase):
         )
         self._applied(merged, "src/vendor/tool.py", "C0")
 
+    def test_base_c0_glob_with_a_raise_still_holds_c0(self) -> None:
+        """The complement of the demotion case: even a *raise* over a listed C0
+        is not a silent exemption.
+
+        A listed C0 is the base's statement that the path needs a root
+        approval; an override that moves it to R3 (a tighter risk label) still
+        bypasses that statement, so it is held until declared. Without this
+        direction the new file's A-section only observed the R0 demotion, and
+        a mutation that pinned *every* override to C0 (`if True`) stayed green
+        here - it was caught only by the older `test_policy_demotion_guard`.
+        """
+        merged = self._merge(
+            _base(c0=["root/**", "src/vendor/**"]),
+            {"risk_overrides": {"src/vendor/tool.py": "R3"}},
+        )
+        self._applied(merged, "src/vendor/tool.py", "C0")
+
+    def test_a_default_c0_base_still_lets_a_raise_apply(self) -> None:
+        """A path reached only by the ``default_risk`` C0 fallback is not a
+        listed statement, so tightening it to R3 must apply.
+
+        An override cannot itself produce C0 (values are R0-R3), so a raise
+        over the default is never a loosening. This is the exact regression a
+        mutation that pinned every C0-floored override back to C0 (the shipped
+        ``default_risk`` is C0) would reintroduce, and it must be caught
+        without relying on the older ``test_policy_demotion_guard`` file.
+        """
+        merged = self._merge(
+            _base(default_risk="C0", c0=["root/**"]),
+            {"risk_overrides": {"vendor3/tool.py": "R3"}},
+        )
+        self._applied(merged, "vendor3/tool.py", "R3")
+
     def test_declaring_the_pattern_still_releases_a_c0_glob_floor(self) -> None:
         """Subtest, not a wish: a declared pattern drops even a C0 glob floor.
 
