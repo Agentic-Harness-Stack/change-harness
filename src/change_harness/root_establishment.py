@@ -89,6 +89,25 @@ ESTABLISHMENT_PATHS = frozenset({
 #: Both layouts name the root in their signed policy; only the file differs.
 ANCHOR_FILES = ("root/lightweight-policy.json", "root/trust-policy.json")
 
+@dataclass(frozen=True)
+class RootEvidence:
+    """What a ledger can say about whether a root ever authorized anything.
+
+    Only ``readable and not authorized`` admits a keyless retirement. An unreadable
+    ledger proves nothing: a deleted branch and a branch with no events both read as
+    empty, so treating either as 'never used' would let anyone obtain the evidence by
+    destroying it.
+    """
+
+    readable: bool
+    authorized: bool
+    detail: str = ""
+
+    @property
+    def proves_unused(self) -> bool:
+        return self.readable and not self.authorized
+
+
 GENESIS = "genesis"
 RECOVERY = "recovery"
 TAMPERING = "tampering"
@@ -97,6 +116,23 @@ NOT_DECLARED = "not-declared"
 NO_OP = "no-op"
 
 #: Classifications that admit the change without a root approval.
+#: A root is being retired and the deployment does not hold its key.
+#:
+#: ADR 0028 decides this is recoverable: "A deployment may perform a root recovery
+#: without the outgoing root key ... the root principal's authority comes from
+#: repository ownership rather than from the outgoing key."
+#:
+#: The ADR leaves implicit what the code must not: ownership alone cannot separate an
+#: owner recovering from their own dead key from someone with write access and a fresh
+#: key. The two trees are identical. What separates them is evidence that the outgoing
+#: root never authorized anything, because a root that never signed protects nothing
+#: and replacing it costs nobody their protection.
+#:
+#: Absent from ADMITTED on purpose. classify() holds no actor and no evidence, so it
+#: can only name this case. EstablishmentVerdict admits it when, and only when, both
+#: gates in classify_for_actor have passed.
+RETIREMENT_WITHOUT_KEY = "retirement-without-key"
+
 ADMITTED = frozenset({GENESIS, RECOVERY, NO_OP})
 
 
@@ -243,6 +279,17 @@ class EstablishmentVerdict(Verdict):
     owner: str | None = None
     owner_verified: bool = False
 
+    #: Set only by classify_for_actor after BOTH gates pass: the owner's authority was
+    #: confirmed, and the evidence proves the outgoing key never authorized anything.
+    #: Kept out of ``ADMITTED`` so that classify() - which has neither - cannot admit.
+    keyless_admission: bool = False
+
+    @property
+    def admitted(self) -> bool:
+        if self.keyless_admission:
+            return True
+        return super().admitted
+
 
 def classify_for_actor(
     base: Path,
@@ -253,6 +300,7 @@ def classify_for_actor(
     *,
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
+    root_evidence: "RootEvidence | None" = None,
 ) -> EstablishmentVerdict:
     """`classify`, with the actor's authority consulted for a genesis.
 
@@ -275,14 +323,16 @@ def classify_for_actor(
 
     verdict = classify(base, head, changed,
                        outgoing_key=outgoing_key,
-                       outgoing_verifier_for=outgoing_verifier_for)
-    if verdict.kind != GENESIS:
+                       outgoing_verifier_for=outgoing_verifier_for,
+                       root_evidence=root_evidence)
+    if verdict.kind not in (GENESIS, RETIREMENT_WITHOUT_KEY):
         return EstablishmentVerdict(**verdict.as_kwargs())
 
     if not owner or authority is None:
         return EstablishmentVerdict(
             OWNER_NOT_ESTABLISHED,
-            "installing a root needs an actor whose authority is established",
+            "changing a root without a root signature needs an actor whose "
+            "authority is established",
             incoming=verdict.incoming)
 
     allowed = authority(owner)
@@ -296,6 +346,22 @@ def classify_for_actor(
             OWNER_NOT_ESTABLISHED,
             "%r may not act on this repository without a root signature" % owner,
             incoming=verdict.incoming, owner=owner)
+
+    if verdict.kind == RETIREMENT_WITHOUT_KEY:
+        # Ownership is necessary and not sufficient. Without evidence that the
+        # outgoing root never authorized anything, this shape is what an attacker
+        # with write access produces.
+        if not (verdict.extra or {}).get("evidence_proves_unused"):
+            return EstablishmentVerdict(
+                TAMPERING,
+                "retiring a root without its signature needs evidence that it never "
+                "authorized anything; %s"
+                % (verdict.extra or {}).get("evidence_detail", "none supplied"),
+                outgoing=verdict.outgoing, incoming=verdict.incoming, owner=owner)
+        return EstablishmentVerdict(
+            verdict.kind, verdict.reason, outgoing=verdict.outgoing,
+            incoming=verdict.incoming, extra=verdict.extra, owner=owner,
+            owner_verified=True, keyless_admission=True)
 
     return EstablishmentVerdict(
         verdict.kind, verdict.reason, outgoing=verdict.outgoing,
@@ -809,6 +875,7 @@ def classify(
     *,
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
+    root_evidence: "RootEvidence | None" = None,
 ) -> Verdict:
     """Decide whether ``head`` is a permitted root establishment over ``base``.
 
@@ -961,10 +1028,44 @@ def classify(
         return Verdict(TAMPERING, pinned_key, outgoing=base_fp, incoming=head_fp)
     base_key_path = base / "root" / "trustees.public.pem"
 
+    # A lost-key recovery cannot be signed: the deployment does not hold the key it
+    # is retiring. ADR 0028 makes that recoverable on repository ownership; the trees
+    # are identical to an attacker swapping a root they never held, so the decision
+    # moves to classify_for_actor, which has the actor and can take evidence.
+    #
+    # require_seal=False is what lets this reach a verdict at all. It governs only
+    # ABSENCE ("a policy with no bundle is refused"), and a keyless recovery still
+    # carries a bundle signed by the incoming root. What cannot run is the
+    # verification - verify_seal=False - because _seal_check refuses an absent
+    # verifier, and for this shape there is no key to verify with. The shape checks
+    # still run: the bundle parses, names this policy, and the policy agrees with
+    # trustees.yaml.
+    keyless = (
+        not (head / RECOVERY_SIGNATURE).is_file()
+        and declaration.get("kind") == "lost-key"
+    )
+
     problem = _consistency_error(
-        head, head_fp, trusted_key=base_key_path, verifier_for=outgoing_verifier_for)
+        head, head_fp,
+        require_seal=not keyless,
+        verify_seal=False if keyless else None,
+        trusted_key=base_key_path, verifier_for=outgoing_verifier_for)
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    if keyless:
+        unused = root_evidence is not None and root_evidence.proves_unused
+        return Verdict(
+            RETIREMENT_WITHOUT_KEY,
+            "retiring %s without a signature: the deployment does not hold that key"
+            % base_fp[:17],
+            outgoing=base_fp, incoming=head_fp,
+            extra={
+                "keyless": True,
+                "evidence_proves_unused": unused,
+                "evidence_detail": (
+                    root_evidence.detail if root_evidence else "none supplied"),
+            })
 
     problem = _declaration_signature_error(
         head, declaration, base, base_key_path,
