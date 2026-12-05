@@ -10,6 +10,40 @@ Change Harness is in v0.1 public preview. Start with [README.md](README.md) and 
 - Add negative tests for authorization, replay, stale head, stacked PR, and test-change evidence.
 - Use DCO sign-off.
 
+## Running the tests
+
+Use the same command CI uses. The package is a src-layout without an installed
+entry point, so a bare `pytest` or `python -m unittest` will fail to import
+`change_harness` and report failures that are not real.
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
+
+On Windows (PowerShell):
+
+```powershell
+$env:PYTHONPATH="<repo>\src"; py -3 -m unittest discover -s tests -v
+```
+
+Two traps worth naming, because each has already cost someone an hour:
+
+- **`pytest` gives false failures here.** It is not what CI runs, and without
+  `PYTHONPATH=src` the package does not import at all. A wall of failures under
+  pytest says nothing about the code.
+- **PowerShell reports exit code 1 for a passing run.** `unittest` writes its
+  progress dots to stderr, which PowerShell surfaces as a
+  `NativeCommandError`. Read the `Ran N tests ... OK` line, not the exit code.
+
+Before concluding that a change broke something, confirm the module imported from
+the tree you meant to test:
+
+```bash
+python -c "import change_harness; print(change_harness.__file__)"
+```
+
+A path outside the repository means the test result is about some other code.
+
 ## License
 
 Apache-2.0.
