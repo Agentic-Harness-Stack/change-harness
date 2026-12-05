@@ -367,30 +367,25 @@ def _public_key_fingerprint(tree: Path) -> str | None:
     return hashlib.sha256(der).hexdigest()
 
 
-#: Bundle layouts this module can read a signature out of, and whether the
-#: signature has to be checked by proof. The Sigstore layout names the algorithm
-#: and the digest it signed; the change-harness envelope binds a fingerprint of
-#: the payload the injected signer saw. Neither can be verified here, because
-#: verification needs a public key and a signature algorithm, and the point of
-#: this module is to decide *before* trusting either. ``_seal_status`` refuses
-#: them unless a :class:`SealProof` checks out.
+#: Bundle layouts this module can read a signature out of. A :class:`SealProof`
+#: only records that a parseable signature string exists; it is *not* a claim
+#: that any key verified it. Cryptographic verification belongs to
+#: :func:`_seal_check`, which calls the caller-supplied verifier over the
+#: policy's own bytes. The sigstore digest that names what was signed is
+#: checked here, before any key is consulted.
 _SIGSTORE_MEDIA_PREFIX = "application/vnd.dev.sigstore.bundle"
 
 
 @dataclass(frozen=True)
 class SealProof:
-    """A verification that actually happened, rather than a shape that looks signed.
+    """A parseable signature string found in a bundle, and its source label.
 
-    ``verifier(payload, signature)`` returns ``True`` only when the signature
-    over ``payload`` was checked against the expected public key. The classes
-    that need it - recovery - are the ones where a wrong ``True`` installs
-    someone else's root key, so the verdict is never inferred from the bundle's
-    contents alone.
+    This proves only that a signature exists to be checked. Recovery must not
+    infer trust from it: :func:`_seal_check` decides whether the signature is
+    actually over the policy bytes and was made by the expected key.
     """
 
-    payload: bytes
     signature: str
-    verifier: Callable[[bytes, str], bool]
     label: str = "signature"
 
 
@@ -446,22 +441,21 @@ def _sigstore_parts(envelope: dict[str, Any]) -> tuple[str, bytes, bytes] | tupl
 
 
 def _seal_status(tree: Path, policy: Path) -> tuple[bool, str, SealProof | None]:
-    """Is this policy sealed by a signature, and was that signature checked?
+    """Does this policy carry a parseable signature, and what does it bind?
 
-    ``(present, reason, proof)``. ``present`` says the bundle carries a signature
-    at all. ``proof`` is non-empty only when a signature was cryptographically
-    checked against a key this module was told to trust. ``present`` without
-    ``proof`` is a bundle that *looks* signed; recovery must not accept that,
-    because the whole difference between a recovery and a root swap is who
-    holds the signing key, and a string in a JSON file does not hold a key.
+    ``(present, reason, proof)``. ``present`` says the bundle carries a
+    parseable signature at all, and ``proof`` carries that signature string.
+    Neither means a key was checked: :func:`_seal_check` does that using the
+    verifier over the outgoing root's key that the caller supplies. A bundle
+    whose declared digest differs from the policy bytes is refused here,
+    before any key is consulted.
 
     Both layouts in the repository are read here:
 
     * Sigstore (``messageSignature``): the signature covers the policy's exact
-      bytes, and the bundle states the digest it signed. A caller who supplies
-      a verifier over those bytes gets a proof; the digest is also checked here
-      so a bundle naming a different document is refused before any key is
-      consulted.
+      bytes, and the bundle states the digest it signed. That digest is checked
+      here, so a bundle naming a different document is refused before any key
+      is consulted; the signature itself is verified by :func:`_seal_check`.
     * change-harness envelope (``schema``/``document``/``fingerprint``): the
       envelope binds ``sha256:`` of the payload that was signed. That binding is
       checked here; the signature itself needs a verifier over the payload.
@@ -487,10 +481,21 @@ def _seal_status(tree: Path, policy: Path) -> tuple[bool, str, SealProof | None]
         if _unguessable_placeholder(envelope):
             return (False,
                     "%s is sealed with the literal value UNSIGNED" % bundle.name, None)
-        signature, digest, inline = _sigstore_parts(envelope)
+        signature, digest, _inline = _sigstore_parts(envelope)
         if signature is None:
             return False, "%s carries no signature" % bundle.name, None
-        return True, "sealed by a sigstore bundle", SealProof(inline, signature, None, bundle.name)
+        if digest:
+            # A bundle that says it signed something else is not this policy's
+            # seal, whatever its signature string claims (issue #587).
+            try:
+                actual = hashlib.sha256(policy.read_bytes()).digest()
+            except OSError as exc:
+                return False, "%s could not be read for a digest check: %s" % (
+                    policy.name, exc), None
+            if digest != actual:
+                return False, ("%s names a digest of different content than %s"
+                               % (bundle.name, policy.name)), None
+        return True, "sealed by a sigstore bundle", SealProof(signature, bundle.name)
 
     if isinstance(envelope.get("signature"), str) or envelope.get("schema") is not None:
         try:
@@ -501,7 +506,7 @@ def _seal_status(tree: Path, policy: Path) -> tuple[bool, str, SealProof | None]
             return False, ("%s names %s, not %s"
                            % (bundle.name, parsed["document"], policy.name)), None
         return True, "sealed by a change-harness envelope", SealProof(
-            policy.read_bytes(), parsed["signature"], None, bundle.name)
+            parsed["signature"], bundle.name)
 
     return False, ("%s is neither a sigstore bundle nor a change-harness "
                    "envelope" % bundle.name), None
@@ -859,6 +864,12 @@ def classify(
         return Verdict(GENESIS,
                        "the base tree pins no root; installing %s" % incoming[:17],
                        incoming=incoming)
+
+    # A sealed base must have an anchor policy to build the outgoing-root
+    # verifier from. Refuse rather than pass None into a verifier factory.
+    if base_policy_path is None:
+        return Verdict(TAMPERING, "the base tree has no anchor policy",
+                       outgoing=base_fp)
 
     # ---- a root is pinned. Both sides have to agree about it. -------------
     head_fp = _trustees_fingerprint(head)
