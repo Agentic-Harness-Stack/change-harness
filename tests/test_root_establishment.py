@@ -212,6 +212,33 @@ class EstablishmentTestCase(unittest.TestCase):
                    "root/recovery.json"]
         return base, made, changed
 
+    def test_an_unknowable_ledger_does_not_admit(self) -> None:
+        """The three-state distinction must survive the wiring.
+
+        The first version of RootEvidence had boolean fields, and the caller mapped
+        ledger's unknowable verdict onto authorized=False. proves_unused then read as
+        True and an unknowable ledger was accepted as proof of non-use - the exact
+        collapse #593 exists to prevent, reintroduced one layer up.
+        """
+
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="the-owner", authority=lambda who: True,
+            root_evidence=re_est.RootEvidence(
+                verdict="unknowable", detail="every event predates root_key_id"))
+        self.assertFalse(verdict.admitted, verdict.reason)
+
+    def test_an_unrecognised_verdict_does_not_admit(self) -> None:
+        """proves_unused matches one exact value; nothing else is trusted."""
+
+        base, head, changed = self._keyless_recovery()
+        verdict = re_est.classify_for_actor(
+            base.root, head.root, changed,
+            owner="the-owner", authority=lambda who: True,
+            root_evidence=re_est.RootEvidence(verdict="probably-fine"))
+        self.assertFalse(verdict.admitted, verdict.reason)
+
     def test_classify_never_admits_a_keyless_retirement(self) -> None:
         """classify() has neither actor nor evidence; it can only name the case."""
 
@@ -229,7 +256,7 @@ class EstablishmentTestCase(unittest.TestCase):
             base.root, head.root, changed,
             owner="the-owner", authority=lambda who: True,
             root_evidence=re_est.RootEvidence(
-                readable=True, authorized=False, detail="no event names this key"))
+                verdict="not-involved", detail="no event names this key"))
         self.assertEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
         self.assertTrue(verdict.admitted)
         self.assertTrue(verdict.owner_verified)
@@ -250,7 +277,7 @@ class EstablishmentTestCase(unittest.TestCase):
             base.root, head.root, changed,
             owner="the-owner", authority=lambda who: True,
             root_evidence=re_est.RootEvidence(
-                readable=False, authorized=False, detail="ledger branch missing"))
+                verdict="unknowable", detail="ledger branch missing or unreadable"))
         self.assertFalse(verdict.admitted, verdict.reason)
 
     def test_evidence_that_the_key_was_used_blocks(self) -> None:
@@ -259,7 +286,7 @@ class EstablishmentTestCase(unittest.TestCase):
             base.root, head.root, changed,
             owner="the-owner", authority=lambda who: True,
             root_evidence=re_est.RootEvidence(
-                readable=True, authorized=True, detail="consumed at seq 7"))
+                verdict="authorized", detail="consumed at seq 7"))
         self.assertFalse(verdict.admitted, verdict.reason)
 
     def test_a_stranger_with_proof_is_refused(self) -> None:
@@ -269,7 +296,7 @@ class EstablishmentTestCase(unittest.TestCase):
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed,
             owner="a-stranger", authority=lambda who: False,
-            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+            root_evidence=re_est.RootEvidence(verdict="not-involved"))
         self.assertFalse(verdict.admitted, verdict.reason)
 
     def test_an_unanswerable_authority_refuses(self) -> None:
@@ -279,7 +306,7 @@ class EstablishmentTestCase(unittest.TestCase):
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed,
             owner="the-owner", authority=lambda who: None,
-            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+            root_evidence=re_est.RootEvidence(verdict="not-involved"))
         self.assertFalse(verdict.admitted, verdict.reason)
 
     def test_a_compromised_key_cannot_use_the_keyless_path(self) -> None:
@@ -289,7 +316,7 @@ class EstablishmentTestCase(unittest.TestCase):
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed,
             owner="the-owner", authority=lambda who: True,
-            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+            root_evidence=re_est.RootEvidence(verdict="not-involved"))
         self.assertNotEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY)
         self.assertFalse(verdict.admitted)
 
@@ -304,7 +331,7 @@ class EstablishmentTestCase(unittest.TestCase):
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed,
             owner=None, authority=lambda who: True,
-            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+            root_evidence=re_est.RootEvidence(verdict="not-involved"))
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertEqual(verdict.kind, re_est.OWNER_NOT_ESTABLISHED, verdict.reason)
 
@@ -327,7 +354,7 @@ class EstablishmentTestCase(unittest.TestCase):
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed,
             owner="the-owner", authority=lambda who: True,
-            root_evidence=re_est.RootEvidence(readable=True, authorized=False))
+            root_evidence=re_est.RootEvidence(verdict="not-involved"))
         self.assertNotEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
         self.assertFalse(verdict.admitted, verdict.reason)
 
