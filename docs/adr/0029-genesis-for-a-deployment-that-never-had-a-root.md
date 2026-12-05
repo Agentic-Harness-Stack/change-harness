@@ -10,7 +10,7 @@ Baseline: `dae8ee5` (`change-harness` origin/main, synced 2026-12-06 02:2x +0800
 A deployment declares a root, ships its public half, and never had the private
 half. Zeren is this case: `root/trustees.yaml` pins
 `11:c9:af:83:...:ac:8d`, `root/trustees.public.pem` matches it, and a full host
-scan found no key exporting that public key. ADR 0028:216-247 names this state
+scan found no key exporting that public key. ADR 0028:260 names this state
 *recovery*, and ADR 0028:199 states the keyless route is closed to it:
 
 > **Such a deployment cannot take the keyless path. This is a property of the
@@ -40,7 +40,7 @@ genesis. Deleting `root/` to reach the genesis branch is refused as
 cannot re-enter genesis by deleting it.
 
 The merged keyless recovery (`RETIREMENT_WITHOUT_KEY`,
-`src/change_harness/root_establishment.py:139-158`, `:1077-1095`;
+`src/change_harness/root_establishment.py:139-158`, `:1078-1096`;
 `classify_for_actor:316-392`) also does not reach it. Two of its gates fail
 for Zeren, and both failures are correct rather than bugs:
 
@@ -95,7 +95,7 @@ are definitional rather than structural:
  "the base pins no root" is a fact about *files*, and the property that
  actually makes an admission safe is "no key for the pinned root was ever
  held". A copied root satisfies the file test's inverse and nothing else.
-2. **ADR 0028:216-247 says genesis "has no outgoing key and therefore no
+2. **ADR 0028:260 says genesis "has no outgoing key and therefore no
  signature to check".** True when the base pins nothing. False when the base
  pins a key that was never generated: there *is* an outgoing identity, there
  is simply no outgoing key behind it. The governing section 249-274,
@@ -353,9 +353,15 @@ be appended, never removed or edited. The classifier enforces both directions:
  the diff that ADR 0028:200-205 and `docs/design/root-establishment.md:16-20`
  argue for is what makes a removal visible at all, and
  `docs/design/root-lifecycle.md:285` claims a deletion test at
- `root_establishment.py:341-352` that is **not there** on `dae8ee5` (those
- lines are `classify_for_actor`'s docstring). That gap is recorded here
- rather than relied on;
+ `root_establishment.py:341-352`. The line number has drifted - those
+ lines are `classify`'s docstring - but the guard does exist:
+ `tests/test_root_establishment.py:625`
+ `test_deleting_the_root_cannot_pose_as_a_first_ceremony`, backed by the
+ "the base tree pins ... but the pull request has no root/trustees.yaml"
+ refusal in `classify` at `:965-970`. So the design document is right
+ about the guard and wrong only about where to find it. The case this
+ ADR adds must not lean on it: that guard covers deleting `trustees.yaml`,
+ and the change here installs a different one;
 - a deployment with a non-empty `root-surrenders.json` in its **base** tree
  cannot take `ROOT_NEVER_HELD` again. This is the same "genesis is over once
  the pin exists" property ADR 0028:245 asserts for genesis and
@@ -395,7 +401,7 @@ No code is written here. The change is:
 root_establishment.py
  ROOT_NEVER_HELD = "root-never-held" new kind, not in ADMITTED
  classify() inside the "a root is pinned / a different key" retirement
- branch, before the keyless-recovery test at :1077: if the
+ branch, before the keyless-recovery test at :1078: if the
  declaration's kind is root-never-held, evaluate G1-G4 and
  return ROOT_NEVER_HELD (never admit here)
  classify_for_actor() treat ROOT_NEVER_HELD like RETIREMENT_WITHOUT_KEY for the
@@ -431,7 +437,7 @@ trusted — the same discipline applies to caller-supplied history.
  This is the first time that sentence is true of Zeren.
 - `doctor` gains nothing here; the state is only detectable with history, which
  doctor does not have. Recorded rather than invented.
-- ADR 0028 gains a section and a one-line correction at :230.
+- ADR 0028 gains a section and four edits, listed in "This amends ADR 0028" above.
 
 ## Alternatives rejected, restated in one line each
 
