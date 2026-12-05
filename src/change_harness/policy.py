@@ -224,9 +224,11 @@ def _merge_packages(
 def _floor_risk(path: str, base: dict[str, Any]) -> str | None:
     """What ``path`` is under ``base`` before this overlay touches it.
 
-    Returns ``None`` when the base has nothing to say and the path falls
-    through to the policy's ``default_risk`` fallback; the caller decides
-    how much authority that backstop carries.
+    A path the base does not name falls through to ``default_risk``, and that
+    fallback is a *floor*: an overlay override may not go below it without a
+    declared ``demotions`` entry. Dropping the fallback here (letting the
+    caller decide) is not neutral - it turns "the policy never said" into
+    "anything is allowed", which is the fail-open direction.
 
     This is the counterfactual the old rule was missing: an override is only a
     *definition* if the base had nothing to say about the path. When the base
@@ -243,7 +245,7 @@ def _floor_risk(path: str, base: dict[str, Any]) -> str | None:
         from_package = _package_risk_default(path, base)
         if from_package is not None:
             return from_package
-        return None
+        return str(base.get("default_risk", _DEFAULT_FLOOR))
     return risk
 
 

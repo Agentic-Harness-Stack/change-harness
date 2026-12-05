@@ -149,18 +149,35 @@ class OverlayDemotionGuardTests(unittest.TestCase):
         )
         self._applied(merged, "root/pin.json", "C0")
 
-    # ---- D: the default_risk fallback is not a per-path floor
-    def test_override_on_an_unnamed_path_applies_despite_a_high_default(self) -> None:
+    # ---- D: default_risk is a per-path floor for unnamed paths
+    #
+    # This is the fail-closed half of the guard, and #611's first revision
+    # broke it: `_floor_risk` returned `None` for a path the base never names,
+    # and the caller skipped every such probe, so an overlay could drop an
+    # unnamed path to R0 with no declaration. Pinned in both directions here -
+    # held at `default_risk` when undeclared, released when declared - so the
+    # fallback cannot be quietly dropped again.
+    def test_override_on_an_unnamed_path_is_held_at_a_high_default(self) -> None:
         merged = self._merge(
             _base(default_risk="R3", c0=["root/**"], r1=["src/**"]),
             {"risk_overrides": {"lib/helper.py": "R0"}},
         )
-        self._applied(merged, "lib/helper.py", "R0")
+        self._applied(merged, "lib/helper.py", "R3")
 
-    def test_override_on_an_unnamed_path_applies_despite_a_low_default(self) -> None:
+    def test_override_on_an_unnamed_path_is_held_at_a_low_default(self) -> None:
         merged = self._merge(
             _base(default_risk="R1", c0=["root/**"], r1=["src/**"]),
             {"risk_overrides": {"lib/helper.py": "R0"}},
+        )
+        self._applied(merged, "lib/helper.py", "R1")
+
+    def test_unnamed_path_is_released_when_the_pattern_is_declared(self) -> None:
+        merged = self._merge(
+            _base(default_risk="R3", c0=["root/**"], r1=["src/**"]),
+            {
+                "demotions": ["risk_overrides[lib/helper.py]"],
+                "risk_overrides": {"lib/helper.py": "R0"},
+            },
         )
         self._applied(merged, "lib/helper.py", "R0")
 
