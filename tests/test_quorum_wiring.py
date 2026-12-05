@@ -68,6 +68,26 @@ def step_block(source: str, name: str) -> str:
     return "\n".join(block)
 
 
+def strip_comments(text: str) -> str:
+    """Drop whole-line and trailing ``#`` comments.
+
+    A literal left in a comment must not satisfy an assertion: the workflow
+    being guarded only runs the code, so the comment is not part of the
+    contract. Without this, deleting a flag and leaving ``# --flag`` behind
+    (or moving the literal into a comment) kept the guard green.
+    """
+
+    # ``splitlines`` also splits on bare ``\r``, which would shred a CRLF
+    # workflow line; normalize first so a trailing comment never leaves a
+    # stray carriage return that defeats a ``$`` anchor.
+    out = []
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        out.append(line.split(" #", 1)[0])
+    return "\n".join(out)
+
+
 def workflows() -> list[tuple[str, str]]:
     return [
         (name, (WORKFLOWS / name).read_text(encoding="utf-8"))
@@ -125,6 +145,31 @@ class ResolveStepTests(unittest.TestCase):
             with self.subTest(workflow=name):
                 self.assertIn('[ -f "$2" ]', step)
                 self.assertIn('[ -d "$2" ]', step)
+
+    def test_each_single_variable_refusal_exits_one(self) -> None:
+        """A refused path must stop the step, not fall through to append.
+
+        Without this, flipping the ``-f`` branch's ``exit 1`` to ``exit 0``
+        left the step running with a path that does not exist, and the flag
+        was appended as if it had been checked.
+        """
+
+        for name, source in workflows():
+            step = strip_comments(step_block(source, RESOLVE_STEP))
+            lines = step.splitlines()
+            for marker in ('-f "$2"', '-d "$2"'):
+                with self.subTest(workflow=name, marker=marker):
+                    index = next(
+                        (k for k, line in enumerate(lines) if marker in line),
+                        None,
+                    )
+                    self.assertIsNotNone(index, f"no {marker} refusal found")
+                    tail = [line.strip() for line in lines[index + 1 : index + 4]]
+                    self.assertIn(
+                        "exit 1",
+                        tail,
+                        f"the {marker} refusal must exit 1",
+                    )
 
     def test_missing_inputs_fail_and_name_every_missing_variable(self) -> None:
         for name, source in workflows():
@@ -208,14 +253,27 @@ class EvidenceStepTests(unittest.TestCase):
     def test_evidence_step_expands_the_resolved_arguments(self) -> None:
         for name, source in workflows():
             with self.subTest(workflow=name):
-                self.assertIn('"${ADMISSION_ARGS[@]}"', source)
-                evidence = step_block(source, "Recompute trusted evidence")
+                code = strip_comments(source)
+                self.assertIn('"${ADMISSION_ARGS[@]}"', code)
+                evidence = strip_comments(step_block(source, "Recompute trusted evidence"))
                 # Declared unconditionally: `set -u` aborts on an unset array,
                 # and the R1 arm is not the only path through this step.
-                self.assertIn("ADMISSION_ARGS=()", evidence)
+                # Exact empty array, not a prefix: `ADMISSION_ARGS=(--x)` would
+                # start with the same text and pass a substring check.
+                self.assertRegex(evidence, r"(?m)^\s*ADMISSION_ARGS=\(\)\s*$")
                 # The quorum flags ride in the same array, built only by the
                 # resolve step's validated output.
-                self.assertIn("steps.quorum-inputs.outputs.quorum_args", evidence)
+                self.assertIn(
+                    "steps.quorum-inputs.outputs.quorum_args", evidence
+                )
+                # The verdict produced by the resolve step is handed to
+                # trusted_evidence.py as its flag, on the same line shape that
+                # carries the resolved quorum arguments.
+                self.assertRegex(
+                    evidence,
+                    '(?m)^\\s*--admission-inputs '
+                    '"\\$\\{\\{ steps\\.quorum-inputs\\.outputs\\.admission_inputs \\}\\}"\\s*$',
+                )
 
     def test_no_risk_passes_an_empty_admission_path(self) -> None:
         """An empty string is a path, not "absent"; it must never be passed."""
@@ -291,11 +349,8 @@ class SubjectBindingTests(unittest.TestCase):
     def test_both_consumers_receive_the_same_head(self) -> None:
         for name, source in workflows():
             with self.subTest(workflow=name):
-                resolve = step_block(source, RESOLVE_STEP)
-                evidence = step_block(source, "Recompute trusted evidence")
-                resolve_code = "\n".join(
-                    line for line in resolve.splitlines() if not line.lstrip().startswith("#")
-                )
+                resolve_code = strip_comments(step_block(source, RESOLVE_STEP))
+                evidence = strip_comments(step_block(source, "Recompute trusted evidence"))
                 # admission inputs are built from SUBJECT_HEAD...
                 self.assertIn('--head "$SUBJECT_HEAD"', resolve_code)
                 # ...and the evidence is judged against PR_HEAD_SHA. Since
