@@ -375,6 +375,9 @@ def _overlay_override_risk(
       a sample path) may be used to argue it down.
     * The base does not: fall back to what the base would say about the paths
       the pattern covers. A value below that is a demotion.
+
+    An *empty* base is the multi-layer case (see below), not a policy that
+    says nothing, so it takes the overlay's value as-is.
     """
     overlay_risk = _validate_risk(overlay, f"risk_overrides[{path!r}]")
     exact = (base.get("risk_overrides") or {}).get(path)
@@ -382,6 +385,16 @@ def _overlay_override_risk(
         if not _lowered(exact, overlay_risk) or key in demotions:
             return overlay_risk
         return exact
+
+    # `_merge_policy({}, fully_merged_document)` is how multi-layer `extends`
+    # folds an already-merged child into its parent. The empty mapping is not a
+    # policy: it names nothing, so it says nothing, and its ``default_risk``
+    # fallback must not invent authority over entries that were already settled
+    # one layer down. Without this, every override inherited through a chain
+    # would be re-floored at C0 (the entry names its own value; the base is
+    # silent), i.e. an overlay tree could never loosen anything at all.
+    if not base:
+        return overlay_risk
 
     floors: list[str] = []
     for sample in _probe_paths(path):

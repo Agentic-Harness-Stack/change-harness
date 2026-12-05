@@ -63,7 +63,6 @@ def _base(**overrides: object) -> dict:
 
 class OverlayDemotionGuardTests(unittest.TestCase):
     """Uses a real extends chain so ``load_policy`` runs the merge."""
-
     def _merge(self, base: dict, overlay: dict) -> dict:
         with tempfile.TemporaryDirectory() as raw:
             directory = Path(raw)
@@ -182,5 +181,53 @@ class OverlayDemotionGuardTests(unittest.TestCase):
         self._applied(merged, "lib/helper.py", "R0")
 
 
+class MultiLayerChainTests(unittest.TestCase):
+    """`extends` chains re-merge each child through `_merge_policy({}, child)`.
+
+    That empty base is how the loader folds an already-merged layer into its
+    parent. It is not a policy and names nothing, so it must not re-floor the
+    entries the child already settled - otherwise every override inherited two
+    layers down is pinned at C0 and an overlay chain can never loosen at all.
+    Caught in review round 3 as a regression from the C0 hold added in round 1.
+    """
+
+    def _chain(self, mid: dict, top: dict) -> dict:
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+            base = {
+                "schema": "change-harness/policy/v0.1",
+                "default_risk": "R2",
+                "c0": ["root/**"],
+                "r3": [],
+                "r2": [],
+                "r1": [],
+                "r0": [],
+                "test_paths": [],
+                "risk_overrides": {},
+            }
+            _write(directory, "base.json", base)
+            _write(directory, "mid.json", {"schema": "change-harness/policy-overlay/v0.1",
+                                           "extends": "base.json", **mid})
+            _write(directory, "top.json", {"schema": "change-harness/policy-overlay/v0.1",
+                                           "extends": "mid.json", **top})
+            return load_policy(directory / "top.json")
+
+    def test_an_override_inherited_through_a_chain_keeps_its_value(self) -> None:
+        merged = self._chain(
+            {"risk_overrides": {"src/a.py": "R2"}},
+            {"risk_overrides": {"src/b.py": "R2"}},
+        )
+        self.assertEqual(merged["risk_overrides"].get("src/a.py"), "R2")
+        self.assertEqual(merged["risk_overrides"].get("src/b.py"), "R2")
+
+    def test_a_chain_override_demotion_is_still_held(self) -> None:
+        merged = self._chain(
+            {"risk_overrides": {"src/a.py": "R2"}},
+            {"risk_overrides": {"src/a.py": "R0"}},
+        )
+        self.assertEqual(merged["risk_overrides"].get("src/a.py"), "R2")
+
+
 if __name__ == "__main__":
+
     unittest.main()
