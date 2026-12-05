@@ -132,7 +132,9 @@ The gate therefore admits a recovery on these terms:
 - `root/recovery.json` parses, its `outgoing.last_good_ref` resolves, and the
   identity at that ref names the retired fingerprint;
 - `root/recovery.sig` is a signature by the **outgoing** root over the
-  recovery's commitment, and it verifies against the base root's public key;
+  recovery's commitment, and it verifies against the base root's public key -
+  **or** the recovery declares `kind: lost-key` and the ledger proves the
+  outgoing root never authorized anything (see below);
 - the incoming identity is internally consistent: `trustees.yaml`,
   `trustees.public.pem`, and the policy's `root_fingerprint` all agree, and
   the policy is sealed by a signature;
@@ -140,6 +142,68 @@ The gate therefore admits a recovery on these terms:
 
 If any of those fail, the pull request is an ordinary C0 change again and
 needs an ordinary approval.
+
+### Ownership alone is not enough
+
+An earlier draft of this section admitted a lost-key recovery on ownership plus
+a checkout-only file list. That is not sufficient, and the tests that blocked
+an earlier attempt say why:
+
+> "The whole hole: a fresh key repoints the root and signs everything."
+
+**An owner recovering from their own dead key and an attacker with write access
+and a fresh key produce byte-for-byte identical trees.** The file list cannot
+tell them apart, and neither can the actor check: both are the owner account.
+
+What separates them is whether the outgoing root ever *did* anything. A root
+that never signed protects nothing, so replacing it costs nobody their
+protection. A root that signed is protecting something, and replacing it without
+a signature is the attack.
+
+So loss-of-key recovery carries a second gate, and both must pass:
+
+| gate | evidence |
+|---|---|
+| 1 | the actor is the owner, verified from the token |
+| 2 | the ledger shows the outgoing root never authorized an event |
+
+Gate 2 is answered by the ledger's `root_key_id` field (`#591`) and its
+three-state reader (`#593`), and it is collected - never granted - by
+`scripts/root_activation_evidence.py` (`#595`). Exactly one verdict admits:
+`not-involved`. `authorized` refuses, because the key did sign. `unknowable`
+refuses too, and the next section is why.
+
+### The boundary of that evidence: a ledger cannot testify about its own absence
+
+A ledger begins when it begins. Events recorded before it existed were never
+written, and no later record can retroactively establish that nothing happened
+then.
+
+This is not hypothetical. Zeren's ledger starts at seq 1 on 2026-11-27 with
+PR #253; the repository had merged 204 pull requests, and the root was declared
+on 2026-11-26. Every event in it predates `root_key_id`, so
+`root_authorization` returns `unknowable` - correctly:
+
+```
+events 36 | carrying root_key_id 0 | root_authorization unknowable
+```
+
+**Such a deployment cannot take the keyless path. This is a property of the
+evidence, not a gap to be worked around.** The tempting workaround - read
+`unknowable` as "no evidence of use, therefore unused" - is precisely the
+collapse the three-state reader exists to prevent: it would let any deployment
+manufacture a clean history by destroying its ledger, and a deleted branch and an
+empty branch are indistinguishable.
+
+A deployment in this position has one honest path: **re-establish the root**,
+and record the earlier period as *unprovable* rather than as clean. Marking it
+unprovable is not a failure of the process - it is the accurate description, and
+it is the only one that stays true.
+
+The practical rule for new deployments: **run the ceremony before the first
+merge that the harness enforces.** A root declared and activated at genesis
+gives the ledger a starting point that covers the deployment's whole governed
+life, and the keyless path remains open for as long as the ceremony is followed.
 
 ### Genesis: where the seal comes from
 
