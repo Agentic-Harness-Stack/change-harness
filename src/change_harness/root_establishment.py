@@ -188,6 +188,43 @@ def _read_json(path: Path) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
+def _epoch_of(tree: Path) -> int | None:
+    """The deployment's revocation epoch, or None when it cannot be read.
+
+    Full layout: ``root/gates.lock`` (YAML), ``epoch:`` at top level.
+    Lightweight layout: the signed ``root/lightweight-policy.json`` carries it.
+
+    Deliberately hand-parsed. The gate depends on no third-party packages, so a
+    YAML library is not available here, and the field is a single integer at a
+    fixed indent. Anything unexpected returns None rather than a guess: a caller
+    comparing two epochs must not be handed a default of 0.
+    """
+
+    lock = tree / "root" / "gates.lock"
+    if lock.is_file():
+        try:
+            text = lock.read_text(encoding="utf-8-sig")
+        except OSError:
+            return None
+        for line in text.splitlines():
+            if line.startswith("epoch:"):
+                raw_value = line.partition(":")[2].strip()
+                try:
+                    return int(raw_value)
+                except ValueError:
+                    return None
+        return None
+
+    policy = _read_json(tree / "root" / "lightweight-policy.json")
+    if policy is not None:
+        value = policy.get("epoch")
+        if isinstance(value, bool) or not isinstance(value, int):
+            return None
+        return value
+
+    return None
+
+
 #: Why an admission may be refused because of who is asking, rather than
 #: because of what the trees say.
 OWNER_NOT_ESTABLISHED = "not-owner"
@@ -861,6 +898,34 @@ def classify(
     problem = _declaration_error(declaration, base_fp, head_fp)
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    # A compromised root is not just a root that changed: it is a root whose old
+    # authority must stop working. ADR 0028:107-110 says such a recovery revokes
+    # outstanding permits by bumping the epoch, and verify.live_binding_errors
+    # enforces that by refusing any permit whose epoch is stale. But nothing
+    # required the bump, so kind=compromised used to be accepted as a plain
+    # rotation - the promise held only as long as nobody noticed.
+    #
+    # The check is on the effect, not the label: accept a compromised recovery
+    # only when the head tree advances the epoch. A kind that says 'revoked' while
+    # the number stays put is refused, because a label is not evidence (the same
+    # rule that decides S4).
+    if declaration.get("kind") == "compromised":
+        base_epoch = _epoch_of(base)
+        head_epoch = _epoch_of(head)
+        if base_epoch is None or head_epoch is None:
+            return Verdict(
+                TAMPERING,
+                "a compromised recovery needs an epoch to advance, but "
+                "%s carries none" % ("both trees" if base_epoch is None else "the head"),
+                outgoing=base_fp, incoming=head_fp)
+        if head_epoch <= base_epoch:
+            return Verdict(
+                TAMPERING,
+                "a compromised recovery revokes permits by advancing the epoch, "
+                "but it goes from %d to %d; outstanding permits would survive"
+                % (base_epoch, head_epoch),
+                outgoing=base_fp, incoming=head_fp)
 
     new_fp, _, new_sealed = anchor_of(head)
     if not new_sealed:
