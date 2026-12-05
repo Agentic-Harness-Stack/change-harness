@@ -163,6 +163,40 @@ class WiringEvidenceTest(unittest.TestCase):
         self.assertEqual(result.kind, re_est.RETIREMENT_WITHOUT_KEY, result.reason)
         self.assertTrue(result.admitted, result.reason)
 
+    def test_an_admitted_retirement_carries_the_key_the_gate_reads(self) -> None:
+        """The writer and the reader name ``evidence_proves_unused`` separately.
+
+        ``classify`` decides the keyless branch with
+        ``(verdict.extra or {}).get("evidence_proves_unused")`` and the keyless
+        branch writes ``"evidence_proves_unused": unused``. Those are two
+        literals, and a typo in the writer is invisible: ``.get`` returns
+        ``None`` for a missing key, which is falsy, so the gate keeps refusing
+        with no error and no warning. "Key name wrong" and "value False" are
+        indistinguishable at the gate - it looks like it protects, while it is
+        welded shut.
+
+        So assert the key is *present* and is *True* on the admitted path, not
+        that ``.get(key)`` merely defaults to truthy. Renaming the key in the
+        writer makes this test red; nothing else does.
+        """
+
+        text = _ledger_text(
+            {"kind": "consume", "root_key_id": "some-other-key"},
+            {"kind": "consume", "root_key_id": None},
+        )
+        result = self._verdict(text)
+        self.assertTrue(result.admitted, result.reason)
+
+        extra = result.extra
+        self.assertIsInstance(extra, dict, "an admitted retirement must carry extra")
+        self.assertIn(
+            "evidence_proves_unused", extra,
+            "the gate reads this exact key; a writer that spells it differently "
+            "leaves the gate welded shut: %r" % (extra,))
+        self.assertIs(
+            extra["evidence_proves_unused"], True,
+            "the gate must see a real True on the admitted path, not a default")
+
     def test_an_unknowable_ledger_refuses(self) -> None:
         """No event carries root_key_id: the ledger cannot say, so nobody may."""
 
