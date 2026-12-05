@@ -48,15 +48,43 @@ def find_cosign() -> str | None:
     return None
 
 
-@unittest.skipUnless(shutil.which("node"), "node is required to run the keygen")
 class CeremonyKeyIsUsableTests(unittest.TestCase):
+    """Every test here needs the binary, because the keygen shells out to it.
+
+    This class used to skip when node or cosign was missing. That made CI green while
+    checking nothing: unittest reported the class as skipped, the trusted-test harness
+    reported 'skipped cases', and nobody could tell the difference between 'this case
+    does not apply here' and 'this case never ran'.
+
+    It always applies. The artifact under test is the one the ceremony produces in
+    every deployment, and #565 shipped a key format no deployment could use while the
+    suite was green. So absence of the dependency is now a failure, not a skip.
+
+    See docs/design/ci-skipped-tests.md for why a committed fixture cannot replace
+    this: a fixture proves the bytes match what was recorded, not that the signer
+    accepts them, and 'the signer accepts them' is the entire bug.
+    """
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.cosign = find_cosign()
-        if cls.cosign is None:
-            raise unittest.SkipTest("cosign is not available")
+        cls.node = shutil.which("node")
 
     def setUp(self) -> None:
+        # Fail rather than skip. A TrustedTest that silently does not run is worse
+        # than no test, because it reports success.
+        self.assertIsNotNone(
+            self.node,
+            "node is required to run the keygen; this case must not be skipped, "
+            "because a skipped case here means the ceremony key format is unverified",
+        )
+        self.assertIsNotNone(
+            self.cosign,
+            "cosign is required: the ceremony key must be one cosign accepts, and "
+            "that is exactly what this file verifies. Install cosign in the CI "
+            "runner or set COSIGN to its path. Skipping would report green while "
+            "#565-class bugs ship - see docs/design/ci-skipped-tests.md",
+        )
         self.work = Path(tempfile.mkdtemp(prefix="rootkeygen-test-"))
 
     def tearDown(self) -> None:
