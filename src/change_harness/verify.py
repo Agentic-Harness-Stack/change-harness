@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 import re
 import subprocess
 from datetime import UTC, datetime
@@ -25,6 +26,24 @@ _NON_DELEGABLE_PREFIXES = (
     "src/change_harness/verify.py",
     "src/change_harness/grants.py",
 )
+
+
+def _resolve_for_barriers(path: str) -> str:
+    """The resolved form of ``path``, for prefix barriers only.
+
+    A barrier that compares names must compare the destination: "a/../root/x"
+    and "root/x" are the same file, and only one of the two spellings starts
+    with "root/". This is a private copy of the grant module's helper on
+    purpose - see the comment at its call site.
+    """
+
+    cleaned = path.replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    cleaned = cleaned.lstrip("/")
+    if not cleaned:
+        return cleaned
+    return posixpath.normpath(cleaned)
 
 
 def canonical_bytes(value: Any) -> bytes:
@@ -1112,9 +1131,15 @@ def _c0_delegation_errors(
     # helper: a one-line deletion inside ``grants.py`` would then silently
     # remove both checks at once. This table is the verifier's own copy, so
     # removing either barrier leaves the other in place.
+    #
+    # Both copies must resolve ``..`` first. The grant module normalises at its
+    # own entry point, so a traversal that reaches the grant module is already
+    # caught there - but this copy is exactly what runs when that module's
+    # guard is the thing that broke, so it cannot rely on the other side.
     for path in paths:
+        resolved = _resolve_for_barriers(path)
         for protected in _NON_DELEGABLE_PREFIXES:
-            if path == protected or path.startswith(protected):
+            if resolved == protected or resolved.startswith(protected):
                 return [
                     C0_APPROVAL_ERROR,
                     f"protected C0 path is not delegable: {path} ({protected})",

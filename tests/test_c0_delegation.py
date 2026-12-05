@@ -526,6 +526,45 @@ class HardProtectedPathTests(unittest.TestCase):
         finally:
             shared.hard_protected_reason = original
 
+    def test_verifier_copy_also_resolves_traversal(self) -> None:
+        # The verifier's table is a second, independent copy - it is what runs
+        # when the grant module's own guard is the thing that broke. That
+        # backup must not be weaker on spelling: with the module blinded, a
+        # path that only *resolves* to a protected file would otherwise walk
+        # straight through the copy that exists to catch exactly this.
+        import sys
+
+        shared = sys.modules[grants_module.__name__]
+        original = shared.hard_protected_reason
+        shared.hard_protected_reason = lambda _path: None
+        try:
+            cases = (
+                "adapters/../root/trustees.yaml",
+                "docs/design/../../.github/workflows/ci.yml",
+                "./spec/v0.1/standing-grant.schema.json",
+                "src/x/../../src/change_harness/verify.py",
+            )
+            for path in cases:
+                bundle = _bundle()
+                permit = _permit(bundle)
+                grant = _grant(
+                    scopes=[{"paths": ["**"], "risk": "C0-scoped"}],
+                    forbidden_paths=[],
+                )
+                errors = verify_module._c0_delegation_errors(
+                    bundle,
+                    permit,
+                    now=NOW,
+                    base_policy=_policy(c0_delegation=_delegation(grant=grant)),
+                    changed_paths=[path],
+                    base_tree=None,
+                    root_approval_paths=[path],
+                )
+                self.assertIn(C0_APPROVAL_ERROR, errors, path)
+                self.assertIn("not delegable", " ".join(errors), path)
+        finally:
+            shared.hard_protected_reason = original
+
     def test_protection_cannot_be_removed_by_editing_the_document(self) -> None:
         # No field in the grant or the policy can add a protected path back.
         grant = _grant(
