@@ -358,10 +358,12 @@ class NoDelegationDeclaredTests(unittest.TestCase):
     """A policy without c0_delegation admits nothing, and says nothing new."""
 
     def test_a_policy_without_a_delegation_refuses_and_records_nothing(self) -> None:
-        # This is the `else` arm: no policy supplied a delegation, so no grant was
-        # evaluated. The change must be refused with the unchanged sentinel, and
-        # the permit must not gain a delegation record - otherwise a later reader
-        # could mistake "never examined" for "examined and admitted".
+        # The policy loads but declares no c0_delegation, so the refusal comes from
+        # `_c0_delegation_errors` ("C0 delegation is not declared by policy"), not
+        # from the caller's `else` arm - that arm is only reached when no policy
+        # could be loaded at all. The change must be refused with the unchanged
+        # sentinel, and the permit must not gain a delegation record, or a later
+        # reader could mistake "never examined" for "examined and admitted".
         errors, permit = _run(paths=["root/trustees.yaml"], policy=_policy())
         self.assertEqual(errors[0], C0_APPROVAL_ERROR)
         self.assertNotIn("delegation", permit)
