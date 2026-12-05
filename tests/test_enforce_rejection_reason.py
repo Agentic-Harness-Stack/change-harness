@@ -218,6 +218,79 @@ def _status_gate(text: str) -> str:
     )
 
 
+def _step_lines(name: str) -> list[str]:
+    """The lines of the step called ``name``: from its ``- name:`` to the next.
+
+    Same indentation rule as ``_run_block``: a step ends where the indentation
+    returns to the level of the ``- name:`` bullet. This reaches the keys a
+    step carries outside its ``run:`` body — ``env:`` and an upload's
+    ``if-no-files-found:`` — which reading the whole file cannot do, because
+    the merge job sets the same variables and would hide a missing one.
+    """
+    lines = _workflow_text().splitlines()
+    for index, line in enumerate(lines):
+        match = re.match(r"^(\s*)- name:\s*(.*?)\s*$", line)
+        if not match or match.group(2).strip("\"'") != name:
+            continue
+        step_indent = len(match.group(1))
+        end = len(lines)
+        for offset in range(index + 1, len(lines)):
+            current = lines[offset]
+            if current.strip() and (len(current) - len(current.lstrip())) <= step_indent:
+                end = offset
+                break
+        return lines[index:end]
+    raise AssertionError(f"no step named {name!r} in {WORKFLOW}")
+
+
+def _step_env(name: str) -> str:
+    """The ``env:`` keys a step declares, as one string to assert on."""
+    body = _step_lines(name)
+    start = next(
+        (i for i, line in enumerate(body) if line.strip() == "env:"), None
+    )
+    if start is None:
+        raise AssertionError(f"step {name!r} declares no env:")
+    indent = len(body[start]) - len(body[start].lstrip())
+    keys: list[str] = []
+    for line in body[start + 1 :]:
+        # A comment is not a key. The step's comments name the very variables
+        # asserted on ("without GH_APP_ID ..."), so counting them let the
+        # assertion pass on prose while the env block was empty — measured:
+        # deleting all three keys still left this green.
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if (len(line) - len(line.lstrip())) <= indent:
+            break
+        match = re.match(r"^\s*([A-Za-z_][A-Za-z0-9_]*):", line)
+        if match:
+            keys.append(match.group(1))
+    return "\n".join(keys)
+
+
+def _upload_with(artifact: str, key: str) -> str | None:
+    """A scalar key on the ``upload-artifact`` step that publishes ``artifact``."""
+    blocks: list[list[str]] = []
+    current: list[str] | None = None
+    for line in _workflow_text().splitlines():
+        if re.match(r"^\s*- (uses|name):", line):
+            current = [line]
+            blocks.append(current)
+        elif current is not None:
+            current.append(line)
+    for block in blocks:
+        if not any("actions/upload-artifact" in line for line in block):
+            continue
+        if not any(re.match(rf"^\s*name:\s*{re.escape(artifact)}\s*$", line) for line in block):
+            continue
+        for line in block:
+            match = re.match(rf"^\s*{re.escape(key)}:\s*(\S+)\s*$", line)
+            if match:
+                return match.group(1)
+        return None
+    raise AssertionError(f"no upload-artifact step publishes {artifact!r}")
+
+
 def _guard(text: str) -> str:
     """The pre-sign guard: from the evidence.json check to its `exit 1`."""
     marker = 'if [ ! -f "$RUNNER_TEMP/evidence.json" ]; then'
@@ -492,6 +565,30 @@ class ArtifactManifestTests(unittest.TestCase):
         self.assertNotIn("needs.verify.result", head)
         self.assertIn("!cancelled()", head)
         self.assertNotIn("needs: verify\n    if: github.event.workflow_run", head)
+
+    def test_the_rejection_publisher_carries_the_app_credentials(self) -> None:
+        """Publishing the rejection *is* the step's job, so it must be able to.
+
+        ``check_run.mjs`` exits 2 without ``GH_APP_ID`` / ``GH_INSTALLATION_ID``
+        / ``GH_APP_KEY``. A publisher that carries only the signing password
+        fails exactly on the path it exists for, and the reason still never
+        reaches the PR. Read from the step's own ``env:`` block, not the file:
+        the merge job sets these too, which would hide a missing one here.
+        """
+        step = _step_env("Explain the evidence rejection")
+        self.assertIn("GH_APP_ID", step)
+        self.assertIn("GH_INSTALLATION_ID", step)
+        self.assertIn("GH_APP_KEY", step)
+
+    def test_the_upload_still_fails_when_it_no_longer_tolerates_absence(self) -> None:
+        """The verdict upload must tolerate a rejection: no evidence, no permit.
+
+        Flipping ``if-no-files-found`` back to ``error`` turns every published
+        rejection into a red run that reads as a tooling fault. Assert the
+        value on the verdict-report upload specifically.
+        """
+        upload = _upload_with("verdict-report", "if-no-files-found")
+        self.assertEqual(upload, "warn")
 
 
 if __name__ == "__main__":
