@@ -63,7 +63,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json", "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.json", "root/lightweight-policy.bundle"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.GENESIS, verdict.reason)
         self.assertTrue(verdict.admitted)
@@ -75,7 +76,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.bundle"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.GENESIS, verdict.reason)
 
@@ -119,7 +121,8 @@ class EstablishmentTestCase(unittest.TestCase):
             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
             "root/recovery.json", "root/recovery.sig"],
             outgoing_key=re_est.outgoing_root_key(base.root),
-            outgoing_verifier_for=verifier_for)
+            outgoing_verifier_for=verifier_for,
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)
         self.assertTrue(verdict.admitted)
@@ -164,7 +167,8 @@ class EstablishmentTestCase(unittest.TestCase):
             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
             "root/recovery.json", "root/recovery.sig"],
             outgoing_key=re_est.outgoing_root_key(base.root),
-            outgoing_verifier_for=verifier_for)
+            outgoing_verifier_for=verifier_for,
+            root_evidence=re_est.RootEvidence.absent())
         return verdict
 
     def test_compromised_recovery_without_an_epoch_advance_is_refused(self) -> None:
@@ -243,10 +247,34 @@ class EstablishmentTestCase(unittest.TestCase):
         """classify() has neither actor nor evidence; it can only name the case."""
 
         base, head, changed = self._keyless_recovery()
-        verdict = re_est.classify(base.root, head.root, changed)
+        verdict = re_est.classify(base.root, head.root, changed,
+                                  root_evidence=re_est.RootEvidence.absent())
         self.assertEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
         self.assertFalse(verdict.admitted)
         self.assertNotIn(verdict.kind, re_est.ADMITTED)
+
+    def test_classify_refuses_to_be_called_without_evidence(self) -> None:
+        """The keyword is required, so "forgot to wire it" cannot compile.
+
+        #599's whole defect was a caller that never passed evidence and got a
+        default of None, which the classifier read as "not proven unused" and
+        therefore as tampering. Removing the default turns that silent bug into
+        a TypeError at the call site.
+        """
+
+        base, head, changed = self._keyless_recovery()
+        with self.assertRaises(TypeError):
+            re_est.classify(base.root, head.root, changed)  # type: ignore[call-arg]
+        with self.assertRaises(TypeError):
+            re_est.classify_for_actor(  # type: ignore[call-arg]
+                base.root, head.root, changed, "owner", lambda _who: True)
+
+    def test_absent_evidence_is_not_not_involved(self) -> None:
+        """Absence and "the ledger says unused" must be different values."""
+
+        self.assertNotEqual(re_est.RootEvidence.absent().verdict, "not-involved")
+        self.assertFalse(re_est.RootEvidence.absent().proves_unused)
+        self.assertFalse(re_est.RootEvidence(None).proves_unused)  # type: ignore[arg-type]
 
     def test_owner_plus_proof_of_non_use_admits(self) -> None:
         """ADR 0028: the key never existed, the owner says so, the ledger agrees."""
@@ -267,7 +295,8 @@ class EstablishmentTestCase(unittest.TestCase):
         base, head, changed = self._keyless_recovery()
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed,
-            owner="the-owner", authority=lambda who: True)
+            owner="the-owner", authority=lambda who: True,
+            root_evidence=re_est.RootEvidence.absent())
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
 
@@ -402,7 +431,8 @@ class EstablishmentTestCase(unittest.TestCase):
                 "root/recovery.json", "root/recovery.sig"],
             "owner", lambda _actor: True,
             outgoing_key=re_est.outgoing_root_key(base.root),
-            outgoing_verifier_for=verifier_for)
+            outgoing_verifier_for=verifier_for,
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)
         self.assertTrue(verdict.admitted)
@@ -432,7 +462,8 @@ class EstablishmentTestCase(unittest.TestCase):
             ["root/trustees.yaml", "root/trustees.public.pem",
              "root/lightweight-policy.json", "root/lightweight-policy.bundle",
              "root/recovery.json"],
-            "outsider", authority)
+            "outsider", authority,
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted, verdict.reason)
         # Refused. A keyless retirement consults the actor before the evidence,
@@ -452,7 +483,8 @@ class EstablishmentTestCase(unittest.TestCase):
             ["root/trustees.yaml", "root/trustees.public.pem",
              "root/lightweight-policy.json", "root/lightweight-policy.bundle",
              "root/recovery.json"],
-            outgoing_verifier_for=lambda path: token_verifier(b"someone else's policy"))
+            outgoing_verifier_for=lambda path: token_verifier(b"someone else's policy"),
+            root_evidence=re_est.RootEvidence.absent())
         self.assertFalse(verdict.admitted, verdict.reason)
 
     def test_recovery_that_reinstalls_the_same_key_is_not_a_recovery(self) -> None:
@@ -477,7 +509,8 @@ class EstablishmentTestCase(unittest.TestCase):
             outgoing_verifier_for=lambda path: (
                 lambda payload, signature: bool(signature) and payload in (
                     base_policy_bytes, (head.root / "root" / "lightweight-policy.json").read_bytes(),
-                    recovery_commitment(declaration))))
+                    recovery_commitment(declaration))),
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.NO_OP, verdict.reason)
 
@@ -508,7 +541,8 @@ class EstablishmentTestCase(unittest.TestCase):
             changed=["root/trustees.yaml", "root/trustees.public.pem",
                      "root/lightweight-policy.json",
                      "root/lightweight-policy.bundle", "root/recovery.json"],
-            authority=authority)
+            authority=authority,
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted, verdict.reason)
         # Refused, and not via the keyless path: no evidence of non-use was
@@ -545,7 +579,8 @@ class EstablishmentTestCase(unittest.TestCase):
             "root/trustees.yaml", "root/trustees.public.pem",
             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
             "root/recovery.json", "root/recovery.sig"],
-            outgoing_verifier_for=lambda path: lambda payload, signature: True)
+            outgoing_verifier_for=lambda path: lambda payload, signature: True,
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted, verdict.reason)
 
@@ -559,7 +594,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle", "root/recovery.sig"])
+            "root/lightweight-policy.bundle", "root/recovery.sig"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertIn("recovery.sig", verdict.reason)
@@ -579,7 +615,8 @@ class EstablishmentTestCase(unittest.TestCase):
             "root/trustees.yaml", "root/trustees.public.pem",
             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
             "root/recovery.json"],
-            outgoing_verifier_for=lambda path: lambda payload, signature: True)
+            outgoing_verifier_for=lambda path: lambda payload, signature: True,
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted, verdict.reason)
 
@@ -592,7 +629,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.bundle"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertFalse(verdict.admitted)
@@ -605,7 +643,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.bundle"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.NOT_DECLARED, verdict.reason)
         self.assertFalse(verdict.admitted)
@@ -618,7 +657,8 @@ class EstablishmentTestCase(unittest.TestCase):
         head = self.tree("head").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
 
         verdict = re_est.classify(base.root, head.root, [
-            "root/trustees.yaml", "src/change_harness/verify.py"])
+            "root/trustees.yaml", "src/change_harness/verify.py"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.NOT_ESTABLISHMENT, verdict.reason)
         self.assertFalse(verdict.admitted)
@@ -632,7 +672,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle", "root/recovery.json"])
+            "root/lightweight-policy.bundle", "root/recovery.json"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
 
@@ -643,7 +684,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle", "root/recovery.json"])
+            "root/lightweight-policy.bundle", "root/recovery.json"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertIn("last_seen_ref", verdict.reason)
@@ -656,7 +698,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/lightweight-policy.json",
-            "root/lightweight-policy.bundle", "root/recovery.json"])
+            "root/lightweight-policy.bundle", "root/recovery.json"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
 
@@ -681,7 +724,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json"])
+            "root/lightweight-policy.json"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.GENESIS, verdict.reason)
         self.assertTrue(verdict.admitted)
@@ -701,7 +745,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json"])
+            "root/lightweight-policy.json"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
 
@@ -719,7 +764,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json", "root/recovery.json"])
+            "root/lightweight-policy.json", "root/recovery.json"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertIn("not sealed", verdict.reason)
@@ -738,7 +784,8 @@ class EstablishmentTestCase(unittest.TestCase):
         verdict = re_est.classify(base.root, head.root, [
             "./root/trustees.yaml", "./root/trustees.public.pem",
             "./root/lightweight-policy.json",
-            "./root/lightweight-policy.bundle"])
+            "./root/lightweight-policy.bundle"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.GENESIS, verdict.reason)
 
@@ -750,7 +797,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json", "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.json", "root/lightweight-policy.bundle"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertIn("UNSIGNED", verdict.reason)
@@ -763,7 +811,8 @@ class EstablishmentTestCase(unittest.TestCase):
 
         verdict = re_est.classify(base.root, head.root, [
             "root/trustees.yaml", "root/trustees.public.pem",
-            "root/lightweight-policy.json", "root/lightweight-policy.bundle"])
+            "root/lightweight-policy.json", "root/lightweight-policy.bundle"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertIn("root/trustees.public.pem", verdict.reason)

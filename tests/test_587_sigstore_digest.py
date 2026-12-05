@@ -100,7 +100,8 @@ class SigstoreDigestBindsPolicy(unittest.TestCase):
         verdict = re_est.classify(
             base.root, head.root, CHANGED,
             outgoing_key=re_est.outgoing_root_key(base.root),
-            outgoing_verifier_for=lambda _path: _verifier(signed, policy))
+            outgoing_verifier_for=lambda _path: _verifier(signed, policy),
+            root_evidence=re_est.RootEvidence.absent())
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertIn("digest", verdict.reason)
@@ -110,7 +111,8 @@ class SigstoreDigestBindsPolicy(unittest.TestCase):
         verdict = re_est.classify(
             base.root, head.root, CHANGED,
             outgoing_key=re_est.outgoing_root_key(base.root),
-            outgoing_verifier_for=lambda _path: _verifier(signed, policy))
+            outgoing_verifier_for=lambda _path: _verifier(signed, policy),
+            root_evidence=re_est.RootEvidence.absent())
         self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)
         self.assertTrue(verdict.admitted, verdict.reason)
 

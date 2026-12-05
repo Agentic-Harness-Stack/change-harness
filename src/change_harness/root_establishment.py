@@ -56,7 +56,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, ClassVar, Iterable
 
 from . import root_sign
 
@@ -107,6 +107,22 @@ class RootEvidence:
 
     verdict: str
     detail: str = ""
+
+    #: The fact that no evidence exists at all, as distinct from evidence that
+    #: says something. "Nobody supplied evidence" and "the ledger says this key
+    #: was never used" are different statements, and only the second may admit
+    #: a keyless retirement. The absence is therefore a value here, not None,
+    #: so a caller who forgot to look cannot be mistaken for a caller who looked
+    #: and found nothing. ``proves_unused`` refuses it, which is the safe reading
+    #: of silence.
+    ABSENT: ClassVar[str] = "absent"
+
+    @classmethod
+    def absent(cls, detail: str = "no root evidence was supplied") -> "RootEvidence":
+        """Evidence that says nothing: a caller forgot to look, or a ledger
+        could not be read. Refuses; it never reads as ``not-involved``."""
+
+        return cls(cls.ABSENT, detail)
 
     @property
     def proves_unused(self) -> bool:
@@ -306,7 +322,7 @@ def classify_for_actor(
     *,
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
-    root_evidence: "RootEvidence | None" = None,
+    root_evidence: "RootEvidence | None",
 ) -> EstablishmentVerdict:
     """`classify`, with the actor's authority consulted for a genesis.
 
@@ -881,7 +897,7 @@ def classify(
     *,
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
-    root_evidence: "RootEvidence | None" = None,
+    root_evidence: "RootEvidence | None",
 ) -> Verdict:
     """Decide whether ``head`` is a permitted root establishment over ``base``.
 
@@ -1060,6 +1076,9 @@ def classify(
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
     if keyless:
+        # ``root_evidence`` is required, so ``None`` can only be reached by a
+        # caller that bypassed the signature. It is read the same way as
+        # RootEvidence.absent(): as silence, which never admits.
         unused = root_evidence is not None and root_evidence.proves_unused
         return Verdict(
             RETIREMENT_WITHOUT_KEY,

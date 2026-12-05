@@ -83,7 +83,8 @@ class WiringTest(unittest.TestCase):
             changed=["root/trustees.yaml", "root/trustees.public.pem",
                      "root/lightweight-policy.json",
                      "root/lightweight-policy.bundle"],
-            authority=lambda actor: actor == "owner")
+            authority=lambda actor: actor == "owner",
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertTrue(verdict.admitted, verdict.reason)
         self.assertEqual(verdict.kind, re_est.GENESIS)
@@ -98,7 +99,8 @@ class WiringTest(unittest.TestCase):
             changed=["root/trustees.yaml", "root/trustees.public.pem",
                      "root/lightweight-policy.json",
                      "root/lightweight-policy.bundle"],
-            authority=lambda actor: False)
+            authority=lambda actor: False,
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertEqual(verdict.kind, re_est.OWNER_NOT_ESTABLISHED)
@@ -112,7 +114,8 @@ class WiringTest(unittest.TestCase):
             base_tree=base, head_tree=head, owner="owner",
             changed=["root/trustees.yaml", "root/trustees.public.pem",
                      "root/lightweight-policy.json",
-                     "root/lightweight-policy.bundle"])
+                     "root/lightweight-policy.bundle"],
+                     root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted, verdict.reason)
 
@@ -123,7 +126,8 @@ class WiringTest(unittest.TestCase):
 
         verdict = verify._establishment_verdict(
             base_tree=base, head_tree=head, owner=None,
-            changed=["root/trustees.yaml"])
+            changed=["root/trustees.yaml"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted)
         self.assertEqual(verdict.reason, "",
@@ -134,7 +138,8 @@ class WiringTest(unittest.TestCase):
 
         verdict = verify._establishment_verdict(
             base_tree=base, head_tree=None, owner="owner",
-            changed=["root/trustees.yaml"])
+            changed=["root/trustees.yaml"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted)
         self.assertEqual(verdict.reason, "")
@@ -142,7 +147,8 @@ class WiringTest(unittest.TestCase):
     def test_trees_missing_on_disk_refuse_without_a_reason(self) -> None:
         verdict = verify._establishment_verdict(
             base_tree=self.tmp / "nope", head_tree=self.tmp / "also-nope",
-            owner="owner", changed=["root/trustees.yaml"])
+            owner="owner", changed=["root/trustees.yaml"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted)
         self.assertEqual(verdict.reason, "")
@@ -167,7 +173,8 @@ class WiringTest(unittest.TestCase):
 
         verdict = verify._establishment_verdict(
             base_tree=base, head_tree=head, owner="owner",
-            changed=["src/change_harness/verify.py"])
+            changed=["src/change_harness/verify.py"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted)
         self.assertTrue(verdict.reason,
@@ -181,7 +188,8 @@ class WiringTest(unittest.TestCase):
 
         verdict = verify._establishment_verdict(
             base_tree=base, head_tree=head, owner="owner",
-            changed=["src/change_harness/verify.py"])
+            changed=["src/change_harness/verify.py"],
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted)
         self.assertIn("outside the establishment path set", verdict.reason)

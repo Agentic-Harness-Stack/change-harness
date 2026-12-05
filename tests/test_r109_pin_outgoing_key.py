@@ -98,7 +98,8 @@ class OutgoingKeyIsPinnedToTheBaseTree(unittest.TestCase):
     def _verdict(self, **kwargs):
         return re_est.classify(
             self.base.root, self.head.root, RECOVERY_PATHS,
-            outgoing_verifier_for=self._everything_verifies, **kwargs)
+            outgoing_verifier_for=self._everything_verifies, **kwargs,
+            root_evidence=re_est.RootEvidence.absent())
 
     def test_the_head_key_as_outgoing_is_tampering(self) -> None:
         """The probe: "old root" is the head's own key, so it signs itself."""
@@ -137,7 +138,7 @@ class OutgoingKeyIsPinnedToTheBaseTree(unittest.TestCase):
         refusal into an admission.
         """
 
-        verdict = re_est.classify(self.base.root, self.head.root, RECOVERY_PATHS)
+        verdict = re_est.classify(self.base.root, self.head.root, RECOVERY_PATHS, root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertIn("no verifier", verdict.reason)
@@ -179,7 +180,8 @@ class OutgoingKeyIsPinnedToTheBaseTree(unittest.TestCase):
             self.base.root, self.head.root, RECOVERY_PATHS,
             "owner", lambda _actor: True,
             outgoing_key=self.head.root / "root" / "trustees.public.pem",
-            outgoing_verifier_for=self._everything_verifies)
+            outgoing_verifier_for=self._everything_verifies,
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
         self.assertFalse(verdict.owner_verified, "a refusal must not carry authority")

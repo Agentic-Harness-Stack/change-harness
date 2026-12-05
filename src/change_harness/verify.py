@@ -364,6 +364,7 @@ def _establishment_verdict(
     owner: str | None,
     changed: list[str] | None,
     authority: Any = None,
+    root_evidence: Any,
     outgoing_verifier_for: Any = _MISSING_ESTABLISHMENT_VERIFIER,
     root_cosign_verifier: Any = None,
     root_public_key_digest: str | None = None,
@@ -415,7 +416,86 @@ def _establishment_verdict(
     return root_establishment.classify_for_actor(
         Path(base_tree), Path(head_tree), changed_paths, owner, authority,
         outgoing_key=root_establishment.outgoing_root_key(Path(base_tree)),
-        outgoing_verifier_for=outgoing_verifier_for)
+        outgoing_verifier_for=outgoing_verifier_for,
+        root_evidence=root_evidence)
+
+
+def _root_evidence_for(
+    base_tree: Path,
+    ledger_text: str | None,
+    ledger_error: str | None,
+) -> Any:
+    """What the ledger says about the root the base tree pins.
+
+    The key id asked about is derived from the base tree, never taken from the
+    pull request: a change that could name which key the ledger is consulted
+    for could point the question at a key nobody ever used and retire a live
+    root on a true answer to the wrong question.
+
+    Every way of not knowing maps onto ``RootEvidence.absent()`` (verdict
+    ``absent``, which refuses). In particular an unreadable ledger must never
+    become ``not-involved``: "the ledger says nothing was consumed" and "I could
+    not reach the ledger" are the two states this whole path exists to keep
+    apart, and the second one is not evidence of non-use.
+
+    The parsing and the three-state answer are :mod:`ledger`'s, the same call
+    ``scripts/root_activation_evidence.py`` makes, so the shipped tool and this
+    path cannot drift into reading a ledger differently.
+    """
+
+    from . import ledger as ledger_module
+    from . import root_establishment
+
+    if ledger_text is None:
+        return root_establishment.RootEvidence.absent(
+            ledger_error or "the ledger was not supplied, so the ledger cannot "
+            "say whether this root was ever used")
+    key_id = _pinned_key_id(base_tree)
+    if key_id is None:
+        return root_establishment.RootEvidence.absent(
+            "the base tree names no root key id, so the ledger cannot be asked "
+            "about the key being retired")
+    try:
+        chain_errors, _legacy = ledger_module.check_ledger_text(ledger_text)
+        events = ledger_module.parse_events(ledger_text)
+        verdict, _seq = ledger_module.root_authorization(events, key_id)
+    except (TypeError, ValueError, KeyError) as exc:
+        return root_establishment.RootEvidence.absent(
+            "the ledger could not be read: %s" % (exc,))
+    if chain_errors:
+        # A ledger whose chain does not verify is not a record of anything. Its
+        # answer to "was this key ever used" is exactly as trustworthy as a torn
+        # page: unknown, which never admits.
+        return root_establishment.RootEvidence.absent(
+            "the ledger chain does not verify (%d errors)" % len(chain_errors))
+    return root_establishment.RootEvidence(
+        verdict, "ledger: root_authorization(%r) = %s" % (key_id, verdict))
+
+
+def _pinned_key_id(base_tree: Path) -> str | None:
+    """The ``key_id`` of the root the base tree pins, or ``None``.
+
+    Read from ``root/trustees.yaml``. Absence is a refusal to ask, not a
+    default key: an empty key id would ask the ledger about no key, and no
+    genuine ledger event names no key, so every ledger would answer
+    ``not-involved`` - the false admission this wiring is meant to stop.
+    """
+
+    path = Path(base_tree) / "root" / "trustees.yaml"
+    if not path.is_file():
+        return None
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("key_id:"):
+            continue
+        value = stripped[len("key_id:"):].strip().strip('"').strip("'")
+        if value:
+            return value
+    return None
 
 
 def _default_outgoing_verifier(
@@ -440,6 +520,8 @@ def _default_outgoing_verifier(
     classifier refuses the recovery with "no verifier ... supplied", which is
     the safe answer when trust cannot be anchored.
     """
+
+    from . import root_establishment
 
     if root_cosign_verifier is None:
         return None
@@ -490,6 +572,8 @@ def verify_documents(
     head_tree: Path | None = None,
     establishment_owner: str | None = None,
     establishment_authority: Any = None,
+    root_ledger_text: str | None = None,
+    root_ledger_error: str | None = None,
     root_approval_schema: dict[str, Any] | None = None,
     root_approval_policy: dict[str, Any] | None = None,
     root_approval_classify: Any = None,
@@ -636,12 +720,25 @@ def verify_documents(
         # by the classifier instead, and only on that module's terms - an owner
         # actor, the establishment path allowlist, both trees present, and a
         # declaration when a root is being retired.
+        #
+        # The ledger is read here, from the trusted base tree, rather than by
+        # the caller: the classifier needs to know whether the outgoing root
+        # was ever used, and that answer must come from evidence outside the
+        # pull request. An absent or unreadable ledger is ``absent`` evidence,
+        # never ``not-involved`` (#599).
         establishment = _establishment_verdict(
             base_tree=base_tree,
             head_tree=head_tree,
             owner=establishment_owner,
             changed=root_approval_paths,
             authority=establishment_authority,
+            # Explicit ``None`` here means "there is no base tree to ask about",
+            # and the classifier declines to judge before reading evidence.
+            # This is NOT the old forgotten-default: ``root_evidence`` has no
+            # default, so a caller cannot omit it and get this behaviour.
+            root_evidence=_root_evidence_for(base_tree, root_ledger_text,
+                                             root_ledger_error)
+            if base_tree is not None else None,
             root_cosign_verifier=root_cosign_verifier,
             root_public_key_digest=root_public_key_digest,
             root_public_key=root_public_key,

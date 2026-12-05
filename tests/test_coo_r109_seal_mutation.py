@@ -102,7 +102,8 @@ class SealMustComeFromTheOutgoingKey(unittest.TestCase):
              "root/lightweight-policy.json", "root/lightweight-policy.bundle",
              "root/recovery.json", "root/recovery.sig"],
             outgoing_key=re_est.outgoing_root_key(base.root),
-            outgoing_verifier_for=lambda _path: token_verifier(document))
+            outgoing_verifier_for=lambda _path: token_verifier(document),
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
@@ -127,7 +128,8 @@ class SealMustComeFromTheOutgoingKey(unittest.TestCase):
              "root/recovery.json", "root/recovery.sig"],
             outgoing_key=re_est.outgoing_root_key(base.root),
             outgoing_verifier_for=lambda _path: lambda payload, signature: (
-                bool(signature) and payload in (policy_bytes, document)))
+                bool(signature) and payload in (policy_bytes, document)),
+            root_evidence=re_est.RootEvidence.absent())
 
         self.assertTrue(verdict.admitted, verdict.reason)
         self.assertEqual(verdict.kind, re_est.RECOVERY, verdict.reason)
@@ -164,7 +166,8 @@ class SealMustNotBeSatisfiableByTheIncomingKey(unittest.TestCase):
              "root/recovery.json", "root/recovery.sig"],
             outgoing_verifier_for=lambda _path: lambda payload, signature: (
                 bool(signature) and payload in (policy_bytes, document)),
-            outgoing_key=head.root / "root" / "trustees.public.pem")
+            outgoing_key=head.root / "root" / "trustees.public.pem",
+            root_evidence=re_est.RootEvidence.absent())
 
         # Every signature checks out against the head's key, which is exactly
         # why the key may not be the caller's to choose: the pin refuses before
