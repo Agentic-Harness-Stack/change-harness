@@ -608,8 +608,21 @@ def _check_environment_pr_head(path: Path, job_name: str, job: _Map) -> list[Fin
     return findings
 
 
+# The forwarding allowance exists so a thin caller can pass the admission
+# environment's secret names to the factory's enforce workflow. The target of
+# that trust must be this repository, not any repository that happens to carry
+# a file with the same name: a caller that pins
+# attacker/evil/.github/workflows/change-harness-enforce.yml@<real sha>
+# would pass every existing check (pinned 40-hex ref, simple secrets.NAME
+# expressions, contract names) while forwarding the adjudicator App key, the
+# merger App key, and the evidence/permit signing keys into a workflow the
+# attacker controls. Lock the owner/repo to the same upstream repository the
+# scaffolding pins (consumer_init.UPSTREAM_REPO); keep in sync with it.
+_ENFORCE_WORKFLOW_PATH = r'\.github/workflows/change-harness-enforce\.yml'
 _REUSABLE_ENFORCE = re.compile(
-    r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/change-harness-enforce\.yml@[0-9a-f]{40}$'
+    r'^Agentic-Harness-Stack/change-harness/'
+    + _ENFORCE_WORKFLOW_PATH
+    + r'@[0-9a-f]{40}$'
 )
 _SIMPLE_SECRET = re.compile(r'^\$\{\{\s*secrets\.([A-Za-z0-9_]+)\s*\}\}$')
 _REUSABLE_SECRETS = frozenset(
@@ -638,9 +651,10 @@ def _reusable_call_findings(path: Path, job_name: str, job: _Map) -> list[Findin
     it); the called workflow's privileged jobs do. The caller must still pass
     the environment secret names, so a blanket "no secrets without
     environment" rule rejects the documented wiring. The allowance is narrow:
-    the target must be the pinned enforce workflow, every forwarded value must
-    be a simple ``secrets.NAME`` expression, and the names must be part of the
-    documented contract. Anything else keeps the normal environment rule.
+    the target must be the pinned enforce workflow **of this repository**, every
+    forwarded value must be a simple ``secrets.NAME`` expression, and the names
+    must be part of the documented contract. Anything else keeps the normal
+    environment rule.
     """
 
     uses = job.get('uses')
