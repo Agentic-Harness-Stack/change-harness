@@ -102,11 +102,23 @@ are definitional rather than structural:
  "genesis rests on the owner", is correct for this state too, but only after
  the state is named.
 
-The fix is a new section in ADR 0028 — "the base pins a root that was never
-held" — pointing here, plus a one-line correction at ADR 0028:230 so the
-genesis table stops implying it covers every keyless case. Everything else in
-ADR 0028 stays as written, including its allowlist, its `recovery.json`
-schema, and its rule that the anchor comes from the base tree.
+The fix is not one line. Amending ADR 0028 takes four edits:
+
+1. **a new section** - "the base pins a root that was never held" - pointing here;
+2. **ADR 0028:230**, so the genesis definition stops implying it covers every
+   keyless case;
+3. **ADR 0028:260**, which says a genesis "has no outgoing key and therefore no
+   signature to check". That sentence is exactly wrong for this state: there *is*
+   an outgoing identity, and the point of G3 is that its absence of signatures is
+   evidence. It must read "has no outgoing key, or holds one that was never
+   held";
+4. **cross-references at ADR 0028:173 and :199**. ADR 0028 collapses `unknowable`
+   into a refusal, which is right when a key may exist. Here G3 carries the weight
+   and the ledger verdict is not consulted for admission, so the difference has to
+   be stated at both places or the two documents appear to contradict each other.
+
+Everything else in ADR 0028 stays as written, including its allowlist, its
+`recovery.json` schema, and its rule that the anchor comes from the base tree.
 
 Superseding would discard the boundary argument at ADR 0028:196-204, which is
 the part of that document most likely to be needed again.
@@ -228,9 +240,15 @@ Admission for `ROOT_NEVER_HELD`, all of which must hold:
 6. `root/recovery.json` is present with `kind: root-never-held`, and
  `outgoing.fingerprint` equals the base anchor. No `root/recovery.sig`: a
  signature by a key that was never held is a contradiction, and one that is
- present alongside a declaration that retires something is not exempted by
- `_stray_recovery_signature` (`root_establishment.py:765-766` exempts only
- signed retirements), so it is refused as `tampering`;
+ present alongside a declaration that retires something is NOT refused by
+ `_stray_recovery_signature`. At `root_establishment.py:765` the test is
+ `if RECOVERY_SIGNATURE in changed and _declares_retirement(base, head): return
+ None`, and `_declares_retirement` is true precisely when the head pins a
+ different fingerprint than base - which a root-never-held change does. The
+ function therefore returns None and the stray signature passes. This ADR
+ requires a NEW check: `_stray_recovery_signature` must be narrowed, or the
+ classifier must refuse `recovery.sig` outright when `kind: root-never-held` is
+ declared. Until that lands, nothing in the code refuses it;
 7. `root/root-surrenders.json` is added (Q5).
 
 Item 5 is worth its own sentence because it is the opposite of the keyless
@@ -257,11 +275,19 @@ verifying under the pinned key, ever*, in the history from introduction to
 base.
 
 **An owner who holds the root key and never used it can pass G3.** They are
-admitted. They have also surrendered something real, because from the moment
-`root/root-surrenders.json` exists (Q5), the deployment can no longer take the
-keyless path for any future root either — a surrender is permanent and visible
-in `git log root/root-surrenders.json`. The cost of lying is losing the path
-that lying avoids.
+admitted, and G2 does not stop them either: an owner can rewrite the introduction
+commit's shape as easily as they can write a new one, so "it arrived as a copy"
+is a property of history they control.
+
+What it costs them is the surrender. From the moment `root/root-surrenders.json`
+exists (Q5), this deployment can no longer take the keyless path for any future
+root, and the surrender is permanent and visible in `git log
+root/root-surrenders.json`. The cost of lying is losing the path that lying
+avoids. Note precisely what that does and does not do: **it binds an owner who
+has no key, and it does not bind an attacker who does.** An attacker already able
+to sign needs neither the keyless path nor this one. The surrender is a price on
+convenience, not a wall against a holder of the key, and this ADR does not
+pretend otherwise.
 
 **An attacker with write access but no key** is the case this path most
 resembles, and is the case it cannot distinguish from Zeren by any check. The
@@ -292,7 +318,7 @@ Zeren. Its cost is the surrender in Q5.
 | delete `root/` and claim genesis | `anchor_of` on the base still pins; the head has no trustees — `tampering` (`root_establishment.py:961-968`) |
 | add `root/root-surrenders.json` to a repository that never pinned a root | G2's "the introduction commit added this identity" fails; and `root-surrenders.json` is not in `ESTABLISHMENT_PATHS` unless added for this path, which is itself a `root/**` change |
 | a second `ROOT_NEVER_HELD` after the first | Q5's `root-surrenders.json` history test |
-| `kind: root-never-held` with a `root/recovery.sig` present | `_stray_recovery_signature` — a staged signature is evidence someone produced a root signature |
+| `kind: root-never-held` with a `root/recovery.sig` present | **new check required** - `_stray_recovery_signature` currently lets it through (`:765` returns None when the head changes the pin) — a staged signature is evidence someone produced a root signature |
 | swap only the policy's `root_fingerprint`, keep `trustees.yaml` | item 5 / `_consistency_error` |
 | claim the path while the ledger says `authorized` | G4 |
 | sign a declaration with a key that never existed and expect it waived because "the head seal verifies" | item 5 and 6: the verification is of the **incoming** policy by the **incoming** key; that proves the new key works, never that the old one did not |
@@ -377,10 +403,11 @@ root_establishment.py
  must be added there); additionally require no prior surrender
  entry, and add the surrender check to the keyless branch
  ESTABLISHMENT_PATHS += "root/root-surrenders.json"
- _stray_recovery_signature already refuses root/recovery.sig unless the change
- retires something; a root-never-held declaration DOES retire
- something, so this exemption must be narrowed to declared
- kinds other than root-never-held
+ _stray_recovery_signature does NOT refuse root/recovery.sig on a
+ change that retires something, and _declares_retirement counts a
+ changed fingerprint as a retirement - which root-never-held is.
+ Narrow the exemption to declared kinds other than root-never-held,
+ and pin it with a test.
 verify.py
  _root_evidence_for unchanged; this path does not consult the ledger for admission
  (G4 is a refusal condition, not a proof condition)
