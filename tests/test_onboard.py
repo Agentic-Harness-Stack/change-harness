@@ -120,6 +120,48 @@ class OnboardCliTests(unittest.TestCase):
                 return stage
         raise AssertionError(f"no stage {name!r} in {document['stages']}")
 
+    # -- the layout is read off the tree, not assumed ----------------------
+    def test_onboard_never_writes_the_document_of_the_other_layout(self) -> None:
+        """P1 r140: ``ch bootstrap`` defaults to shadow and tells the newcomer to
+        scaffold ``--mode lightweight``, whose root carries no
+        ``root/trust-policy.json``. ``ch onboard --apply`` then wrote one anyway
+        (plus ``gates.lock``), so the tree held two policy documents and the
+        one the signer reads was still absent.
+
+        A lightweight tree keeps exactly the four lightweight templates plus
+        the signed lightweight policy; nothing of the full layout appears.
+        """
+        lightweight = self.root / "root" / "lightweight-policy.json"
+        lightweight.parent.mkdir(parents=True)
+        lightweight.write_text(
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1"}),
+            encoding="utf-8",
+        )
+        process = self.onboard("--json", "--apply")
+        # Still the unfilled scaffold: readiness stays deferred, as for any
+        # first --apply, and that is not what this test is about.
+        document = self.document_with(0, process) if process.returncode == 0 else None
+        if document is None:
+            self.fail(process.stdout)
+        written = set(document["written"])
+        self.assertIn("root/lightweight-policy.json", files(self.root))
+        self.assertNotIn("root/trust-policy.json", written)
+        self.assertNotIn("root/gates.lock", written)
+        self.assertFalse((self.root / "root" / "trust-policy.json").exists())
+        self.assertFalse((self.root / "root" / "gates.lock").exists())
+        # The scaffold must not write the other layout's documents; the file
+        # the adopter already had stays theirs, untouched.
+        scaffold_files = set(self.stage(document, "root-scaffold")["files"])
+        self.assertIn("root/trustees.yaml", scaffold_files)
+        self.assertNotIn("root/gates.lock", scaffold_files)
+        self.assertNotIn("root/trust-policy.json", scaffold_files)
+
+    def test_onboard_fills_the_full_layout_on_a_tree_that_has_one(self) -> None:
+        """The other direction: a full tree still gets its policy template."""
+        document = self.document(self.onboard("--json", "--apply"))
+        self.assertIn("root/trust-policy.json", document["written"])
+        self.assertFalse((self.root / "root" / "lightweight-policy.json").exists())
+
     # -- plan is the default and writes nothing ---------------------------
     def test_plan_is_default_and_writes_nothing(self) -> None:
         before = files(self.root)

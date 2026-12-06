@@ -1303,6 +1303,36 @@ class BootstrapRootPointerTests(unittest.TestCase):
         )
         self.assertIn("lightweight-policy.json", step)
 
+    def test_existing_lightweight_root_is_named_as_the_lightweight_layout(self) -> None:
+        """P1 r140: "existing" does not say *which* layout, and the step guessed full.
+
+        A newcomer who ran the shadow scaffold and then re-ran bootstrap was told
+        to "confirm trust-policy.json/gates.lock, or lightweight-policy.json" --
+        two documents the signer cannot both take. The tree carries exactly one,
+        so the step names it.
+        """
+        (self.root / "root").mkdir(exist_ok=True)
+        (self.root / "root" / "lightweight-policy.json").write_text(
+            '{"schema": "change-harness/lightweight-policy/v0.1"}\n', encoding="utf-8"
+        )
+        data = self.bootstrap()
+        self.assertEqual(data["resolved"]["root"], "existing")
+        steps = "\n".join(data["next_steps"])
+        self.assertIn("root/lightweight-policy.json", steps)
+        self.assertNotIn("root/trust-policy.json", steps)
+        self.assertIn("lightweight layout", steps)
+
+    def test_existing_full_root_is_named_as_the_full_layout(self) -> None:
+        """The other direction: a full tree keeps naming trust-policy.json."""
+        (self.root / "root").mkdir(exist_ok=True)
+        (self.root / "root" / "trust-policy.json").write_text("{}\n", encoding="utf-8")
+        data = self.bootstrap()
+        self.assertEqual(data["resolved"]["root"], "existing")
+        steps = "\n".join(data["next_steps"])
+        self.assertIn("root/trust-policy.json", steps)
+        self.assertNotIn("root/lightweight-policy.json", steps)
+        self.assertIn("full layout", steps)
+
     def test_enforce_bootstrap_keeps_the_full_layout_command(self) -> None:
         data = self.bootstrap("--mode", "enforce")
         self.assertEqual(data["mode"], "enforce")

@@ -1601,6 +1601,21 @@ def _has_root_authority(root: Path) -> bool:
     )
 
 
+def _existing_root_layout(root: Path) -> str:
+    """Name the layout already on disk: 'existing' is not a layout.
+
+    ``root_mode == "existing"`` only says somebody laid a root down; it does not
+    say which. Every live root with an authority document carries exactly one of
+    ``lightweight-policy.json`` (lightweight) or a ``trust-policy.json``/
+    ``gates.lock`` pair (full), so that file names the layout.
+    """
+    return (
+        "lightweight"
+        if (root / "root" / "lightweight-policy.json").is_file()
+        else "full"
+    )
+
+
 def _resolve_root_mode(root: Path, value: str | None) -> tuple[str, str]:
     if value is not None:
         return value, "flag"
@@ -1887,6 +1902,7 @@ def _next_commands(
     detection: Detection,
     *,
     profile_preserved: bool = False,
+    root: Path | None = None,
 ) -> tuple[list[str], list[str]]:
     created_or_updated = [
         plan["path"]
@@ -1936,29 +1952,29 @@ def _next_commands(
         steps.append(
             f"Review {CODEOWNERS_CANDIDATE} and replace every placeholder owner with a real GitHub user or team."
         )
+    # ``ch onboard`` writes no scripts/ directory, so the scaffold is a
+    # harness-side step (run against this repo as --out), and the layout it will
+    # produce -- not a hard-coded default -- decides which document the adopter
+    # is told to sign.
     if root_mode == "create":
-        # The consumer has no scripts/ directory: bootstrap writes config,
-        # workflows and a profile and nothing else. Printing
-        # ``python scripts/init_consumer_root.py`` therefore handed the operator
-        # a path that only exists inside the harness checkout (Errno 2). The
-        # scaffold is run from the harness, against this repository as --out,
-        # which is the same relative layout the rest of these steps describe.
-        #
-        # The scaffold defaults to the full layout (gates.lock) while bootstrap
-        # itself defaults to shadow, which the reusable lightweight workflows
-        # read. A newcomer who ran the default command as printed signed
-        # gates.lock and never got the lightweight-policy.json this path needs.
-        # The layout is therefore derived from bootstrap's own mode, never
-        # hard-coded here.
-        scaffold_mode_flag = " --mode lightweight" if getattr(args, "mode", None) == "shadow" else ""
-        if scaffold_mode_flag:
-            root_layout = (
-                "Bootstrap defaulted to --mode shadow, so this is the lightweight layout: "
-                "sign root/lightweight-policy.json; the full layout (root/gates.lock) is only "
-                "written with --mode enforce."
-            )
-        else:
-            root_layout = "This is the full layout (root/gates.lock)."
+        # The lightweight reusable workflows read the layout bootstrap defaults
+        # to (shadow); a stray --mode enforce is the full one. An existing root
+        # names its own layout by the authority document it carries.
+        layout = "lightweight" if getattr(args, "mode", None) == "shadow" else "full"
+    else:
+        layout = _existing_root_layout(root if root is not None else Path.cwd())
+    if root_mode == "create":
+        # Both the flag and the sentence that names the document to sign come
+        # from the same variable, so they cannot disagree. ``ch onboard`` reads
+        # the layout off the tree the same way (onboard.detect_layout).
+        scaffold_mode_flag = " --mode lightweight" if layout == "lightweight" else ""
+        root_layout = (
+            "Bootstrap defaulted to --mode shadow, so this is the lightweight layout: "
+            "sign root/lightweight-policy.json; the full layout (root/gates.lock) is only "
+            "written with --mode enforce."
+            if layout == "lightweight"
+            else "This is the full layout (root/gates.lock)."
+        )
         root_scaffold = (
             "Run the root scaffold from a change-harness checkout with this "
             f"repository as its target: python {ROOT_SCAFFOLD_SCRIPT} --out .{scaffold_mode_flag} "
@@ -1975,8 +1991,19 @@ def _next_commands(
             "this script wrote no keys."
         )
     else:
+        # "existing" used to be answered with "confirm trust-policy.json OR
+        # lightweight-policy.json", which is not an instruction: a newcomer who
+        # ran the shadow scaffold (which writes no trust-policy.json at all)
+        # was left to guess which of the two documents the signer reads.
+        document = (
+            "root/lightweight-policy.json"
+            if layout == "lightweight"
+            else "root/trust-policy.json"
+        )
         steps.append(
-            "Confirm the existing root authority (trust-policy.json/gates.lock, or lightweight-policy.json) and root/apps.yaml already belong to this repository."
+            f"Confirm the root authority your tree already carries and root/apps.yaml belong to "
+            f"this repository. It is the {layout} layout: {document} is the document "
+            "`ch root sign` signs."
         )
     if app_mode == "create":
         steps.append(
@@ -2118,6 +2145,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         app_mode,
         detection,
         profile_preserved=profile_preserved,
+        root=root,
     )
     # No scaffold command is prepended: bootstrap writes no scripts/ directory,
     # so ``python scripts/init_consumer_root.py`` could not run in a consumer

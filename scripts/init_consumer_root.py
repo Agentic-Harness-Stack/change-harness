@@ -600,6 +600,20 @@ def scaffold(
             profile_text = render_profile(
                 out.name, _read_json_object(profile_target)
             )
+    # Files the *other* layout's scaffold writes: `ch onboard` used to lay the
+    # full layout down on every tree, so the lightweight scaffold routinely
+    # arrives at a root that already holds gates.lock and trust-policy.json.
+    # Two authority documents leave the adopter with no way to tell which one
+    # `ch root sign` reads, so they are named in next_steps rather than left.
+    foreign = []
+    if mode == "lightweight":
+        templates = templates_for(mode)
+        others = {
+            target
+            for name, target in FULL_TEMPLATES.items()
+            if name not in templates
+        } | {"root/trust-policy.json"}
+        foreign = sorted(rel for rel in others if (out / rel).is_file())
     copy_now, skipped_filled, replaced_filled = classify_targets(
         plan, force, force_filled
     )
@@ -618,6 +632,14 @@ def scaffold(
     next_steps = list(
         LIGHTWEIGHT_NEXT_STEPS if mode == "lightweight" else FULL_NEXT_STEPS
     )
+    if foreign:
+        next_steps.append(
+            "Delete the other layout's authority documents this tree still carries: "
+            + ", ".join(foreign)
+            + ". This is the lightweight layout, so root/lightweight-policy.json is "
+            "the document `ch root sign` signs; leaving a second document behind "
+            "makes it ambiguous which one the deployment trusts."
+        )
     if profile_action == "skip":
         next_steps.append(
             f"Kept the existing {profile_rel}: it parses, matches {PROFILE_SCHEMA}, and has "

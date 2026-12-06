@@ -67,18 +67,57 @@ PLACEHOLDER_FILES = (
     "root/lightweight-policy.json",
 )
 
+# The two layouts a consumer may be scaffolded in, and the single document that
+# `ch root sign` signs in each. A tree carries one: the full layout signs
+# `root/trust-policy.json`, the lightweight layout signs
+# `root/lightweight-policy.json`. `ch bootstrap` defaults to --mode shadow and
+# prints the lightweight scaffold command, so the layout is read off the tree
+# rather than assumed -- assuming "full" is how a newcomer who followed
+# bootstrap got a signed-into place for a document bootstrap told them to sign.
+LAYOUTS = {
+    "full": ("trust-policy.json", "gates.lock"),
+    "lightweight": ("lightweight-policy.json",),
+}
+LAYOUT_MARKERS = {
+    "full": ("trust-policy.json", "gates.lock"),
+    "lightweight": ("lightweight-policy.json",),
+}
+
+# The files only one layout ships. A tree carrying any of the other layout's
+# names has two roots in it: the scaffold wrote one, the adopter (or the other
+# scaffold) wrote the other, and no check downstream can tell which to sign.
+LIVE_ROOT_NAMES = (
+    "trustees.yaml",
+    "apps.yaml",
+    "authority.yaml",
+    "gates.lock",
+    "trust-policy.json",
+    "seat-registry.example.json",
+    "standing-grants.example.json",
+    "lightweight-policy.json",
+)
+
+
+def detect_layout(root: Path) -> str:
+    """Name the layout ``root/`` already holds; ``full`` when only templates are there.
+
+    Checked before any template is copied, because ``root/trust-policy.json`` is
+    written by this command and ``root/lightweight-policy.json`` by the
+    lightweight scaffold: whatever sits on disk is the adopter's choice. An
+    empty ``root/`` is the bare scaffold, which the scaffold script also makes
+    full by default, so ``full`` is the only honest answer there.
+    """
+    live = {name for name in LAYOUT_MARKERS["lightweight"] if (root / "root" / name).is_file()}
+    if live:
+        return "lightweight"
+    return "full"
+
 # Policy documents that carry their own root signature as a sidecar bundle.
 # A tree carries one of them depending on the scaffold mode.
 POLICY_DOCUMENTS = (
     "root/trust-policy.json",
     "root/lightweight-policy.json",
 )
-
-# The only policy document the full scaffold has a template for. The harness's
-# own ``root/trust-policy.json`` is its signed paper, not something an adopter
-# may copy, so ``init_consumer_root`` full mode ships every other template but
-# this one. Without it the runbook's next step (``ch root sign``) cannot start.
-POLICY_TEMPLATE = ("trust-policy.example.json", "root/trust-policy.json")
 
 # The profile the shipped wiring reads. Mirrors ``DEFAULT_PROFILE`` in
 # ``scripts/consumer_init.py`` and ``scripts/init_consumer_root.py``.
@@ -188,8 +227,11 @@ def profile_path(root: Path) -> Path:
 def _plan_files(root: Path) -> list[tuple[Path, Path]]:
     module = _load_script("init_consumer_root")
     try:
-        return module.plan_files(root, "full")
-    except module.ScaffoldError as exc:
+        return module.plan_files(root, detect_layout(root))
+    except Exception as exc:  # noqa: BLE001 - surface the scaffold's own message
+        # ``init_consumer_root`` raises a plain ``Exception`` for a missing or
+        # non-template file; naming its class off the loaded module would
+        # raise AttributeError instead of translating the message.
         raise OnboardError(str(exc)) from exc
 
 
@@ -281,7 +323,7 @@ def _copy_missing(root: Path, module: ModuleType) -> list[str]:
     is the same set ``plan`` announces, minus what exists.
     """
     created: list[str] = []
-    for source, target in module.plan_files(root, "full"):
+    for source, target in module.plan_files(root, detect_layout(root)):
         if target.exists():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -290,60 +332,72 @@ def _copy_missing(root: Path, module: ModuleType) -> list[str]:
     return created
 
 
-def stage_root_scaffold(root: Path, apply: bool) -> Stage:
+def stage_root_scaffold(root: Path, apply: bool, layout: str | None = None) -> Stage:
     name = "root-scaffold"
+    # ``run`` reads the layout once, before the profile stage can write
+    # anything; a direct caller (tests) gets the tree's own answer.
+    layout = layout or detect_layout(root)
     existing = templates_present(root)
     # Any target present means the stage has to look at the run, not shrug:
     # skipping only when *every* target exists is what left a half-filled tree
     # permanently reporting ``satisfied`` with a file still missing.
     planned = _plan_files(root)
-    # ``POLICY_TEMPLATE`` is not part of ``plan_files`` (``scaffold`` never
-    # copies it), so a tree missing only that file still matches on length and
-    # used to report ``satisfied`` while ``root/trust-policy.json`` was absent.
-    policy_missing = not (root / POLICY_TEMPLATE[1]).is_file()
+    # The signed document is not part of ``plan_files`` for either layout
+    # (``scaffold`` never copies it), so a tree missing only that file still
+    # matches on length and would report ``satisfied`` while the document it is
+    # told to sign is absent.
+    policy_name = LAYOUTS[layout][0]
+    policy_missing = not (root / "root" / policy_name).is_file()
     if len(existing) == len(planned) and not policy_missing:
         return Stage(name, "satisfied", "root templates already present", existing)
     module = _load_script("init_consumer_root")
     if not apply:
-        try:
-            plan = module.plan_files(root, "full")
-        except module.ScaffoldError as exc:
-            raise OnboardError(str(exc)) from exc
-        written = [_rel(target, root) for _source, target in plan]
-        target = root / POLICY_TEMPLATE[1]
+        written = [_rel(target, root) for _source, target in planned]
+        target = root / "root" / policy_name
         if not target.exists():
-            written.append(POLICY_TEMPLATE[1])
+            written.append(f"root/{policy_name}")
         return Stage(
             name,
             "planned",
-            "would copy root/ templates and the policy template (placeholders only; no keys)",
+            f"would copy the root/ templates of the {layout} layout and its policy "
+            "template (placeholders only; no keys)",
             written,
         )
+    # ``scaffold`` refuses to overwrite a live tree as a whole, and a tree this
+    # command is *supposed* to be able to finish is the common case: the two
+    # layouts share four file names, so a partial root is normal. Try it once
+    # for the whole set, then fill only the gaps. When nothing is missing the
+    # scaffold cannot be refusing our own tree, so its error -- which also
+    # covers "this is a deployment instance" -- is propagated unchanged.
     try:
-        result = module.scaffold(root, False, "full")
-    except module.ScaffoldError as exc:
-        if not module.conflicts(module.plan_files(root, "full")):
+        result = module.scaffold(root, False, layout)
+    except Exception as exc:  # pylint: disable=broad-except
+        if module.conflicts(module.plan_files(root, layout)):
+            result = {"created": _copy_missing(root, module)}
+        else:
             raise OnboardError(str(exc)) from exc
-        # Some live files exist and some do not: the consumer filled the tree
-        # in over more than one sitting. ``scaffold`` refuses the whole set
-        # rather than overwriting, so copy only the missing ones here.
-        result = {"created": _copy_missing(root, module)}
     created = list(result["created"])
-    # The policy the adopter signs is the one file ``scaffold`` does not copy.
-    # Writing it here (never overwriting) keeps ``ch onboard --apply`` the only
-    # command between a fresh tree and an offline ``ch root sign``.
-    target = root / POLICY_TEMPLATE[1]
+    # ``init_consumer_root --mode lightweight`` already laid the policy template
+    # down (it is one of ``LIGHTWEIGHT_TEMPLATES``). The full layout has no
+    # template for its signed document in the scaffold, so copy it here (never
+    # overwriting) to keep ``ch onboard --apply`` the only command between a
+    # fresh tree and an offline ``ch root sign``.
+    target = root / "root" / policy_name
     if not target.exists():
-        source = _scripts_dir().parent / "root" / POLICY_TEMPLATE[0]
-        if not source.is_file():
-            raise OnboardError(f"policy template missing from the harness: {source}")
+        template = _scripts_dir().parent / "root" / f"{policy_name[: -len('.json')]}.example.json"
+        if not template.is_file():
+            raise OnboardError(
+                f"policy template for the {layout} layout is missing from the harness "
+                f"(looked for {template})"
+            )
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-        created.append(POLICY_TEMPLATE[1])
+        shutil.copyfile(template, target)
+        created.append(f"root/{policy_name}")
     return Stage(
         name,
         "applied",
-        "copied root/ templates and the policy template (placeholders only; no keys)",
+        f"copied the root/ templates of the {layout} layout and its policy "
+        "template (placeholders only; no keys)",
         created,
     )
 
@@ -376,7 +430,7 @@ def stage_profile(root: Path, apply: bool) -> Stage:
     return Stage(name, "applied", "wrote the placeholder verification profile", [relative])
 
 
-def stage_placeholder_audit(root: Path) -> Stage:
+def stage_placeholder_audit(root: Path, layout: str | None = None) -> Stage:
     """Report open placeholders; this stage never writes.
 
     A placeholder that survives is not a failure -- the adopter has to fill it
@@ -391,20 +445,40 @@ def stage_placeholder_audit(root: Path) -> Stage:
     the scaffold and every remaining token is a hard FAIL.
     """
     sources = template_sources(root)
-    policy_source = _scripts_dir().parent / "root" / POLICY_TEMPLATE[0]
+    # The signed document is the one live root file the scaffold's own
+    # ``plan_files`` does not name (``init_consumer_root`` lays it down in
+    # lightweight mode, this module in full mode), so its template is found by
+    # name in the harness. Reading the layout off the tree keeps a lightweight
+    # adopter from having the *full* layout's policy template compared against
+    # their lightweight document, which would mark their untouched scaffold as
+    # "touched" and turn the first run red.
+    layout = layout or detect_layout(root)
+    policy_name = LAYOUTS[layout][0]
+    policy_source = _scripts_dir().parent / "root" / f"{policy_name[: -len('.json')]}.example.json"
     files: list[str] = []
     open_by_file: dict[str, list[str]] = {}
     touched: list[str] = []
+    # Only the files unique to the other layout, never a document this tree
+    # legitimately holds too (``root/standing-grants.example.json`` is copied by
+    # both scaffolds).
+    foreign = {
+        f"root/{name}"
+        for name in (LAYOUT_MARKERS["lightweight"] if layout == "full" else ("trust-policy.json",))
+    }
     for relative in PLACEHOLDER_FILES:
         path = root / relative
-        if not path.is_file():
+        if not path.is_file() or relative in foreign:
+            # The other layout's authority document is not part of this tree's
+            # scaffold: readiness names it as the thing to delete, and counting
+            # its tokens as "the adopter's work" would turn a one-file mistake
+            # into "23 placeholders you must fill".
             continue
         files.append(relative)
         tokens = placeholder_open(path)
         if not tokens:
             continue
         source: Path | None
-        if relative == POLICY_TEMPLATE[1]:
+        if relative == f"root/{policy_name}":
             source = policy_source
         else:
             source = sources.get(relative)
@@ -568,6 +642,28 @@ def stage_doctor(
     tokens, so a different FAIL is never excused by them.
     """
     module = _load_script("doctor")
+    harness = _scripts_dir().parent / "root"
+    foreign = [
+        f"root/{name}"
+        for name in (LAYOUT_MARKERS["lightweight"] if detect_layout(root) == "full" else ("trust-policy.json",))
+        if name in LIVE_ROOT_NAMES and (root / "root" / name).is_file()
+    ]
+    if foreign:
+        # Two layouts in one tree: one of the two policy documents is not the
+        # one `ch root sign` takes, and nothing says which. Readiness cannot be
+        # decided on a tree whose root has two authorities; the fix is to remove
+        # the file the other scaffold wrote, not to fill both.
+        return (
+            Stage(
+                "readiness",
+                "blocked",
+                "the root holds both layouts' authority documents ("
+                + ", ".join(foreign)
+                + "); a tree signs exactly one policy document -- delete the "
+                "files the other scaffold wrote, then re-run",
+            ),
+            True,
+        )
     target = profile_path(root)
     if not target.is_file():
         if deferred_profile:
@@ -657,10 +753,14 @@ def run(
         }
     stages: list[Stage] = []
     errors: list[str] = []
+    # Read once, before any stage writes: every stage must agree on the layout
+    # the tree was scaffolded in, and a stage that wrote a file first must not
+    # change the answer for the next one.
+    layout = detect_layout(root)
     for factory in (
-        lambda: stage_root_scaffold(root, apply),
+        lambda: stage_root_scaffold(root, apply, layout=layout),
         lambda: stage_profile(root, apply),
-        lambda: stage_placeholder_audit(root),
+        lambda: stage_placeholder_audit(root, layout),
         lambda: stage_policy_bundle(root, strict),
     ):
         try:
