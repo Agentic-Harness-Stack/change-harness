@@ -474,6 +474,43 @@ here rather than left implicit in the code.
  doctor does not have. Recorded rather than invented.
 - ADR 0028 gains a section and four edits, listed in "This amends ADR 0028" above.
 
+## Trust boundary: what this path moves, and to whom
+
+This path does not create authority. It **relocates** the existing root
+authority onto a different question, and the relocation has three edges that
+must be written down or they will be discovered the hard way.
+
+**1. "Repository ownership is root authority" is a declaration, not something
+the code can falsify.** An admission needs `admin` or `maintain` on the GitHub
+repository, read from GitHub, not a signature from any key. G3 then proves "no
+artifact ever verified under the pinned key" — and for a key that never
+existed, that is true by construction. So anyone who holds repository admin can
+declare `root-never-held` and install *their own* key, with G1–G4 all passing.
+The surrender is a cost only on the *second* attempt (Q5); it does not gate the
+first. This is the design's real anvil: root authority is anchored in the
+GitHub admin list, which is a mutable fact owned by another system. It is the
+same anchor genesis already uses, not a new weakness introduced here — but for
+genesis "no root exists yet" is checkable, whereas here the claim is about a
+key that was *declared* and never used, and no cryptography contradicts the
+claimant.
+
+**2. The surrender record is an unsigned boolean.** `root/root-surrenders.json`
+makes the path once-only, but nothing signs it. An entry saying
+`"surrender": true` costs the same to rewrite as a comment. It is a durable
+*record* of intent, not a cryptographic commitment. What actually limits
+replay is G2 (the identity cannot be introduced twice into a rootless parent)
+and the fact that a real second attempt would need a different pinned key. The
+surrender file is the human-readable trail, and should be treated as such.
+
+**3. The base checkout must be byte-exact.** G3 converges because the policy
+bundle's recorded digest equals the policy file's bytes. A checkout that
+applies line-ending conversion changes those bytes, the digest no longer
+matches, and the walk refuses with a message that names the policy rather than
+the line endings. The failure is safe (it refuses, it does not admit), but the
+diagnosis points at the wrong thing. Any runner that evaluates this path must
+check out the base with `core.autocrlf=false`, or the failure will look like
+tampering in the tree.
+
 ## Alternatives rejected, restated in one line each
 
 - **Treat `unknowable` as unused.** ADR 0028:196-204; reopens the collapse.
