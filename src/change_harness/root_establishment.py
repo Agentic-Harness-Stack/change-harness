@@ -495,7 +495,7 @@ def classify_for_actor(
     *,
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
-    incoming_verifier: Callable[[bytes, str], bool] | None = None,
+    incoming_verifier: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
     root_evidence: "RootEvidence | None",
 ) -> EstablishmentVerdict:
     """`classify`, with the actor's authority consulted for a genesis.
@@ -1184,7 +1184,7 @@ def classify(
     *,
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
-    incoming_verifier: Callable[[bytes, str], bool] | None = None,
+    incoming_verifier: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
     root_evidence: "RootEvidence | None",
 ) -> Verdict:
     """Decide whether ``head`` is a permitted root establishment over ``base``.
@@ -1567,7 +1567,7 @@ def _never_held_verdict(
     *,
     base_fp: str,
     head_fp: str,
-    incoming_verifier: Callable[[bytes, str], bool] | None,
+    incoming_verifier: Callable[[Path], Callable[[bytes, str], bool] | None] | None,
 ) -> Verdict:
     """ADR 0029's *tree-visible* conditions for a ``root-never-held`` change.
 
@@ -1660,7 +1660,7 @@ def never_held_verdict(
     authority: Callable[[str | None], bool | None] | None,
     *,
     outgoing_key: Path | None = None,
-    incoming_verifier: Callable[[bytes, str], bool] | None = None,
+    incoming_verifier: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
     root_evidence: "RootEvidence | None",
 ) -> EstablishmentVerdict:
     """Every condition the *trees* can settle for a ``root-never-held`` change.
