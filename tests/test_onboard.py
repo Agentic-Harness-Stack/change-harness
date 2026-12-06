@@ -21,6 +21,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from change_harness import onboard as onboard_module
+from change_harness.onboard import Stage
+
 REPO = Path(__file__).resolve().parents[1]
 CASES = Path(__file__).resolve().parent / "test_onboard_cases.py"
 
@@ -257,6 +260,96 @@ class OnboardCliTests(unittest.TestCase):
         readiness = self.stage(document, "readiness")
         self.assertEqual(readiness["action"], "blocked", readiness["detail"])
         self.assertIn("gates.lock", readiness["detail"])
+
+    # -- next[] must not send an adopter into a loop -----------------------
+    def test_next_actions_never_ask_for_an_apply_that_cannot_help(self) -> None:
+        """A re-run is only advice when the re-run would change something.
+
+        An unfilled scaffold defers readiness for two different reasons. Only
+        one of them (the profile does not exist yet) is cured by ``--apply``;
+        the other is the adopter's own work. Advice that says *re-run* after
+        the profile is already written makes ``ch onboard --apply`` loop: each
+        run reports the same deferred readiness and the same next line while
+        writing nothing, and the adopter has no way to tell the command is
+        waiting on them, not on itself.
+        """
+        applied = self.document(self.onboard("--apply", "--json"))
+        self.assertEqual(self.stage(applied, "readiness")["action"], "deferred")
+        # The apply run wrote the profile, so a re-run --apply has nothing new
+        # to do: it must not be offered as the cure for a deferred readiness.
+        self.assertFalse(
+            any(
+                "--apply" in action
+                and "re-run" in action
+                and "no --apply" not in action
+                for action in applied["next"]
+            ),
+            applied["next"],
+        )
+        self.assertTrue(
+            any("placeholders" in action for action in applied["next"]),
+            applied["next"],
+        )
+        # Blocking item B1 (r136 review): the same work must not be named
+        # twice. The scaffold is still unfilled, so the deferred readiness
+        # must not add a second "fill the open placeholders" line.
+        self.assertEqual(
+            sum("fill the open placeholders" in action for action in applied["next"]),
+            1,
+            applied["next"],
+        )
+
+        # Same tree, plan mode: the profile exists (it reports ``placeholders``),
+        # so the missing-profile advice is equally wrong here.
+        plan = self.document(self.onboard("--json"))
+        self.assertEqual(self.stage(plan, "profile")["action"], "placeholders")
+        self.assertFalse(
+            any(
+                "--apply" in action
+                and "re-run" in action
+                and "no --apply" not in action
+                for action in plan["next"]
+            ),
+            plan["next"],
+        )
+
+    def test_deferred_without_open_placeholders_still_names_the_way_out(self) -> None:
+        """A deferred readiness whose cause is not the scaffold keeps its advice.
+
+        Guard for the ``elif not placeholders.open`` arm: folding the whole
+        deferred branch away would leave the adopter with a readiness that is
+        neither satisfied nor blocked and no line saying what to do.
+        """
+        applied = self.document(self.onboard("--apply", "--json"))
+        placeholders = self.stage(applied, "placeholders")
+        readiness = self.stage(applied, "readiness")
+        self.assertEqual(readiness["action"], "deferred")
+        self.assertTrue(placeholders["open"], placeholders)
+        actions = onboard_module._next_actions(
+            [
+                Stage("profile", "placeholders", ""),
+                Stage("placeholders", "satisfied", "no placeholders remain"),
+                Stage("readiness", "deferred", "waiting on something else"),
+            ],
+            apply=True,
+        )
+        self.assertEqual(
+            actions,
+            [
+                "fill the open placeholders in root/*, then re-run ch doctor until "
+                "it passes (no --apply run can clear them for you)"
+            ],
+        )
+
+    def test_next_actions_still_ask_for_apply_when_the_profile_is_missing(self) -> None:
+        # The one case the advice is right for: a plan run on a tree where
+        # --apply would create the profile, so readiness cannot run at all yet.
+        document = self.document(self.onboard("--json"))
+        self.assertEqual(self.stage(document, "profile")["action"], "planned")
+        self.assertTrue(
+            any("re-run with --apply" in action for action in document["next"]),
+            document["next"],
+        )
 
     # -- a half-scaffolded tree is completed, never overwritten -----------
     def test_partial_scaffold_is_completed_without_clobbering(self) -> None:
