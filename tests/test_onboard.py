@@ -189,6 +189,61 @@ class OnboardCliTests(unittest.TestCase):
         self.assertEqual(self.stage(plan, "root-scaffold")["action"], "satisfied")
         self.assertEqual(self.stage(plan, "profile")["action"], "placeholders")
 
+    def fill_one_field(self, relative: str, token: str = "REPLACE_WITH_YOUR_TRUSTEE_ID") -> None:
+        """Replace exactly one placeholder in one live root file (``FILLED``)."""
+        path = self.root / relative
+        text = path.read_text(encoding="utf-8")
+        self.assertIn(token, text, f"{relative} should ship {token}")
+        path.write_text(text.replace(token, "FILLED", 1), encoding="utf-8")
+        # The token must really be gone: ``placeholder_open`` dedupes per file,
+        # so a token still open somewhere else in the same file keeps the
+        # audit's open list unchanged and would let a broken fix pass.
+        self.assertNotIn(token, path.read_text(encoding="utf-8"))
+
+    def test_one_field_filled_blocks_like_d5_says(self) -> None:
+        """ADR 0023 D5: the moment any root file is filled, open tokens are FAIL.
+
+        A tree whose ``trustees.yaml`` has one of its three placeholders filled
+        is no longer "the scaffold as shipped". The audit must say ``blocked``
+        (not ``planned``) and ``ch onboard`` must exit 1, even though most
+        tokens are still open.
+        """
+        self.document(self.onboard("--apply", "--json"))
+        self.fill_one_field("root/trustees.yaml")
+        process = self.onboard("--json")
+        document = self.document_with(1, process)
+        audit = self.stage(document, "placeholders")
+        self.assertEqual(audit["action"], "blocked", audit["detail"])
+        self.assertIn("no longer the unfilled scaffold", audit["detail"])
+        self.assertIn("root/trustees.yaml", audit["detail"])
+        # The filled file's remaining tokens are still named; only the one that
+        # was replaced is gone.
+        self.assertIn("root/trustees.yaml:REPLACE_WITH_YOUR_KEY_ID", document["open"])
+        self.assertNotIn("root/trustees.yaml:REPLACE_WITH_YOUR_TRUSTEE_ID", document["open"])
+        self.assertEqual(self.stage(document, "readiness")["action"], "blocked")
+        # And the same tree through --apply: a re-run cannot cure it either.
+        applied = self.document_with(1, self.onboard("--apply", "--json"))
+        self.assertEqual(applied["written"], [])
+        self.assertEqual(self.stage(applied, "placeholders")["action"], "blocked")
+
+    def test_apply_twice_on_a_fresh_tree_is_green_and_writes_nothing(self) -> None:
+        """The first command a new adopter runs must not go red, twice over."""
+        first = self.document(self.onboard("--apply", "--json"))
+        self.assertEqual(set(first["written"]), SCAFFOLDED)
+        self.assertEqual(self.stage(first, "placeholders")["action"], "planned")
+        readiness = self.stage(first, "readiness")
+        self.assertEqual(readiness["action"], "deferred", readiness["detail"])
+        # The readiness detail repeats the doctor's FAIL even when deferred:
+        # the adopter reads the same tokens `ch doctor` would print.
+        self.assertIn("still the unfilled scaffold", readiness["detail"])
+        self.assertIn("gates.lock", readiness["detail"])
+
+        second = self.document(self.onboard("--apply", "--json"))
+        self.assertEqual(second["written"], [])
+        self.assertEqual(self.stage(second, "root-scaffold")["action"], "satisfied")
+        self.assertEqual(self.stage(second, "placeholders")["action"], "planned")
+        self.assertEqual(self.stage(second, "readiness")["action"], "deferred")
+
     # -- the policy template is written once and never overwritten --------
     def test_apply_writes_policy_template_and_leaves_it_alone_afterwards(
         self,
