@@ -459,6 +459,15 @@ defect is closed rather than moved.
    is pinned. If that check is ever relaxed, the floor is whatever the mechanism
    checkout happens to contain.
 
+   **Amended by ADR 0030.** The equality at `check_lightweight_trust.py:302`
+   was relaxed to a floor: `reuse.ref` must name a commit in a set compiled
+   into the executing commit, and be an ancestor of it. The warning above is
+   why the relaxation was not shipped alone: `extends` could shadow a built-in
+   policy, so a selected commit's floor was self-classification. The floor now
+   comes from `AUDITED_REUSE_REFS` (a literal in the executing commit, every
+   member carrying the universal floor, enforced by a test) rather than from
+   the checkout's contents.
+
 ## Alternatives rejected, in one line each
 
 - **Copy the harness policy into every consumer (A).** Every consumer source
