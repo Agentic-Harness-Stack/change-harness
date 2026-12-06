@@ -176,10 +176,23 @@ is: a ledger verdict of `authorized` refuses G3's presumption outright; anything
 else leaves the decision to G3, which is the stronger test — G3 covers history
 the ledger never saw.
 
-For Zeren, on `dae8ee5`, G1–G4 hold: the identity was introduced on 2026-11-26
-in one commit, into a tree with no root, and nothing in the 269 commits since
-verifies under `11:c9:af:83...`. The `recovery.json` that a submitter writes for
-this path is a **declaration**, not the evidence — the evidence is G1–G4, and
+For Zeren, on `dae8ee5`, G1–G4 were **claimed to** hold: the identity was
+introduced on 2026-11-26 in one commit, into a tree with no root, and (the claim
+went) nothing in the 269 commits since verifies under `11:c9:af:83...`.
+
+That last clause was wrong, and it was the load-bearing one. Measured on
+2026-12-06 against the merged code: the bundle at HEAD carries
+`publicKey.hint` = `11c9af83...` — the pinned key itself — and its signature
+verifies over `lightweight-policy.json` as that file stood at `daabecbc`. The
+pinned key existed and signed. G3 refuses, and it is right to: Zeren's state is
+"the key was used and then lost", not "the key never existed". See ADR 0030.
+
+Numbers in the original sentence were also off: `dae8ee5` is a change-harness
+SHA, not Zeren's, and Zeren's main was 56 commits deep, not 269. The case was
+reasoned about rather than run, which is how a false premise survived review.
+
+The `recovery.json` a submitter writes for this path is a **declaration**, not
+the evidence — the evidence is G1–G4, and
 the declaration only says which classification the submitter claims so the
 classifier knows which gates to run.
 
