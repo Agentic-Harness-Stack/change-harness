@@ -40,3 +40,4 @@ ADR status is authoritative only when the implementation and truth documents agr
 - [ADR 0029: Installing the first usable root on a deployment that never held one](0029-genesis-for-a-deployment-that-never-had-a-root.md) (Proposed)
 
 - [ADR 0030: `reuse.ref` is a floor, not a pin](0030-reuse-ref-is-a-floor.md) (Proposed)
+- [ADR 0031: Recovery when the ledger predates `root_key_id`](0031-recovery-when-the-ledger-predates-root-key-id.md) (Proposed)

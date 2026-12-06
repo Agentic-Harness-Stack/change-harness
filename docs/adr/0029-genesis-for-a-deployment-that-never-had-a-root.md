@@ -185,7 +185,7 @@ That last clause was wrong, and it was the load-bearing one. Measured on
 `publicKey.hint` = `11c9af83...` — the pinned key itself — and its signature
 verifies over `lightweight-policy.json` as that file stood at `daabecbc`. The
 pinned key existed and signed. G3 refuses, and it is right to: Zeren's state is
-"the key was used and then lost", not "the key never existed". See ADR 0030.
+"the key was used and then lost", not "the key never existed". See ADR 0031.
 
 Numbers in the original sentence were also off: `dae8ee5` is a change-harness
 SHA, not Zeren's, and Zeren's main was 56 commits deep, not 269. The case was

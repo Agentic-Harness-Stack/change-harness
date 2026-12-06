@@ -1,4 +1,4 @@
-# ADR 0030: Recovery when the ledger predates `root_key_id`
+# ADR 0031: Recovery when the ledger predates `root_key_id`
 
 Status: Proposed
 Date: 2026-12-06
