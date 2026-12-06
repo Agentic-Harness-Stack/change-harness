@@ -287,6 +287,87 @@ class LightweightTrustTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("reuse-sha", result["failed"])
 
+    # -- ADR 0030 + the CI wiring: "cannot answer" != "not an ancestor" -----
+
+    def test_missing_history_is_reported_as_unprovable_not_as_false(self) -> None:
+        """5. A clone that lacks the commit must fail with its own diagnosis.
+
+        Measured on a ``--depth 1`` clone of this repository:
+
+            git cat-file -t 4e1536cb...  -> fatal: could not get object info
+            git merge-base --is-ancestor 4e1536c HEAD -> exit 128
+
+        A shallow clone that simply did not download the commit exits 128, not
+        1. Before this fix both mapped to ``False`` and the reuse check failed
+        with the same "not an ancestor" text, so an environment problem looked
+        like a policy verdict. Here the audited pin is asked about a repo that
+        provably lacks it: the check must fail *and* say it could not answer.
+        """
+
+        import subprocess
+
+        empty_repo = Path(self._tmp.name) / "shallow"
+        empty_repo.mkdir()
+        subprocess.run(
+            ["git", "-C", str(empty_repo), "init", "--quiet"],
+            check=True,
+            capture_output=True,
+        )
+        # The repo exists and is a work tree, but has none of our objects.
+        self.set_reuse_ref(self.audited_pin)
+        result = self.evaluate(workflow_sha=self.audited_pin, repo_dir=empty_repo)
+        self.assertFalse(result["ok"])
+        self.assertIn("reuse-sha", result["failed"])
+        self.assertTrue(result.get("errors"), result)
+        self.assertIn("cannot prove ancestry", " ".join(result["errors"]))
+
+    def test_unrelated_commit_is_reported_as_not_an_ancestor(self) -> None:
+        """6. git's exit=1 keeps the plain "not an ancestor" diagnosis."""
+
+        earlier = "3462ecf7c885e8f30d70aded6c70d455ac2ad2e2"
+        self.set_reuse_ref(earlier)
+        result = self.evaluate(workflow_sha=self._root_commit())
+        self.assertFalse(result["ok"])
+        self.assertIn("reuse-sha", result["failed"])
+        errors = " ".join(result.get("errors") or [])
+        self.assertIn("is not an ancestor of workflow sha", errors)
+        self.assertNotIn("cannot prove ancestry", errors)
+
+    def test_git_dir_defaults_to_the_harness_checkout_not_cwd(self) -> None:
+        """7. The env var named by the workflow is what the walk consults.
+
+        The enforce workflow now passes ``--git-dir .`` (full, fetch-depth: 0),
+        but ``CHANGE_HARNESS_GIT_DIR`` is the documented default and the one a
+        consumer can set. Point it at a history-less repo and confirm the
+        answer is "cannot answer", not a cwd guess: the old fallback included
+        ``Path.cwd()``, which in CI is the runner workspace and would have
+        answered from whatever clone happened to be there.
+        """
+
+        import os
+
+        import subprocess
+
+        empty_repo = Path(self._tmp.name) / "env-repo"
+        empty_repo.mkdir()
+        subprocess.run(
+            ["git", "-C", str(empty_repo), "init", "--quiet"],
+            check=True,
+            capture_output=True,
+        )
+        self.set_reuse_ref(self.audited_pin)
+        previous = os.environ.get("CHANGE_HARNESS_GIT_DIR")
+        os.environ["CHANGE_HARNESS_GIT_DIR"] = str(empty_repo)
+        try:
+            # repo_dir=None -> _git_search_roots() -> CHANGE_HARNESS_GIT_DIR.
+            verdict = self.module._git_ancestry(self.audited_pin, self.audited_pin)
+        finally:
+            if previous is None:
+                os.environ.pop("CHANGE_HARNESS_GIT_DIR", None)
+            else:
+                os.environ["CHANGE_HARNESS_GIT_DIR"] = previous
+        self.assertEqual(verdict, self.module.ANCESTRY_UNKNOWN)
+
     def _root_commit(self) -> str:
         import subprocess
 
