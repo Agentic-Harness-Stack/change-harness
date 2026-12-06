@@ -632,7 +632,11 @@ def _walk_never_held(base: Path, base_fp: str) -> Any:
     parent_files = set(_git(
         base, "ls-tree", "-r", "--name-only", first_parent, "--", "root"
     ).splitlines())
-    preexisting = sorted(identity & parent_files)
+    # Anything at all under root/ in the parent means a root was being run
+    # there. The identity files are the ones G2 names, but a README or an
+    # unrelated C0 file in the same commit as the identity is the same signal
+    # one step quieter, and a rootless tree has none of them either.
+    preexisting = sorted(identity & parent_files) or sorted(parent_files)
     if preexisting:
         return root_establishment.RootNeverHeldEvidence.absent(
             "G2: the parent of %s already carried %s; the identity was added to a "

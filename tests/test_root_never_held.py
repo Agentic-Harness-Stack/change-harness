@@ -115,6 +115,31 @@ def _surrender_document(fingerprint: str, **overrides: object) -> dict:
 class _NeverHeldCase(unittest.TestCase):
     """Shared fixtures: a base that pins a copied root and a head that retires it."""
 
+    def verify_through_walk(self, repo: Path, head: Tree, *, patch_verifier=None):
+        """The production path: walk the base checkout, then classify against it.
+
+        Every G1-G3 mutation that survives when only the classifier is exercised
+        has to die here, because this is the only place the walk itself runs.
+        """
+
+        evidence = None
+        if patch_verifier is None:
+            evidence = verify_mod._never_held_evidence_for(
+                repo, head.root, ["root/root-surrenders.json"])
+            return self._classify_walked(repo, head, evidence)
+        with mock.patch("change_harness.root_sign.cosign_verifier", patch_verifier):
+            evidence = verify_mod._never_held_evidence_for(
+                repo, head.root, ["root/root-surrenders.json"])
+        return self._classify_walked(repo, head, evidence), evidence
+
+    def _classify_walked(self, repo: Path, head: Tree, evidence):
+        return self.verdict(
+            Tree(repo), head,
+            ["root/trustees.yaml", "root/trustees.public.pem",
+             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
+             "root/recovery.json", "root/root-surrenders.json"],
+            evidence=evidence, ledger=re_est.RootEvidence(verdict="unknowable"))
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -310,6 +335,8 @@ class ClassificationTests(_NeverHeldCase):
         self.assertEqual(verdict.kind, re_est.TAMPERING)
 
     def test_no_verifier_at_all_refuses(self) -> None:
+        """No verifier object at all: the explicit refusal, not a fallback."""
+
         base, head, changed = self.copies()
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed, "the-owner", lambda who: True,
@@ -317,6 +344,48 @@ class ClassificationTests(_NeverHeldCase):
             never_held_evidence=self.evidence(base))
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertIn("no verifier", verdict.reason)
+
+    def test_a_verifier_that_accepts_nothing_refuses_at_the_seal(self) -> None:
+        """A verifier bound to nothing is a refusal one layer deeper.
+
+        This exercises the real verification rather than the presence check:
+        ``_consistency_error`` runs the verifier over the incoming policy and
+        is the thing that has to say no when the incoming key did not sign it.
+        """
+
+        base, head, changed = self.copies()
+        verdict = self.verdict(
+            base, head, changed, seal=lambda path: token_verifier())
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+        self.assertIn("not signed by the key expected here", verdict.reason)
+
+
+    def test_a_staged_signature_is_refused_before_the_admission_path_runs(self) -> None:
+        """The gap ADR 0029 names at root_establishment.py:765, on its own.
+
+        `_declares_retirement` is true for this change (the pin moves), so
+        before the narrowing the stray-signature check returned None here.
+        """
+
+        base, head, changed = self.copies()
+        _write(head.root / "root" / "recovery.sig", json.dumps({
+            "schema": re_est.RECOVERY_SIGNATURE_SCHEMA,
+            "document": "recovery.json",
+            "key_id": "zeren-root-2026-11",
+            "fingerprint": "sha256:" + "0" * 64,
+            "signature": "STAGED-SIG",
+        }))
+        self.assertTrue(re_est._declares_retirement(base.root, head.root))
+        problem = re_est._stray_recovery_signature(
+            base.root, head.root, set(changed + ["root/recovery.sig"]))
+        self.assertIsNotNone(problem)
+        self.assertIn("never held", problem)
+
+        # A genuine retirement still passes the same check untouched.
+        head.recovery(_REAL_FP, _OTHER_FP, kind="lost-key")
+        self.assertIsNone(re_est._stray_recovery_signature(
+            base.root, head.root, set(changed + ["root/recovery.sig"])))
 
     def test_an_unsealed_incoming_policy_refuses(self) -> None:
         base, head, changed = self.copies()
@@ -382,6 +451,18 @@ class ClassificationTests(_NeverHeldCase):
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertIn("surrender", verdict.reason)
 
+    def test_the_surrender_must_be_readable_before_the_walk_is(self) -> None:
+        """A record nobody can read back is not a surrender; say so early."""
+
+        base, head, changed = self.copies()
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": [{"kind": re_est.ROOT_NEVER_HELD_KIND}],
+        }))
+        verdict = self.verdict(base, head, changed)
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertIn("no surrender entry", verdict.reason)
+
     def test_the_surrender_must_name_the_base_anchor(self) -> None:
         base, head, changed = self.copies()
         _write(head.root / "root" / "root-surrenders.json",
@@ -403,6 +484,8 @@ class ClassificationTests(_NeverHeldCase):
 
         base, head, changed = self.copies()
         _write(base.root / "root" / "root-surrenders.json",
+               json.dumps(_surrender_document(_REAL_FP)))
+        _write(head.root / "root" / "root-surrenders.json",
                json.dumps(_surrender_document(_REAL_FP)))
         verdict = self.verdict(base, head, changed)
         self.assertFalse(verdict.admitted, verdict.reason)
@@ -441,11 +524,38 @@ class ClassificationTests(_NeverHeldCase):
         self.assertIn("removed", verdict.reason)
 
     def test_a_surrendered_deployment_cannot_use_the_keyless_path(self) -> None:
-        """ADR 0029 Q5 mechanism 3: otherwise the surrender is a note, not a price."""
+        """ADR 0029 Q5 mechanism 3: otherwise the surrender is a note, not a price.
+
+        The base carries an entry naming the anchor it pins, and the change is a
+        valid keyless retirement with ``not-involved`` evidence - every condition
+        the keyless path needs except the surrender. Only that closes it.
+        """
 
         base = _sealed_tree(self.tree("base"), _REAL_FP, _KEYS[FP_OLD])
-        _write(base.root / "root" / "root-surrenders.json",
-               json.dumps(_surrender_document(_OTHER_FP)))
+        record = json.dumps(_surrender_document(_REAL_FP))
+        _write(base.root / "root" / "root-surrenders.json", record)
+        head = _sealed_tree(self.tree("head"), _OTHER_FP, _OTHER_PEM)
+        head.recovery(_REAL_FP, _OTHER_FP)
+        _write(head.root / "root" / "root-surrenders.json", record)
+        verdict = re_est.classify_for_actor(
+            base.root, head.root,
+            ["root/trustees.yaml", "root/trustees.public.pem",
+             "root/lightweight-policy.json", "root/lightweight-policy.bundle",
+             "root/recovery.json", "root/root-surrenders.json"],
+            "the-owner", lambda who: True,
+            root_evidence=re_est.RootEvidence(verdict="not-involved"),
+        )
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
+        self.assertIn("surrendered the keyless path", verdict.reason)
+
+    def test_an_ordinary_keyless_retirement_still_works(self) -> None:
+        """Without a surrender entry naming the base anchor, the path stays open.
+
+        This is the case the surrender check must not close: same trees, same
+        evidence, only the record differs.
+        """
+
+        base = _sealed_tree(self.tree("base"), _REAL_FP, _KEYS[FP_OLD])
         head = _sealed_tree(self.tree("head"), _OTHER_FP, _OTHER_PEM)
         head.recovery(_REAL_FP, _OTHER_FP)
         verdict = re_est.classify_for_actor(
@@ -456,20 +566,29 @@ class ClassificationTests(_NeverHeldCase):
             "the-owner", lambda who: True,
             root_evidence=re_est.RootEvidence(verdict="not-involved"),
         )
-        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
-        self.assertIn("surrender", verdict.reason)
+        self.assertEqual(verdict.kind, re_est.RETIREMENT_WITHOUT_KEY, verdict.reason)
+        self.assertTrue(verdict.admitted)
 
     def test_an_ordinary_keyless_recovery_is_unaffected(self) -> None:
         """The surrender check must not close the path for everyone."""
 
+        # An entry for a root nobody here retired is not this deployment's
+        # surrender; the keyless path stays open. (An entry naming the base
+        # anchor is the case immediately above.)
         base = _sealed_tree(self.tree("base"), _REAL_FP, _KEYS[FP_OLD])
         head = _sealed_tree(self.tree("head"), _OTHER_FP, _OTHER_PEM)
         head.recovery(_REAL_FP, _OTHER_FP)
+        # The record must be carried forward unchanged, or the removal guard
+        # fires first - which is its own, separate test.
+        _write(head.root / "root" / "root-surrenders.json",
+               json.dumps(_surrender_document(_OTHER_FP, key_id="another-root")))
+        _write(base.root / "root" / "root-surrenders.json",
+               json.dumps(_surrender_document(_OTHER_FP, key_id="another-root")))
         verdict = re_est.classify_for_actor(
             base.root, head.root,
             ["root/trustees.yaml", "root/trustees.public.pem",
              "root/lightweight-policy.json", "root/lightweight-policy.bundle",
-             "root/recovery.json"],
+             "root/recovery.json", "root/root-surrenders.json"],
             "the-owner", lambda who: True,
             root_evidence=re_est.RootEvidence(verdict="not-involved"),
         )
@@ -519,19 +638,116 @@ class HistoryWalkTests(_NeverHeldCase):
     def test_a_fixture_whose_key_was_never_held_clears_g1_to_g3(self) -> None:
         repo = self.repo()
         self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
-        evidence = self.walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
-        self.assertIsNotNone(evidence)
-        self.assertTrue(evidence.walked, evidence.detail)
-        self.assertTrue(evidence.introduced_whole, evidence.detail)
-        self.assertEqual(re_est._normalise(evidence.pinned_key_fingerprint),
-                         re_est._normalise(_REAL_FP))
-        self.assertEqual(evidence.verified_under_pinned_key, ())
+        verdict = self.verify_through_walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
+        self.assertEqual(verdict.kind, re_est.ROOT_NEVER_HELD, verdict.reason)
+        self.assertTrue(verdict.admitted, verdict.reason)
+
+    def test_a_second_introduction_of_one_file_makes_the_walk_abstain(self) -> None:
+        """G1: one introduction commit per anchor file, not merely per identity.
+
+        The overwrite commit below adds no file, so it never appears in the
+        set-level history; only the per-file walk sees it.
+        """
+
+        repo = self.repo()
+        self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
+        trustees = repo / "root" / "trustees.yaml"
+        text = trustees.read_text(encoding="utf-8")
+        trustees.unlink()
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "drop the trustees")
+        trustees.write_text(text, encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "rewrite them in place")
+        evidence = verify_mod._never_held_evidence_for(
+            repo, self.head_with(_OTHER_FP, _OTHER_PEM).root,
+            ["root/root-surrenders.json"])
+        self.assertFalse(evidence.walked, evidence.detail)
+        self.assertIn("G1", evidence.detail)
+
+    def test_a_policy_added_later_than_the_pinned_identity_fails_g2(self) -> None:
+        """G2: every file the base carries arrived in the introduction commit.
+
+        The bundle is introduced before the policy here, so each file has its
+        own introduction and G2's "arrived whole" claim is simply false.
+        """
+
+        repo = self.repo()
+        tree = Tree(repo)
+        tree.trustees(_REAL_FP, _KEYS[FP_OLD])
+        (repo / "root" / "lightweight-policy.bundle").write_text(
+            (tree.root / "root" / "trustees.yaml").read_text(encoding="utf-8"),
+            encoding="utf-8")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "identity without a policy")
+        tree.policy(_REAL_FP)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "policy later")
+        evidence = verify_mod._never_held_evidence_for(
+            repo, self.head_with(_OTHER_FP, _OTHER_PEM).root,
+            ["root/root-surrenders.json"])
+        self.assertFalse(evidence.walked or evidence.introduced_whole, evidence.detail)
+
+    def test_an_unreadable_sealer_refuses_even_with_no_bundle_left(self) -> None:
+        """The walk's own guard, independent of what classify later says."""
+
+        repo = self.repo()
+        self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
+        _write(repo / "root" / "lightweight-policy.bundle", json.dumps({"kind": "?"}))
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "unreadable sealer")
+        evidence = verify_mod._never_held_evidence_for(
+            repo, self.head_with(_OTHER_FP, _OTHER_PEM).root,
+            ["root/root-surrenders.json"])
+        self.assertFalse(evidence.walked, evidence.detail)
+        self.assertIn("no parseable signature", evidence.detail)
+
+    def test_the_walk_summary_is_what_the_classifier_sees(self) -> None:
+        repo = self.repo()
+        self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
+        head = self.head_with(_OTHER_FP, _OTHER_PEM)
+        verdict = self.verify_through_walk(repo, head)
+        extra = verdict.extra or {}
+        self.assertTrue(extra.get("introduction_commit"))
+
+    def test_a_ceremony_history_is_refused_end_to_end(self) -> None:
+        repo = self.repo()
+        self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD], split=True)
+        verdict = self.verify_through_walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
+        self.assertFalse(verdict.admitted, verdict.reason)
+
+    def test_an_identity_added_where_a_root_existed_is_refused_end_to_end(self) -> None:
+        """G2's parent-has-no-root half, exercised through the walk.
+
+        Two commits: the trustees and the pem first, then the policy and its
+        bundle. Both identity files therefore share one introduction commit,
+        so G1 holds; what refuses is the next commit, whose parent already
+        carried a root. Deleting the parent check leaves this admitted.
+        """
+
+        repo = self.repo()
+        _write(repo / "root" / "README.md", "a root this deployment already had\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "a root existed here")
+        tree = Tree(repo)
+        tree.trustees(_REAL_FP, _KEYS[FP_OLD])
+        tree.policy(_REAL_FP)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "declare the identity")
+        verdict = self.verify_through_walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertIn("G2", verdict.reason)
+        self.assertNotIn("G1", verdict.reason)
 
     def test_a_ceremony_history_fails_g2(self) -> None:
         repo = self.repo()
         self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD], split=True)
-        evidence = self.walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
-        self.assertFalse(evidence.introduced_whole, evidence.detail)
+        verdict = self.verify_through_walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
+        self.assertFalse(verdict.admitted, verdict.reason)
+        # A ceremony leaves the policy at one commit and the bundle at the next,
+        # so the identity has no single introduction to be G2 about. The refusal
+        # names that, which is the shape ADR 0029 open question 1 asks for.
+        self.assertIn("G1", verdict.reason)
 
     def test_an_identity_added_to_a_tree_that_had_one_fails_g2(self) -> None:
         repo = self.repo()
@@ -543,9 +759,8 @@ class HistoryWalkTests(_NeverHeldCase):
                (repo / "root" / "trustees.yaml").read_text(encoding="utf-8"))
         _git(repo, "add", "-A")
         _git(repo, "commit", "-q", "-m", "put them back")
-        evidence = self.walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
-        self.assertFalse(evidence.introduced_whole or evidence.introduction_commit,
-                         evidence.detail)
+        verdict = self.verify_through_walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
+        self.assertFalse(verdict.admitted, verdict.reason)
 
     def test_a_second_introduction_fails_g1(self) -> None:
         repo = self.repo()
@@ -559,9 +774,9 @@ class HistoryWalkTests(_NeverHeldCase):
             '    fingerprint: "%s"\n' % _OTHER_FP, encoding="utf-8")
         _git(repo, "add", "-A")
         _git(repo, "commit", "-q", "-m", "readopt")
-        evidence = self.walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
-        self.assertFalse(evidence.walked, evidence.detail)
-        self.assertIn("G1", evidence.detail)
+        verdict = self.verify_through_walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertIn("G1", verdict.reason)
 
     def test_a_signature_under_the_pinned_key_fails_g3(self) -> None:
         """The most important mutation: delete G3's verification and this is green."""
@@ -602,6 +817,35 @@ class HistoryWalkTests(_NeverHeldCase):
         head.recovery(_REAL_FP, _OTHER_FP)
         self.assertIsNone(
             verify_mod._never_held_evidence_for(repo, head.root, ["root/recovery.json"]))
+
+    def test_an_unreadable_sealer_makes_the_walk_abstain(self) -> None:
+        """G3 cannot report "nothing verified" from a bundle it could not read."""
+
+        repo = self.repo()
+        self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
+        _write(repo / "root" / "lightweight-policy.bundle", json.dumps({"kind": "?"}))
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "unreadable sealer")
+        verdict = self.verify_through_walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertIn("did not complete", verdict.reason)
+
+    def test_a_staged_recovery_signature_makes_the_walk_refuse(self) -> None:
+        repo = self.repo()
+        self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
+        head = self.head_with(_OTHER_FP, _OTHER_PEM)
+        head.recovery(_REAL_FP, _OTHER_FP, kind=re_est.ROOT_NEVER_HELD_KIND)
+        _write(head.root / "root" / "recovery.sig", json.dumps({
+            "schema": re_est.RECOVERY_SIGNATURE_SCHEMA,
+            "document": "recovery.json",
+            "key_id": "staged", "fingerprint": "sha256:" + "0" * 64,
+            "signature": "STAGED-SIG",
+        }))
+        verdict = self._classify_walked(
+            repo, head, verify_mod._never_held_evidence_for(
+                repo, head.root, ["root/root-surrenders.json"]))
+        self.assertFalse(verdict.admitted, verdict.reason)
+        self.assertEqual(verdict.kind, re_est.TAMPERING, verdict.reason)
 
     def test_an_empty_record_is_not_evidence_of_non_use(self) -> None:
         evidence = re_est.RootNeverHeldEvidence.absent()

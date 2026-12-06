@@ -991,6 +991,7 @@ def _outgoing_key_error(
     outgoing_key: Path | None,
     *,
     verifier_supplied: bool,
+    declares_never_held: bool = False,
 ) -> str | None:
     """Why ``outgoing_key`` is not the key ``base`` pins, or ``None``.
 
@@ -1020,6 +1021,13 @@ def _outgoing_key_error(
     """
 
     if outgoing_key is None:
+        # ADR 0029: a change that declares the pinned key was never held has no
+        # outgoing key to supply, by construction. Requiring one here would
+        # refuse that path for the exact reason it exists (the key is gone), so
+        # the absence is only harmless when the change says so. Any other change
+        # that supplies a verifier still has to name the key it is bound to.
+        if declares_never_held:
+            return None
         if not verifier_supplied:
             return None
         return ("a recovery is admitted on the outgoing root's signature, but no "
@@ -1252,7 +1260,9 @@ def classify(
     # consulted, so a fresh key cannot vouch for the swap it proposes.
     pinned_key = _outgoing_key_error(
         base, base_fp, outgoing_key,
-        verifier_supplied=outgoing_verifier_for is not None)
+        verifier_supplied=outgoing_verifier_for is not None,
+        declares_never_held=(
+            (declaration or {}).get("kind") == ROOT_NEVER_HELD_KIND))
     if pinned_key:
         return Verdict(TAMPERING, pinned_key, outgoing=base_fp, incoming=head_fp)
     base_key_path = base / "root" / "trustees.public.pem"
@@ -1437,13 +1447,13 @@ def _never_held_error(
         return ("this change declares the pinned root was never held, which "
                 "takes a walk of anchored history; none was supplied")
     pinned = _normalise(evidence.pinned_key_fingerprint)
+    if not evidence.walked:
+        return ("the history walk did not complete; %s"
+                % (evidence.detail or "a walk that stopped early proves nothing"))
     if pinned != base_fp:
         return ("the history summary is about the key %s, but the base tree "
                 "pins %s; G3 must be answered for the pinned key"
                 % (str(pinned)[:17], base_fp[:17]))
-    if not evidence.walked:
-        return ("the history walk did not complete; %s"
-                % (evidence.detail or "a walk that stopped early proves nothing"))
     if not evidence.introduction_commit:
         return ("G1: no single commit introduces the pinned identity, so it "
                 "cannot be said to have arrived at any one point")
