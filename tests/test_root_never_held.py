@@ -620,11 +620,34 @@ class HistoryWalkTests(_NeverHeldCase):
         self.assertIs(accepted(head.root / "root" / "lightweight-policy.json"),
                       cosign_verifier)
 
+        # Every fingerprint spelling a deployment may publish must be read the
+        # same way. trustees.yaml and root_keygen print colon separated; other
+        # digests in this repository use the sha256: prefix; bare hex is what
+        # _public_key_fingerprint returns. An earlier version of this factory
+        # re-implemented the comparison and read only two of the three, so the
+        # documented form fell through to None - indistinguishable downstream
+        # from "no verifier supplied".
+        colon = ":".join(expected[i:i + 2] for i in range(0, len(expected), 2))
+        for spelling in (expected, "sha256:" + expected, colon):
+            with self.subTest(spelling=spelling[:14]):
+                got = verify_mod._default_incoming_verifier(
+                    head.root, cosign_verifier, root_public_key_digest=spelling)
+                self.assertIsNotNone(
+                    got, "the fingerprint form %r must be accepted" % spelling[:14])
+
         # Any other key: refused, so the classifier can refuse the change.
         refused = verify_mod._default_incoming_verifier(
             head.root, cosign_verifier,
             root_public_key_digest="sha256:" + "0" * 64)
         self.assertIsNone(refused, "a verifier bound to another key must be refused")
+
+        # A wrong key is still wrong when spelled colon separated - the
+        # normalisation must not blunt the comparison.
+        wrong_colon = ":".join(["00"] * 32)
+        self.assertIsNone(
+            verify_mod._default_incoming_verifier(
+                head.root, cosign_verifier, root_public_key_digest=wrong_colon),
+            "a colon-separated fingerprint for another key must still be refused")
 
         # No key identity at all: refused too - absence must not admit.
         self.assertIsNone(verify_mod._default_incoming_verifier(head.root, cosign_verifier))

@@ -1131,14 +1131,17 @@ def _default_incoming_verifier(
     if not expected:
         return None
     if root_public_key_digest:
-        declared = root_public_key_digest.lower()
-        if declared.startswith("sha256:"):
-            declared = declared[len("sha256:"):]
-        if declared != expected:
+        # A fingerprint may be written colon separated (what trustees.yaml and
+        # root_keygen print), bare hex, or with a sha256: prefix. The module's
+        # normaliser reads all three; comparing the raw string reads one, and
+        # drops the documented form to None - which downstream is
+        # indistinguishable from "the deployment supplied no verifier".
+        declared = root_establishment._normalise(root_public_key_digest)
+        if declared is None or declared != root_establishment._normalise(expected):
             return None
     elif root_public_key is not None:
-        actual = "sha256:" + __import__("hashlib").sha256(root_public_key.read_bytes()).hexdigest()
-        if actual != "sha256:" + expected:
+        actual = __import__("hashlib").sha256(root_public_key.read_bytes()).hexdigest()
+        if root_establishment._normalise(actual) != root_establishment._normalise(expected):
             return None
     else:
         return None
