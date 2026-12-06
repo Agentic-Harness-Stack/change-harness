@@ -162,7 +162,7 @@ class _NeverHeldCase(unittest.TestCase):
 
         return verify_mod._never_held_admission(
             base.root, head.root, list(changed), owner, authority,
-            outgoing_verifier_for=verifier,
+            incoming_verifier=verifier,
             root_evidence=ledger if ledger is not None else re_est.RootEvidence(
                 verdict="unknowable", detail="every event predates root_key_id"))
 
@@ -171,7 +171,7 @@ class _NeverHeldCase(unittest.TestCase):
 
         return re_est.classify(
             base.root, head.root, changed,
-            outgoing_verifier_for=seal if seal is not None else self.incoming_seal_verifier(head),
+            incoming_verifier=seal if seal is not None else self.incoming_seal_verifier(head),
             root_evidence=re_est.RootEvidence(verdict="unknowable"))
 
     def setUp(self) -> None:
@@ -230,7 +230,7 @@ class ClassificationTests(_NeverHeldCase):
         base, head, changed = self.copies()
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed, "the-owner", lambda who: True,
-            outgoing_verifier_for=self.incoming_seal_verifier(head),
+            incoming_verifier=self.incoming_seal_verifier(head),
             root_evidence=re_est.RootEvidence(verdict="unknowable"))
         self.assertEqual(verdict.kind, re_est.ROOT_NEVER_HELD, verdict.reason)
         self.assertFalse(verdict.admitted, verdict.reason)
@@ -244,7 +244,7 @@ class ClassificationTests(_NeverHeldCase):
         self.assertEqual(verdict.extra, {"never_held": True})
         entry = re_est.classify_for_actor(
             base.root, head.root, changed, "the-owner", lambda who: True,
-            outgoing_verifier_for=self.incoming_seal_verifier(head),
+            incoming_verifier=self.incoming_seal_verifier(head),
             root_evidence=re_est.RootEvidence(verdict="unknowable"))
         self.assertEqual(entry.extra, {"never_held": True})
         self.assertFalse(hasattr(entry, "never_held_admission"))
@@ -254,7 +254,7 @@ class ClassificationTests(_NeverHeldCase):
         head = self.heading("head2")
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed, "the-owner", lambda who: False,
-            outgoing_verifier_for=self.incoming_seal_verifier(head),
+            incoming_verifier=self.incoming_seal_verifier(head),
             root_evidence=re_est.RootEvidence(verdict="unknowable"))
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertEqual(verdict.kind, re_est.OWNER_NOT_ESTABLISHED)
@@ -264,7 +264,7 @@ class ClassificationTests(_NeverHeldCase):
         head = self.heading("head2")
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed, "the-owner", lambda who: None,
-            outgoing_verifier_for=self.incoming_seal_verifier(head),
+            incoming_verifier=self.incoming_seal_verifier(head),
             root_evidence=re_est.RootEvidence(verdict="unknowable"))
         self.assertFalse(verdict.admitted, verdict.reason)
 
@@ -273,7 +273,7 @@ class ClassificationTests(_NeverHeldCase):
         head = self.heading("head2")
         verdict = re_est.classify_for_actor(
             base.root, head.root, changed, None, lambda who: True,
-            outgoing_verifier_for=self.incoming_seal_verifier(head),
+            incoming_verifier=self.incoming_seal_verifier(head),
             root_evidence=re_est.RootEvidence(verdict="unknowable"))
         self.assertFalse(verdict.admitted, verdict.reason)
 
@@ -589,6 +589,47 @@ class HistoryWalkTests(_NeverHeldCase):
         self.assertTrue(verdict.admitted, verdict.reason)
         self.assertTrue(verdict.owner_verified)
         self.assertTrue((verdict.extra or {}).get("introduction_commit"))
+
+    def test_the_production_incoming_verifier_is_bound_to_the_head_key(self) -> None:
+        """_default_incoming_verifier accepts only the key the head tree pins.
+
+        This factory is what production actually calls, and until this test
+        existed nothing exercised it. The wiring fault it was written for was
+        exactly "the seal check names the head key while the verifier came from
+        the base side", which no test could see because every test handed in a
+        head-bound verifier of its own.
+        """
+
+        repo = self.repo()
+        self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
+        head = self.head_with(_OTHER_FP, _OTHER_PEM)
+
+        def cosign_verifier(_payload, _signature):  # noqa: ANN001
+            return True
+
+        # The head tree's own public half: accepted.
+        expected = re_est._public_key_fingerprint(head.root)
+        self.assertTrue(expected, "the fixture must pin a key")
+
+        accepted = verify_mod._default_incoming_verifier(
+            head.root, cosign_verifier,
+            root_public_key_digest="sha256:" + expected)
+        self.assertIsNotNone(accepted, "a verifier naming the head key must be accepted")
+        # The factory hands back a per-policy getter; that getter yields the
+        # verifier it was built from, unchanged.
+        self.assertIs(accepted(head.root / "root" / "lightweight-policy.json"),
+                      cosign_verifier)
+
+        # Any other key: refused, so the classifier can refuse the change.
+        refused = verify_mod._default_incoming_verifier(
+            head.root, cosign_verifier,
+            root_public_key_digest="sha256:" + "0" * 64)
+        self.assertIsNone(refused, "a verifier bound to another key must be refused")
+
+        # No key identity at all: refused too - absence must not admit.
+        self.assertIsNone(verify_mod._default_incoming_verifier(head.root, cosign_verifier))
+        self.assertIsNone(verify_mod._default_incoming_verifier(head.root, None,
+                                                               root_public_key_digest="sha256:" + expected))
 
     def test_an_admission_carries_the_walk_it_ran(self) -> None:
         repo = self.repo()

@@ -495,6 +495,7 @@ def classify_for_actor(
     *,
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
+    incoming_verifier: Callable[[bytes, str], bool] | None = None,
     root_evidence: "RootEvidence | None",
 ) -> EstablishmentVerdict:
     """`classify`, with the actor's authority consulted for a genesis.
@@ -529,6 +530,7 @@ def classify_for_actor(
     verdict = classify(base, head, changed,
                        outgoing_key=outgoing_key,
                        outgoing_verifier_for=outgoing_verifier_for,
+                       incoming_verifier=incoming_verifier,
                        root_evidence=root_evidence)
     if verdict.kind not in (GENESIS, RETIREMENT_WITHOUT_KEY, ROOT_NEVER_HELD):
         return EstablishmentVerdict(**verdict.as_kwargs())
@@ -1182,6 +1184,7 @@ def classify(
     *,
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
+    incoming_verifier: Callable[[bytes, str], bool] | None = None,
     root_evidence: "RootEvidence | None",
 ) -> Verdict:
     """Decide whether ``head`` is a permitted root establishment over ``base``.
@@ -1311,7 +1314,7 @@ def classify(
         return _never_held_verdict(
             base, head, changed_set, declaration,
             base_fp=base_fp, head_fp=head_fp,
-            outgoing_verifier_for=outgoing_verifier_for,
+            incoming_verifier=incoming_verifier,
         )
 
     # A compromised root is not just a root that changed: it is a root whose old
@@ -1564,7 +1567,7 @@ def _never_held_verdict(
     *,
     base_fp: str,
     head_fp: str,
-    outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None,
+    incoming_verifier: Callable[[bytes, str], bool] | None,
 ) -> Verdict:
     """ADR 0029's *tree-visible* conditions for a ``root-never-held`` change.
 
@@ -1632,7 +1635,7 @@ def _never_held_verdict(
         require_seal=True,
         verify_seal=True,
         trusted_key=head / "root" / "trustees.public.pem",
-        verifier_for=outgoing_verifier_for)
+        verifier_for=incoming_verifier)
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
@@ -1657,7 +1660,7 @@ def never_held_verdict(
     authority: Callable[[str | None], bool | None] | None,
     *,
     outgoing_key: Path | None = None,
-    outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
+    incoming_verifier: Callable[[bytes, str], bool] | None = None,
     root_evidence: "RootEvidence | None",
 ) -> EstablishmentVerdict:
     """Every condition the *trees* can settle for a ``root-never-held`` change.
@@ -1683,7 +1686,7 @@ def never_held_verdict(
     return classify_for_actor(
         base, head, changed, owner, authority,
         outgoing_key=outgoing_key,
-        outgoing_verifier_for=outgoing_verifier_for,
+        incoming_verifier=incoming_verifier,
         root_evidence=root_evidence)
 
 
