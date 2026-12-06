@@ -1451,8 +1451,7 @@ def _never_held_error(
         return ("G2: the introduction %s did not add the identity whole and "
                 "sealed to a tree that had no root"
                 % evidence.introduction_commit[:12])
-    introduced = {_changed_set(evidence.introduction_paths)}
-    added = set().union(*introduced) if introduced else set()
+    added = _changed_set(evidence.introduction_paths)
     for name in ANCHOR_FILES + ("root/trustees.yaml", "root/trustees.public.pem"):
         if name in added:
             continue

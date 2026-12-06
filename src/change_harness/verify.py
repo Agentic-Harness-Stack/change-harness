@@ -698,7 +698,7 @@ def _walk_never_held(base: Path, base_fp: str) -> Any:
             verified.append(label)
 
     return root_establishment.RootNeverHeldEvidence(
-        pinned_key_fingerprint=base_fp,
+        pinned_key_fingerprint=root_establishment._normalise(base_fp),
         introduction_commit=introduction,
         introduced_whole=True,
         introduction_paths=tuple(sorted(added)),
