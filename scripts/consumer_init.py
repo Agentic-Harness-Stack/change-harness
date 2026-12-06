@@ -34,6 +34,12 @@ from typing import Any, Sequence
 SCHEMA_CONFIG = "change-harness/consumer/v0.1"
 SCHEMA_PROFILE = "change-harness/verification-profile/v0.1"
 SCHEMA_OWNERSHIP = "change-harness/ownership-candidates/v0.1"
+# The two root layouts (ADR 0032). ``layout`` names which root/ files a tree
+# carries; it is orthogonal to ``mode`` (shadow|enforce), which only decides
+# whether the gate blocks. Lightweight is the default because bootstrap has
+# always told a fresh shadow adopter to scaffold the lightweight layout.
+LAYOUTS = ("full", "lightweight")
+DEFAULT_LAYOUT = "lightweight"
 UPSTREAM_REPO = "Agentic-Harness-Stack/change-harness"
 PIN_PLACEHOLDER = "REPLACE_WITH_PINNED_COMMIT_SHA"
 DEFAULT_HARNESS_REF = "main"
@@ -1149,11 +1155,16 @@ def render_config(
     profile_rel: str,
     root_mode: str,
     app_mode: str,
+    layout: str,
 ) -> str:
     data: dict[str, Any] = {
         "schema": SCHEMA_CONFIG,
         "repo": args.repo,
+        # ``mode`` is the gate policy (does the gate block) and nothing else;
+        # ``layout`` is which root/ files the tree carries. ADR 0032 keeps the
+        # two orthogonal, so a reader of the tree can tell them apart.
         "mode": args.mode,
+        "layout": layout,
         "autonomy": args.autonomy,
     }
     if args.author:
@@ -1616,6 +1627,105 @@ def _existing_root_layout(root: Path) -> str:
     )
 
 
+def _root_authority_documents(root: Path) -> list[str]:
+    """The live policy documents this ``root/`` already carries, sorted.
+
+    ``gates.lock`` is a full-layout document even without a
+    ``trust-policy.json``: it is the signed gate pins, so a tree that holds only
+    ``gates.lock`` and no ``lightweight-policy.json`` is full, never lightweight.
+    """
+    present = [
+        name
+        for name in ("trust-policy.json", "gates.lock", "lightweight-policy.json")
+        if (root / "root" / name).is_file()
+    ]
+    return present
+
+
+def _read_config_layout(root: Path) -> str | None:
+    """The ``layout:`` value recorded in an existing ``change-harness.yaml``.
+
+    Read with the package's own strict loader when it can be imported -- the
+    script also runs from a bare checkout where ``src`` is not on ``sys.path``
+    -- and from a minimal top-level scan otherwise. Only the one key is read:
+    bootstrap must not fail on a config whose other fields the adopter is still
+    filling. ``None`` means the tree predates ADR 0032 and carries no key.
+    """
+    path = root / CONFIG_FILE
+    if not path.is_file():
+        return None
+    try:
+        from change_harness.consumer_config import load_document
+
+        document = load_document(path)
+        value = document.get("layout") if isinstance(document, dict) else None
+        return value if isinstance(value, str) else None
+    except Exception:  # noqa: BLE001 - any loader problem falls back to the scan
+        pass
+    for line in _read_text(path).splitlines():
+        if line.startswith("layout:"):
+            value = line.split(":", 1)[1].strip().strip("'\"")
+            return value or None
+    return None
+
+
+def _effective_layout(root: Path, requested: str | None) -> str:
+    """Resolve the layout bootstrap records, refusing to paper over a conflict.
+
+    ADR 0032: the layout is an explicit input. This is the single resolver both
+    ``render_config`` and the next-steps text read, so the key they write and
+    the document they name cannot disagree.
+
+    * ``--layout`` given: it wins, but the tree on disk is the fact -- an
+      explicit request that contradicts what ``root/`` already carries is a
+      hard error naming both sides, never a silent overwrite of either.
+    * no ``--layout``: reuse the ``layout:`` key the tree already records. A
+      tree with no key is not guessed at; it is told how to set one.
+    """
+    present = _root_authority_documents(root)
+    existing = None if not present else (
+        "lightweight" if "lightweight-policy.json" in present else "full"
+    )
+    if requested is not None:
+        if existing is not None and existing != requested:
+            raise BootstrapError(
+                f"--layout {requested} contradicts the root already on disk: "
+                f"root/ carries {', '.join(present)}, the {existing} layout. "
+                "Delete the other layout's files (or set layout: to match) "
+                "and re-run; bootstrap will not let two policy documents stand "
+                "as equal authority (ADR 0032)."
+            )
+        return requested
+    recorded = _read_config_layout(root)
+    if recorded is not None:
+        if recorded not in LAYOUTS:
+            raise BootstrapError(
+                f"{CONFIG_FILE} records layout: {recorded!r}, which is neither "
+                f"{' nor '.join(sorted(LAYOUTS))}; fix the key or re-run "
+                "ch bootstrap --layout full|lightweight"
+            )
+        if existing is not None and existing != recorded:
+            raise BootstrapError(
+                f"{CONFIG_FILE} says layout: {recorded} but root/ carries "
+                f"{', '.join(present)}, the {existing} layout. Decide which "
+                "one you mean, set layout: to match it, and delete the other "
+                "layout's files (ADR 0032)."
+            )
+        return recorded
+    if existing is not None:
+        raise BootstrapError(
+            f"root/ already carries the {existing} layout ({', '.join(present)}) "
+            f"but {CONFIG_FILE} has no layout: key. Add `layout: {existing}` by "
+            "hand; bootstrap does not write the key into a tree it does not "
+            "own (ADR 0032)."
+        )
+    # Nothing on disk, no key, no flag: this is a brand-new tree, and the
+    # documented default layout (lightweight) is what bootstrap has always told
+    # a fresh adopter to scaffold. It is recorded explicitly under ``layout:``
+    # so the tree carries its own answer from here on (ADR 0032).
+    return DEFAULT_LAYOUT
+
+
 def _resolve_root_mode(root: Path, value: str | None) -> tuple[str, str]:
     if value is not None:
         return value, "flag"
@@ -1903,6 +2013,7 @@ def _next_commands(
     *,
     profile_preserved: bool = False,
     root: Path | None = None,
+    layout: str = "lightweight",
 ) -> tuple[list[str], list[str]]:
     created_or_updated = [
         plan["path"]
@@ -1953,27 +2064,23 @@ def _next_commands(
             f"Review {CODEOWNERS_CANDIDATE} and replace every placeholder owner with a real GitHub user or team."
         )
     # ``ch onboard`` writes no scripts/ directory, so the scaffold is a
-    # harness-side step (run against this repo as --out), and the layout it will
-    # produce -- not a hard-coded default -- decides which document the adopter
-    # is told to sign.
+    # harness-side step (run against this repo as --out). The layout it will
+    # produce is the one bootstrap recorded under ``layout:`` -- never derived
+    # from ``--mode``, which is the gate policy (ADR 0032).
     if root_mode == "create":
-        # The lightweight reusable workflows read the layout bootstrap defaults
-        # to (shadow); a stray --mode enforce is the full one. An existing root
-        # names its own layout by the authority document it carries.
-        layout = "lightweight" if getattr(args, "mode", None) == "shadow" else "full"
-    else:
-        layout = _existing_root_layout(root if root is not None else Path.cwd())
-    if root_mode == "create":
-        # Both the flag and the sentence that names the document to sign come
-        # from the same variable, so they cannot disagree. ``ch onboard`` reads
-        # the layout off the tree the same way (onboard.detect_layout).
+        # Both the scaffold flag and the sentence that names the document to
+        # sign come from the same resolved layout, so they cannot disagree.
         scaffold_mode_flag = " --mode lightweight" if layout == "lightweight" else ""
         root_layout = (
-            "Bootstrap defaulted to --mode shadow, so this is the lightweight layout: "
-            "sign root/lightweight-policy.json; the full layout (root/gates.lock) is only "
-            "written with --mode enforce."
+            "This is the lightweight layout: sign root/lightweight-policy.json; "
+            "the full layout (root/gates.lock + root/trust-policy.json) is the "
+            "other choice, selected with "
+            "--layout full."
             if layout == "lightweight"
-            else "This is the full layout (root/gates.lock)."
+            else "This is the full layout (root/gates.lock + "
+            "root/trust-policy.json): sign root/trust-policy.json; the "
+            "lightweight layout (root/lightweight-policy.json) is the other "
+            "choice, selected with --layout lightweight."
         )
         root_scaffold = (
             "Run the root scaffold from a change-harness checkout with this "
@@ -2051,6 +2158,11 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
     profile_rel = profile_path.relative_to(root).as_posix()
     root_mode, root_source = _resolve_root_mode(root, args.root_mode)
     app_mode, app_source = _resolve_app_mode(root, args.app_mode)
+    # One resolver for the layout (ADR 0032): ``render_config`` records its
+    # answer and the next-steps text names the same layout's document. ``--layout``
+    # is the input; a tree that already states a layout or carries root/ files
+    # is a fact the request must agree with, never a value to derive.
+    layout = _effective_layout(root, args.layout)
 
     profile_exists = profile_path.is_file()
     profile_preserved = profile_exists and _profile_is_usable(profile_path)
@@ -2071,7 +2183,9 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         VERDICT_WORKFLOW: render_verdict_workflow(
             args, profile_rel, detection, profile_external_tests
         ),
-        CONFIG_FILE: render_config(args, detection, profile_rel, root_mode, app_mode),
+        CONFIG_FILE: render_config(
+            args, detection, profile_rel, root_mode, app_mode, layout
+        ),
         OWNERSHIP_FILE: render_ownership(args, detection, root),
     }
     generated_profile = json.dumps(
@@ -2146,6 +2260,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         detection,
         profile_preserved=profile_preserved,
         root=root,
+        layout=layout,
     )
     # No scaffold command is prepended: bootstrap writes no scripts/ directory,
     # so ``python scripts/init_consumer_root.py`` could not run in a consumer
@@ -2160,6 +2275,7 @@ def bootstrap(args: argparse.Namespace) -> dict[str, Any]:
         "ref": ref,
         "ref_source": ref_source,
         "mode": args.mode,
+        "layout": layout,
         "autonomy": args.autonomy,
         "author": author,
         "reviewers": list(reviewers),
@@ -2191,7 +2307,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=("shadow", "enforce"),
         default="shadow",
-        help="start advisory (shadow, default) or blocking (enforce)",
+        help="gate policy: start advisory (shadow, default) or blocking (enforce)",
+    )
+    parser.add_argument(
+        "--layout",
+        choices=LAYOUTS,
+        default=None,
+        help=(
+            "root layout: which root/ files the tree carries (lightweight: "
+            "lightweight-policy.json; full: gates.lock + trust-policy.json). "
+            "Independent of --mode. Omitted on a fresh tree with no layout: "
+            "key is a hard error and a tree that already carries a root/ or a "
+            "layout: key must agree with it. With --layout omitted on a brand-"
+            "new tree, the default is lightweight"
+        ),
     )
     parser.add_argument(
         "--autonomy",

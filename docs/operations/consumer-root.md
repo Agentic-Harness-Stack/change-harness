@@ -76,8 +76,13 @@ package. It refuses to overwrite existing files without
 `--force`, and it refuses any tree that already contains `root/self-hosted.json` — that
 is a deployment instance, including this project's own repository.
 
-`ch bootstrap` defaults to `--mode shadow`, so follow the bootstrap `next_steps` and add
-`--mode lightweight` here — only an `--mode enforce` (full) onboarding writes `root/gates.lock`.
+The layout is chosen with `--layout`, not with `--mode`. `--layout lightweight` writes
+`root/lightweight-policy.json` and no `root/gates.lock`; `--layout full` writes
+`root/gates.lock` and expects `root/trust-policy.json`. `--mode shadow` / `--mode enforce`
+only decide whether the gate blocks — they never change which files a tree carries
+(ADR 0032). `ch bootstrap` records your choice in `change-harness.yaml` as `layout:`, so
+the scaffold command it prints in `next_steps` already carries the matching
+`--mode lightweight` flag (or none, for full).
 
 Do **not** copy any of these from Change Harness:
 
@@ -189,13 +194,20 @@ If it does not, see the checklist below before falling back to copying by hand.
 >
 > (A source checkout is the other valid source: `<checkout>/root/trust-policy.example.json`.)
 
-> **Lightweight layout.** The `lightweight` scaffold (`init_consumer_root.py --mode
-> lightweight`) does not write `root/trust-policy.json`; it writes
-> `root/lightweight-policy.json` from `root/lightweight-policy.example.json` and expects
-> you to sign *that* document (step 8 signs whichever document you pass). This step (full
-> layout) is skipped there; fill the lightweight template's placeholders
+> **Lightweight layout.** A tree scaffolded with `ch bootstrap --layout lightweight` (and
+> then `init_consumer_root.py --mode lightweight`) does not write `root/trust-policy.json`;
+> it writes `root/lightweight-policy.json` from `root/lightweight-policy.example.json` and
+> expects you to sign *that* document (step 8 signs whichever document you pass). The
+> choice is `--layout`, independent of `--mode`: a lightweight tree can run `--mode
+> enforce`. This step (full layout) is skipped there; fill the lightweight template's
+> placeholders
 > (`root_fingerprint`, `valid_from`, `valid_until`, `reuse.repository`, `reuse.ref`, the
 > `apps.*` ids, `evidence.digest`, `permit.digest`) and sign it instead.
+>
+> A tree from before ADR 0032 has a `change-harness.yaml` with no `layout:` key. Neither
+> `ch bootstrap` nor `ch onboard` will guess it: add `layout: full` or `layout:
+> lightweight` to match the policy document your `root/` actually carries, and if the tree
+> has *both* documents, decide which is signed and meant and delete the other.
 
 Exactly four fields must change; every other key is correct as shipped:
 

@@ -60,6 +60,31 @@ def valid_profile(project: str) -> dict:
     }
 
 
+def write_existing_config(root: Path, *, layout: str) -> None:
+    """A consumer config as a tree created before ADR 0032 would hold it.
+
+    A real pre-existing tree has a full config, not a one-line stub: bootstrap
+    would otherwise report it ``skip`` without ever recording the other keys.
+    The one new thing is the ``layout:`` key ADR 0032 requires an already-rooted
+    tree to carry, so the normal "re-run bootstrap over an existing root" path
+    is exercised with the keys a real tree has.
+    """
+    write(
+        root / "change-harness.yaml",
+        "schema: change-harness/consumer/v0.1\n"
+        "repo: owner/doc-harness\n"
+        "mode: shadow\n"
+        f"layout: {layout}\n"
+        "autonomy: R0\n"
+        "author: agent-a\n"
+        "reviewers: []\n"
+        "root: existing\n"
+        "app: existing\n"
+        "profile: profiles/change-harness.json\n"
+        "runner: github-hosted\n",
+    )
+
+
 def build_fixture(
     root: Path,
     *,
@@ -87,12 +112,18 @@ def build_fixture(
         write(root / ".github/workflows/ci.yml", "name: ci\non: [pull_request]\n")
         if codeowners:
             write(root / ".github/CODEOWNERS", "# existing\n* @owner\n")
+    # ADR 0032: a tree that already carries root/ must also record the matching
+    # ``layout:`` key -- bootstrap refuses to infer it from the files. The
+    # fixture models that real on-disk state, so the tests below exercise the
+    # normal path, and the no-guess cases live in ``LayoutAuthorityTests``.
     if root_state == "existing":
         write(root / "root/trust-policy.json", "{}\n")
         write(root / "root/apps.yaml", "schema: change-harness/apps/v0.1\napps: []\n")
+        write_existing_config(root, layout="full")
     elif root_state == "lightweight":
         write(root / "root/lightweight-policy.json", "{}\n")
         write(root / "root/apps.yaml", "schema: change-harness/apps/v0.1\napps: []\n")
+        write_existing_config(root, layout="lightweight")
     elif root_state == "placeholder":
         write(
             root / "root/apps.yaml",
@@ -147,6 +178,10 @@ class ConsumerInitTests(unittest.TestCase):
         build_fixture(self.root)
 
     def init(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        # ADR 0032: a fresh tree with no layout: key is an error, not a guess.
+        # These tests exercise the rest of bootstrap, so they state the layout
+        # they mean; the layout-specific cases in ``LayoutAuthorityTests`` pin
+        # the no-guess behaviour itself.
         return run(
             self.root,
             "--repo",
@@ -668,10 +703,16 @@ class ConsumerInitTests(unittest.TestCase):
         root = Path(self._tmp.name) / "lightweight-root"
         root.mkdir()
         build_fixture(root, root_state="lightweight")
-        result = run(root, "--repo", "owner/doc-harness", "--author", "agent-a")
+        # The fixture config carries only layout:, and bootstrap must not
+        # overwrite it without --force; the recorded layout is read instead.
+        result = run(
+            root, "--repo", "owner/doc-harness", "--author", "agent-a", "--force"
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         config = (root / "change-harness.yaml").read_text(encoding="utf-8")
         self.assertIn("root: existing", config)
+        # ADR 0032: the layout is the tree's recorded key, not re-derived.
+        self.assertIn("layout: lightweight", config)
         self.assertNotIn("root ceremony", result.stdout + result.stderr)
 
     def test_root_and_app_defaults_detect_placeholders(self) -> None:
@@ -1178,7 +1219,9 @@ class BootstrapRootPointerTests(unittest.TestCase):
         build_fixture(self.root)
 
     def bootstrap(self, *extra: str) -> dict:
-        result = run(self.root, "--repo", "owner/probe", "--author", "agent-a", *extra)
+        result = run(
+            self.root, "--repo", "owner/probe", "--author", "agent-a", *extra
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         return payload(result)
 
@@ -1315,6 +1358,8 @@ class BootstrapRootPointerTests(unittest.TestCase):
         (self.root / "root" / "lightweight-policy.json").write_text(
             '{"schema": "change-harness/lightweight-policy/v0.1"}\n', encoding="utf-8"
         )
+        # ADR 0032: the tree states its layout; bootstrap reads it off disk.
+        write_existing_config(self.root, layout="lightweight")
         data = self.bootstrap()
         self.assertEqual(data["resolved"]["root"], "existing")
         steps = "\n".join(data["next_steps"])
@@ -1338,6 +1383,7 @@ class BootstrapRootPointerTests(unittest.TestCase):
             '{"schema": "change-harness/lightweight-policy/v0.1"}\n', encoding="utf-8"
         )
         (self.root / "root" / "trust-policy.json").write_text("{}\n", encoding="utf-8")
+        write_existing_config(self.root, layout="lightweight")
         data = self.bootstrap()
         self.assertEqual(data["resolved"]["root"], "existing")
         steps = "\n".join(data["next_steps"])
@@ -1348,8 +1394,11 @@ class BootstrapRootPointerTests(unittest.TestCase):
         self.assertNotIn("full layout (root/gates.lock)", steps)
 
     def test_enforce_bootstrap_keeps_the_full_layout_command(self) -> None:
-        data = self.bootstrap("--mode", "enforce")
+        # ADR 0032: --mode enforce no longer implies the full layout. A full
+        # layout is requested explicitly with --layout full.
+        data = self.bootstrap("--mode", "enforce", "--layout", "full")
         self.assertEqual(data["mode"], "enforce")
+        self.assertEqual(data["layout"], "full")
         step = next(
             step for step in data["next_steps"] if "init_consumer_root.py" in step
         )
@@ -1570,7 +1619,9 @@ class CeilingRaiseTests(unittest.TestCase):
         build_fixture(self.root)
 
     def bootstrap(self, *extra: str) -> dict:
-        result = run(self.root, "--repo", "owner/probe", "--author", "agent-a", *extra)
+        result = run(
+            self.root, "--repo", "owner/probe", "--author", "agent-a", *extra
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         return payload(result)
 
@@ -1674,6 +1725,103 @@ class CeilingRaiseTests(unittest.TestCase):
         )
         steps = " ".join(data["next_steps"])
         self.assertIn("autonomy ceiling R0", steps)
+
+
+class LayoutAuthorityTests(unittest.TestCase):
+    """ADR 0032: the layout is an explicit input, never derived from --mode.
+
+    Each test turns red against the old ``--mode``-derived behaviour:
+
+    * ``test_mode_no_longer_selects_the_layout`` fails under the removed rule
+      (``--mode shadow`` -> lightweight), because it asks for full + shadow.
+    * ``test_omitted_layout_on_a_new_tree_is_lightweight`` pins the documented
+      default, so dropping to "full" turns it red.
+    * ``test_layout_is_written_into_the_config`` fails if the key is not
+      recorded, which is what left the tree with no durable layout before.
+    * the conflict tests fail if either side is allowed to win silently.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        build_fixture(self.root)
+
+    def bootstrap(self, *extra: str) -> subprocess.CompletedProcess[str]:
+        return run(
+            self.root, "--repo", "owner/probe", "--author", "agent-a", *extra
+        )
+
+    def config(self) -> str:
+        return (self.root / "change-harness.yaml").read_text(encoding="utf-8")
+
+    def test_mode_no_longer_selects_the_layout(self) -> None:
+        """full layout + advisory gate is a legal, meaningful combination."""
+        data = payload(self.bootstrap("--mode", "shadow", "--layout", "full"))
+        self.assertEqual(data["mode"], "shadow")
+        self.assertEqual(data["layout"], "full")
+        self.assertIn("layout: full", self.config())
+        self.assertIn("mode: shadow", self.config())
+        step = next(
+            step for step in data["next_steps"] if "init_consumer_root.py" in step
+        )
+        # Full layout: no lightweight scaffold flag, and the full document.
+        self.assertNotIn("--mode lightweight", step)
+        self.assertIn("root/gates.lock", step)
+
+    def test_lightweight_with_enforce_is_also_legal(self) -> None:
+        data = payload(self.bootstrap("--mode", "enforce", "--layout", "lightweight"))
+        self.assertEqual(data["mode"], "enforce")
+        self.assertEqual(data["layout"], "lightweight")
+        step = next(
+            step for step in data["next_steps"] if "init_consumer_root.py" in step
+        )
+        self.assertIn("--mode lightweight", step)
+        self.assertIn("root/lightweight-policy.json", step)
+
+    def test_omitted_layout_on_a_new_tree_is_lightweight(self) -> None:
+        data = payload(self.bootstrap())
+        self.assertEqual(data["layout"], "lightweight")
+        self.assertIn("layout: lightweight", self.config())
+
+    def test_layout_is_written_into_the_config(self) -> None:
+        self.bootstrap("--layout", "full")
+        self.assertIn("layout: full", self.config())
+        # The key is what a later ch onboard reads; it must not be a guessable
+        # absence.
+        self.assertNotIn("layout: lightweight", self.config())
+
+    def test_explicit_layout_conflicting_with_disk_is_a_hard_error(self) -> None:
+        (self.root / "root").mkdir()
+        (self.root / "root" / "trust-policy.json").write_text("{}\n", encoding="utf-8")
+        result = self.bootstrap("--layout", "lightweight")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("contradicts the root already on disk", result.stderr)
+        self.assertIn("trust-policy.json", result.stderr)
+        # The conflicting layout's files are untouched, not rewritten.
+        self.assertTrue((self.root / "root" / "trust-policy.json").is_file())
+        self.assertFalse((self.root / "root" / "lightweight-policy.json").exists())
+
+    def test_tree_with_root_and_no_key_is_not_guessed(self) -> None:
+        """ADR 0032 point 4: present files are the fact; the tool says how to set it."""
+        (self.root / "root").mkdir()
+        (self.root / "root" / "lightweight-policy.json").write_text(
+            "{}\n", encoding="utf-8"
+        )
+        result = self.bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("has no layout: key", result.stderr)
+        self.assertIn("layout: lightweight", result.stderr)
+
+    def test_recorded_key_that_disagrees_with_disk_is_a_hard_error(self) -> None:
+        write(self.root / "change-harness.yaml", "layout: full\n")
+        (self.root / "root").mkdir()
+        (self.root / "root" / "lightweight-policy.json").write_text(
+            "{}\n", encoding="utf-8"
+        )
+        result = self.bootstrap()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("says layout: full but root/ carries", result.stderr)
 
 
 if __name__ == "__main__":

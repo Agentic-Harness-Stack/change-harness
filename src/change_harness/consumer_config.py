@@ -48,6 +48,10 @@ REQUIRED_CHECK = "change-harness/verdict"
 DEFAULT_MERGE_METHOD = "SQUASH"
 
 MODES = ("shadow", "enforce")
+# The root layouts (ADR 0032). ``None`` means the document predates the ADR and
+# does not say; it is not defaulted to a layout, because a guessed layout is the
+# defect the ADR removes.
+LAYOUTS = ("full", "lightweight")
 AUTONOMY_LEVELS = ("R0", "R1", "R2", "R3")
 ROOT_MODES = ("existing", "create")
 APP_MODES = ("existing", "create")
@@ -59,6 +63,9 @@ TOP_LEVEL_KEYS = frozenset(
         "repository",
         "repo",
         "mode",
+        # ADR 0032: which root/ layout the tree carries. Orthogonal to ``mode``,
+        # which is only the gate policy; kept as a validated field below.
+        "layout",
         "autonomy",
         "author",
         "reviewers",
@@ -550,6 +557,19 @@ def _enum(value: Any, name: str, allowed: Sequence[str], default: str) -> str:
     return text
 
 
+def _optional_enum(
+    value: Any, name: str, allowed: Sequence[str]
+) -> str | None:
+    """Like :func:`_enum` but ``None`` stays ``None`` -- no default is applied.
+
+    Used for ``layout``: a document that predates ADR 0032 carries no key, and
+    treating its absence as a default would be a guess the ADR forbids.
+    """
+    if value is None:
+        return None
+    return _enum(value, name, allowed, allowed[0])
+
+
 def _check_branch(value: str, name: str) -> str:
     if _NAME_PATTERN.fullmatch(value) is None:
         raise ConsumerConfigError(f"{name} must be a URL-safe branch name")
@@ -649,6 +669,7 @@ class ConsumerConfig:
 
     repository: str | None = None
     mode: str = DEFAULT_MODE
+    layout: str | None = None
     autonomy: str = DEFAULT_AUTONOMY
     author: str | None = None
     reviewers: tuple[ConsumerReviewer, ...] = ()
@@ -683,6 +704,10 @@ class ConsumerConfig:
                 )
         if self.mode not in MODES:
             raise ConsumerConfigError(f"mode must be one of {', '.join(MODES)}")
+        if self.layout is not None and self.layout not in LAYOUTS:
+            raise ConsumerConfigError(
+                f"layout must be one of {', '.join(LAYOUTS)}"
+            )
         if self.autonomy not in AUTONOMY_LEVELS:
             raise ConsumerConfigError(
                 f"autonomy must be one of {', '.join(AUTONOMY_LEVELS)}"
@@ -828,6 +853,7 @@ class ConsumerConfig:
             )
 
         mode = _enum(mapping.get("mode"), "mode", MODES, DEFAULT_MODE)
+        layout_value = _optional_enum(mapping.get("layout"), "layout", LAYOUTS)
         autonomy = _enum(
             mapping.get("autonomy"),
             "autonomy",
@@ -884,6 +910,7 @@ class ConsumerConfig:
         return cls(
             repository=repository,
             mode=mode,
+            layout=layout_value,
             autonomy=autonomy,
             author=author,
             reviewers=reviewers,

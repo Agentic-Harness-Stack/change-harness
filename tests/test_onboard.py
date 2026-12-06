@@ -96,6 +96,18 @@ class OnboardCliTests(unittest.TestCase):
             cwd=self.root,
             check=True,
         )
+        # ADR 0032: ``ch onboard`` reads the layout from the tree's own
+        # ``layout:`` key and refuses to guess. Bootstrap writes this for every
+        # new tree, so the fixture carries it; the no-key behaviour is pinned in
+        # ``LayoutKeyTests`` and by the tests that deliberately remove it.
+        # Default full, because most cases below assert the ``root/gates.lock``
+        # file set; the lightweight cases rewrite the key themselves.
+        self.write_layout("full")
+
+    def write_layout(self, layout: str) -> None:
+        (self.root / "change-harness.yaml").write_text(
+            "layout: " + layout + "\n", encoding="utf-8"
+        )
 
     def onboard(self, *argv: str) -> subprocess.CompletedProcess[str]:
         return cli(self.root, ["onboard", *argv])
@@ -121,6 +133,28 @@ class OnboardCliTests(unittest.TestCase):
         raise AssertionError(f"no stage {name!r} in {document['stages']}")
 
     # -- the layout is read off the tree, not assumed ----------------------
+    def test_tree_without_a_layout_key_blocks_and_says_how_to_set_one(self) -> None:
+        """ADR 0032: a tree that already carries a root/ and no key is an error.
+
+        A tree with *nothing* on disk is a different case -- see
+        ``FreshTreeTests``, where ADR 0032's default applies because there is
+        no existing root for the run to contradict.
+        """
+        (self.root / "change-harness.yaml").unlink()
+        (self.root / "root").mkdir()
+        (self.root / "root" / "trustees.yaml").write_text("trustees: []\n", encoding="utf-8")
+        process = self.onboard("--json", "--apply")
+        document = self.document_with(1, process)
+        self.assertFalse(document["ok"])
+        self.assertEqual(document["written"], [])
+        layout = self.stage(document, "layout")
+        self.assertEqual(layout["action"], "blocked")
+        self.assertIn("ch bootstrap --layout", layout["detail"])
+        # Nothing was scaffolded on a tree whose layout nobody stated.
+        self.assertEqual(
+            sorted(p.name for p in (self.root / "root").iterdir()), ["trustees.yaml"]
+        )
+
     def test_onboard_never_writes_the_document_of_the_other_layout(self) -> None:
         """P1 r140: ``ch bootstrap`` defaults to shadow and tells the newcomer to
         scaffold ``--mode lightweight``, whose root carries no
@@ -137,6 +171,8 @@ class OnboardCliTests(unittest.TestCase):
             json.dumps({"schema": "change-harness/lightweight-policy/v0.1"}),
             encoding="utf-8",
         )
+        # ADR 0032: the tree states its layout; onboard reads that key.
+        self.write_layout("lightweight")
         process = self.onboard("--json", "--apply")
         # Still the unfilled scaffold: readiness stays deferred, as for any
         # first --apply, and that is not what this test is about.
@@ -196,7 +232,10 @@ class OnboardCliTests(unittest.TestCase):
         self.assertEqual(applied["mode"], "apply")
         self.assertTrue(applied["ok"], applied["errors"])
         self.assertEqual(set(applied["written"]), SCAFFOLDED)
-        self.assertEqual(files(self.root), SCAFFOLDED)
+        # The tree also carries the ``change-harness.yaml`` that records its
+        # layout: (ADR 0032); here it is the fixture's, and ch onboard reads it
+        # rather than writing it.
+        self.assertEqual(files(self.root), SCAFFOLDED | {"change-harness.yaml"})
         self.assertEqual(self.stage(applied, "root-scaffold")["action"], "applied")
         self.assertEqual(self.stage(applied, "profile")["action"], "applied")
         # The readiness stage runs the doctor's local layer. A tree this run
@@ -383,9 +422,9 @@ class OnboardCliTests(unittest.TestCase):
         document = self.document_with(1, process)
         readiness = self.stage(document, "readiness")
         self.assertEqual(readiness["action"], "blocked", readiness["detail"])
-        # A tree carrying both policy documents is read as lightweight, so the
-        # leftover it names is the full layout's ``root/trust-policy.json``.
-        self.assertIn("root/trust-policy.json", readiness["detail"])
+        # ADR 0032: the key says full; the stray lightweight document is the
+        # other layout's authority, named as the file to delete.
+        self.assertIn("root/lightweight-policy.json", readiness["detail"])
         self.assertIn("both layouts' authority documents", readiness["detail"])
 
     def test_lightweight_tree_with_leftover_gates_lock_is_not_the_adopters_work(
@@ -406,6 +445,8 @@ class OnboardCliTests(unittest.TestCase):
             json.dumps({"schema": "change-harness/lightweight-policy/v0.1"}),
             encoding="utf-8",
         )
+        # ADR 0032: the tree states its layout; onboard reads that key.
+        self.write_layout("lightweight")
         # Both scaffolds' shared files, then the full layout's gates.lock left
         # behind -- exactly what an earlier ``ch onboard`` did to a shadow tree.
         (self.root / "root" / "gates.lock").write_text(
@@ -626,6 +667,58 @@ class OnboardCliTests(unittest.TestCase):
         self.assertEqual(readiness["action"], "blocked")
         self.assertIn("local readiness FAIL", readiness["detail"])
         self.assertTrue(any("readiness FAIL" in error for error in document["errors"]))
+
+
+class FreshTreeTests(unittest.TestCase):
+    """A tree with no ``root/`` at all is scaffolded, not blocked.
+
+    The newcomer's very first command is ``ch onboard --apply`` on a repository
+    that has never adopted change-harness. That tree cannot carry a ``layout:``
+    key yet -- there was nothing to write it about -- so refusing to run would
+    make the documented first step fail on a tree that is unambiguously fresh.
+    ADR 0032 forbids *guessing which of two on-disk roots* is meant, and there
+    are none; the default is recorded so no later command has to infer it.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(
+            ["git", "remote", "add", "origin", "https://github.com/acme/doc-harness.git"],
+            cwd=self.root,
+            check=True,
+        )
+
+    def test_first_apply_on_a_tree_with_no_root_succeeds_and_records_the_layout(self) -> None:
+        process = cli(self.root, ["onboard", "--json", "--apply"])
+        document = json.loads(process.stdout)
+        # ADR 0023 D5: the unfilled scaffold it just wrote is not a defect.
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        self.assertTrue(document["ok"])
+        for name in ("root-scaffold", "placeholders"):
+            stage = next(s for s in document["stages"] if s["name"] == name)
+            self.assertEqual(stage["action"], "applied" if name == "root-scaffold" else "planned", stage)
+        config = self.root / "change-harness.yaml"
+        self.assertEqual(config.read_text(encoding="utf-8"), "layout: lightweight\n")
+        self.assertIn("change-harness.yaml", document["written"])
+
+    def test_second_run_reads_the_recorded_key_instead_of_guessing(self) -> None:
+        cli(self.root, ["onboard", "--json", "--apply"])
+        process = cli(self.root, ["onboard", "--json"])
+        document = json.loads(process.stdout)
+        self.assertEqual(process.returncode, 0, process.stdout + process.stderr)
+        self.assertNotIn("layout", [s["name"] for s in document["stages"] if s["action"] == "blocked"])
+
+    def test_a_root_file_with_no_key_is_still_blocked(self) -> None:
+        """The default is only for a tree with nothing on disk to contradict."""
+        cli(self.root, ["onboard", "--json", "--apply"])
+        (self.root / "change-harness.yaml").unlink()
+        process = cli(self.root, ["onboard", "--json"])
+        document = json.loads(process.stdout)
+        self.assertEqual(process.returncode, 1, process.stdout + process.stderr)
+        self.assertIn("ch bootstrap --layout", document["errors"][0])
 
 
 if __name__ == "__main__":
