@@ -403,6 +403,7 @@ def stage_placeholder_audit(root: Path) -> Stage:
         tokens = placeholder_open(path)
         if not tokens:
             continue
+        source: Path | None
         if relative == POLICY_TEMPLATE[1]:
             source = policy_source
         else:
@@ -535,6 +536,7 @@ def stage_doctor(
     root: Path,
     repo: str,
     strict: bool,
+    *,
     deferred_profile: bool = False,
     placeholders_expected: Sequence[str] = (),
 ) -> tuple[Stage, bool]:
