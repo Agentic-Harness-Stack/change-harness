@@ -314,6 +314,25 @@ def valid_max_permit_ttl(policy: dict[str, Any]) -> bool:
     return constraints.get("max_permit_ttl_seconds") == MAX_PERMIT_TTL_SECONDS
 
 
+def self_hosted_marker(repo: Path) -> bool:
+    return (repo / "root/self-hosted.json").is_file()
+
+
+def code_pins_scope(repo: Path) -> bool:
+    """Whether the code-shaped pins must be checked against ``--root-dir``.
+
+    ``verifier-pin``, ``gate-scripts*``, ``gate-workflows*`` and the ``schema-*``
+    pins all describe the tree the gate code runs from. On a self-hosted
+    deployment that is ``--root-dir`` itself, so a mismatch means the pins are
+    stale. On the lightweight path the gate code runs from the reusable
+    workflow's ``.change-harness/`` checkout and the harness's own ``gates.lock``
+    protects it; the consumer tree carries none of those files, and computing
+    the pins against it raises ``FileNotFoundError`` instead of reporting a
+    verdict. Absent the marker the pins are therefore out of scope, not failed.
+    """
+    return self_hosted_marker(repo)
+
+
 def gate_digest(text: str, name: str) -> str:
     match = re.search(rf"^\s*{re.escape(name)}:\s*(\S+)\s*$", text, re.MULTILINE)
     if not match:
@@ -375,15 +394,22 @@ def main() -> int:
     trustees = args.trustees.read_text(encoding="utf-8")
     root_fingerprint = re.search(r"fingerprint:\s*\"?([0-9a-f:]+)\"?", trustees)
 
-    scripts_missing = missing_files(repo, GATE_SCRIPT_FILES)
-    workflows_missing = missing_files(repo, GATE_WORKFLOW_FILES)
-    scripts_extra = extra_gate_files(
-        repo,
-        GATE_SCRIPT_PATTERNS,
-        GATE_SCRIPT_FILES + GATE_R2_ALLOWLIST,
-        change_policy,
-    )
-    workflows_extra = extra_gate_files(repo, GATE_WORKFLOW_PATTERNS, GATE_WORKFLOW_FILES)
+    code_pins = code_pins_scope(repo)
+    if code_pins:
+        scripts_missing = missing_files(repo, GATE_SCRIPT_FILES)
+        workflows_missing = missing_files(repo, GATE_WORKFLOW_FILES)
+        scripts_extra = extra_gate_files(
+            repo,
+            GATE_SCRIPT_PATTERNS,
+            GATE_SCRIPT_FILES + GATE_R2_ALLOWLIST,
+            change_policy,
+        )
+        workflows_extra = extra_gate_files(repo, GATE_WORKFLOW_PATTERNS, GATE_WORKFLOW_FILES)
+    else:
+        scripts_missing = []
+        workflows_missing = []
+        scripts_extra = []
+        workflows_extra = []
     r2_allowlist_c0 = (
         sorted(path for path in GATE_R2_ALLOWLIST if policy_is_c0(path, change_policy))
         if change_policy is not None
@@ -403,28 +429,36 @@ def main() -> int:
         "permit-policy": permit_digest == policy["permit"]["digest"],
         "evidence-gates": gate_digest(gates, "evidence_public_key_digest") == evidence_digest,
         "permit-gates": gate_digest(gates, "permit_public_key_digest") == permit_digest,
-        "root-fingerprint": bool(root_fingerprint) and root_fingerprint.group(1) == policy["root_fingerprint"],
+        "root-fingerprint": bool(root_fingerprint)
+        and root_fingerprint.group(1) == policy["root_fingerprint"],
         "root-public-key-digest": root_public_key_digest == root_public_key_actual,
-        "verifier-pin": gate_digest(gates, "verifier_digest") == file_digest(repo / "src/change_harness/verify.py"),
-        "gate-scripts-present": not scripts_missing,
-        "gate-workflows-present": not workflows_missing,
-        "gate-scripts-extra": not scripts_extra,
-        "gate-workflows-extra": not workflows_extra,
         "gate-r2-allowlist-safe": not r2_allowlist_c0,
         "max-permit-ttl": valid_max_permit_ttl(policy),
-        "gate-scripts": not scripts_missing
-        and gate_digest(gates, "gate_scripts_digest") == directory_digest(repo, GATE_SCRIPT_FILES),
-        "gate-workflows": not workflows_missing
-        and gate_digest(gates, "gate_workflows_digest") == directory_digest(repo, GATE_WORKFLOW_FILES),
     }
-    for name, path in schema_pins.items():
-        checks[f"schema-{name}"] = gate_digest(gates, name) == file_digest(path)
+    if code_pins:
+        verifier_path = repo / "src/change_harness/verify.py"
+        checks["verifier-pin"] = verifier_path.is_file() and gate_digest(
+            gates, "verifier_digest"
+        ) == file_digest(verifier_path)
+        checks["gate-scripts-present"] = not scripts_missing
+        checks["gate-workflows-present"] = not workflows_missing
+        checks["gate-scripts-extra"] = not scripts_extra
+        checks["gate-workflows-extra"] = not workflows_extra
+        checks["gate-scripts"] = not scripts_missing and gate_digest(
+            gates, "gate_scripts_digest"
+        ) == directory_digest(repo, GATE_SCRIPT_FILES)
+        checks["gate-workflows"] = not workflows_missing and gate_digest(
+            gates, "gate_workflows_digest"
+        ) == directory_digest(repo, GATE_WORKFLOW_FILES)
+        for name, path in schema_pins.items():
+            checks[f"schema-{name}"] = gate_digest(gates, name) == file_digest(path)
     failed = [name for name, ok in checks.items() if not ok]
     if failed:
         print(
             json.dumps(
                 {
                     "ok": False,
+                    "code_pins_checked": code_pins,
                     "failed": failed,
                     "missing": scripts_missing + workflows_missing,
                     "extra": scripts_extra + workflows_extra,
@@ -439,10 +473,13 @@ def main() -> int:
         json.dumps(
             {
                 "ok": True,
+                "code_pins_checked": code_pins,
                 "evidence": evidence_digest,
                 "permit": permit_digest,
-                "gate_scripts": directory_digest(repo, GATE_SCRIPT_FILES),
-                "gate_workflows": directory_digest(repo, GATE_WORKFLOW_FILES),
+                "gate_scripts": directory_digest(repo, GATE_SCRIPT_FILES) if code_pins else None,
+                "gate_workflows": directory_digest(repo, GATE_WORKFLOW_FILES)
+                if code_pins
+                else None,
             },
             indent=2,
         )
