@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "check_trust_policy.py"
 FIXTURE_DIRS = ("root", "spec/v0.1")
+VERIFIER = "src/change_harness/verify.py"
+SELF_HOSTED_MARKER = "root/self-hosted.json"
 
 
 def load_module():
@@ -28,15 +31,22 @@ def load_module():
 
 
 def copy_repo(destination: Path) -> None:
-    """Copy the pinned files, the R2 allowlist, and their fixtures into a temp root."""
+    """Copy the pinned files, the R2 allowlist, and their fixtures into a temp root.
+
+    ``GATE_SCRIPT_FILES`` reaches into ``src/change_harness`` for the gate-critical
+    modules (see ``tools/live_pins.py --list-inputs``), so copying the directory
+    wholesale would bring in R2 modules and trip ``gate-scripts-extra``.
+    """
     module = load_module()
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
     for relative in FIXTURE_DIRS:
         shutil.copytree(REPO / relative, destination / relative, ignore=ignore)
-    for relative in module.GATE_SCRIPT_FILES + module.GATE_R2_ALLOWLIST + module.GATE_WORKFLOW_FILES:
+    for relative in (
+        module.GATE_SCRIPT_FILES + module.GATE_R2_ALLOWLIST + module.GATE_WORKFLOW_FILES
+    ):
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO / relative, target)
+        target.write_bytes((REPO / relative).read_bytes())
 
 
 GIT = ("git", "-c", "core.autocrlf=false")
@@ -104,8 +114,64 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
         self.assertIn(token, result.stderr)
 
     def track_fixture_tree(self) -> None:
+        """Commit the fixture and let it under-declare its own pin.
+
+        A committed tree may legitimately carry a stale ``gate_scripts_digest`` -
+        that is exactly what happened on main at ``0714af8`` - and every pin test
+        except the pin comparison must still work from that state.
+        """
         git_init(self.root)
         git_add_all(self.root)
+        subprocess.run(
+            [
+                *GIT,
+                "-C",
+                str(self.root),
+                "-c",
+                "user.name=fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "fixture",
+            ],
+            check=True,
+        )
+
+    def declare_gate_scripts(self, digest: str) -> None:
+        gates_path = self.root / "root/gates.lock"
+        gates_path.write_text(
+            re.sub(
+                r"^(\s*gate_scripts_digest:\s*)\S+$",
+                lambda match: match.group(1) + digest,
+                gates_path.read_text(encoding="utf-8"),
+                count=1,
+                flags=re.MULTILINE,
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+    def pinned_digest(self) -> str:
+        """The digest of the fixture's committed content, as the pin should read."""
+        return str(
+            json.loads(
+                subprocess.run(
+                    [
+                        sys.executable,
+                        str(REPO / "tools/live_pins.py"),
+                        "--root",
+                        str(self.root),
+                        "--json",
+                    ],
+                    capture_output=True,
+                ).stdout.decode("utf-8")
+            )["expected"]["gate_scripts_digest"]
+        )
+
+    def pin_matches_contents(self) -> None:
+        self.declare_gate_scripts(self.pinned_digest())
 
     def test_unmodified_copy_passes(self) -> None:
         result = run_check(self.root)
@@ -192,7 +258,9 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
         self.assert_failed_with(run_check(self.root), "gate-scripts-extra")
 
     def test_extra_unpinned_workflow_fails(self) -> None:
-        (self.root / ".github/workflows/unpinned.yml").write_text("name: unpinned\n", encoding="utf-8")
+        (self.root / ".github/workflows/unpinned.yml").write_text(
+            "name: unpinned\n", encoding="utf-8"
+        )
         self.assert_failed_with(run_check(self.root), "gate-workflows-extra")
 
     def test_nested_unpinned_script_in_tracked_tree_fails(self) -> None:
@@ -238,13 +306,19 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
         target = self.root / "src/change_harness/verify.py"
         target.write_bytes(target.read_bytes() + b"\n# gate change\n")
         git_add(self.root, "src/change_harness/verify.py")
+        self.pin_matches_contents()
+        after = self.pinned_digest()
+        self.assertNotEqual(after, before_digest)
 
         module = load_module()
         self.assertNotEqual(
             module.directory_digest(self.root, module.GATE_SCRIPT_FILES),
             before_digest,
         )
+        # Put the pre-edit pin back: the same contents now under-declare.
+        self.declare_gate_scripts(before_digest)
         self.assert_failed_with(run_check(self.root), "gate-scripts")
+        self.assert_failed_with(run_check(self.root), "verifier-pin")
 
 
 class DirectoryDigestTests(unittest.TestCase):
@@ -491,6 +565,179 @@ class RecursiveGateDiscoveryTests(unittest.TestCase):
             self.module.extra_gate_files(self.root, self.module.GATE_SCRIPT_PATTERNS, ()),
             ["src/change_harness/new_feature.py"],
         )
+
+
+class CodePinScopeTests(unittest.TestCase):
+    """Code pins belong to the tree the gate runs from, not to every deployment.
+
+    A lightweight deployment carries ``root/`` identity files and nothing else:
+    no ``scripts/``, no ``.github/``, no ``src/``, no ``spec/``, and no
+    ``root/self-hosted.json``. The check must report a verdict there instead of
+    raising ``FileNotFoundError``, and it must still refuse a real self-hosted
+    tree whose pins are stale.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+
+    def lightweight_candidate(self) -> None:
+        """A tree shaped like `init_consumer_root.py --mode lightweight`."""
+        (self.root / "root").mkdir(parents=True)
+        for relative in FIXTURE_DIRS:
+            shutil.copytree(REPO / relative, self.root / relative, dirs_exist_ok=True)
+        # `root/` is the harness's own self-hosting deployment, so the fixture
+        # copy carries its live values too; a consumer tree carries neither the
+        # marker nor the harness's own pins.
+        (self.root / SELF_HOSTED_MARKER).unlink()
+
+    def test_lightweight_tree_without_code_returns_a_verdict(self) -> None:
+        self.lightweight_candidate()
+        result = run_check(self.root)
+        self.assertNotIn("Traceback", result.stderr, result.stderr)
+        self.assertNotIn("FileNotFoundError", result.stderr, result.stderr)
+        reported = json.loads(result.stdout or result.stderr)
+        self.assertIn("ok", reported)
+        self.assertFalse(reported["code_pins_checked"])
+        self.assertNotIn("verifier-pin", reported.get("failed", []))
+        for name in ("verifier-pin", "gate-scripts", "gate-scripts-present", "schema-receipt"):
+            self.assertNotIn(name, reported.get("failed", []))
+
+    def test_deleting_the_marker_does_not_switch_the_pins_off(self) -> None:
+        """B1: the marker is an ordinary file, so its absence cannot be the switch.
+
+        A tree that declares code pins and then loses ``root/self-hosted.json``
+        must not start reporting ``code_pins_checked: false`` with every check
+        green - that would let a stale pin be repaired by deleting a file
+        instead of by recomputing it.
+        """
+        copy_repo(self.root)
+        pinned = self.root / "root/gates.lock"
+        pinned.write_text(
+            re.sub(
+                r"^(\s*gate_scripts_digest:\s*)\S+$",
+                lambda match: match.group(1) + "sha256:" + "0" * 64,
+                pinned.read_text(encoding="utf-8"),
+                count=1,
+                flags=re.MULTILINE,
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        (self.root / SELF_HOSTED_MARKER).unlink()
+
+        result = run_check(self.root)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        reported = json.loads(result.stdout or result.stderr)
+        self.assertFalse(reported["code_pins_checked"])
+        self.assertIn("self-hosted-marker", reported["failed"])
+        # The stale pin is still visible: the tree cannot hide it by dropping a file.
+        self.assertIn("gate_scripts_digest", reported["stale_code_pins"])
+
+    def test_a_tree_that_declares_no_code_pins_is_the_lightweight_shape(self) -> None:
+        self.lightweight_candidate()
+        gates_path = self.root / "root/gates.lock"
+        gates_path.write_text(
+            re.sub(
+                r"^\s*(verifier_digest|gate_scripts_digest|gate_workflows_digest"
+                r"|change-contract|evidence-bundle|merge-permit|policy-decision"
+                r"|receipt|root-approval):.*\n",
+                "",
+                gates_path.read_text(encoding="utf-8"),
+                flags=re.MULTILINE,
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        result = run_check(self.root)
+        self.assertNotIn("Traceback", result.stderr, result.stderr)
+        reported = json.loads(result.stdout or result.stderr)
+        self.assertFalse(reported["code_pins_checked"])
+        self.assertNotIn("self-hosted-marker", reported.get("failed", []))
+        self.assertNotIn("verifier-pin", reported.get("failed", []))
+
+    def test_lightweight_placeholder_pins_are_not_reported_as_code_pin_failures(self) -> None:
+        """A freshly scaffolded tree carries `sha256:REPLACE_WITH_...` pins.
+
+        Those must come back as ordinary missing-identity failures, not as a
+        scope error, and must never be mistaken for a passing tree.
+        """
+        self.lightweight_candidate()
+        gates_path = self.root / "root/gates.lock"
+        text = gates_path.read_text(encoding="utf-8")
+        gates_path.write_text(
+            re.sub(r"sha256:[0-9a-f]{64}", "sha256:REPLACE_WITH_COMPUTED_DIGEST", text),
+            encoding="utf-8",
+            newline="\n",
+        )
+        result = run_check(self.root)
+        self.assertNotIn("Traceback", result.stderr, result.stderr)
+        reported = json.loads(result.stdout or result.stderr)
+        self.assertFalse(reported["ok"])
+        self.assertNotIn("verifier-pin", reported["failed"])
+        self.assertNotIn("gate-scripts", reported["failed"])
+        self.assertIn("evidence-gates", reported["failed"])
+        # A scaffold that fills in its pins declares them, so the absent marker is
+        # reported rather than silently switching the comparison off.
+        self.assertIn("self-hosted-marker", reported["failed"])
+
+    def test_identity_checks_still_run_on_a_lightweight_tree(self) -> None:
+        self.lightweight_candidate()
+        policy_path = self.root / "root/trust-policy.json"
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        policy["evidence"]["digest"] = "sha256:" + "0" * 64
+        policy_path.write_text(json.dumps(policy, indent=2), encoding="utf-8")
+        result = run_check(self.root)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("evidence-policy", result.stdout + result.stderr)
+        self.assertNotIn("verifier-pin", result.stdout + result.stderr)
+
+    def test_self_hosted_tree_still_checks_code_pins(self) -> None:
+        copy_repo(self.root)
+        (self.root / SELF_HOSTED_MARKER).write_text("{}\n", encoding="utf-8")
+        git_init(self.root)
+        git_add_all(self.root)
+        # Pin every code pin to what this tree actually contains, exactly like a
+        # self-hosted deployment that just ran `tools/live_pins.py`.
+        live = subprocess.run(
+            [sys.executable, str(REPO / "tools/live_pins.py"), "--root", str(self.root), "--json"],
+            capture_output=True,
+            text=True,
+        )
+        report = json.loads(live.stdout)
+        expected = report["expected"]["gate_scripts_digest"]
+        self.assertIsNotNone(expected)
+        gates_path = self.root / "root/gates.lock"
+        gates_path.write_text(
+            re.sub(
+                r"^(\s*gate_scripts_digest:\s*)\S+$",
+                lambda match: match.group(1) + expected,
+                gates_path.read_text(encoding="utf-8"),
+                count=1,
+                flags=re.MULTILINE,
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        run_ok = run_check(self.root)
+        self.assertEqual(run_ok.returncode, 0, run_ok.stderr)
+        self.assertTrue(json.loads(run_ok.stdout)["code_pins_checked"])
+        target = self.root / "scripts/check_plan.py"
+        target.write_bytes(target.read_bytes() + b"\n# tampered\n")
+        git_add(self.root, "scripts/check_plan.py")
+        result = run_check(self.root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("gate-scripts", result.stdout + result.stderr)
+
+    def test_self_hosted_tree_missing_verifier_fails_instead_of_crashing(self) -> None:
+        copy_repo(self.root)
+        (self.root / SELF_HOSTED_MARKER).write_text("{}\n", encoding="utf-8")
+        (self.root / "src/change_harness/verify.py").unlink()
+        result = run_check(self.root)
+        self.assertNotIn("Traceback", result.stderr, result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("verifier-pin", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
