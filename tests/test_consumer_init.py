@@ -1303,6 +1303,50 @@ class BootstrapRootPointerTests(unittest.TestCase):
         )
         self.assertIn("lightweight-policy.json", step)
 
+    def test_existing_lightweight_root_is_named_as_the_lightweight_layout(self) -> None:
+        """P1 r140: "existing" does not say *which* layout, and the step guessed full.
+
+        A newcomer who ran the shadow scaffold and then re-ran bootstrap was told
+        to "confirm trust-policy.json/gates.lock, or lightweight-policy.json" --
+        two documents the signer cannot both take. The tree carries exactly one,
+        so the step names it.
+        """
+        (self.root / "root").mkdir(exist_ok=True)
+        (self.root / "root" / "lightweight-policy.json").write_text(
+            '{"schema": "change-harness/lightweight-policy/v0.1"}\n', encoding="utf-8"
+        )
+        data = self.bootstrap()
+        self.assertEqual(data["resolved"]["root"], "existing")
+        steps = "\n".join(data["next_steps"])
+        self.assertIn("root/lightweight-policy.json", steps)
+        self.assertNotIn("root/trust-policy.json", steps)
+        self.assertIn("lightweight layout", steps)
+
+    def test_full_root_with_both_layouts_still_names_the_signed_document(self) -> None:
+        """Discriminating direction: a tree that holds *both* layouts.
+
+        The former ``..._full_layout`` test asserted only that a ``trust-policy``
+        tree names ``trust-policy`` -- true under any implementation that ever
+        says "full", including one that hard-codes "full" and never looks at
+        the tree at all. (A full-only tree is what an empty/failed probe also
+        produces, so it had no discriminating power.) This one pins the only
+        direction that can tell the real probe from a constant: a tree carrying
+        the lightweight document must not be told to sign the full one.
+        """
+        (self.root / "root").mkdir(exist_ok=True)
+        (self.root / "root" / "lightweight-policy.json").write_text(
+            '{"schema": "change-harness/lightweight-policy/v0.1"}\n', encoding="utf-8"
+        )
+        (self.root / "root" / "trust-policy.json").write_text("{}\n", encoding="utf-8")
+        data = self.bootstrap()
+        self.assertEqual(data["resolved"]["root"], "existing")
+        steps = "\n".join(data["next_steps"])
+        # The lightweight document is present, so the layout is lightweight:
+        # the step must not send the adopter to sign the full layout's file.
+        self.assertIn("root/lightweight-policy.json", steps)
+        self.assertIn("lightweight layout", steps)
+        self.assertNotIn("full layout (root/gates.lock)", steps)
+
     def test_enforce_bootstrap_keeps_the_full_layout_command(self) -> None:
         data = self.bootstrap("--mode", "enforce")
         self.assertEqual(data["mode"], "enforce")

@@ -120,6 +120,48 @@ class OnboardCliTests(unittest.TestCase):
                 return stage
         raise AssertionError(f"no stage {name!r} in {document['stages']}")
 
+    # -- the layout is read off the tree, not assumed ----------------------
+    def test_onboard_never_writes_the_document_of_the_other_layout(self) -> None:
+        """P1 r140: ``ch bootstrap`` defaults to shadow and tells the newcomer to
+        scaffold ``--mode lightweight``, whose root carries no
+        ``root/trust-policy.json``. ``ch onboard --apply`` then wrote one anyway
+        (plus ``gates.lock``), so the tree held two policy documents and the
+        one the signer reads was still absent.
+
+        A lightweight tree keeps exactly the four lightweight templates plus
+        the signed lightweight policy; nothing of the full layout appears.
+        """
+        lightweight = self.root / "root" / "lightweight-policy.json"
+        lightweight.parent.mkdir(parents=True)
+        lightweight.write_text(
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1"}),
+            encoding="utf-8",
+        )
+        process = self.onboard("--json", "--apply")
+        # Still the unfilled scaffold: readiness stays deferred, as for any
+        # first --apply, and that is not what this test is about.
+        document = self.document_with(0, process) if process.returncode == 0 else None
+        if document is None:
+            self.fail(process.stdout)
+        written = set(document["written"])
+        self.assertIn("root/lightweight-policy.json", files(self.root))
+        self.assertNotIn("root/trust-policy.json", written)
+        self.assertNotIn("root/gates.lock", written)
+        self.assertFalse((self.root / "root" / "trust-policy.json").exists())
+        self.assertFalse((self.root / "root" / "gates.lock").exists())
+        # The scaffold must not write the other layout's documents; the file
+        # the adopter already had stays theirs, untouched.
+        scaffold_files = set(self.stage(document, "root-scaffold")["files"])
+        self.assertIn("root/trustees.yaml", scaffold_files)
+        self.assertNotIn("root/gates.lock", scaffold_files)
+        self.assertNotIn("root/trust-policy.json", scaffold_files)
+
+    def test_onboard_fills_the_full_layout_on_a_tree_that_has_one(self) -> None:
+        """The other direction: a full tree still gets its policy template."""
+        document = self.document(self.onboard("--json", "--apply"))
+        self.assertIn("root/trust-policy.json", document["written"])
+        self.assertFalse((self.root / "root" / "lightweight-policy.json").exists())
+
     # -- plan is the default and writes nothing ---------------------------
     def test_plan_is_default_and_writes_nothing(self) -> None:
         before = files(self.root)
@@ -315,6 +357,73 @@ class OnboardCliTests(unittest.TestCase):
         readiness = self.stage(document, "readiness")
         self.assertEqual(readiness["action"], "blocked", readiness["detail"])
         self.assertIn("gates.lock", readiness["detail"])
+
+    # -- a tree carrying both layouts is blocked on readiness -------------- 
+    def test_two_layouts_in_one_tree_blocks_readiness(self) -> None:
+        """A tree that holds both policy documents cannot be signed for.
+
+        ``ch root sign`` takes exactly one document, and nothing downstream can
+        tell which of ``root/trust-policy.json`` and ``root/lightweight-policy.json``
+        the deployment means. Readiness must therefore be ``blocked`` and name
+        the file(s) the other scaffold wrote, so the fix (delete them) is
+        obvious. This is the guard's only test: delete the block it covers and
+        this assertion goes red on the second document the tree still carries.
+        """
+        # Start from a real, fully applied full-layout tree, then leave the
+        # lightweight layout's authority document behind as the other scaffold
+        # would: two roots in one tree.
+        self.document(self.onboard("--apply", "--json"))
+        subprocess.run([sys.executable, str(CASES), "fill", str(self.root)], check=True)
+        lightweight = self.root / "root" / "lightweight-policy.json"
+        lightweight.write_text(
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1"}),
+            encoding="utf-8",
+        )
+        process = self.onboard("--json")
+        document = self.document_with(1, process)
+        readiness = self.stage(document, "readiness")
+        self.assertEqual(readiness["action"], "blocked", readiness["detail"])
+        # A tree carrying both policy documents is read as lightweight, so the
+        # leftover it names is the full layout's ``root/trust-policy.json``.
+        self.assertIn("root/trust-policy.json", readiness["detail"])
+        self.assertIn("both layouts' authority documents", readiness["detail"])
+
+    def test_lightweight_tree_with_leftover_gates_lock_is_not_the_adopters_work(
+        self,
+    ) -> None:
+        """A lightweight tree that still carries ``root/gates.lock``.
+
+        ``gates.lock`` is the full layout's gate pins; a lightweight tree does
+        not ship it, so a leftover is the other scaffold's file. Counting its
+        tokens as the adopter's own placeholders would turn a one-file mistake
+        into "fill all these" and, worse, make the audit disagree with
+        readiness (which names ``gates.lock`` as the file to delete). The audit
+        must not list it, and readiness must be blocked on the two layouts.
+        """
+        lightweight = self.root / "root" / "lightweight-policy.json"
+        lightweight.parent.mkdir(parents=True)
+        lightweight.write_text(
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1"}),
+            encoding="utf-8",
+        )
+        # Both scaffolds' shared files, then the full layout's gates.lock left
+        # behind -- exactly what an earlier ``ch onboard`` did to a shadow tree.
+        (self.root / "root" / "gates.lock").write_text(
+            "mode: solo\npins:\n  gate_scripts_digest: sha256:REPLACE_WITH_COMPUTED_DIGEST\n",
+            encoding="utf-8",
+        )
+        process = self.onboard("--json")
+        document = self.document_with(1, process)
+        audit = self.stage(document, "placeholders")
+        # Foreign, so the audit never counts it as the adopter's work.
+        self.assertNotIn("root/gates.lock:REPLACE_WITH_COMPUTED_DIGEST", document["open"])
+        self.assertNotIn("root/gates.lock", audit["files"])
+        readiness = self.stage(document, "readiness")
+        self.assertEqual(readiness["action"], "blocked", readiness["detail"])
+        # The leftover ``gates.lock`` is named as the file to delete; the
+        # tree's own ``lightweight-policy.json`` is not a leftover.
+        self.assertIn("root/gates.lock", readiness["detail"])
+        self.assertNotIn("root/lightweight-policy.json", readiness["detail"])
 
     # -- next[] must not send an adopter into a loop -----------------------
     def test_next_actions_never_ask_for_an_apply_that_cannot_help(self) -> None:
