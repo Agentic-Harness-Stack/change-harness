@@ -886,6 +886,72 @@ class RootDeploymentChecksTests(unittest.TestCase):
         status, reason = self.module.check_live_root_identity(self.root)
         self.assertEqual(status, "PASS", reason)
 
+    def test_a_correct_consumer_policy_naming_the_harness_repo_passes(self) -> None:
+        """``reuse.repository`` is *supposed* to name the harness.
+
+        The scaffold asks for ``REPLACE_WITH_CHANGE_HARNESS_REPOSITORY``, so a
+        consumer that fills it in correctly ends up holding the string
+        ``Agentic-Harness-Stack/change-harness``. Matching raw text reported
+        that as inherited identity, which is a FAIL a new adopter cannot
+        resolve: the only way to clear it is to put back a value the scaffold
+        told them to replace. This is the shape that reproduced it on a real
+        consumer tree.
+        """
+
+        self.write(
+            "root/lightweight-policy.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/lightweight-policy/v0.1",
+                    "epoch": 1,
+                    "root_fingerprint": "aa:bb:cc",
+                    "reuse": {
+                        "repository": "Agentic-Harness-Stack/change-harness",
+                        "ref": "0" * 40,
+                    },
+                    "apps": {
+                        "adjudicator": {"app_id": 111, "installation_id": 222},
+                        "merger": {"app_id": 333, "installation_id": 444},
+                    },
+                },
+                indent=2,
+            ),
+        )
+        self.write("root/trustees.yaml", "threshold: 1\ntrustees:\n  - id: my-org-owner\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "PASS", reason)
+
+    def test_dropping_the_reuse_block_does_not_hide_stolen_identity(self) -> None:
+        """The exemption must cover only ``reuse``, not the rest of the file.
+
+        Without this, the fix above could be satisfied by ignoring the whole
+        policy document, which would let a tree that copied the factory's App
+        ids pass.
+        """
+
+        self.write(
+            "root/lightweight-policy.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/lightweight-policy/v0.1",
+                    "epoch": 1,
+                    "root_fingerprint": "aa:bb:cc",
+                    "reuse": {
+                        "repository": "Agentic-Harness-Stack/change-harness",
+                        "ref": "0" * 40,
+                    },
+                    "apps": {
+                        "adjudicator": {"app_id": 5871655, "installation_id": 222},
+                        "merger": {"app_id": 333, "installation_id": 444},
+                    },
+                },
+                indent=2,
+            ),
+        )
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("5871655", reason)
+
     def test_consumer_live_root_with_unfilled_placeholders_fails(self) -> None:
         self.write("root/trustees.yaml", "id: REPLACE_WITH_YOUR_TRUSTEE_ID\n")
         self.write("root/apps.yaml", "app_id: 123456\n")
