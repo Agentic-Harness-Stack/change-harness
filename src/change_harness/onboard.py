@@ -257,12 +257,10 @@ def _plan_files(root: Path) -> list[tuple[Path, Path]]:
     module = _load_script("init_consumer_root")
     try:
         return module.plan_files(root, detect_layout(root))
-    except Exception as exc:  # noqa: BLE001 - surface the scaffold's own message
-        # ``init_consumer_root`` raises a plain ``Exception`` (via
-        # ``ScaffoldError`` or otherwise) for a missing or non-template file.
-        # The former narrow ``except ScaffoldError`` did not catch every failure
-        # path; widening to ``Exception`` translates any of them into the
-        # operator-facing ``OnboardError`` instead of leaking the raw type.
+    except module.ScaffoldError as exc:
+        # ``init_consumer_root`` reports a missing or non-template file by
+        # raising ``ScaffoldError``; translate it into the operator-facing
+        # ``OnboardError`` so the stage shows the scaffold's own message.
         raise OnboardError(str(exc)) from exc
 
 
