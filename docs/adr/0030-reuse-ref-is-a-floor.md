@@ -35,7 +35,7 @@ Three narrower routes were measured and all failed:
 | Route | Where it breaks |
 | --- | --- |
 | Edit the caller's `uses:` pin | `.github/**` = C0 = needs the missing root key |
-| Manually upload a signed root-approval | `enforce.yml:485` verifies against `root/trustees.public.pem` in the **base** checkout (`--root-dir .` above it), so a new key cannot be recognised by the old base |
+| Manually upload a signed root-approval | The cosign verify step reads `root/trustees.public.pem` from the **base** checkout (`--root-dir .`), so a new key cannot be recognised by the old base. Line numbers are tree-specific: `enforce.yml:485` at `4e1536c` (the commit Zeren's pin actually runs), `:541`/`:547` on current `main` |
 | Execute from the head tree | The reviewed PR would choose its own reviewer. Red line. |
 
 ## Decision
@@ -51,7 +51,7 @@ declared = document.get("reuse", {}).get("ref")
 checks["reuse-sha"] = (
     isinstance(declared, str)
     and declared in AUDITED_REUSE_REFS
-    and _is_ancestor(declared, workflow_sha, ...)
+    and _git_ancestry(declared, workflow_sha, ...) == ANCESTRY_YES
 )
 ```
 
@@ -59,7 +59,7 @@ checks["reuse-sha"] = (
   not consumer-supplied, and changes only through a C0 change to this
   repository. Every member must itself carry the universal floor: `default_risk`
   of `C0` and `.github/**` in `c0`. A test enforces this mechanically.
-* `_is_ancestor` runs `git merge-base --is-ancestor` in a **full** clone. The
+* `_git_ancestry` runs `git merge-base --is-ancestor` in a **full** clone. The
   workflow checkout at `.change-harness` is shallow and answers "not an
   ancestor" for a commit it simply has not downloaded. `--git-dir .` points at
   the tree-root `ref: main` + `fetch-depth: 0` checkout, the only clone with
