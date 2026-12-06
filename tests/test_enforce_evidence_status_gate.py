@@ -21,6 +21,7 @@ under the four states the script can leave behind.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -28,6 +29,27 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "change-harness-enforce.yml"
+
+
+def _shell() -> str:
+    """A bash we can actually launch, or a skip.
+
+    Linux CI has ``bash``. A Windows development host may have ``bash``
+    *resolvable* but not *executable* (a bare shim with no extension passes
+    ``shutil.which`` and fails ``CreateProcess``), and failing all five tests
+    there reads as a code defect when it is a host gap. Skip on the host gap;
+    CI is where these run for real.
+    """
+    found = shutil.which("bash")
+    if not found:
+        raise unittest.SkipTest("no bash on PATH; the workflow shell is untested here")
+    try:
+        probe = subprocess.run([found, "-c", "exit 0"], capture_output=True)
+    except OSError as error:
+        raise unittest.SkipTest(f"bash at {found!r} cannot be executed: {error}")
+    if probe.returncode != 0:
+        raise unittest.SkipTest(f"bash at {found!r} exited {probe.returncode}")
+    return found
 
 
 def status_gate() -> str:
@@ -52,7 +74,7 @@ def run_gate(tmp: Path, evidence_status: int, report: str | None) -> subprocess.
     script = "set -euo pipefail\n" + status_gate().replace("$RUNNER_TEMP", str(tmp))
     script = script.replace('"${evidence_status}:${report_conclusion}"', f'"${{evidence_status}}:${{report_conclusion}}"')
     return subprocess.run(
-        ["bash", "-c", f"evidence_status={evidence_status}; RUNNER_TEMP={tmp}; {script}"],
+        [_shell(), "-c", f"evidence_status={evidence_status}; RUNNER_TEMP={tmp}; {script}"],
         capture_output=True,
         text=True,
     )
