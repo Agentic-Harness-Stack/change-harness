@@ -620,30 +620,24 @@ def _next_actions(stages: Sequence[Stage], apply: bool) -> list[str]:
         actions.append("re-run with --apply to copy the root/ templates")
     placeholders = by_name.get("placeholders", Stage("", "", ""))
     if placeholders.open:
-        actions.append(
-            "fill the open placeholders in root/*; run the offline root ceremony "
-            "and record its fingerprint, then sign the policy with ch root sign"
-        )
+        actions.append("fill the open placeholders in root/*")
     policy = by_name.get("policy-bundle")
     if policy is not None and policy.action == "planned":
         actions.append("sign the policy document offline and commit its .bundle sidecar")
     readiness = by_name.get("readiness", Stage("", "", ""))
     if readiness.action == "deferred":
-        # A deferred readiness has two different causes, and telling the
-        # adopter to re-run --apply is only right for one of them. When the
-        # profile is already on disk (the stage reports ``placeholders``, not
-        # ``planned``) or this *is* an apply run, no re-run will change
-        # anything: what stands between this tree and a real check is the
-        # unfilled scaffold. Sending an adopter into a loop that reports the
-        # same deferred line forever is a contradiction in the command's own
-        # advice, so only the missing-profile case names --apply.
+        # Only a plan run that will write the profile is cured by --apply. Any
+        # other deferred readiness is the adopter's own work, and naming
+        # --apply there would send them round a loop that changes nothing.
         profile = by_name.get("profile")
         profile_missing = profile is not None and profile.action == "planned"
         if profile_missing and not apply:
             actions.append(
                 "re-run with --apply so the profile exists, then readiness is checked"
             )
-        else:
+        elif not placeholders.open:
+            # An unfilled scaffold is already named above; saying it twice is
+            # noise, and the one thing the run cannot do for itself is pass.
             actions.append(
                 "fill the open placeholders in root/*, then re-run ch doctor until "
                 "it passes (no --apply run can clear them for you)"

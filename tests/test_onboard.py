@@ -21,6 +21,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from change_harness import onboard as onboard_module
+from change_harness.onboard import Stage
+
 REPO = Path(__file__).resolve().parents[1]
 CASES = Path(__file__).resolve().parent / "test_onboard_cases.py"
 
@@ -287,6 +290,14 @@ class OnboardCliTests(unittest.TestCase):
             any("placeholders" in action for action in applied["next"]),
             applied["next"],
         )
+        # Blocking item B1 (r136 review): the same work must not be named
+        # twice. The scaffold is still unfilled, so the deferred readiness
+        # must not add a second "fill the open placeholders" line.
+        self.assertEqual(
+            sum("fill the open placeholders" in action for action in applied["next"]),
+            1,
+            applied["next"],
+        )
 
         # Same tree, plan mode: the profile exists (it reports ``placeholders``),
         # so the missing-profile advice is equally wrong here.
@@ -300,6 +311,34 @@ class OnboardCliTests(unittest.TestCase):
                 for action in plan["next"]
             ),
             plan["next"],
+        )
+
+    def test_deferred_without_open_placeholders_still_names_the_way_out(self) -> None:
+        """A deferred readiness whose cause is not the scaffold keeps its advice.
+
+        Guard for the ``elif not placeholders.open`` arm: folding the whole
+        deferred branch away would leave the adopter with a readiness that is
+        neither satisfied nor blocked and no line saying what to do.
+        """
+        applied = self.document(self.onboard("--apply", "--json"))
+        placeholders = self.stage(applied, "placeholders")
+        readiness = self.stage(applied, "readiness")
+        self.assertEqual(readiness["action"], "deferred")
+        self.assertTrue(placeholders["open"], placeholders)
+        actions = onboard_module._next_actions(
+            [
+                Stage("profile", "placeholders", ""),
+                Stage("placeholders", "satisfied", "no placeholders remain"),
+                Stage("readiness", "deferred", "waiting on something else"),
+            ],
+            apply=True,
+        )
+        self.assertEqual(
+            actions,
+            [
+                "fill the open placeholders in root/*, then re-run ch doctor until "
+                "it passes (no --apply run can clear them for you)"
+            ],
         )
 
     def test_next_actions_still_ask_for_apply_when_the_profile_is_missing(self) -> None:
