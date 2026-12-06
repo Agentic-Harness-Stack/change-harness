@@ -19,11 +19,14 @@ Pass `--root-dir` to the checkout you are validating. A consumer tree therefore 
 any layout it likes; nothing depends on `root/gates.lock` being exactly two levels below
 the working directory.
 
-This validator is the **self-hosted** check: it reads the harness's own `scripts/`,
-`spec/v0.1/*` and `src/change_harness/` under `--root-dir`, so it runs only against a
-tree that carries them (a deployment with `root/self-hosted.json`). On an ordinary
-consumer tree it stops at `FileNotFoundError: .../src/change_harness/verify.py`. See
-step 7 for what that means for you and what the lightweight path uses instead.
+This validator's **code pins** - `verifier-pin`, `gate-scripts*`,
+`gate-workflows*` and `schema-*` - describe the tree the gate code runs from, so they
+are checked only where that tree is `--root-dir` itself: a deployment carrying
+`root/self-hosted.json` and the harness's own `scripts/`, `spec/v0.1/*` and
+`src/change_harness/`. On an ordinary consumer tree those pins are out of scope and
+the report says `"code_pins_checked": false`; everything that describes *your*
+deployment (evidence and permit keys, root fingerprint, permit TTL) is still
+checked. See step 7 for what you get instead on the lightweight path.
 
 ## What you are creating
 
@@ -231,14 +234,19 @@ bug in the check.
 
 ## Step 7: recompute gate pins
 
-`root/gates.lock` must describe **your** tree. `scripts/check_trust_policy.py` only
-runs against a **self-hosted** tree, meaning one that carries `root/self-hosted.json`
+`root/gates.lock` must describe **your** tree. `scripts/check_trust_policy.py` is
+shaped for a **self-hosted** tree, meaning one that carries `root/self-hosted.json`
 and the harness's own `scripts/`, `spec/v0.1/*` and `src/change_harness/` alongside
-`root/`. It resolves every pinned file **relative to `--root-dir`**, so pointed at an
-ordinary consumer tree it stops with
-`FileNotFoundError: .../src/change_harness/verify.py` before printing anything. That
-is the check's scope, not a defect in your tree. This limitation is the gap recorded
-in [`docs/design/lightweight-enforce.md`](../design/lightweight-enforce.md).
+`root/`. It resolves every pinned file **relative to `--root-dir`**.
+
+On a tree without `root/self-hosted.json` the code pins (`verifier-pin`,
+`gate-scripts*`, `gate-workflows*`, `schema-*`) are reported as out of scope -
+`"code_pins_checked": false` - instead of being compared against files your tree is
+not supposed to contain. The remaining checks still run and still fail on a wrong
+key or a stale fingerprint, so an `"ok": true` there means *your identity material
+is consistent*, not that gate code was verified. Where the gate code lives on that
+path is the gap recorded in
+[`docs/design/lightweight-enforce.md`](../design/lightweight-enforce.md).
 
 On a self-hosted tree, run it and read the computed values from its output:
 
@@ -366,11 +374,14 @@ from *your* checkout so their digests can be bound into every permit.
 
 ## Acceptance checklist
 
-- [ ] On a **self-hosted** deployment (a tree carrying `root/self-hosted.json`),
-  `python3 scripts/check_trust_policy.py --root-dir . ...` exits 0. On an ordinary
-  consumer tree this check cannot run: it resolves `GATE_SCRIPT_FILES`,
-  `spec/v0.1/*` and `src/change_harness/verify.py` under `--root-dir`, and a
-  consumer tree carries none of them (see step 7).
+- [ ] `python3 scripts/check_trust_policy.py --root-dir . ...` exits 0. On a
+  **self-hosted** deployment (a tree carrying `root/self-hosted.json`) that includes
+  the code pins: `GATE_SCRIPT_FILES`, `spec/v0.1/*` and
+  `src/change_harness/verify.py` are resolved under `--root-dir`. On an ordinary
+  consumer tree the output carries `"code_pins_checked": false` and only the identity
+  checks run (see step 7) - read it as "my keys and fingerprint agree", not as
+  "gate code verified" (one more reason to read
+  [`docs/design/lightweight-enforce.md`](../design/lightweight-enforce.md)).
 - [ ] `python3 scripts/doctor.py` reports `PASS` with no failures.
 - [ ] A canary R0 documentation pull request merges through the gate.
 - [ ] The ledger records `CONSUMED` then `MERGED` for that request.

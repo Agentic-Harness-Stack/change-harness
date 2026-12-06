@@ -604,6 +604,59 @@ class CodePinScopeTests(unittest.TestCase):
         for name in ("verifier-pin", "gate-scripts", "gate-scripts-present", "schema-receipt"):
             self.assertNotIn(name, reported.get("failed", []))
 
+    def test_deleting_the_marker_does_not_switch_the_pins_off(self) -> None:
+        """B1: the marker is an ordinary file, so its absence cannot be the switch.
+
+        A tree that declares code pins and then loses ``root/self-hosted.json``
+        must not start reporting ``code_pins_checked: false`` with every check
+        green - that would let a stale pin be repaired by deleting a file
+        instead of by recomputing it.
+        """
+        copy_repo(self.root)
+        pinned = self.root / "root/gates.lock"
+        pinned.write_text(
+            re.sub(
+                r"^(\s*gate_scripts_digest:\s*)\S+$",
+                lambda match: match.group(1) + "sha256:" + "0" * 64,
+                pinned.read_text(encoding="utf-8"),
+                count=1,
+                flags=re.MULTILINE,
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        (self.root / SELF_HOSTED_MARKER).unlink()
+
+        result = run_check(self.root)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        reported = json.loads(result.stdout or result.stderr)
+        self.assertFalse(reported["code_pins_checked"])
+        self.assertIn("self-hosted-marker", reported["failed"])
+        # The stale pin is still visible: the tree cannot hide it by dropping a file.
+        self.assertIn("gate_scripts_digest", reported["stale_code_pins"])
+
+    def test_a_tree_that_declares_no_code_pins_is_the_lightweight_shape(self) -> None:
+        self.lightweight_candidate()
+        gates_path = self.root / "root/gates.lock"
+        gates_path.write_text(
+            re.sub(
+                r"^\s*(verifier_digest|gate_scripts_digest|gate_workflows_digest"
+                r"|change-contract|evidence-bundle|merge-permit|policy-decision"
+                r"|receipt|root-approval):.*\n",
+                "",
+                gates_path.read_text(encoding="utf-8"),
+                flags=re.MULTILINE,
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+        result = run_check(self.root)
+        self.assertNotIn("Traceback", result.stderr, result.stderr)
+        reported = json.loads(result.stdout or result.stderr)
+        self.assertFalse(reported["code_pins_checked"])
+        self.assertNotIn("self-hosted-marker", reported.get("failed", []))
+        self.assertNotIn("verifier-pin", reported.get("failed", []))
+
     def test_lightweight_placeholder_pins_are_not_reported_as_code_pin_failures(self) -> None:
         """A freshly scaffolded tree carries `sha256:REPLACE_WITH_...` pins.
 
@@ -625,6 +678,9 @@ class CodePinScopeTests(unittest.TestCase):
         self.assertNotIn("verifier-pin", reported["failed"])
         self.assertNotIn("gate-scripts", reported["failed"])
         self.assertIn("evidence-gates", reported["failed"])
+        # A scaffold that fills in its pins declares them, so the absent marker is
+        # reported rather than silently switching the comparison off.
+        self.assertIn("self-hosted-marker", reported["failed"])
 
     def test_identity_checks_still_run_on_a_lightweight_tree(self) -> None:
         self.lightweight_candidate()

@@ -318,19 +318,98 @@ def self_hosted_marker(repo: Path) -> bool:
     return (repo / "root/self-hosted.json").is_file()
 
 
-def code_pins_scope(repo: Path) -> bool:
-    """Whether the code-shaped pins must be checked against ``--root-dir``.
+def declared_code_pins(gates_text: str) -> list[str]:
+    """Code-shaped pins this lock actually declares a value for.
+
+    Placeholder values (``REPLACE_WITH_...``) count as declared: a scaffold that
+    was never filled in must not read as "no pins here".
+    """
+    declared = []
+    for name in CODE_PIN_NAMES + tuple(SCHEMA_PIN_NAMES):
+        match = re.search(rf"^\s*{re.escape(name)}:\s*(\S+)\s*$", gates_text, re.MULTILINE)
+        if match is not None:
+            declared.append(name)
+    return declared
+
+
+def code_pins_scope(repo: Path, gates_text: str) -> tuple[bool, list[str]]:
+    """Whether the code-shaped pins must be checked, plus why when they are not.
 
     ``verifier-pin``, ``gate-scripts*``, ``gate-workflows*`` and the ``schema-*``
     pins all describe the tree the gate code runs from. On a self-hosted
     deployment that is ``--root-dir`` itself, so a mismatch means the pins are
     stale. On the lightweight path the gate code runs from the reusable
-    workflow's ``.change-harness/`` checkout and the harness's own ``gates.lock``
-    protects it; the consumer tree carries none of those files, and computing
-    the pins against it raises ``FileNotFoundError`` instead of reporting a
-    verdict. Absent the marker the pins are therefore out of scope, not failed.
+    workflow's checkout pinned by ``workflow_sha`` and audited by
+    ``scripts/check_lightweight_trust.py`` against the signed
+    ``root/lightweight-policy.json``; the consumer tree carries none of those
+    files, and comparing the pins against it raises ``FileNotFoundError``
+    instead of reporting a verdict.
+
+    The marker alone cannot decide that, because the marker is an ordinary
+    unsigned file: deleting it would switch the comparison off. So a tree that
+    declares values for these pins while carrying no marker is treated as a
+    deployment that dropped its marker, not as a lightweight one - the pins stay
+    checked and cannot be satisfied by their own absence.
     """
-    return self_hosted_marker(repo)
+    declared = declared_code_pins(gates_text)
+    if self_hosted_marker(repo):
+        return True, []
+    if declared:
+        return False, ["self-hosted-marker"]
+    return False, []
+
+
+def stale_code_pins(repo: Path, gates_text: str) -> list[str]:
+    """Which declared code pins no longer match the files under ``--root-dir``.
+
+    Reported alongside ``code_pins_checked: false`` so a tree that dropped its
+    marker cannot hide a stale pin behind the scope decision: the numbers are
+    still printed, they are just not allowed to decide the verdict.
+    """
+    stale = []
+    verifier = repo / "src/change_harness/verify.py"
+    pairs = [
+        ("verifier_digest", verifier),
+        ("gate_scripts_digest", None),
+        ("gate_workflows_digest", None),
+    ]
+    for name, path in pairs:
+        if not re.search(rf"^\s*{re.escape(name)}:\s*(\S+)\s*$", gates_text, re.MULTILINE):
+            continue
+        if name == "gate_scripts_digest":
+            if missing_files(repo, GATE_SCRIPT_FILES):
+                stale.append(name)
+                continue
+            matches = gate_digest(gates_text, name) == directory_digest(repo, GATE_SCRIPT_FILES)
+        elif name == "gate_workflows_digest":
+            if missing_files(repo, GATE_WORKFLOW_FILES):
+                stale.append(name)
+                continue
+            matches = gate_digest(gates_text, name) == directory_digest(repo, GATE_WORKFLOW_FILES)
+        else:
+            matches = (
+                path is not None
+                and path.is_file()
+                and gate_digest(gates_text, name) == file_digest(path)
+            )
+        if not matches:
+            stale.append(name)
+    return stale
+
+
+CODE_PIN_NAMES = (
+    "verifier_digest",
+    "gate_scripts_digest",
+    "gate_workflows_digest",
+)
+SCHEMA_PIN_NAMES = (
+    "change-contract",
+    "evidence-bundle",
+    "merge-permit",
+    "policy-decision",
+    "receipt",
+    "root-approval",
+)
 
 
 def gate_digest(text: str, name: str) -> str:
@@ -394,7 +473,7 @@ def main() -> int:
     trustees = args.trustees.read_text(encoding="utf-8")
     root_fingerprint = re.search(r"fingerprint:\s*\"?([0-9a-f:]+)\"?", trustees)
 
-    code_pins = code_pins_scope(repo)
+    code_pins, marker_gaps = code_pins_scope(repo, gates)
     if code_pins:
         scripts_missing = missing_files(repo, GATE_SCRIPT_FILES)
         workflows_missing = missing_files(repo, GATE_WORKFLOW_FILES)
@@ -434,6 +513,7 @@ def main() -> int:
         "root-public-key-digest": root_public_key_digest == root_public_key_actual,
         "gate-r2-allowlist-safe": not r2_allowlist_c0,
         "max-permit-ttl": valid_max_permit_ttl(policy),
+        "self-hosted-marker": not marker_gaps,
     }
     if code_pins:
         verifier_path = repo / "src/change_harness/verify.py"
@@ -460,6 +540,7 @@ def main() -> int:
                     "ok": False,
                     "code_pins_checked": code_pins,
                     "failed": failed,
+                    "stale_code_pins": stale_code_pins(repo, gates),
                     "missing": scripts_missing + workflows_missing,
                     "extra": scripts_extra + workflows_extra,
                     "r2_allowlist_c0": r2_allowlist_c0,
