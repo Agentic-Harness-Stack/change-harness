@@ -377,9 +377,15 @@ def walk_authority_token() -> object:
     attribute, so code that deliberately reaches for underscore-prefixed
     internals can still mint a seal, and saying otherwise would be false.
     What the split removes is the old path that cost one ordinary public
-    call. The property that carries the weight is elsewhere and still holds:
-    nothing in the ordinary API produces an admitted verdict that did not
-    come out of a walk that read git.
+    call. What carries the weight is the seal, and the seal is honest: it is
+    minted only after ``verify``'s walk concluded against the base checkout,
+    so an admitting verdict has to hold one. Note what that does and does not
+    buy. ``_seal`` is a dataclass field, and ``init=False`` stops a constructor
+    argument, not an attribute assignment - code that means to can write
+    ``verdict._seal = seal`` on an ordinary verdict and admit it. So the
+    claim here is not "the ordinary API cannot produce an admission without a
+    walk". It is narrower and it is true: no admission exists without a
+    seal, and no seal exists without a walk.
     """
 
     return _WALKED_HISTORY

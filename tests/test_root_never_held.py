@@ -1220,6 +1220,55 @@ class SurrenderShapeBypassTests(_NeverHeldCase):
         }))
         self.assertIsNone(re_est._surrender_appendix_error(base.root, head.root))
 
+    def test_a_second_base_entry_cannot_be_dropped(self) -> None:
+        """append-only at length two: the loop, not `kept[:1]`, has to notice.
+
+        Every other fixture here writes one base entry, so a mutation that
+        compares only the first kept entry survives all of them. Two entries and
+        a head that keeps the first while deleting the second is the case that
+        separates the two implementations.
+        """
+
+        base = _sealed_tree(self.tree("base"), _REAL_FP, _KEYS[FP_OLD])
+        newer = dict(self.BASE_ENTRY)
+        older = dict(self.BASE_ENTRY, fingerprint=_OTHER_FP,
+                     key_id="zeren-root-2026-12",
+                     surrender="an older root this deployment also gave up")
+        base_doc = {
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": dict(newer, previous={
+                "schema": re_est.SURRENDERS_SCHEMA, "surrender": older}),
+        }
+        _write(base.root / "root" / "root-surrenders.json", json.dumps(base_doc))
+
+        # Drive the fixture from the parser instead of assuming an order: the
+        # head keeps exactly the first entry _surrender_entries returns and
+        # drops the rest. A `kept[:1]` check inspects only that first entry, so
+        # it sees nothing missing; the full loop notices the dropped one.
+        parsed = re_est._surrender_entries(base_doc)
+        self.assertEqual(len(parsed), 2, "fixture needs two base entries")
+        kept_first = dict(parsed[0])
+        dropped = dict(parsed[1])
+
+        head = self.heading()
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA, "surrender": kept_first,
+        }))
+
+        problem = re_est._surrender_appendix_error(base.root, head.root)
+        self.assertIsNotNone(
+            problem,
+            "the base entry for %s was dropped and only the first was checked"
+            % dropped.get("key_id"))
+        self.assertTrue(
+            "surrender may be appended to" in problem
+            or "a surrender may be added to" in problem, problem)
+
+        # Keeping both passes: the refusal above is about the drop, not about
+        # carrying two entries.
+        _write(head.root / "root" / "root-surrenders.json", json.dumps(base_doc))
+        self.assertIsNone(re_est._surrender_appendix_error(base.root, head.root))
+
 
 class G3AnyProductTests(_WalkFixture, _NeverHeldCase):
     """ADR 0029's "any product verifies", beyond the two known bundles."""
