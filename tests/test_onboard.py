@@ -358,6 +358,73 @@ class OnboardCliTests(unittest.TestCase):
         self.assertEqual(readiness["action"], "blocked", readiness["detail"])
         self.assertIn("gates.lock", readiness["detail"])
 
+    # -- a tree carrying both layouts is blocked on readiness -------------- 
+    def test_two_layouts_in_one_tree_blocks_readiness(self) -> None:
+        """A tree that holds both policy documents cannot be signed for.
+
+        ``ch root sign`` takes exactly one document, and nothing downstream can
+        tell which of ``root/trust-policy.json`` and ``root/lightweight-policy.json``
+        the deployment means. Readiness must therefore be ``blocked`` and name
+        the file(s) the other scaffold wrote, so the fix (delete them) is
+        obvious. This is the guard's only test: delete the block it covers and
+        this assertion goes red on the second document the tree still carries.
+        """
+        # Start from a real, fully applied full-layout tree, then leave the
+        # lightweight layout's authority document behind as the other scaffold
+        # would: two roots in one tree.
+        self.document(self.onboard("--apply", "--json"))
+        subprocess.run([sys.executable, str(CASES), "fill", str(self.root)], check=True)
+        lightweight = self.root / "root" / "lightweight-policy.json"
+        lightweight.write_text(
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1"}),
+            encoding="utf-8",
+        )
+        process = self.onboard("--json")
+        document = self.document_with(1, process)
+        readiness = self.stage(document, "readiness")
+        self.assertEqual(readiness["action"], "blocked", readiness["detail"])
+        # A tree carrying both policy documents is read as lightweight, so the
+        # leftover it names is the full layout's ``root/trust-policy.json``.
+        self.assertIn("root/trust-policy.json", readiness["detail"])
+        self.assertIn("both layouts' authority documents", readiness["detail"])
+
+    def test_lightweight_tree_with_leftover_gates_lock_is_not_the_adopters_work(
+        self,
+    ) -> None:
+        """A lightweight tree that still carries ``root/gates.lock``.
+
+        ``gates.lock`` is the full layout's gate pins; a lightweight tree does
+        not ship it, so a leftover is the other scaffold's file. Counting its
+        tokens as the adopter's own placeholders would turn a one-file mistake
+        into "fill all these" and, worse, make the audit disagree with
+        readiness (which names ``gates.lock`` as the file to delete). The audit
+        must not list it, and readiness must be blocked on the two layouts.
+        """
+        lightweight = self.root / "root" / "lightweight-policy.json"
+        lightweight.parent.mkdir(parents=True)
+        lightweight.write_text(
+            json.dumps({"schema": "change-harness/lightweight-policy/v0.1"}),
+            encoding="utf-8",
+        )
+        # Both scaffolds' shared files, then the full layout's gates.lock left
+        # behind -- exactly what an earlier ``ch onboard`` did to a shadow tree.
+        (self.root / "root" / "gates.lock").write_text(
+            "mode: solo\npins:\n  gate_scripts_digest: sha256:REPLACE_WITH_COMPUTED_DIGEST\n",
+            encoding="utf-8",
+        )
+        process = self.onboard("--json")
+        document = self.document_with(1, process)
+        audit = self.stage(document, "placeholders")
+        # Foreign, so the audit never counts it as the adopter's work.
+        self.assertNotIn("root/gates.lock:REPLACE_WITH_COMPUTED_DIGEST", document["open"])
+        self.assertNotIn("root/gates.lock", audit["files"])
+        readiness = self.stage(document, "readiness")
+        self.assertEqual(readiness["action"], "blocked", readiness["detail"])
+        # The leftover ``gates.lock`` is named as the file to delete; the
+        # tree's own ``lightweight-policy.json`` is not a leftover.
+        self.assertIn("root/gates.lock", readiness["detail"])
+        self.assertNotIn("root/lightweight-policy.json", readiness["detail"])
+
     # -- next[] must not send an adopter into a loop -----------------------
     def test_next_actions_never_ask_for_an_apply_that_cannot_help(self) -> None:
         """A re-run is only advice when the re-run would change something.

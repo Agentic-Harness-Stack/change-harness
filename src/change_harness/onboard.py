@@ -98,6 +98,35 @@ LIVE_ROOT_NAMES = (
 )
 
 
+def foreign_root_files(root: Path, layout: str) -> list[str]:
+    """The other layout's live files this ``root/`` still carries, sorted.
+
+    A full tree signs ``root/trust-policy.json``; a leftover
+    ``root/lightweight-policy.json`` is a second authority. A lightweight tree
+    signs ``root/lightweight-policy.json`` and ships neither ``gates.lock`` nor
+    ``trust-policy.json``, so a leftover of either is the same mistake. (The
+    remaining full-only names -- ``seat-registry.example.json`` and
+    ``standing-grants.example.json`` -- are copied by *both* scaffolds and are
+    ordinary placeholders in either layout, so they are never foreign.) The
+    same set drives both the placeholder audit (foreign files are not counted
+    as the adopter's work) and readiness (a tree holding two authorities is
+    blocked), so the two cannot disagree about what "two layouts" means.
+    """
+    own = LAYOUT_MARKERS[layout]
+    # Copied by *both* scaffolds, so present in either layout by design.
+    both_copied = ("trustees.yaml", "apps.yaml", "authority.yaml", "seat-registry.example.json", "standing-grants.example.json")
+    # Every live name one layout may hold that the full layout ships minus this
+    # tree's own markers and the files both scaffolds write is the other
+    # layout's leftover.
+    others = {
+        name
+        for name in LIVE_ROOT_NAMES
+        if name not in own and name not in both_copied
+    }
+    present = [f"root/{name}" for name in others if (root / "root" / name).is_file()]
+    return sorted(present)
+
+
 def detect_layout(root: Path) -> str:
     """Name the layout ``root/`` already holds; ``full`` when only templates are there.
 
@@ -229,9 +258,11 @@ def _plan_files(root: Path) -> list[tuple[Path, Path]]:
     try:
         return module.plan_files(root, detect_layout(root))
     except Exception as exc:  # noqa: BLE001 - surface the scaffold's own message
-        # ``init_consumer_root`` raises a plain ``Exception`` for a missing or
-        # non-template file; naming its class off the loaded module would
-        # raise AttributeError instead of translating the message.
+        # ``init_consumer_root`` raises a plain ``Exception`` (via
+        # ``ScaffoldError`` or otherwise) for a missing or non-template file.
+        # The former narrow ``except ScaffoldError`` did not catch every failure
+        # path; widening to ``Exception`` translates any of them into the
+        # operator-facing ``OnboardError`` instead of leaking the raw type.
         raise OnboardError(str(exc)) from exc
 
 
@@ -458,13 +489,12 @@ def stage_placeholder_audit(root: Path, layout: str | None = None) -> Stage:
     files: list[str] = []
     open_by_file: dict[str, list[str]] = {}
     touched: list[str] = []
-    # Only the files unique to the other layout, never a document this tree
-    # legitimately holds too (``root/standing-grants.example.json`` is copied by
-    # both scaffolds).
-    foreign = {
-        f"root/{name}"
-        for name in (LAYOUT_MARKERS["lightweight"] if layout == "full" else ("trust-policy.json",))
-    }
+    # The other layout's authority documents (and the full layout's
+    # ``gates.lock``, which a lightweight tree does not ship): readiness names
+    # them as the thing to delete, and counting their tokens as "the adopter's
+    # work" would turn a one-file mistake into "23 placeholders you must fill".
+    # The set is shared with readiness so the two stages agree on it.
+    foreign = set(foreign_root_files(root, layout))
     for relative in PLACEHOLDER_FILES:
         path = root / relative
         if not path.is_file() or relative in foreign:
@@ -642,12 +672,7 @@ def stage_doctor(
     tokens, so a different FAIL is never excused by them.
     """
     module = _load_script("doctor")
-    harness = _scripts_dir().parent / "root"
-    foreign = [
-        f"root/{name}"
-        for name in (LAYOUT_MARKERS["lightweight"] if detect_layout(root) == "full" else ("trust-policy.json",))
-        if name in LIVE_ROOT_NAMES and (root / "root" / name).is_file()
-    ]
+    foreign = foreign_root_files(root, detect_layout(root))
     if foreign:
         # Two layouts in one tree: one of the two policy documents is not the
         # one `ch root sign` takes, and nothing says which. Readiness cannot be
