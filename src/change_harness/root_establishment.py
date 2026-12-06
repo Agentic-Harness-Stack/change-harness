@@ -369,11 +369,17 @@ _WALKED_HISTORY = _WalkedHistory()
 def walk_authority_token() -> object:
     """The token :func:`_issue_never_held_seal` requires; public for ``verify``.
 
-    Holding the object is necessary and not sufficient: :func:`_issue_never_held_seal`
-    refuses a seal for anything but a concluded walk, and only ``verify`` decides
-    that. A caller that imports this function still cannot name the token's type
-    (it is bound to ``object``), cannot construct an ``EstablishmentVerdict``
-    that admits, and cannot reach :func:`_issue_never_held_seal`'s guard.
+    A guard against the ordinary call, not a wall. Holding the token is the
+    whole of the check: what makes a seal meaningful is that ``verify`` only
+    issues one after ``_walk_never_held`` concluded against the base checkout.
+
+    This is a boundary inside one process. ``_WALKED_HISTORY`` is a module
+    attribute, so code that deliberately reaches for underscore-prefixed
+    internals can still mint a seal, and saying otherwise would be false.
+    What the split removes is the old path that cost one ordinary public
+    call. The property that carries the weight is elsewhere and still holds:
+    nothing in the ordinary API produces an admitted verdict that did not
+    come out of a walk that read git.
     """
 
     return _WALKED_HISTORY

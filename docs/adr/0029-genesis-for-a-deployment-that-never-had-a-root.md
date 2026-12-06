@@ -502,14 +502,24 @@ replay is G2 (the identity cannot be introduced twice into a rootless parent)
 and the fact that a real second attempt would need a different pinned key. The
 surrender file is the human-readable trail, and should be treated as such.
 
-**3. The base checkout must be byte-exact.** G3 converges because the policy
-bundle's recorded digest equals the policy file's bytes. A checkout that
-applies line-ending conversion changes those bytes, the digest no longer
-matches, and the walk refuses with a message that names the policy rather than
-the line endings. The failure is safe (it refuses, it does not admit), but the
-diagnosis points at the wrong thing. Any runner that evaluates this path must
-check out the base with `core.autocrlf=false`, or the failure will look like
-tampering in the tree.
+**3. Line endings matter, but only on the branch that binds by digest.** A
+sigstore bundle that carries a `messageDigest` is compared against the policy's
+actual bytes, and the compare is hard (`#587` exists because it once was not).
+On that branch a checkout with line-ending conversion changes the bytes, the
+digest stops matching, and the walk refuses - safely, but with a message that
+names the policy rather than the line endings, which sends the reader to the
+wrong place. A bundle with no `messageDigest` is not compared at all: the
+signature is tied to the policy by name alone. So "the digest equals the policy
+bytes" is true only when the bundle carries one, and any runner evaluating this
+path must check out the base with `core.autocrlf=false` to keep that branch
+converging.
+
+**3a. `root/gates.lock` cannot defend itself.** The pins that make a gate script
+or verifier digest auditable live in the same tree the gate evaluates. An actor
+who can change `verify.py` can recompute `verifier_digest` and commit it in the
+same change, so the lock proves consistency, not authorship. This is a property
+of every self-describing pin, not of this path; it is recorded so that "the
+pins match" is not read as "nobody touched the verifier".
 
 ## Alternatives rejected, restated in one line each
 
