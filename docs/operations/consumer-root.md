@@ -195,6 +195,14 @@ Exactly four fields must change; every other key is correct as shipped:
 3. `valid_until`;
 4. `evidence.digest` **and** `permit.digest`.
 
+`reuse.ref` needs a change only when the consumer is *newer* than a bare-name
+floor: it is a **floor, not a pin** (ADR 0030). It must name one of the audited
+harness commits compiled into `scripts/check_lightweight_trust.py`, and the
+verify job requires that commit to be an ancestor of the workflow commit the
+job is running from. A policy signed for an older audited commit keeps working
+after the harness ships a fix that does not change the audited floor; a policy
+naming an unknown commit, or a commit from a side branch, fails closed.
+
 In `root/trust-policy.json`:
 
 - `root_fingerprint`: the fingerprint printed by the ceremony in step 2, identical to

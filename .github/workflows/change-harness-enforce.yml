@@ -539,8 +539,13 @@ jobs:
       - name: Verify lightweight policy and trust bindings
         run: |
           /tmp/cosign verify-blob --key root/trustees.public.pem --bundle root/lightweight-policy.bundle --insecure-ignore-tlog=true root/lightweight-policy.json
+          # --git-dir names the tree-root checkout above: `ref: main` with
+          # fetch-depth: 0, the only clone here with full history. The harness
+          # checkout at .change-harness is shallow and cannot prove ancestry;
+          # without this the check would fail closed in CI for everyone.
           python3 .change-harness/scripts/check_lightweight_trust.py \
             --root-dir . \
+            --git-dir . \
             --policy root/lightweight-policy.json \
             --bundle root/lightweight-policy.bundle \
             --trustees root/trustees.yaml \

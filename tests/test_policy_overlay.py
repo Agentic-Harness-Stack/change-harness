@@ -312,5 +312,92 @@ class DocHarnessOverlayTests(unittest.TestCase):
         )
 
 
+class BuiltinExtendsIsNotShadowableTests(unittest.TestCase):
+    """`extends: default` must reach the harness's `default`, never a sibling.
+
+    Before this test existed, ``_resolve_extends`` tried the overlay's own
+    directory first. A consumer could drop ``default.policy.json`` next to its
+    overlay - an empty ``c0`` and ``"default_risk": "R1"`` - and
+    ``extends: default`` resolved to that file. The measured effect: a PR
+    touching ``.github/**`` was rated R1 and merged without the C0 root
+    approval. The floor the name refers to is the harness's, so a bare name
+    must be answered by the built-in policy first (#ADR 0030).
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+
+    def test_a_sibling_file_cannot_replace_default(self) -> None:
+        # The attack: a look-alike `default` beside the overlay.
+        write_json(
+            self.tmp / "default.policy.json",
+            {
+                "schema": "change-harness/policy/v0.1",
+                "profile": "shadow",
+                "risk_ceiling": "R3",
+                "default_risk": "R1",
+                "c0": [],
+                "r3": [],
+                "r2": [],
+                "r1": [],
+                "r0": [],
+            },
+        )
+        path = overlay(self.tmp, "consumer.policy.json")
+        policy = load_policy(path)
+
+        # The real floor rates workflow files C0 and fails closed at C0.
+        self.assertEqual(classify([".github/workflows/ci.yml"], policy)["risk"], "C0")
+        self.assertEqual(classify(["unknown/area/file.bin"], policy)["risk"], "C0")
+        self.assertEqual(policy["profile"], "default")
+        # And the sibling's tiering did not leak in either.
+        self.assertNotEqual(policy["default_risk"], "R1")
+
+    def test_a_sibling_file_cannot_replace_universal(self) -> None:
+        write_json(
+            self.tmp / "universal.policy.json",
+            {
+                "schema": "change-harness/policy/v0.1",
+                "profile": "shadow",
+                "risk_ceiling": "R3",
+                "default_risk": "R0",
+                "c0": [],
+                "r3": [],
+                "r2": [],
+                "r1": [],
+                "r0": [],
+            },
+        )
+        path = self.tmp / "consumer.policy.json"
+        write_json(path, {"schema": OVERLAY_SCHEMA, "extends": "universal", "demotions": []})
+        policy = load_policy(path)
+        self.assertEqual(classify([".github/workflows/ci.yml"], policy)["risk"], "C0")
+        self.assertEqual(classify(["nothing/here.bin"], policy)["risk"], "C0")
+
+    def test_a_relative_path_still_resolves_beside_the_overlay(self) -> None:
+        # The escape hatch is explicit, not a bare name.
+        write_json(
+            self.tmp / "base.policy.json",
+            {
+                "schema": "change-harness/policy/v0.1",
+                "profile": "local-base",
+                "risk_ceiling": "R3",
+                "default_risk": "C0",
+                "c0": ["owned/**"],
+                "r3": [],
+                "r2": [],
+                "r1": [],
+                "r0": [],
+            },
+        )
+        path = self.tmp / "consumer.policy.json"
+        write_json(path, {"schema": OVERLAY_SCHEMA, "extends": "./base", "demotions": []})
+        policy = load_policy(path)
+        self.assertEqual(policy["profile"], "local-base")
+        self.assertEqual(classify(["owned/x.py"], policy)["risk"], "C0")
+
+
 if __name__ == "__main__":
     unittest.main()
