@@ -208,6 +208,22 @@ def templates_present(root: Path) -> list[str]:
     )
 
 
+def template_sources(root: Path) -> dict[str, Path]:
+    """Map each live ``root/`` file the scaffold copies to the template it came from.
+
+    Taken from ``plan_files``' source->target mapping rather than guessed from
+    the filename: two of the targets (``root/seat-registry.example.json`` and
+    ``root/standing-grants.example.json``) keep the ``.example.`` infix as their
+    *live* name, so stripping it or globbing for it names the wrong file. Keys
+    are root-relative posix paths, the spelling ``PLACEHOLDER_FILES`` uses.
+    """
+    try:
+        plan = _plan_files(root)
+    except OnboardError:
+        return {}
+    return {_rel(target, root): source for source, target in plan}
+
+
 def placeholder_open(path: Path) -> list[str]:
     """Return the distinct ``REPLACE_WITH_...`` tokens in ``path``.
 
@@ -220,7 +236,19 @@ def placeholder_open(path: Path) -> list[str]:
         return []
     found: list[str] = []
     for token in text.replace('"', " ").replace("'", " ").split():
-        cleaned = token.strip(":,")
+        # Bracketed YAML lists keep their punctuation: ``[agent:REPLACE_WITH_X]``
+        # is the same placeholder as a bare ``REPLACE_WITH_X``; so is ``[agent:``
+        # as the last thing before its token. Drop list punctuation first, then
+        # a ``<role>:`` prefix, so the token starts where ``REPLACE_WITH_`` does.
+        cleaned = token.strip(":,])")
+        if PLACEHOLDER in cleaned and not cleaned.startswith(PLACEHOLDER):
+            cleaned = cleaned[cleaned.index(PLACEHOLDER):]
+        # ``sha256:REPLACE_WITH_COMPUTED_DIGEST`` is one placeholder to the
+        # doctor (``PLACEHOLDER_PATTERN``), so it must be one here too: a
+        # spelling the audit and the readiness check disagree on makes the
+        # deferred set unmatchable and turns a fresh scaffold red.
+        if cleaned.startswith("sha256:"):
+            cleaned = cleaned[len("sha256:"):]
         if cleaned.startswith(PLACEHOLDER) and cleaned not in found:
             found.append(cleaned)
     return found
@@ -354,26 +382,75 @@ def stage_placeholder_audit(root: Path) -> Stage:
     A placeholder that survives is not a failure -- the adopter has to fill it
     offline with values this command is not allowed to invent. It is reported so
     the runbook does not have to be re-derived from ``ch doctor`` output.
+
+    ``planned`` means *the tree is still the scaffold as shipped*: every file
+    with an open token is still byte-identical to the template it was copied
+    from. Those tokens are what the scaffold planted, not a defect. ``blocked``
+    means at least one open token sits in a file the adopter has already
+    touched: ADR 0023 D5, the moment anything is filled the tree is no longer
+    the scaffold and every remaining token is a hard FAIL.
     """
+    sources = template_sources(root)
+    policy_source = _scripts_dir().parent / "root" / POLICY_TEMPLATE[0]
     files: list[str] = []
-    open_all: list[str] = []
+    open_by_file: dict[str, list[str]] = {}
+    touched: list[str] = []
     for relative in PLACEHOLDER_FILES:
         path = root / relative
         if not path.is_file():
             continue
         files.append(relative)
-        for token in placeholder_open(path):
-            open_all.append(f"{relative}:{token}")
+        tokens = placeholder_open(path)
+        if not tokens:
+            continue
+        if relative == POLICY_TEMPLATE[1]:
+            source = policy_source
+        else:
+            source = sources.get(relative)
+        # Every token is reported, wherever it is: a file the adopter touched
+        # makes the tree ``blocked``, it does not stop its remaining tokens
+        # from being named. ``open_by_file`` keeps only the tokens that may be
+        # deferred -- those in a file still byte-identical to its template.
+        open_by_file[relative] = tokens
+        # No template, or a template we cannot read, fails closed: the token is
+        # then reported as the adopter's open work, never as the scaffold's.
+        if source is None or not source.is_file():
+            touched.append(relative)
+            continue
+        try:
+            if path.read_bytes() != source.read_bytes():
+                touched.append(relative)
+        except OSError:  # pragma: no cover - unreadable file fails closed
+            touched.append(relative)
+    # Tokens are reported wherever they are: a file that has been touched is
+    # ``blocked`` because of that, not because its own tokens stop counting.
+    flat = [
+        f"{relative}:{token}"
+        for relative in files
+        for token in open_by_file.get(relative, [])
+    ]
     if not files:
         return Stage("placeholders", "blocked", "no live root files to audit")
-    if not open_all:
+    if not flat:
         return Stage("placeholders", "satisfied", "no placeholders remain", files)
+    if touched:
+        return Stage(
+            "placeholders",
+            "blocked",
+            f"{len(flat)} placeholder(s) still need your values in a tree that "
+            "already has filled files ("
+            + ", ".join(sorted(touched))
+            + "); that is no longer the unfilled scaffold, so every open token "
+            "is a hard FAIL: fill them all before deploying",
+            files,
+            flat,
+        )
     return Stage(
         "placeholders",
         "planned",
-        f"{len(open_all)} placeholder(s) still need your values",
+        f"{len(flat)} placeholder(s) still need your values",
         files,
-        open_all,
+        flat,
     )
 
 
@@ -414,13 +491,52 @@ def stage_policy_bundle(root: Path, strict: bool) -> Stage:
     )
 
 
+def _doctor_placeholder_names(reason: str) -> set[str]:
+    """The ``file:token`` pairs one doctor reason names.
+
+    ``check_live_root_identity`` builds its FAIL as
+    ``"... : " + "; ".join(f"{name}: {token}", ...)``, where ``name`` is the
+    file's *basename*. Parsing it back is what lets readiness compare the
+    doctor's own verdict with the audit's, instead of trusting the audit alone.
+    """
+    marker = "unfilled scaffold placeholders (fill or remove them before deploying): "
+    index = reason.find(marker)
+    if index < 0:
+        return set()
+    tail = reason[index + len(marker):]
+    names: set[str] = set()
+    for item in tail.split("; "):
+        name, sep, token = item.partition(": ")
+        if not sep:
+            continue
+        names.add(f"{name.strip()}:{token.strip()}")
+    return names
+
+
+def _audit_names(open_items: Sequence[str]) -> set[str]:
+    """The audit's ``root/<file>:TOKEN`` items as the doctor spells them.
+
+    The doctor names the file by basename (``apps.yaml``) and writes a digest
+    placeholder in full (``sha256:REPLACE_WITH_COMPUTED_DIGEST``), while the
+    audit keeps the root-relative path and the token alone. Both spellings are
+    deliberately stable: the audit's is what the adopter greps for, the
+    doctor's is its own output. Align them here rather than bending either.
+    """
+    names: set[str] = set()
+    for item in open_items:
+        relative, _, token = item.partition(":")
+        if token.startswith(PLACEHOLDER):
+            token = "sha256:" + token if token == "REPLACE_WITH_COMPUTED_DIGEST" else token
+        names.add(f"{relative.rsplit('/', 1)[-1]}:{token}")
+    return names
+
+
 def stage_doctor(
     root: Path,
     repo: str,
     strict: bool,
-    *,
     deferred_profile: bool = False,
-    placeholders_expected: bool = False,
+    placeholders_expected: Sequence[str] = (),
 ) -> tuple[Stage, bool]:
     """Run the local readiness checks ``ch doctor`` runs, off the network.
 
@@ -436,15 +552,18 @@ def stage_doctor(
     new adopter runs fail on the work the same command just promised to do.
     A profile that exists is always checked for real, deferred or not.
 
-    ``placeholders_expected`` is the other half of the same promise. A tree
-    whose root files are still exactly the scaffold -- either because this run
-    wrote them or because nobody has filled them yet -- has open placeholders
-    as its *state*, not as a defect: the ``placeholders`` stage names every one
-    of them and the profile stage has already reported its own. Failing here
-    would turn `ch onboard --apply`, the first command a new user runs, into a
-    red run that says nothing the earlier stages did not. The moment anyone
-    fills one, the audit stops being "the scaffold as shipped" and every open
-    token is a real FAIL again.
+    ``placeholders_expected`` is the other half of the same promise: the open
+    tokens the audit found in files that are still byte-identical to their
+    template. A tree whose root files are still exactly the scaffold -- either
+    because this run wrote them or because nobody has filled them yet -- has
+    open placeholders as its *state*, not as a defect: the ``placeholders``
+    stage names every one of them and the profile stage has already reported
+    its own. Failing here would turn `ch onboard --apply`, the first command a
+    new user runs, into a red run that says nothing the earlier stages did
+    not. The moment anyone fills anything, the audit stops reporting ``planned``
+    and this tuple is empty, so every open token is a real FAIL again -- and
+    readiness is deferred only when the doctor's own FAIL names exactly these
+    tokens, so a different FAIL is never excused by them.
     """
     module = _load_script("doctor")
     target = profile_path(root)
@@ -481,7 +600,9 @@ def stage_doctor(
         detail = "; ".join(f"{c['name']}: {c['reason']}" for c in failures)
         if placeholders_expected and all(
             "unfilled scaffold placeholders" in str(c.get("reason")) for c in failures
-        ):
+        ) and set().union(
+            *(_doctor_placeholder_names(str(c.get("reason"))) for c in failures)
+        ) == _audit_names(placeholders_expected):
             return (
                 Stage(
                     "readiness",
@@ -552,13 +673,15 @@ def run(
     deferred_profile = False
     if profile_stage is not None and not apply:
         deferred_profile = profile_stage.action == "planned"
-    # The audit stage counts the open tokens in the five live root files. A
-    # filled tree reports "no placeholders remain"; a tree that never got past
-    # the scaffold reports one open token per marker the template shipped.
+    # The audit stage counts the open tokens in every live root file, and its
+    # ``planned`` action is reserved for a tree that is still exactly the
+    # scaffold (every token sits in a file byte-identical to its template). A
+    # filled tree reports "no placeholders remain", and a half-filled one
+    # reports ``blocked``; both leave nothing to defer for.
     placeholders_stage = next((s for s in stages if s.name == "placeholders"), None)
-    placeholders_expected = False
-    if placeholders_stage is not None:
-        placeholders_expected = placeholders_stage.action == "planned"
+    placeholders_expected: Sequence[str] = ()
+    if placeholders_stage is not None and placeholders_stage.action == "planned":
+        placeholders_expected = tuple(placeholders_stage.open)
     try:
         readiness, failed = stage_doctor(
             root,
