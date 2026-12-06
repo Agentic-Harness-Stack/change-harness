@@ -18,7 +18,8 @@ name the same thing with two different values**:
 
 1. `scripts/init_consumer_root.py:687-690` — the scaffold takes `--mode
    {full,lightweight}` and turns it into the file set through
-   `templates_for(mode)` at `:288-289`:
+   `templates_for(mode)` at `:288-289`, where the scaffold's own file set is
+   chosen:
 
    ```python
    parser.add_argument(
@@ -29,7 +30,9 @@ name the same thing with two different values**:
    ```
 
 2. `scripts/consumer_init.py:1953` — `ch bootstrap` derives the scaffold flag
-   from its **own** `--mode`, which there means *gate policy*, not layout:
+   from its **own** `--mode`, which there means *gate policy*, not layout. The
+   flag only builds the printed next-steps text; bootstrap itself writes no
+   `root/` files:
 
    ```python
    1951: # The layout is therefore derived from bootstrap's own mode, never
@@ -69,7 +72,8 @@ intended layout exists only in a human's memory of which `--mode` meant what.
 When two authorities coexist, nothing downstream can tell them apart. A tree
 that, through a re-run or an operator's misreading, ends up carrying **both**
 `root/gates.lock` and `root/lightweight-policy.json` has two policy documents
-that `ch onboard` (`src/change_harness/onboard.py:72-75`, `POLICY_DOCUMENTS`)
+that `ch onboard` (`src/change_harness/onboard.py:70-75`, `POLICY_DOCUMENTS`, whose
+comment states the choice depends on the scaffold mode)
 and `ch root sign` both consider valid authority. `ch doctor`'s live-root scan
 (ADR 0023) will validate both placeholder-wise but cannot say which one the
 deployment actually means. ADR 0014 fixes who *owns* the policy; ADR 0023 fixes
@@ -140,6 +144,12 @@ split. It must be rewritten, not merely extended.
   encodes the derivation this ADR removes. It becomes a statement that the
   layout is chosen by `--layout` and that `shadow`/`enforce` only affect whether
   the gate blocks.
+- **`docs/operations/consumer-root.md:192-196` must be rewritten too.** The
+  "**Lightweight layout.**" paragraph there repeats the same rule — "The
+  `lightweight` scaffold (`init_consumer_root.py --mode lightweight`) does not
+  write `root/trust-policy.json`; it writes `root/lightweight-policy.json` …" —
+  and so keeps propagating the derivation after `:79-80` is fixed. It must name
+  `--layout` as the choice and leave `--mode` describing only the gate.
 - **`ch bootstrap` gains a `--layout` option and writes `layout:` into
   `change-harness.yaml`.** `init_consumer_root.py`'s existing `--mode
   {full,lightweight}` (its own flag) is unaffected in meaning; whether it is
@@ -190,28 +200,22 @@ split. It must be rewritten, not merely extended.
 
 ## Verification
 
-Every line cited above, reproduced on the baseline commit:
-
-```
-$ cd <worktree>
-$ pwd
-D:\openclaw-data\tmp\wt-dennis-r142
-$ git rev-parse HEAD
-2320b0253243853cf0568f42770eb6373e878151
-$ git rev-parse origin/main
-2320b0253243853cf0568f42770eb6373e878151
-```
+Every line cited above is checked on the baseline commit `2320b02`; the file
+`docs/operations/consumer-root.md` and `src/change_harness/onboard.py` are read
+as they stand on that commit. A reviewer reproduces any anchor with
+`git show 2320b02:<file>` and the line range given below. This ADR file itself
+is added by the PR branch; the baseline commit does not contain it.
 
 Anchors a reviewer can re-run (all on the baseline commit):
 
-- `scripts/consumer_init.py:1953` — `scaffold_mode_flag = " --mode lightweight" if getattr(args, "mode", None) == "shadow" else ""`
+- `scripts/consumer_init.py:1953` — `scaffold_mode_flag = " --mode lightweight" if getattr(args, "mode", None) == "shadow" else ""` (builds the printed next-steps text; bootstrap writes no `root/` files)
 - `scripts/consumer_init.py:1156` — `"mode": args.mode,` (inside `render_config`)
 - `scripts/consumer_init.py:1397`, `:1534` — `mode: {_yaml_scalar(args.mode)}` (the two reusable callers)
 - `scripts/consumer_init.py:2163-2166` — `--mode` `choices=("shadow", "enforce")`
 - `scripts/init_consumer_root.py:687-690` — `--mode` `choices=("full", "lightweight")`, `default="full"`
-- `scripts/init_consumer_root.py:288-289` — `templates_for(mode)` returns `LIGHTWEIGHT_TEMPLATES if mode == "lightweight" else FULL_TEMPLATES`
+- `scripts/init_consumer_root.py:288-289` — `templates_for(mode)` returns the scaffold's own file set: `LIGHTWEIGHT_TEMPLATES if mode == "lightweight" else FULL_TEMPLATES`
 - `docs/operations/consumer-root.md:79-80` — the derivation sentence quoted above
-- `src/change_harness/onboard.py:72-75` — `POLICY_DOCUMENTS = ("root/trust-policy.json", "root/lightweight-policy.json")`
+- `src/change_harness/onboard.py:70-75` — the comment "A tree carries one of them depending on the scaffold mode", then `POLICY_DOCUMENTS = ("root/trust-policy.json", "root/lightweight-policy.json")`
 
 A grep for a `layout:` key in `change-harness.yaml` finds none in
 `scripts/consumer_init.py` or `src/change_harness/`; the only `layout` strings
