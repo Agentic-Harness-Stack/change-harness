@@ -849,14 +849,24 @@ def _root_signature_named_files(base: Path) -> list[str]:
     The test files carry no signature bytes: they are the declarations from
     which a signature would be computed (``.json``/``.pem``/``.yaml``/
     ``.lock``/``.md``) and the policy's own ``.bundle``, which is read through
-    its policy below. Every suffix that can hold signature bytes is "signature
+    its policy below.
+
+    A public key (``.pub``) is declaration material too, never a signature: it
+    is the *input* a signature is computed against (the pinned key whose
+    fingerprint the walk checks), so by construction it cannot hold signature
+    bytes. Listing a ``.pub`` here would hand it to G3 as something to verify -
+    G3 cannot parse a key as a signature, so it would refuse a tree that carries
+    nothing but a key. Only the ``.pub`` file itself is a declaration: a
+    signature sat beside it (``foo.pub`` + ``foo.sig``) is still caught below.
+
+    Every other suffix that can hold signature bytes is "signature
     shaped" - ``.sig``, ``.bundle``, ``.asc``, ``.p7s``, ``.signature``,
     ``.gpg`` and a real ceremony's ``foo.sig.p7s`` alike. A shape this walk does
     not know how to read refuses rather than being skipped: "cannot prove it
     does not verify" is not "does not verify" (task item F).
     """
 
-    declarations = {".json", ".pem", ".yaml", ".yml", ".lock", ".md"}
+    declarations = {".json", ".pem", ".yaml", ".yml", ".lock", ".md", ".pub"}
 
     root = base / "root"
     if not root.is_dir():

@@ -826,6 +826,66 @@ class HistoryWalkTests(_NeverHeldCase):
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertIn("G3", verdict.reason)
 
+    # -- a pinned public key is a declaration, not a signature (#623) ------
+
+    def test_a_pinned_public_key_under_root_does_not_refuse(self) -> None:
+        """Zeren's shape: a key pinned beside the policy is declaration material.
+
+        The walk's G3 branch refuses any under-root file that is not a
+        declaration it recognises, because it cannot prove such a file does not
+        verify under the pinned key. A ``.pub`` is a key, never a signature: it
+        is the input a signature is computed against, so it cannot hold
+        signature bytes and there is nothing for G3 to verify.
+
+        Mutation evidence: removing ``.pub`` from ``declarations`` in
+        ``_root_signature_named_files`` must turn this test red - the walk lists
+        the key as signature-shaped, fails to parse it, and refuses with
+        "carries no parseable signature".
+        """
+
+        repo = self.repo()
+        self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
+        _pub = "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"
+        _write(repo / "root" / "trusted-evidence.pub", _pub)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "pin the trusted evidence key")
+
+        # The key is not something G3 has to account for.
+        self.assertNotIn(
+            "root/trusted-evidence.pub",
+            verify_mod._root_signature_named_files(repo))
+
+        outcome = self.walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
+        self.assertTrue(outcome.concluded, outcome.detail())
+
+        verdict = self.admit(Tree(repo), self.head_with(_OTHER_FP, _OTHER_PEM), CHANGED)
+        self.assertEqual(verdict.kind, re_est.ROOT_NEVER_HELD, verdict.reason)
+        self.assertTrue(verdict.admitted, verdict.reason)
+
+    def test_a_signature_beside_a_pinned_public_key_still_fails_g3(self) -> None:
+        """Only the ``.pub`` itself is a declaration: ``foo.sig`` stays caught.
+
+        A key and a signature sharing a stem is exactly a deployment that used
+        the pinned key - the fact G3 refuses on. The exemption must not spill
+        onto the sibling, so this pairs with the case above.
+        """
+
+        repo = self.repo()
+        self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
+        _pub = "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n"
+        _write(repo / "root" / "trusted-evidence.pub", _pub)
+        _write(repo / "root" / "trusted-evidence.sig", "not a signature")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "pin a key and a signature beside it")
+
+        self.assertIn(
+            "root/trusted-evidence.sig",
+            verify_mod._root_signature_named_files(repo))
+        outcome = self.walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
+        self.assertFalse(outcome.concluded, outcome.detail())
+        self.assertIn("G3", outcome.detail())
+        self.assertIn("root/trusted-evidence.sig", outcome.detail())
+
     def test_a_plain_change_never_pays_for_a_walk(self) -> None:
         repo = self.repo()
         self.copy_in(repo, _REAL_FP, _KEYS[FP_OLD])
