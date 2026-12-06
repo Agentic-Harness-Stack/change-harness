@@ -1044,6 +1044,22 @@ jobs:
               # report's own reason; the always-run publish step then posts it.
               echo "evidence computation was rejected (exit $evidence_status); no evidence bundle was produced" >&2
               jq -r '.verification.errors[]? // empty' "$RUNNER_TEMP/report.json" 2>/dev/null | head -20 >&2 || true
+              # Say which stage refused. Without this the PR shows a red
+              # verdict check and the operator has to guess whether the report
+              # was lost, the signer broke, or the evidence itself was refused.
+              # The report that survives on this path is the one
+              # trusted_evidence.py wrote when it rejected, so the reason in it
+              # is the real reason.
+              {
+                echo '### Change Harness: evidence rejected before signing'
+                echo
+                echo 'No `evidence.json` was produced, so nothing was signed or consumed.'
+                echo 'The evidence stage refused this change. Reasons:'
+                echo
+                echo '```'
+                jq -r '.verification.errors[]? // empty' "$RUNNER_TEMP/report.json" 2>/dev/null | head -20 || true
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
               exit 1
               ;;
           esac
@@ -1090,10 +1106,26 @@ jobs:
           # to mint a permit, e.g. a FAIL verdict). Check each one, and say why
           # instead of letting cosign report "no such file or directory".
           if [ ! -f "$RUNNER_TEMP/evidence.json" ]; then
-            echo "no evidence bundle was produced; nothing to sign or consume" >&2
+            # Step 19's rejection branch. Stated as a branch rather than
+            # relying on `set -e` to abort inside `cosign sign-blob`: an abort
+            # there is indistinguishable from a lost artifact, and leaves the
+            # verifier's own report unwritten. Say which stage refused, write
+            # the summary, write no report, and call no signer.
+            echo "evidence was rejected before signing; see 'Sign, consume, verify' in this job" >&2
             if [ -f "$RUNNER_TEMP/report.json" ]; then
-              echo "the evidence step reported:" >&2
+              echo "the evidence stage reported:" >&2
               jq -r '.verification.errors[]? // empty' "$RUNNER_TEMP/report.json" 2>/dev/null | head -20 >&2 || true
+              {
+                echo '### Change Harness: evidence rejected before signing'
+                echo
+                echo 'The evidence stage refused this change; nothing was signed or consumed.'
+                echo
+                echo '```'
+                jq -r '.verification.errors[]? // empty' "$RUNNER_TEMP/report.json" 2>/dev/null | head -20 || true
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+            else
+              echo "and it left no report.json to explain why" >&2
             fi
             exit 1
           fi
@@ -1259,6 +1291,40 @@ jobs:
           CONCLUSION=$(jq -r '.conclusion // empty' "$REPORT")
           if [ "$CONCLUSION" != "success" ]; then
             echo "Verdict conclusion is '${CONCLUSION:-missing}'; failing the job." >&2
+            # A red check that says only "failure" leaves the author with
+            # nothing to change. report.json already carries the verifier's
+            # own reasons in .verification.errors[]; publish them where the
+            # author looks (step summary) and as annotations, and fail closed
+            # when the report carries no reason at all rather than inventing
+            # one. Measured on enforce run 47637450323: step 24 read a report
+            # whose conclusion was 'failure' and printed only that string.
+            ERRORS=$(jq -r '.verification.errors[]? // empty' "$REPORT" 2>/dev/null | head -20 || true)
+            {
+              echo '### Change Harness: verdict failed'
+              echo
+              echo "Conclusion: \`${CONCLUSION:-missing}\`"
+              echo
+              if [ -n "$ERRORS" ]; then
+                echo 'The verifier refused this change. Reasons:'
+                echo
+                echo '```'
+                printf '%s\n' "$ERRORS"
+                echo '```'
+              else
+                echo 'The report carries no `verification.errors[]`; there is no reason to show.'
+              fi
+            } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+            # Annotations travel to the PR's checks UI, which is where an author
+            # looks first; the summary is the fallback. One annotation per
+            # reason, escaped for the workflow-command syntax (a raw '%' or
+            # newline would otherwise truncate the annotation).
+            if [ -n "$ERRORS" ]; then
+              while IFS= read -r reason; do
+                [ -n "$reason" ] || continue
+                escaped=$(printf '%s' "$reason" | sed -e 's/%/%25/g' -e 's/\r/%0D/g' -e 's/\n/%0A/g')
+                echo "::error title=change-harness verdict::${escaped}"
+              done <<< "$ERRORS"
+            fi
             exit 1
           fi
           echo "Verdict conclusion is success."

@@ -658,5 +658,160 @@ class ArtifactManifestTests(unittest.TestCase):
         self.assertLess(key_check[0], guard[0], "the check must name the failure")
 
 
+# ----------------------------------------------------------------------
+# A: the rejection path is a branch, not a crash.
+#
+# Measured on enforce run 47350014554 (R1): step 19 was `failure` and steps
+# 20/23/24 were `skipped`. The step signed `$RUNNER_TEMP/evidence.json`
+# unconditionally, so `set -e` aborted inside cosign with "no such file or
+# directory"; `ch verify --report-out` never ran, and the file left on disk
+# was the evidence stage's rejection report, which nothing had published.
+# The guard landed (#612); these tests pin the two things that made the run
+# unreadable: cosign being reached on a rejection, and the reason never
+# reaching the operator.
+# ----------------------------------------------------------------------
+
+
+def _sign_step_head(text: str) -> str:
+    """The Sign step's rejection branch: evidence check to its closing `fi`.
+
+    Synthetic on purpose. The branch is the fact under test, so the excerpt is
+    built here from the *workflow's own text* rather than copied: the body is
+    sliced out of the YAML, and only after the shape assertions in the tests
+    below prove it still has that shape. A hand-written copy would keep passing
+    after the workflow changed underneath it.
+    """
+    start = text.find('if [ ! -f "$RUNNER_TEMP/evidence.json" ]; then')
+    if start < 0:
+        raise AssertionError(
+            "the Sign step has no explicit rejection branch; a rejected change "
+            "would reach cosign and abort inside it"
+        )
+    start = text.rfind("\n", 0, start) + 1
+    end = text.find("\nfi\n", start)
+    if end < 0:
+        raise AssertionError("the rejection branch has no closing fi")
+    return text[start:end]
+
+
+class RejectionBranchShapeTests(unittest.TestCase):
+    """The rejection branch must precede, and replace, the signing call."""
+
+    def setUp(self) -> None:
+        self.step = _run_block("Sign, consume, verify")
+
+    def test_the_branch_refuses_before_any_signer_runs(self) -> None:
+        branch = _sign_step_head(self.step)
+        self.assertLess(
+            self.step.find('if [ ! -f "$RUNNER_TEMP/evidence.json" ]; then'),
+            self.step.find("sign-blob"),
+            "the rejection branch must come before the first sign-blob call",
+        )
+        # Comments may name the signer (the branch explains what it replaced).
+        # An executable line may not: that would sign an absent bundle again.
+        executable = [
+            line
+            for line in branch.splitlines()
+            if not line.lstrip().startswith("#")
+        ]
+        self.assertNotIn(
+            "sign-blob", "\n".join(executable), "the rejection branch signs something"
+        )
+        self.assertNotIn("/tmp/cosign", "\n".join(executable))
+
+    def test_the_branch_names_its_stage(self) -> None:
+        """A reader must be able to tell 'evidence refused' from 'tool broke'."""
+        branch = _sign_step_head(self.step)
+        self.assertIn("evidence was rejected before signing", branch)
+
+    def test_the_branch_prints_the_report_errors(self) -> None:
+        branch = _sign_step_head(self.step)
+        self.assertIn(".verification.errors[]", branch)
+
+    def test_the_branch_records_the_reason_for_the_operator(self) -> None:
+        branch = _sign_step_head(self.step)
+        self.assertIn("GITHUB_STEP_SUMMARY", branch)
+
+    def test_the_branch_does_not_report_success(self) -> None:
+        branch = _sign_step_head(self.step)
+        self.assertIn("exit 1", branch)
+
+
+# ----------------------------------------------------------------------
+# B: a failed verdict says why.
+#
+# Measured on enforce run 47637450323 (post-#612): step 19 success, step 20
+# success, step 23 uploaded 24 KB, and step 24 read a report whose conclusion
+# was 'failure' and printed only "Verdict conclusion is 'failure'". The
+# verifier had written reasons into .verification.errors[]; nothing surfaced
+# them, so the author saw a red X and no instruction.
+# ----------------------------------------------------------------------
+
+
+def _enforce_step(text: str) -> str:
+    return _run_block("Enforce verdict conclusion")
+
+
+class VerdictReasonTests(unittest.TestCase):
+    """Step 24 must publish `.verification.errors[]`, and stay fail-closed."""
+
+    def setUp(self) -> None:
+        self.step = _enforce_step(_workflow_text())
+
+    def test_the_failure_path_reads_the_errors_field(self) -> None:
+        self.assertIn(".verification.errors[]?", self.step)
+
+    def test_the_failure_path_writes_the_step_summary(self) -> None:
+        self.assertIn("GITHUB_STEP_SUMMARY", self.step)
+
+    def test_the_failure_path_annotates_each_reason(self) -> None:
+        # `::error` is what the checks UI shows; the summary is only a fallback
+        # for someone who opens the run.
+        self.assertIn("::error", self.step)
+
+    def test_the_errors_read_is_scoped_to_the_failure_path(self) -> None:
+        """A green run must not print a stale reasons table."""
+        success = self.step.find('echo "Verdict conclusion is success."')
+        self.assertGreater(success, 0)
+        self.assertGreater(
+            self.step.find("GITHUB_STEP_SUMMARY"), 0, "nothing is published"
+        )
+        self.assertLess(
+            self.step.find("GITHUB_STEP_SUMMARY"),
+            success,
+            "the summary write is after the success exit and would never run",
+        )
+
+    def test_a_missing_report_still_fails_closed(self) -> None:
+        head = self.step[: self.step.find("CONCLUSION=")]
+        self.assertIn('if [ ! -f "$REPORT" ]; then', head)
+        self.assertIn("exit 1", head)
+
+    def test_the_step_still_fails_on_a_non_success_conclusion(self) -> None:
+        """Publishing the reason must not soften the gate into a warning."""
+        tail = self.step[self.step.find('if [ "$CONCLUSION" != "success" ]') :]
+        self.assertIn("exit 1", tail)
+        self.assertNotIn("exit 0", tail)
+        self.assertNotIn("|| true\n          fi", tail)
+
+    def test_the_rejection_exit_is_not_swallowed(self) -> None:
+        """`errors | head` under `pipefail` would fail a green run.
+
+        The read is guarded with `|| true` because jq on a report without the
+        field exits non-zero under some jq builds; the `exit 1` that follows
+        is what fails the step, so the guarded read cannot mask it.
+        """
+        line = next(
+            (
+                l
+                for l in self.step.splitlines()
+                if ".verification.errors[]?" in l and "ERRORS=" in l
+            ),
+            None,
+        )
+        self.assertIsNotNone(line, "the errors read is missing")
+        self.assertIn("|| true", line)
+
+
 if __name__ == "__main__":
     unittest.main()
