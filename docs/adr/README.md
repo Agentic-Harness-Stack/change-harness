@@ -41,3 +41,4 @@ ADR status is authoritative only when the implementation and truth documents agr
 
 - [ADR 0030: `reuse.ref` is a floor, not a pin](0030-reuse-ref-is-a-floor.md) (Proposed)
 - [ADR 0031: Recovery when the ledger predates `root_key_id`](0031-recovery-when-the-ledger-predates-root-key-id.md) (Proposed)
+- [ADR 0032: The root layout is an explicit input, not a derived fact](0032-layout-authority.md) (Proposed)
