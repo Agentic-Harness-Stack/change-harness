@@ -19,6 +19,12 @@ Pass `--root-dir` to the checkout you are validating. A consumer tree therefore 
 any layout it likes; nothing depends on `root/gates.lock` being exactly two levels below
 the working directory.
 
+This validator is the **self-hosted** check: it reads the harness's own `scripts/`,
+`spec/v0.1/*` and `src/change_harness/` under `--root-dir`, so it runs only against a
+tree that carries them (a deployment with `root/self-hosted.json`). On an ordinary
+consumer tree it stops at `FileNotFoundError: .../src/change_harness/verify.py`. See
+step 7 for what that means for you and what the lightweight path uses instead.
+
 ## What you are creating
 
 | Artifact | Owner | Committed | Contains |
@@ -225,8 +231,16 @@ bug in the check.
 
 ## Step 7: recompute gate pins
 
-`root/gates.lock` must describe **your** tree. Run the check and read the computed
-values from its output:
+`root/gates.lock` must describe **your** tree. `scripts/check_trust_policy.py` only
+runs against a **self-hosted** tree, meaning one that carries `root/self-hosted.json`
+and the harness's own `scripts/`, `spec/v0.1/*` and `src/change_harness/` alongside
+`root/`. It resolves every pinned file **relative to `--root-dir`**, so pointed at an
+ordinary consumer tree it stops with
+`FileNotFoundError: .../src/change_harness/verify.py` before printing anything. That
+is the check's scope, not a defect in your tree. This limitation is the gap recorded
+in [`docs/design/lightweight-enforce.md`](../design/lightweight-enforce.md).
+
+On a self-hosted tree, run it and read the computed values from its output:
 
 ```bash
 python3 scripts/check_trust_policy.py \
@@ -241,10 +255,16 @@ python3 scripts/check_trust_policy.py \
 Copy the reported `gate_scripts`, `gate_workflows`, `verifier_digest`, and schema
 digests into `root/gates.lock`, together with your evidence and permit public key
 digests. It fails until every value matches; that failure is the check working.
+
+`verifier_digest` pins `src/change_harness/verify.py` in the tree the gate runs from.
+On the lightweight path the gate runs from the reusable workflow's `.change-harness/`
+checkout, not from your repository, so this pin is the harness's, not yours: take it
+from the pinned reusable workflow rather than computing it against your own tree.
+
 `digest mismatch` for the evidence or permit key means the digest in
 `root/trust-policy.json` is stale: copy the reported `evidence` / `permit` values back
 into the policy (step 6) and re-run. A *placeholder* digest cannot be repaired that
-way — a failed `evidence-policy` / `permit-policy` pair with `sha256:REPLACE_WITH_…`
+way: a failed `evidence-policy` / `permit-policy` pair with `sha256:REPLACE_WITH_...`
 still in the file means step 6 was skipped.
 
 ## Step 8: sign the trust policy
@@ -346,7 +366,11 @@ from *your* checkout so their digests can be bound into every permit.
 
 ## Acceptance checklist
 
-- [ ] `python3 scripts/check_trust_policy.py ...` exits 0.
+- [ ] On a **self-hosted** deployment (a tree carrying `root/self-hosted.json`),
+  `python3 scripts/check_trust_policy.py --root-dir . ...` exits 0. On an ordinary
+  consumer tree this check cannot run: it resolves `GATE_SCRIPT_FILES`,
+  `spec/v0.1/*` and `src/change_harness/verify.py` under `--root-dir`, and a
+  consumer tree carries none of them (see step 7).
 - [ ] `python3 scripts/doctor.py` reports `PASS` with no failures.
 - [ ] A canary R0 documentation pull request merges through the gate.
 - [ ] The ledger records `CONSUMED` then `MERGED` for that request.
