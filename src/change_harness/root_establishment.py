@@ -175,13 +175,13 @@ RETIREMENT_WITHOUT_KEY = "retirement-without-key"
 #:   G3  nothing from that commit to the base verifies under the pinned key
 #:   G4  the ledger does not say the pinned key authorized anything
 #:
-#: G1-G3 are a git history walk, which ``classify`` does not perform. The
-#: caller prepares a :class:`RootNeverHeldEvidence` from the base ref and this
-#: module cross-checks it against the base tree rather than trusting it, the
-#: same discipline ``outgoing_key`` gets (ADR 0028:280-292). Absent from
-#: ADMITTED for the same reason as ``RETIREMENT_WITHOUT_KEY``: ``classify`` has
-#: no actor, and :func:`classify_for_actor` admits it only on the owner's
-#: authority plus no prior surrender.
+#: G1-G3 are a git history walk, which ``classify`` does not perform. No
+#: structure in this package carries them, and this module never receives a
+#: claim about them: :func:`never_held_verdict` settles everything the trees
+#: show and returns a name, and the walk in :mod:`verify` - the code that ran
+#: the verifier, so the code entitled to say "nothing verified" - turns that
+#: name into an admission. Absent from ADMITTED because ``classify`` has no
+#: actor: naming a case without one is never admitting it.
 ROOT_NEVER_HELD = "root-never-held"
 
 #: The value `root/recovery.json` carries as ``kind`` for this path. Deliberately
@@ -323,63 +323,6 @@ def _epoch_of(tree: Path) -> int | None:
 OWNER_NOT_ESTABLISHED = "not-owner"
 
 
-@dataclass(frozen=True)
-class RootNeverHeldEvidence:
-    """A caller's summary of the G1-G3 history walk, cross-checked by us.
-
-    The caller has the repository and the base ref; ``classify`` does not. Every
-    field here is therefore *untrusted* input until :func:`_never_held_error`
-    has compared it with the base tree. What can be checked here is:
-
-    * ``pinned_key_fingerprint`` equals the key the base tree pins. A summary
-      about some other key is refused, not merely ignored - an attacker who
-      saw this field would otherwise point G3 at a key nobody used.
-    * ``verified_under_pinned_key`` is non-empty and ``introduction_commit`` is
-      set. The walk either produced those facts or it abstained; an empty walk
-      result is not proof of absence.
-
-    What *cannot* be checked here is the walk itself. That asymmetry is why the
-    classification is not in ``ADMITTED``: no single object the pull request
-    can write decides this, only an owner plus a walk over history the pull
-    request cannot rewrite invisibly.
-    """
-
-    #: The key the G3 walk verified against, as the caller found it pinned.
-    pinned_key_fingerprint: str | None = None
-    #: G1: the single commit that introduced the pinned identity, or ``None``.
-    introduction_commit: str | None = None
-    #: G2: the introduction commit added this identity whole, already sealed, to
-    #: a first parent that carried no root.
-    introduced_whole: bool = False
-    #: G2: what the introduction commit added, for the one direction of G2 that
-    #: can be cross-checked here (a file the base still carries was not added).
-    introduction_paths: tuple[str, ...] = ()
-    #: G3: refs whose artifacts verified under the pinned key. Empty with a
-    #: complete walk is the fact; an incomplete walk is ``walked=False``.
-    verified_under_pinned_key: tuple[str, ...] = ()
-    #: Did the walk run to the base ref at all? ``False`` refuses: a walk that
-    #: stopped early finds no signature anywhere for the trivial reason that it
-    #: did not look.
-    walked: bool = False
-    #: Human-readable note for the verdict's reasons.
-    detail: str = ""
-
-    @classmethod
-    def absent(cls, detail: str = "no history walk was supplied") -> "RootNeverHeldEvidence":
-        """Nothing was walked. Reads as a refusal, never as "nothing found"."""
-
-        return cls(walked=False, detail=detail)
-
-    @property
-    def proves_never_held(self) -> bool:
-        return bool(
-            self.walked
-            and self.introduction_commit
-            and self.introduced_whole
-            and not self.verified_under_pinned_key
-        )
-
-
 @dataclass
 class EstablishmentVerdict(Verdict):
     """A :class:`Verdict` that also says whether the actor was corroborated.
@@ -398,16 +341,36 @@ class EstablishmentVerdict(Verdict):
     #: Kept out of ``ADMITTED`` so that classify() - which has neither - cannot admit.
     keyless_admission: bool = False
 
-    #: Set only by classify_for_actor for :data:`ROOT_NEVER_HELD`, on the same
-    #: terms: owner confirmed, no prior surrender, and a prepared history summary
-    #: this module cross-checked against the base tree.
-    never_held_admission: bool = False
+    #: ``ROOT_NEVER_HELD`` carries no admission flag in this module, and this
+    #: class deliberately has no constructor field for one. Its admission rests
+    #: on a walk of git, which this module never performs, so no value a caller
+    #: can pass here may mean "admitted". The one admitting verdict is built by
+    #: :func:`change_harness.verify._never_held_admission` after the walk, via
+    #: :meth:`admitted_never_held`, which refuses any other kind.
+    never_held: bool = field(default=False, init=False, repr=False, compare=False)
 
     @property
     def admitted(self) -> bool:
-        if self.keyless_admission or self.never_held_admission:
+        if self.keyless_admission or self.never_held:
             return True
         return super().admitted
+
+    def admitted_never_held(self) -> "EstablishmentVerdict":
+        """Mark this verdict as the never-held admission.
+
+        The one way a ``ROOT_NEVER_HELD`` verdict admits, and it is a method
+        rather than a constructor flag on purpose: the flag is only reachable
+        from a verdict that already is that kind, and it is called by exactly
+        one place - :func:`change_harness.verify._never_held_admission`, after
+        the walk concluded - so constructing an ``EstablishmentVerdict`` with
+        arbitrary fields cannot admit anything.
+        """
+
+        if self.kind != ROOT_NEVER_HELD:
+            raise ValueError(
+                "only a ROOT_NEVER_HELD verdict has a never-held admission")
+        self.never_held = True
+        return self
 
 
 def classify_for_actor(
@@ -420,7 +383,6 @@ def classify_for_actor(
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
     root_evidence: "RootEvidence | None",
-    never_held_evidence: "RootNeverHeldEvidence | None" = None,
 ) -> EstablishmentVerdict:
     """`classify`, with the actor's authority consulted for a genesis.
 
@@ -439,13 +401,22 @@ def classify_for_actor(
     admitted on the old root's signature, never on a login; a genesis has no
     signature at all, so it is admitted on the actor's authority. The two
     credentials are different and neither implies the other.
+
+    ``ROOT_NEVER_HELD`` is the one kind whose history facts (G1-G3) **cannot be
+    checked here**. Those facts are a walk of git history, and neither this
+    function nor :func:`classify` reads git - keeping git out of the classifier
+    is the design (ADR 0029 open question 2). A history summary passed in as a
+    keyword argument would be an untrusted string its own self-report vouches
+    for, so this entry point does not take one: a change that declares
+    ``root-never-held`` is named here and never admitted, and the admission is
+    decided by :func:`change_harness.verify._never_held_admission`, the only
+    caller that both walks the history and does the check.
     """
 
     verdict = classify(base, head, changed,
                        outgoing_key=outgoing_key,
                        outgoing_verifier_for=outgoing_verifier_for,
-                       root_evidence=root_evidence,
-                       never_held_evidence=never_held_evidence)
+                       root_evidence=root_evidence)
     if verdict.kind not in (GENESIS, RETIREMENT_WITHOUT_KEY, ROOT_NEVER_HELD):
         return EstablishmentVerdict(**verdict.as_kwargs())
 
@@ -496,16 +467,18 @@ def classify_for_actor(
             owner_verified=True, keyless_admission=True)
 
     if verdict.kind == ROOT_NEVER_HELD:
-        # ``classify`` has already cross-checked the history summary, refused a
-        # prior surrender and verified the incoming seal. What is left is the
-        # part only an actor can supply: the owner. No ledger evidence is read
-        # for admission - G4 only ever refuses - because the ledger did not
-        # exist when this identity was declared, and reading its silence as
-        # proof is the collapse ADR 0028:196-204 exists to stop.
+        # The trees are shaped like a never-held establishment and the owner is
+        # established. That is the whole of what a classifier may say: the
+        # history facts (G1-G3) are a walk of git, and this module never walks
+        # git, so this verdict is a name and not an admission. ``extra`` is
+        # rebuilt rather than forwarded, so nothing a lower layer put there can
+        # travel to a caller looking for a decision.
         return EstablishmentVerdict(
-            verdict.kind, verdict.reason, outgoing=verdict.outgoing,
-            incoming=verdict.incoming, extra=verdict.extra, owner=owner,
-            owner_verified=True, never_held_admission=True)
+            ROOT_NEVER_HELD,
+            "%s; the history criteria (G1-G3) are decided by the walk in "
+            "verify, not here" % verdict.reason,
+            outgoing=verdict.outgoing, incoming=verdict.incoming,
+            extra={"never_held": True}, owner=owner, owner_verified=True)
 
     return EstablishmentVerdict(
         verdict.kind, verdict.reason, outgoing=verdict.outgoing,
@@ -657,7 +630,7 @@ def _sigstore_parts(envelope: dict[str, Any]) -> tuple[str, bytes, bytes] | tupl
     return signature.strip(), digest, envelope_payload
 
 
-def _bundle_signature(bundle: Path) -> str | None:
+def _bundle_signature(bundle: Path, *, payload: bytes | None = None) -> str | None:
     """The signature string a policy bundle carries, or ``None``.
 
     The digest the bundle claims to have signed is not consulted here: G3 asks
@@ -665,6 +638,11 @@ def _bundle_signature(bundle: Path) -> str | None:
     names different content is a separate refusal the classifier already makes
     (:func:`_seal_status`). What this returns is only a string to show a
     verifier.
+
+    ``payload`` lets the caller say what was signed when the bundle does not
+    name a document of its own: a bundle sitting beside another file (a
+    ceremony's ``lightweight-policy.json.bundle``) has no ``document`` field,
+    and the bytes it covers are the file it sits beside.
     """
 
     envelope = _read_json(bundle)
@@ -672,6 +650,16 @@ def _bundle_signature(bundle: Path) -> str | None:
         return None
     if isinstance(envelope.get("schema"), str) or isinstance(
             envelope.get("signature"), str):
+        if not isinstance(envelope.get("document"), str) and payload is not None:
+            document = None
+            for candidate in (bundle.parent / bundle.stem,
+                              bundle.parent / (bundle.stem + ".json")):
+                if candidate.is_file() and candidate.read_bytes() == payload:
+                    document = candidate
+                    break
+            if document is not None:
+                envelope = dict(envelope)
+                envelope["document"] = document.relative_to(bundle.parent).as_posix()
         try:
             return root_sign.parse_bundle(envelope)["signature"]
         except root_sign.RootSignError:
@@ -1082,7 +1070,6 @@ def classify(
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
     root_evidence: "RootEvidence | None",
-    never_held_evidence: "RootNeverHeldEvidence | None" = None,
 ) -> Verdict:
     """Decide whether ``head`` is a permitted root establishment over ``base``.
 
@@ -1106,11 +1093,15 @@ def classify(
     admitted on a string in a JSON file. Genesis never reads them, so an
     unverifiable first ceremony is still a first ceremony.
 
-    ADR 0029 adds one more input, ``never_held_evidence``: a prepared G1-G3
-    history summary. It is cross-checked against ``base`` (see
-    :func:`_never_held_error`) and never admitted here - this function has no
-    actor, and admitting on history alone would let a caller decide. It never
-    changes the answer for any other kind of change.
+    ADR 0029's ``root-never-held`` shape is checked here for everything that is
+    visible in the two trees: the declaration moves the pin, the surrender
+    record names the base anchor, the incoming seal is verified by the incoming
+    key. What this function does **not** do is read git, so it cannot settle
+    G1-G3. It names the shape (``ROOT_NEVER_HELD``) and stops; the walk that
+    decides the admission lives in :func:`change_harness.verify.
+    _establishment_verdict`, which calls this classifier and then judges the
+    history it walked. A caller that cannot walk history gets a name, never an
+    admission.
     """
 
     changed_set = _changed_set(changed)
@@ -1207,11 +1198,7 @@ def classify(
         return _never_held_verdict(
             base, head, changed_set, declaration,
             base_fp=base_fp, head_fp=head_fp,
-            never_held_evidence=never_held_evidence,
-            root_evidence=root_evidence,
-            outgoing_key=outgoing_key,
             outgoing_verifier_for=outgoing_verifier_for,
-            verifier_supplied=outgoing_verifier_for is not None,
         )
 
     # A compromised root is not just a root that changed: it is a root whose old
@@ -1400,6 +1387,13 @@ def _never_held_surrender_error(head: Path, base_fp: str) -> str | None:
     It must declare the base anchor as surrendered, and it must be a record
     this module can read back later - otherwise a later change inherits nothing
     and the path becomes repeatable.
+
+    Every entry is checked, not just the top one. The documented shape is a
+    single entry, but :func:`_surrender_entries` accepts nesting (a second
+    admission appends under ``previous``), and a nested entry that names a
+    different kind or fingerprint, or says nothing was surrendered, is a record
+    that cannot be read back honestly. Checking ``entries[0]`` and ignoring the
+    rest let such an entry through as long as the first one was well-formed.
     """
 
     document = _read_json(head / "root" / "root-surrenders.json")
@@ -1412,70 +1406,16 @@ def _never_held_surrender_error(head: Path, base_fp: str) -> str | None:
     entries = _surrender_entries(document)
     if not entries:
         return "%s carries no surrender entry" % SURRENDERS
-    entry = entries[0]
-    if entry.get("kind") != ROOT_NEVER_HELD_KIND:
-        return ("%s surrenders kind %r, not %r"
-                % (SURRENDERS, entry.get("kind"), ROOT_NEVER_HELD_KIND))
-    if _normalise(entry.get("fingerprint")) != base_fp:
-        return ("%s surrenders %s, but the base tree pins %s"
-                % (SURRENDERS, str(_normalise(entry.get("fingerprint")))[:17],
-                   base_fp[:17]))
-    if not entry.get("surrender"):
-        return "%s says nothing was surrendered" % SURRENDERS
-    return None
-
-
-def _never_held_error(
-    base: Path,
-    changed_set: set[str],
-    evidence: "RootNeverHeldEvidence | None",
-    root_evidence: "RootEvidence | None",
-    *,
-    base_fp: str,
-) -> str | None:
-    """Why the G1-G4 history facts do not hold, or ``None``.
-
-    G1-G3 arrive as a summary the caller walked out of git. They are not
-    trusted: the first question is whether the summary is even about the key the
-    base tree pins, because a summary about some other key would ask G3 the
-    wrong question and get a true answer that means nothing. G4 is the ledger
-    refusal, and it is the one condition the pull request can never satisfy by
-    being silent: ``authorized`` refuses regardless of what the walk found.
-    """
-
-    if evidence is None:
-        return ("this change declares the pinned root was never held, which "
-                "takes a walk of anchored history; none was supplied")
-    pinned = _normalise(evidence.pinned_key_fingerprint)
-    if not evidence.walked:
-        return ("the history walk did not complete; %s"
-                % (evidence.detail or "a walk that stopped early proves nothing"))
-    if pinned != base_fp:
-        return ("the history summary is about the key %s, but the base tree "
-                "pins %s; G3 must be answered for the pinned key"
-                % (str(pinned)[:17], base_fp[:17]))
-    if not evidence.introduction_commit:
-        return ("G1: no single commit introduces the pinned identity, so it "
-                "cannot be said to have arrived at any one point")
-    if not evidence.introduced_whole:
-        return ("G2: the introduction %s did not add the identity whole and "
-                "sealed to a tree that had no root"
-                % evidence.introduction_commit[:12])
-    added = _changed_set(evidence.introduction_paths)
-    for name in ANCHOR_FILES + ("root/trustees.yaml", "root/trustees.public.pem"):
-        if name in added:
-            continue
-        if (base / name).is_file():
-            return ("G2: the introduction %s did not add %s, which the base "
-                    "tree carries; the identity was not introduced in one step"
-                    % (evidence.introduction_commit[:12], name))
-    if evidence.verified_under_pinned_key:
-        return ("G3: %s verif%s under the pinned key, so that key existed"
-                % (", ".join(sorted(evidence.verified_under_pinned_key)[:3]),
-                   "ies" if len(evidence.verified_under_pinned_key) == 1 else "y"))
-    if root_evidence is not None and root_evidence.verdict == "authorized":
-        return ("G4: the ledger says the pinned key authorized something; %s"
-                % (root_evidence.detail or "the history walk cannot overrule it"))
+    for entry in entries:
+        if entry.get("kind") != ROOT_NEVER_HELD_KIND:
+            return ("%s surrenders kind %r, not %r"
+                    % (SURRENDERS, entry.get("kind"), ROOT_NEVER_HELD_KIND))
+        if _normalise(entry.get("fingerprint")) != _normalise(base_fp):
+            return ("%s surrenders %s, but the base tree pins %s"
+                    % (SURRENDERS, str(_normalise(entry.get("fingerprint")) or "")[:17],
+                       str(_normalise(base_fp) or "")[:17]))
+        if not entry.get("surrender"):
+            return "%s says nothing was surrendered" % SURRENDERS
     return None
 
 
@@ -1487,19 +1427,18 @@ def _never_held_verdict(
     *,
     base_fp: str,
     head_fp: str,
-    never_held_evidence: "RootNeverHeldEvidence | None",
-    root_evidence: "RootEvidence | None",
-    outgoing_key: Path | None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None,
-    verifier_supplied: bool,
 ) -> Verdict:
-    """ADR 0029's admission conditions, every one of which must hold.
+    """ADR 0029's *tree-visible* conditions for a ``root-never-held`` change.
 
-    Order matters only for the reason a reader sees; no condition can admit on
-    its own. The two checks that carry the weight are G3 (nothing ever verified
-    under the pinned key) and item 5 (the **incoming** seal is verified for real
-    by the **incoming** key) - a change that passes everything else but not those
-    is a file write dressed as an establishment.
+    This checks only what the two trees show: no prior surrender in the base,
+    no staged recovery signature, a surrender record naming the base anchor, an
+    incoming policy that names the trustees and is sealed by the incoming key.
+    It does **not** read history and does not decide G1-G3 - that is
+    :func:`change_harness.verify._establishment_verdict`'s job, and nothing
+    here may be mistaken for it. A change that passes here is *named*
+    ``ROOT_NEVER_HELD`` but never admitted; the caller sees the name and the
+    fact that it proves nothing on its own.
 
     A root/root-surrenders.json already in the base tree refuses this path
     outright. G1/G2 fail for the same change on the next attempt anyway (the new
@@ -1514,11 +1453,6 @@ def _never_held_verdict(
             "this deployment has already surrendered the keyless path; %s is "
             "present in the base tree and the path is not repeatable" % SURRENDERS,
             outgoing=base_fp, incoming=head_fp)
-
-    problem = _never_held_error(base, changed_set, never_held_evidence,
-                                root_evidence, base_fp=base_fp)
-    if problem:
-        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
     # A signature by a key that was never held is a contradiction, and a staged
     # one is evidence someone produced a root signature. G3 should already have
@@ -1550,13 +1484,12 @@ def _never_held_verdict(
     # to check, and unlike the keyless path there is no shape-only reading that
     # would leave the installed root proved by nobody - which is how a
     # deployment ends up pinning a key it cannot use.
-    if not verifier_supplied or outgoing_verifier_for is None:
-        return Verdict(
-            TAMPERING,
-            "installing a root the deployment never held needs its own seal "
-            "verified by the key being installed, and no verifier was supplied",
-            outgoing=base_fp, incoming=head_fp)
-
+    #
+    # There is deliberately no separate "no verifier was supplied" branch here:
+    # an absent verifier reaches ``_consistency_error`` and is refused by
+    # ``_seal_check`` with the reason that names the policy, which is the same
+    # decision stated once instead of twice. A branch above it would be a line
+    # no behavioural test can distinguish - and two places to keep in step.
     problem = _consistency_error(
         head, head_fp,
         require_seal=True,
@@ -1566,19 +1499,55 @@ def _never_held_verdict(
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
+    # Every tree-visible condition holds. The history facts (G1-G4) do not, and
+    # this function does not read git: it *names* the shape and leaves the walk
+    # - and the admission - to verify._establishment_verdict. Naming is not
+    # admitting: the Verdict returned here is never in ADMITTED, and the one
+    # field it carries is a boolean that says "this is that name".
     return Verdict(
         ROOT_NEVER_HELD,
-        "%s was introduced whole by %s and nothing verifies under it; installing %s"
-        % (base_fp[:17], (never_held_evidence.introduction_commit or "")[:12],
-           head_fp[:17]),
+        "the trees are shaped like a never-held establishment; the history "
+        "criteria (G1-G4) are decided by the walk in verify",
         outgoing=base_fp, incoming=head_fp,
-        extra={
-            "never_held": True,
-            "introduction_commit": never_held_evidence.introduction_commit,
-            "history_detail": never_held_evidence.detail,
-            "evidence_detail": (
-                root_evidence.detail if root_evidence else "none supplied"),
-        })
+        extra={"never_held": True})
+
+
+def never_held_verdict(
+    base: Path,
+    head: Path,
+    changed: Iterable[str],
+    owner: str | None,
+    authority: Callable[[str | None], bool | None] | None,
+    *,
+    outgoing_key: Path | None = None,
+    outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
+    root_evidence: "RootEvidence | None",
+) -> EstablishmentVerdict:
+    """Every condition the *trees* can settle for a ``root-never-held`` change.
+
+    One statement of the rule, in one place. ``classify_for_actor`` branches on
+    this kind for the same reason it branches on ``RETIREMENT_WITHOUT_KEY`` -
+    the owner must be established before the change is considered - so this
+    function does the owner gate itself and then calls
+    :func:`classify_for_actor`, which returns the (never admitting) name. The
+    walk in :mod:`verify` is the caller that decides the admission.
+
+    There is deliberately **no** parameter for the history, and no structure in
+    this package that carries one. An earlier design handed a summary in and
+    had the classifier compare its self-reported fields against the base tree;
+    those fields all describe the summary itself (``walked``,
+    ``introduced_whole``, an empty verified tuple), so any writer could produce
+    an admitting one without ever reading git. A guarding ``__post_init__`` does
+    not fix that: the constructor has no repository. The only sound arrangement
+    is that the code which decides "nothing verifies under this key" is the
+    code that ran the verifier, and that code lives in ``verify``.
+    """
+
+    return classify_for_actor(
+        base, head, changed, owner, authority,
+        outgoing_key=outgoing_key,
+        outgoing_verifier_for=outgoing_verifier_for,
+        root_evidence=root_evidence)
 
 
 def _declaration_error(

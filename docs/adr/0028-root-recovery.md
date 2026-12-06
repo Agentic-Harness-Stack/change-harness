@@ -173,6 +173,13 @@ three-state reader (`#593`), and it is collected - never granted - by
 `not-involved`. `authorized` refuses, because the key did sign. `unknowable`
 refuses too, and the next section is why.
 
+A third state exists where there is no *outgoing key to check at all* - the
+deployment pins a root whose private half never existed. It is not a recovery,
+and the keyless route above is closed to it for the same reason `unknowable`
+closes it: no ledger can testify about the period before it began. It is
+admitted on its own terms, `root-never-held`, and the section *A pinned root
+that was never held* below points there.
+
 ### The boundary of that evidence: a ledger cannot testify about its own absence
 
 A ledger begins when it begins. Events recorded before it existed were never
@@ -208,6 +215,12 @@ and record the earlier period as *unprovable* rather than as clean. Marking it
 unprovable is not a failure of the process - it is the accurate description, and
 it is the only one that stays true.
 
+"Re-establish the root" is not a synonym for "delete `root/` and start over":
+the base tree still pins the old fingerprint, so the deletion is `tampering`.
+The path that does exist is ADR 0029's `root-never-held` - the pinned identity
+was copied in and never held, which history can confirm and the classifier
+alone cannot. See *A pinned root that was never held* below.
+
 The practical rule for new deployments: **run the ceremony before the first
 merge that the harness enforces.** A root declared and activated at genesis
 gives the ledger a starting point that covers the deployment's whole governed
@@ -227,7 +240,7 @@ The admission rule is therefore stated once per state:
 
 | state | policy seal required at admission |
 |---|---|
-| genesis (base pins no root) | the incoming `trustees.yaml`,
+| genesis: a base that is genuinely rootless (nothing pinned at all) | the incoming `trustees.yaml`,
 `trustees.public.pem`, and the policy `root_fingerprint` must agree; a
 `*.bundle` that is present must be a real signature, but its absence is
 allowed |
@@ -258,8 +271,14 @@ classifier refuses the change unless a verifier built against the base
 root's `trustees.public.pem` accepts it. The owner's login is not consulted;
 a recovery that only the owner could push is not one the outgoing key signed.
 - A **genesis** has no outgoing key and therefore no signature to check. It
-is admitted on the actor's authority instead, established from a token
-against *this* repository.
+  is admitted on the actor's authority instead, established from a token
+  against *this* repository.
+
+This genesis rule is about a base that pins *nothing*. It does not cover a base
+that pins a key nobody ever held: there the outgoing identity exists as a
+declaration, and the distinguishing facts are the history of the tree rather
+than the tree itself. That is ADR 0029, and the next section states the
+boundary.
 
 So "recovery is a property of the trees" is true only because the trees carry
 the retiring root's signature. Before this was so, the seal was a string in a
@@ -275,6 +294,26 @@ not the credential a recovery rests on, for the same reason a genesis is not:
 anyone can generate a key and sign their own policy with it. The band between
 them is the retiring root's key, which only a deployment that held it can
 use.
+
+### A pinned root that was never held
+
+The two states above are both about a key that exists somewhere. There is a
+third, and this ADR's genesis rule does not cover it because the base tree is
+not empty: the deployment pins a root whose private half was never generated.
+The public key was copied in, the policy was committed beside it, and no
+signature ever came from it.
+
+This is not genesis. Genesis is "the base pins no root"; this base pins one.
+It is not a recovery either: there is no outgoing key to sign anything, and
+the keyless route needs a ledger that covers the deployment's whole governed
+life, which a deployment in this position does not have (ADR 0028:196-204).
+
+The decision is ADR 0029. What matters here is the boundary: genesis is about
+an **empty** base, and it is admitted on the owner's authority alone. The state
+where an identity is present but was never held is decided on its **history** -
+one introduction commit, the identity added whole into a rootless parent, and
+nothing under it verifying under the pinned key - which only a repository can
+answer. The classifier sees trees and names the case; it never admits it.
 
 ### The retiring key is derived from the base tree, never named by the caller
 
@@ -372,6 +411,7 @@ make it a custodian of every deployment's key material.
 
 - [ADR 0007: The root of trust belongs to each deployment](0007-root-is-per-deployment.md)
 - [ADR 0013: The C0 approval path](0013-c0-change-approval-path.md)
+- [ADR 0029: Installing a first root on a deployment that never held one](0029-genesis-for-a-deployment-that-never-had-a-root.md)
 - [C0, embedded root, and trusted gate](../design/c0-and-root.md)
 - [Root key ceremony (T0)](../design/root-ceremony.md)
 - [Consumer root onboarding](../operations/consumer-root.md)

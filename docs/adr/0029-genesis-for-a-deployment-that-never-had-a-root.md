@@ -395,19 +395,22 @@ G1/G2 (history shape), which is weaker.
 
 ## Implementation shape (for the PR that follows)
 
-No code is written here. The change is:
+The change, as implemented:
 
 ```
 root_establishment.py
  ROOT_NEVER_HELD = "root-never-held" new kind, not in ADMITTED
  classify() inside the "a root is pinned / a different key" retirement
- branch, before the keyless-recovery test at :1078: if the
- declaration's kind is root-never-held, evaluate G1-G4 and
- return ROOT_NEVER_HELD (never admit here)
+ branch: if the declaration's kind is root-never-held, evaluate every
+ condition the two *trees* show and return ROOT_NEVER_HELD - never admit
  classify_for_actor() treat ROOT_NEVER_HELD like RETIREMENT_WITHOUT_KEY for the
- owner check (the branch at :350 is a tuple, so the new kind
- must be added there); additionally require no prior surrender
- entry, and add the surrender check to the keyless branch
+ owner check; additionally require no prior surrender entry, and add the
+ surrender check to the keyless branch
+ never_held_verdict() the tree-only entry point: the same classification
+ with the owner gate, still never admitting. extra carries
+ {"never_held": True} and nothing else
+ EstablishmentVerdict.admitted_never_held() the only way a ROOT_NEVER_HELD
+ verdict admits; refuses any other kind, called only by verify
  ESTABLISHMENT_PATHS += "root/root-surrenders.json"
  _stray_recovery_signature does NOT refuse root/recovery.sig on a
  change that retires something, and _declares_retirement counts a
@@ -415,18 +418,50 @@ root_establishment.py
  Narrow the exemption to declared kinds other than root-never-held,
  and pin it with a test.
 verify.py
- _root_evidence_for unchanged; this path does not consult the ledger for admission
- (G4 is a refusal condition, not a proof condition)
+ _root_evidence_for unchanged; this path does not consult the ledger for
+ admission (G4 is a refusal condition, not a proof condition)
+ _establishment_verdict: a change that declares root-never-held routes to
+ _never_held_admission instead of classify_for_actor
+ _never_held_admission: tree checks -> walk -> G4, and builds the admitting
+ verdict from what the walk observed
+ _walk_never_held: G1/G2/G3 against the base checkout, returning a private
+ _WalkOutcome - a conclusion or a refusal, never a summary a caller can fill in
 ```
 
-The G1–G4 history walk needs git, which `classify` does not currently take. This
-is the one structural cost of this ADR and the reason it is Proposed rather than
-Accepted: the classifier must either accept a prepared history summary (an
-argument like `outgoing_verifier_for`, computed by the caller from the base ref)
-or the check moves to a caller that already has the repository. The first is
-preferred because it keeps `classify` pure, and because ADR 0028:280-292 already
-established the rule that caller-supplied keys are cross-checked rather than
-trusted — the same discipline applies to caller-supplied history.
+**Where G1–G4 runs, and why not the first option in the open questions.**
+Open question 2 offered two answers: a prepared history summary passed to
+`classify`, or the check moves to a caller with the repository. This ADR chose
+the first, on the argument that a caller-supplied history would be
+cross-checked "the same way `outgoing_key` is".
+
+That argument does not hold, and the implementation found out why. `outgoing_key`
+is cross-checked against something the classifier can read: the base tree's PEM,
+whose digest it compares. A history summary has no such counterpart. Its fields -
+`walked`, `introduced_whole`, the empty verified tuple - are all things the
+summary says about *itself*, and `classify` reads no git, so a crafted summary
+(`introduction_commit="0"*40`, `walked=True`, no verified artifacts) was
+indistinguishable from a real walk. A guard on the dataclass cannot fix it
+either: the constructor has no repository, so it cannot tell a real introduction
+commit from forty zeros.
+
+So the check moved to the caller, which is the second option. Nothing in
+`root_establishment` accepts a claim about history, and no structure in the
+package carries one. The code that decides "nothing verifies under this key" is
+the code that ran the verifier, which is the only arrangement in which that
+sentence is evidence rather than assertion.
+
+**G3 fails closed on shapes it cannot read** (item F of the implementing task):
+every file under `root/` that is not a declaration is treated as a possible
+signature, and one this walk cannot parse refuses rather than being skipped. A
+ceremony's custom format (`.asc`, `.p7s`, `.gpg`, `backup-key.pem.signature`)
+therefore refuses instead of hiding. Declarations (`.json`, `.pem`, `.yaml`,
+`.lock`, `.md`) are listed as such and are not treated as signatures.
+
+**G2 is stricter than this ADR's six-file list** (item H): a first parent that
+carries *any* file under `root/` refuses, not only one of the six identity
+files. A rootless tree carries none, so a `README.md` in the parent is the same
+signal one step quieter. This is a known, intentional narrowing and is recorded
+here rather than left implicit in the code.
 
 ## Consequences
 
