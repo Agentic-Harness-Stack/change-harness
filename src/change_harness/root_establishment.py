@@ -72,6 +72,12 @@ RECOVERY_SIGNATURE = "root/recovery.sig"
 #: Envelope schema for that sidecar (a change-harness root-signature bundle).
 RECOVERY_SIGNATURE_SCHEMA = root_sign.ROOT_SIGNATURE_SCHEMA
 
+#: ADR 0029: the permanent record of a `root-never-held` admission. It lives in
+#: `root/` so that every write is C0, and it is append-only: an entry may be
+#: added, never removed or edited.
+SURRENDERS = "root/root-surrenders.json"
+SURRENDERS_SCHEMA = "change-harness/root-surrenders/v0.1"
+
 #: The only paths an establishment pull request may touch. Anything else is an
 #: ordinary C0 change again and needs an ordinary approval.
 ESTABLISHMENT_PATHS = frozenset({
@@ -84,6 +90,7 @@ ESTABLISHMENT_PATHS = frozenset({
     "root/gates.lock",
     "root/recovery.json",
     RECOVERY_SIGNATURE,
+    SURRENDERS,
 })
 
 #: Both layouts name the root in their signed policy; only the file differs.
@@ -154,6 +161,34 @@ NO_OP = "no-op"
 #: can only name this case. EstablishmentVerdict admits it when, and only when, both
 #: gates in classify_for_actor have passed.
 RETIREMENT_WITHOUT_KEY = "retirement-without-key"
+
+#: ADR 0029: the deployment pins a root it never held a key for - the public
+#: half was copied in, the private half never existed. It is narrower than
+#: genesis (nothing is pinned there) and narrower than a keyless retirement
+#: (whose outgoing key may have existed and signed).
+#:
+#: Its justification is that the outgoing identity is a declaration with no
+#: operation behind it, and that this is checkable from anchored history:
+#:
+#:   G1  the pinned identity has exactly one introduction commit
+#:   G2  that commit added the whole sealed identity to a tree with no root
+#:   G3  nothing from that commit to the base verifies under the pinned key
+#:   G4  the ledger does not say the pinned key authorized anything
+#:
+#: G1-G3 are a git history walk, which ``classify`` does not perform. The
+#: caller prepares a :class:`RootNeverHeldEvidence` from the base ref and this
+#: module cross-checks it against the base tree rather than trusting it, the
+#: same discipline ``outgoing_key`` gets (ADR 0028:280-292). Absent from
+#: ADMITTED for the same reason as ``RETIREMENT_WITHOUT_KEY``: ``classify`` has
+#: no actor, and :func:`classify_for_actor` admits it only on the owner's
+#: authority plus no prior surrender.
+ROOT_NEVER_HELD = "root-never-held"
+
+#: The value `root/recovery.json` carries as ``kind`` for this path. Deliberately
+#: different from the classification name nowhere - one string, so the ledger,
+#: the permit and `git log root/recovery.json` cannot disagree about which of
+#: the three admissions happened.
+ROOT_NEVER_HELD_KIND = ROOT_NEVER_HELD
 
 ADMITTED = frozenset({GENESIS, RECOVERY, NO_OP})
 
@@ -288,6 +323,63 @@ def _epoch_of(tree: Path) -> int | None:
 OWNER_NOT_ESTABLISHED = "not-owner"
 
 
+@dataclass(frozen=True)
+class RootNeverHeldEvidence:
+    """A caller's summary of the G1-G3 history walk, cross-checked by us.
+
+    The caller has the repository and the base ref; ``classify`` does not. Every
+    field here is therefore *untrusted* input until :func:`_never_held_error`
+    has compared it with the base tree. What can be checked here is:
+
+    * ``pinned_key_fingerprint`` equals the key the base tree pins. A summary
+      about some other key is refused, not merely ignored - an attacker who
+      saw this field would otherwise point G3 at a key nobody used.
+    * ``verified_under_pinned_key`` is non-empty and ``introduction_commit`` is
+      set. The walk either produced those facts or it abstained; an empty walk
+      result is not proof of absence.
+
+    What *cannot* be checked here is the walk itself. That asymmetry is why the
+    classification is not in ``ADMITTED``: no single object the pull request
+    can write decides this, only an owner plus a walk over history the pull
+    request cannot rewrite invisibly.
+    """
+
+    #: The key the G3 walk verified against, as the caller found it pinned.
+    pinned_key_fingerprint: str | None = None
+    #: G1: the single commit that introduced the pinned identity, or ``None``.
+    introduction_commit: str | None = None
+    #: G2: the introduction commit added this identity whole, already sealed, to
+    #: a first parent that carried no root.
+    introduced_whole: bool = False
+    #: G2: what the introduction commit added, for the one direction of G2 that
+    #: can be cross-checked here (a file the base still carries was not added).
+    introduction_paths: tuple[str, ...] = ()
+    #: G3: refs whose artifacts verified under the pinned key. Empty with a
+    #: complete walk is the fact; an incomplete walk is ``walked=False``.
+    verified_under_pinned_key: tuple[str, ...] = ()
+    #: Did the walk run to the base ref at all? ``False`` refuses: a walk that
+    #: stopped early finds no signature anywhere for the trivial reason that it
+    #: did not look.
+    walked: bool = False
+    #: Human-readable note for the verdict's reasons.
+    detail: str = ""
+
+    @classmethod
+    def absent(cls, detail: str = "no history walk was supplied") -> "RootNeverHeldEvidence":
+        """Nothing was walked. Reads as a refusal, never as "nothing found"."""
+
+        return cls(walked=False, detail=detail)
+
+    @property
+    def proves_never_held(self) -> bool:
+        return bool(
+            self.walked
+            and self.introduction_commit
+            and self.introduced_whole
+            and not self.verified_under_pinned_key
+        )
+
+
 @dataclass
 class EstablishmentVerdict(Verdict):
     """A :class:`Verdict` that also says whether the actor was corroborated.
@@ -306,9 +398,14 @@ class EstablishmentVerdict(Verdict):
     #: Kept out of ``ADMITTED`` so that classify() - which has neither - cannot admit.
     keyless_admission: bool = False
 
+    #: Set only by classify_for_actor for :data:`ROOT_NEVER_HELD`, on the same
+    #: terms: owner confirmed, no prior surrender, and a prepared history summary
+    #: this module cross-checked against the base tree.
+    never_held_admission: bool = False
+
     @property
     def admitted(self) -> bool:
-        if self.keyless_admission:
+        if self.keyless_admission or self.never_held_admission:
             return True
         return super().admitted
 
@@ -323,6 +420,7 @@ def classify_for_actor(
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
     root_evidence: "RootEvidence | None",
+    never_held_evidence: "RootNeverHeldEvidence | None" = None,
 ) -> EstablishmentVerdict:
     """`classify`, with the actor's authority consulted for a genesis.
 
@@ -346,8 +444,9 @@ def classify_for_actor(
     verdict = classify(base, head, changed,
                        outgoing_key=outgoing_key,
                        outgoing_verifier_for=outgoing_verifier_for,
-                       root_evidence=root_evidence)
-    if verdict.kind not in (GENESIS, RETIREMENT_WITHOUT_KEY):
+                       root_evidence=root_evidence,
+                       never_held_evidence=never_held_evidence)
+    if verdict.kind not in (GENESIS, RETIREMENT_WITHOUT_KEY, ROOT_NEVER_HELD):
         return EstablishmentVerdict(**verdict.as_kwargs())
 
     if not owner or authority is None:
@@ -370,6 +469,17 @@ def classify_for_actor(
             incoming=verdict.incoming, owner=owner)
 
     if verdict.kind == RETIREMENT_WITHOUT_KEY:
+        # ADR 0029 Q5 mechanism 3: the surrender is the price, and a record with
+        # no effect is not a price. A deployment that has declared its previous
+        # root was never held may not later take the keyless route on a ledger
+        # that happens to cover a *later* root.
+        if _has_surrendered_for(base, _base_fingerprint(base)):
+            return EstablishmentVerdict(
+                TAMPERING,
+                "this deployment surrendered the keyless path when it declared its "
+                "previous root was never held (%s); that surrender is permanent"
+                % SURRENDERS,
+                outgoing=verdict.outgoing, incoming=verdict.incoming, owner=owner)
         # Ownership is necessary and not sufficient. Without evidence that the
         # outgoing root never authorized anything, this shape is what an attacker
         # with write access produces.
@@ -385,10 +495,29 @@ def classify_for_actor(
             incoming=verdict.incoming, extra=verdict.extra, owner=owner,
             owner_verified=True, keyless_admission=True)
 
+    if verdict.kind == ROOT_NEVER_HELD:
+        # ``classify`` has already cross-checked the history summary, refused a
+        # prior surrender and verified the incoming seal. What is left is the
+        # part only an actor can supply: the owner. No ledger evidence is read
+        # for admission - G4 only ever refuses - because the ledger did not
+        # exist when this identity was declared, and reading its silence as
+        # proof is the collapse ADR 0028:196-204 exists to stop.
+        return EstablishmentVerdict(
+            verdict.kind, verdict.reason, outgoing=verdict.outgoing,
+            incoming=verdict.incoming, extra=verdict.extra, owner=owner,
+            owner_verified=True, never_held_admission=True)
+
     return EstablishmentVerdict(
         verdict.kind, verdict.reason, outgoing=verdict.outgoing,
         incoming=verdict.incoming, extra=verdict.extra, owner=owner,
         owner_verified=True)
+
+
+def _base_fingerprint(tree: Path) -> str | None:
+    """The root a tree pins, read through the anchor the classifier uses."""
+
+    fingerprint, _policy, _sealed = anchor_of(tree)
+    return fingerprint
 
 
 def anchor_of(tree: Path) -> tuple[str | None, Path | None, bool]:
@@ -526,6 +655,29 @@ def _sigstore_parts(envelope: dict[str, Any]) -> tuple[str, bytes, bytes] | tupl
             except (binascii.Error, ValueError):
                 return None, None, None
     return signature.strip(), digest, envelope_payload
+
+
+def _bundle_signature(bundle: Path) -> str | None:
+    """The signature string a policy bundle carries, or ``None``.
+
+    The digest the bundle claims to have signed is not consulted here: G3 asks
+    whether *any* signature verifies under the pinned key, and a bundle that
+    names different content is a separate refusal the classifier already makes
+    (:func:`_seal_status`). What this returns is only a string to show a
+    verifier.
+    """
+
+    envelope = _read_json(bundle)
+    if envelope is None:
+        return None
+    if isinstance(envelope.get("schema"), str) or isinstance(
+            envelope.get("signature"), str):
+        try:
+            return root_sign.parse_bundle(envelope)["signature"]
+        except root_sign.RootSignError:
+            return None
+    signature, _digest, _inline = _sigstore_parts(envelope)
+    return signature
 
 
 def _seal_status(tree: Path, policy: Path) -> tuple[bool, str, SealProof | None]:
@@ -763,7 +915,21 @@ def _stray_recovery_signature(base: Path, head: Path, changed: set[str]) -> str 
     if not (head / RECOVERY_SIGNATURE).is_file() and not (base / RECOVERY_SIGNATURE).is_file():
         return None
     if RECOVERY_SIGNATURE in changed and _declares_retirement(base, head):
-        return None
+        # ADR 0029: the exemption is for a *retirement*, which is checked against
+        # the outgoing root's signature. A `root-never-held` change also changes
+        # the pin, so this test alone returns None for it - and a recovery.sig on
+        # that path is exactly evidence someone produced a signature with the key
+        # it claims was never held. Refuse it here rather than relying on the
+        # never-held branch: a change staged this way should not reach there.
+        #
+        # Only the head-side declaration can narrow the exemption. Reading the
+        # base's recovery.json would let an attacker put recovery.sig in a change
+        # that declares no retirement at all, and hide behind the previous
+        # declaration.
+        if _declared_kind(head) != ROOT_NEVER_HELD_KIND:
+            return None
+        return ("%s is present on a change that declares the pinned key was "
+                "never held, so there was never a key to sign it" % RECOVERY_SIGNATURE)
     if RECOVERY_SIGNATURE in changed and _read_json(head / "root" / "recovery.json") is None:
         # Nothing is retiring, and nothing is declared. A signature with no
         # commitment is a pre-staged credential; refusing now keeps it from
@@ -772,6 +938,16 @@ def _stray_recovery_signature(base: Path, head: Path, changed: set[str]) -> str 
                 "there is nothing for it to prove" % RECOVERY_SIGNATURE)
     return ("%s is present but no root retirement is being declared, so there is "
             "nothing for it to prove" % RECOVERY_SIGNATURE)
+
+
+def _declared_kind(tree: Path) -> str | None:
+    """The ``kind`` a tree's recovery.json declares, or ``None``."""
+
+    declaration = _read_json(tree / "root" / "recovery.json")
+    if declaration is None:
+        return None
+    kind = declaration.get("kind")
+    return kind if isinstance(kind, str) else None
 
 
 def _declares_retirement(base: Path, head: Path) -> bool:
@@ -898,6 +1074,7 @@ def classify(
     outgoing_key: Path | None = None,
     outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
     root_evidence: "RootEvidence | None",
+    never_held_evidence: "RootNeverHeldEvidence | None" = None,
 ) -> Verdict:
     """Decide whether ``head`` is a permitted root establishment over ``base``.
 
@@ -920,6 +1097,12 @@ def classify(
     Either input may be absent, and then a recovery is refused rather than
     admitted on a string in a JSON file. Genesis never reads them, so an
     unverifiable first ceremony is still a first ceremony.
+
+    ADR 0029 adds one more input, ``never_held_evidence``: a prepared G1-G3
+    history summary. It is cross-checked against ``base`` (see
+    :func:`_never_held_error`) and never admitted here - this function has no
+    actor, and admitting on history alone would let a caller decide. It never
+    changes the answer for any other kind of change.
     """
 
     changed_set = _changed_set(changed)
@@ -932,6 +1115,14 @@ def classify(
 
     base_fp, base_policy_path, base_sealed = anchor_of(base)
     declaration = _read_json(head / "root" / "recovery.json")
+
+    # ADR 0029: a permanent surrender is not a fact any later change may erase.
+    # Read both sides: a removal is visible only as the disagreement between
+    # them, the same rule the whole module is built on.
+    surrender_error = _surrender_appendix_error(base, head)
+    if surrender_error:
+        return Verdict(TAMPERING, surrender_error,
+                       outgoing=base_fp, incoming=_trustees_fingerprint(head))
 
     stray = _stray_recovery_signature(base, head, changed_set)
     if stray:
@@ -998,6 +1189,22 @@ def classify(
     problem = _declaration_error(declaration, base_fp, head_fp)
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    # ADR 0029: the deployment declares the root it pins was never held. This is
+    # evaluated before the recovery checks because the shape is the opposite of
+    # a recovery's: there is no outgoing signature to find, and the incoming key
+    # is the only cryptography in the change, so its seal must be verified for
+    # real.
+    if declaration.get("kind") == ROOT_NEVER_HELD_KIND:
+        return _never_held_verdict(
+            base, head, changed_set, declaration,
+            base_fp=base_fp, head_fp=head_fp,
+            never_held_evidence=never_held_evidence,
+            root_evidence=root_evidence,
+            outgoing_key=outgoing_key,
+            outgoing_verifier_for=outgoing_verifier_for,
+            verifier_supplied=outgoing_verifier_for is not None,
+        )
 
     # A compromised root is not just a root that changed: it is a root whose old
     # authority must stop working. ADR 0028:107-110 says such a recovery revokes
@@ -1103,6 +1310,268 @@ def classify(
                    outgoing=base_fp, incoming=head_fp)
 
 
+def _surrender_appendix_error(base: Path, head: Path) -> str | None:
+    """Is the surrender record being shrunk instead of appended to?
+
+    ADR 0029 Q5: ``root/root-surrenders.json`` is additive only. An entry may
+    be appended, never removed or edited, because the surrender *is* the cost
+    that makes this path once-only. A change that removes or rewrites an entry
+    is tampering - and the only way to see the removal is to read both sides.
+
+    An unparseable file is refused rather than treated as empty: "nobody
+    surrendered" and "the record cannot be read" must not be the same answer.
+    """
+
+    base_path = base / "root" / "root-surrenders.json"
+    head_path = head / "root" / "root-surrenders.json"
+    if not base_path.is_file():
+        return None
+    declared = _read_json(base_path)
+    if declared is None:
+        return ("the base tree's %s is unreadable, so the record of what was "
+                "surrendered cannot be checked" % SURRENDERS)
+    if not head_path.is_file():
+        return ("%s is removed; a surrender is permanent and the record of it "
+                "may not be deleted" % SURRENDERS)
+    current = _read_json(head_path)
+    if current is None:
+        return "%s is unreadable in the change" % SURRENDERS
+    kept = _surrender_entries(declared)
+    now = _surrender_entries(current)
+    remaining = list(now)
+    for entry in kept:
+        try:
+            remaining.remove(entry)
+        except ValueError:
+            return ("%s loses the entry for %s; a surrender may be added to, "
+                    "never removed or rewritten"
+                    % (SURRENDERS, str(entry.get("fingerprint"))[:17]))
+    return None
+
+
+def _surrender_entries(document: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The entries a surrender record carries, however deep they are nested.
+
+    The documented shape is one ``surrender`` object at the top level. A second
+    admission cannot overwrite that object, so appending necessarily nests the
+    next one under ``previous``; this reader accepts either depth and refuses
+    nothing on shape alone. Whether the *contract* is met is the caller's
+    business (see :func:`_never_held_surrender_error`).
+    """
+
+    entries: list[dict[str, Any]] = []
+    node = document
+    while isinstance(node, dict):
+        entry = node.get("surrender")
+        if isinstance(entry, dict):
+            entries.append(entry)
+            node = entry.get("previous")
+        else:
+            break
+    return entries
+
+
+def _has_surrendered_for(tree: Path, fingerprint: str | None) -> bool:
+    """Does ``tree``'s surrender record name ``fingerprint`` anywhere?"""
+
+    document = _read_json(tree / "root" / "root-surrenders.json")
+    if document is None:
+        return False
+    wanted = _normalise(fingerprint)
+    if wanted is None:
+        return False
+    return any(_normalise(entry.get("fingerprint")) == wanted
+               for entry in _surrender_entries(document))
+
+
+def _never_held_surrender_error(head: Path, base_fp: str) -> str | None:
+    """Is the change's surrender record the one ADR 0029 Q5 describes?
+
+    It must declare the base anchor as surrendered, and it must be a record
+    this module can read back later - otherwise a later change inherits nothing
+    and the path becomes repeatable.
+    """
+
+    document = _read_json(head / "root" / "root-surrenders.json")
+    if document is None:
+        return ("a deployment that pins a root it never held must surrender the "
+                "keyless path in %s, and none is supplied" % SURRENDERS)
+    if document.get("schema") != SURRENDERS_SCHEMA:
+        return ("%s has the wrong schema: %r"
+                % (SURRENDERS, document.get("schema")))
+    entries = _surrender_entries(document)
+    if not entries:
+        return "%s carries no surrender entry" % SURRENDERS
+    entry = entries[0]
+    if entry.get("kind") != ROOT_NEVER_HELD_KIND:
+        return ("%s surrenders kind %r, not %r"
+                % (SURRENDERS, entry.get("kind"), ROOT_NEVER_HELD_KIND))
+    if _normalise(entry.get("fingerprint")) != base_fp:
+        return ("%s surrenders %s, but the base tree pins %s"
+                % (SURRENDERS, str(_normalise(entry.get("fingerprint")))[:17],
+                   base_fp[:17]))
+    if not entry.get("surrender"):
+        return "%s says nothing was surrendered" % SURRENDERS
+    return None
+
+
+def _never_held_error(
+    base: Path,
+    changed_set: set[str],
+    evidence: "RootNeverHeldEvidence | None",
+    root_evidence: "RootEvidence | None",
+    *,
+    base_fp: str,
+) -> str | None:
+    """Why the G1-G4 history facts do not hold, or ``None``.
+
+    G1-G3 arrive as a summary the caller walked out of git. They are not
+    trusted: the first question is whether the summary is even about the key the
+    base tree pins, because a summary about some other key would ask G3 the
+    wrong question and get a true answer that means nothing. G4 is the ledger
+    refusal, and it is the one condition the pull request can never satisfy by
+    being silent: ``authorized`` refuses regardless of what the walk found.
+    """
+
+    if evidence is None:
+        return ("this change declares the pinned root was never held, which "
+                "takes a walk of anchored history; none was supplied")
+    pinned = _normalise(evidence.pinned_key_fingerprint)
+    if pinned != base_fp:
+        return ("the history summary is about the key %s, but the base tree "
+                "pins %s; G3 must be answered for the pinned key"
+                % (str(pinned)[:17], base_fp[:17]))
+    if not evidence.walked:
+        return ("the history walk did not complete; %s"
+                % (evidence.detail or "a walk that stopped early proves nothing"))
+    if not evidence.introduction_commit:
+        return ("G1: no single commit introduces the pinned identity, so it "
+                "cannot be said to have arrived at any one point")
+    if not evidence.introduced_whole:
+        return ("G2: the introduction %s did not add the identity whole and "
+                "sealed to a tree that had no root"
+                % evidence.introduction_commit[:12])
+    introduced = {_changed_set(evidence.introduction_paths)}
+    added = set().union(*introduced) if introduced else set()
+    for name in ANCHOR_FILES + ("root/trustees.yaml", "root/trustees.public.pem"):
+        if name in added:
+            continue
+        if (base / name).is_file():
+            return ("G2: the introduction %s did not add %s, which the base "
+                    "tree carries; the identity was not introduced in one step"
+                    % (evidence.introduction_commit[:12], name))
+    if evidence.verified_under_pinned_key:
+        return ("G3: %s verif%s under the pinned key, so that key existed"
+                % (", ".join(sorted(evidence.verified_under_pinned_key)[:3]),
+                   "ies" if len(evidence.verified_under_pinned_key) == 1 else "y"))
+    if root_evidence is not None and root_evidence.verdict == "authorized":
+        return ("G4: the ledger says the pinned key authorized something; %s"
+                % (root_evidence.detail or "the history walk cannot overrule it"))
+    return None
+
+
+def _never_held_verdict(
+    base: Path,
+    head: Path,
+    changed_set: set[str],
+    declaration: dict[str, Any],
+    *,
+    base_fp: str,
+    head_fp: str,
+    never_held_evidence: "RootNeverHeldEvidence | None",
+    root_evidence: "RootEvidence | None",
+    outgoing_key: Path | None,
+    outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None,
+    verifier_supplied: bool,
+) -> Verdict:
+    """ADR 0029's admission conditions, every one of which must hold.
+
+    Order matters only for the reason a reader sees; no condition can admit on
+    its own. The two checks that carry the weight are G3 (nothing ever verified
+    under the pinned key) and item 5 (the **incoming** seal is verified for real
+    by the **incoming** key) - a change that passes everything else but not those
+    is a file write dressed as an establishment.
+
+    A root/root-surrenders.json already in the base tree refuses this path
+    outright. G1/G2 fail for the same change on the next attempt anyway (the new
+    identity's introduction commit's parent does contain a root), but saying so
+    here means the refusal names the reason instead of arriving as a shape
+    mismatch.
+    """
+
+    if _read_json(base / "root" / "root-surrenders.json") is not None:
+        return Verdict(
+            TAMPERING,
+            "this deployment has already surrendered the keyless path; %s is "
+            "present in the base tree and the path is not repeatable" % SURRENDERS,
+            outgoing=base_fp, incoming=head_fp)
+
+    problem = _never_held_error(base, changed_set, never_held_evidence,
+                                root_evidence, base_fp=base_fp)
+    if problem:
+        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    # A signature by a key that was never held is a contradiction, and a staged
+    # one is evidence someone produced a root signature. G3 should already have
+    # found it; this refuses it even when the walk was pointed elsewhere.
+    if RECOVERY_SIGNATURE in changed_set or (head / RECOVERY_SIGNATURE).is_file():
+        return Verdict(
+            TAMPERING,
+            "%s is present on a change that declares the pinned key was never "
+            "held; a signature by that key would contradict the declaration"
+            % RECOVERY_SIGNATURE,
+            outgoing=base_fp, incoming=head_fp)
+
+    problem = _never_held_surrender_error(head, base_fp)
+    if problem:
+        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    new_fp, _, new_sealed = anchor_of(head)
+    if not new_sealed:
+        return Verdict(TAMPERING, "the installed policy is not sealed",
+                       outgoing=base_fp, incoming=head_fp)
+    if new_fp != head_fp:
+        return Verdict(TAMPERING,
+                       "the policy names %s while trustees.yaml names %s"
+                       % (str(new_fp)[:17], head_fp[:17]),
+                       outgoing=base_fp, incoming=head_fp)
+
+    # The only cryptography in the change, and it must be a real verification
+    # against the key being installed. Unlike a recovery, no outgoing key exists
+    # to check, and unlike the keyless path there is no shape-only reading that
+    # would leave the installed root proved by nobody - which is how a
+    # deployment ends up pinning a key it cannot use.
+    if not verifier_supplied or outgoing_verifier_for is None:
+        return Verdict(
+            TAMPERING,
+            "installing a root the deployment never held needs its own seal "
+            "verified by the key being installed, and no verifier was supplied",
+            outgoing=base_fp, incoming=head_fp)
+
+    problem = _consistency_error(
+        head, head_fp,
+        require_seal=True,
+        verify_seal=True,
+        trusted_key=head / "root" / "trustees.public.pem",
+        verifier_for=outgoing_verifier_for)
+    if problem:
+        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    return Verdict(
+        ROOT_NEVER_HELD,
+        "%s was introduced whole by %s and nothing verifies under it; installing %s"
+        % (base_fp[:17], (never_held_evidence.introduction_commit or "")[:12],
+           head_fp[:17]),
+        outgoing=base_fp, incoming=head_fp,
+        extra={
+            "never_held": True,
+            "introduction_commit": never_held_evidence.introduction_commit,
+            "history_detail": never_held_evidence.detail,
+            "evidence_detail": (
+                root_evidence.detail if root_evidence else "none supplied"),
+        })
+
+
 def _declaration_error(
     declaration: dict[str, Any],
     base_fp: str,
@@ -1112,8 +1581,9 @@ def _declaration_error(
 
     if declaration.get("schema") != RECOVERY_SCHEMA:
         return "root/recovery.json has the wrong schema: %r" % declaration.get("schema")
-    if declaration.get("kind") not in ("lost-key", "compromised"):
-        return "root/recovery.json kind must be lost-key or compromised"
+    if declaration.get("kind") not in ("lost-key", "compromised", ROOT_NEVER_HELD_KIND):
+        return ("root/recovery.json kind must be lost-key, compromised or %s"
+                % ROOT_NEVER_HELD_KIND)
 
     outgoing = declaration.get("outgoing")
     incoming = declaration.get("incoming")

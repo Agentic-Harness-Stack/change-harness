@@ -401,6 +401,7 @@ def _establishment_verdict(
     root_cosign_verifier: Any = None,
     root_public_key_digest: str | None = None,
     root_public_key: Path | None = None,
+    never_held_evidence: Any = None,
 ) -> "root_establishment.Verdict":
     """Ask the establishment classifier, declining to judge when it cannot.
 
@@ -449,7 +450,8 @@ def _establishment_verdict(
         Path(base_tree), Path(head_tree), changed_paths, owner, authority,
         outgoing_key=root_establishment.outgoing_root_key(Path(base_tree)),
         outgoing_verifier_for=outgoing_verifier_for,
-        root_evidence=root_evidence)
+        root_evidence=root_evidence,
+        never_held_evidence=never_held_evidence)
 
 
 def _root_evidence_for(
@@ -502,6 +504,209 @@ def _root_evidence_for(
             "the ledger chain does not verify (%d errors)" % len(chain_errors))
     return root_establishment.RootEvidence(
         verdict, "ledger: root_authorization(%r) = %s" % (key_id, verdict))
+
+
+def _never_held_evidence_for(
+    base_tree: Path,
+    head_tree: Path,
+    changed: list[str],
+) -> Any:
+    """The G1-G3 history summary ADR 0029 asks the caller to prepare.
+
+    Returns ``None`` for every change that is not declaring
+    ``kind: root-never-held``, so the classifier's other paths are untouched and
+    no ordinary C0 change pays for a history walk.
+
+    The walk is read from ``base_tree`` - a checkout of the **base** ref, whose
+    history the pull request cannot rewrite invisibly - never from the head.
+    Anything that fails (no repository, git unavailable, no introduction commit)
+    comes back as :meth:`RootNeverHeldEvidence.absent`, which refuses. Absence of
+    an input must never become an admission.
+
+    ADR 0029's open question 2 is answered here: this module keeps
+    ``classify`` pure of git by preparing the summary, and the classifier
+    cross-checks the summary against the base tree rather than trusting it.
+    """
+
+    from . import root_establishment
+
+    head_declaration = head_tree / "root" / "recovery.json"
+    if not head_declaration.is_file():
+        return None
+    try:
+        document = json.loads(head_declaration.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(document, dict):
+        return None
+    if document.get("kind") != root_establishment.ROOT_NEVER_HELD_KIND:
+        return None
+
+    base = Path(base_tree)
+    base_fp, _policy, _sealed = root_establishment.anchor_of(base)
+    if base_fp is None:
+        return root_establishment.RootNeverHeldEvidence.absent(
+            "the base tree pins no root, so there is no identity to ask about")
+    try:
+        return _walk_never_held(base, base_fp)
+    except Exception as exc:  # noqa: BLE001 - git is an external process; fail closed
+        return root_establishment.RootNeverHeldEvidence.absent(
+            "the history walk could not run: %s" % (exc,))
+
+
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=False, capture_output=True, text=True, encoding="utf-8",
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "git %s failed" % (args[0],))
+    return result.stdout
+
+
+def _walk_never_held(base: Path, base_fp: str) -> Any:
+    """G1, G2 and G3, read out of the base checkout's own history.
+
+    G1  exactly one commit on HEAD's ancestry introduced the pinned identity.
+        The files are asked about one at a time: a tree that swaps layouts (a
+        lightweight policy replaced by a full one) has no single introduction and
+        must refuse, and ``--follow`` would hide the swap behind a rename.
+
+        The declared identity files count only when the base tree still carries
+        them, so this repository's own adoption - which added ``trust-policy.json``
+        in one commit and the signed policy and the root in the next - can be
+        added to later without the criterion silently moving to the wrong commit.
+
+    G2  that commit's first parent carried none of the identity files and the
+        commit added all of them: the git-readable shape of "copied in", as
+        distinct from a ceremony that writes a policy and adds a bundle after a
+        signing step. ADR 0029 open question 1 is answered with this test and
+        `tests/test_root_never_held.py`, which pins the shape a ceremony produces
+        and refuses it.
+
+    G3  every root artifact from that commit to the base ref is verified against
+        the pinned public key. Today's artifacts are two: the anchor policy's
+        bundle and ``root/recovery.sig``. Root-approval artifacts are not covered
+        yet and that is recorded as a limitation rather than guessed at.
+    """
+
+    from . import root_establishment, root_sign
+
+    identity = {
+        "root/trustees.yaml",
+        "root/trustees.public.pem",
+        "root/lightweight-policy.json",
+        "root/lightweight-policy.bundle",
+        "root/trust-policy.json",
+        "root/trust-policy.bundle",
+        "root/gates.lock",
+    }
+    declared = sorted(name for name in identity if (base / name).is_file())
+    introduced: dict[str, str] = {}
+    for name in declared:
+        lines = [line for line in _git(
+            base, "log", "--format=%H", "--diff-filter=A", "--", name
+        ).splitlines() if line.strip()]
+        introduced[name] = lines
+
+    stamps = {tuple(shas) for shas in introduced.values()}
+    if len(stamps) != 1:
+        return root_establishment.RootNeverHeldEvidence.absent(
+            "G1: the pinned identity was introduced by %d different histories; "
+            "it has no single introduction commit" % len(stamps))
+    shas = next(iter(stamps))
+    if len(shas) != 1:
+        return root_establishment.RootNeverHeldEvidence.absent(
+            "G1: %s was introduced by %d commits; it has no single introduction"
+            % (", ".join(sorted({name.rsplit('/', 1)[-1] for name in declared})),
+               len(shas)))
+    introduction = shas[0]
+
+    parents = [line for line in _git(
+        base, "rev-list", "--parents", "-n", "1", introduction).split() if line]
+    if len(parents) < 2:
+        return root_establishment.RootNeverHeldEvidence.absent(
+            "G2: %s has no parent, so it added this identity to a rootless tree "
+            "and to nothing else" % introduction[:12])
+    first_parent = parents[1]
+    parent_files = set(_git(
+        base, "ls-tree", "-r", "--name-only", first_parent, "--", "root"
+    ).splitlines())
+    preexisting = sorted(identity & parent_files)
+    if preexisting:
+        return root_establishment.RootNeverHeldEvidence.absent(
+            "G2: the parent of %s already carried %s; the identity was added to a "
+            "tree that had a root"
+            % (introduction[:12], ", ".join(preexisting[:2])))
+    added = set(_git(
+        base, "diff-tree", "--no-commit-id", "--name-only", "-r",
+        "--diff-filter=A", introduction, "--", "root"
+    ).splitlines())
+    missing = [name for name in declared if name not in added]
+    if missing:
+        return root_establishment.RootNeverHeldEvidence.absent(
+            "G2: %s did not add %s, so the identity did not arrive whole"
+            % (introduction[:12], missing[0]))
+
+    pinned_pem = base / "root" / "trustees.public.pem"
+
+    artifacts: list[tuple[bytes, bytes, str]] = []
+    for name in ("root/lightweight-policy.bundle", "root/trust-policy.bundle"):
+        bundle = base / name
+        if not bundle.is_file():
+            continue
+        policy_name = name[: -len(".bundle")] + ".json"
+        policy = base / policy_name
+        if not policy.is_file():
+            continue
+        signature = root_establishment._bundle_signature(bundle)
+        if signature is None:
+            # A bundle this module cannot read a signature out of is not
+            # evidence for or against; refuse rather than pass it.
+            return root_establishment.RootNeverHeldEvidence.absent(
+                "G3: %s carries no parseable signature, so nothing about this "
+                "identity can be shown not to verify" % name)
+        artifacts.append((policy.read_bytes(), signature.encode("utf-8"), name))
+
+    recovery_sig = base / "root" / "recovery.sig"
+    if recovery_sig.is_file():
+        try:
+            envelope = root_sign.parse_bundle(
+                json.loads(recovery_sig.read_text(encoding="utf-8-sig")))
+            declaration = base / "root" / "recovery.json"
+            if declaration.is_file():
+                artifacts.append((declaration.read_bytes(),
+                                  envelope["signature"].encode("utf-8"),
+                                  "root/recovery.sig"))
+        except (OSError, ValueError, root_sign.RootSignError, KeyError):
+            return root_establishment.RootNeverHeldEvidence.absent(
+                "G3: root/recovery.sig is present but unreadable, so it cannot be "
+                "shown to verify under the pinned key")
+
+    # The pinned key is the key every artifact must fail to verify under; a key
+    # that cannot be loaded is a walk that could not run, not a key that found
+    # nothing. cosign is the same verifier the deployment's own gate uses.
+    verifier = root_sign.cosign_verifier("cosign", pinned_pem)
+
+    verified: list[str] = []
+    for payload, signature, label in artifacts:
+        try:
+            accepted = verifier(payload, signature.decode("utf-8")) is True
+        except Exception:  # noqa: BLE001 - failing closed
+            accepted = False
+        if accepted:
+            verified.append(label)
+
+    return root_establishment.RootNeverHeldEvidence(
+        pinned_key_fingerprint=base_fp,
+        introduction_commit=introduction,
+        introduced_whole=True,
+        introduction_paths=tuple(sorted(added)),
+        verified_under_pinned_key=tuple(verified),
+        walked=True,
+        detail="introduced by %s; %d artifact(s) checked under the pinned key"
+               % (introduction[:12], len(artifacts)),
+    )
 
 
 def _pinned_key_id(base_tree: Path) -> str | None:
@@ -774,6 +979,13 @@ def verify_documents(
             root_cosign_verifier=root_cosign_verifier,
             root_public_key_digest=root_public_key_digest,
             root_public_key=root_public_key,
+            # ADR 0029: the G1-G3 walk needs a repository, which this module
+            # deliberately does not hold; the verifier does. Prepared only when
+            # the change actually declares this path, so an ordinary C0 change
+            # never pays for a history walk.
+            never_held_evidence=_never_held_evidence_for(
+                base_tree, head_tree, root_approval_paths)
+            if base_tree is not None and head_tree is not None else None,
         )
         if establishment.admitted:
             # Admitted: record which path admitted it. Metadata, not an error -
