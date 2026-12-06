@@ -720,6 +720,35 @@ class FreshTreeTests(unittest.TestCase):
         self.assertEqual(process.returncode, 1, process.stdout + process.stderr)
         self.assertIn("ch bootstrap --layout", document["errors"][0])
 
+    def test_any_file_in_root_makes_the_tree_established(self) -> None:
+        """A file this module does not know still means somebody is using root/.
+
+        ``root/root-eid`` is not in ``LIVE_ROOT_NAMES``; that is not a reason to
+        decide the tree is fresh and scaffold it. ADR 0032: no guess where a
+        tree may already mean something.
+        """
+        (self.root / "root").mkdir()
+        (self.root / "root" / "root-eid").write_text("eid: 1\n", encoding="utf-8")
+        process = cli(self.root, ["onboard", "--json", "--apply"])
+        document = json.loads(process.stdout)
+        self.assertEqual(process.returncode, 1, process.stdout + process.stderr)
+        self.assertEqual(document["written"], [])
+        self.assertEqual(sorted(p.name for p in (self.root / "root").iterdir()), ["root-eid"])
+
+    def test_an_unreadable_config_blocks_instead_of_crashing(self) -> None:
+        """A config the loader rejects is a named blocker with the JSON shape."""
+        (self.root / "change-harness.yaml").write_text(
+            "schema: change-harness/consumer/v0.1\n\tmode: shadow\n", encoding="utf-8"
+        )
+        process = cli(self.root, ["onboard", "--json", "--apply"])
+        self.assertEqual(process.returncode, 1, process.stdout + process.stderr)
+        self.assertNotIn("Traceback", process.stderr)
+        document = json.loads(process.stdout)
+        self.assertFalse(document["ok"])
+        layout = next(s for s in document["stages"] if s["name"] == "layout")
+        self.assertEqual(layout["action"], "blocked")
+        self.assertIn("cannot be read", layout["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()

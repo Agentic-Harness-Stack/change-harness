@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Sequence
+from .consumer_config import ConsumerConfigError, load_document
 
 SCHEMA = "change-harness/onboard/v0.1"
 PLACEHOLDER = "REPLACE_WITH_"
@@ -139,16 +140,30 @@ FRESH_TREE_LAYOUT = "lightweight"
 
 
 def _is_fresh_tree(root: Path) -> bool:
-    """True when no root/ file exists, so there is no layout to contradict.
+    """True when ``root/`` holds nothing at all, so there is no layout to contradict.
 
-    One existing file is enough to make this an established tree: the adopter
-    is already carrying one layout's root, and pivoting it silently is the
-    guess ADR 0032 forbids.
+    *Any* file under ``root/`` -- not only the names this module knows -- makes
+    this an established tree. One unknown file (``root/root-eid``,
+    ``root/notes.md``) is a fact the run must not overwrite with a scaffold
+    chosen for it: ADR 0032 forbids guessing which layout a tree means, and a
+    tree somebody already put something in is exactly where a guess would land
+    on their work.
     """
     root_dir = root / "root"
-    if not root_dir.is_dir():
-        return not any((root / name).is_file() for name in LIVE_ROOT_NAMES)
-    return not any((root_dir / name).is_file() for name in LIVE_ROOT_NAMES)
+    if root_dir.is_dir():
+        return not any(_iter_files(root_dir))
+    # No ``root/`` directory: only a live root file sitting directly at the
+    # repository top level makes this an established tree.
+    return not any((root / name).is_file() for name in LIVE_ROOT_NAMES)
+
+
+def _iter_files(directory: Path) -> "list[Path]":
+    """Every regular file under ``directory``, recursively (symlinks not followed)."""
+    found: list[Path] = []
+    for path in sorted(directory.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            found.append(path)
+    return found
 
 
 def recorded_layout(root: Path) -> str | None:
@@ -160,12 +175,17 @@ def recorded_layout(root: Path) -> str | None:
     that predates this ADR need not be complete for ``ch onboard`` to name the
     layout.
     """
-    from .consumer_config import load_document
-
     path = root / CONFIG_FILE
     if not path.is_file():
         return None
-    document = load_document(path)
+    try:
+        document = load_document(path)
+    except ConsumerConfigError as exc:
+        # A config this command cannot parse is a named blocker, not a crash:
+        # every caller of ``recorded_layout`` is a ``ch`` command that promises
+        # a JSON document with the error in it. The loader's message already
+        # names the line, so it is passed through unchanged.
+        raise OnboardError(f"{CONFIG_FILE} cannot be read: {exc}") from exc
     value = document.get("layout") if isinstance(document, dict) else None
     return value if isinstance(value, str) else None
 
@@ -186,7 +206,13 @@ def _record_layout_key(root: Path, layout: str) -> bool:
     existing = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
     if existing and not existing.endswith("\n"):
         existing += "\n"
-    path.write_text(existing + f"layout: {layout}\n", encoding="utf-8")
+    # ``newline="\n"`` keeps a file the adopter saved with LF from being
+    # rewritten with the platform's CRLF (and vice versa): the loader accepts
+    # both, but a diff that flips every line for one key is noise the adopter
+    # has to review. The BOM the read above tolerated is dropped, as it is on
+    # every config the harness writes.
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(existing + f"layout: {layout}\n")
     return True
 
 
@@ -971,7 +997,16 @@ def run(
         # ``detect_layout`` only returned a default because there was nothing
         # on disk (``_is_fresh_tree``); the run that is writing files must also
         # write down the choice, or the next command has to guess again.
-        if _record_layout_key(root, layout):
+        try:
+            recorded = _record_layout_key(root, layout)
+        except OnboardError as exc:
+            # The config is unreadable, so the key cannot be recorded; the
+            # files this run wrote stay (they are the adopter's scaffold), and
+            # the error shape is the same as any other blocked run.
+            errors.append(str(exc))
+            stages.append(Stage("layout", "blocked", str(exc)))
+            recorded = False
+        if recorded:
             writes = sorted({*writes, CONFIG_FILE})
     return {
         "schema": SCHEMA,
