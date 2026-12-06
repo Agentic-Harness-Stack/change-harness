@@ -36,3 +36,7 @@ ADR status is authoritative only when the implementation and truth documents agr
 - [ADR 0027: The evidence tree takes the head's pinned files and the head's lock](0027-evidence-tree-follows-pins.md) (Proposed)
 
 - [ADR 0028: A deployment whose root key is unavailable can recover its root](0028-root-recovery.md) (Proposed)
+
+- [ADR 0029: Installing the first usable root on a deployment that never held one](0029-genesis-for-a-deployment-that-never-had-a-root.md) (Proposed)
+
+- [ADR 0030: `reuse.ref` is a floor, not a pin](0030-reuse-ref-is-a-floor.md) (Proposed)
