@@ -131,6 +131,52 @@ class CeremonyKeyIsUsableTests(unittest.TestCase):
         self.assertEqual(first_line, "-----BEGIN PUBLIC KEY-----")
         self.assertRegex(reported, r"^([0-9a-f]{2}:){31}[0-9a-f]{2}$")
 
+    def test_a_public_out_sharing_the_private_prefix_still_works(self) -> None:
+        """The documented shape is ``root.key`` beside ``root.pub``.
+
+        cosign writes its public half to ``<private minus .key>.pub``. When the
+        caller asks for exactly that path, the script used to delete it as a
+        leftover - right after writing it and right before the self-test that
+        verifies with it. The ceremony then failed on a perfectly good key with
+        "the public half does not verify it", which reads as a broken key.
+
+        This is the invocation a deployment is most likely to type, so it gets
+        its own case rather than relying on the ``trustees.public.pem`` name.
+        """
+
+        key = self.work / "root.key"
+        pub = self.work / "root.pub"
+        completed = subprocess.run(
+            [
+                "node",
+                str(KEYGEN),
+                "--key-out",
+                str(key),
+                "--public-out",
+                str(pub),
+                "--cosign",
+                self.cosign,
+                "--passphrase-stdin",
+            ],
+            input=PASSPHRASE,
+            text=True,
+            capture_output=True,
+            errors="replace",
+        )
+        self.assertEqual(
+            completed.returncode,
+            0,
+            "a public-out that names cosign's own .pub must not be deleted:\n%s\n%s"
+            % (completed.stdout[-600:], completed.stderr[-600:]),
+        )
+        self.assertTrue(pub.is_file(), "the public half must survive the run")
+        self.assertEqual(
+            pub.read_text(encoding="utf-8").splitlines()[0],
+            "-----BEGIN PUBLIC KEY-----",
+        )
+        info = json.loads(completed.stdout.strip())
+        self.assertRegex(info["fingerprint"], r"^([0-9a-f]{2}:){31}[0-9a-f]{2}$")
+
 
 if __name__ == "__main__":
     unittest.main()

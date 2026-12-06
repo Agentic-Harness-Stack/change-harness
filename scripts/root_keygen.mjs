@@ -65,7 +65,17 @@ if (!fs.existsSync(cosignPub)) fail(`cosign did not write ${cosignPub}`);
 
 const publicPem = fs.readFileSync(cosignPub, "utf8");
 fs.writeFileSync(publicPath, publicPem, { mode: 0o644 });
-fs.rmSync(cosignPub, { force: true });
+// Delete cosign's own .pub only when it is a *different* file from the one the
+// caller asked for. With ``--key-out /x/root.key --public-out /x/root.pub`` the
+// two paths are the same file, and removing it here deleted the public half the
+// self-test below is about to verify - a ceremony that failed on a good key,
+// reporting "the public half does not verify it". Keeping the file is always
+// safe: the probe uses ``publicPath``, and the leftover cosign copy is removed
+// after the probe instead.
+const cosignPubIsSeparate = cosignPub !== publicPath;
+if (cosignPubIsSeparate) {
+  fs.rmSync(cosignPub, { force: true });
+}
 try {
   fs.chmodSync(privatePath, 0o600);
 } catch {
@@ -111,6 +121,12 @@ try {
   }
 } finally {
   fs.rmSync(probeDir, { recursive: true, force: true });
+}
+// cosign leaves its own ``.pub`` beside the private key. When that is a separate
+// file from the caller's ``--public-out`` it has served its purpose, so remove
+// it here - after the probe, never before (see the note above).
+if (cosignPubIsSeparate) {
+  fs.rmSync(cosignPub, { force: true });
 }
 
 console.log(
