@@ -458,9 +458,17 @@ def _establishment_verdict(
     # the verdict. Any other change skips the walk entirely (the check below is
     # false for them) and goes straight to classify_for_actor.
     if _declares_never_held(Path(head_tree)):
+        # The seal this path checks is the INCOMING root's over its own policy.
+        # It must be verified with a verifier bound to the head tree's key - the
+        # same key the seal check names - and the binding must be shown, not
+        # asserted by the caller.
+        incoming_verifier = _default_incoming_verifier(
+            Path(head_tree), root_cosign_verifier,
+            root_public_key_digest=root_public_key_digest,
+            root_public_key=root_public_key)
         return _never_held_admission(
             Path(base_tree), Path(head_tree), changed_paths, owner, authority,
-            outgoing_verifier_for=outgoing_verifier_for,
+            incoming_verifier=incoming_verifier,
             root_evidence=root_evidence)
 
     return root_establishment.classify_for_actor(
@@ -760,7 +768,7 @@ def _never_held_admission(
     owner: str | None,
     authority: Any,
     *,
-    outgoing_verifier_for: Any,
+    incoming_verifier: Any,
     root_evidence: Any,
 ) -> "root_establishment.Verdict":
     """Decide a ``root-never-held`` change here, where the history is read.
@@ -781,8 +789,7 @@ def _never_held_admission(
 
     verdict = root_establishment.never_held_verdict(
         base, head, changed, owner, authority,
-        outgoing_key=root_establishment.outgoing_root_key(base),
-        outgoing_verifier_for=outgoing_verifier_for,
+        incoming_verifier=incoming_verifier,
         root_evidence=root_evidence)
     if verdict.kind != root_establishment.ROOT_NEVER_HELD:
         # A tree-visible refusal, or a refusal of the owner. Both are final.
@@ -1083,6 +1090,57 @@ def _default_outgoing_verifier(
     else:
         # No key identity is available for the verifier; do not pretend the
         # signature was checked against the retiring root.
+        return None
+
+    def verify_for(_policy: Path):
+        return root_cosign_verifier
+
+    return verify_for
+
+
+def _default_incoming_verifier(
+    head_tree: Path,
+    root_cosign_verifier: Any,
+    *,
+    root_public_key_digest: str | None = None,
+    root_public_key: Path | None = None,
+) -> Any:
+    """A cosign verifier that can be trusted to use the *incoming* root's key.
+
+    The mirror of :func:`_default_outgoing_verifier`, and this one is not
+    optional. A ``root-never-held`` change installs a new root, and the only
+    cryptography in that change is the new root sealing its own policy. If the
+    verifier were bound to any key other than the one the head tree pins, the
+    seal would be checked against the wrong thing: a submitter could sign with
+    a key they hold, ship a different public half, and the check would still
+    pass. That is exactly the wiring fault this function exists to remove -
+    the seal check already names ``trusted_key = head/root/trustees.public.pem``
+    while the verifier was being taken from the base side.
+
+    So it returns a verifier only when the shipped key digest matches the head
+    tree's ``root/trustees.public.pem``, and ``None`` otherwise; the classifier
+    then refuses with "no verifier ... supplied", which is the safe answer when
+    the binding cannot be shown.
+    """
+
+    from . import root_establishment
+
+    if root_cosign_verifier is None:
+        return None
+    expected = root_establishment._public_key_fingerprint(head_tree)
+    if not expected:
+        return None
+    if root_public_key_digest:
+        declared = root_public_key_digest.lower()
+        if declared.startswith("sha256:"):
+            declared = declared[len("sha256:"):]
+        if declared != expected:
+            return None
+    elif root_public_key is not None:
+        actual = "sha256:" + __import__("hashlib").sha256(root_public_key.read_bytes()).hexdigest()
+        if actual != "sha256:" + expected:
+            return None
+    else:
         return None
 
     def verify_for(_policy: Path):
