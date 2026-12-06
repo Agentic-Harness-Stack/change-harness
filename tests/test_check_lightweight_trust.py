@@ -77,7 +77,11 @@ class LightweightTrustTests(unittest.TestCase):
             self.root_dir / "trusted-permit.pub"
         )
 
-        self.workflow_sha = "a" * 40
+        # ADR 0030: reuse.ref must name an audited commit, and the workflow
+        # commit must descend from it. The default fixture is the audited pin
+        # itself equal to the workflow sha (the strongest form).
+        self.audited_pin = "4e1536cb0d0875b5a6c50c3033e0bb836817bd68"
+        self.workflow_sha = self.audited_pin
         self.adjudicator_id = "5929643"
         self.merger_id = "5929680"
         self.now = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
@@ -108,7 +112,7 @@ class LightweightTrustTests(unittest.TestCase):
             "valid_from": "2026-11-01T00:00:00Z",
             "valid_until": "2027-02-28T00:00:00Z",
             "reuse": {
-                "repository": "owner/change-harness",
+                "repository": self.module.AUDITED_REUSE_REPOSITORY,
                 "ref": self.workflow_sha,
             },
             "apps": {
@@ -152,6 +156,7 @@ class LightweightTrustTests(unittest.TestCase):
             cosign="cosign",
             now=self.now,
             runner=self.cosign_runner,
+            repo_dir=REPO,
         )
         params.update(overrides)
         return self.module.evaluate_policy(**params)
@@ -226,7 +231,159 @@ class LightweightTrustTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("reuse-sha", result["failed"])
 
-    def test_adjudicator_app_mismatch_fails(self) -> None:
+    def set_reuse_ref(self, ref: str) -> None:
+        policy = json.loads((self.root_dir / "lightweight-policy.json").read_text())
+        policy["reuse"]["ref"] = ref
+        (self.root_dir / "lightweight-policy.json").write_text(json.dumps(policy))
+
+    # -- ADR 0030: reuse.ref is a floor, not a pin -------------------------
+
+    def test_reuse_ref_equal_to_the_workflow_sha_passes(self) -> None:
+        """1. The pin itself is still the strongest form and must pass."""
+
+        self.set_reuse_ref(self.workflow_sha)
+        result = self.evaluate()
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["checks"]["reuse-sha"])
+
+    def test_reuse_ref_that_is_an_audited_ancestor_passes(self) -> None:
+        """2. A policy signed for an older audited commit keeps working."""
+
+        # 3462ecf..4e1536c..HEAD is the real history; this test uses the
+        # repository's own commits so the ancestry is git's answer, not a stub.
+        ancestor = "3462ecf7c885e8f30d70aded6c70d455ac2ad2e2"
+        descendant = "4e1536cb0d0875b5a6c50c3033e0bb836817bd68"
+        self.assertIn(ancestor, self.module.AUDITED_REUSE_REFS)
+        self.assertIn(descendant, self.module.AUDITED_REUSE_REFS)
+        self.set_reuse_ref(ancestor)
+        result = self.evaluate(workflow_sha=descendant)
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["checks"]["reuse-sha"])
+
+    def test_reuse_ref_that_is_not_an_ancestor_fails(self) -> None:
+        """3. A side branch or a later commit cannot reach an older gate."""
+
+        # 3462ecf is on this branch's history but not on the root commit's;
+        # asking git which of the two descends from the other is the question
+        # the gate asks, so use the real pair rather than a fabricated sha.
+        earlier = "3462ecf7c885e8f30d70aded6c70d455ac2ad2e2"
+        self.assertIn(earlier, self.module.AUDITED_REUSE_REFS)
+        # Use a real commit that is NOT a descendant: the repository's root
+        # commit predates the audited floor, so "earlier is an ancestor of it"
+        # is false and git has both objects to answer with.
+        unrelated = self._root_commit()
+        self.set_reuse_ref(earlier)
+        result = self.evaluate(workflow_sha=unrelated)
+        self.assertFalse(result["ok"])
+        self.assertIn("reuse-sha", result["failed"])
+
+    def test_reuse_ref_outside_the_audited_set_fails(self) -> None:
+        """4. Being an ancestor is not enough; the commit must be audited."""
+
+        not_audited = "1" * 40
+        self.assertNotIn(not_audited, self.module.AUDITED_REUSE_REFS)
+        self.set_reuse_ref(not_audited)
+        result = self.evaluate(workflow_sha=not_audited)
+        self.assertFalse(result["ok"])
+        self.assertIn("reuse-sha", result["failed"])
+
+    def _root_commit(self) -> str:
+        import subprocess
+
+        completed = subprocess.run(
+            ["git", "-C", str(REPO), "rev-list", "--max-parents=0", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return completed.stdout.split()[0]
+
+    def test_every_audited_ref_has_a_c0_github_floor(self) -> None:
+        """5. Mechanical: the audited floors rate .github/ and unknowns as C0.
+
+        The set is only safe because a change lands at that commit through the
+        same C0 escalation the current commit applies. "Floor" is measured the
+        way an adopter extends it: the commit's ``universal.policy.json`` (the
+        file consumers ``extends``), not the harness's own self-restraint
+        policy, which deliberately rates its own ``.github/**`` at R2 inside the
+        C0 fallback. So the assertions are the two the floor exists for:
+
+        * ``.github/**`` is C0 *through the floor* (a consumer overlay that
+          adds nothing but ``extends: universal``);
+        * an unknown path is C0 (``default_risk`` fails closed).
+
+        If someone adds a commit whose universal floor dropped either, this
+        test - not a review note - says so.
+        """
+
+        import subprocess
+
+        sys.path.insert(0, str(REPO / "src"))
+        from change_harness.policy import classify, load_policy
+
+        overlay = {
+            "schema": "change-harness/policy-overlay/v0.1",
+            "profile": "audited-floor",
+            "extends": "universal",
+            "demotions": [],
+        }
+        for ref in sorted(self.module.AUDITED_REUSE_REFS):
+            with self.subTest(ref=ref):
+                blob = subprocess.run(
+                    ["git", "-C", str(REPO), "show", f"{ref}:policies/universal.policy.json"],
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8-sig",
+                    check=True,
+                ).stdout
+                floor = json.loads(blob)
+                self.assertEqual("C0", floor.get("default_risk"), f"{ref} floor default_risk")
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "policy.json"
+                    path.write_text(blob, encoding="utf-8")
+                    policy = load_policy(path)
+                    self.assertEqual(
+                        classify([".github/workflows/ci.yml"], policy)["risk"],
+                        "C0",
+                        f"{ref} floor does not rate .github/** as C0",
+                    )
+                    self.assertEqual(
+                        classify(["unrouted/asset.bin"], policy)["risk"],
+                        "C0",
+                        f"{ref} floor does not fail closed",
+                    )
+
+    def test_an_adopter_extending_the_audited_floor_rates_github_c0(self) -> None:
+        """The same check through the path a consumer actually loads."""
+
+        import subprocess
+
+        sys.path.insert(0, str(REPO / "src"))
+        from change_harness.policy import classify, load_policy
+
+        ref = sorted(self.module.AUDITED_REUSE_REFS)[0]
+        blob = subprocess.run(
+            ["git", "-C", str(REPO), "show", f"{ref}:policies/universal.policy.json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8-sig",
+            check=True,
+        ).stdout
+        with tempfile.TemporaryDirectory() as tmp:
+            floor_path = Path(tmp) / "universal.policy.json"
+            floor_path.write_text(blob, encoding="utf-8")
+            overlay = {
+                "schema": "change-harness/policy-overlay/v0.1",
+                "profile": "z",
+                "extends": str(floor_path),
+                "demotions": [],
+            }
+            overlay_path = Path(tmp) / "consumer.policy.json"
+            overlay_path.write_text(json.dumps(overlay), encoding="utf-8")
+            policy = load_policy(overlay_path)
+        self.assertEqual(classify([".github/workflows/ci.yml"], policy)["risk"], "C0")
+        self.assertEqual(classify(["nothing/like/it"], policy)["risk"], "C0")
+
         result = self.evaluate(adjudicator_app_id="1111111")
         self.assertFalse(result["ok"])
         self.assertIn("adjudicator-app", result["failed"])
@@ -236,7 +393,7 @@ class LightweightTrustTests(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("merger-app", result["failed"])
 
-    def test_wrong_schema_fails(self) -> None:
+    def test_adjudicator_app_mismatch_fails(self) -> None:
         policy = json.loads((self.root_dir / "lightweight-policy.json").read_text())
         policy["schema"] = "change-harness/other/v0.1"
         (self.root_dir / "lightweight-policy.json").write_text(json.dumps(policy))

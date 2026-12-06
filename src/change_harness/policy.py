@@ -78,6 +78,33 @@ def _read_document(path: Path) -> dict[str, Any]:
     return document
 
 
+def _builtin_policy_name(value: str) -> str | None:
+    """The built-in policy ``value`` names, if it names one.
+
+    A bare name (``default``, ``universal``, ``default.policy.json``) is the
+    harness's own policy, and only the harness may define it. A path
+    (``./default``, ``policies/default``, ``../x/default``) is a relative
+    reference and is resolved against the overlay's directory.
+    """
+
+    name = value[:-len(".json")] if value.endswith(".json") else value
+    if name.endswith(".policy"):
+        name = name[:-len(".policy")]
+    if any(separator in name for separator in ("/", "\\")):
+        return None
+    return name
+
+
+def _builtin_policy_path(name: str) -> Path | None:
+    for option in (
+        BUILTIN_POLICY_DIR / f"{name}.policy.json",
+        BUILTIN_POLICY_DIR / f"{name}.json",
+    ):
+        if option.is_file():
+            return option.resolve()
+    return None
+
+
 def _resolve_extends(value: str, current_dir: Path) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise PolicyError("policy extends entries must be non-empty strings")
@@ -85,6 +112,16 @@ def _resolve_extends(value: str, current_dir: Path) -> Path:
     if candidate.is_absolute():
         candidates = [candidate]
     else:
+        # A bare built-in name is answered by the built-in policy before the
+        # overlay's own directory is considered. Resolving it locally first let
+        # an overlay ship a sibling ``default.policy.json`` and silently
+        # replace the floor it extends - with an empty ``c0`` that turned
+        # ``.github/**`` into whatever the sibling said (#ADR 0030).
+        builtin_name = _builtin_policy_name(value)
+        if builtin_name is not None:
+            builtin = _builtin_policy_path(builtin_name)
+            if builtin is not None:
+                return builtin
         candidates = [
             current_dir / value,
             Path.cwd() / value,

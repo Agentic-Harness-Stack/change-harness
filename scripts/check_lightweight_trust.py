@@ -19,6 +19,7 @@ import ast
 import base64
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -26,6 +27,35 @@ from pathlib import Path
 from typing import Any, Callable
 
 POLICY_SCHEMA = "change-harness/lightweight-policy/v0.1"
+
+# ADR 0030: ``reuse.ref`` is a floor, not a pin. A lightweight policy may name
+# any audited harness commit that is an ancestor of the commit the workflow is
+# running from, so a consumer whose policy was signed months ago keeps working
+# after the harness ships a fix. The set is a compiled-in literal for the same
+# reason the check itself is pinned: a consumer that could supply its own
+# entries would be choosing which harness commits it trusts, which is the
+# pin-equality rule again with extra steps.
+#
+# Every entry must have ``default_risk: C0`` (or a ``c0`` list that contains
+# ``.github/**``) at its own commit. That condition is what makes the set safe:
+# a change reaches that commit's gate only through the same C0 escalation the
+# current commit's gate applies. ``tests/test_check_lightweight_trust.py``
+# recomputes it from each commit's policy file rather than trusting this note.
+AUDITED_REUSE_REFS = frozenset(
+    {
+        # Consumer pin in use (Zeren #271 and the "first four steps" template).
+        "4e1536cb0d0875b5a6c50c3033e0bb836817bd68",
+        # The consumer floor (#497) baseline: the commit the `universal` floor
+        # consumers extend was introduced, so a consumer pinned here gets the
+        # lightweight policy and the establishment path together.
+        "3462ecf7c885e8f30d70aded6c70d455ac2ad2e2",
+    }
+)
+
+# The repo every audited commit lives in. ``_is_ancestor`` only runs git when
+# the policy names this repository, so an unrelated ``reuse.repository``
+# cannot make the walk answer a question about a different history.
+AUDITED_REUSE_REPOSITORY = "Agentic-Harness-Stack/change-harness"
 
 # Must equal MAX_PERMIT_TTL_SECONDS in gate/github/merge_pr.mjs; the lightweight
 # policy carries the same ceiling the old trust-policy.json used to pin.
@@ -97,6 +127,72 @@ def _trustees_fingerprint(trustees_text: str) -> str | None:
 
 
 BOUNDARY_DIR = "tests/boundary"
+
+
+def _git_search_roots() -> list[Path]:
+    """Directories whose git history may answer ``_is_ancestor``.
+
+    ``CHANGE_HARNESS_GIT_DIR`` names the base checkout the workflow made
+    (``change-harness-enforce.yml``: the ``ref: main``, ``fetch-depth: 0``
+    checkout). The harness checkout at ``.change-harness`` is *not* used: it
+    is shallow, and a shallow clone answers "not an ancestor" for a commit it
+    simply has not downloaded - a wrong answer, not a missing one.
+    """
+
+    roots: list[Path] = []
+    explicit = os.environ.get("CHANGE_HARNESS_GIT_DIR", "").strip()
+    if explicit:
+        roots: list[Path] = [Path(explicit)]
+    else:
+        # No explicit checkout: fall back to whatever this script can see. A
+        # shallow clone still knows whether a *present* commit is an ancestor
+        # of another present commit, so the walk is attempted and only git's
+        # "cannot answer" result is treated as unproven.
+        roots = [Path(__file__).resolve().parents[1], Path.cwd()]
+    return roots
+
+
+def _is_ancestor(
+    ancestor: str,
+    descendant: str,
+    repository: object = None,
+    repo_dir: Path | None = None,
+) -> bool:
+    """True only when git *proves* ``ancestor`` is an ancestor of ``descendant``.
+
+    Fail closed: no repository, no commit object, a shallow clone that cannot
+    reach the commit, or a git error all return False. "Could not check" must
+    never read as "checked and fine" - that is the difference between a gate
+    and a decoration.
+    """
+
+    if not isinstance(ancestor, str) or not isinstance(descendant, str):
+        return False
+    if not ancestor or not descendant:
+        return False
+    if repository is not None and repository != AUDITED_REUSE_REPOSITORY:
+        return False
+    roots = [repo_dir] if repo_dir is not None else _git_search_roots()
+    for candidate in roots:
+        if candidate is None or not candidate.is_dir():
+            continue
+        try:
+            completed = subprocess.run(
+                ["git", "-C", str(candidate), "merge-base", "--is-ancestor", ancestor, descendant],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except (OSError, ValueError):
+            continue
+        if completed.returncode == 0:
+            return True
+        if completed.returncode == 1:
+            # git answered the question: it looked and they are unrelated.
+            return False
+        # 128 (or anything else) is "could not answer" - try the next root,
+        # and let the default at the end be False.
+    return False
 
 
 def _is_dotted_identifier(value: str) -> bool:
@@ -245,6 +341,7 @@ def evaluate_policy(
     cosign: str,
     now: datetime | None = None,
     runner: Runner | None = None,
+    repo_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Return a structured verdict; ``ok`` is True only when every check holds."""
     moment = now or datetime.now(UTC)
@@ -299,7 +396,17 @@ def evaluate_policy(
         and declared_fingerprint == trustees_fingerprint
     )
 
-    checks["reuse-sha"] = document.get("reuse", {}).get("ref") == workflow_sha
+    reuse = document.get("reuse", {})
+    if not isinstance(reuse, dict):
+        reuse = {}
+    declared_ref = reuse.get("ref")
+    checks["reuse-sha"] = (
+        isinstance(declared_ref, str)
+        and declared_ref in AUDITED_REUSE_REFS
+        and _is_ancestor(
+            declared_ref, workflow_sha, repository=reuse.get("repository"), repo_dir=repo_dir
+        )
+    )
 
     apps = document.get("apps", {})
     checks["adjudicator-app"] = (
@@ -339,6 +446,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--adjudicator-app-id", required=True)
     parser.add_argument("--merger-app-id", required=True)
     parser.add_argument("--cosign", default="cosign")
+    parser.add_argument(
+        "--git-dir",
+        default=None,
+        help=(
+            "base checkout whose history answers whether reuse.ref is an "
+            "ancestor of workflow-sha (a full clone, fetch-depth: 0); "
+            "default: CHANGE_HARNESS_GIT_DIR, then the harness checkout"
+        ),
+    )
     parser.add_argument("--now")
     args = parser.parse_args(argv)
 
@@ -372,6 +488,7 @@ def main(argv: list[str] | None = None) -> int:
         merger_app_id=args.merger_app_id,
         cosign=args.cosign,
         now=now,
+        repo_dir=Path(args.git_dir).resolve() if args.git_dir else None,
     )
     stream = sys.stdout if result["ok"] else sys.stderr
     print(json.dumps(result, indent=2, sort_keys=True), file=stream)
