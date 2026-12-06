@@ -817,11 +817,14 @@ def _never_held_admission(
             outgoing=verdict.outgoing, incoming=verdict.incoming,
             owner=verdict.owner, owner_verified=verdict.owner_verified)
 
-    return root_establishment.EstablishmentVerdict(
-        root_establishment.ROOT_NEVER_HELD,
-        "%s was introduced whole by %s and nothing verifies under it; installing %s"
-        % (base_fp[:17], (outcome.introduction or "")[:12],
-           (verdict.incoming or "")[:17]),
+    seal = root_establishment._issue_never_held_seal(
+        root_establishment.walk_authority_token(), outcome.introduction)
+    return root_establishment._never_held_admission(
+        seal,
+        kind=root_establishment.ROOT_NEVER_HELD,
+        reason=("%s was introduced whole by %s and nothing verifies under it; installing %s"
+                % (base_fp[:17], (outcome.introduction or "")[:12],
+                   (verdict.incoming or "")[:17])),
         outgoing=verdict.outgoing, incoming=verdict.incoming,
         extra={
             "never_held": True,
@@ -832,7 +835,7 @@ def _never_held_admission(
                 root_evidence.detail if root_evidence else "none supplied"),
         },
         owner=verdict.owner, owner_verified=verdict.owner_verified,
-    ).admitted_never_held()
+    )
 
 
 def _root_signature_named_files(base: Path) -> list[str]:

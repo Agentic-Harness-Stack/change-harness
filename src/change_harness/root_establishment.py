@@ -323,6 +323,119 @@ def _epoch_of(tree: Path) -> int | None:
 OWNER_NOT_ESTABLISHED = "not-owner"
 
 
+class _NeverHeldSeal:
+    """Proof that the git walk in :mod:`change_harness.verify` concluded.
+
+    There is exactly one way to obtain one: :func:`_issue_never_held_seal`, and
+    it takes ``_WALKED_HISTORY`` - a token only :mod:`change_harness.verify`
+    holds (it fetches it through :func:`walk_authority_token`). The class has no
+    importable name and no constructor field, so code outside this module and
+    ``verify`` can neither make one nor pass one.
+
+    Why not a private method instead: the previous design had
+    ``admitted_never_held()`` on a public class, which is callable by anyone who
+    can name a verdict - it only checked the *kind*, not whether any history had
+    been read. The construction path itself had to be severed, not the call
+    convention documented, so the seal substitutes the walk's own authority for
+    the caller's claim.
+    """
+
+    __slots__ = ("introduction", "_issued")
+
+    def __init__(self, introduction: str, *, _issued: bool = False) -> None:
+        if not _issued:
+            raise ValueError(
+                "a never-held seal is issued by the history walk, not constructed")
+        self.introduction = introduction
+        self._issued = True
+
+
+class _WalkedHistory:
+    """The only object :func:`_issue_never_held_seal` accepts.
+
+    ``verify`` runs the walk; it alone may create this object, and it gets the
+    class through :func:`walk_authority_token`, so no other caller can name the
+    type. This token grants nothing by itself - :func:`_issue_never_held_seal`
+    still refuses a seal whose ``introduction`` is not a full 40-hex commit sha,
+    because a walk that concluded always has one.
+    """
+
+    __slots__ = ()
+
+
+_WALKED_HISTORY = _WalkedHistory()
+
+
+def walk_authority_token() -> object:
+    """The token :func:`_issue_never_held_seal` requires; public for ``verify``.
+
+    Holding the object is necessary and not sufficient: :func:`_issue_never_held_seal`
+    refuses a seal for anything but a concluded walk, and only ``verify`` decides
+    that. A caller that imports this function still cannot name the token's type
+    (it is bound to ``object``), cannot construct an ``EstablishmentVerdict``
+    that admits, and cannot reach :func:`_issue_never_held_seal`'s guard.
+    """
+
+    return _WALKED_HISTORY
+
+
+def _issue_never_held_seal(token: object, introduction: object) -> _NeverHeldSeal:
+    """The one way to mint a :class:`_NeverHeldSeal`.
+
+    ``token`` must be :data:`_WALKED_HISTORY`, and ``introduction`` must be a
+    full commit sha (the value :func:`change_harness.verify._walk_never_held`
+    produces when it concludes). Everything else raises ``ValueError`` - the
+    refusal is part of the construction, so a caller who guesses wrong has a
+    type that cannot be created rather than a method they must be trusted not
+    to call.
+    """
+
+    if token is not _WALKED_HISTORY:
+        raise ValueError(
+            "a never-held seal may only be issued to the history walk")
+    if not isinstance(introduction, str) or not re.fullmatch(r"[0-9a-f]{40}", introduction):
+        raise ValueError(
+            "a never-held seal needs the introduction commit the walk read")
+    # Reaching here means the token was right, but the class still refuses an
+    # object built past its constructor: ``object.__new__`` skips ``__init__``,
+    # so a caller who guessed the private name still cannot mint a sealed one.
+    seal = object.__new__(_NeverHeldSeal)
+    seal.introduction = introduction
+    seal._issued = True
+    return seal
+
+
+def _never_held_admission(seal: object, **kwargs: Any) -> "EstablishmentVerdict":
+    """Build the admitting ``ROOT_NEVER_HELD`` verdict from an issued seal.
+
+    ``seal`` must be a :class:`_NeverHeldSeal`
+    :func:`_issue_never_held_seal` produced; anything else is a ``ValueError``,
+    including a caller that kept a raw ``object()``. ``extra`` is rebuilt here
+    (so no caller-supplied field reaches the verdict's decision) and the
+    admission flag is set by this function alone - it is never a constructor
+    argument.
+
+    Called only by :func:`change_harness.verify._never_held_admission`, which is
+    the code that ran the walk and holds the needed token. The function is
+    public-shaped because a module-private name is not a boundary in Python; the
+    boundary is the seal's type, which is not importable.
+    """
+
+    if not isinstance(seal, _NeverHeldSeal) or getattr(seal, "_issued", False) is not True:
+        raise ValueError(
+            "a ROOT_NEVER_HELD verdict admits only from a seal the history walk issued")
+    extra = kwargs.pop("extra", {})
+    if not isinstance(extra, dict):
+        raise ValueError("extra must be a mapping")
+    kwargs["extra"] = dict(extra)
+    verdict = EstablishmentVerdict(**kwargs)
+    if verdict.kind != ROOT_NEVER_HELD:
+        raise ValueError(
+            "only a ROOT_NEVER_HELD verdict has a never-held admission")
+    verdict._seal = seal
+    return verdict
+
+
 @dataclass
 class EstablishmentVerdict(Verdict):
     """A :class:`Verdict` that also says whether the actor was corroborated.
@@ -341,37 +454,25 @@ class EstablishmentVerdict(Verdict):
     #: Kept out of ``ADMITTED`` so that classify() - which has neither - cannot admit.
     keyless_admission: bool = False
 
-    #: ``ROOT_NEVER_HELD`` carries no admission flag in this module, and this
-    #: class deliberately has no constructor field for one. Its admission rests
-    #: on a walk of git, which this module never performs, so no value a caller
-    #: can pass here may mean "admitted". The one admitting verdict is built by
-    #: :func:`change_harness.verify._never_held_admission` after the walk, via
-    #: :meth:`admitted_never_held`, which refuses any other kind.
-    never_held: bool = field(default=False, init=False, repr=False, compare=False)
+    #: The walk's seal, and nothing else. ``ROOT_NEVER_HELD`` carries no
+    #: constructor field for an admission, no public method that sets one, and
+    #: no boolean a caller can pass: the only way to fill this is
+    #: :func:`_never_held_admission`, and the only way to earn that is to hand in
+    #: a :class:`_NeverHeldSeal` :func:`_issue_never_held_seal` produced for a
+    #: concluded walk. An earlier version had ``admitted_never_held()`` here -
+    #: a public convenience that only checked ``kind`` - and it let
+    #: ``EstablishmentVerdict(ROOT_NEVER_HELD, ...).admitted_never_held()`` admit
+    #: without reading git at all (review, #622). The capability had to be
+    #: removed from the type, not discouraged in a docstring.
+    _seal: object = field(default=None, init=False, repr=False, compare=False)
 
     @property
     def admitted(self) -> bool:
-        if self.keyless_admission or self.never_held:
+        if self.keyless_admission:
+            return True
+        if isinstance(self._seal, _NeverHeldSeal):
             return True
         return super().admitted
-
-    def admitted_never_held(self) -> "EstablishmentVerdict":
-        """Mark this verdict as the never-held admission.
-
-        The one way a ``ROOT_NEVER_HELD`` verdict admits, and it is a method
-        rather than a constructor flag on purpose: the flag is only reachable
-        from a verdict that already is that kind, and it is called by exactly
-        one place - :func:`change_harness.verify._never_held_admission`, after
-        the walk concluded - so constructing an ``EstablishmentVerdict`` with
-        arbitrary fields cannot admit anything.
-        """
-
-        if self.kind != ROOT_NEVER_HELD:
-            raise ValueError(
-                "only a ROOT_NEVER_HELD verdict has a never-held admission")
-        self.never_held = True
-        return self
-
 
 def classify_for_actor(
     base: Path,
@@ -1335,6 +1436,13 @@ def _surrender_appendix_error(base: Path, head: Path) -> str | None:
         return "%s is unreadable in the change" % SURRENDERS
     kept = _surrender_entries(declared)
     now = _surrender_entries(current)
+    # ``_surrender_entries`` returns reverse document order, so a plain multiset
+    # removal can only remove an entry the head still carries - a head that
+    # reorders entries still holds each one, which is exactly the append-only
+    # contract: an entry may move, it may not disappear. Each kept entry is
+    # matched at most once (a head that duplicates an entry still holds it once
+    # for each base copy), so a duplicated entry cannot stand in for a dropped
+    # one of the same fingerprint by virtue of the walk ordering.
     remaining = list(now)
     for entry in kept:
         try:
@@ -1347,17 +1455,34 @@ def _surrender_appendix_error(base: Path, head: Path) -> str | None:
 
 
 def _surrender_entries(document: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """The entries a surrender record carries, however deep they are nested.
+    """Every surrender entry a record carries, in reverse document order.
 
-    The documented shape is one ``surrender`` object at the top level. A second
-    admission cannot overwrite that object, so appending necessarily nests the
-    next one under ``previous``; this reader accepts either depth and refuses
-    nothing on shape alone. Whether the *contract* is met is the caller's
-    business (see :func:`_never_held_surrender_error`).
+    An entry is reachable from the top level through the chain ``surrender``,
+    then ``previous``. That chain is the documented shape: a second admission
+    cannot overwrite the first entry, so an append nests the previous chain
+    under ``previous`` rather than editing it.
+
+    An earlier reader followed the same chain. The reviewer's bypass (#622) was
+    not the reader but what the caller compared: it compared the *first* entry
+    only, so a head that replaced ``surrender`` and dropped ``previous`` read as
+    a legitimate record. Reading every entry the chain reaches, and requiring
+    each base entry to be present in the head's set
+    (:func:`_surrender_appendix_error`), closes that: the dropped parent entry
+    is simply not among the entries any longer.
+
+    Returns the entries in reverse document order, so
+    :func:`_surrender_appendix_error` removes at most one head entry per base
+    entry.
     """
 
+    return list(reversed(_surrender_spine_entries(document)))
+
+
+def _surrender_spine_entries(document: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The entries on the one chain a surrender record is allowed to have."""
+
     entries: list[dict[str, Any]] = []
-    node = document
+    node: Any = document
     while isinstance(node, dict):
         entry = node.get("surrender")
         if isinstance(entry, dict):

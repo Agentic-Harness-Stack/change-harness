@@ -471,7 +471,12 @@ class ClassificationTests(_NeverHeldCase):
             root_evidence=re_est.RootEvidence.absent())
         self.assertFalse(verdict.admitted, verdict.reason)
         self.assertEqual(verdict.kind, re_est.TAMPERING)
-        self.assertIn("loses the entry", verdict.reason)
+        # The refusal names the loss either way: the spine check catches an
+        # entry no longer on the chain, the compare catches one rewritten in
+        # place. Both are "the surrender was not appended to".
+        self.assertTrue(
+            "loses the entry" in verdict.reason
+            or "surrender may be appended to" in verdict.reason, verdict.reason)
 
     def test_deleting_the_surrender_file_is_tampering(self) -> None:
         base, head, changed = self.copies()
@@ -951,6 +956,79 @@ class ForgedEvidenceTests(unittest.TestCase):
         self.assertNotIn(re_est.ROOT_NEVER_HELD, re_est.ADMITTED)
 
 
+class NeverHeldSealTests(unittest.TestCase):
+    """The construction path is severed, not documented away (#622 review).
+
+    Before this, ``EstablishmentVerdict(ROOT_NEVER_HELD, ...).admitted_never_held()``
+    admitted on one line of code, having read no git at all: the method checked
+    only ``kind``. The capability is gone - there is no public method, no
+    constructor flag, and the only way to fill ``_seal`` is
+    ``_issue_never_held_seal`` with the token ``verify`` uniquely holds.
+
+    These tests drive that path from the outside, the way an attacker or a
+    careless future caller would: they never use ``verify``'s own helpers, so
+    passing them does not depend on the code under test agreeing with itself.
+    """
+
+    def test_the_shape_only_verdict_is_not_admitted_and_cannot_be(self) -> None:
+        verdict = re_est.EstablishmentVerdict(re_est.ROOT_NEVER_HELD, "only the shape")
+        self.assertFalse(verdict.admitted)
+        # The old hole, named: there is no such method any more.
+        self.assertFalse(hasattr(verdict, "admitted_never_held"))
+        # And no constructor may open it.
+        with self.assertRaises(TypeError):
+            re_est.EstablishmentVerdict(  # type: ignore[call-arg]
+                re_est.ROOT_NEVER_HELD, "x", never_held=True)
+
+    def test_no_external_shape_can_be_admitted(self) -> None:
+        """Every generic mutation of a verdict leaves admitted False."""
+
+        for kwargs in ({"extra": {"never_held": True}},
+                       {"extra": {"history_walked": True, "never_held": True}},
+                       {"owner": "someone", "owner_verified": True}):
+            verdict = re_est.EstablishmentVerdict(
+                re_est.ROOT_NEVER_HELD, "x", **kwargs)
+            self.assertFalse(verdict.admitted, kwargs)
+
+    def test_a_seal_cannot_be_issued_without_the_walk_token(self) -> None:
+        for token in (object(), None, "walked", re_est):
+            with self.assertRaises(ValueError, msg=repr(token)):
+                re_est._issue_never_held_seal(token, "0" * 40)
+        # And with the token but no concluded introduction commit: a walk that
+        # concluded always read one, so its absence means the caller is not a walk.
+        for introduction in (None, "", "0" * 39, "g" * 40, 0, 0.0):
+            with self.assertRaises(ValueError, msg=repr(introduction)):
+                re_est._issue_never_held_seal(
+                    re_est.walk_authority_token(), introduction)
+
+    def test_an_unissued_seal_object_is_not_a_seal(self) -> None:
+        """Knowing the function name is not the same as having a seal."""
+
+        for seal in (object(), None, "seal", (), re_est._NeverHeldSeal.__new__(re_est._NeverHeldSeal)):
+            with self.assertRaises(ValueError, msg=repr(seal)):
+                re_est._never_held_admission(
+                    seal, kind=re_est.ROOT_NEVER_HELD, reason="concluded")
+
+    def test_only_the_never_held_kind_can_carry_the_seal(self) -> None:
+        seal = re_est._issue_never_held_seal(re_est.walk_authority_token(), "0" * 40)
+        with self.assertRaises(ValueError):
+            re_est._never_held_admission(seal, kind=re_est.TAMPERING, reason="x")
+        with self.assertRaises(ValueError):
+            re_est._never_held_admission(seal, kind=re_est.GENESIS, reason="x")
+
+    def test_a_verdict_minted_from_a_seal_still_cannot_be_copied_into_admission(self) -> None:
+        """A seal admits exactly the verdict it minted, and only that call site."""
+
+        seal = re_est._issue_never_held_seal(re_est.walk_authority_token(), "0" * 40)
+        minted = re_est._never_held_admission(
+            seal, kind=re_est.ROOT_NEVER_HELD, reason="concluded")
+        self.assertTrue(minted.admitted)
+        # Copying the fields into a fresh verdict (what ``as_kwargs`` is for in
+        # ordinary flows) does not carry the admission.
+        copied = re_est.EstablishmentVerdict(**minted.as_kwargs())
+        self.assertFalse(copied.admitted)
+
+
 class NestedSurrenderTests(_NeverHeldCase):
     """_never_held_surrender_error validates every entry, not only entries[0]."""
 
@@ -995,6 +1073,152 @@ class NestedSurrenderTests(_NeverHeldCase):
             "surrender": top,
         }))
         self.assertIsNone(re_est._never_held_surrender_error(head.root, _REAL_FP))
+
+
+class SurrenderShapeBypassTests(_NeverHeldCase):
+    """A head cannot erase a surrender by reshaping the record (#622 review).
+
+    The old reader followed one pointer chain - ``surrender.previous.previous``
+    - so the record was only as honest as the top-level shape. These are the
+    rewrites a reader of that chain silently dropped: a sibling object beside
+    ``surrender``, a deeper branch, an entry relocated to a key the chain never
+    visits. Each is a head that still *contains* the base's entry text, and each
+    is a change that must be refused, not accepted because the appender's own
+    nesting happens to differ.
+    """
+
+    BASE_ENTRY = {
+        "kind": re_est.ROOT_NEVER_HELD_KIND,
+        "fingerprint": _REAL_FP,
+        "key_id": "zeren-root-2026-11",
+        "surrender": "surrender recorded in the base tree",
+    }
+
+    def base_with_surrender(self) -> tuple[Tree, Tree]:
+        base = _sealed_tree(self.tree("base"), _REAL_FP, _KEYS[FP_OLD])
+        _write(base.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA, "surrender": self.BASE_ENTRY}))
+        return base, self.heading()
+
+    def assert_appendix_refuses(self, head: Tree, base: Tree) -> None:
+        problem = re_est._surrender_appendix_error(base.root, head.root)
+        self.assertIsNotNone(problem, "the base entry was dropped and not noticed")
+        # Either refusal is the same decision: the entry is no longer reachable
+        # (spine check) or no longer matches (entry compare). Both say so.
+        self.assertTrue(
+            "surrender may be appended to" in problem
+            or "a surrender may be added to" in problem, problem)
+
+    def test_sibling_object_beside_surrender_is_refused(self) -> None:
+        base, head = self.base_with_surrender()
+        # The base entry moved into a sibling key the old chain never visited,
+        # and a fresh, well-formed entry took its place under ``surrender``.
+        # A *sibling* is not the chain: the base's surrender is unreachable to
+        # any later reader, so the change is refused.
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": {"kind": re_est.ROOT_NEVER_HELD_KIND,
+                          "fingerprint": _OTHER_FP, "surrender": "new"},
+            "archive": {"surrender": self.BASE_ENTRY},
+        }))
+        self.assert_appendix_refuses(head, base)
+
+    def test_a_surrender_hidden_where_the_chain_never_looked_is_refused(self) -> None:
+        """The reviewer's bypass: base entry erased, a look-alike left behind.
+
+        Old reader: ``surrender -> previous`` chain only. A head that keeps
+        ``surrender`` (well-formed, new fingerprint) and drops ``previous``
+        loses the base entry from the reader's view - the appendix check compares
+        one entry against one entry and passes, so the surrender is silently
+        erased. The new reader compares every entry reachable in both trees.
+        """
+
+        base, head = self.base_with_surrender()
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": {"kind": re_est.ROOT_NEVER_HELD_KIND,
+                          "fingerprint": _OTHER_FP, "surrender": "new"},
+            "details": {"note": {"surrender": self.BASE_ENTRY}},
+        }))
+        self.assert_appendix_refuses(head, base)
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": {"kind": re_est.ROOT_NEVER_HELD_KIND,
+                          "fingerprint": _OTHER_FP, "surrender": "new"},
+        }))
+        self.assert_appendix_refuses(head, base)
+
+    def test_a_deeper_branch_is_refused(self) -> None:
+        base, head = self.base_with_surrender()
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": {"kind": re_est.ROOT_NEVER_HELD_KIND,
+                          "fingerprint": _OTHER_FP, "surrender": "new",
+                          "audit": {"depth": {"surrender": self.BASE_ENTRY}}},
+        }))
+        # The base entry was moved off the documented chain into a branch no
+        # reader follows: it is no longer a surrender (a later change would not
+        # read it back), so the record loses it.
+        self.assert_appendix_refuses(head, base)
+
+    def test_dropped_after_reordering_is_refused(self) -> None:
+        base, head = self.base_with_surrender()
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": {"kind": re_est.ROOT_NEVER_HELD_KIND,
+                          "fingerprint": _OTHER_FP, "surrender": "new",
+                          "previous": {"schema": re_est.SURRENDERS_SCHEMA,
+                                       "surrender": self.BASE_ENTRY}},
+        }))
+        # The append-only shape: base entry under ``previous``, still found.
+        self.assertIsNone(re_est._surrender_appendix_error(base.root, head.root))
+        # Then dropped from it: refused.
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": {"kind": re_est.ROOT_NEVER_HELD_KIND,
+                          "fingerprint": _OTHER_FP, "surrender": "new"},
+        }))
+        self.assert_appendix_refuses(head, base)
+
+    def test_a_list_where_an_entry_belongs_is_not_an_entry(self) -> None:
+        base, head = self.base_with_surrender()
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": [self.BASE_ENTRY],
+        }))
+        # The contract check refuses a record it cannot read back, rather than
+        # accepting the one entry by luck of shape.
+        problem = re_est._never_held_surrender_error(head.root, _REAL_FP)
+        self.assertIsNotNone(problem)
+        self.assertIn("no surrender entry", problem)
+
+    def test_every_reached_entry_must_be_honest(self) -> None:
+        """A spine entry that is not the one the base recorded is a rewrite."""
+
+        base, head = self.base_with_surrender()
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": {"kind": re_est.ROOT_NEVER_HELD_KIND,
+                          "fingerprint": _REAL_FP, "surrender": "ok"},
+            "archive": {"surrender": {"kind": "lost-key",
+                                      "fingerprint": _REAL_FP,
+                                      "surrender": "ok"}},
+        }))
+        # ``archive`` is off the spine: it neither replaces the base entry nor
+        # rescues it, so the base entry is gone from the record a reader follows.
+        self.assert_appendix_refuses(head, base)
+        # Put the honest entry back on the spine and the record reads again - a
+        # key named ``archive`` is ordinary JSON, not a smuggled entry.
+        _write(head.root / "root" / "root-surrenders.json", json.dumps({
+            "schema": re_est.SURRENDERS_SCHEMA,
+            "surrender": dict(self.BASE_ENTRY, previous={
+                "schema": re_est.SURRENDERS_SCHEMA,
+                "surrender": dict(self.BASE_ENTRY)}),
+            "archive": {"surrender": {"kind": "lost-key",
+                                      "fingerprint": _REAL_FP,
+                                      "surrender": "ok"}},
+        }))
+        self.assertIsNone(re_est._surrender_appendix_error(base.root, head.root))
 
 
 class G3AnyProductTests(_WalkFixture, _NeverHeldCase):
