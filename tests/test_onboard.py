@@ -258,6 +258,60 @@ class OnboardCliTests(unittest.TestCase):
         self.assertEqual(readiness["action"], "blocked", readiness["detail"])
         self.assertIn("gates.lock", readiness["detail"])
 
+    # -- next[] must not send an adopter into a loop -----------------------
+    def test_next_actions_never_ask_for_an_apply_that_cannot_help(self) -> None:
+        """A re-run is only advice when the re-run would change something.
+
+        An unfilled scaffold defers readiness for two different reasons. Only
+        one of them (the profile does not exist yet) is cured by ``--apply``;
+        the other is the adopter's own work. Advice that says *re-run* after
+        the profile is already written makes ``ch onboard --apply`` loop: each
+        run reports the same deferred readiness and the same next line while
+        writing nothing, and the adopter has no way to tell the command is
+        waiting on them, not on itself.
+        """
+        applied = self.document(self.onboard("--apply", "--json"))
+        self.assertEqual(self.stage(applied, "readiness")["action"], "deferred")
+        # The apply run wrote the profile, so a re-run --apply has nothing new
+        # to do: it must not be offered as the cure for a deferred readiness.
+        self.assertFalse(
+            any(
+                "--apply" in action
+                and "re-run" in action
+                and "no --apply" not in action
+                for action in applied["next"]
+            ),
+            applied["next"],
+        )
+        self.assertTrue(
+            any("placeholders" in action for action in applied["next"]),
+            applied["next"],
+        )
+
+        # Same tree, plan mode: the profile exists (it reports ``placeholders``),
+        # so the missing-profile advice is equally wrong here.
+        plan = self.document(self.onboard("--json"))
+        self.assertEqual(self.stage(plan, "profile")["action"], "placeholders")
+        self.assertFalse(
+            any(
+                "--apply" in action
+                and "re-run" in action
+                and "no --apply" not in action
+                for action in plan["next"]
+            ),
+            plan["next"],
+        )
+
+    def test_next_actions_still_ask_for_apply_when_the_profile_is_missing(self) -> None:
+        # The one case the advice is right for: a plan run on a tree where
+        # --apply would create the profile, so readiness cannot run at all yet.
+        document = self.document(self.onboard("--json"))
+        self.assertEqual(self.stage(document, "profile")["action"], "planned")
+        self.assertTrue(
+            any("re-run with --apply" in action for action in document["next"]),
+            document["next"],
+        )
+
     # -- a half-scaffolded tree is completed, never overwritten -----------
     def test_partial_scaffold_is_completed_without_clobbering(self) -> None:
         self.document(self.onboard("--apply", "--json"))
