@@ -395,19 +395,22 @@ G1/G2 (history shape), which is weaker.
 
 ## Implementation shape (for the PR that follows)
 
-No code is written here. The change is:
+The change, as implemented:
 
 ```
 root_establishment.py
  ROOT_NEVER_HELD = "root-never-held" new kind, not in ADMITTED
  classify() inside the "a root is pinned / a different key" retirement
- branch, before the keyless-recovery test at :1078: if the
- declaration's kind is root-never-held, evaluate G1-G4 and
- return ROOT_NEVER_HELD (never admit here)
+ branch: if the declaration's kind is root-never-held, evaluate every
+ condition the two *trees* show and return ROOT_NEVER_HELD - never admit
  classify_for_actor() treat ROOT_NEVER_HELD like RETIREMENT_WITHOUT_KEY for the
- owner check (the branch at :350 is a tuple, so the new kind
- must be added there); additionally require no prior surrender
- entry, and add the surrender check to the keyless branch
+ owner check; additionally require no prior surrender entry, and add the
+ surrender check to the keyless branch
+ never_held_verdict() the tree-only entry point: the same classification
+ with the owner gate, still never admitting. extra carries
+ {"never_held": True} and nothing else
+ EstablishmentVerdict.admitted_never_held() the only way a ROOT_NEVER_HELD
+ verdict admits; refuses any other kind, called only by verify
  ESTABLISHMENT_PATHS += "root/root-surrenders.json"
  _stray_recovery_signature does NOT refuse root/recovery.sig on a
  change that retires something, and _declares_retirement counts a
@@ -415,18 +418,50 @@ root_establishment.py
  Narrow the exemption to declared kinds other than root-never-held,
  and pin it with a test.
 verify.py
- _root_evidence_for unchanged; this path does not consult the ledger for admission
- (G4 is a refusal condition, not a proof condition)
+ _root_evidence_for unchanged; this path does not consult the ledger for
+ admission (G4 is a refusal condition, not a proof condition)
+ _establishment_verdict: a change that declares root-never-held routes to
+ _never_held_admission instead of classify_for_actor
+ _never_held_admission: tree checks -> walk -> G4, and builds the admitting
+ verdict from what the walk observed
+ _walk_never_held: G1/G2/G3 against the base checkout, returning a private
+ _WalkOutcome - a conclusion or a refusal, never a summary a caller can fill in
 ```
 
-The G1–G4 history walk needs git, which `classify` does not currently take. This
-is the one structural cost of this ADR and the reason it is Proposed rather than
-Accepted: the classifier must either accept a prepared history summary (an
-argument like `outgoing_verifier_for`, computed by the caller from the base ref)
-or the check moves to a caller that already has the repository. The first is
-preferred because it keeps `classify` pure, and because ADR 0028:280-292 already
-established the rule that caller-supplied keys are cross-checked rather than
-trusted — the same discipline applies to caller-supplied history.
+**Where G1–G4 runs, and why not the first option in the open questions.**
+Open question 2 offered two answers: a prepared history summary passed to
+`classify`, or the check moves to a caller with the repository. This ADR chose
+the first, on the argument that a caller-supplied history would be
+cross-checked "the same way `outgoing_key` is".
+
+That argument does not hold, and the implementation found out why. `outgoing_key`
+is cross-checked against something the classifier can read: the base tree's PEM,
+whose digest it compares. A history summary has no such counterpart. Its fields -
+`walked`, `introduced_whole`, the empty verified tuple - are all things the
+summary says about *itself*, and `classify` reads no git, so a crafted summary
+(`introduction_commit="0"*40`, `walked=True`, no verified artifacts) was
+indistinguishable from a real walk. A guard on the dataclass cannot fix it
+either: the constructor has no repository, so it cannot tell a real introduction
+commit from forty zeros.
+
+So the check moved to the caller, which is the second option. Nothing in
+`root_establishment` accepts a claim about history, and no structure in the
+package carries one. The code that decides "nothing verifies under this key" is
+the code that ran the verifier, which is the only arrangement in which that
+sentence is evidence rather than assertion.
+
+**G3 fails closed on shapes it cannot read** (item F of the implementing task):
+every file under `root/` that is not a declaration is treated as a possible
+signature, and one this walk cannot parse refuses rather than being skipped. A
+ceremony's custom format (`.asc`, `.p7s`, `.gpg`, `backup-key.pem.signature`)
+therefore refuses instead of hiding. Declarations (`.json`, `.pem`, `.yaml`,
+`.lock`, `.md`) are listed as such and are not treated as signatures.
+
+**G2 is stricter than this ADR's six-file list** (item H): a first parent that
+carries *any* file under `root/` refuses, not only one of the six identity
+files. A rootless tree carries none, so a `README.md` in the parent is the same
+signal one step quieter. This is a known, intentional narrowing and is recorded
+here rather than left implicit in the code.
 
 ## Consequences
 
@@ -438,6 +473,53 @@ trusted — the same discipline applies to caller-supplied history.
 - `doctor` gains nothing here; the state is only detectable with history, which
  doctor does not have. Recorded rather than invented.
 - ADR 0028 gains a section and four edits, listed in "This amends ADR 0028" above.
+
+## Trust boundary: what this path moves, and to whom
+
+This path does not create authority. It **relocates** the existing root
+authority onto a different question, and the relocation has three edges that
+must be written down or they will be discovered the hard way.
+
+**1. "Repository ownership is root authority" is a declaration, not something
+the code can falsify.** An admission needs `admin` or `maintain` on the GitHub
+repository, read from GitHub, not a signature from any key. G3 then proves "no
+artifact ever verified under the pinned key" — and for a key that never
+existed, that is true by construction. So anyone who holds repository admin can
+declare `root-never-held` and install *their own* key, with G1–G4 all passing.
+The surrender is a cost only on the *second* attempt (Q5); it does not gate the
+first. This is the design's real anvil: root authority is anchored in the
+GitHub admin list, which is a mutable fact owned by another system. It is the
+same anchor genesis already uses, not a new weakness introduced here — but for
+genesis "no root exists yet" is checkable, whereas here the claim is about a
+key that was *declared* and never used, and no cryptography contradicts the
+claimant.
+
+**2. The surrender record is an unsigned boolean.** `root/root-surrenders.json`
+makes the path once-only, but nothing signs it. An entry saying
+`"surrender": true` costs the same to rewrite as a comment. It is a durable
+*record* of intent, not a cryptographic commitment. What actually limits
+replay is G2 (the identity cannot be introduced twice into a rootless parent)
+and the fact that a real second attempt would need a different pinned key. The
+surrender file is the human-readable trail, and should be treated as such.
+
+**3. Line endings matter, but only on the branch that binds by digest.** A
+sigstore bundle that carries a `messageDigest` is compared against the policy's
+actual bytes, and the compare is hard (`#587` exists because it once was not).
+On that branch a checkout with line-ending conversion changes the bytes, the
+digest stops matching, and the walk refuses - safely, but with a message that
+names the policy rather than the line endings, which sends the reader to the
+wrong place. A bundle with no `messageDigest` is not compared at all: the
+signature is tied to the policy by name alone. So "the digest equals the policy
+bytes" is true only when the bundle carries one, and any runner evaluating this
+path must check out the base with `core.autocrlf=false` to keep that branch
+converging.
+
+**3a. `root/gates.lock` cannot defend itself.** The pins that make a gate script
+or verifier digest auditable live in the same tree the gate evaluates. An actor
+who can change `verify.py` can recompute `verifier_digest` and commit it in the
+same change, so the lock proves consistency, not authorship. This is a property
+of every self-describing pin, not of this path; it is recorded so that "the
+pins match" is not read as "nobody touched the verifier".
 
 ## Alternatives rejected, restated in one line each
 

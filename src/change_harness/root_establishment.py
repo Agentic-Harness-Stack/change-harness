@@ -72,6 +72,12 @@ RECOVERY_SIGNATURE = "root/recovery.sig"
 #: Envelope schema for that sidecar (a change-harness root-signature bundle).
 RECOVERY_SIGNATURE_SCHEMA = root_sign.ROOT_SIGNATURE_SCHEMA
 
+#: ADR 0029: the permanent record of a `root-never-held` admission. It lives in
+#: `root/` so that every write is C0, and it is append-only: an entry may be
+#: added, never removed or edited.
+SURRENDERS = "root/root-surrenders.json"
+SURRENDERS_SCHEMA = "change-harness/root-surrenders/v0.1"
+
 #: The only paths an establishment pull request may touch. Anything else is an
 #: ordinary C0 change again and needs an ordinary approval.
 ESTABLISHMENT_PATHS = frozenset({
@@ -84,6 +90,7 @@ ESTABLISHMENT_PATHS = frozenset({
     "root/gates.lock",
     "root/recovery.json",
     RECOVERY_SIGNATURE,
+    SURRENDERS,
 })
 
 #: Both layouts name the root in their signed policy; only the file differs.
@@ -154,6 +161,34 @@ NO_OP = "no-op"
 #: can only name this case. EstablishmentVerdict admits it when, and only when, both
 #: gates in classify_for_actor have passed.
 RETIREMENT_WITHOUT_KEY = "retirement-without-key"
+
+#: ADR 0029: the deployment pins a root it never held a key for - the public
+#: half was copied in, the private half never existed. It is narrower than
+#: genesis (nothing is pinned there) and narrower than a keyless retirement
+#: (whose outgoing key may have existed and signed).
+#:
+#: Its justification is that the outgoing identity is a declaration with no
+#: operation behind it, and that this is checkable from anchored history:
+#:
+#:   G1  the pinned identity has exactly one introduction commit
+#:   G2  that commit added the whole sealed identity to a tree with no root
+#:   G3  nothing from that commit to the base verifies under the pinned key
+#:   G4  the ledger does not say the pinned key authorized anything
+#:
+#: G1-G3 are a git history walk, which ``classify`` does not perform. No
+#: structure in this package carries them, and this module never receives a
+#: claim about them: :func:`never_held_verdict` settles everything the trees
+#: show and returns a name, and the walk in :mod:`verify` - the code that ran
+#: the verifier, so the code entitled to say "nothing verified" - turns that
+#: name into an admission. Absent from ADMITTED because ``classify`` has no
+#: actor: naming a case without one is never admitting it.
+ROOT_NEVER_HELD = "root-never-held"
+
+#: The value `root/recovery.json` carries as ``kind`` for this path. Deliberately
+#: different from the classification name nowhere - one string, so the ledger,
+#: the permit and `git log root/recovery.json` cannot disagree about which of
+#: the three admissions happened.
+ROOT_NEVER_HELD_KIND = ROOT_NEVER_HELD
 
 ADMITTED = frozenset({GENESIS, RECOVERY, NO_OP})
 
@@ -288,6 +323,131 @@ def _epoch_of(tree: Path) -> int | None:
 OWNER_NOT_ESTABLISHED = "not-owner"
 
 
+class _NeverHeldSeal:
+    """Proof that the git walk in :mod:`change_harness.verify` concluded.
+
+    There is exactly one way to obtain one: :func:`_issue_never_held_seal`, and
+    it takes ``_WALKED_HISTORY`` - a token only :mod:`change_harness.verify`
+    holds (it fetches it through :func:`walk_authority_token`). The class has no
+    importable name and no constructor field, so code outside this module and
+    ``verify`` can neither make one nor pass one.
+
+    Why not a private method instead: the previous design had
+    ``admitted_never_held()`` on a public class, which is callable by anyone who
+    can name a verdict - it only checked the *kind*, not whether any history had
+    been read. The construction path itself had to be severed, not the call
+    convention documented, so the seal substitutes the walk's own authority for
+    the caller's claim.
+    """
+
+    __slots__ = ("introduction", "_issued")
+
+    def __init__(self, introduction: str, *, _issued: bool = False) -> None:
+        if not _issued:
+            raise ValueError(
+                "a never-held seal is issued by the history walk, not constructed")
+        self.introduction = introduction
+        self._issued = True
+
+
+class _WalkedHistory:
+    """The only object :func:`_issue_never_held_seal` accepts.
+
+    ``verify`` runs the walk; it alone may create this object, and it gets the
+    class through :func:`walk_authority_token`, so no other caller can name the
+    type. This token grants nothing by itself - :func:`_issue_never_held_seal`
+    still refuses a seal whose ``introduction`` is not a full 40-hex commit sha,
+    because a walk that concluded always has one.
+    """
+
+    __slots__ = ()
+
+
+_WALKED_HISTORY = _WalkedHistory()
+
+
+def walk_authority_token() -> object:
+    """The token :func:`_issue_never_held_seal` requires; public for ``verify``.
+
+    A guard against the ordinary call, not a wall. Holding the token is the
+    whole of the check: what makes a seal meaningful is that ``verify`` only
+    issues one after ``_walk_never_held`` concluded against the base checkout.
+
+    This is a boundary inside one process. ``_WALKED_HISTORY`` is a module
+    attribute, so code that deliberately reaches for underscore-prefixed
+    internals can still mint a seal, and saying otherwise would be false.
+    What the split removes is the old path that cost one ordinary public
+    call. What carries the weight is the seal, and the seal is honest: it is
+    minted only after ``verify``'s walk concluded against the base checkout,
+    so an admitting verdict has to hold one. Note what that does and does not
+    buy. ``_seal`` is a dataclass field, and ``init=False`` stops a constructor
+    argument, not an attribute assignment - code that means to can write
+    ``verdict._seal = seal`` on an ordinary verdict and admit it. So the
+    claim here is not "the ordinary API cannot produce an admission without a
+    walk". It is narrower and it is true: no admission exists without a
+    seal, and no seal exists without a walk.
+    """
+
+    return _WALKED_HISTORY
+
+
+def _issue_never_held_seal(token: object, introduction: object) -> _NeverHeldSeal:
+    """The one way to mint a :class:`_NeverHeldSeal`.
+
+    ``token`` must be :data:`_WALKED_HISTORY`, and ``introduction`` must be a
+    full commit sha (the value :func:`change_harness.verify._walk_never_held`
+    produces when it concludes). Everything else raises ``ValueError`` - the
+    refusal is part of the construction, so a caller who guesses wrong has a
+    type that cannot be created rather than a method they must be trusted not
+    to call.
+    """
+
+    if token is not _WALKED_HISTORY:
+        raise ValueError(
+            "a never-held seal may only be issued to the history walk")
+    if not isinstance(introduction, str) or not re.fullmatch(r"[0-9a-f]{40}", introduction):
+        raise ValueError(
+            "a never-held seal needs the introduction commit the walk read")
+    # Reaching here means the token was right, but the class still refuses an
+    # object built past its constructor: ``object.__new__`` skips ``__init__``,
+    # so a caller who guessed the private name still cannot mint a sealed one.
+    seal = object.__new__(_NeverHeldSeal)
+    seal.introduction = introduction
+    seal._issued = True
+    return seal
+
+
+def _never_held_admission(seal: object, **kwargs: Any) -> "EstablishmentVerdict":
+    """Build the admitting ``ROOT_NEVER_HELD`` verdict from an issued seal.
+
+    ``seal`` must be a :class:`_NeverHeldSeal`
+    :func:`_issue_never_held_seal` produced; anything else is a ``ValueError``,
+    including a caller that kept a raw ``object()``. ``extra`` is rebuilt here
+    (so no caller-supplied field reaches the verdict's decision) and the
+    admission flag is set by this function alone - it is never a constructor
+    argument.
+
+    Called only by :func:`change_harness.verify._never_held_admission`, which is
+    the code that ran the walk and holds the needed token. The function is
+    public-shaped because a module-private name is not a boundary in Python; the
+    boundary is the seal's type, which is not importable.
+    """
+
+    if not isinstance(seal, _NeverHeldSeal) or getattr(seal, "_issued", False) is not True:
+        raise ValueError(
+            "a ROOT_NEVER_HELD verdict admits only from a seal the history walk issued")
+    extra = kwargs.pop("extra", {})
+    if not isinstance(extra, dict):
+        raise ValueError("extra must be a mapping")
+    kwargs["extra"] = dict(extra)
+    verdict = EstablishmentVerdict(**kwargs)
+    if verdict.kind != ROOT_NEVER_HELD:
+        raise ValueError(
+            "only a ROOT_NEVER_HELD verdict has a never-held admission")
+    verdict._seal = seal
+    return verdict
+
+
 @dataclass
 class EstablishmentVerdict(Verdict):
     """A :class:`Verdict` that also says whether the actor was corroborated.
@@ -306,12 +466,25 @@ class EstablishmentVerdict(Verdict):
     #: Kept out of ``ADMITTED`` so that classify() - which has neither - cannot admit.
     keyless_admission: bool = False
 
+    #: The walk's seal, and nothing else. ``ROOT_NEVER_HELD`` carries no
+    #: constructor field for an admission, no public method that sets one, and
+    #: no boolean a caller can pass: the only way to fill this is
+    #: :func:`_never_held_admission`, and the only way to earn that is to hand in
+    #: a :class:`_NeverHeldSeal` :func:`_issue_never_held_seal` produced for a
+    #: concluded walk. An earlier version had ``admitted_never_held()`` here -
+    #: a public convenience that only checked ``kind`` - and it let
+    #: ``EstablishmentVerdict(ROOT_NEVER_HELD, ...).admitted_never_held()`` admit
+    #: without reading git at all (review, #622). The capability had to be
+    #: removed from the type, not discouraged in a docstring.
+    _seal: object = field(default=None, init=False, repr=False, compare=False)
+
     @property
     def admitted(self) -> bool:
         if self.keyless_admission:
             return True
+        if isinstance(self._seal, _NeverHeldSeal):
+            return True
         return super().admitted
-
 
 def classify_for_actor(
     base: Path,
@@ -341,13 +514,23 @@ def classify_for_actor(
     admitted on the old root's signature, never on a login; a genesis has no
     signature at all, so it is admitted on the actor's authority. The two
     credentials are different and neither implies the other.
+
+    ``ROOT_NEVER_HELD`` is the one kind whose history facts (G1-G3) **cannot be
+    checked here**. Those facts are a walk of git history, and neither this
+    function nor :func:`classify` reads git - keeping git out of the classifier
+    is the design (ADR 0029 open question 2). A history summary passed in as a
+    keyword argument would be an untrusted string its own self-report vouches
+    for, so this entry point does not take one: a change that declares
+    ``root-never-held`` is named here and never admitted, and the admission is
+    decided by :func:`change_harness.verify._never_held_admission`, the only
+    caller that both walks the history and does the check.
     """
 
     verdict = classify(base, head, changed,
                        outgoing_key=outgoing_key,
                        outgoing_verifier_for=outgoing_verifier_for,
                        root_evidence=root_evidence)
-    if verdict.kind not in (GENESIS, RETIREMENT_WITHOUT_KEY):
+    if verdict.kind not in (GENESIS, RETIREMENT_WITHOUT_KEY, ROOT_NEVER_HELD):
         return EstablishmentVerdict(**verdict.as_kwargs())
 
     if not owner or authority is None:
@@ -370,6 +553,17 @@ def classify_for_actor(
             incoming=verdict.incoming, owner=owner)
 
     if verdict.kind == RETIREMENT_WITHOUT_KEY:
+        # ADR 0029 Q5 mechanism 3: the surrender is the price, and a record with
+        # no effect is not a price. A deployment that has declared its previous
+        # root was never held may not later take the keyless route on a ledger
+        # that happens to cover a *later* root.
+        if _has_surrendered_for(base, _base_fingerprint(base)):
+            return EstablishmentVerdict(
+                TAMPERING,
+                "this deployment surrendered the keyless path when it declared its "
+                "previous root was never held (%s); that surrender is permanent"
+                % SURRENDERS,
+                outgoing=verdict.outgoing, incoming=verdict.incoming, owner=owner)
         # Ownership is necessary and not sufficient. Without evidence that the
         # outgoing root never authorized anything, this shape is what an attacker
         # with write access produces.
@@ -385,10 +579,31 @@ def classify_for_actor(
             incoming=verdict.incoming, extra=verdict.extra, owner=owner,
             owner_verified=True, keyless_admission=True)
 
+    if verdict.kind == ROOT_NEVER_HELD:
+        # The trees are shaped like a never-held establishment and the owner is
+        # established. That is the whole of what a classifier may say: the
+        # history facts (G1-G3) are a walk of git, and this module never walks
+        # git, so this verdict is a name and not an admission. ``extra`` is
+        # rebuilt rather than forwarded, so nothing a lower layer put there can
+        # travel to a caller looking for a decision.
+        return EstablishmentVerdict(
+            ROOT_NEVER_HELD,
+            "%s; the history criteria (G1-G3) are decided by the walk in "
+            "verify, not here" % verdict.reason,
+            outgoing=verdict.outgoing, incoming=verdict.incoming,
+            extra={"never_held": True}, owner=owner, owner_verified=True)
+
     return EstablishmentVerdict(
         verdict.kind, verdict.reason, outgoing=verdict.outgoing,
         incoming=verdict.incoming, extra=verdict.extra, owner=owner,
         owner_verified=True)
+
+
+def _base_fingerprint(tree: Path) -> str | None:
+    """The root a tree pins, read through the anchor the classifier uses."""
+
+    fingerprint, _policy, _sealed = anchor_of(tree)
+    return fingerprint
 
 
 def anchor_of(tree: Path) -> tuple[str | None, Path | None, bool]:
@@ -526,6 +741,44 @@ def _sigstore_parts(envelope: dict[str, Any]) -> tuple[str, bytes, bytes] | tupl
             except (binascii.Error, ValueError):
                 return None, None, None
     return signature.strip(), digest, envelope_payload
+
+
+def _bundle_signature(bundle: Path, *, payload: bytes | None = None) -> str | None:
+    """The signature string a policy bundle carries, or ``None``.
+
+    The digest the bundle claims to have signed is not consulted here: G3 asks
+    whether *any* signature verifies under the pinned key, and a bundle that
+    names different content is a separate refusal the classifier already makes
+    (:func:`_seal_status`). What this returns is only a string to show a
+    verifier.
+
+    ``payload`` lets the caller say what was signed when the bundle does not
+    name a document of its own: a bundle sitting beside another file (a
+    ceremony's ``lightweight-policy.json.bundle``) has no ``document`` field,
+    and the bytes it covers are the file it sits beside.
+    """
+
+    envelope = _read_json(bundle)
+    if envelope is None:
+        return None
+    if isinstance(envelope.get("schema"), str) or isinstance(
+            envelope.get("signature"), str):
+        if not isinstance(envelope.get("document"), str) and payload is not None:
+            document = None
+            for candidate in (bundle.parent / bundle.stem,
+                              bundle.parent / (bundle.stem + ".json")):
+                if candidate.is_file() and candidate.read_bytes() == payload:
+                    document = candidate
+                    break
+            if document is not None:
+                envelope = dict(envelope)
+                envelope["document"] = document.relative_to(bundle.parent).as_posix()
+        try:
+            return root_sign.parse_bundle(envelope)["signature"]
+        except root_sign.RootSignError:
+            return None
+    signature, _digest, _inline = _sigstore_parts(envelope)
+    return signature
 
 
 def _seal_status(tree: Path, policy: Path) -> tuple[bool, str, SealProof | None]:
@@ -763,7 +1016,21 @@ def _stray_recovery_signature(base: Path, head: Path, changed: set[str]) -> str 
     if not (head / RECOVERY_SIGNATURE).is_file() and not (base / RECOVERY_SIGNATURE).is_file():
         return None
     if RECOVERY_SIGNATURE in changed and _declares_retirement(base, head):
-        return None
+        # ADR 0029: the exemption is for a *retirement*, which is checked against
+        # the outgoing root's signature. A `root-never-held` change also changes
+        # the pin, so this test alone returns None for it - and a recovery.sig on
+        # that path is exactly evidence someone produced a signature with the key
+        # it claims was never held. Refuse it here rather than relying on the
+        # never-held branch: a change staged this way should not reach there.
+        #
+        # Only the head-side declaration can narrow the exemption. Reading the
+        # base's recovery.json would let an attacker put recovery.sig in a change
+        # that declares no retirement at all, and hide behind the previous
+        # declaration.
+        if _declared_kind(head) != ROOT_NEVER_HELD_KIND:
+            return None
+        return ("%s is present on a change that declares the pinned key was "
+                "never held, so there was never a key to sign it" % RECOVERY_SIGNATURE)
     if RECOVERY_SIGNATURE in changed and _read_json(head / "root" / "recovery.json") is None:
         # Nothing is retiring, and nothing is declared. A signature with no
         # commitment is a pre-staged credential; refusing now keeps it from
@@ -772,6 +1039,16 @@ def _stray_recovery_signature(base: Path, head: Path, changed: set[str]) -> str 
                 "there is nothing for it to prove" % RECOVERY_SIGNATURE)
     return ("%s is present but no root retirement is being declared, so there is "
             "nothing for it to prove" % RECOVERY_SIGNATURE)
+
+
+def _declared_kind(tree: Path) -> str | None:
+    """The ``kind`` a tree's recovery.json declares, or ``None``."""
+
+    declaration = _read_json(tree / "root" / "recovery.json")
+    if declaration is None:
+        return None
+    kind = declaration.get("kind")
+    return kind if isinstance(kind, str) else None
 
 
 def _declares_retirement(base: Path, head: Path) -> bool:
@@ -815,6 +1092,7 @@ def _outgoing_key_error(
     outgoing_key: Path | None,
     *,
     verifier_supplied: bool,
+    declares_never_held: bool = False,
 ) -> str | None:
     """Why ``outgoing_key`` is not the key ``base`` pins, or ``None``.
 
@@ -844,6 +1122,13 @@ def _outgoing_key_error(
     """
 
     if outgoing_key is None:
+        # ADR 0029: a change that declares the pinned key was never held has no
+        # outgoing key to supply, by construction. Requiring one here would
+        # refuse that path for the exact reason it exists (the key is gone), so
+        # the absence is only harmless when the change says so. Any other change
+        # that supplies a verifier still has to name the key it is bound to.
+        if declares_never_held:
+            return None
         if not verifier_supplied:
             return None
         return ("a recovery is admitted on the outgoing root's signature, but no "
@@ -920,6 +1205,16 @@ def classify(
     Either input may be absent, and then a recovery is refused rather than
     admitted on a string in a JSON file. Genesis never reads them, so an
     unverifiable first ceremony is still a first ceremony.
+
+    ADR 0029's ``root-never-held`` shape is checked here for everything that is
+    visible in the two trees: the declaration moves the pin, the surrender
+    record names the base anchor, the incoming seal is verified by the incoming
+    key. What this function does **not** do is read git, so it cannot settle
+    G1-G3. It names the shape (``ROOT_NEVER_HELD``) and stops; the walk that
+    decides the admission lives in :func:`change_harness.verify.
+    _establishment_verdict`, which calls this classifier and then judges the
+    history it walked. A caller that cannot walk history gets a name, never an
+    admission.
     """
 
     changed_set = _changed_set(changed)
@@ -932,6 +1227,14 @@ def classify(
 
     base_fp, base_policy_path, base_sealed = anchor_of(base)
     declaration = _read_json(head / "root" / "recovery.json")
+
+    # ADR 0029: a permanent surrender is not a fact any later change may erase.
+    # Read both sides: a removal is visible only as the disagreement between
+    # them, the same rule the whole module is built on.
+    surrender_error = _surrender_appendix_error(base, head)
+    if surrender_error:
+        return Verdict(TAMPERING, surrender_error,
+                       outgoing=base_fp, incoming=_trustees_fingerprint(head))
 
     stray = _stray_recovery_signature(base, head, changed_set)
     if stray:
@@ -999,6 +1302,18 @@ def classify(
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
+    # ADR 0029: the deployment declares the root it pins was never held. This is
+    # evaluated before the recovery checks because the shape is the opposite of
+    # a recovery's: there is no outgoing signature to find, and the incoming key
+    # is the only cryptography in the change, so its seal must be verified for
+    # real.
+    if declaration.get("kind") == ROOT_NEVER_HELD_KIND:
+        return _never_held_verdict(
+            base, head, changed_set, declaration,
+            base_fp=base_fp, head_fp=head_fp,
+            outgoing_verifier_for=outgoing_verifier_for,
+        )
+
     # A compromised root is not just a root that changed: it is a root whose old
     # authority must stop working. ADR 0028:107-110 says such a recovery revokes
     # outstanding permits by bumping the epoch, and verify.live_binding_errors
@@ -1045,7 +1360,9 @@ def classify(
     # consulted, so a fresh key cannot vouch for the swap it proposes.
     pinned_key = _outgoing_key_error(
         base, base_fp, outgoing_key,
-        verifier_supplied=outgoing_verifier_for is not None)
+        verifier_supplied=outgoing_verifier_for is not None,
+        declares_never_held=(
+            (declaration or {}).get("kind") == ROOT_NEVER_HELD_KIND))
     if pinned_key:
         return Verdict(TAMPERING, pinned_key, outgoing=base_fp, incoming=head_fp)
     base_key_path = base / "root" / "trustees.public.pem"
@@ -1103,6 +1420,273 @@ def classify(
                    outgoing=base_fp, incoming=head_fp)
 
 
+def _surrender_appendix_error(base: Path, head: Path) -> str | None:
+    """Is the surrender record being shrunk instead of appended to?
+
+    ADR 0029 Q5: ``root/root-surrenders.json`` is additive only. An entry may
+    be appended, never removed or edited, because the surrender *is* the cost
+    that makes this path once-only. A change that removes or rewrites an entry
+    is tampering - and the only way to see the removal is to read both sides.
+
+    An unparseable file is refused rather than treated as empty: "nobody
+    surrendered" and "the record cannot be read" must not be the same answer.
+    """
+
+    base_path = base / "root" / "root-surrenders.json"
+    head_path = head / "root" / "root-surrenders.json"
+    if not base_path.is_file():
+        return None
+    declared = _read_json(base_path)
+    if declared is None:
+        return ("the base tree's %s is unreadable, so the record of what was "
+                "surrendered cannot be checked" % SURRENDERS)
+    if not head_path.is_file():
+        return ("%s is removed; a surrender is permanent and the record of it "
+                "may not be deleted" % SURRENDERS)
+    current = _read_json(head_path)
+    if current is None:
+        return "%s is unreadable in the change" % SURRENDERS
+    kept = _surrender_entries(declared)
+    now = _surrender_entries(current)
+    # ``_surrender_entries`` returns reverse document order, so a plain multiset
+    # removal can only remove an entry the head still carries - a head that
+    # reorders entries still holds each one, which is exactly the append-only
+    # contract: an entry may move, it may not disappear. Each kept entry is
+    # matched at most once (a head that duplicates an entry still holds it once
+    # for each base copy), so a duplicated entry cannot stand in for a dropped
+    # one of the same fingerprint by virtue of the walk ordering.
+    remaining = list(now)
+    for entry in kept:
+        try:
+            remaining.remove(entry)
+        except ValueError:
+            return ("%s loses the entry for %s; a surrender may be added to, "
+                    "never removed or rewritten"
+                    % (SURRENDERS, str(entry.get("fingerprint"))[:17]))
+    return None
+
+
+def _surrender_entries(document: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Every surrender entry a record carries, in reverse document order.
+
+    An entry is reachable from the top level through the chain ``surrender``,
+    then ``previous``. That chain is the documented shape: a second admission
+    cannot overwrite the first entry, so an append nests the previous chain
+    under ``previous`` rather than editing it.
+
+    An earlier reader followed the same chain. The reviewer's bypass (#622) was
+    not the reader but what the caller compared: it compared the *first* entry
+    only, so a head that replaced ``surrender`` and dropped ``previous`` read as
+    a legitimate record. Reading every entry the chain reaches, and requiring
+    each base entry to be present in the head's set
+    (:func:`_surrender_appendix_error`), closes that: the dropped parent entry
+    is simply not among the entries any longer.
+
+    Returns the entries in reverse document order, so
+    :func:`_surrender_appendix_error` removes at most one head entry per base
+    entry.
+    """
+
+    return list(reversed(_surrender_spine_entries(document)))
+
+
+def _surrender_spine_entries(document: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """The entries on the one chain a surrender record is allowed to have."""
+
+    entries: list[dict[str, Any]] = []
+    node: Any = document
+    while isinstance(node, dict):
+        entry = node.get("surrender")
+        if isinstance(entry, dict):
+            entries.append(entry)
+            node = entry.get("previous")
+        else:
+            break
+    return entries
+
+
+def _has_surrendered_for(tree: Path, fingerprint: str | None) -> bool:
+    """Does ``tree``'s surrender record name ``fingerprint`` anywhere?"""
+
+    document = _read_json(tree / "root" / "root-surrenders.json")
+    if document is None:
+        return False
+    wanted = _normalise(fingerprint)
+    if wanted is None:
+        return False
+    return any(_normalise(entry.get("fingerprint")) == wanted
+               for entry in _surrender_entries(document))
+
+
+def _never_held_surrender_error(head: Path, base_fp: str) -> str | None:
+    """Is the change's surrender record the one ADR 0029 Q5 describes?
+
+    It must declare the base anchor as surrendered, and it must be a record
+    this module can read back later - otherwise a later change inherits nothing
+    and the path becomes repeatable.
+
+    Every entry is checked, not just the top one. The documented shape is a
+    single entry, but :func:`_surrender_entries` accepts nesting (a second
+    admission appends under ``previous``), and a nested entry that names a
+    different kind or fingerprint, or says nothing was surrendered, is a record
+    that cannot be read back honestly. Checking ``entries[0]`` and ignoring the
+    rest let such an entry through as long as the first one was well-formed.
+    """
+
+    document = _read_json(head / "root" / "root-surrenders.json")
+    if document is None:
+        return ("a deployment that pins a root it never held must surrender the "
+                "keyless path in %s, and none is supplied" % SURRENDERS)
+    if document.get("schema") != SURRENDERS_SCHEMA:
+        return ("%s has the wrong schema: %r"
+                % (SURRENDERS, document.get("schema")))
+    entries = _surrender_entries(document)
+    if not entries:
+        return "%s carries no surrender entry" % SURRENDERS
+    for entry in entries:
+        if entry.get("kind") != ROOT_NEVER_HELD_KIND:
+            return ("%s surrenders kind %r, not %r"
+                    % (SURRENDERS, entry.get("kind"), ROOT_NEVER_HELD_KIND))
+        if _normalise(entry.get("fingerprint")) != _normalise(base_fp):
+            return ("%s surrenders %s, but the base tree pins %s"
+                    % (SURRENDERS, str(_normalise(entry.get("fingerprint")) or "")[:17],
+                       str(_normalise(base_fp) or "")[:17]))
+        if not entry.get("surrender"):
+            return "%s says nothing was surrendered" % SURRENDERS
+    return None
+
+
+def _never_held_verdict(
+    base: Path,
+    head: Path,
+    changed_set: set[str],
+    declaration: dict[str, Any],
+    *,
+    base_fp: str,
+    head_fp: str,
+    outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None,
+) -> Verdict:
+    """ADR 0029's *tree-visible* conditions for a ``root-never-held`` change.
+
+    This checks only what the two trees show: no prior surrender in the base,
+    no staged recovery signature, a surrender record naming the base anchor, an
+    incoming policy that names the trustees and is sealed by the incoming key.
+    It does **not** read history and does not decide G1-G3 - that is
+    :func:`change_harness.verify._establishment_verdict`'s job, and nothing
+    here may be mistaken for it. A change that passes here is *named*
+    ``ROOT_NEVER_HELD`` but never admitted; the caller sees the name and the
+    fact that it proves nothing on its own.
+
+    A root/root-surrenders.json already in the base tree refuses this path
+    outright. G1/G2 fail for the same change on the next attempt anyway (the new
+    identity's introduction commit's parent does contain a root), but saying so
+    here means the refusal names the reason instead of arriving as a shape
+    mismatch.
+    """
+
+    if _read_json(base / "root" / "root-surrenders.json") is not None:
+        return Verdict(
+            TAMPERING,
+            "this deployment has already surrendered the keyless path; %s is "
+            "present in the base tree and the path is not repeatable" % SURRENDERS,
+            outgoing=base_fp, incoming=head_fp)
+
+    # A signature by a key that was never held is a contradiction, and a staged
+    # one is evidence someone produced a root signature. G3 should already have
+    # found it; this refuses it even when the walk was pointed elsewhere.
+    if RECOVERY_SIGNATURE in changed_set or (head / RECOVERY_SIGNATURE).is_file():
+        return Verdict(
+            TAMPERING,
+            "%s is present on a change that declares the pinned key was never "
+            "held; a signature by that key would contradict the declaration"
+            % RECOVERY_SIGNATURE,
+            outgoing=base_fp, incoming=head_fp)
+
+    problem = _never_held_surrender_error(head, base_fp)
+    if problem:
+        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    new_fp, _, new_sealed = anchor_of(head)
+    if not new_sealed:
+        return Verdict(TAMPERING, "the installed policy is not sealed",
+                       outgoing=base_fp, incoming=head_fp)
+    if new_fp != head_fp:
+        return Verdict(TAMPERING,
+                       "the policy names %s while trustees.yaml names %s"
+                       % (str(new_fp)[:17], head_fp[:17]),
+                       outgoing=base_fp, incoming=head_fp)
+
+    # The only cryptography in the change, and it must be a real verification
+    # against the key being installed. Unlike a recovery, no outgoing key exists
+    # to check, and unlike the keyless path there is no shape-only reading that
+    # would leave the installed root proved by nobody - which is how a
+    # deployment ends up pinning a key it cannot use.
+    #
+    # There is deliberately no separate "no verifier was supplied" branch here:
+    # an absent verifier reaches ``_consistency_error`` and is refused by
+    # ``_seal_check`` with the reason that names the policy, which is the same
+    # decision stated once instead of twice. A branch above it would be a line
+    # no behavioural test can distinguish - and two places to keep in step.
+    problem = _consistency_error(
+        head, head_fp,
+        require_seal=True,
+        verify_seal=True,
+        trusted_key=head / "root" / "trustees.public.pem",
+        verifier_for=outgoing_verifier_for)
+    if problem:
+        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    # Every tree-visible condition holds. The history facts (G1-G4) do not, and
+    # this function does not read git: it *names* the shape and leaves the walk
+    # - and the admission - to verify._establishment_verdict. Naming is not
+    # admitting: the Verdict returned here is never in ADMITTED, and the one
+    # field it carries is a boolean that says "this is that name".
+    return Verdict(
+        ROOT_NEVER_HELD,
+        "the trees are shaped like a never-held establishment; the history "
+        "criteria (G1-G4) are decided by the walk in verify",
+        outgoing=base_fp, incoming=head_fp,
+        extra={"never_held": True})
+
+
+def never_held_verdict(
+    base: Path,
+    head: Path,
+    changed: Iterable[str],
+    owner: str | None,
+    authority: Callable[[str | None], bool | None] | None,
+    *,
+    outgoing_key: Path | None = None,
+    outgoing_verifier_for: Callable[[Path], Callable[[bytes, str], bool] | None] | None = None,
+    root_evidence: "RootEvidence | None",
+) -> EstablishmentVerdict:
+    """Every condition the *trees* can settle for a ``root-never-held`` change.
+
+    One statement of the rule, in one place. ``classify_for_actor`` branches on
+    this kind for the same reason it branches on ``RETIREMENT_WITHOUT_KEY`` -
+    the owner must be established before the change is considered - so this
+    function does the owner gate itself and then calls
+    :func:`classify_for_actor`, which returns the (never admitting) name. The
+    walk in :mod:`verify` is the caller that decides the admission.
+
+    There is deliberately **no** parameter for the history, and no structure in
+    this package that carries one. An earlier design handed a summary in and
+    had the classifier compare its self-reported fields against the base tree;
+    those fields all describe the summary itself (``walked``,
+    ``introduced_whole``, an empty verified tuple), so any writer could produce
+    an admitting one without ever reading git. A guarding ``__post_init__`` does
+    not fix that: the constructor has no repository. The only sound arrangement
+    is that the code which decides "nothing verifies under this key" is the
+    code that ran the verifier, and that code lives in ``verify``.
+    """
+
+    return classify_for_actor(
+        base, head, changed, owner, authority,
+        outgoing_key=outgoing_key,
+        outgoing_verifier_for=outgoing_verifier_for,
+        root_evidence=root_evidence)
+
+
 def _declaration_error(
     declaration: dict[str, Any],
     base_fp: str,
@@ -1112,8 +1696,9 @@ def _declaration_error(
 
     if declaration.get("schema") != RECOVERY_SCHEMA:
         return "root/recovery.json has the wrong schema: %r" % declaration.get("schema")
-    if declaration.get("kind") not in ("lost-key", "compromised"):
-        return "root/recovery.json kind must be lost-key or compromised"
+    if declaration.get("kind") not in ("lost-key", "compromised", ROOT_NEVER_HELD_KIND):
+        return ("root/recovery.json kind must be lost-key, compromised or %s"
+                % ROOT_NEVER_HELD_KIND)
 
     outgoing = declaration.get("outgoing")
     incoming = declaration.get("incoming")

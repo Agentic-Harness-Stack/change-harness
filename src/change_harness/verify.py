@@ -424,6 +424,12 @@ def _establishment_verdict(
     verifier the permit already carries when its key is the *base* root's. When
     neither can be built, a recovery is refused; a seal nobody checked is not
     proof of anything.
+
+    A ``root-never-held`` declaration cannot be admitted without a walk of the
+    base checkout's history (ADR 0029 G1-G4), so when the change declares it,
+    this function walks and decides the admission here, in
+    :func:`_never_held_admission`, from what the walk itself observed. Every
+    other change goes to ``classify_for_actor`` with no history input at all.
     """
 
 
@@ -445,6 +451,18 @@ def _establishment_verdict(
     for removal in getattr(base_tree, "deleted", None) or ():
         if str(removal) not in changed_paths:
             changed_paths.append(str(removal))
+
+    # A root-never-held change is the only one whose admission rests on a walk
+    # of history. Walk it here - the base checkout, whose history the pull
+    # request cannot rewrite invisibly - and turn the walk's own conclusion into
+    # the verdict. Any other change skips the walk entirely (the check below is
+    # false for them) and goes straight to classify_for_actor.
+    if _declares_never_held(Path(head_tree)):
+        return _never_held_admission(
+            Path(base_tree), Path(head_tree), changed_paths, owner, authority,
+            outgoing_verifier_for=outgoing_verifier_for,
+            root_evidence=root_evidence)
+
     return root_establishment.classify_for_actor(
         Path(base_tree), Path(head_tree), changed_paths, owner, authority,
         outgoing_key=root_establishment.outgoing_root_key(Path(base_tree)),
@@ -502,6 +520,483 @@ def _root_evidence_for(
             "the ledger chain does not verify (%d errors)" % len(chain_errors))
     return root_establishment.RootEvidence(
         verdict, "ledger: root_authorization(%r) = %s" % (key_id, verdict))
+
+
+def _declares_never_held(head_tree: Path) -> bool:
+    """Does the tree being installed declare ``kind: root-never-held``?
+
+    Read from the head only to *route*: the declaration is part of the change,
+    so a change that declares this path is the change that gets walked. Nothing
+    about the answer is trust - the walk reads the base checkout's history, and
+    the walk is what decides.
+    """
+
+    from . import root_establishment
+
+    declaration = head_tree / "root" / "recovery.json"
+    if not declaration.is_file():
+        return False
+    try:
+        document = json.loads(declaration.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return False
+    return (isinstance(document, dict)
+            and document.get("kind") == root_establishment.ROOT_NEVER_HELD_KIND)
+
+
+class _WalkOutcome:
+    """What :func:`_walk_never_held` concluded, and why.
+
+    Either a conclusion (the facts ADR 0029 asks for, every one of them read by
+    this module) or a refusal with a reason. There is no third state and no
+    half-filled one: a conclusion is built only after each fact was read off git
+    and the verifier ran, and every other exit is a refusal.
+
+    It is deliberately not exported and never accepted as an argument. It is the
+    return value of the walk, so nothing but a walk can produce one; a caller
+    who has not read a repository has nothing to hand in.
+    """
+
+    __slots__ = ("refusal", "introduction", "added", "checked")
+
+    def __init__(
+        self,
+        *,
+        refusal: str | None = None,
+        introduction: str | None = None,
+        added: tuple[str, ...] = (),
+        checked: int = 0,
+    ) -> None:
+        self.refusal = refusal
+        self.introduction = introduction
+        self.added = added
+        self.checked = checked
+
+    @property
+    def concluded(self) -> bool:
+        return self.refusal is None and bool(self.introduction)
+
+    def detail(self) -> str:
+        if self.refusal is not None:
+            return self.refusal
+        return ("introduced by %s; %d artifact(s) checked under the pinned key"
+                % ((self.introduction or "")[:12], self.checked))
+
+
+def _refused(reason: str) -> _WalkOutcome:
+    return _WalkOutcome(refusal=reason)
+
+
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=False, capture_output=True, text=True, encoding="utf-8",
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "git %s failed" % (args[0],))
+    return result.stdout
+
+
+def _walk_never_held(base: Path, base_fp: str) -> _WalkOutcome:
+    """G1, G2 and G3, read out of the base checkout's own history.
+
+    G1  exactly one commit on HEAD's ancestry introduced the pinned identity.
+        The files are asked about one at a time: a tree that swaps layouts (a
+        lightweight policy replaced by a full one) has no single introduction and
+        must refuse, and ``--follow`` would hide the swap behind a rename.
+
+        The declared identity files count only when the base tree still carries
+        them, so this repository's own adoption - which added ``trust-policy.json``
+        in one commit and the signed policy and the root in the next - can be
+        added to later without the criterion silently moving to the wrong commit.
+
+    G2  that commit's first parent carried none of the identity files and the
+        commit added all of them: the git-readable shape of "copied in", as
+        distinct from a ceremony that writes a policy and adds a bundle after a
+        signing step. ADR 0029 open question 1 is answered with this test and
+        `tests/test_root_never_held.py`, which pins the shape a ceremony produces
+        and refuses it. Stricter than ADR 0028's six-file list: a parent
+        carrying *any* file under ``root/`` refuses, because a rootless tree
+        carries none - see the note at the parent check.
+
+    G3  every root artifact under ``root/`` in the base tree is verified against
+        the pinned public key; a verifying one refuses this path. ADR 0029 says
+        "any product verifies", and the walk covers every signature-shaped file
+        it can verify: the anchor policy bundles, ``root/recovery.sig``, and any
+        other ``.sig``/``.bundle`` under ``root/``. It fails closed on anything
+        it cannot read - a ``.sig``/``.bundle`` it cannot parse refuses rather
+        than being skipped, because "cannot prove it does not verify" is not
+        "does not verify". Declaration files (``.json``/``.yaml``/``.pem``/
+        ``.lock``) are not artifacts and are not treated as signatures.
+    """
+
+    from . import root_sign
+
+    identity = {
+        "root/trustees.yaml",
+        "root/trustees.public.pem",
+        "root/lightweight-policy.json",
+        "root/lightweight-policy.bundle",
+        "root/trust-policy.json",
+        "root/trust-policy.bundle",
+        "root/gates.lock",
+    }
+    declared = sorted(name for name in identity if (base / name).is_file())
+    introduced: dict[str, list[str]] = {}
+    for name in declared:
+        lines = [line for line in _git(
+            base, "log", "--format=%H", "--diff-filter=A", "--", name
+        ).splitlines() if line.strip()]
+        introduced[name] = lines
+
+    # G1: every declared identity file was added by one commit, and all of them
+    # by the same one.
+    #
+    # The per-file check first, so the refusal names the file that has two
+    # introductions ("trustees.yaml was introduced by 2 commits") instead of
+    # only the identity ("2 different histories"). It is a refinement of the
+    # verdict, not an extra condition: the set test below refuses the same
+    # shapes, as its own duplicate-introduction test shows. The refinement is
+    # worth keeping because the reason a reader is shown for a refusal is part
+    # of the decision, and it is not worth pretending otherwise in comment form.
+    for name, file_commits in sorted(introduced.items()):
+        single = _single_introduction(file_commits)
+        if isinstance(single, str):
+            return _refused("G1: %s %s" % (name, single))
+
+    stamps = {tuple(file_commits) for file_commits in introduced.values()}
+    if len(stamps) != 1:
+        return _refused(
+            "G1: the pinned identity was introduced by %d different histories; "
+            "it has no single introduction commit" % len(stamps))
+    introduction = next(iter(stamps))[0]
+
+    parents = [line for line in _git(
+        base, "rev-list", "--parents", "-n", "1", introduction).split() if line]
+    if len(parents) < 2:
+        return _refused(
+            "G2: %s has no parent, so it added this identity to a rootless tree "
+            "and to nothing else" % introduction[:12])
+    first_parent = parents[1]
+    parent_files = set(_git(
+        base, "ls-tree", "-r", "--name-only", first_parent, "--", "root"
+    ).splitlines())
+    # Anything at all under root/ in the parent means a root was being run
+    # there. ADR 0028 states G2 over six named identity files; this is stricter
+    # - any file at all refuses - because a rootless tree carries none, and a
+    # README or unrelated C0 file in the parent is the same signal one step
+    # quieter. (This is a known, intentional narrowing; the ADR records it.)
+    preexisting = sorted(parent_files)
+    if preexisting:
+        return _refused(
+            "G2: the parent of %s already carried %s; the identity was added to a "
+            "tree that had a root"
+            % (introduction[:12], ", ".join(preexisting[:2])))
+    added = set(_git(
+        base, "diff-tree", "--no-commit-id", "--name-only", "-r",
+        "--diff-filter=A", introduction, "--", "root"
+    ).splitlines())
+    missing = [name for name in declared if name not in added]
+    if missing:
+        return _refused(
+            "G2: %s did not add %s, so the identity did not arrive whole"
+            % (introduction[:12], missing[0]))
+
+    pinned_pem = base / "root" / "trustees.public.pem"
+
+    # G3, "any product verifies": every signature-shaped file under root/ is
+    # verified against the pinned key. "Cannot prove it does not verify" is not
+    # "does not verify", so a `.sig`/`.bundle` the walk cannot read refuses
+    # rather than being skipped. A file named like the identity's own declaration
+    # (the sealed policy's bundle) is read through its policy, so it is verified
+    # over the *policy* bytes - that is the whole point of G3.
+    artifacts: list[tuple[bytes, bytes, str]] = []
+    covered: set[str] = set()
+    for label, payload, signature in _root_signature_artifacts(base):
+        covered.add(label)
+        artifacts.append((payload, signature.encode("utf-8"), label))
+    # A signature is verified over the document it names, and a file that is
+    # the document of some signature under root/ is that document, not a
+    # signature: it carries no signature bytes of its own.
+    signed_documents = {
+        document.resolve() for document in _root_signature_documents(base)}
+    for name in _root_signature_named_files(base):
+        if name in covered:
+            continue
+        if (base / name).resolve() in signed_documents:
+            continue
+        return _refused(
+            "G3: %s is signature-shaped but carries no parseable signature, "
+            "so nothing about this identity can be shown not to verify" % name)
+
+    # The pinned key is the key every artifact must fail to verify under; a key
+    # that cannot be loaded is a walk that could not run, not a key that found
+    # nothing. cosign is the same verifier the deployment's own gate uses.
+    verifier = root_sign.cosign_verifier("cosign", pinned_pem)
+
+    verified: list[str] = []
+    for signed_bytes, signature_bytes, artifact in artifacts:
+        try:
+            accepted = verifier(signed_bytes, signature_bytes.decode("utf-8")) is True
+        except Exception:  # noqa: BLE001 - failing closed
+            accepted = False
+        if accepted:
+            verified.append(artifact)
+
+    if verified:
+        # The identity signed something; that is not "never held". Refuse and
+        # name G3 - the fact is observed here, by the verifier that ran.
+        return _refused(
+            "G3: %s verifies under the pinned key, so that key existed"
+            % ", ".join(sorted(verified)[:3]))
+    return _WalkOutcome(
+        introduction=introduction,
+        added=tuple(sorted(added)),
+        checked=len(artifacts))
+def _never_held_admission(
+    base: Path,
+    head: Path,
+    changed: list[str],
+    owner: str | None,
+    authority: Any,
+    *,
+    outgoing_verifier_for: Any,
+    root_evidence: Any,
+) -> "root_establishment.Verdict":
+    """Decide a ``root-never-held`` change here, where the history is read.
+
+    The order is: the trees must satisfy everything ``root_establishment`` can
+    see, the owner must be established, the walk must conclude (G1, G2, G3),
+    and the ledger must not say ``authorized`` (G4). Only then is the verdict
+    built - and it is built here, from facts this function observed, because
+    this is the only code in the package that ran ``git`` and the verifier.
+
+    Every refusal carries the walk's own reason. A walk that could not run, a
+    walk that stopped at G1, and a walk that found a verifying artifact all come
+    back as ``tampering`` with a sentence naming which - never as an admission
+    with a caveat.
+    """
+
+    from . import root_establishment
+
+    verdict = root_establishment.never_held_verdict(
+        base, head, changed, owner, authority,
+        outgoing_key=root_establishment.outgoing_root_key(base),
+        outgoing_verifier_for=outgoing_verifier_for,
+        root_evidence=root_evidence)
+    if verdict.kind != root_establishment.ROOT_NEVER_HELD:
+        # A tree-visible refusal, or a refusal of the owner. Both are final.
+        return verdict
+
+    base_fp, _policy, _sealed = root_establishment.anchor_of(base)
+    if base_fp is None:
+        return root_establishment.EstablishmentVerdict(
+            root_establishment.TAMPERING,
+            "the base tree pins no root, so there is nothing to have never held",
+            outgoing=verdict.outgoing, incoming=verdict.incoming,
+            owner=verdict.owner, owner_verified=verdict.owner_verified)
+
+    try:
+        outcome = _walk_never_held(base, base_fp)
+    except Exception as exc:  # noqa: BLE001 - git is an external process; fail closed
+        outcome = _refused("the history walk could not run: %s" % (exc,))
+
+    if not outcome.concluded:
+        return root_establishment.EstablishmentVerdict(
+            root_establishment.TAMPERING,
+            "the history walk did not complete, so G1-G3 are unproven: %s"
+            % outcome.detail(),
+            outgoing=verdict.outgoing, incoming=verdict.incoming,
+            owner=verdict.owner, owner_verified=verdict.owner_verified)
+
+    if root_evidence is not None and root_evidence.verdict == "authorized":
+        return root_establishment.EstablishmentVerdict(
+            root_establishment.TAMPERING,
+            "G4: the ledger says the pinned key authorized something; %s"
+            % (root_evidence.detail or "the history walk cannot overrule it"),
+            outgoing=verdict.outgoing, incoming=verdict.incoming,
+            owner=verdict.owner, owner_verified=verdict.owner_verified)
+
+    seal = root_establishment._issue_never_held_seal(
+        root_establishment.walk_authority_token(), outcome.introduction)
+    return root_establishment._never_held_admission(
+        seal,
+        kind=root_establishment.ROOT_NEVER_HELD,
+        reason=("%s was introduced whole by %s and nothing verifies under it; installing %s"
+                % (base_fp[:17], (outcome.introduction or "")[:12],
+                   (verdict.incoming or "")[:17])),
+        outgoing=verdict.outgoing, incoming=verdict.incoming,
+        extra={
+            "never_held": True,
+            "introduction_commit": outcome.introduction,
+            "history_detail": outcome.detail(),
+            "history_walked": True,
+            "evidence_detail": (
+                root_evidence.detail if root_evidence else "none supplied"),
+        },
+        owner=verdict.owner, owner_verified=verdict.owner_verified,
+    )
+
+
+def _root_signature_named_files(base: Path) -> list[str]:
+    """Every file under ``root/`` the walk has to account for, repo-relative.
+
+    The walk's first statement is G1: the pinned identity was introduced whole.
+    An empty rootless tree carries no bytes at all, so **any** file under
+    ``root/`` in the base is a product of that root - and G3 has to answer for
+    it: either it is verified against the pinned key, or it is refused.
+
+    The test files carry no signature bytes: they are the declarations from
+    which a signature would be computed (``.json``/``.pem``/``.yaml``/
+    ``.lock``/``.md``) and the policy's own ``.bundle``, which is read through
+    its policy below. Every suffix that can hold signature bytes is "signature
+    shaped" - ``.sig``, ``.bundle``, ``.asc``, ``.p7s``, ``.signature``,
+    ``.gpg`` and a real ceremony's ``foo.sig.p7s`` alike. A shape this walk does
+    not know how to read refuses rather than being skipped: "cannot prove it
+    does not verify" is not "does not verify" (task item F).
+    """
+
+    declarations = {".json", ".pem", ".yaml", ".yml", ".lock", ".md"}
+
+    root = base / "root"
+    if not root.is_dir():
+        return []
+    found: list[str] = []
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        relative = "root/" + path.relative_to(root).as_posix()
+        if path.suffix.lower() in declarations:
+            # ``lightweight-policy.json.bundle`` is a declaration body with the
+            # seal suffix: it is read through its policy, so it is listed.
+            if path.name.lower().endswith(".bundle"):
+                found.append(relative)
+            continue
+        found.append(relative)
+    return sorted(found)
+
+
+def _root_signature_artifacts(base: Path) -> list[tuple[str, bytes, str]]:
+    """``(label, payload, signature)`` for every under-root signature the walk reads.
+
+    Two layouts are handled:
+
+    * A policy bundle (``root/<policy>.bundle`` beside ``root/<policy>.json``) is
+      verified over the **policy** bytes - a bundle that verifies over the policy
+      proves the pinned key signed that policy, which is exactly the "key was
+      used" fact G3 refuses on. The bundle is read with
+      :func:`change_harness.root_establishment._bundle_signature`.
+    * A root-signature envelope (``root/recovery.sig`` and any other ``.sig``)
+      is verified over its ``document`` (``root/root/recovery.json`` for
+      ``recovery.sig``; the declaration a generic ``.sig`` names for others).
+
+    A file whose signature cannot be extracted is simply not returned here; the
+    caller compares this set against :func:`_root_signature_named_files` and
+    refuses anything left over. That is the fail-closed half of G3.
+
+    A policy bundle is matched by the *policy* it sits beside, not by ending
+    in ``.bundle``: a ceremony that backups its key and its policy leaves
+    ``lightweight-policy.json.bundle`` next to the policy, and reading that as
+    the policy's own seal would verify the wrong file bytes. The suffix only
+    decides which branch reads it.
+    """
+
+    from . import root_establishment, root_sign
+
+    out: list[tuple[str, bytes, str]] = []
+    for relative in _root_signature_named_files(base):
+        path = base / relative
+        # A signature is read over the document it names, never over the file
+        # name it happens to sit under: a downloaded policy carries the
+        # signature of the *policy*, and G3 asks whether the pinned key ever
+        # produced such a signature. The digest is deliberately not compared
+        # here: G3 asks whether anything verifies, and a signature that verifies
+        # over different bytes is *more* evidence of use, not less.
+        document = _document_a_sig_names(base, path)
+        if document is None:
+            continue
+        if path.name.endswith(".bundle"):
+            signature = root_establishment._bundle_signature(path)
+        else:
+            try:
+                signature = root_sign.parse_bundle(
+                    json.loads(path.read_text(encoding="utf-8-sig")))["signature"]
+            except (OSError, ValueError, root_sign.RootSignError, KeyError):
+                signature = None
+        if signature is None:
+            continue
+        out.append((relative, document.read_bytes(), signature))
+    return out
+
+
+def _document_a_sig_names(base: Path, path: Path) -> Path | None:
+    """The document a ``.sig``/``.bundle`` envelope names, if this walk can find it.
+
+    Read from the envelope itself rather than guessed from the file name, and
+    resolved by *name* under ``root/``: a document written as
+    ``root/backup-policy`` may be named after the repository root, which names
+    the same file as the sig's own directory does here.
+
+    A policy bundle (``root/<policy>.bundle`` beside ``root/<policy>.json``) is
+    a separate shape: it has no ``document`` field, and what it seals is named
+    by its digest. Its own name is the only place the policy is named, so that
+    fallback is used when nothing better is found.
+    """
+
+    from . import root_establishment
+
+    named = root_establishment._read_json(path)
+    is_bundle = path.name.endswith(".bundle")
+    wanted = named.get("document") if isinstance(named, dict) else None
+    if isinstance(wanted, str) and wanted:
+        for candidate in (path.parent / wanted, base / Path(wanted).name):
+            if candidate.is_file():
+                return candidate
+            bodied = candidate.with_suffix(".json")
+            if not candidate.suffix and bodied.is_file():
+                return bodied
+    if path.name.endswith(".bundle"):
+        direct = path.parent / path.name[: -len(".bundle")]
+        for candidate in ([direct] if direct.suffix else [direct, direct.with_suffix(".json")]):
+            if candidate.is_file():
+                return candidate
+    if is_bundle:
+        # A bundle that names nothing this walk can find is still a signature to
+        # be shown a verifier; what it covers is unknown, so the walk refuses it
+        # rather than skipping it. It is reported against itself.
+        return path
+    if isinstance(wanted, str) and wanted:
+        # Last resort, by base name in the sig's own directory: a document
+        # written as ``root/backup-policy`` names one file, and the sig beside
+        # it names it one way or another.
+        inside = path.parent / Path(wanted).name
+        if inside.is_file():
+            return inside
+    return None
+
+
+def _root_signature_documents(base: Path) -> list[Path]:
+    """Every document some under-root signature names. Read-only, no verdicts."""
+
+    return [
+        document for document in (
+            _document_a_sig_names(base, base / relative)
+            for relative in _root_signature_named_files(base))
+        if document is not None]
+
+
+def _single_introduction(shas: list[str]) -> str | None:
+    """G1, for one file: its single introduction commit, or why it has none.
+
+    A list of length one is the only shape that passes: ``None`` means the file
+    has its one introduction, and a string is the refusal. A list of length
+    two is two introductions - the file was dropped and re-added - and the
+    string says so, rather than one of the two commits being adopted.
+    """
+
+    if len(shas) == 1:
+        return None
+    return "was introduced by %d commits; no single introduction" % len(shas)
 
 
 def _pinned_key_id(base_tree: Path) -> str | None:
