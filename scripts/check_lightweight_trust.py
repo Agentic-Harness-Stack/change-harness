@@ -49,6 +49,11 @@ AUDITED_REUSE_REFS = frozenset(
         # consumers extend was introduced, so a consumer pinned here gets the
         # lightweight policy and the establishment path together.
         "3462ecf7c885e8f30d70aded6c70d455ac2ad2e2",
+        # ADR 0033: the first commit carrying the establishment-record path.
+        # A deployment whose root key is gone advances its pin here to reach
+        # ROOT_ESTABLISHMENT_ATTESTED; pinning below it cannot, because the
+        # code that reads a record does not exist there.
+        "260fe9effa16346061df520c8f0eff14bcfc5a04",
     }
 )
 
