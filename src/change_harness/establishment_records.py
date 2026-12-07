@@ -467,7 +467,14 @@ def policy_sha_errors(policy_sha: str, *, commit_policy_digest: str | None,
         return ["R2: policy_sha %s is not a commit reachable from the base tree "
                 "that carries the sealed policy" % str(policy_sha)[:12]]
     if not base_artifact_digest:
-        return []
+        # Fail closed. An absent baseline is *not* "nothing to compare": it is
+        # the caller having nothing to compare against, which is the same state
+        # as an unreadable commit. Returning [] here made every record pass,
+        # because the adoption script does not supply this argument and its
+        # absence was read as agreement.
+        return ["R2: the base tree's sealed policy digest was not supplied, so "
+                "the policy at %s cannot be shown to be the one it seals"
+                % str(policy_sha)[:12]]
     if commit_policy_digest != base_artifact_digest:
         return ["R2: the policy at %s is not the policy the base tree seals"
                 % str(policy_sha)[:12]]
