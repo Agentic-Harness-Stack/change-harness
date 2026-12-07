@@ -434,6 +434,48 @@ class LightweightTrustTests(unittest.TestCase):
                         f"{ref} floor does not fail closed",
                     )
 
+    def test_every_audited_establishment_ref_names_its_reviewed_record(self) -> None:
+        """ADR 0033 Req. 3: recompute the establishment set from ``main``.
+
+        ``AUDITED_ESTABLISHMENT_REFS`` is a compiled literal on which consumer
+        admission depends, so - exactly like ``AUDITED_REUSE_REFS`` - each
+        member must be the digest of a record that is actually *in this
+        repository* and parses under the schema. The check is mechanical and
+        reads the file at its digest; a record renamed, edited or removed after
+        review fails here rather than at a consumer's gate.
+        """
+
+        import hashlib
+        import subprocess
+
+        directory = REPO / "establishments"
+        records = {
+            "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest(): path
+            for path in (directory.glob("*.json") if directory.is_dir() else [])
+        }
+        self.assertEqual(
+            set(self.module.AUDITED_ESTABLISHMENT_REFS) - set(records),
+            set(),
+            "AUDITED_ESTABLISHMENT_REFS names records that are not in establishments/",
+        )
+        for digest, path in records.items():
+            if digest not in self.module.AUDITED_ESTABLISHMENT_REFS:
+                continue
+            with self.subTest(record=path.name):
+                document = json.loads(path.read_text(encoding="utf-8-sig"))
+                self.assertEqual(
+                    document.get("schema"), "change-harness/root-establishment/v0.1")
+                self.assertEqual(
+                    document.get("slug", "").lower(), path.stem.lower())
+                # The record must be committed on main, not merely present in
+                # the working tree.
+                tracked = subprocess.run(
+                    ["git", "-C", str(REPO), "ls-files", "--error-unmatch",
+                     str(path.relative_to(REPO))],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(tracked.returncode, 0, tracked.stderr)
+
     def test_an_adopter_extending_the_audited_floor_rates_github_c0(self) -> None:
         """The same check through the path a consumer actually loads."""
 

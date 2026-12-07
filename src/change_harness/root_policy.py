@@ -163,6 +163,10 @@ TAIL_PATTERNS: dict[str, tuple[str, ...]] = {
 # conventional, and dropping any of them would put the adopter's own gate
 # configuration back inside the risk tier it is gating.
 RESERVED_C0 = (
+    # ADR 0033: reviewed establishment records. A record is what admits a
+    # deployment's installation, so a change to one has the same blast radius
+    # as a change to ``root/`` and must never land below the C0 tier.
+    "establishments/**",
     "root/**",
     "policies/**",
     ".github/**",

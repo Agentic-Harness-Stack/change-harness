@@ -316,6 +316,30 @@ owner 权限**——任何 maintain 级的人都可以用他们持有的新密�
 
 **所以"未激活"不是封条，是窗口。** 声明后应立即激活，不留空档。
 
+## 外部记录承认的既有根：`believed-unused-since-last-signature`
+
+ADR 0033 新增一个 **外部承认**（externally attested）的状态名，它不在上面的
+S0-S6 里，也不应该有：它说的是“这个部署不再持有旧的根私钥，且自此没有
+任何合并以旧根批准过东西”，而不是“这个根从未被使用”。
+
+它终结在 `established`（新根已安装、已可签），并且：
+
+* **它是外部记录的产物，不是树的产物。** 记录（`establishments/<owner>__<repo>.json`）
+  在本仓库的 C0 审查下合并，从执行中的提交（`$GITHUB_ACTION_PATH`）读取��
+  提交自己的 `root/recovery.json` 只是指针，不能单方面声明这个状态。
+* **它在 ledger 上是“反证”，不是“证明”。** 记录钉住采用那一刻的 ledger 形状
+  （`facts_digest`）；之后任何以旧根批准的合并、或任何不记录 `root_key_id`
+  的合并，都会导致拒绝。这与 `RETIREMENT_WITHOUT_KEY` 把 ledger 当证明的
+  用法是互补的，不是重复。
+* **之后的任何转移都需要一份新记录。** 这条路径不是长期授权：一旦
+  `established`，下一次换根就是一次普通轮换（旧根签名）或一次普通 recovery。
+  部署第二次要走它，就需要第二份记录、第二次 C0 审查。
+
+因此，生命周期图里**没有**把 `believed-unused-since-last-signature` 当一个中间
+状态来画：它既不是 S1/S2 那种“等 ledger 能说话”，也不是 S4 那种“ledger 证明了
+未使用”。它是“人声明 + 历史不可反驳”的一组事实的完整集合，越过它就直接
+回到 `established`，不留下过渡期。
+
 ## 实施顺序
 
 ```

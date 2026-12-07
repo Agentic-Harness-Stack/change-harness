@@ -52,6 +52,22 @@ AUDITED_REUSE_REFS = frozenset(
     }
 )
 
+# ADR 0033 §1 / §"relationship to ADR 0030": the reviewed establishment-record
+# digests. This is the *single source*: the literal lives in
+# ``src/change_harness/establishment_records.py`` (the module the verifier can
+# import) and is re-exported here by import, never copied. A copy would let the
+# gate and the verifier disagree about which records were reviewed, which is
+# exactly the drift the parity test
+# (``tests/test_establishment_record_parity.py``) exists to prevent.
+_REPO_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_REPO_SRC) not in sys.path:
+    sys.path.insert(0, str(_REPO_SRC))
+
+from change_harness.establishment_records import (  # noqa: E402
+    AUDITED_ESTABLISHMENT_REFS,
+    RECORD_ROOT as ESTABLISHMENT_RECORD_ROOT,
+)
+
 # The repo every audited commit lives in. ``_is_ancestor`` only runs git when
 # the policy names this repository, so an unrelated ``reuse.repository``
 # cannot make the walk answer a question about a different history.

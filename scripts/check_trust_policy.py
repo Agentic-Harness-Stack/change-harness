@@ -24,6 +24,10 @@ GATE_SCRIPT_FILES = (
     # signature. It carries admission authority, so it is pinned rather than
     # allowlisted; the policy floors it at C0 and gate-r2-allowlist-safe
     # would reject it in the other list.
+    # ADR 0033: the establishment records and their audited set decide whether
+    # a root may be installed from an external record. Same authority as
+    # root_establishment.py, so it is pinned for the same reason.
+    "src/change_harness/establishment_records.py",
     "src/change_harness/root_establishment.py",
     "scripts/attach_oidc.py",
     "scripts/agent_attest.py",

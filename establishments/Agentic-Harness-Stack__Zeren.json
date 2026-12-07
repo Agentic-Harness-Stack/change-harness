@@ -1,0 +1,227 @@
+{
+  "attested_by": {
+    "date": "2026-12-07T10:55:00Z",
+    "operator": "ralf003",
+    "token": "repository-owner"
+  },
+  "claim": {
+    "incoming": {
+      "fingerprint": "63:8e:10:80:84:a8:f5:ce:77:b0:12:b3:e3:36:37:1d:81:51:74:a8:d6:78:7a:cb:40:08:36:ac:72:b8:cf:6e",
+      "key_id": "zeren-root-2026-12"
+    },
+    "outgoing": {
+      "fingerprint": "11:c9:af:83:da:22:29:54:85:05:36:45:89:42:05:04:79:4d:5c:ea:a6:00:ca:a2:d0:1f:a6:d5:b5:2f:ac:8d",
+      "key_id": "zeren-root-2026-11",
+      "known_use": [
+        {
+          "artifact": "root/lightweight-policy.bundle",
+          "kind": "policy-seal",
+          "policy_sha": "daabecbcb7ea64446299339da75e242372c95da2",
+          "verified_at_adoption": "2026-12-07T10:55:00Z"
+        }
+      ]
+    },
+    "reason": "The private half of zeren-root-2026-11 was never backed up outside this host. A full scan of the machine found 35 private keys and 277 public-key copies, none exporting 11:c9:af:83:da:22:29:54:85:05:36:45:89:42:05:04:79:4d:5c:ea:a6:00:ca:a2:d0:1f:a6:d5:b5:2f:ac:8d. The identity was introduced by 149278234, which added the public files without running a ceremony, so the key was created and used for one seal.",
+    "state": "believed-unused-since-last-signature"
+  },
+  "deployment": "zeren",
+  "ledger": {
+    "facts": [
+      {
+        "base_sha": "63b4c825568c30a06ad7351a0c0148aad5bb2d2c",
+        "merge_commit_sha": null,
+        "result_tree_sha": "689e934903afbfcbed94c04cacd000085a787d50",
+        "root_key_id": null,
+        "seq": 1
+      },
+      {
+        "base_sha": "63b4c825568c30a06ad7351a0c0148aad5bb2d2c",
+        "merge_commit_sha": "e5902d2dc1ba7a9b6de1d6683914e998fa85f3aa",
+        "result_tree_sha": "689e934903afbfcbed94c04cacd000085a787d50",
+        "root_key_id": null,
+        "seq": 2
+      },
+      {
+        "base_sha": "44c0aef12f2df274879389c8c94efa0a38d3e10d",
+        "merge_commit_sha": null,
+        "result_tree_sha": "9b2423f7d3ba2d0233f2dcb0d9dff22ed319425a",
+        "root_key_id": null,
+        "seq": 3
+      },
+      {
+        "base_sha": "44c0aef12f2df274879389c8c94efa0a38d3e10d",
+        "merge_commit_sha": "24ba688bfa74b80a5a0e429d1d434ac4f5f2e996",
+        "result_tree_sha": "9b2423f7d3ba2d0233f2dcb0d9dff22ed319425a",
+        "root_key_id": null,
+        "seq": 4
+      },
+      {
+        "base_sha": "d4e4c4f603c7f95b8ef656825fb766659992bba8",
+        "merge_commit_sha": null,
+        "result_tree_sha": "a71d7b007e2ae9e4467ba8fa1d55cb53706acbac",
+        "root_key_id": null,
+        "seq": 5
+      },
+      {
+        "base_sha": "d4e4c4f603c7f95b8ef656825fb766659992bba8",
+        "merge_commit_sha": null,
+        "result_tree_sha": "a71d7b007e2ae9e4467ba8fa1d55cb53706acbac",
+        "root_key_id": null,
+        "seq": 6
+      },
+      {
+        "base_sha": "d4e4c4f603c7f95b8ef656825fb766659992bba8",
+        "merge_commit_sha": null,
+        "result_tree_sha": "a71d7b007e2ae9e4467ba8fa1d55cb53706acbac",
+        "root_key_id": null,
+        "seq": 7
+      },
+      {
+        "base_sha": "d4e4c4f603c7f95b8ef656825fb766659992bba8",
+        "merge_commit_sha": "737e872925473ae4b086cccc6b9a71965be50fdd",
+        "result_tree_sha": "a71d7b007e2ae9e4467ba8fa1d55cb53706acbac",
+        "root_key_id": null,
+        "seq": 8
+      },
+      {
+        "base_sha": "504c1eba7de26fac2b3c6df971cc694297fad236",
+        "merge_commit_sha": null,
+        "result_tree_sha": "5b343b63b817af279508c0ba6a2acf534823b74c",
+        "root_key_id": null,
+        "seq": 9
+      },
+      {
+        "base_sha": "504c1eba7de26fac2b3c6df971cc694297fad236",
+        "merge_commit_sha": "1fc1f6490c43a509eaf87c645d662c0adeb8d634",
+        "result_tree_sha": "5b343b63b817af279508c0ba6a2acf534823b74c",
+        "root_key_id": null,
+        "seq": 10
+      },
+      {
+        "base_sha": "1fc1f6490c43a509eaf87c645d662c0adeb8d634",
+        "merge_commit_sha": null,
+        "result_tree_sha": "e0f6cfd3b137a0dd3cdfae26ca581255349fb915",
+        "root_key_id": null,
+        "seq": 11
+      },
+      {
+        "base_sha": "1fc1f6490c43a509eaf87c645d662c0adeb8d634",
+        "merge_commit_sha": "dcedf75cac9093fbe5e482735df70aa775cbcfd1",
+        "result_tree_sha": "e0f6cfd3b137a0dd3cdfae26ca581255349fb915",
+        "root_key_id": null,
+        "seq": 12
+      },
+      {
+        "base_sha": "dcedf75cac9093fbe5e482735df70aa775cbcfd1",
+        "merge_commit_sha": null,
+        "result_tree_sha": "5bb39c885223b355f0bf3823905ceb645ff20463",
+        "root_key_id": null,
+        "seq": 13
+      },
+      {
+        "base_sha": "dcedf75cac9093fbe5e482735df70aa775cbcfd1",
+        "merge_commit_sha": "17c2c08c56203167092d54b7511e2339bab1115b",
+        "result_tree_sha": "5bb39c885223b355f0bf3823905ceb645ff20463",
+        "root_key_id": null,
+        "seq": 14
+      },
+      {
+        "base_sha": "daabecbcb7ea64446299339da75e242372c95da2",
+        "merge_commit_sha": null,
+        "result_tree_sha": "c5bec41a114e715a070f938232ab5b4698599fdd",
+        "root_key_id": null,
+        "seq": 15
+      },
+      {
+        "base_sha": "daabecbcb7ea64446299339da75e242372c95da2",
+        "merge_commit_sha": "c41c64c333b982d863c2f5ec5cb6264e33d03a0e",
+        "result_tree_sha": "c5bec41a114e715a070f938232ab5b4698599fdd",
+        "root_key_id": null,
+        "seq": 16
+      },
+      {
+        "base_sha": null,
+        "merge_commit_sha": "2f3c88293bd0dc276e3a3479a462672e5092567b",
+        "result_tree_sha": "8d38788481e4ab966972e252e8cd3eed8ee12ebe",
+        "root_key_id": null,
+        "seq": 18
+      },
+      {
+        "base_sha": null,
+        "merge_commit_sha": "7c601816ff72302ebd640aedb53e4719f62319f5",
+        "result_tree_sha": "9149768330f14c0be109491ebfdf91fd592873b9",
+        "root_key_id": null,
+        "seq": 20
+      },
+      {
+        "base_sha": null,
+        "merge_commit_sha": "ad3d6fc51afa194b9d54df0f91ddd914cd6c0c1c",
+        "result_tree_sha": "0865cc411b92b2af2b41652a302e801d704ee3f7",
+        "root_key_id": null,
+        "seq": 22
+      },
+      {
+        "base_sha": null,
+        "merge_commit_sha": "ab69a1bd37c76840b92c8c0af4a94140788709c4",
+        "result_tree_sha": "83316d72a36ec1f2a457b994c26382f64c055632",
+        "root_key_id": null,
+        "seq": 24
+      },
+      {
+        "base_sha": null,
+        "merge_commit_sha": "5711f1427949dd0720c09042a8634006b8d21270",
+        "result_tree_sha": "6a6bf69bd6a9f3a95dbcb0c623e31612c01da741",
+        "root_key_id": null,
+        "seq": 26
+      },
+      {
+        "base_sha": null,
+        "merge_commit_sha": "b89e5e28c871d8e5687cf1797f7046acae8ca552",
+        "result_tree_sha": "9c1584f5430b694622ced61d3b320fe5c12e198d",
+        "root_key_id": null,
+        "seq": 28
+      },
+      {
+        "base_sha": null,
+        "merge_commit_sha": "504c1eba7de26fac2b3c6df971cc694297fad236",
+        "result_tree_sha": "83e2b05b7fb3abde495d63e640a66d1f3d7d727f",
+        "root_key_id": null,
+        "seq": 30
+      },
+      {
+        "base_sha": null,
+        "merge_commit_sha": "37969b1837388cc1692f72df1368252f8b61be61",
+        "result_tree_sha": "28f02edf0b21008d70f0d45909203f7695bb3414",
+        "root_key_id": null,
+        "seq": 32
+      },
+      {
+        "base_sha": null,
+        "merge_commit_sha": "daabecbcb7ea64446299339da75e242372c95da2",
+        "result_tree_sha": "b869ff2bb5cc8029116e94e7fc17c8e8a4adb31a",
+        "root_key_id": null,
+        "seq": 34
+      },
+      {
+        "base_sha": "c41c64c333b982d863c2f5ec5cb6264e33d03a0e",
+        "merge_commit_sha": null,
+        "result_tree_sha": "c9facafed256efc6f948f276c1614f871a005695",
+        "root_key_id": null,
+        "seq": 35
+      },
+      {
+        "base_sha": "c41c64c333b982d863c2f5ec5cb6264e33d03a0e",
+        "merge_commit_sha": "fd5776cf306b43fd74462ca095601ef0d35a4dfb",
+        "result_tree_sha": "c9facafed256efc6f948f276c1614f871a005695",
+        "root_key_id": null,
+        "seq": 36
+      }
+    ],
+    "facts_digest": "sha256:5e063c2c9ee913dd20d390dc3ef3a703c6896926b212b79658432959384046a6",
+    "root_key_id_field": "absent-at-adoption",
+    "sequences": 27
+  },
+  "repository": "Zeren",
+  "schema": "change-harness/root-establishment/v0.1",
+  "slug": "Agentic-Harness-Stack__Zeren"
+}
