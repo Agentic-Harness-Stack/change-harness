@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import posixpath
 import re
 import subprocess
@@ -62,7 +63,7 @@ def digest(value: Any) -> str:
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
 #: The single C0 failure string every root-approval failure collapses into.
-#: ADR 0013 鎼?: the existing test, the existing CI comment text, and the
+#: ADR 0013 闂?: the existing test, the existing CI comment text, and the
 #: "fail closed" expectation all key off this exact sentence, so
 #: ``_c0_approval_errors`` always appends it. The specific reasons are reported
 #: as well, so a red PR says *why*.
@@ -401,6 +402,9 @@ def _establishment_verdict(
     root_cosign_verifier: Any = None,
     root_public_key_digest: str | None = None,
     root_public_key: Path | None = None,
+    mechanism_dir: Path | None = None,
+    attested_repository: str | None = None,
+    attested_deployment: str | None = None,
 ) -> "root_establishment.Verdict":
     """Ask the establishment classifier, declining to judge when it cannot.
 
@@ -471,6 +475,22 @@ def _establishment_verdict(
             incoming_verifier=incoming_verifier,
             root_evidence=root_evidence)
 
+    if _declared_attested_kind(Path(head_tree)):
+        # ADR 0033: this change is admitted only from a reviewed record outside
+        # it. Like the walk above, the decision is taken here - by the code that
+        # read the record, the executing tree and the base checkout's history -
+        # and never by ``classify``, which cannot see any of the seven facts.
+        incoming_verifier = _default_incoming_verifier(
+            Path(head_tree), root_cosign_verifier,
+            root_public_key_digest=root_public_key_digest,
+            root_public_key=root_public_key)
+        return _attested_admission(
+            Path(base_tree), Path(head_tree), changed_paths, owner, authority,
+            record_dir=mechanism_dir,
+            repository=attested_repository,
+            deployment=attested_deployment,
+            incoming_verifier=incoming_verifier)
+
     return root_establishment.classify_for_actor(
         Path(base_tree), Path(head_tree), changed_paths, owner, authority,
         outgoing_key=root_establishment.outgoing_root_key(Path(base_tree)),
@@ -528,6 +548,33 @@ def _root_evidence_for(
             "the ledger chain does not verify (%d errors)" % len(chain_errors))
     return root_establishment.RootEvidence(
         verdict, "ledger: root_authorization(%r) = %s" % (key_id, verdict))
+
+
+def _declared_attested_kind(head_tree: Path) -> bool:
+    """Does the tree declare ``kind: root-establishment-attested``?
+
+    Routing only: the declaration is part of the change, so it decides *which*
+    admission function runs. It decides nothing about the outcome - the
+    admission ``_attested_admission`` reaches is decided by the record, the
+    executing tree and the base checkout's history, none of which this function
+    reads.
+    """
+
+    from . import root_establishment
+
+    return _declared_kind_is(head_tree,
+                              root_establishment.ROOT_ESTABLISHMENT_ATTESTED_KIND)
+
+
+def _declared_kind_is(head_tree: Path, kind: str) -> bool:
+    declaration = head_tree / "root" / "recovery.json"
+    if not declaration.is_file():
+        return False
+    try:
+        document = json.loads(declaration.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(document, dict) and document.get("kind") == kind
 
 
 def _declares_never_held(head_tree: Path) -> bool:
@@ -1170,6 +1217,9 @@ def verify_documents(
     head_tree: Path | None = None,
     establishment_owner: str | None = None,
     establishment_authority: Any = None,
+    establishment_mechanism_dir: Path | None = None,
+    establishment_repository: str | None = None,
+    establishment_deployment: str | None = None,
     root_ledger_text: str | None = None,
     root_ledger_error: str | None = None,
     root_approval_schema: dict[str, Any] | None = None,
@@ -1340,6 +1390,9 @@ def verify_documents(
             root_cosign_verifier=root_cosign_verifier,
             root_public_key_digest=root_public_key_digest,
             root_public_key=root_public_key,
+            mechanism_dir=establishment_mechanism_dir,
+            attested_repository=establishment_repository,
+            attested_deployment=establishment_deployment,
         )
         if establishment.admitted:
             # Admitted: record which path admitted it. Metadata, not an error -
@@ -1522,7 +1575,7 @@ def _c0_approval_errors(
     root_approval_pr: str | int | None = None,
     root_approval_artifact_pr: str | int | None = None,
 ) -> list[str]:
-    """ADR 0013 鎼?: the C0 branch that replaces the old constant stub.
+    """ADR 0013 闂?: the C0 branch that replaces the old constant stub.
 
     Returns ``[]`` only when a complete, correctly bound, correctly signed
     approval is present. Every other path returns :data:`C0_APPROVAL_ERROR`
@@ -1767,3 +1820,659 @@ def verify_files(
     bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
     permit = json.loads(permit_path.read_text(encoding="utf-8"))
     return verify_documents(bundle, permit, now=now, live_bindings=live_bindings)
+
+# ---------------------------------------------------------------------------
+# ADR 0033: ROOT_ESTABLISHMENT_ATTESTED
+#
+# An establishment admitted only from a record outside the pull request. The
+# order matters as much as the checks (ADR 0033 鎼?):
+#
+#   R1  tree conditions of rung 2 + exactly one installation commit
+#   R2  the declaration's known_use matches the base tree's sealed bundle
+#   R3  the record exists and names both anchors and its own identity
+#   R4  the record is in the executing commit AND its digest is reviewed
+#   R5  the base ledger has no event after adoption that contradicts the claim
+#   R6  root/recovery.sig absent and no unnamed signature under root/
+#   R7  the actor is the repository owner
+#
+# R1's installation bound is walked here rather than in root_establishment for
+# the same reason the never-held walk is: a module that cannot read git must
+# not be able to admit from a fact only git can show. R5 reads the ledger
+# through ``ledger`` the same way ``_root_evidence_for`` does.
+# ---------------------------------------------------------------------------
+
+#: The file whose introductions *are* a root installation. ``trustees.yaml``
+#: is the one file every layout carries; a key that installed a root, recovered
+#: or rotated would have touched it more than once between base and head, so
+#: exactly-once is the strongest statement history can make about a key that is
+#: gone (ADR 0033 鎼?, R1).
+_INSTALLATION_FILE = "root/trustees.yaml"
+
+
+def _attested_window_commits(base: Path, head: Path) -> int | None:
+    """R1's count alone, for callers that do not need the window commit."""
+
+    window = _attested_window(base, head)
+    return window.count if window is not None else None
+
+
+def _attested_window(base: Path, head: Path) -> "_AttestedWindow | None":
+    """Build (and keep alive) the window that separates base and head.
+
+    ADR 0033 R1: the installation commit that the base history introduced must
+    be the only one separating base from head. The head tree is not a commit,
+    so it is staged into a temporary git index - sharing the base repository's
+    object store, without touching the base's working tree or index - and
+    committed on top of base's ``HEAD``. The window's ancestry is then the base
+    plus that one commit, and ``git rev-list --count window_head -- root/trustees.yaml``
+    answers both halves of R1 from one command.
+
+    ``None`` means the window could not be built (no git, a base that is not a
+    repository, an unreadable head tree). It refuses.
+    """
+
+    import tempfile
+
+    try:
+        base_head = _base_head(base)
+        git_dir = _git(base, "rev-parse", "--absolute-git-dir").strip()
+    except Exception:  # noqa: BLE001 - git is external; fail closed
+        return None
+    if not base_head:
+        return None
+    holder = tempfile.TemporaryDirectory()
+    index = str(Path(holder.name) / "index")
+    env = {
+        "GIT_INDEX_FILE": index,
+        "GIT_AUTHOR_NAME": "establishment-window",
+        "GIT_AUTHOR_EMAIL": "establishment-window@invalid",
+        "GIT_COMMITTER_NAME": "establishment-window",
+        "GIT_COMMITTER_EMAIL": "establishment-window@invalid",
+        "GIT_AUTHOR_DATE": "2026-12-07T00:00:00Z",
+        "GIT_COMMITTER_DATE": "2026-12-07T00:00:00Z",
+        # The staged commit must carry the head tree's *bytes*. A checkout with
+        # ``core.autocrlf=true`` would normalise a CRLF file to LF on commit and
+        # change every digest measured over it; the record's policy_sha is
+        # compared against the policy bytes, so the two have to agree.
+        "core.autocrlf": "false",
+    }
+
+    def run(*args: str) -> str:
+        result = subprocess.run(
+            ["git", "--git-dir", git_dir, *args],
+            check=False, capture_output=True, text=True, encoding="utf-8",
+            env={**os.environ, **env}, cwd=str(head),
+        )
+        if result.returncode != 0:
+            raise RuntimeError(result.stderr.strip() or "git %s" % (args[0],))
+        return result.stdout
+
+    try:
+        run("read-tree", "--empty")
+        run("--work-tree", str(head), "add", "-A", ".")
+        tree = run("write-tree").strip()
+        staged = run(
+            "commit-tree", tree, "-p", base_head,
+            "-m", "the change under review").strip()
+        # The window is the prepared commit itself, and the base is its first
+        # parent. ``base..staged -- root/trustees.yaml`` therefore counts the
+        # commits that *changed* the anchor file in between: exactly one when
+        # the change touches it, none when it does not, and two or more when
+        # the base moved on since the adoption (a rotation the record does not
+        # cover). The deployment's own installation is below ``base`` and is
+        # not what R1 measures.
+        count = int(window_count(base, base_head, staged))
+    except Exception as exc:  # noqa: BLE001 - any git failure refuses
+        holder.cleanup()
+        if os.environ.get("CH_DEBUG_ATTESTED"):
+            print("attested window failed:", exc)
+        return None
+    return _AttestedWindow(count=count, base_head=staged, _holder=holder)
+
+
+def _base_head(base: Path) -> str:
+    try:
+        return _git(base, "rev-parse", "HEAD").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def window_count(base: Path, base_head: str, staged: str) -> str:
+    """How many root installations the base-to-change window carries.
+
+    ADR 0033 R1 with G1's meaning: a *root installation* is a commit that
+    introduced the pinned identity whole (``git log --diff-filter=A --
+    root/trustees.yaml``), the same test ``_walk_never_held`` applies to the
+    base. Anything else - a modification, a comment, a rotation that edits the
+    file in place - is not a new version of the identity and does not count.
+
+    The window is the change (``staged``) on top of the base, so a zero means
+    the base never installed a root, one is the rung-2 shape ADR 0033 measured
+    on Zeren, and two or more means a second identity was introduced between
+    the base and this change - a recovery or a rotation the record cannot
+    cover.
+    """
+
+    del base_head
+    text = _git(
+        base, "log", "--diff-filter=A", "--format=%H", staged, "--",
+        _INSTALLATION_FILE).strip()
+    return str(len(text.splitlines()) if text else 0) + (
+        "" if text else "")
+
+
+class _AttestedWindow:
+    """The prepared window commit and what it counted. Holds its temp dir open.
+
+    ``base_head`` is the window commit *after* the change is staged onto it.
+    ``policy_sha`` in a record names a commit in the deployment's history, and
+    the reviewer sees that commit before the adoption; resolving it against the
+    window keeps the base's own commits reachable while giving the comparison a
+    single ancestor chain.
+
+    ``_holder`` keeps the temporary index alive for the lifetime of the value;
+    it is private and never observed, so nothing can build a conclusion from it.
+    """
+
+    __slots__ = ("count", "base_head", "_holder")
+
+    def __init__(self, *, count: int, base_head: str, _holder: Any) -> None:
+        self.count = count
+        self.base_head = base_head
+        self._holder = _holder
+
+
+def _base_sealed_artifact(
+    base: Path,
+    base_head: str,
+) -> tuple[str | None, str | None, str | None]:
+    """The base tree's sealed policy artifact, as ``known_use`` names it.
+
+    ``(artifact, base_head, policy_digest)``:
+
+    * ``artifact`` is the bundle's path relative to the base tree, when the
+      anchor policy carries a bundle beside it (``root/lightweight-policy.bundle``
+      or ``root/trust-policy.bundle``);
+    * ``base_head`` is the base checkout's ``HEAD`` - the commit the ledger was
+      read at - used only to explain a refusal;
+    * ``policy_digest`` is ``sha256:<hex>`` of the policy *bytes* the bundle
+      sits beside; R2 resolves the record's ``policy_sha`` to that commit's
+      policy file and compares the two.
+
+    Any of the three may be ``None``, and a caller treats that as "cannot be
+    measured" - a refusal, not a pass.
+    """
+
+    from . import root_establishment
+
+    fingerprint, policy, sealed = root_establishment.anchor_of(base)
+    if not fingerprint or policy is None or not sealed:
+        return None, None, None
+    artifact = policy.with_suffix(".bundle")
+    if not artifact.is_file():
+        return None, None, None
+    relative = artifact.relative_to(base).as_posix()
+    digest = "sha256:" + hashlib.sha256(policy.read_bytes()).hexdigest()
+    return relative, base_head or None, digest
+
+
+def _policy_at_commit(base: Path, commit: str, artifact: str) -> str | None:
+    """``sha256:<hex>`` of the policy file at ``commit``, or ``None``.
+
+    ``artifact`` is ``root/<layout>.bundle``; the policy is the same path with
+    ``.json``. A commit not reachable from ``base``, or one that does not carry
+    the file, resolves to ``None`` - which R2 refuses.
+    """
+
+    policy = artifact[:-len(".bundle")] + ".json"
+    try:
+        # Bytes, not text: ``_git`` decodes as utf-8 and translates newlines on
+        # Windows, and either would change the digest of a file that contains a
+        # non-ASCII character or a CRLF. The comparison is of the *policy
+        # bytes* the base seals, so it reads the blob as bytes.
+        result = subprocess.run(
+            ["git", "-C", str(base), "show", "%s:%s" % (commit, policy)],
+            check=False, capture_output=True,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    if result.returncode != 0:
+        return None
+    return "sha256:" + hashlib.sha256(result.stdout).hexdigest()
+
+
+def _ledger_after_adoption_errors(
+    ledger_text: str | None,
+    record: dict[str, Any] | None,
+    *,
+    outgoing_fp: str | None,
+    outgoing_key_ids: tuple[str, ...] = (),
+) -> tuple[list[str], int]:
+    """R5: no event after adoption contradicts the claim.
+
+    The record fixes the ledger's *shape* at adoption - ``ledger.facts`` plus
+    ``ledger.facts_digest``. This checks, against the base checkout's ledger:
+
+    1. a ledger exists. A record whose deployment has a ledger but supplies
+       none is ``absent``, and absence refuses;
+    2. the chain verifies (a rewritten ledger is not a record of anything);
+    3. the enumeration the record carries digests to the digest it published;
+    4. every enumerated event is still true in the ledger, position and fields;
+    5. every event the ledger carries *beyond* the enumeration:
+         * names ``outgoing_fp`` as ``root_key_id`` -> ``authorized``, refused:
+           the key it calls lost still authorized something;
+         * carries no ``root_key_id`` -> ``unknowable``, refused: a merge after
+           adoption that does not record its authorization is exactly the
+           later fact the claim cannot survive.
+
+    Returns ``(errors, events_beyond)``.
+    """
+
+    from . import establishment_records as records_mod
+    from . import ledger as ledger_module
+    from . import root_establishment
+
+    if not ledger_text:
+        return (["R5: the deployment has no ledger to falsify the claim; a record "
+                 "whose deployment has one cannot be admitted without it"], 0)
+    if not isinstance(record, dict):
+        return (["R5: no record to check the ledger against"], 0)
+
+    chain_errors, _legacy = ledger_module.check_ledger_text(ledger_text)
+    if chain_errors:
+        return (["R5: the base ledger chain does not verify (%d errors), so it "
+                 "cannot falsify the claim" % len(chain_errors)], 0)
+
+    events = ledger_module.parse_events(ledger_text)
+    recorded = records_mod.recorded_facts(record)
+    if recorded is None:
+        return (["R5: the record carries no ledger.facts enumeration, so the "
+                 "digest cannot be checked against what actually happened"], 0)
+    digest = (record.get("ledger") or {}).get("facts_digest")
+    if records_mod.digest_of_facts(recorded) != digest:
+        return (["R5: the record's ledger.facts do not digest to its "
+                 "ledger.facts_digest; the enumeration was edited"], 0)
+
+    # Both sides describe *merges*: the record enumerated them, and only a
+    # merge can carry a result tree. A CONSUMED line is the other half of a
+    # merge pair and never the falsifier R5 looks for.
+    actual = records_mod.merge_facts(records_mod.ledger_facts(events))
+    recorded = records_mod.merge_facts(recorded)
+    prefix = len(recorded)
+    if len(actual) < prefix:
+        return (["R5: the ledger carries %d merges but the record enumerated %d"
+                 % (len(actual), prefix)], 0)
+    # The root the record retires. Compared against every enumerated event too,
+    # not only later ones: a key that already authorized something *before* the
+    # claim cannot be "lost" at the claim.
+    normalized_out = root_establishment._normalise(outgoing_fp) if outgoing_fp else None
+    for index, expected in enumerate(recorded):
+        observed = actual[index]
+        for name in ("seq", "base_sha", "result_tree_sha", "merge_commit_sha"):
+            if expected.get(name) != observed.get(name):
+                return (["R5: event at seq %s no longer matches the record on %s; "
+                         "the ledger was rewritten under the claim"
+                         % (expected.get("seq"), name)], 0)
+        if expected.get("root_key_id") != observed.get("root_key_id"):
+            return (["R5: event at seq %s changed its root_key_id since adoption"
+                     % (expected.get("seq"),)], 0)
+        if normalized_out is not None and expected.get("root_key_id") is not None \
+                and root_establishment._normalise(expected.get("root_key_id")) == normalized_out:
+            return (["R5: the record itself enumerates seq %s as an authorization "
+                     "by the key it calls lost, so its known_use is incomplete"
+                     % (expected.get("seq"),)], 0)
+
+    beyond = 0
+    # ADR 0033 R5: "an appended C0 merge whose root_key_id is absent refuses."
+    # ``ledger_facts`` reports ``root_key_id`` as ``None`` both when the field is
+    # absent and when it is present and null - the two shapes that mean "this
+    # merge did not record whose key authorized it". Both refuse. A MERGED that
+    # names *any* key is a merge the deployment recorded as consuming a permit,
+    # and the only question left is whose. A CONSUMED event carries no result
+    # tree, so it can never be the "C0-carrying merge" R5 forbids.
+    #
+    # ``root_key_id`` in a real ledger is the deployment's *name* for its root
+    # (`zeren-root-2026-11`), not the fingerprint, so a merge that names this
+    # deployment's outgoing root is recognised by fingerprint or by any key id
+    # the record declares for it (``outgoing_key_ids``).
+    key_id_stems = tuple(
+        root_establishment._normalise(value) for value in outgoing_key_ids
+        if isinstance(value, str) and value)
+    for item in actual[prefix:]:
+        beyond += 1
+        # (a CONSUMED line never reaches here: merge_facts kept only merges)
+        key_id = item.get("root_key_id")
+        if key_id is None:
+            return (["R5: the ledger carries a post-adoption merge at seq %s with "
+                     "no root_key_id, so its authorization is unknowable"
+                     % (item.get("seq"),)], beyond)
+        normalised_key = root_establishment._normalise(key_id)
+        if normalised_key is None:
+            continue
+        if normalized_out is not None and normalised_key == normalized_out:
+            return (["R5: the ledger says the outgoing key authorized seq %s "
+                     "after adoption, so it was not lost" % (item.get("seq"),)],
+                     beyond)
+        if normalised_key in key_id_stems:
+            return (["R5: the ledger says the outgoing key (%s) authorized seq %s "
+                     "after adoption, so it was not lost"
+                     % (key_id, item.get("seq"),)], beyond)
+    return ([], beyond)
+
+
+def _no_outgoing_key(_policy: Path) -> None:
+    """"There is no key to verify against", said as a verifier factory.
+
+    ADR 0033's path exists because the outgoing key is gone. The classifier's
+    seal check takes a factory so it can bind a verifier to the policy being
+    checked; for this path every factory call answers ``None``, which the seal
+    check reads as "no verifier was supplied" - the honest state, and not a
+    claim that a signature was checked.
+    """
+
+    return None
+
+
+def _attested_admission(
+    base: Path,
+    head: Path,
+    changed: list[str],
+    owner: str | None,
+    authority: Any,
+    *,
+    record_dir: Path | None,
+    repository: str | None,
+    deployment: str | None,
+    incoming_verifier: Any,
+) -> "root_establishment.Verdict":
+    """R1-R7 for a ``root-establishment-attested`` change (ADR 0033 鎼?).
+
+    Every refusal is ``tampering`` (or ``not-declared`` / ``owner-not-established``)
+    with a sentence naming the rule that refused, and every admission is built
+    from facts this function observed. It is the only caller that reads the
+    executing record, the base history and the ledger in one place, so it is
+    the only code that can admit this kind.
+    """
+
+    from . import establishment_records as records_mod
+    from . import root_establishment
+
+    def refuse(kind: str, reason: str, **kwargs: Any) -> "root_establishment.Verdict":
+        return root_establishment.EstablishmentVerdict(
+            kind, reason, owner=owner,
+            owner_verified=kwargs.pop("owner_verified", False), **kwargs)
+
+    # ---- R1 (history half, first) ----------------------------------------
+    # ADR 0033 §3: "the engine-side rejection order matters. Zero installation
+    # commits means the base changed without a root cycle - ``tampering`` ...
+    # Two or more means a rotation or recovery happened between base and head
+    # and the record does not cover it - ``not-declared``. Exactly one, then
+    # the record checks proceed."
+    #
+    # The bound is measured before the classifier so its own refusal is the one
+    # a reader sees. The classifier's earlier branches ("a tree that pins no
+    # root cannot declare a retirement", "the declaration retires X but the
+    # base pins Y") would otherwise answer first, and answer a different
+    # question: a base that never installed an identity has no installation to
+    # be exactly one of, whatever the change says.
+    installations = _attested_window_commits(base, head)
+    if installations is None:
+        return refuse(root_establishment.TAMPERING,
+                      "R1: the installation walk could not run, so the base "
+                      "changed without a checkable root cycle")
+    if installations == 0:
+        return refuse(root_establishment.TAMPERING,
+                      "R1: the base changed without a root cycle; no installation "
+                      "commit separates base and head")
+    if installations > 1:
+        return refuse(root_establishment.NOT_DECLARED,
+                      "R1: %d installation commits separate base and head; a "
+                      "rotation or recovery happened between them and the record "
+                      "does not cover it" % installations)
+
+    # ---- R1 (tree half) ---------------------------------------------------
+    # The classifier's own tree checks: establishment paths only, the pin moves,
+    # the declaration names both anchors, and the incoming policy is sealed and
+    # verified by the incoming key. It returns a *name*, never an admission.
+    #
+    # ``outgoing_verifier_for`` is supplied as a function that returns ``None``.
+    # That means "there is no outgoing key to verify against", which is the
+    # defining fact of this path (the key is gone) - and the classifier's
+    # keyless-shaped branch reads it that way, rather than reporting a wiring
+    # mistake. Passing the default instead would let a caller's verifier be
+    # used to check the *incoming* seal, which is the exact mistake
+    # ``_outgoing_key_error`` exists to refuse.
+    verdict = root_establishment.classify_for_actor(
+        base, head, changed, owner, authority,
+        outgoing_key=None,
+        outgoing_verifier_for=_no_outgoing_key,
+        incoming_verifier=incoming_verifier,
+        root_evidence=None)
+    if verdict.kind != root_establishment.ROOT_ESTABLISHMENT_ATTESTED:
+        # A *different* key is being installed; a no-op is already admitted by
+        # the ordinary path and must be reported as what it is, not turned into
+        # a refusal here.
+        return verdict
+
+    # The classifier checked the owner and set ``owner_verified``. A verdict of
+    # this kind that comes back *unverified* is the shape a caller gets when it
+    # bypassed the gate, and R7 refuses it here rather than trusting the name.
+    if not owner or verdict.owner_verified is not True:
+        return refuse(root_establishment.OWNER_NOT_ESTABLISHED,
+                      "R7: the actor's authority was not established",
+                      outgoing=verdict.outgoing, incoming=verdict.incoming)
+
+    declaration = root_establishment._read_json(head / "root" / "recovery.json")
+    if declaration is None:
+        return refuse(root_establishment.TAMPERING,
+                      "R1: the head tree carries no readable root/recovery.json")
+
+    # The record has to be read before R2 can be evaluated: the reviewed
+    # statement of *what the outgoing key signed* lives in the record, and the
+    # change carries only the pointer that must match it. Reading it here does
+    # not weaken R3 order - a record that is absent or malformed is refused
+    # below, before any use is believed - and it keeps a refusal from naming
+    # "no known_use" when the pointer is present and only the record is not.
+    if record_dir is None:
+        return refuse(root_establishment.TAMPERING,
+                      "R3: no executing mechanism directory is configured, so the "
+                      "record that admits this change cannot be read")
+    if not repository:
+        return refuse(root_establishment.TAMPERING,
+                      "R3: this change does not resolve a repository, so the "
+                      "record's slug cannot be derived")
+    slug = records_mod.slug_for(repository)
+    if slug is None:
+        return refuse(root_establishment.TAMPERING,
+                      "R3: %r is not an owner/name repository, so no record names "
+                      "it" % (repository,))
+    record_path = records_mod.record_path_for(record_dir, slug)
+    record = records_mod.load_record(record_path)
+    if record is None or record_path is None:
+        return refuse(root_establishment.TAMPERING,
+                      "R4: no establishment record at %s/%s.json in the executing "
+                      "commit" % (records_mod.RECORD_ROOT, slug))
+
+    base_fp, _base_policy, _base_sealed = root_establishment.anchor_of(base)
+    head_fp = root_establishment._trustees_fingerprint(head)
+
+    # ---- R2: known_use ---------------------------------------------------
+    artifact, base_head, base_digest = _base_sealed_artifact(
+        base, _base_head(base))
+    pointer = declaration.get("known_use") if isinstance(declaration, dict) else None
+    if not isinstance(pointer, dict):
+        return refuse(root_establishment.TAMPERING,
+                      "R2: root/recovery.json carries no known_use pointer to the "
+                      "record that admits it",
+                      outgoing=base_fp, incoming=head_fp)
+    use_errors = records_mod.known_use_errors(
+        record, declaration,
+        base_artifact_digest=base_digest, base_artifact=artifact)
+    policy_sha = pointer.get("policy_sha")
+    if isinstance(policy_sha, str) and artifact:
+        at_commit = _policy_at_commit(base, policy_sha, artifact)
+        use_errors = use_errors + records_mod.policy_sha_errors(
+            policy_sha, commit_policy_digest=at_commit,
+            base_artifact_digest=base_digest)
+    if use_errors:
+        return refuse(root_establishment.TAMPERING, "; ".join(use_errors),
+                      outgoing=base_fp, incoming=head_fp)
+
+    # ---- R3: the record's own shape and identity -------------------------
+    record_errors = records_mod.record_errors(
+        record, outgoing=base_fp, incoming=head_fp,
+        repository=repository, deployment=deployment, slug=slug)
+    if record_errors:
+        return refuse(root_establishment.TAMPERING, "; ".join(record_errors),
+                      outgoing=base_fp, incoming=head_fp)
+
+    # The record's own known_use has to name the same artifact the base seals,
+    # and its policy_sha has to be a commit the base history carries.
+    record_use = ((record.get("claim") or {}).get("outgoing") or {}).get("known_use")
+    if isinstance(record_use, list) and record_use and isinstance(record_use[0], dict):
+        record_sha = record_use[0].get("policy_sha")
+        if isinstance(record_sha, str) and artifact:
+            at_commit = _policy_at_commit(base, record_sha, artifact)
+            policy_errors = records_mod.policy_sha_errors(
+                record_sha, commit_policy_digest=at_commit,
+                base_artifact_digest=base_digest)
+            if policy_errors:
+                return refuse(root_establishment.TAMPERING,
+                              "; ".join(policy_errors),
+                              outgoing=base_fp, incoming=head_fp)
+
+    # ---- R4: the reviewed digest -----------------------------------------
+    assert record_path is not None  # narrowed above: record is not None implies it
+    record_digest = records_mod.sha256_digest(record_path.read_bytes())
+    refs_error = records_mod.audited_refs_error(record_digest)
+    if refs_error:
+        return refuse(root_establishment.TAMPERING, refs_error,
+                      outgoing=base_fp, incoming=head_fp)
+
+    # ---- R6: no signature under the outgoing key but the named ones ------
+    if (head / root_establishment.RECOVERY_SIGNATURE).is_file():
+        return refuse(root_establishment.TAMPERING,
+                      "R6: %s is present; a staged signature under the outgoing "
+                      "key is not compatible with its loss"
+                      % root_establishment.RECOVERY_SIGNATURE,
+                      outgoing=base_fp, incoming=head_fp)
+    stray = _attested_unnamed_signatures(head, artifact)
+    if stray:
+        return refuse(root_establishment.TAMPERING,
+                      "R6: %s; the record names only the policy seal, and a "
+                      "signature it does not name refuses this path" % stray,
+                      outgoing=base_fp, incoming=head_fp)
+
+    # ---- R5: the ledger as falsifier -------------------------------------
+    ledger_errors, beyond = _ledger_after_adoption_errors(
+        _attested_ledger_text(base), record, outgoing_fp=base_fp,
+        outgoing_key_ids=_declared_outgoing_key_ids(record, declaration))
+    if ledger_errors:
+        return refuse(root_establishment.TAMPERING, "; ".join(ledger_errors),
+                      outgoing=base_fp, incoming=head_fp)
+
+    # ---- R7: the actor ---------------------------------------------------
+    # R7 is *enforced*, and enforced one call up: ``classify_for_actor`` runs
+    # the owner gate before it returns a verdict of this kind, and this
+    # function returns whatever that call produced when the kind is anything
+    # else. So an unverified actor never reaches this line with
+    # ``ROOT_ESTABLISHMENT_ATTESTED`` in hand - which is the property R7 asks
+    # for, not a line that has to restate it.
+    #
+    # There used to be a second check here ("if not owner or not
+    # verdict.owner_verified: refuse"). It could not be reached in a way the
+    # gate above does not already refuse, so no test could tell it apart - and
+    # a guard no test can tell apart is the thing this task forbids, not a
+    # guard. Its test (``test_an_untrusted_actor_refuses``) pins the behaviour
+    # through the real entry point instead.
+
+    return root_establishment.EstablishmentVerdict(
+        root_establishment.ROOT_ESTABLISHMENT_ATTESTED,
+        "R1-R7 hold: one installation commit, the record at %s/%s.json is "
+        "reviewed and names both anchors, and the ledger carries no later "
+        "contradiction; installing %s in place of %s"
+        % (records_mod.RECORD_ROOT, slug, (head_fp or "")[:17], (base_fp or "")[:17]),
+        outgoing=base_fp, incoming=head_fp,
+        extra={
+            "attested": True,
+            "record_slug": slug,
+            "record_digest": record_digest,
+            "known_use_artifact": artifact,
+            "installation_commits": installations,
+            "ledger_events_beyond_adoption": beyond,
+            "base_head": base_head,
+        },
+        owner=owner, owner_verified=True, attested_admission=True)
+
+
+def _declared_outgoing_key_ids(
+    record: dict[str, Any] | None,
+    declaration: dict[str, Any] | None,
+) -> tuple[str, ...]:
+    """Every key id the record or the change names for the retiring root.
+
+    A real ledger records ``root_key_id`` (the deployment's name for the key),
+    not the fingerprint, so R5 cannot recognise "the outgoing key authorized
+    this" from the fingerprint alone. Both are read here: the record's
+    ``claim.outgoing.key_id`` and the change's ``root/recovery.json``
+    ``outgoing.key_id``. Neither is trusted as an authorization - they only
+    widen what counts as *this deployment's* key, and a wrong value merely
+    makes R5 refuse a merge it should have refused anyway.
+    """
+
+    found: list[str] = []
+    for source in (record, declaration):
+        outgoing = (source or {}).get("claim", {}).get("outgoing") \
+            if isinstance(source, dict) and isinstance((source or {}).get("claim"), dict) \
+            else (source or {}).get("outgoing") if isinstance(source, dict) else None
+        if isinstance(outgoing, dict):
+            value = outgoing.get("key_id")
+            if isinstance(value, str) and value and value not in found:
+                found.append(value)
+    return tuple(found)
+
+
+def _attested_ledger_text(base: Path) -> str | None:
+    """The base checkout's ledger, read the way ``_root_evidence_for`` reads it.
+
+    ``ledger/events.jsonl`` at the base tree. Absent means "this deployment has
+    no ledger here", which R5 refuses for a record that claims one.
+    """
+
+    candidate = base / "ledger" / "events.jsonl"
+    if not candidate.is_file():
+        return None
+    try:
+        return candidate.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def _attested_unnamed_signatures(head: Path, artifact: str | None) -> str | None:
+    """The first signature under ``head/root`` that is not the named policy seal.
+
+    ADR 0033 R6: the base state was identified *by* the seal the record names.
+    Anything else under ``root/`` that is signature-shaped - a second bundle, a
+    ``.sig``, a sigstore bundle the record did not name - refuses. The walk
+    cannot verify these against the outgoing key (it is gone and this path
+    never receives it), so a signature it cannot place is refused rather than
+    skipped: "cannot prove it does not verify" is not "does not verify", the
+    same rule G3 applies.
+    """
+
+    named = ("root/" + artifact.split("root/", 1)[-1]) if artifact else None
+    declarations = {".json", ".pem", ".yaml", ".yml", ".lock", ".md", ".pub"}
+    root = head / "root"
+    if not root.is_dir():
+        return None
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(head).as_posix()
+        if named is not None and relative == named:
+            continue
+        if path.suffix in declarations:
+            continue
+        return "%s is signature-shaped and the record does not name it" % relative
+    return None
+

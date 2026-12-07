@@ -644,6 +644,25 @@ def _add_root_approval_arguments(parser: argparse.ArgumentParser) -> None:
         ),
     )
     parser.add_argument(
+        "--mechanism-dir",
+        type=Path,
+        default=None,
+        help=(
+            "the executing mechanism's checkout ($GITHUB_ACTION_PATH): an "
+            "establishment record is read from here and nowhere else (ADR "
+            "0033). Defaults to $GITHUB_ACTION_PATH; absent, an attested "
+            "establishment declines to judge and no other path is affected"
+        ),
+    )
+    parser.add_argument(
+        "--establishment-deployment",
+        default=None,
+        help=(
+            "the deployment's own resolved name, compared to the establishment "
+            "record's deployment field. Never read from the record"
+        ),
+    )
+    parser.add_argument(
         "--establishment-owner",
         default=None,
         help=(
@@ -949,8 +968,35 @@ def _root_approval_inputs(
         "head_tree": args.head_tree,
         "establishment_owner": args.establishment_owner,
         "establishment_authority": _establishment_authority(args),
+        "establishment_mechanism_dir": _establishment_mechanism_dir(args),
+        "establishment_repository": getattr(args, "repository", None),
+        "establishment_deployment": getattr(args, "establishment_deployment", None),
         **_root_ledger_inputs(args),
     }
+
+
+def _establishment_mechanism_dir(args: argparse.Namespace) -> Path | None:
+    """The executing mechanism's checkout, where an establishment record lives.
+
+    ADR 0033 §1: the record is read from ``$GITHUB_ACTION_PATH`` - the same copy
+    ``AUDITED_REUSE_REFS`` and the universal policy are read from - and never
+    from the base or head tree. An explicit ``--mechanism-dir`` wins; otherwise
+    the environment variable the runner sets is used. ``None`` means the record
+    side cannot be read, which refuses an attested establishment and touches no
+    other path.
+
+    Deliberately **not** inferred from ``reuse.ref``: the ref names which
+    harness commit runs, and the checkout that *is* running is the only copy
+    that can be honestly called the executing commit.
+    """
+
+    explicit = getattr(args, "mechanism_dir", None)
+    if explicit is not None:
+        return Path(explicit)
+    value = os.environ.get("GITHUB_ACTION_PATH")
+    if value:
+        return Path(value)
+    return None
 
 
 def _root_ledger_inputs(args: argparse.Namespace) -> dict:

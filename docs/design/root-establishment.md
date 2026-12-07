@@ -10,12 +10,21 @@ C0 requires a root approval, and a root approval is signed by the root key.
 That rule is correct and should stay.
 
 It has no answer for the state where **there is no root key to sign with**, and
-that state has two forms the current design conflates:
+that state has four forms the current design conflates (ADR 0033 adds the
+fourth; the table's "credentials" column is now four values, not three):
 
-| state | how it arose | what the rules offer today |
-|---|---|---|
-| **genesis** | the repository has never had a root | nothing |
-| **recovery** | the repository had a root and its private half is gone | nothing (ADR 0028 as merged covers only this) |
+| state | how it arose | credential that admits it | how the rules offer it today |
+|---|---|---|---|
+| **genesis** | the repository has never had a root | the owner's authority, from the token | `GENESIS` (ADR 0028) |
+| **recovery** | the repository had a root and its private half is gone | `recovery.sig` by the outgoing key | `RECOVERY` (ADR 0028) |
+| **retirement without a key** | the root was never used, proved unused | nothing to sign | `RETIREMENT_WITHOUT_KEY` (ADR 0028) |
+| **never held** | the pinned identity was copied in; no key ever existed | absence of any verifying signature, in anchored history | `ROOT_NEVER_HELD` (ADR 0029) |
+| **lost after use** | the key existed, signed once, and is gone | an external establishment record reviewed in this repository | `ROOT_ESTABLISHMENT_ATTESTED` (ADR 0033) |
+
+(The last two are two rows of one table for readability; together they are the
+fourth credential - a *record outside the pull request*. `ROOT_NEVER_HELD`
+proves non-use from absence; `ROOT_ESTABLISHMENT_ATTESTED` admits a key that
+signed and is gone, on a record this repository reviewed.)
 
 Zeren is in recovery. The next adopter will be in genesis. Fixing only the
 second publishes a tool that every newcomer hits, in the same way, on their
@@ -306,6 +315,25 @@ Zeren @ origin/main            lightweight, anchor 11:c9:af:83...  -> RECOVERY
   It checks internal consistency and seal shape. Whether the key actually signs
   is proved by the first approval the deployment produces. Claiming more would
   be the same mistake the tooling already made once.
+
+### An establishment admitted from an external record (ADR 0033)
+
+The fourth credential is not a signature and not an actor's authority: it is a
+**record** in this repository, `establishments/<owner>__<repo>.json`, reviewed
+like any other C0 change here and read from the executing commit
+(`$GITHUB_ACTION_PATH`). The pull request under review carries only a pointer
+(`kind: root-establishment-attested` in `root/recovery.json`) that must match
+the record on both fingerprints.
+
+Its seven conditions (R1-R7) are listed in ADR 0033 §3. What matters for this
+design: the record is read *outside* the change, so the change cannot make the
+record true - the property ADR 0031 demanded and none of its three drafts had.
+
+The reason to state it here, in the design doc, is the table above: an adopter
+reading this will see four credentials, not three, and must choose on purpose.
+A deployment that can still sign belongs in `RECOVERY`; one that never signed
+belongs in `ROOT_NEVER_HELD`; one that signed once and lost the key is the only
+one this path admits.
 
 ## Relationship to the merged ADR 0028
 
