@@ -488,7 +488,7 @@ For each stage it probes the tree first and reports the outcome:
 
 | Stage | What it does | Writes? |
 |---|---|---|
-| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the one template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json`) so step 6 has a file to fill. This stage reads its templates from a change-harness checkout; it needs that checkout and `init_consumer_root.py` on the path (see Step 1). | `--apply` only |
+| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the layout's policy template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json` on the full layout, `root/lightweight-policy.example.json` → `root/lightweight-policy.json` on the lightweight one) so step 6 has a file to fill. This stage reads its templates from a change-harness checkout; it needs that checkout and `init_consumer_root.py` on the path (see Step 1). | `--apply` only |
 | `profile` | Writes `profiles/change-harness.json` (placeholder commands) when absent. | `--apply` only |
 | `placeholders` | Lists every `REPLACE_WITH_...` token still open, per file. | never |
 | `policy-bundle` | Says whether `root/trust-policy.json` (or the lightweight policy) has a sidecar bundle. | never |
