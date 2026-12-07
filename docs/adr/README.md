@@ -43,3 +43,4 @@ ADR status is authoritative only when the implementation and truth documents agr
 - [ADR 0031: Recovery when the ledger predates `root_key_id`](0031-recovery-when-the-ledger-predates-root-key-id.md) (Proposed)
 - [ADR 0032: The root layout is an explicit input, not a derived fact](0032-layout-authority.md) (Proposed)
 - [ADR 0033: An establishment is admitted only from a record outside the pull request](0033-establishment-only-from-an-external-establishment-record.md) (Proposed)
+- [ADR 0034: The pin move is a principal action, recorded against a reviewed pin line](0034-the-pin-that-reaches-the-establishment-path.md) (Proposed)
