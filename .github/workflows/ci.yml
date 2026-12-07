@@ -126,6 +126,12 @@ jobs:
           python-version: "3.12"
       # Make the floor an assertion rather than an observation about the host:
       # a pass below 3.11 means the machine, not the configuration, was enough.
+      #
+      # Two numbers, on purpose. `pyproject.toml` says `>=3.12` and governs
+      # installation; 3.11 is the floor for running from source, because the
+      # code uses `datetime.UTC`. This job runs from source via PYTHONPATH, so
+      # the assertion below checks 3.11 -- the weaker of the two -- and the
+      # hosted runner is pinned to 3.12 above. known-gaps.md #4 has the detail.
       - name: Interpreter meets the package floor (3.11+)
         run: |
           python3 --version
