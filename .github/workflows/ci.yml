@@ -112,6 +112,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      # Hosted-only: same AnolisOS 8.8 3.12 gap as consumer-smoke. Self-hosted
+      # uses the runner's python3.
+      #
+      # This job ran without a provisioned interpreter until now, and passed
+      # only because both runner kinds happen to ship one newer than the floor.
+      # `scripts/check_ledger.py` imports `change_harness.ledger`, which uses
+      # `datetime.UTC` (3.11+), so an older host would fail at import, before
+      # any ledger was read -- see docs/operations/known-gaps.md #4.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
+        with:
+          python-version: "3.12"
+      # Make the floor an assertion rather than an observation about the host:
+      # a pass below 3.11 means the machine, not the configuration, was enough.
+      #
+      # Two numbers, on purpose. `pyproject.toml` says `>=3.12` and governs
+      # installation; 3.11 is the floor for running from source, because the
+      # code uses `datetime.UTC`. This job runs from source via PYTHONPATH, so
+      # the assertion below checks 3.11 -- the weaker of the two -- and the
+      # hosted runner is pinned to 3.12 above. known-gaps.md #4 has the detail.
+      - name: Interpreter meets the package floor (3.11+)
+        run: |
+          python3 --version
+          python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "change-harness needs Python 3.11+; this host has %d.%d" % sys.version_info[:2])'
       # The three network reads below are gate *inputs*, not verdicts. When the
       # runner loses github.com mid-connection the checker still passes on the
       # same files (verified locally), so a bare `git fetch` turned runner
