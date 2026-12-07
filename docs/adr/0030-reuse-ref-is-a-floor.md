@@ -108,6 +108,14 @@ A bare built-in name is now answered by the built-in policy first;
 
 ## Known gap (not fixed here)
 
+> **Closed by ADR 0034 §4 (2026-12-07).** ADR 0034 makes the missing merge
+> rule real: `policy.py` now rejects an overlay that lowers the base's
+> `default_risk` or drops a `c0` entry the base declared - the merge is a
+> monotone meet, not a replacement - and a test fails if any audited
+> `policies/*.policy.json` rates either change-harness workflow below C0. The
+> text below is kept as the record of why it had to be closed, not as an open
+> gap.
+
 `extends: ./default` still resolves through `current_dir / value`
 (`policy.py:126`) and can shadow a built-in when the consumer ships a file with
 that name. This predates this ADR; it is **not** introduced by relaxing

@@ -105,6 +105,11 @@ change_harness = ["py.typed"]
   "scripts/init_consumer_root.py",
   "scripts/doctor.py",
   "scripts/consumer_init.py",
+  # ADR 0034: ``ch pin apply`` reads ``AUDITED_REUSE_REFS`` from this script so
+  # the tool and the gate share one literal. The test above derives the set
+  # from every ``_load_script`` call, so it must ship or the non-editable
+  # wheel would refuse every ``to`` (fail-closed) rather than misapply one.
+  "scripts/check_lightweight_trust.py",
 ]
 "share/change-harness/root" = [
   "root/trustees.example.yaml",

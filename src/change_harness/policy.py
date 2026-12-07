@@ -6,6 +6,14 @@ or more base policies. Overlays are additive for safety-critical fields:
 ``c0``, ``protected_paths`` and ``truth_paths`` can only add C0 paths, never
 remove or demote a universal C0 rule. Unknown paths still fall through to the
 policy's ``default_risk``, which is ``C0`` in the universal default policy.
+
+The merge is a **monotone meet** (ADR 0034 §4, closing ADR 0030's "Known gap"):
+an overlay may not lower ``default_risk`` (``_TIGHTEN_ONLY_FIELDS`` takes the
+stricter of base and overlay) and may not delete or demote a ``c0`` entry its
+base declared (``_ADDITIVE_LIST_FIELDS`` merges additively). Those two
+invariants are what let ADR 0034 refuse the "consumer downgrades ``.github/``"
+path: a consumer that can author its own overlay still cannot author a floor.
+``tests/test_pin_line_policy.py`` mutation-tests both branches.
 """
 
 from __future__ import annotations

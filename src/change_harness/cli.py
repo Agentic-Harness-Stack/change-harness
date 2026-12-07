@@ -1495,7 +1495,101 @@ def build_parser() -> argparse.ArgumentParser:
     _add_onboard_parser(sub)
     sub.add_parser("version", help="print the version")
     _add_root_parsers(sub)
+    _add_pin_parsers(sub)
     return parser
+
+
+def _add_pin_parsers(sub: argparse._SubParsersAction) -> None:
+    pin = sub.add_parser(
+        "pin",
+        help="apply a reviewed pin-line record to a consumer's pinned workflows (ADR 0034)",
+    )
+    pin_sub = pin.add_subparsers(dest="pin_command", required=True)
+    apply_parser = pin_sub.add_parser(
+        "apply",
+        help=(
+            "apply establishments/<slug>.pin.json to the consumer's two "
+            "change-harness workflows; refuses anything the record does not name"
+        ),
+    )
+    apply_parser.add_argument("--root", required=True, type=Path,
+                              help="the consumer repository root")
+    apply_parser.add_argument("--record", required=True, type=Path,
+                              help="the reviewed establishments/<slug>.pin.json")
+    apply_parser.add_argument("--actor", required=True,
+                              help="the authenticated GitHub login performing the move")
+    apply_parser.add_argument("--audited-ref", action="append", default=[],
+                              help="an audited harness commit `to` may name (repeatable; "
+                                   "default: the compiled AUDITED_REUSE_REFS)")
+    apply_parser.add_argument("--dry-run", action="store_true",
+                              help="print the refusal or the intended writes, change nothing")
+    apply_parser.add_argument("--json", action="store_true")
+
+
+def _run_pin(args: argparse.Namespace) -> int:
+    from . import pin as pin_mod
+    from . import pin_lines
+    import json as _json
+
+    record: object = None
+    try:
+        record = _json.loads(args.record.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        record = None
+    if isinstance(record, dict):
+        record["_digest"] = pin_lines.sha256_digest(args.record.read_bytes())
+
+    if args.audited_ref:
+        audited = frozenset(args.audited_ref)
+    else:
+        audited = _default_audited_refs()
+
+    result = pin_mod.apply_record(
+        args.root,
+        record if isinstance(record, dict) else None,
+        actor=args.actor,
+        audited_refs=audited,
+        audited_establishment=pin_lines.AUDITED_ESTABLISHMENT_REFS,
+        dry_run=args.dry_run,
+    )
+    payload = {
+        "ok": result.ok,
+        "dry_run": bool(args.dry_run),
+        "pin": result.pin,
+        "record_digest": result.record_digest,
+        "commit": result.pin,
+        "writes": sorted(result.writes),
+        "errors": result.errors,
+    }
+    if args.json:
+        print(_json.dumps(payload, indent=2, sort_keys=True))
+    elif result.ok:
+        print("pin-line applied: %s" % result.pin)
+        for relative in sorted(result.writes):
+            print("  wrote %s" % relative)
+        if result.record_digest:
+            print("record digest: %s" % result.record_digest)
+    else:
+        for error in result.errors:
+            print(error)
+    return 0 if result.ok else 1
+
+
+def _default_audited_refs() -> frozenset[str]:
+    """The audited harness commits ``to`` may name, as compiled here.
+
+    Read from ``scripts/check_lightweight_trust.py`` - the same literal a
+    consumer's gate uses - so the tool and the gate cannot disagree about which
+    ``to`` values are reviewed. When the script cannot be imported (a tree
+    without ``scripts/``) the set is empty and every ``to`` is refused, which is
+    the fail-closed direction.
+    """
+
+    try:
+        module = _load_script("check_lightweight_trust")
+    except (OSError, ImportError):
+        return frozenset()
+    return frozenset(getattr(module, "AUDITED_REUSE_REFS", frozenset()))
 
 
 def _run_root(args: argparse.Namespace) -> int:
@@ -2127,6 +2221,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "root":
         return _run_root(args)
+
+    if args.command == "pin":
+        return _run_pin(args)
 
     print(__version__)
     return 0

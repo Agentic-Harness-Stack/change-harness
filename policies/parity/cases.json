@@ -170,17 +170,17 @@
       }
     },
     {
-      "id": "r2-workflow",
-      "description": "GitHub workflow paths are R2 here.",
+      "id": "c0-workflow",
+      "description": "ADR 0034 §4: the pinned change-harness workflows are C0 here, never R2.",
       "paths": [
-        ".github/workflows/ci.yml"
+        ".github/workflows/change-harness-pr.yml"
       ],
       "expected": {
-        "risk": "R2",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
-          ".github/workflows/ci.yml"
+          ".github/workflows/change-harness-pr.yml"
         ]
       }
     },
