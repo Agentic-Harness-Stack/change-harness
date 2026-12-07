@@ -2342,7 +2342,10 @@ def _attested_admission(
                               outgoing=base_fp, incoming=head_fp)
 
     # ---- R4: the reviewed digest -----------------------------------------
-    assert record_path is not None  # narrowed above: record is not None implies it
+    if record_path is None:  # pragma: no cover - narrowed above
+        return refuse(root_establishment.TAMPERING,
+                      "R4: the record path is unavailable",
+                      outgoing=base_fp, incoming=head_fp)
     record_digest = records_mod.sha256_digest(record_path.read_bytes())
     refs_error = records_mod.audited_refs_error(record_digest)
     if refs_error:
