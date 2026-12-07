@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from change_harness import cli, root_sign
@@ -405,3 +406,71 @@ class PrivateMaterialGuardTests(unittest.TestCase):
     def test_ordinary_values_still_pass(self) -> None:
         for value in ("cosign-key-1", "sha256:" + "a" * 64, "some/relative/path.json"):
             root_sign._reject_private_material(value, "key_id")
+
+
+class OfflineCosignSignerTests(unittest.TestCase):
+    """`cosign_signer` must not need the network.
+
+    A root ceremony runs on an offline machine. Before this, sign-blob was
+    invoked with only --key/--yes, so cosign tried to reach sigstore and failed
+    with the sigstore terms of use instead of a network error -- the ceremony
+    could not complete at all. The signing config turns off fulcio, OIDC, rekor
+    and the TSA, which is the same set change-harness-enforce.yml passes.
+    """
+
+    def make_runner(self, calls, *, config_ok=True, sign_ok=True):
+        def run(argv, **kwargs):
+            calls.append(list(argv))
+            if argv[1] == "signing-config":
+                if config_ok:
+                    out = Path(argv[argv.index("--out") + 1])
+                    out.write_text('{"rekorTlogConfig":{},"tsaConfig":{}}', encoding="utf-8")
+                    return SimpleNamespace(returncode=0, stderr="")
+                return SimpleNamespace(returncode=1, stderr="no config for you")
+            if argv[1] == "sign-blob":
+                if sign_ok:
+                    dest = Path(argv[argv.index("--bundle") + 1])
+                    dest.write_text(
+                        json.dumps({"messageSignature": {"signature": "SIG"}}),
+                        encoding="utf-8",
+                    )
+                    return SimpleNamespace(returncode=0, stderr="")
+                return SimpleNamespace(returncode=1, stderr="decrypt: encrypted: decryption failed")
+            return SimpleNamespace(returncode=1, stderr="unexpected")
+
+        return run
+
+    def test_a_signing_config_is_created_before_signing(self) -> None:
+        calls = []
+        signer = root_sign.cosign_signer("cosign", Path("/offline/root.key"), runner=self.make_runner(calls))
+        self.assertEqual(signer(b"payload"), "SIG")
+
+        self.assertEqual(len(calls), 2, calls)
+        first, second = calls
+        self.assertEqual(first[1], "signing-config")
+        for flag in ("--no-default-fulcio", "--no-default-oidc", "--no-default-rekor", "--no-default-tsa"):
+            self.assertIn(flag, first)
+
+        self.assertEqual(second[1], "sign-blob")
+        self.assertIn("--signing-config", second)
+        passed = second[second.index("--signing-config") + 1]
+        created = first[first.index("--out") + 1]
+        self.assertEqual(passed, created)
+
+    def test_a_config_failure_stops_before_any_signing(self) -> None:
+        calls = []
+        signer = root_sign.cosign_signer(
+            "cosign", Path("/offline/root.key"), runner=self.make_runner(calls, config_ok=False)
+        )
+        with self.assertRaises(root_sign.RootSignError):
+            signer(b"payload")
+        self.assertEqual([c[1] for c in calls], ["signing-config"])
+
+    def test_signing_still_signs_the_payload(self) -> None:
+        calls = []
+        signer = root_sign.cosign_signer("cosign", Path("/offline/root.key"), runner=self.make_runner(calls))
+        self.assertEqual(signer(b"payload"), "SIG")
+        blob = calls[1]
+        self.assertIn("--bundle", blob)
+        self.assertNotIn("--output-signature", blob)
+        self.assertIn(str(Path("/offline/root.key")), blob)
