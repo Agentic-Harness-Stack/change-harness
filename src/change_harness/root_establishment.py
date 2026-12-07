@@ -80,6 +80,13 @@ SURRENDERS_SCHEMA = "change-harness/root-surrenders/v0.1"
 
 #: The only paths an establishment pull request may touch. Anything else is an
 #: ordinary C0 change again and needs an ordinary approval.
+#:
+#: ``.github/**`` is deliberately **not** here and must never be added
+#: (ADR 0034). A pull request that can edit the pinned ``uses:`` line chooses
+#: which code judges it, so widening this set to the workflows is circular: the
+#: bound would be enforced by the old commit, which does not carry the entry.
+#: The pin move is therefore a principal action against a reviewed pin-line
+#: record (:mod:`change_harness.pin_lines`), not an establishment path.
 ESTABLISHMENT_PATHS = frozenset({
     "root/trustees.yaml",
     "root/trustees.public.pem",

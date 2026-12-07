@@ -28,6 +28,14 @@ GATE_SCRIPT_FILES = (
     # a root may be installed from an external record. Same authority as
     # root_establishment.py, so it is pinned for the same reason.
     "src/change_harness/establishment_records.py",
+    # ADR 0034: the pin-line records and their audited set decide whether a
+    # pin move was reviewed; the same audited-set authority as the record
+    # sets above, so it is pinned for the same reason.
+    "src/change_harness/pin_lines.py",
+    # ADR 0034: `ch pin apply` performs the one principal action a rootless
+    # deployment has. It refuses any move the reviewed pin line does not name,
+    # so it carries admission authority and belongs in the pinned set.
+    "src/change_harness/pin.py",
     "src/change_harness/root_establishment.py",
     "scripts/attach_oidc.py",
     "scripts/agent_attest.py",

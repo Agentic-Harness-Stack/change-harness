@@ -286,6 +286,16 @@ Tests that must **stay green** and are the regression net: `test_root_never_held
 4. A commit to `main` adds the record's digest to `AUDITED_ESTABLISHMENT_REFS` — the same PR, one commit: the literal changes in the same merge whose file it names, so `main` and the literal cannot disagree.
 5. The deployment advances `reuse.ref` to a commit containing the literal (ADR 0030's floor), then opens its own PR with the five recovery files and `kind: root-establishment-attested`. Its `root/recovery.json` carries only the fingerprints and `known_use` reference; it does not carry a reason or a date.
 
+   > **Amended by ADR 0034 (2026-12-07).** A deployment whose *executing*
+   > commit does not carry the establishment code cannot advance `reuse.ref`
+   > as a pull request at all: the `uses:` line it would edit is itself C0,
+   > and the root key that would sign it is the one that is gone. In that case
+   > the deployment's owner applies a reviewed pin-line record
+   > (`establishments/<slug>.pin.json`) as described in
+   > [ADR 0034](0034-the-pin-that-reaches-the-establishment-path.md), then
+   > reopens the `root/` PR from the moved commit. The record names the exact
+   > `from -> to`; `ch pin apply` refuses anything else.
+
 ## 从 Proposed → Accepted 的条件
 
 Accepted requires all of these; none is sufficient alone.
