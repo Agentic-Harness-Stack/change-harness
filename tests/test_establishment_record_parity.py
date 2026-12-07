@@ -38,6 +38,22 @@ import check_lightweight_trust  # noqa: E402
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
+#: Since ADR 0034 ``establishments/`` holds two kinds of reviewed value: a
+#: record (``<slug>.json``) and a pin line (``<slug>.pin.json``). A bare
+#: ``*.json`` glob mixes them, and the slug assertion below then compares a
+#: record's slug against ``<slug>.pin`` - a failure about the wrong file.
+_PIN_LINE_SUFFIX = ".pin.json"
+
+
+def _record_files(directory: Path) -> list[Path]:
+    """The establishment records under ``directory``, pin lines excluded."""
+
+    return [
+        path
+        for path in directory.glob("*.json")
+        if not path.name.endswith(_PIN_LINE_SUFFIX)
+    ]
+
 
 class ParityTests(unittest.TestCase):
     def test_the_script_reexports_the_same_object(self) -> None:
@@ -77,7 +93,7 @@ class MemberShapeTests(unittest.TestCase):
         directory = REPO_ROOT / records_mod.RECORD_ROOT
         by_digest: dict[str, Path] = {}
         if directory.is_dir():
-            for path in sorted(directory.glob("*.json")):
+            for path in sorted(_record_files(directory)):
                 by_digest[records_mod.sha256_digest(path.read_bytes())] = path
         for member in records_mod.AUDITED_ESTABLISHMENT_REFS:
             with self.subTest(member=member):
@@ -92,7 +108,7 @@ class MemberShapeTests(unittest.TestCase):
         directory = REPO_ROOT / records_mod.RECORD_ROOT
         if not directory.is_dir():
             self.skipTest("no establishments/ directory yet")
-        for path in sorted(directory.glob("*.json")):
+        for path in sorted(_record_files(directory)):
             record = json.loads(path.read_text(encoding="utf-8-sig"))
             with self.subTest(path=path.name):
                 self.assertEqual(records_mod.stable_slug(record.get("slug", "")),
