@@ -86,19 +86,19 @@ python scripts/check_establishment_record.py \
 `RESULT: pass` here means every check the reviewer can run without a token passed.
 It does not mean the record is true — R7 (the actor) is review, not code.
 
-Two limits apply to that verdict. Both are measurable, and both were measured on
-the merged script, not inferred from it:
+One limit applies and it is not a footnote: **a run that omits an input is not
+evidence for that input.** Measured on the merged script, a run with no
+`--deployment-checkout`, no `--known-use-policy` and no `--ledger` compares
+nothing and still prints `RESULT: pass` with exit `0`. The note naming a skipped
+check is not a verdict; where R2, R3 or R5 were not supplied, the reviewer holds
+them, not the script.
 
-* **`pass` is only as strong as the inputs.** Run with no `--deployment-checkout`,
-  no `--known-use-policy` and no `--ledger`, the checker compares nothing and
-  still prints `RESULT: pass` with exit `0`. A run that omits an input is not
-  evidence for that input; the note naming the skipped check is not a verdict.
-* **`--known-use-policy` is measured, not compared.** As merged at the time of
-  writing, the digest goes to `notes` and `refusals` stays empty whatever file is
-  supplied — a file that is not the sealed policy produces the same `pass`. Until
-  a comparison lands, R2's `policy_sha` half must be checked by the reviewer:
-  take the policy at the `policy_sha` commit, digest it, and compare it to the
-  sealed policy's digest. Do not read the script's `pass` as covering it.
+Where R2 *is* supplied, the baseline it compares against is the digest the
+deployment's own bundle attests (`messageSignature.messageDigest`), not the bytes
+of the policy file on disk — so a policy edited after the seal does not make a
+truthful record fail. That also means the comparison proves the record names the
+**seal**, not that the policy on disk still matches it: if those two have drifted,
+this script will not tell you.
 
 ### 2. The PR description uses this document
 
