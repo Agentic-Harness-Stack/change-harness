@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Sequence
+from .consumer_config import ConsumerConfigError, load_document
 
 SCHEMA = "change-harness/onboard/v0.1"
 PLACEHOLDER = "REPLACE_WITH_"
@@ -70,10 +71,13 @@ PLACEHOLDER_FILES = (
 # The two layouts a consumer may be scaffolded in, and the single document that
 # `ch root sign` signs in each. A tree carries one: the full layout signs
 # `root/trust-policy.json`, the lightweight layout signs
-# `root/lightweight-policy.json`. `ch bootstrap` defaults to --mode shadow and
-# prints the lightweight scaffold command, so the layout is read off the tree
-# rather than assumed -- assuming "full" is how a newcomer who followed
-# bootstrap got a signed-into place for a document bootstrap told them to sign.
+# `root/lightweight-policy.json`.
+#
+# ADR 0032: the layout is an *explicit input*, not a derived fact. Its authority
+# is the `layout:` key `ch bootstrap` writes into `change-harness.yaml`; the
+# files on disk are only the *check* against it. Nothing here infers the layout
+# from `--mode` or from which file happens to exist -- `detect_layout` is the
+# single resolver every stage reads, so a second detector cannot drift from it.
 LAYOUTS = {
     "full": ("trust-policy.json", "gates.lock"),
     "lightweight": ("lightweight-policy.json",),
@@ -127,19 +131,127 @@ def foreign_root_files(root: Path, layout: str) -> list[str]:
     return sorted(present)
 
 
-def detect_layout(root: Path) -> str:
-    """Name the layout ``root/`` already holds; ``full`` when only templates are there.
+CONFIG_FILE = "change-harness.yaml"
 
-    Checked before any template is copied, because ``root/trust-policy.json`` is
-    written by this command and ``root/lightweight-policy.json`` by the
-    lightweight scaffold: whatever sits on disk is the adopter's choice. An
-    empty ``root/`` is the bare scaffold, which the scaffold script also makes
-    full by default, so ``full`` is the only honest answer there.
+# The layout a tree with no root/ files at all is scaffolded with (ADR 0032).
+# Only consulted when there is nothing on disk to contradict it; the choice is
+# then recorded in ``layout:`` so it is an input from that point on.
+FRESH_TREE_LAYOUT = "lightweight"
+
+
+def _is_fresh_tree(root: Path) -> bool:
+    """True when ``root/`` holds nothing at all, so there is no layout to contradict.
+
+    *Any* file under ``root/`` -- not only the names this module knows -- makes
+    this an established tree. One unknown file (``root/root-eid``,
+    ``root/notes.md``) is a fact the run must not overwrite with a scaffold
+    chosen for it: ADR 0032 forbids guessing which layout a tree means, and a
+    tree somebody already put something in is exactly where a guess would land
+    on their work.
     """
-    live = {name for name in LAYOUT_MARKERS["lightweight"] if (root / "root" / name).is_file()}
-    if live:
-        return "lightweight"
-    return "full"
+    root_dir = root / "root"
+    if root_dir.is_dir():
+        return not any(_iter_files(root_dir))
+    # No ``root/`` directory: only a live root file sitting directly at the
+    # repository top level makes this an established tree.
+    return not any((root / name).is_file() for name in LIVE_ROOT_NAMES)
+
+
+def _iter_files(directory: Path) -> "list[Path]":
+    """Every regular file under ``directory``, recursively (symlinks not followed)."""
+    found: list[Path] = []
+    for path in sorted(directory.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            found.append(path)
+    return found
+
+
+def recorded_layout(root: Path) -> str | None:
+    """The ``layout:`` value ``change-harness.yaml`` carries, or ``None``.
+
+    Read with the strict consumer-config loader, so an unusable config fails the
+    run the same way every other ``ch`` command would rather than being
+    hand-parsed here. Only the one key is consulted: another field of a config
+    that predates this ADR need not be complete for ``ch onboard`` to name the
+    layout.
+    """
+    path = root / CONFIG_FILE
+    if not path.is_file():
+        return None
+    try:
+        document = load_document(path)
+    except ConsumerConfigError as exc:
+        # A config this command cannot parse is a named blocker, not a crash:
+        # every caller of ``recorded_layout`` is a ``ch`` command that promises
+        # a JSON document with the error in it. The loader's message already
+        # names the line, so it is passed through unchanged.
+        raise OnboardError(f"{CONFIG_FILE} cannot be read: {exc}") from exc
+    value = document.get("layout") if isinstance(document, dict) else None
+    return value if isinstance(value, str) else None
+
+
+def _record_layout_key(root: Path, layout: str) -> bool:
+    """Write ``layout: <layout>`` into the config when the key is absent.
+
+    Only called for a tree ``_is_fresh_tree`` accepted, so the run is deciding
+    a layout that had no on-disk counterpart. Recording it is what makes the
+    choice an input from here on (ADR 0032): the next ``ch`` command reads the
+    key instead of re-deriving it. A line is appended, never a document
+    rewritten, because the file may carry comment and ordering conventions the
+    adopter wrote by hand.
+    """
+    path = root / CONFIG_FILE
+    if recorded_layout(root) is not None:
+        return False
+    existing = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+    if existing and not existing.endswith("\n"):
+        existing += "\n"
+    # ``newline="\n"`` keeps a file the adopter saved with LF from being
+    # rewritten with the platform's CRLF (and vice versa): the loader accepts
+    # both, but a diff that flips every line for one key is noise the adopter
+    # has to review. The BOM the read above tolerated is dropped, as it is on
+    # every config the harness writes.
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(existing + f"layout: {layout}\n")
+    return True
+
+
+def detect_layout(root: Path) -> str:
+    """Name the tree's layout from its ``layout:`` key (ADR 0032).
+
+    The key is the authority. A tree that already carries root/ files and no
+    key is **not** guessed at: the failure names every way to set it, because a
+    silent guess is exactly the ``--mode``-means-two-things defect the ADR
+    removes. The one exception is a tree with no root/ files at all -- there is
+    nothing to contradict, so the fresh default is used and recorded. When the
+    key is present the on-disk files are checked against it, never used to
+    override it.
+    """
+    layout = recorded_layout(root)
+    if layout is None and _is_fresh_tree(root):
+        # The tree has no root/ yet, so scaffolding it is not a choice between
+        # two existing authorities: every target lands for the first time.
+        # ADR 0032 fixes the default here as lightweight (what bootstrap has
+        # always told a fresh adopter to scaffold); what it forbids is guessing
+        # which of two on-disk roots is meant, and there are none. The run
+        # records ``layout:`` so no later command has to infer it.
+        return FRESH_TREE_LAYOUT
+    if layout is None:
+        raise OnboardError(
+            f"{CONFIG_FILE} has no layout: key, so this tree does not say which "
+            "root layout it means. Set it explicitly -- run `ch bootstrap --layout "
+            "full` (root/gates.lock + root/trust-policy.json) or `ch bootstrap "
+            "--layout lightweight` (root/lightweight-policy.json), or add the key "
+            "by hand to match the root/ files you already have. ch onboard never "
+            "guesses it (ADR 0032)."
+        )
+    if layout not in LAYOUTS:
+        raise OnboardError(
+            f"{CONFIG_FILE} records layout: {layout!r}, which is neither "
+            f"{' nor '.join(sorted(LAYOUTS))}; fix the key or re-run "
+            "`ch bootstrap --layout full|lightweight`"
+        )
+    return layout
 
 # Policy documents that carry their own root signature as a sidecar bundle.
 # A tree carries one of them depending on the scaffold mode.
@@ -253,10 +365,10 @@ def profile_path(root: Path) -> Path:
     return root / DEFAULT_PROFILE
 
 
-def _plan_files(root: Path) -> list[tuple[Path, Path]]:
+def _plan_files(root: Path, layout: str | None = None) -> list[tuple[Path, Path]]:
     module = _load_script("init_consumer_root")
     try:
-        return module.plan_files(root, detect_layout(root))
+        return module.plan_files(root, layout or detect_layout(root))
     except module.ScaffoldError as exc:
         # ``init_consumer_root`` reports a missing or non-template file by
         # raising ``ScaffoldError``; translate it into the operator-facing
@@ -264,7 +376,7 @@ def _plan_files(root: Path) -> list[tuple[Path, Path]]:
         raise OnboardError(str(exc)) from exc
 
 
-def templates_present(root: Path) -> list[str]:
+def templates_present(root: Path, layout: str | None = None) -> list[str]:
     """Return the live files the scaffold already produced.
 
     Probe the *targets*, not the ``.example.`` templates. ``root/seat-registry``
@@ -274,12 +386,12 @@ def templates_present(root: Path) -> list[str]:
     """
     return sorted(
         _rel(path, root)
-        for _source, path in _plan_files(root)
+        for _source, path in _plan_files(root, layout)
         if path.is_file()
     )
 
 
-def template_sources(root: Path) -> dict[str, Path]:
+def template_sources(root: Path, layout: str | None = None) -> dict[str, Path]:
     """Map each live ``root/`` file the scaffold copies to the template it came from.
 
     Taken from ``plan_files``' source->target mapping rather than guessed from
@@ -289,7 +401,7 @@ def template_sources(root: Path) -> dict[str, Path]:
     are root-relative posix paths, the spelling ``PLACEHOLDER_FILES`` uses.
     """
     try:
-        plan = _plan_files(root)
+        plan = _plan_files(root, layout)
     except OnboardError:
         return {}
     return {_rel(target, root): source for source, target in plan}
@@ -366,11 +478,11 @@ def stage_root_scaffold(root: Path, apply: bool, layout: str | None = None) -> S
     # ``run`` reads the layout once, before the profile stage can write
     # anything; a direct caller (tests) gets the tree's own answer.
     layout = layout or detect_layout(root)
-    existing = templates_present(root)
+    existing = templates_present(root, layout)
     # Any target present means the stage has to look at the run, not shrug:
     # skipping only when *every* target exists is what left a half-filled tree
     # permanently reporting ``satisfied`` with a file still missing.
-    planned = _plan_files(root)
+    planned = _plan_files(root, layout)
     # The signed document is not part of ``plan_files`` for either layout
     # (``scaffold`` never copies it), so a tree missing only that file still
     # matches on length and would report ``satisfied`` while the document it is
@@ -473,14 +585,14 @@ def stage_placeholder_audit(root: Path, layout: str | None = None) -> Stage:
     touched: ADR 0023 D5, the moment anything is filled the tree is no longer
     the scaffold and every remaining token is a hard FAIL.
     """
-    sources = template_sources(root)
+    sources = template_sources(root, layout)
     # The signed document is the one live root file the scaffold's own
     # ``plan_files`` does not name (``init_consumer_root`` lays it down in
     # lightweight mode, this module in full mode), so its template is found by
-    # name in the harness. Reading the layout off the tree keeps a lightweight
-    # adopter from having the *full* layout's policy template compared against
-    # their lightweight document, which would mark their untouched scaffold as
-    # "touched" and turn the first run red.
+    # name in the harness. The tree's recorded ``layout:`` key decides which
+    # template to compare against, so a lightweight adopter is never measured
+    # against the *full* layout's policy template (which would mark their
+    # untouched scaffold as "touched" and turn the first run red).
     layout = layout or detect_layout(root)
     policy_name = LAYOUTS[layout][0]
     policy_source = _scripts_dir().parent / "root" / f"{policy_name[: -len('.json')]}.example.json"
@@ -639,6 +751,7 @@ def stage_doctor(
     repo: str,
     strict: bool,
     *,
+    layout: str | None = None,
     deferred_profile: bool = False,
     placeholders_expected: Sequence[str] = (),
 ) -> tuple[Stage, bool]:
@@ -670,7 +783,14 @@ def stage_doctor(
     tokens, so a different FAIL is never excused by them.
     """
     module = _load_script("doctor")
-    foreign = foreign_root_files(root, detect_layout(root))
+    # The layout comes from the tree's ``layout:`` key, never from its files.
+    # A tree with no key cannot be checked, and that is a named blocker rather
+    # than a guess that silently picks a policy document to sign (ADR 0032).
+    try:
+        layout = layout or detect_layout(root)
+    except OnboardError as exc:
+        return Stage("readiness", "blocked", str(exc)), True
+    foreign = foreign_root_files(root, layout)
     if foreign:
         # Two layouts in one tree: one of the two policy documents is not the
         # one `ch root sign` takes, and nothing says which. Readiness cannot be
@@ -777,9 +897,35 @@ def run(
     stages: list[Stage] = []
     errors: list[str] = []
     # Read once, before any stage writes: every stage must agree on the layout
-    # the tree was scaffolded in, and a stage that wrote a file first must not
-    # change the answer for the next one.
-    layout = detect_layout(root)
+    # the tree says it has, and a stage that wrote a file first must not change
+    # the answer for the next one. The layout is the tree's recorded ``layout:``
+    # key (ADR 0032), not something inferred from the files or from ``--mode``:
+    # a tree without one stops the run with a message that says how to set it.
+    try:
+        layout = detect_layout(root)
+    except OnboardError as exc:
+        # No layout to read: no stage that needs one can run, and the readiness
+        # check must not pick a policy document on the tree's behalf. Report it
+        # once, as a blocked stage, and return the same document shape as any
+        # other failed run.
+        message = str(exc)
+        errors.append(message)
+        stages.append(Stage("layout", "blocked", message))
+        return {
+            "schema": SCHEMA,
+            "ok": False,
+            "mode": "apply" if apply else "plan",
+            "repo": repo,
+            "root": str(root),
+            "stages": [stage.as_dict() for stage in stages],
+            "open": [],
+            "written" if apply else "would_write": [],
+            "errors": errors,
+            "next": [
+                "set the tree's layout: run `ch bootstrap --layout full` or "
+                "`ch bootstrap --layout lightweight`, or add the key by hand"
+            ],
+        }
     for factory in (
         lambda: stage_root_scaffold(root, apply, layout=layout),
         lambda: stage_profile(root, apply),
@@ -812,6 +958,7 @@ def run(
             root,
             repo,
             strict,
+            layout=layout,
             deferred_profile=deferred_profile,
             placeholders_expected=placeholders_expected,
         )
@@ -846,6 +993,21 @@ def run(
                 for path in stage.files
             }
         )
+    if apply and recorded_layout(root) is None:
+        # ``detect_layout`` only returned a default because there was nothing
+        # on disk (``_is_fresh_tree``); the run that is writing files must also
+        # write down the choice, or the next command has to guess again.
+        try:
+            recorded = _record_layout_key(root, layout)
+        except OnboardError as exc:
+            # The config is unreadable, so the key cannot be recorded; the
+            # files this run wrote stay (they are the adopter's scaffold), and
+            # the error shape is the same as any other blocked run.
+            errors.append(str(exc))
+            stages.append(Stage("layout", "blocked", str(exc)))
+            recorded = False
+        if recorded:
+            writes = sorted({*writes, CONFIG_FILE})
     return {
         "schema": SCHEMA,
         "ok": not errors,

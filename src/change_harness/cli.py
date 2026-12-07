@@ -154,6 +154,7 @@ def _bootstrap_argv(args: argparse.Namespace) -> list[str]:
     for value, flag in (
         (args.repo, "--repo"),
         (args.mode, "--mode"),
+        (getattr(args, "layout", None), "--layout"),
         (args.autonomy, "--autonomy"),
         (args.author, "--author"),
         (args.reviewers, "--reviewers"),
@@ -1194,6 +1195,15 @@ def _add_bootstrap_parser(sub: argparse._SubParsersAction) -> None:
     bootstrap.add_argument("--repo", default=None, help="owner/name (default: git origin)")
     bootstrap.add_argument(
         "--mode", choices=("shadow", "enforce"), default=None, help="default: shadow"
+    )
+    bootstrap.add_argument(
+        "--layout",
+        choices=("full", "lightweight"),
+        default=None,
+        help=(
+            "root layout: which root/ files the tree carries (ADR 0032). "
+            "Independent of --mode; omitted on a fresh tree means lightweight"
+        ),
     )
     bootstrap.add_argument(
         "--autonomy", choices=("R0", "R1"), default=None, help="default: R0"

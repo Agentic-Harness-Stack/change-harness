@@ -379,6 +379,9 @@ class OnboardRepoFlagTests(unittest.TestCase):
             cwd=self.target,
             check=True,
         )
+        (self.target / "change-harness.yaml").write_text(
+            "layout: full\n", encoding="utf-8"
+        )
 
     def listdir(self, path: Path) -> list[str]:
         return sorted(item.name for item in path.iterdir())
@@ -404,6 +407,7 @@ class OnboardRepoFlagTests(unittest.TestCase):
         # the cwd stays untouched. #485: an explicit root needs no marker.
         bare = self.cwd.parent / "bare-tree"
         bare.mkdir()
+        (bare / "change-harness.yaml").write_text("layout: full\n", encoding="utf-8")
         result = cli_in(
             self.cwd, ["onboard", "--repo", str(bare), "--apply", "--json"],
             env=script_env(),
@@ -470,6 +474,9 @@ class OnboardRepoFlagTests(unittest.TestCase):
         # re-classified as a missing path. It still needs a tree to onboard,
         # so the cwd carries a marker.
         subprocess.run(["git", "init", "-q"], cwd=self.cwd, check=True)
+        (self.cwd / "change-harness.yaml").write_text(
+            "layout: full\n", encoding="utf-8"
+        )
         result = cli_in(
             self.cwd, ["onboard", "--repo", "acme/widgets", "--apply"],
             env=script_env(),
@@ -486,12 +493,18 @@ class OnboardRepoFlagTests(unittest.TestCase):
             cwd=self.cwd,
             check=True,
         )
+        (self.cwd / "change-harness.yaml").write_text(
+            "layout: full\n", encoding="utf-8"
+        )
         result = cli_in(self.cwd, ["onboard", "--apply", "--json"], env=script_env())
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(result.stdout)
         self.assertEqual(Path(data["root"]).resolve(), self.cwd.resolve())
         self.assertTrue((self.cwd / "root" / "trustees.yaml").is_file())
-        self.assertEqual(self.listdir(self.target), [".git"])
+        # The other tree, ``self.target``, is untouched by a cwd onboarding: it
+        # gains no root/ and no profiles/ (only what setUp gave it).
+        self.assertFalse((self.target / "root").exists())
+        self.assertFalse((self.target / "profiles").exists())
 
 
 class RepoPathInsideCallerCheckoutTests(unittest.TestCase):
@@ -512,6 +525,9 @@ class RepoPathInsideCallerCheckoutTests(unittest.TestCase):
         subprocess.run(["git", "init", "-q"], cwd=self.outer, check=True)
         self.target = self.outer / "some-vendor-drop"
         (self.target / "src").mkdir(parents=True)
+        (self.target / "change-harness.yaml").write_text(
+            "layout: full\n", encoding="utf-8"
+        )
         write(self.target / "src" / "app.py", "print(1)\n")
         subprocess.run(["git", "add", "-A"], cwd=self.outer, check=True)
         subprocess.run(
@@ -599,6 +615,9 @@ class OnboardRepoDirectoryTests(unittest.TestCase):
         return sorted(item.name for item in path.iterdir())
 
     def test_directory_without_remote_uses_placeholder_and_warns(self) -> None:
+        (self.target / "change-harness.yaml").write_text(
+            "layout: full\n", encoding="utf-8"
+        )
         result = cli_in(
             self.cwd,
             ["onboard", "--repo", str(self.target), "--apply", "--json"],
@@ -622,6 +641,9 @@ class OnboardRepoDirectoryTests(unittest.TestCase):
             cwd=self.target,
             check=True,
         )
+        (self.target / "change-harness.yaml").write_text(
+            "layout: full\n", encoding="utf-8"
+        )
         result = cli_in(
             self.cwd,
             ["onboard", "--repo", str(self.target), "--apply", "--json"],
@@ -636,6 +658,9 @@ class OnboardRepoDirectoryTests(unittest.TestCase):
 
     def test_owner_name_form_is_unchanged(self) -> None:
         subprocess.run(["git", "init", "-q"], cwd=self.cwd, check=True)
+        (self.cwd / "change-harness.yaml").write_text(
+            "layout: full\n", encoding="utf-8"
+        )
         result = cli_in(
             self.cwd,
             ["onboard", "--repo", "acme/widgets", "--apply", "--json"],
