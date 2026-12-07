@@ -57,6 +57,9 @@ Run the scaffolder against your repository root:
 python3 scripts/init_consumer_root.py --out .
 ```
 
+That is the full layout (the default). In a checkout with no `root/` yet, `ch onboard
+--apply` scaffolds the lightweight layout instead (see the layout note below).
+
 It writes placeholder templates and nothing else:
 
 ```text
@@ -68,6 +71,11 @@ root/seat-registry.example.json      → root/seat-registry.example.json
 root/standing-grants.example.json    → root/standing-grants.example.json
 ```
 
+It does **not** write `root/trust-policy.example.json` (the scaffolded copy is meant to
+be filled, not kept under its `.example` name). The template you fill in step 6 ships
+inside the package, so a consumer repository never has a local copy to `cp` — reach for
+it at the path step 6 gives you.
+
 It never generates, reads, or writes key material, never creates a trust policy, and
 never produces a signed artifact. `init_consumer_root.py` alone does **not** write
 `root/trust-policy.json`; that file comes from step 6 (`ch onboard --apply`), which
@@ -76,13 +84,21 @@ package. It refuses to overwrite existing files without
 `--force`, and it refuses any tree that already contains `root/self-hosted.json` — that
 is a deployment instance, including this project's own repository.
 
-The layout is chosen with `--layout`, not with `--mode`. `--layout lightweight` writes
-`root/lightweight-policy.json` and no `root/gates.lock`; `--layout full` writes
-`root/gates.lock` and expects `root/trust-policy.json`. `--mode shadow` / `--mode enforce`
-only decide whether the gate blocks — they never change which files a tree carries
-(ADR 0032). `ch bootstrap` records your choice in `change-harness.yaml` as `layout:`, so
-the scaffold command it prints in `next_steps` already carries the matching
-`--mode lightweight` flag (or none, for full).
+The layout is an explicit input, not something inferred from `--mode` (ADR 0032). Two
+commands take it, and they spell the flag differently:
+
+- `ch bootstrap --layout full|lightweight` records your choice in
+  `change-harness.yaml` as `layout:`. A fresh tree with no `root/` defaults to
+  `lightweight`.
+- The scaffolder itself takes it as `--mode`, not `--layout`:
+  `python3 scripts/init_consumer_root.py --out . --mode lightweight` writes
+  `root/lightweight-policy.json` and no `root/gates.lock`; `--mode full` (the default)
+  writes `root/gates.lock` and expects `root/trust-policy.json`.
+
+`ch bootstrap`'s `next_steps` prints the exact `init_consumer_root.py --mode <layout>`
+command for the layout it recorded, so copy that line rather than assembling it. On the
+scaffolder, `--mode` only chooses the layout; the gate's blocking decision is
+`ch bootstrap --mode shadow|enforce`, a separate flag (ADR 0032).
 
 Do **not** copy any of these from Change Harness:
 
@@ -198,8 +214,10 @@ If it does not, see the checklist below before falling back to copying by hand.
 > then `init_consumer_root.py --mode lightweight`) does not write `root/trust-policy.json`;
 > it writes `root/lightweight-policy.json` from `root/lightweight-policy.example.json` and
 > expects you to sign *that* document (step 8 signs whichever document you pass). The
-> choice is `--layout`, independent of `--mode`: a lightweight tree can run `--mode
-> enforce`. This step (full layout) is skipped there; fill the lightweight template's
+> choice is `--layout` at bootstrap and `--mode` at the scaffolder — the same choice,
+> spelled differently on each command — and it is independent of what blocks: a
+> lightweight tree can run `ch bootstrap --mode enforce`. This step (full layout) is
+> skipped there; fill the lightweight template's
 > placeholders
 > (`root_fingerprint`, `valid_from`, `valid_until`, `reuse.repository`, `reuse.ref`, the
 > `apps.*` ids, `evidence.digest`, `permit.digest`) and sign it instead.
@@ -470,7 +488,7 @@ For each stage it probes the tree first and reports the outcome:
 
 | Stage | What it does | Writes? |
 |---|---|---|
-| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the one template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json`) so step 6 has a file to fill. This stage reads its templates from a change-harness checkout; it needs that checkout and `init_consumer_root.py` on the path (see Step 1). | `--apply` only |
+| `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the layout's policy template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json` on the full layout, `root/lightweight-policy.example.json` → `root/lightweight-policy.json` on the lightweight one) so step 6 has a file to fill. This stage reads its templates from a change-harness checkout; it needs that checkout and `init_consumer_root.py` on the path (see Step 1). | `--apply` only |
 | `profile` | Writes `profiles/change-harness.json` (placeholder commands) when absent. | `--apply` only |
 | `placeholders` | Lists every `REPLACE_WITH_...` token still open, per file. | never |
 | `policy-bundle` | Says whether `root/trust-policy.json` (or the lightweight policy) has a sidecar bundle. | never |
