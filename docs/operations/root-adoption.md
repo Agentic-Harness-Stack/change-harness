@@ -84,9 +84,21 @@ python scripts/check_establishment_record.py \
 ```
 
 `RESULT: pass` here means every check the reviewer can run without a token passed.
-It does not mean the record is true — R7 (the actor) is review, not code. If a knob
-is not supplied, the checker reports the corresponding check as unchecked rather
-than passing it; read those notes, do not skip them.
+It does not mean the record is true — R7 (the actor) is review, not code.
+
+Two limits apply to that verdict. Both are measurable, and both were measured on
+the merged script, not inferred from it:
+
+* **`pass` is only as strong as the inputs.** Run with no `--deployment-checkout`,
+  no `--known-use-policy` and no `--ledger`, the checker compares nothing and
+  still prints `RESULT: pass` with exit `0`. A run that omits an input is not
+  evidence for that input; the note naming the skipped check is not a verdict.
+* **`--known-use-policy` is measured, not compared.** As merged at the time of
+  writing, the digest goes to `notes` and `refusals` stays empty whatever file is
+  supplied — a file that is not the sealed policy produces the same `pass`. Until
+  a comparison lands, R2's `policy_sha` half must be checked by the reviewer:
+  take the policy at the `policy_sha` commit, digest it, and compare it to the
+  sealed policy's digest. Do not read the script's `pass` as covering it.
 
 ### 2. The PR description uses this document
 
