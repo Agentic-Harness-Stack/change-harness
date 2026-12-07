@@ -2084,7 +2084,7 @@ def _next_commands(
         )
         root_scaffold = (
             "Run the root scaffold from a change-harness checkout with this "
-            f"repository as its target: python {ROOT_SCAFFOLD_SCRIPT} --out .{scaffold_mode_flag} "
+            f"repository as its target: python {HARNESS_REPO_ROOT / ROOT_SCAFFOLD_SCRIPT} --out .{scaffold_mode_flag} "
             f"(run that command from the change-harness repository, not from here; "
             f"templates: {ROOT_TEMPLATE_DIR / '*.example.*'}, "
             "docs: docs/operations/consumer-root.md). "
