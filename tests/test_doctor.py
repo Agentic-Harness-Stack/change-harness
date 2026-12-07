@@ -871,9 +871,22 @@ class RootDeploymentChecksTests(unittest.TestCase):
         status, reason = self.module.check_template_identity(self.root)
         self.assertEqual(status, "PASS", reason)
 
-    def test_absent_templates_warn(self) -> None:
+    def test_absent_templates_on_an_empty_root_pass(self) -> None:
+        # A consumer tree that ran the scaffold carries templates; one that
+        # never adopted a root has nothing that could inherit factory identity.
+        # WARN here made every correctly onboarded consumer read "not clean".
+        status, reason = self.module.check_template_identity(self.root)
+        self.assertEqual(status, "PASS", reason)
+        self.assertIn("nothing to inherit", reason)
+
+    def test_live_root_without_templates_still_fails(self) -> None:
+        # A tree that already carries live root files but no templates cannot
+        # be checked for factory identity, and it is not a tree we may call
+        # clean: the absence of templates is only harmless when root/ is empty.
+        self.write("root/apps.yaml", "app_id: 123456\n")
         status, reason = self.module.check_template_identity(self.root)
         self.assertEqual(status, "WARN", reason)
+        self.assertIn("no root/*.example.*", reason)
 
     def test_consumer_live_root_inheriting_factory_identity_fails(self) -> None:
         self.write("root/apps.yaml", "id: ralf003\n")

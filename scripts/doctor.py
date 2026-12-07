@@ -299,7 +299,20 @@ def check_template_identity(root: Path) -> tuple[str, str]:
     root_dir = root / "root"
     templates = sorted(root_dir.glob(TEMPLATE_GLOB)) if root_dir.is_dir() else []
     if not templates:
-        return WARN, "no root/*.example.* templates found to check"
+        # A consumer tree that ran the scaffold carries the templates it was
+        # built from; a tree with an empty root/ never adopted one, so there is
+        # nothing to inherit from and nothing to check. Treating that as WARN
+        # made every correctly onboarded consumer report "not clean" for a
+        # condition it cannot fix. A tree that already carries live root files
+        # but no templates is the opposite case: it cannot be checked, and
+        # silence there would be a checker that never fails.
+        live_root = [name for name in LIVE_ROOT_NAMES if (root_dir / name).is_file()]
+        if not live_root:
+            return PASS, "root/ carries nothing to inherit: no templates and no root files"
+        return WARN, (
+            "no root/*.example.* templates found to check while root/ carries "
+            + ", ".join(live_root)
+        )
     offenders = []
     for path in templates:
         text = path.read_text(encoding="utf-8", errors="replace")
