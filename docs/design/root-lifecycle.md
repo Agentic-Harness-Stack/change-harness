@@ -325,7 +325,7 @@ S0-S6 里，也不应该有：它说的是“这个部署不再持有旧的根�
 它终结在 `established`（新根已安装、已可签），并且：
 
 * **它是外部记录的产物，不是树的产物。** 记录（`establishments/<owner>__<repo>.json`）
-  在本仓库的 C0 审查下合并，从执行中的提交（`$GITHUB_ACTION_PATH`）读取��
+  在本仓库的 C0 审查下合并，从执行中的提交（`$GITHUB_ACTION_PATH`）读取它；
   提交自己的 `root/recovery.json` 只是指针，不能单方面声明这个状态。
 * **它在 ledger 上是“反证”，不是“证明”。** 记录钉住采用那一刻的 ledger 形状
   （`facts_digest`）；之后任何以旧根批准的合并、或任何不记录 `root_key_id`
