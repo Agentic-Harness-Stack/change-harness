@@ -1,7 +1,8 @@
 # Root policy: draft the risk classification a tree will be gated by
 
-Status: active (2026-12-08). The command is `ch root policy`; this page is its
-runbook. Background: [ADR 0014](../adr/0014-consumer-risk-policy-ownership.md)
+Status: active (2026-12-07). The command is `ch root policy`; this page is its
+runbook. Verified against commit `25c3e1a` of this repository; the CLI flags and
+defaults below are read from `src/change_harness/root_policy.py` at that commit. Background: [ADR 0014](../adr/0014-consumer-risk-policy-ownership.md)
 (the consumer owns its classification) and
 [ADR 0023](../adr/0023-live-root-placeholder-scope.md) decision 3
 (`root/policy.json` is not a scaffold placeholder, and its absence is not a
@@ -16,13 +17,15 @@ A tree is classified by the first policy the gate can discover, in this order:
 
 `ch bootstrap` already writes `policies/consumer.policy.json` (an overlay that
 `extends: universal`, per ADR 0014) so that **a freshly bootstrapped consumer
-classifies out of the box** and does not need this command:
+classifies out of the box** and does not need this command. No CLI verb prints
+the discovered path, so the check is the file list:
 
+```bash
+ls policies/*.policy.json
 ```
-$ ch bootstrap --repo owner/name
-$ python -c "from change_harness.audit import _discover_policy; ..."
-discovered: policies\consumer.policy.json
-```
+
+One file means discovery uses it. Zero means nothing classifies; more than one
+means discovery returns nothing (see below).
 
 You need `ch root policy` when **neither** of those is true of your tree, or
 when the shipped overlay is too coarse for the layout you actually have:
@@ -35,8 +38,9 @@ when the shipped overlay is too coarse for the layout you actually have:
   inheriting the floor and adding demotions.
 
 Point the gate at what it wrote with the explicit override whenever discovery
-would not find it: `ch observe --policy <path>` and `ch why --policy <path>`
-both take the file directly (`--policy` is required for `why`).
+would not find it: `ch observe --repo <path> --policy <path>` and
+`ch why --policy <path>` both take the file directly (`--policy` is required for
+`why`).
 
 ## What the command does
 
@@ -102,6 +106,16 @@ file on disk without re-running the derivation.
 `--force` is for the second and later drafts. The first `--apply` will not
 silently overwrite a policy someone reviewed, and the refusal names the file.
 
+## Suppressing the shipped overlay, if you want per-directory classification
+
+The overlay `ch bootstrap` writes is two files' worth of review: extend the floor,
+add nothing. If you would rather classify your own directories, write
+`policies/change-harness.policy.json` — discovery prefers that exact name over
+the overlay — or point `--policy` at what `ch root policy` wrote. Do not leave two
+files that both match `policies/*.policy.json` with neither named
+`change-harness.policy.json`: discovery returns `None` in that case and nothing
+classifies, silently.
+
 ## What it deliberately does not do
 
 - **It does not sign, and it is not a root artifact.**
@@ -117,9 +131,11 @@ silently overwrite a policy someone reviewed, and the refusal names the file.
   classified by `default_risk` until a later `ch root policy --force` run picks
   it up. Keeping `default_risk` at `R1` is what makes that safe: an
   unclassified path is reviewed, not auto-merged.
-- **It does not choose your autonomy ceiling.** The draft records the ceiling
-  it reads from the tree; changing it is an authority change
-  (`root/authority.yaml`), made on purpose.
+- **It does not choose your autonomy ceiling.** The draft writes a fixed
+  `autonomy: L5` and `risk_ceiling: R3`; it does not read a ceiling from the
+  tree. If your deployment is meant to sit below that, changing the draft after
+  it is written is an authority change (`root/authority.yaml`), made on
+  purpose — not something this command decides for you.
 
 ## What `ch doctor` will and will not say
 
