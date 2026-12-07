@@ -17,8 +17,14 @@ script runs R1-R6 for them and prints the outcome:
         --ledger <events.jsonl>
 
 Exit code is ``0`` only when every check the reviewer can run passes. ``1`` is
-a refusal, with each refusal printed on its own line. ``--json`` prints the same
-outcome as an object, like the other ``scripts/`` tools.
+a refusal, with each refusal printed on its own line. ``2`` is *unverified*: a
+check the reviewer was asked about could not be run to a verdict because an
+input was not supplied (ADR 0033 R2's ``policy_sha`` half needs both
+``--known-use-policy`` and ``--base-artifact``). ``unverified`` is deliberately
+distinct from ``pass`` - a value must not mean two things.
+
+``--json`` prints the same outcome as an object, like the other ``scripts/``
+tools.
 
 R7 (the actor) is not checked here: the script has no token and must not pretend
 a login it cannot prove. The adoption PR is merged by the owner, and the record
@@ -86,6 +92,7 @@ def check_record(
     record_path: Path,
     deployment: Path,
     known_use_policy: Path | None,
+    base_artifact: Path | None,
     ledger: Path | None,
 ) -> dict[str, Any]:
     record = _read_json(record_path)
@@ -138,19 +145,69 @@ def check_record(
         refusals.append(
             "known_use names %r, which is not a sealed policy artifact" % (artifact,))
 
-    # R2's policy_sha half, measured against the caller's policy-at-that-commit.
+    # R2's policy_sha half. The record names a ``policy_sha`` whose commit must
+    # carry *this* policy, and that policy must be the one the base tree seals.
+    # Measuring and not comparing was the defect this script carried: it wrote
+    # the digest to ``notes`` and refused nothing, so any policy file - a wrong
+    # file included - read as ``pass``. Now the two digests are compared with
+    # the library's own ``policy_sha_errors`` (ADR 0033 R2), and the *state* of
+    # ``pass`` is only reachable when they are equal.
     policy_sha = use.get("policy_sha")
     if not isinstance(policy_sha, str) or not policy_sha:
         refusals.append("known_use names no policy_sha")
-    if known_use_policy is not None and known_use_policy.is_file():
-        actual = "sha256:" + hashlib.sha256(
-            known_use_policy.read_bytes()).hexdigest()
-        outcome["known_use_policy_digest"] = actual
-        notes.append("known_use_policy_digest measured: %s" % actual)
+
+    commit_policy_digest: str | None = None
+    if known_use_policy is not None:
+        if known_use_policy.is_file():
+            commit_policy_digest = "sha256:" + hashlib.sha256(
+                known_use_policy.read_bytes()).hexdigest()
+            outcome["known_use_policy_digest"] = commit_policy_digest
+            notes.append(
+                "known_use_policy_digest measured: %s" % commit_policy_digest)
+        else:
+            notes.append(
+                "--known-use-policy %s is not a file; the policy_sha half of "
+                "R2 is unverified" % known_use_policy)
+
+    base_artifact_digest: str | None = None
+    if base_artifact is not None:
+        if base_artifact.is_file():
+            base_artifact_digest = "sha256:" + hashlib.sha256(
+                base_artifact.read_bytes()).hexdigest()
+            outcome["base_artifact_digest"] = base_artifact_digest
+            notes.append(
+                "base_artifact_digest measured: %s" % base_artifact_digest)
+        else:
+            notes.append(
+                "--base-artifact %s is not a file; the policy_sha half of R2 "
+                "is unverified" % base_artifact)
+
+    # The comparison is only a verdict when *both* halves were measured. With
+    # either missing, R2's policy_sha half is unverified - a distinct state,
+    # never ``pass`` and never silently ``refuse``. ``policy_sha_errors`` with
+    # ``base_artifact_digest=None`` returns ``[]`` ("nothing to compare"); we
+    # must not read that empty list as "equal", so the gate on running it is
+    # ``base_artifact_digest`` being measured, not merely supplied.
+    r2_policy_checked = (
+        commit_policy_digest is not None
+        and base_artifact_digest is not None
+        and isinstance(policy_sha, str) and bool(policy_sha))
+    if r2_policy_checked:
+        policy_errors = records_mod.policy_sha_errors(
+            policy_sha,
+            commit_policy_digest=commit_policy_digest,
+            base_artifact_digest=base_artifact_digest)
+        refusals.extend(policy_errors)
+        if not policy_errors:
+            notes.append(
+                "R2 policy_sha: the policy at %s equals the policy the base "
+                "tree seals (%s)" % (policy_sha[:12], base_artifact_digest))
     else:
-        notes.append(
-            "no --known-use-policy supplied; the policy_sha half of R2 is "
-            "unchecked and must be read by the reviewer")
+        outcome["unverified"] = True
+        outcome.setdefault("unverified_reasons", []).append(
+            "R2 policy_sha: needs both --known-use-policy (the policy bytes at "
+            "policy_sha) and --base-artifact (the policy the base tree seals) "
+            "to compare")
 
     # R3's anchors are derived from the two trees, not from the record. The
     # adoption script does not receive both checkouts; it records what the
@@ -219,7 +276,12 @@ def check_record(
 
     outcome["incoming"] = incoming.get("fingerprint")
     outcome["outgoing"] = outgoing.get("fingerprint")
-    outcome["ok"] = not refusals
+    # ``ok`` means "no refusal"; it does not by itself mean "verified". A check
+    # that could not run (``unverified``) is neither a pass nor a refusal, so it
+    # is surfaced as its own status by ``main``. Here ``ok`` stays false when
+    # there is an ``unverified`` reason and no refusal, so a caller reading the
+    # boolean alone never mistakes "I could not check" for "it passed".
+    outcome["ok"] = not refusals and not outcome.get("unverified")
     return outcome
 
 
@@ -232,6 +294,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="the deployment's checkout at the base it is adopting")
     parser.add_argument("--known-use-policy", type=Path, default=None,
                         help="the policy file at claim.outgoing.known_use[0].policy_sha")
+    parser.add_argument("--base-artifact", type=Path, default=None,
+                        help="the policy file the base tree seals "
+                             "(root/lightweight-policy.json or root/trust-policy.json "
+                             "at the base the deployment is adopting)")
     parser.add_argument("--ledger", type=Path, default=None,
                         help="the deployment's ledger/events.jsonl at adoption")
     parser.add_argument("--json", action="store_true", dest="as_json",
@@ -242,6 +308,7 @@ def main(argv: list[str] | None = None) -> int:
         record_path=args.record,
         deployment=args.deployment_checkout,
         known_use_policy=args.known_use_policy,
+        base_artifact=args.base_artifact,
         ledger=args.ledger,
     )
     if args.as_json:
@@ -255,8 +322,17 @@ def main(argv: list[str] | None = None) -> int:
             print("note:    %s" % note)
         for refusal in outcome["refusals"]:
             print("REFUSED: %s" % refusal)
-        print("RESULT: %s" % ("pass" if outcome["ok"] else "refuse"))
-    return 0 if outcome["ok"] else 1
+        if outcome["refusals"]:
+            print("RESULT: refuse")
+        elif outcome.get("unverified"):
+            print("RESULT: unverified")
+        else:
+            print("RESULT: pass")
+    if outcome["refusals"]:
+        return 1
+    if outcome.get("unverified"):
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
