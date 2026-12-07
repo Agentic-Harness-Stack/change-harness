@@ -29,6 +29,7 @@ its summary.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import sys
@@ -79,6 +80,42 @@ def _tree_evidence(policy: Path, bundle: Path) -> dict[str, Any] | None:
         "policy_digest": "sha256:" + hashlib.sha256(policy_bytes).hexdigest(),
         "signature": signature,
     }
+
+
+def _sealed_policy_digest(deployment: Path | None) -> str | None:
+    """The digest of the policy the deployment's own bundle seals, or ``None``.
+
+    The bundle signs the policy bytes; the digest of those bytes is what
+    ``known_use.policy_sha``'s commit must reproduce. Read from the deployment
+    checkout because that is the only tree that carries the seal.
+    """
+
+    if deployment is None or not deployment.is_dir():
+        return None
+    for relative in records_mod.KNOWN_USE_ARTIFACTS:
+        bundle = deployment / relative
+        if not bundle.is_file():
+            continue
+        # Read the digest the bundle *says* it sealed, not the bytes currently
+        # on disk. Zeren's policy drifted after the seal (the bundle attests
+        # 155b3afc..., the working file hashes to 343566904b...), and hashing
+        # the file would compare against the drift and refuse a record that is
+        # true about the thing it names: the seal.
+        try:
+            envelope = json.loads(bundle.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        digest_b64 = (
+            (envelope.get("messageSignature") or {}).get("messageDigest") or {}
+        ).get("digest")
+        if not isinstance(digest_b64, str) or not digest_b64:
+            continue
+        try:
+            raw = base64.b64decode(digest_b64)
+        except (ValueError, TypeError):
+            continue
+        return "sha256:" + raw.hex()
+    return None
 
 
 def check_record(
@@ -147,6 +184,21 @@ def check_record(
             known_use_policy.read_bytes()).hexdigest()
         outcome["known_use_policy_digest"] = actual
         notes.append("known_use_policy_digest measured: %s" % actual)
+        # R2 compares this digest to the one the base tree seals. Measuring
+        # without comparing is how this script passed a record whose policy_sha
+        # named a different file entirely: the digest was printed and nothing
+        # looked at it. The sealed digest comes from the deployment checkout,
+        # so an absent one is a refusal, not silence.
+        sealed = _sealed_policy_digest(deployment)
+        outcome["sealed_policy_digest"] = sealed
+        if sealed is None:
+            refusals.append(
+                "R2: the deployment checkout carries no sealed policy bundle, "
+                "so the policy at policy_sha cannot be compared to it")
+        elif actual != sealed:
+            refusals.append(
+                "R2: the policy supplied is %s but the deployment seals %s"
+                % (actual[:23], sealed[:23]))
     else:
         notes.append(
             "no --known-use-policy supplied; the policy_sha half of R2 is "
