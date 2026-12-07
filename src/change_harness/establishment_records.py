@@ -84,7 +84,16 @@ KNOWN_USE_ARTIFACTS = ("root/lightweight-policy.bundle", "root/trust-policy.bund
 #: ``tests/test_check_lightweight_trust.py`` recomputes every member from the
 #: file it names; ``tests/test_establishment_record_parity.py`` proves the
 #: script re-exports this exact object.
-AUDITED_ESTABLISHMENT_REFS: frozenset[str] = frozenset()
+AUDITED_ESTABLISHMENT_REFS: frozenset[str] = frozenset(
+    {
+        # Zeren (Agentic-Harness-Stack/Zeren). Its declared root
+        # ``zeren-root-2026-11`` sealed one policy at ``daabecbc`` and its
+        # private half is gone; the ledger cannot speak (36 events, none with
+        # ``root_key_id``). ADR 0033 adoption record, reviewed with the same
+        # C0 merge that adds the file.
+        "sha256:7b7bb8baa214f7ec6b359e715cb80fa4403fe6e5aaf208847f83e79a4643888d",
+    }
+)
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
