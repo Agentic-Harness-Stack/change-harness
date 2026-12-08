@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/merge_pr.test.mjs tests/verify_oidc.test.mjs"
+    "test": "node --test tests/merge_pr.test.mjs tests/verify_oidc.test.mjs tests/check_run_direction.test.mjs"
   }
 }

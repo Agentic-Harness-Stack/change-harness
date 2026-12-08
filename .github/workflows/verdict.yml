@@ -233,7 +233,7 @@ jobs:
           # the prefix it exports holds no PyNaCl, and the trusted suite runs
           # with -S, so the 26 attestation cases would silently skip again.
           PYTHON_EXTRAS: test
-        run: bash scripts/prepare_test_deps.sh
+        run: bash scripts/ci/prepare_test_deps.sh
 
       - name: Run trusted tests (no keys)
         env:
@@ -242,7 +242,7 @@ jobs:
           PYTHONPATH: src
           DEPS: ${{ runner.temp }}/trusted-deps
         run: |
-          # Main already installs `.[test]` through scripts/prepare_test_deps.sh
+          # Main already installs `.[test]` through scripts/ci/prepare_test_deps.sh
           # into $DEPS; this branch adds the `--deps-dir` wiring that was the
           # actual missing piece. Keep the single install path (the shared
           # script) so the two workflows cannot drift.

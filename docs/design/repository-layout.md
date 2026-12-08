@@ -14,9 +14,9 @@ contract table.
 
 | Runtime | Where | Toolchain / entrypoint |
 |---|---|---|
-| Python 3.12 | `src/`, `scripts/*.py`, `tests/`, `tools/`, `gate/admission-tests/`, `upstream/` | `pyproject.toml` (`requires-python >=3.12`), CI `test`/`test-311`/`quality`, `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
-| Node ESM (no package manager) | `gate/github/*.mjs`, `gate/github/tests/*.test.mjs`, `scripts/root_decrypt_key.mjs`, `scripts/root_keygen.mjs` | `node --test`; **zero third-party dependencies** (see below) |
-| PowerShell | `scripts/root_ceremony.ps1`, `scripts/root_sign_grants.ps1`, `scripts/root_sign_policy.ps1` | Offline root ceremony only; never executed in CI |
+| Python 3.12 | `src/`, `scripts/**/*.py`, `scripts/ci/`, `tests/`, `tools/`, `gate/admission-tests/`, `upstream/` | `pyproject.toml` (`requires-python >=3.12`), CI `test`/`test-311`/`quality`, `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
+| Node ESM (no package manager) | `gate/github/*.mjs`, `gate/github/tests/*.test.mjs`, `scripts/ceremony/root_decrypt_key.mjs`, `scripts/ceremony/root_keygen.mjs` | `node --test`; **zero third-party dependencies** (see below) |
+| PowerShell | `scripts/ceremony/root_ceremony.ps1`, `scripts/ceremony/root_sign_grants.ps1`, `scripts/ceremony/root_sign_policy.ps1` | Offline root ceremony only; never executed in CI |
 
 The mixed runtime is intentional and bounded: Node owns the GitHub merge gate,
 PowerShell owns the offline key ceremony, Python owns everything else.
@@ -74,7 +74,7 @@ the only `workflow_run` workflow and is triggered by a completed
 
 | Workflow | Trigger | Required check | Role |
 |---|---|---|---|
-| `ci.yml` | `pull_request`, `push(main)` | `test`, `test-311`, `ledger-integrity` (main protection ruleset) | Full Python suite, required-check alias `test-311` on runner 3.12, lint/type quality job, ledger chain, clean-env package install, ceremony dry run, trust policy check |
+| `ci.yml` | `pull_request`, `push(main)` | `test`, `test-311`, `ledger-integrity` (main protection ruleset) | Full Python suite, required-check alias `test-311` on runner 3.12, lint/type quality job, Node gate tests, ledger chain, clean-env package install, ceremony dry run, trust policy check |
 | `evidence.yml` | `pull_request` | No | Builds the raw evidence artifact consumed by `verdict.yml` |
 | `policy-shadow.yml` | `pull_request` | No | Advisory policy shadow / parity comparison |
 | `verdict.yml` | `workflow_run` (`evidence` completed) | Publishes `change-harness/verdict` | Privileged adjudication: `inspect` -> `test` -> `verify` -> `merge`; publishes the check via `gate/github/check_run.mjs` |

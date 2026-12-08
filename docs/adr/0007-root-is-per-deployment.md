@@ -33,7 +33,7 @@ The underlying mistake is category confusion. A root key, a trustee list, a gate
 ## Decision
 
 1. **The root is per deployment.** Every consuming project runs its own root ceremony, produces its own `trustees`, `authority`, `apps`, `gates.lock`, `trust-policy.json` and `trust-policy.bundle`, and signs with its own offline root key.
-2. **The shippable surface is templates, schemas, scripts, and docs.** `root/*.example.*` files, `spec/` schemas, `scripts/root_ceremony.ps1`, `scripts/root_sign_policy.ps1`, `scripts/root_registry.py`, `scripts/check_trust_policy.py`, and the runbooks are the artifact. A signed trust policy and a populated `gates.lock` are not.
+2. **The shippable surface is templates, schemas, scripts, and docs.** `root/*.example.*` files, `spec/` schemas, `scripts/ceremony/root_ceremony.ps1`, `scripts/ceremony/root_sign_policy.ps1`, `scripts/root_registry.py`, `scripts/check_trust_policy.py`, and the runbooks are the artifact. A signed trust policy and a populated `gates.lock` are not.
 3. **This repository's live root is a self-hosting instance.** It is marked by `root/self-hosted.json`, it is never a default for another repository, and the marker must never appear in a consumer tree.
 4. **Root resolution becomes explicit and fail-closed.** Tooling takes the root directory from configuration or an argument. A missing or incomplete root is an error, not a fallback to a checked-in default.
 5. **App identities are per deployment.** The consumer creates, installs, and keys its own adjudicator and merger Apps on its own repositories. No App id, client id, or installation id is shipped as a default.

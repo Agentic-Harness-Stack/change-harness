@@ -553,7 +553,7 @@ reassess with data on what the default actually catches.
 3. **Cosign is not installed on the owner's Windows machine.** `ch root sign`
    requires it. Step 4 above is a hard prerequisite; install pinned cosign before
    signing.
-4. **`scripts/root_sign_grants.ps1` and `root_sign_policy.ps1` sign policy and
+4. **`scripts/ceremony/root_sign_grants.ps1` and `root_sign_policy.ps1` sign policy and
    grants, not approvals.** None of the existing PowerShell ceremony scripts
    produce a `root-approval` document; `build_root_approval.py` is genuinely new.
 5. **No clap-free `build_root_approval.py` exists yet.** It is § 5's deliverable
