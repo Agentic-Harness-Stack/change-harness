@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import tempfile
 import unittest
@@ -23,6 +24,17 @@ ENFORCEMENT_MODULES = (
     "signature.py",
     "verify.py",
 )
+
+
+def _gate_script_files() -> set[str]:
+    spec = importlib.util.spec_from_file_location(
+        "check_trust_policy_for_policy_tests",
+        Path(__file__).resolve().parents[1] / "scripts" / "check_trust_policy.py",
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return set(module.GATE_SCRIPT_FILES)
 
 
 def enforcement_modules() -> set[str]:
@@ -87,38 +99,32 @@ class PolicyTests(unittest.TestCase):
         result = classify(["foo/bar.pth"], load_policy(CHANGE_POLICY))
         self.assertEqual(result["matched_paths"], ["foo/bar.pth"])
 
-    def test_change_enforcement_core_is_c0(self) -> None:
-        """This repository's own policy keeps its verdict code at C0.
+    def test_change_enforcement_core_is_r2_and_pinned(self) -> None:
+        """The verdict code is ordinary R2, but its bytes are pinned.
 
-        R3 is the tier this repository never signs (ADR 0012: no cryptographic
-        self-attestation in the main repo), so putting the modules that compute
-        a verdict under R3 would leave them nominally guarded and practically
-        open. Mutation-checked: moving any one of these back to ``r3`` turns this
-        test red.
+        The minimal C0 model keeps only `root/**` and `spec/**` as C0. The
+        modules that compute a verdict stay R2 in the change policy, but they
+        are members of `GATE_SCRIPT_FILES`; a change moves `root/gates.lock`,
+        which is C0, so the change is C0 by composition even though the file is
+        not.
 
         The list is derived from the tree, not typed by hand: a hand-written
         nine-name tuple stays green when a tenth module appears, which is the
         exact failure this test exists to prevent.
-
-        What is pinned is the property (no ordinary tier), not the letter: the
-        policy rates most of ``src/change_harness/**`` at R2 today, and a
-        strict ``== C0`` here would merely re-freeze today's tiering under a
-        longer name.
-
-        Non-enforcement modules are held to the weaker rule, because R2 is
-        where this repository deliberately put them (``default_risk`` floors
-        them at C0 only for files the policy does not enumerate). The boundary
-        between the two sets is ``enforcement_modules()``, and widening it is a
-        deliberate edit, not an accident of globbing.
         """
         policy = load_policy(CHANGE_POLICY)
+        pinned = _gate_script_files()
         for path in every_module_path():
             with self.subTest(path=path):
                 result = classify([path], policy)
                 if path in enforcement_modules():
                     self.assertEqual(
-                        result["risk"], "C0",
-                        f"{path} computes a verdict and must be C0, not {result['risk']}",
+                        result["risk"], "R2",
+                        f"{path} computes a verdict; it is R2 but must be pinned",
+                    )
+                    self.assertIn(
+                        path, pinned,
+                        f"{path} computes a verdict and must be in GATE_SCRIPT_FILES",
                     )
                 else:
                     self.assertNotIn(
@@ -161,22 +167,41 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(result["risk"], "R0")
 
     def test_change_truth_docs_are_r3(self) -> None:
-        # The name is kept even though the tier moved to C0. The trusted-tests
-        # producer runs base's tests against head's source, so a rename here
-        # shows up as `removed_test_ids` and is recorded as `failed: 1,
-        # passed: 0` by scripts/trusted_tests.py:1027 -- "the oracle shrank" --
-        # even when every test passed.
-        #
-        # The property under test is unchanged: this repository's own truth
-        # documents must never sit in an ordinary tier, because they are what an
-        # agent reads to decide what "done" means. Asserting `not ordinary`
-        # instead of the letter is what lets the tier move (R3 -> C0 here)
-        # without the guarantee moving with it.
+        # Truth documents describe the system; they are R3, not C0. The
+        # machine-checked contracts are in spec/** and the policy.
         policy = load_policy(CHANGE_POLICY)
-        ordinary = {"R0", "R1", "R2"}
         for path in ("README.md", "README.zh-CN.md", "docs/status.md", "docs/plan.json", "docs/roadmap.md", "docs/design/x.md", "docs/reviews/x.md"):
             with self.subTest(path=path):
-                self.assertNotIn(classify([path], policy)["risk"], ordinary)
+                self.assertEqual(classify([path], policy)["risk"], "R3")
+
+    def test_change_c0_is_the_minimal_trust_base(self) -> None:
+        policy = load_policy(CHANGE_POLICY)
+        self.assertEqual(
+            sorted(policy["c0"]),
+            [".github/workflows/**", "root/**", "spec/**"],
+        )
+        self.assertEqual(policy["default_risk"], "C0")
+
+    def test_policy_material_and_trusted_closure_are_pinned(self) -> None:
+        pinned = _gate_script_files()
+        for path in (
+            "policies/change-harness.policy.json",
+            "policies/universal.policy.json",
+            "policies/default.policy.json",
+            "policies/parity/cases.json",
+            "Makefile",
+            "pyproject.toml",
+            ".gitattributes",
+            "src/change_harness/__init__.py",
+            "src/change_harness/cli.py",
+            "src/change_harness/audit.py",
+            "src/change_harness/report.py",
+            "src/change_harness/repo_root.py",
+            "src/change_harness/self_review.py",
+            "src/change_harness/verification_report.py",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(path, pinned)
 
     def test_globstar_conftest(self) -> None:
         result = classify(["a/b/conftest.py"], load_policy(CHANGE_POLICY))

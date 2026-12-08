@@ -38,9 +38,9 @@ class RepositoryLayoutTests(unittest.TestCase):
         self.assertFalse((REPO / "tests" / "js").exists())
 
     def test_gate_paths_are_explicitly_pinned(self) -> None:
-        # #497: this repository has no C0 tier; gate code is an explicit R3
-        # match rather than a default fallback, and stays inside the pinned
-        # GATE_SCRIPT_FILES set so its integrity is digest-anchored.
+        # Gate code is R2 in the change policy, but it is inside the pinned
+        # GATE_SCRIPT_FILES set. A change moves root/gates.lock, which is C0,
+        # so the edit is C0 by composition without inflating the C0 path list.
         policy = load_policy(POLICY)
         pinned = _gate_script_files()
         for path in ("gate/admission-tests/test_invariants.py", "gate/github/merge_pr.mjs"):
@@ -48,8 +48,8 @@ class RepositoryLayoutTests(unittest.TestCase):
                 result = classify([path], policy)
                 self.assertEqual(result["matched_paths"], [path])
                 self.assertIn(path, pinned)
-                self.assertEqual(result["risk"], "C0")
-                self.assertTrue(result["c0"])
+                self.assertEqual(result["risk"], "R2")
+                self.assertFalse(result["c0"])
 
 
 if __name__ == "__main__":

@@ -65,9 +65,11 @@ for approval.
 ## What you get
 
 **You stop reviewing every PR; you keep the constitution.** Policy, risk levels,
-revocation, budget, freeze, and the offline root stay in human hands. The gate
-itself, the policy, and the signing keys are C0 — a class of change that only the
-root can authorize. Agents cannot edit the rules that judge them.
+revocation, budget, freeze, and the offline root stay in human hands. The root,
+the schemas, and the gate workflows are C0 — only the root can authorize them.
+Gate code, policy material, and build inputs are pinned: changing one moves
+`root/gates.lock`, which is C0, so the change is C0 by composition. Agents
+cannot edit the rules that judge them.
 
 | Native controls | Change Harness |
 | --- | --- |
@@ -92,10 +94,10 @@ ch ui                     # local repository console on 127.0.0.1
 ```
 
 `ch observe` recomputes policy risk from first principles and explains the
-result. On this repository it reports `BLOCKED` with `risk C0`: this
-repository rates its own enforcement core as C0, so a change to it needs the
-root approval path. That is the design working — a red answer is an answer,
-never a silent pass. `authorizes_merge` is always `false`.
+result. On this repository a change to `root/**`, `spec/**`, or a gate workflow
+is C0; a change to pinned gate code, policy material, or a build input is C0 by
+composition through `root/gates.lock`. That is the design working — a red answer
+is an answer, never a silent pass. `authorizes_merge` is always `false`.
 
 `ch ui` opens a local, single-column console for one repository at a time:
 overview, setup, and evidence. It answers two questions first: **is this repo

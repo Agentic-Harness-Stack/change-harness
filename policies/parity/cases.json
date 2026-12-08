@@ -171,7 +171,7 @@
     },
     {
       "id": "c0-workflow",
-      "description": "ADR 0034 §4: the pinned change-harness workflows are C0 here, never R2.",
+      "description": "ADR 0034 \u00a74: the pinned change-harness workflows are C0 here, never R2.",
       "paths": [
         ".github/workflows/change-harness-pr.yml"
       ],
@@ -186,13 +186,13 @@
     },
     {
       "id": "r2-policy-file",
-      "description": "The historical id is retained because the corpus contract pins it; the policy file now classifies as C0 so the rules that bound agent authority cannot be edited at R2.",
+      "description": "The historical id is retained because the corpus contract pins it; the policy file now classifies as C0 so the rules that bound agent authority cannot be edited at R2. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "policies/change-harness.policy.json"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "policies/change-harness.policy.json"
@@ -200,14 +200,14 @@
       }
     },
     {
-      "id": "c0-policy-parity-corpus",
-      "description": "All policy material is C0, including the parity corpus that describes expected classification.",
+      "id": "r2-policy-parity-corpus",
+      "description": "All policy material is C0, including the parity corpus that describes expected classification. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "policies/parity/cases.json"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "policies/parity/cases.json"
@@ -324,14 +324,14 @@
       }
     },
     {
-      "id": "c0-readme",
-      "description": "README.md is R3, taking precedence over R0.",
+      "id": "r3-readme",
+      "description": "README.md is R3, taking precedence over R0. Truth document; R3, not C0.",
       "paths": [
         "README.md"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "README.md"
@@ -339,14 +339,14 @@
       }
     },
     {
-      "id": "c0-readme-zh",
+      "id": "r3-readme-zh",
       "description": "The Chinese README is the same truth document as README.md and is C0 too.",
       "paths": [
         "README.zh-CN.md"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "README.zh-CN.md"
@@ -354,14 +354,14 @@
       }
     },
     {
-      "id": "c0-status",
-      "description": "The status document is R3.",
+      "id": "r3-status",
+      "description": "The status document is R3. Truth document; R3, not C0.",
       "paths": [
         "docs/status.md"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "docs/status.md"
@@ -369,14 +369,14 @@
       }
     },
     {
-      "id": "c0-design-markdown",
-      "description": "Design Markdown under docs/design is R3.",
+      "id": "r3-design-markdown",
+      "description": "Design Markdown under docs/design is R3. Truth document; R3, not C0.",
       "paths": [
         "docs/design/architecture.md"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "docs/design/architecture.md"
@@ -384,14 +384,14 @@
       }
     },
     {
-      "id": "c0-reviews",
-      "description": "Review Markdown under docs/reviews is R3.",
+      "id": "r3-reviews",
+      "description": "Review Markdown under docs/reviews is R3. Truth document; R3, not C0.",
       "paths": [
         "docs/reviews/2026-11-23-external-review.md"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "docs/reviews/2026-11-23-external-review.md"
@@ -399,14 +399,14 @@
       }
     },
     {
-      "id": "c0-src",
-      "description": "The enforcement core is C0 under this repository's policy: these modules compute the verdict, so an R3 tier (which this repository never signs) would leave them effectively unguarded.",
+      "id": "r2-src-policy",
+      "description": "The enforcement core is C0 under this repository's policy: these modules compute the verdict, so an R3 tier (which this repository never signs) would leave them effectively unguarded. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/policy.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -414,14 +414,14 @@
       }
     },
     {
-      "id": "c0-windows-src",
-      "description": "Windows-separated source paths normalize and remain C0.",
+      "id": "r2-windows-src",
+      "description": "Windows-separated source paths normalize and remain C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         ".\\src\\change_harness\\policy.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -474,14 +474,14 @@
       }
     },
     {
-      "id": "c0-gate-hidden",
-      "description": "Hidden oracle files under gate/ are C0 here.",
+      "id": "r2-gate-hidden",
+      "description": "Hidden oracle files under gate/ are C0 here. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "gate/admission-tests/test_invariants.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "gate/admission-tests/test_invariants.py"
@@ -489,14 +489,14 @@
       }
     },
     {
-      "id": "c0-gate-github",
-      "description": "Production Node gate files under gate/github/ are C0 here.",
+      "id": "r2-gate-github",
+      "description": "Production Node gate files under gate/github/ are C0 here. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "gate/github/merge_pr.mjs"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "gate/github/merge_pr.mjs"
@@ -504,15 +504,15 @@
       }
     },
     {
-      "id": "c0-precedence-mixed",
-      "description": "The strictest C0 path wins over an R0 docs path and only C0 matches are reported.",
+      "id": "r2-precedence-mixed",
+      "description": "The strictest C0 path wins over an R0 docs path and only C0 matches are reported. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "docs/guide/intro.md",
         "src/change_harness/policy.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/policy.py"
@@ -520,15 +520,15 @@
       }
     },
     {
-      "id": "c0-precedence-readme-makefile",
-      "description": "A C0 README wins over an R2 Makefile.",
+      "id": "r3-precedence-readme-makefile",
+      "description": "A C0 README wins over an R2 Makefile. Truth document; R3, not C0.",
       "paths": [
         "README.md",
         "Makefile"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "README.md"
@@ -536,15 +536,15 @@
       }
     },
     {
-      "id": "rename-old-truth-doc",
-      "description": "The explicit old docs/status.md path still forces the engine-core C0 class after a move.",
+      "id": "r3-rename-old-truth-doc",
+      "description": "The explicit old docs/status.md path still forces the engine-core C0 class after a move. Truth document; R3, not C0.",
       "paths": [
         "docs/status.md",
         "docs/notes/status.md"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "docs/status.md"
@@ -552,15 +552,15 @@
       }
     },
     {
-      "id": "c0-rename-design-doc",
-      "description": "The explicit old docs/design path still forces the engine-core C0 class after a move.",
+      "id": "r3-rename-design-doc",
+      "description": "The explicit old docs/design path still forces the engine-core C0 class after a move. Truth document; R3, not C0.",
       "paths": [
         "docs/design/old.md",
         "docs/archive/old.md"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "docs/design/old.md"
@@ -619,14 +619,14 @@
       }
     },
     {
-      "id": "c0-core-plan-json",
-      "description": "Engine-core file docs/plan.json is C0 under this repository's self-restraint policy.",
+      "id": "r3-plan-json",
+      "description": "Engine-core file docs/plan.json is C0 under this repository's self-restraint policy. Truth document; R3, not C0.",
       "paths": [
         "docs/plan.json"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "docs/plan.json"
@@ -634,14 +634,14 @@
       }
     },
     {
-      "id": "c0-core-roadmap-md",
-      "description": "Engine-core file docs/roadmap.md is C0 under this repository's self-restraint policy.",
+      "id": "r3-roadmap-md",
+      "description": "Engine-core file docs/roadmap.md is C0 under this repository's self-restraint policy. Truth document; R3, not C0.",
       "paths": [
         "docs/roadmap.md"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R3",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "docs/roadmap.md"
@@ -649,14 +649,14 @@
       }
     },
     {
-      "id": "c0-core-admission",
-      "description": "Engine-core file src/change_harness/admission.py is C0 under this repository's self-restraint policy.",
+      "id": "r2-core-admission",
+      "description": "Engine-core file src/change_harness/admission.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/admission.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/admission.py"
@@ -664,14 +664,14 @@
       }
     },
     {
-      "id": "c0-core-attestation",
-      "description": "Engine-core file src/change_harness/attestation.py is C0 under this repository's self-restraint policy.",
+      "id": "r2-core-attestation",
+      "description": "Engine-core file src/change_harness/attestation.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/attestation.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/attestation.py"
@@ -679,14 +679,14 @@
       }
     },
     {
-      "id": "c0-core-merge-queue",
-      "description": "Engine-core file src/change_harness/merge_queue.py is C0 under this repository's self-restraint policy.",
+      "id": "r2-core-merge-queue",
+      "description": "Engine-core file src/change_harness/merge_queue.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/merge_queue.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/merge_queue.py"
@@ -694,14 +694,14 @@
       }
     },
     {
-      "id": "c0-core-permit",
-      "description": "Engine-core file src/change_harness/permit.py is C0 under this repository's self-restraint policy.",
+      "id": "r2-core-permit",
+      "description": "Engine-core file src/change_harness/permit.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/permit.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/permit.py"
@@ -709,14 +709,14 @@
       }
     },
     {
-      "id": "c0-core-receipt",
-      "description": "Engine-core file src/change_harness/receipt.py is C0 under this repository's self-restraint policy.",
+      "id": "r2-core-receipt",
+      "description": "Engine-core file src/change_harness/receipt.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/receipt.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/receipt.py"
@@ -724,14 +724,14 @@
       }
     },
     {
-      "id": "c0-core-registry",
-      "description": "Engine-core file src/change_harness/registry.py is C0 under this repository's self-restraint policy.",
+      "id": "r2-core-registry",
+      "description": "Engine-core file src/change_harness/registry.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/registry.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/registry.py"
@@ -739,14 +739,14 @@
       }
     },
     {
-      "id": "c0-core-review-policy",
-      "description": "Engine-core file src/change_harness/review_policy.py is C0 under this repository's self-restraint policy.",
+      "id": "r2-core-review-policy",
+      "description": "Engine-core file src/change_harness/review_policy.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/review_policy.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/review_policy.py"
@@ -754,14 +754,14 @@
       }
     },
     {
-      "id": "c0-r3-seats",
-      "description": "R3 seat and grant provisioning is C0 because it defines the reviewer quorum and grant candidate.",
+      "id": "r2-r3-seats",
+      "description": "R3 seat and grant provisioning is C0 because it defines the reviewer quorum and grant candidate. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/r3_seats.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/r3_seats.py"
@@ -769,14 +769,14 @@
       }
     },
     {
-      "id": "c0-hidden-tests",
-      "description": "Hidden-test binding validation is C0 because it decides which tests count as trusted evidence.",
+      "id": "r2-hidden-tests",
+      "description": "Hidden-test binding validation is C0 because it decides which tests count as trusted evidence. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/hidden_tests.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/hidden_tests.py"
@@ -784,14 +784,14 @@
       }
     },
     {
-      "id": "c0-action-bundle",
-      "description": "The public distribution bundler is C0 because it selects what leaves the private tree.",
+      "id": "r2-action-bundle",
+      "description": "The public distribution bundler is C0 because it selects what leaves the private tree. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "tools/build_action_bundle.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "tools/build_action_bundle.py"
@@ -799,14 +799,14 @@
       }
     },
     {
-      "id": "c0-core-signature",
-      "description": "Engine-core file src/change_harness/signature.py is C0 under this repository's self-restraint policy.",
+      "id": "r2-core-signature",
+      "description": "Engine-core file src/change_harness/signature.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/signature.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/signature.py"
@@ -814,14 +814,14 @@
       }
     },
     {
-      "id": "c0-core-verify",
-      "description": "Engine-core file src/change_harness/verify.py is C0 under this repository's self-restraint policy.",
+      "id": "r2-core-verify",
+      "description": "Engine-core file src/change_harness/verify.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/verify.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/verify.py"
@@ -829,14 +829,14 @@
       }
     },
     {
-      "id": "c0-protection",
-      "description": "Protection snapshot/state derivation is C0 because it decides whether a repository is protected.",
+      "id": "r2-protection",
+      "description": "Protection snapshot/state derivation is C0 because it decides whether a repository is protected. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/protection.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/protection.py"
@@ -844,14 +844,14 @@
       }
     },
     {
-      "id": "c0-r3-provision",
-      "description": "R3 provisioning writes candidate seat/grant policy artifacts and is C0.",
+      "id": "r2-r3-provision",
+      "description": "R3 provisioning writes candidate seat/grant policy artifacts and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/r3_provision.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/r3_provision.py"
@@ -859,14 +859,14 @@
       }
     },
     {
-      "id": "c0-hidden-evidence",
-      "description": "Hidden-test evidence verification decides whether trusted tests passed and is C0.",
+      "id": "r2-hidden-evidence",
+      "description": "Hidden-test evidence verification decides whether trusted tests passed and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "src/change_harness/hidden_evidence.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "src/change_harness/hidden_evidence.py"
@@ -874,14 +874,14 @@
       }
     },
     {
-      "id": "c0-public-action",
-      "description": "The public Action release gate decides what may leave the private tree and is C0.",
+      "id": "r2-public-action",
+      "description": "The public Action release gate decides what may leave the private tree and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "tools/public_action.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "tools/public_action.py"
@@ -889,14 +889,14 @@
       }
     },
     {
-      "id": "c0-public-release",
-      "description": "The public release sanitizer decides what may leave the private tree and is C0.",
+      "id": "r2-public-release",
+      "description": "The public release sanitizer decides what may leave the private tree and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "tools/public_release.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "tools/public_release.py"
@@ -904,14 +904,14 @@
       }
     },
     {
-      "id": "c0-pptforge-pilot",
-      "description": "The PPTForge pilot inspector reads R3 evidence and is pinned C0 by the tools rule.",
+      "id": "r2-pptforge-pilot",
+      "description": "The PPTForge pilot inspector reads R3 evidence and is pinned C0 by the tools rule. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "tools/pptforge_pilot.py"
       ],
       "expected": {
-        "risk": "C0",
-        "c0": true,
+        "risk": "R2",
+        "c0": false,
         "match": true,
         "matched_paths": [
           "tools/pptforge_pilot.py"

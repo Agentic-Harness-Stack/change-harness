@@ -65,21 +65,21 @@ class CorpusTests(unittest.TestCase):
     def test_corpus_covers_required_categories(self) -> None:
         corpus = self.module.load_corpus(CASES)
         risks = {case["expected"]["risk"] for case in corpus["cases"]}
-        # This policy files every engine-core path under C0 and keeps ``r3``
-        # empty, so the corpus has no R3 case. Assert the exact set the corpus
-        # can reach instead of a fixed five-way set: an empty risk class with
-        # no case is not a gap, a missing case for a reachable class is.
-        self.assertEqual(risks, {"R0", "R1", "R2", "C0"})
+        # The minimal C0 model keeps root/** and spec/** at C0, truth documents
+        # at R3, gate/policy material at pinned R2, and the ordinary tiers
+        # unchanged. Assert the exact set the corpus can reach.
+        self.assertEqual(risks, {"R0", "R1", "R2", "R3", "C0"})
         ids = {case["id"] for case in corpus["cases"]}
         for expected_id in (
             "r0-docs-markdown",
             "r1-tests",
             "r2-rfc-markdown",
-            "c0-readme",
-            "c0-precedence-mixed",
+            "r3-readme",
+            "c0-workflow",
+            "r2-precedence-mixed",
             "default-unknown",
             "empty-paths",
-            "c0-windows-src",
+            "r2-windows-src",
             "r0-root-markdown-globstar",
             "r2-conftest-nested",
             "r2-pytest-config",
@@ -87,15 +87,15 @@ class CorpusTests(unittest.TestCase):
             "c0-root-dir",
             "c0-spec",
             "r2-scripts",
-            "c0-src",
-            "c0-core-admission",
-            "c0-core-attestation",
-            "c0-core-merge-queue",
-            "c0-core-permit",
-            "c0-core-receipt",
-            "c0-core-registry",
-            "c0-core-signature",
-            "c0-core-verify",
+            "r2-src-policy",
+            "r2-core-admission",
+            "r2-core-attestation",
+            "r2-core-merge-queue",
+            "r2-core-permit",
+            "r2-core-receipt",
+            "r2-core-registry",
+            "r2-core-signature",
+            "r2-core-verify",
             "rename-old-src",
         ):
             self.assertIn(expected_id, ids)
@@ -165,14 +165,16 @@ class EnforcementCoreCoverageTests(unittest.TestCase):
         self.assertIn(added, self.uncovered(corpus, policy))
 
     def test_removing_a_c0_pattern_is_caught_by_the_corpus(self) -> None:
-        # The edit a reviewer actually worries about: `signature.py` quietly
-        # demoted out of C0. The corpus case for it expects C0 *and* a matched
-        # path; with the entry gone the path is still reported C0 (it falls
-        # through to default_risk) but nothing matches it, so `match` flips.
-        demoted = "src/change_harness/signature.py"
+        # The edit a reviewer actually worries about: the spec C0 rule is
+        # quietly removed. The corpus case for a spec path expects C0 *and* a
+        # matched path; with the entry gone the path is still reported C0 (it
+        # falls through to default_risk) but nothing matches it, so `match`
+        # flips.
+        pattern = "spec/**"
+        demoted = "spec/schemas/v1/policy.json"
         policy = dict(self.policy)
-        self.assertIn(demoted, self.module.c0_patterns(policy))
-        policy["c0"] = [p for p in self.module.c0_patterns(policy) if p != demoted]
+        self.assertIn(pattern, self.module.c0_patterns(policy))
+        policy["c0"] = [p for p in self.module.c0_patterns(policy) if p != pattern]
         self.assertEqual(
             self.module.matched_by(demoted, self.module.c0_patterns(policy)),
             [],
