@@ -24,6 +24,13 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- `brand/`: removed the organization-wide and sibling-project marks from this
+  repository; the project's own mark moved to the optimized repository-local
+  `docs/assets/change-harness.png`, and both READMEs reference only that copy.
+  The organization section keeps the shared brand grammar as prose and links.
+- `docs/design/repository-layout.md`: corrected stale workflow/file counts, the
+  `docs/design/**` risk tier, and the current R2 policy rows; removed counts that
+  drift so the contract describes the policy instead of a snapshot.
 - `README.md`: added "What is declared but not yet enforced" — every field in
   `root/authority.yaml` is now listed with whether any code reads it. The two
   enforcement paths (`authority.yaml` and `policies/*.policy.json`) are not

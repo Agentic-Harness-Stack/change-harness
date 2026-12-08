@@ -11,7 +11,7 @@ MYPY ?= mypy
 .PHONY: help install test runtime validate check lint type upstream-check promotion-check
 
 help:
-	@echo "install  - editable install with the test extra (PyNaCl) into the current Python 3.12+ environment"
+	@echo "install  - editable install with the test extra (test dependencies plus lint/type tooling) into the current Python 3.12+ environment"
 	@echo "test     - install then run the full stdlib unittest suite"
 	@echo "runtime  - install then run the runtime smoke tests"
 	@echo "validate - install then run the schema tests"

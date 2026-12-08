@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="brand/change-harness.png" alt="Change Harness" width="128" />
+  <img src="docs/assets/change-harness.png" alt="Change Harness" width="128" />
 
 # Change Harness
 
@@ -151,11 +151,11 @@ powerful force.** Every project in the stack shares this idea: the agent propose
 a deterministic gate decides, the human keeps the root, and a receipt proves what
 happened.
 
-| Project | It governs | Mark |
-| --- | --- | --- |
-| [Zeren](https://github.com/Agentic-Harness-Stack/Zeren) | **Actions** — authorize every agent action, enforce it at one exit | <img src="brand/zeren.png" width="40" alt="Zeren" /> a permit knot |
-| [doc-harness](https://github.com/Agentic-Harness-Stack/doc-harness) | **Documents** — audit an AI-drafted document before it ships | <img src="brand/doc-harness.png" width="40" alt="doc-harness" /> a folded page corner |
-| **change-harness** | **Changes** — decide whether an agent's change may land | <img src="brand/change-harness.png" width="40" alt="change-harness" /> a merge junction |
+| Project | It governs |
+| --- | --- |
+| [Zeren](https://github.com/Agentic-Harness-Stack/Zeren) | **Actions** — authorize every agent action, enforce it at one exit |
+| [doc-harness](https://github.com/Agentic-Harness-Stack/doc-harness) | **Documents** — audit an AI-drafted document before it ships |
+| **change-harness** | **Changes** — decide whether an agent's change may land |
 
 ## Documentation
 
