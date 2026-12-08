@@ -121,6 +121,38 @@ class RootCustodyCliCase(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertNotIn(PASSPHRASE, err)
 
+    def test_sign_doc_refuses_when_the_answer_is_not_yes(self) -> None:
+        # The prompt is [y/N]: a bare newline and an explicit n must both stop.
+        # Asking for consent and then signing anyway would be a gate in name only.
+        for answer in ("n\n", "\n", "no\n"):
+            with self.subTest(answer=answer):
+                out_path = self.root / "sig-should-not-exist.json"
+                with mock.patch.object(
+                    sys.stdin, "isatty", return_value=True
+                ), mock.patch.object(sys.stdin, "readline", return_value=answer):
+                    code, out, err = self.run_cli(
+                        [
+                            "root",
+                            "sign-doc",
+                            "--store",
+                            "file",
+                            "--path",
+                            str(self.key_path),
+                            "--passphrase-env",
+                            PASSPHRASE_ENV,
+                            "--document",
+                            str(self.document),
+                            "--out",
+                            str(out_path),
+                        ]
+                    )
+                self.assertEqual(code, 3)
+                self.assertIn("no confirmation", err)
+                # stdout holds only the prompt: no signature, digest or key.
+                for field in ("signature", "digest", "public_key", "fingerprint"):
+                    self.assertNotIn(field, out)
+                self.assertFalse(out_path.exists())
+
     def verify_doc(
         self, public_key: str, signature: Path, *extra: str
     ) -> tuple[int, str, str]:

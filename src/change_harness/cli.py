@@ -2479,6 +2479,13 @@ def _run_root_sign_doc(args: argparse.Namespace) -> int:
         confirmed = root_sign.operator_confirmed(
             "Sign this document with the locally stored root key? [y/N] "
         )
+        # The prompt says [y/N]: a n or a bare newline must not sign. Asking and
+        # then ignoring the answer is worse than not asking—it looks like a gate
+        # while any keypress passes. Nothing is loaded before this point, so a
+        # refusal leaves no trace.
+        if not confirmed:
+            print("refused: no confirmation given", file=sys.stderr)
+            return root_sign.EXIT_CODES[root_sign.VERDICT_UNAVAILABLE]
         store, kind = _root_store(args)
         key = store.load()
         data = args.document.read_bytes()
