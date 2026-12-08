@@ -140,23 +140,18 @@ class PolicyBoundaryTests(unittest.TestCase):
         self.assertEqual(decision["matched_paths"], [])
 
     def test_admission_tests_resolve_through_an_explicit_pattern(self) -> None:
-        # 58565eb5 separated the floor consumers extend from this repository's
-        # own gate: this policy is R3-unrestricted with an empty `c0`, so
-        # `gate/**` is rated R3 here and the consumer floor is what protects
-        # adopters. The invariant that holds under every policy these tests
-        # run against - this repository's own and a consumer's trusted policy,
-        # published through CHANGE_HARNESS_POLICY_FILE - is that admission
-        # tests resolve through an explicit pattern rather than falling
-        # through to `default_risk`. The rating itself is the policy's to make:
-        # under the consumer floor `gate/**` is C0 (Zeren #271 after repinning
-        # past #512, which had pinned this assertion to this repository's R3).
+        # The factory policy keeps the minimal C0 trust base; gate code is R2
+        # here but remains digest-pinned, so a change still moves the C0 lock.
+        # Consumer policies may classify gate/** as C0. The invariant under
+        # every policy is that admission tests resolve through an explicit
+        # pattern; the rating itself is the policy's to make.
         path = "gate/admission-tests/test_invariants.py"
         decision = classify([path], _policy())
 
         self.assertEqual(decision["matched_paths"], [path])
         if POLICY.name == "change-harness.policy.json":
-            self.assertEqual(decision["risk"], "C0")
-            self.assertTrue(decision["c0"])
+            self.assertEqual(decision["risk"], "R2")
+            self.assertFalse(decision["c0"])
 
 
 class C0VerificationTests(unittest.TestCase):
