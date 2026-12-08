@@ -71,7 +71,7 @@ on:
         type: string
         default: .change-harness/gate/admission-tests
       risk_policy:
-        description: Repository-relative path to a consumer policy overlay that binds the consumer's own paths to risk classes. Empty uses the factory policy.
+        description: Repository-relative path to a consumer policy overlay that binds the consumer's own paths to risk classes. Empty uses the universal consumer policy (`policies/universal.policy.json`).
         required: false
         type: string
         default: ""
@@ -356,7 +356,7 @@ jobs:
           import os
           from change_harness.policy import classify, load_policy
 
-          policy_path = os.environ["RISK_POLICY"].strip() or ".change-harness/policies/change-harness.policy.json"
+          policy_path = os.environ["RISK_POLICY"].strip() or ".change-harness/policies/universal.policy.json"
           subject = json.load(open(os.environ["RUNNER_TEMP"] + "/subject-evidence.json", encoding="utf-8"))
           paths = []
           for item in subject.get("files", []):
@@ -405,7 +405,7 @@ jobs:
           HEAD: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
-          TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
+          TRUSTED_POLICY="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
           python3 .change-harness/scripts/run_admission_tests.py --tests-dir "${{ inputs.hidden_tests_dir }}" --repo . --head "$HEAD" --trusted-src .change-harness/src --trusted-policy "$TRUSTED_POLICY" --out "$RUNNER_TEMP/hidden-tests.json"
       - name: Build the R1 verification report
         if: steps.verify_inputs.outputs.risk == 'R1' || steps.verify_inputs.outputs.risk == 'R2' || steps.verify_inputs.outputs.risk == 'R3'
@@ -533,7 +533,7 @@ jobs:
           persist-credentials: false
       - name: Install pinned cosign
         run: |
-          curl -fsSL -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 120 -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
           echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  /tmp/cosign" | sha256sum -c -
           chmod +x /tmp/cosign
       - name: Verify lightweight policy and trust bindings
@@ -931,7 +931,7 @@ jobs:
           RISK_POLICY: ${{ inputs.risk_policy }}
         run: |
           set -euo pipefail
-          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/change-harness.policy.json)}"
+          POLICY_FILE="${RISK_POLICY:-$(echo .change-harness/policies/universal.policy.json)}"
           REPORT_ARGS=()
           # Declared for every risk: an empty array expands to nothing, so an
           # R0/C0 run passes no admission flag at all. Declaring it only in the
@@ -1430,7 +1430,7 @@ jobs:
           persist-credentials: false
       - name: Install pinned cosign
         run: |
-          curl -fsSL -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 10 --max-time 120 -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
           echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  /tmp/cosign" | sha256sum -c -
           chmod +x /tmp/cosign
       - name: Read verdict conclusion

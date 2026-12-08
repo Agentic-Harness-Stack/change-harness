@@ -54,7 +54,7 @@ change-harness 的 checkout ref 固定为 `github.job_workflow_sha`，即薄 cal
 调用约定：
 
 - gate 脚本：`PYTHONPATH=.change-harness/src python3 .change-harness/scripts/<name>`
-- 通用风险 policy：`.change-harness/policies/change-harness.policy.json`
+- 通用风险 policy：`.change-harness/policies/universal.policy.json`
 - 消费者 profile：消费者树 `profiles/change-harness.json`
 - 消费者 verifier 公钥：消费者树 `root/trusted-evidence.pub`、`root/trusted-permit.pub`
 
@@ -90,7 +90,7 @@ environment: admission
 
 扩展 `change-harness-pr.yml` reusable：`mode == enforce` 时，在现有静态 preflight 之外，按 `evidence.yml` 同口径运行 `ci_evidence.py`，产出并上传 `evidence-raw` artifact；`mode == shadow` 保持现状，不跑测试，保持轻量。
 
-`ci_evidence.py` 调用时 `--repo .`（消费者代码）、`--policy .change-harness/policies/change-harness.policy.json`，测试在消费者 worktree 上执行。
+`ci_evidence.py` 调用时 `--repo .`（消费者代码）、`--policy .change-harness/policies/universal.policy.json`，测试在消费者 worktree 上执行。
 
 ### D4 用一个 root 签名的轻量权威文档替代 trust-policy + gates.lock
 

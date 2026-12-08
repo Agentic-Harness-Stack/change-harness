@@ -40,7 +40,7 @@ under its own root (ADR 0014). See ADR 0024.
 Which name an overlay should `extends`, and how a lowering value is held at the
 floor, is documented for adopters in `../docs/operations/consumer-root.md`
 ("The risk-policy overlay"). The empty-`risk_policy` fallback in the reusable
-workflows still points at this repository's own policy; see #573.
+workflows now fall back to `universal.policy.json`; see #573.
 
 **`.github/**` is C0 in every policy here** (ADR 0034 §4). This repository's own
 `change-harness.policy.json` used to rate `.github/**` at R2; it now carries it
