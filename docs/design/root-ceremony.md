@@ -14,7 +14,7 @@ This is a solo 1-of-1 ceremony. The private key never enters the repository, CI,
 Open PowerShell and run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/root_ceremony.ps1 `
+powershell -ExecutionPolicy Bypass -File scripts/ceremony/root_ceremony.ps1 `
   -Repo <path to your checkout> `
   -KeyOut <path outside the repository for the encrypted key>
 ```
@@ -32,7 +32,7 @@ From the repository root:
 
 ```bash
 ROOT_KEY_PASSPHRASE='<long passphrase>' \
-node scripts/root_keygen.mjs \
+node scripts/ceremony/root_keygen.mjs \
   --key-out /secure/offline/change-harness-root-2026.pem \
   --public-out root/trustees.public.pem
 ```

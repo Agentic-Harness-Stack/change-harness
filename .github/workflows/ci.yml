@@ -75,6 +75,17 @@ jobs:
       - name: Full test suite on the runner's interpreter
         run: PYTHONPATH=src python3 -m unittest discover -s tests -q
 
+  node-gate:
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "24.13.1"
+      - name: Node gate tests
+        working-directory: gate/github
+        run: npm test
+
   quality:
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:

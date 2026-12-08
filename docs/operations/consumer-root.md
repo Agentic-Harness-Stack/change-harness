@@ -116,7 +116,7 @@ with your own identities before running the ceremony.
 On the offline machine, in a checkout of your repository:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/root_ceremony.ps1
+powershell -ExecutionPolicy Bypass -File scripts/ceremony/root_ceremony.ps1
 ```
 
 The script refuses to write the private key inside the repository and prints only paths
@@ -311,7 +311,7 @@ still in the file means step 6 was skipped.
 Sign it with your offline root key:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/root_sign_policy.ps1 `
+powershell -ExecutionPolicy Bypass -File scripts/ceremony/root_sign_policy.ps1 `
   -Repo . `
   -RootKey <path to the encrypted root key from step 2>
 ```
@@ -512,7 +512,7 @@ What it deliberately does **not** do:
 
 - generate, read, or write any private key;
 - run the offline root ceremony, record the fingerprint, or sign anything
-  (that stays `scripts/root_ceremony.ps1`, then `ch root sign`);
+  (that stays `scripts/ceremony/root_ceremony.ps1`, then `ch root sign`);
 - create GitHub Apps or invent their ids (the ids are yours to copy over);
 - reach GitHub. A token is not needed and not used; the remote readiness layer
   is skipped rather than reported as passed.

@@ -9,7 +9,7 @@
   (`feat(init): render enforce + upload caller instead of shadow verdict`), synced
   2026-11-29. Line numbers refer to that tree.
 - **Related:** ADR 0004 (C0 minimization), ADR 0012 (C0 names gate authority),
-  ADR 0013 (the C0 approval path), `scripts/prepare_test_deps.sh`,
+  ADR 0013 (the C0 approval path), `scripts/ci/prepare_test_deps.sh`,
   `scripts/trusted_tests.py`, `scripts/trusted_evidence.py`, issue #304 (the
   zero-skip rule) and #295 (the `--deps-dir` path).
 
@@ -43,7 +43,7 @@ call, so the resolved directory is `sysconfig.get_path("scripts")` evaluated
 against the running interpreter's `sys.prefix`.
 
 The trusted and verdict workflows install dependencies with
-`scripts/prepare_test_deps.sh`, which is deliberately **`--target`-based**:
+`scripts/ci/prepare_test_deps.sh`, which is deliberately **`--target`-based**:
 
 ```text
 uv export --locked --no-emit-project --extra test -o test-deps.txt
@@ -88,7 +88,7 @@ split: `uv pip install --target` writes `ruff`'s console script to
 builds the child environment from `_ENV_ALLOWLIST`, which has no `PATH`-append
 hook for `$DEPS_DIR/bin`, and no step does `echo "$DEPS_DIR/bin" >> $GITHUB_PATH`.
 Evidence that this is the axis and not "the extra is missing":
-`scripts/prepare_test_deps.sh:79-98` already fails closed when an extra declares
+`scripts/ci/prepare_test_deps.sh:79-98` already fails closed when an extra declares
 nothing, and `.github/workflows/evidence.yml:44-63` — the one job that *does*
 build a real venv and does `echo "$venv/bin" >> GITHUB_PATH` — records that the
 console script "has to be on `PATH`. The venv's `bin` is not on `PATH` by

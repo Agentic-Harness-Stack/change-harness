@@ -259,7 +259,7 @@ def _normalise(fingerprint: object) -> str | None:
     """The digest a fingerprint names, however it was written.
 
     A deployment may publish its root fingerprint colon separated (what
-    ``scripts/root_keygen.mjs`` prints, and what ``check_lightweight_trust.py``
+    ``scripts/ceremony/root_keygen.mjs`` prints, and what ``check_lightweight_trust.py``
     compares byte for byte), bare hex, or in the ``sha256:`` form this
     repository uses for other digests. Stripping every non-hex character
     conflates the first three but corrupts the last one: the literal ``sha256``

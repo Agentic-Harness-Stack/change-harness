@@ -106,7 +106,7 @@ def public_fingerprint(path: Path) -> str:
 
     A ``PUBLIC KEY`` PEM is already the SPKI DER wrapped in base64, so the DER
     can be recovered with the standard library alone. This matches
-    ``scripts/root_keygen.mjs`` so the value a root ceremony prints is the value
+    ``scripts/ceremony/root_keygen.mjs`` so the value a root ceremony prints is the value
     this check recomputes, while keeping the script runnable under the hardened
     ``-S -P`` interpreter that has no third-party packages.
     """

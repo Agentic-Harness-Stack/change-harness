@@ -225,7 +225,7 @@ def _refresh_gates_lock(worktree: Path, source_paths: list[str], head: str) -> N
 
     The assembled worktree is the base commit with the head ``src/`` (and
     whatever else is overlaid) on top. If the pull request adds a pinned file
-    -- ``scripts/prepare_test_deps.sh`` is the case that exposed this -- the
+    -- ``scripts/ci/prepare_test_deps.sh`` is the case that exposed this -- the
     head gate pins N files while the base ``gates.lock`` was written for N-1.
     The suite then compares base pins against head code, ``test_live_pins``
     fails, and the ``unittest`` output no longer parses, so the evidence bundle

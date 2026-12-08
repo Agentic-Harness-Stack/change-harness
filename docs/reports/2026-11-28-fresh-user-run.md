@@ -164,7 +164,7 @@ sentence: "copy it from the harness checkout".
 ### R-5 (P2) The `ch root sign` help text points at a PowerShell path from the harness checkout
 
 `ch root --help` describes `sign` as "interactive only; see docs/adr/0007 and
-docs/operations/consumer-root.md", whose step 8 runs `scripts/root_sign_policy.ps1`
+docs/operations/consumer-root.md", whose step 8 runs `scripts/ceremony/root_sign_policy.ps1`
 from the harness checkout. A consumer who installed the package has neither `docs/` nor
 `scripts/`. The workflow is possible but the installed CLI does not say where the
 files come from.

@@ -64,7 +64,7 @@ Row R1 is the only one that works, and that is not luck: `ce51686` (`feat(verifi
 
 `profiles/change-harness.json` and `scripts/verification_report.py` are therefore read **from main**, not from the PR. A PR that raises its own profile's risk set changes nothing for its own verdict. `check_trust_policy.py:116` lists `profiles/change-harness.json` under `GATE_SCRIPTS`, so a profile edit also has to move `root/gates.lock`'s `gate_scripts_digest` — a main-side, separately-reviewed change. This is why the fix is a gate change with an ADR, not a PR-level patch.
 
-Checked and **not** a problem, recorded so nobody re-opens it: `verdict.yml:269-273` passes `--deps-dir "${DEPS_DIR:-}"`; `scripts/trusted_tests.py:1095-1102` (the `--deps-dir` argument) and `:156-157` (`CH_DEPS_BIN`) consume it; `scripts/prepare_test_deps.sh:82,90-96` writes `DEPS_DIR` to `$GITHUB_ENV`. The three ends agree, so a verdict run does not fail on the dependency hook once it gets past the report step.
+Checked and **not** a problem, recorded so nobody re-opens it: `verdict.yml:269-273` passes `--deps-dir "${DEPS_DIR:-}"`; `scripts/trusted_tests.py:1095-1102` (the `--deps-dir` argument) and `:156-157` (`CH_DEPS_BIN`) consume it; `scripts/ci/prepare_test_deps.sh:82,90-96` writes `DEPS_DIR` to `$GITHUB_ENV`. The three ends agree, so a verdict run does not fail on the dependency hook once it gets past the report step.
 
 ## Decision
 

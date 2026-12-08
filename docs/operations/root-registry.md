@@ -174,8 +174,8 @@ registry effective:
    agent roster in ADR 0005.
 2. Root signs the registry with the offline root key, using the same detached
    cosign bundle pattern as `root/trust-policy.json` and
-   `root/standing-grants.json` (`scripts/root_sign_policy.ps1`,
-   `scripts/root_sign_grants.ps1` are the local references).
+   `root/standing-grants.json` (`scripts/ceremony/root_sign_policy.ps1`,
+   `scripts/ceremony/root_sign_grants.ps1` are the local references).
 3. The signed artifact, bundle, digest, and any pin change go through the C0/root
    path. Consumers must fail closed on a missing, unsigned, or unpinned registry.
 

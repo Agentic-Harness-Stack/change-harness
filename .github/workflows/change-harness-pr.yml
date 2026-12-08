@@ -191,7 +191,7 @@ jobs:
         env:
           PYTHON_EXTRAS: ${{ inputs.python_extras }}
           UV_VERSION: "0.12.17"
-        run: bash .change-harness/scripts/prepare_test_deps.sh
+        run: bash .change-harness/scripts/ci/prepare_test_deps.sh
       - name: Generate raw evidence in enforce mode (no secrets)
         if: inputs.mode == 'enforce'
         env:

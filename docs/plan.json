@@ -153,7 +153,7 @@
         "docs/design/production-secrets.md",
         "root/trust-policy.json",
         "root/trust-policy.bundle",
-        "scripts/root_sign_policy.ps1",
+        "scripts/ceremony/root_sign_policy.ps1",
         "Actions secrets provisioned",
         "scripts/ci_evidence.py",
         ".github/workflows/verdict.yml",
@@ -181,7 +181,7 @@
       "status": "active",
       "depends_on": ["REL"],
       "exit": ["persistent ledger", "merge_group re-gating", "RootApproval automation", "independent test evidence", "pilot rollout"],
-      "evidence": ["v0.1.0-preview.2 tag", "2026-11-22-trusted-verifier-p0.md (removed from HEAD; see docs/reports/README.md)", "docs/design/ledger.md", "docs/design/c0-standing-grants.md", "src/change_harness/grants.py", "scripts/root_sign_grants.ps1"]
+      "evidence": ["v0.1.0-preview.2 tag", "2026-11-22-trusted-verifier-p0.md (removed from HEAD; see docs/reports/README.md)", "docs/design/ledger.md", "docs/design/c0-standing-grants.md", "src/change_harness/grants.py", "scripts/ceremony/root_sign_grants.ps1"]
     },
     {
       "id": "REL",

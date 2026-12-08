@@ -44,7 +44,7 @@ New-Item -ItemType Directory -Path $TempDir -Force | Out-Null
 $Secure = Read-Host "Enter root key passphrase" -AsSecureString
 $Plain = ConvertFrom-SecureStringPlain $Secure
 try {
-    $Plain | & node (Join-Path $Repo "scripts\root_decrypt_key.mjs") --key $RootKey --out $PlainKey | Out-Null
+    $Plain | & node (Join-Path $Repo "scripts\ceremony\root_decrypt_key.mjs") --key $RootKey --out $PlainKey | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "root key decryption failed" }
 
     $env:COSIGN_PASSWORD = $Plain

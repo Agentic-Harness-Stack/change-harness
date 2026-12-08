@@ -52,7 +52,7 @@ def build_source(root: Path) -> None:
     write(root / ".github/workflows/change-harness-verdict.yml", "name: verdict\n")
     write(root / ".github/workflows/ci.yml", "name: ci\n")
     write(root / "scripts/check_thing.py", "print('check')\n")
-    write(root / "scripts/prepare_test_deps.sh", "#!/usr/bin/env bash\nset -euo pipefail\n")
+    write(root / "scripts/ci/prepare_test_deps.sh", "#!/usr/bin/env bash\nset -euo pipefail\n")
     write(root / "scripts/host.pub", "ssh-ed25519 AAAA public\n")
     write(root / "scripts/deploy.key.example", "example key\n")
     write(root / "scripts/.env.example", "TOKEN=example\n")
@@ -117,7 +117,7 @@ class BundleFixture(unittest.TestCase):
             ".github/workflows/change-harness-pr.yml",
             ".github/workflows/change-harness-verdict.yml",
             "scripts/check_thing.py",
-            "scripts/prepare_test_deps.sh",
+            "scripts/ci/prepare_test_deps.sh",
             "src/change_harness/__init__.py",
             "policies/default.policy.json",
             "profiles/change-harness.json",
@@ -385,7 +385,7 @@ class RealCheckoutTests(unittest.TestCase):
                 ".github/workflows/change-harness-pr.yml",
                 ".github/workflows/change-harness-verdict.yml",
                 ".github/workflows/change-harness-enforce.yml",
-                "scripts/prepare_test_deps.sh",
+                "scripts/ci/prepare_test_deps.sh",
                 "scripts/trusted_tests.py",
                 "src/change_harness/cli.py",
                 "policies/change-harness.policy.json",
