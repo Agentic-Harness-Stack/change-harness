@@ -7,5 +7,6 @@ paths = [
   '''tests/test_root_keygen_is_usable\.py''',
   '''tests/test_root_registry\.py''',
   '''tests/test_dsse\.py''',
+  '''tests/test_action_bundle\.py''',
   '''tests/__pycache__/.*''',
 ]
