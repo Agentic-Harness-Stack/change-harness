@@ -83,6 +83,7 @@ TIER_DIRECTORY_NAMES: tuple[tuple[str, tuple[str, ...]], ...] = (
             "server",
             "client",
             "services",
+            "adapters",
             "web",
             "mobile",
             "schema",
