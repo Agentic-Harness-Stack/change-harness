@@ -144,17 +144,6 @@ refusals are the `scripts/consumer_init.py` contract; at a source-checkout HEAD
 that does not yet expose the `ch bootstrap` subcommand, run
 `python3 scripts/consumer_init.py` with the same flags.
 
-For the public Action distribution, pin the public repository and ref and omit
-the private-source token from the generated callers:
-
-```bash
-ch bootstrap --distribution-repo public-org/change-harness \
-  --distribution-ref <audited-sha> --public-action
-```
-
-`--public-action` changes only the generated caller secrets; the reusable
-workflows keep the optional private-source fallback for self-hosted harnesses.
-
 ### Privileged bootstrap is not `ch bootstrap`
 
 `ch bootstrap` onboards a consumer repository. It is unrelated to
