@@ -256,6 +256,24 @@ class OnboardCliTests(unittest.TestCase):
             f"would_write repeats the policy document: {document['would_write']}",
         )
 
+    def test_plan_files_shape_per_layout_is_what_the_plan_depends_on(self) -> None:
+        # The scaffold stage decides whether to append the policy document by
+        # asking whether ``plan_files`` already lists it. That is a contract on
+        # ``init_consumer_root.plan_files``: lightweight's template set carries
+        # the policy, full's does not. Pin the shape so a change to the template
+        # dicts cannot silently make the append decision wrong.
+        from change_harness import onboard
+
+        lightweight = {
+            target.name
+            for _source, target in onboard._plan_files(self.root, "lightweight")
+        }
+        full = {target.name for _source, target in onboard._plan_files(self.root, "full")}
+        self.assertIn("lightweight-policy.json", lightweight)
+        self.assertNotIn("trust-policy.json", lightweight)
+        self.assertIn("gates.lock", full)
+        self.assertNotIn("lightweight-policy.json", full)
+
     # -- apply writes the scaffold, then a second run is a no-op ----------
     def test_apply_writes_then_reports_every_stage_satisfied(self) -> None:
         applied = self.document(self.onboard("--apply", "--json"))

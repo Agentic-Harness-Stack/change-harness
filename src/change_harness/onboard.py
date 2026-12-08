@@ -560,11 +560,15 @@ def stage_root_scaffold(root: Path, apply: bool, layout: str | None = None) -> S
     if not apply:
         written = [_rel(target, root) for _source, target in planned]
         target = root / "root" / policy_name
-        # ``planned`` already lists the policy template for both layouts (it is
-        # in the layout's TEMPLATES dict), so only add it when the layout's
-        # plan genuinely omits it -- otherwise the report prints the policy
-        # document twice and ``would_write`` miscounts.
-        if not target.exists() and f"root/{policy_name}" not in written:
+        # The policy document is only "extra" when this layout's template set
+        # does not already produce it. Ask ``planned`` by path, not by string
+        # membership in ``written``: the fact this depends on is the listing
+        # shape of ``init_consumer_root.plan_files``, so encode it as one. The
+        # lightweight layout ships the policy as a template (already in
+        # ``planned``); the full layout does not, and its signed document is
+        # copied here instead.
+        planned_targets = {target for _source, target in planned}
+        if not target.exists() and target not in planned_targets:
             written.append(f"root/{policy_name}")
         return Stage(
             name,
