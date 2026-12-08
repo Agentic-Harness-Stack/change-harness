@@ -19,6 +19,8 @@ Canonical current status: [`program-status.md`](program-status.md). `status.md` 
 - `reviews/` holds findings; `reviews/README.md` is the only active registry.
 - `reports/` holds dated audits and historical snapshots. Canary and smoke-drill
   notes belong in `reports/smoke/`, never as loose files at the `docs/` root.
+- `assets/` holds repository-local images referenced by the READMEs; presentation
+  only, never a gate input.
 - `shadow/` holds read-only shadow-run observations; `design/`, `adr/`, and
   `rfc/` hold their respective design records.
 

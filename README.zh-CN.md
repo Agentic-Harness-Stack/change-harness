@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="brand/change-harness.png" alt="Change Harness" width="128" />
+  <img src="docs/assets/change-harness.png" alt="Change Harness" width="128" />
 
 # Change Harness
 
@@ -121,11 +121,11 @@ Change Harness 是 [Agentic Harness Stack](https://github.com/Agentic-Harness-St
 栈里每个项目共享同一个理念：Agent 提议，确定性闸门裁决，人持有 root，
 回执证明发生过什么。
 
-| 项目 | 管什么 | 标识 |
-| --- | --- | --- |
-| [Zeren](https://github.com/Agentic-Harness-Stack/Zeren) | **动作**——为每个 Agent 动作授权，在一个出口执行 | <img src="brand/zeren.png" width="40" alt="Zeren" /> 许可结点 |
-| [doc-harness](https://github.com/Agentic-Harness-Stack/doc-harness) | **文档**——AI 起草的文档在发出前先审计 | <img src="brand/doc-harness.png" width="40" alt="doc-harness" /> 页面折角 |
-| **change-harness** | **变更**——裁决 Agent 的变更能否落库 | <img src="brand/change-harness.png" width="40" alt="change-harness" /> 合并汇合点 |
+| 项目 | 管什么 |
+| --- | --- |
+| [Zeren](https://github.com/Agentic-Harness-Stack/Zeren) | **动作**——为每个 Agent 动作授权，在一个出口执行 |
+| [doc-harness](https://github.com/Agentic-Harness-Stack/doc-harness) | **文档**——AI 起草的文档在发出前先审计 |
+| **change-harness** | **变更**——裁决 Agent 的变更能否落库 |
 
 ## 文档
 

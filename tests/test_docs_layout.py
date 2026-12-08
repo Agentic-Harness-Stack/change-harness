@@ -18,8 +18,10 @@ REPO = Path(__file__).resolve().parents[1]
 DOCS = REPO / "docs"
 
 _LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+?)(#[^)]*)?\)")
+_IMG_SRC = re.compile(r"<img\b[^>]*\bsrc=\"([^\"]+)\"", re.IGNORECASE)
 _SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv"}
 _TEMPLATE_CHARS = ("*", "{", "}")
+_EXTERNAL_PREFIXES = ("http://", "https://", "//", "data:", "/")
 
 
 def _iter_markdown():
@@ -47,6 +49,22 @@ def _broken_links() -> list[tuple[str, str]]:
     return broken
 
 
+def _broken_images() -> list[tuple[str, str]]:
+    broken: list[tuple[str, str]] = []
+    for path in _iter_markdown():
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for match in _IMG_SRC.finditer(text):
+            target = match.group(1)
+            if target.startswith(_EXTERNAL_PREFIXES):
+                continue
+            if any(char in target for char in _TEMPLATE_CHARS):
+                continue
+            resolved = (path.parent / target).resolve()
+            if not resolved.exists():
+                broken.append((path.relative_to(REPO).as_posix(), target))
+    return broken
+
+
 class DocsLayoutTests(unittest.TestCase):
     def test_no_duplicate_ops_or_review_directories(self) -> None:
         for name in ("ops", "review"):
@@ -64,6 +82,10 @@ class DocsLayoutTests(unittest.TestCase):
     def test_all_relative_markdown_links_resolve(self) -> None:
         broken = _broken_links()
         self.assertEqual(broken, [], "broken relative Markdown links: %s" % broken)
+
+    def test_all_relative_image_sources_resolve(self) -> None:
+        broken = _broken_images()
+        self.assertEqual(broken, [], "broken relative image sources: %s" % broken)
 
     def test_policy_has_no_stale_review_path_rule(self) -> None:
         policy = (REPO / "policies" / "change-harness.policy.json").read_text(
