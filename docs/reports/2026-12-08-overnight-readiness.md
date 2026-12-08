@@ -45,7 +45,7 @@ adopter experience (needs fixes).
 
 - Gate classification still puts `.github/**`, `scripts/**`, `policies/**` in R2
   while the design says C0; this invalidates the pinned-gate claim.
-- Admission base is fixed in ; still needs CI/canary proof.
+- Admission base is fixed in `7b93270`; still needs CI/canary proof.
 - README/pilot/adopter path needs product fixes; counts/claims must be updated.
 - Pin commit/digest verification remains manual; `gates.lock.gate.commit` is
   stale; `integration_readiness` treats a textual repo match as pinned.
