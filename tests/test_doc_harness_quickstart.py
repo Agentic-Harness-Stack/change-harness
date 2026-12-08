@@ -26,6 +26,7 @@ EXAMPLE = ROOT / "examples" / "adopters" / "doc-harness" / "change-harness.yaml"
 OWNERSHIP = ROOT / "examples" / "adopters" / "doc-harness" / "ownership.example.json"
 PROFILE = ROOT / "profiles" / "doc-harness.json"
 QUICKSTART = ROOT / "docs" / "operations" / "doc-harness-quickstart.md"
+CONSUMER_ROOT = ROOT / "docs" / "operations" / "consumer-root.md"
 
 R0_PHASES = {"static", "docs", "lint", "link", "build"}
 FULL_PHASES = R0_PHASES | {"tests"}
@@ -274,6 +275,56 @@ class DocHarnessQuickstartTests(unittest.TestCase):
             '`"action": "skip"` with reason `existing file differs; use --force to overwrite`, and there is no `used as-is` warning',
             flat,
         )
+
+
+class ConsumerRootColdStartTests(unittest.TestCase):
+    """The root onboarding runbook must offer both key-generation paths.
+
+    Step 2 used to describe only `scripts/ceremony/root_ceremony.ps1`, which
+    needs Node and cosign. A machine without those had no documented way to
+    start, even though `ch root keygen` (pure Python, an encrypted JSON
+    envelope) exists and is read by `ch root sign-doc`. This pins both routes
+    and the passphrase contract that makes the Python one runnable.
+    """
+
+    def setUp(self) -> None:
+        self.text = CONSUMER_ROOT.read_text(encoding="utf-8")
+        self.flat = " ".join(self.text.split())
+
+    def test_document_exists(self) -> None:
+        self.assertTrue(CONSUMER_ROOT.is_file())
+
+    def test_step_2_names_both_key_generation_paths(self) -> None:
+        self.assertIn("root_ceremony.ps1", self.text)
+        self.assertIn("ch root keygen", self.text)
+        self.assertIn("Path A", self.text)
+        self.assertIn("Path B", self.text)
+
+    def test_python_path_pins_its_run_contract(self) -> None:
+        # The passphrase variable and the non-interactive file store are what
+        # make `ch root keygen` reproducible; the envelope is not a PEM.
+        self.assertIn("CHANGE_HARNESS_ROOT_PASSPHRASE", self.text)
+        self.assertIn("ch root sign-doc", self.text)
+        self.assertIn("encrypted JSON envelope", self.text)
+        self.assertIn("--path", self.text)
+
+    def test_python_path_says_non_tty_signing_is_refused(self) -> None:
+        # exit 3 on a non-terminal stdin is the control working, not a bug;
+        # the runbook has to say so or a user will script around it.
+        self.assertIn("exit code **3**", self.text)
+        self.assertIn("there is no --yes bypass", self.flat)
+
+    def test_private_key_stays_out_of_the_repository(self) -> None:
+        # .gitignore has *.pem/*.key but not *.enc; the runbook must say the
+        # keygen output lives outside the tree (we do not edit .gitignore).
+        self.assertIn("does **not** exclude a", self.text)
+        self.assertIn("`*.enc` file", self.text)
+
+    def test_both_paths_record_the_public_material(self) -> None:
+        for field in ("key_id", "fingerprint", "public_key"):
+            with self.subTest(field=field):
+                self.assertIn(field, self.text)
+        self.assertIn("root/trustees.yaml", self.text)
 
 
 if __name__ == "__main__":

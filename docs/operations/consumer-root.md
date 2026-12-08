@@ -113,6 +113,23 @@ with your own identities before running the ceremony.
 
 ## Step 2: run the root ceremony (offline)
 
+There are **two parallel ways** to produce your root key. Pick one; both end with the
+same three values (`key_id`, `fingerprint`, `public_key`) that you record in
+`root/trustees.yaml`.
+
+| Path | Needs | Produces | Sign with | Use when |
+|---|---|---|---|---|
+| **A. Ceremony script** | Node + the `cosign` binary | a cosign-compatible encrypted PEM (`root/trustees.public.pem`) + a `.bundle` sidecar | `ch root sign` / `cosign` | you want **cosign compatibility**: the `cosign verify-blob` check in step 8, a hardware token flow, or an auditor that reads PEM/cosign bundles |
+| **B. `ch root keygen`** | only Python (change-harness, plus the optional `PyNaCl`) | an **encrypted JSON envelope** (`ciphertext`/`nonce`/`salt`/`version`), *not* a PEM | `ch root sign-doc` | you only need to sign **on this machine**; no Node, no cosign |
+
+The ceremony script depends on Node and `cosign` (`scripts/ceremony/root_ceremony.ps1`
+shells out to `scripts/ceremony/root_keygen.mjs`). A machine without those cannot run
+it — for that machine, path B is the supported route. If you will verify with
+`cosign verify-blob` (step 8) or need a PEM the cosign toolchain reads, use path A;
+path B's envelope is read by `ch root sign-doc` / `ch root verify-doc`, not by cosign.
+
+### Path A: the ceremony script (Node + cosign)
+
 On the offline machine, in a checkout of your repository:
 
 ```powershell
@@ -128,6 +145,88 @@ and the fingerprint. Commit `root/trustees.public.pem`, then set in `root/truste
 - `key_custody` and `backup`: how you actually store them.
 
 Keep the encrypted private key and passphrase offline and separate.
+
+### Path B: `ch root keygen` (pure Python, no Node, no cosign)
+
+`ch root keygen` generates an Ed25519 root key in-process and writes **only the
+encrypted private half** to an **AES/SecretBox + scrypt** JSON envelope (the fields are
+`ciphertext`, `nonce`, `salt`, `version`) — it is *not* a cosign PEM. The same envelope
+is read by `ch root sign-doc` and `ch root verify-doc`.
+
+```bash
+export CHANGE_HARNESS_ROOT_PASSPHRASE='<long passphrase>'
+ch root keygen --store file --path /secure/offline/root-key.enc
+```
+
+It prints JSON with `public_key`, `key_id`, and `fingerprint` (and `path`):
+
+```json
+{
+  "fingerprint": "7627…5724",
+  "key_id": "7627…5724",
+  "ok": true,
+  "path": "/secure/offline/root-key.enc",
+  "public_key": "yKla81KPTD6UV…ZsSc=",
+  "store": "file"
+}
+```
+
+Details that are easy to get wrong:
+
+- **`--path` is required** with `--store file` (the default). `--store keychain` uses the
+  OS keychain instead and needs the optional `keyring` package
+  (`pip install keyring`); it takes `--service`/`--account` instead of `--path`.
+- **The passphrase comes from the environment variable** named by `--passphrase-env`,
+  default `CHANGE_HARNESS_ROOT_PASSPHRASE`. It is **never read interactively** and there
+  is no prompt: with the variable unset the command fails rather than ask. Use
+  `--passphrase-env` to name a different variable if you prefer.
+- **`PyNaCl` is required** for the local-custody path (the cryptography behind the
+  envelope). Without it `keygen` exits `2` with an install hint; install it with
+  `pip install 'PyNaCl>=1.5'` (or `pip install 'change-harness[bootstrap]'`).
+- **Do not put the `.enc` file in the repository.** See the box below — `.gitignore`
+  does not yet exclude `*.enc`.
+
+**Signing with it is a ceremony, not a service call (ADR 0006).** `ch root sign-doc`
+loads the envelope, then requires an interactive confirmation at a terminal:
+
+```bash
+ch root sign-doc --store file --path /secure/offline/root-key.enc \
+  --document root/trust-policy.json --out root/trust-policy.signature.json
+```
+
+On a non-terminal stdin it is **refused** with exit code **3** — this is the control
+working, not a failure you should script around:
+
+```
+refused: refusing to sign: stdin is not a terminal (this command requires an
+interactive ceremony; there is no --yes bypass)
+```
+
+At the terminal it asks `Sign this document with the locally stored root key? [y/N]`;
+anything but `y`/`yes` declines and exits `3`. It refuses to sign bytes that are not a
+JSON object. Verify the result with `ch root verify-doc --public-key <public_key>`
+(exit `0` valid, `1` invalid) — verification uses only the public key.
+
+Record the three printed values in `root/trustees.yaml`:
+
+- `trustees[].id`: your trustee id;
+- `trustees[].key_id`: the printed `key_id`;
+- `trustees[].fingerprint`: the printed `fingerprint`;
+- `key_custody` and `backup`: how you actually store the envelope.
+
+> **Keep the private key out of the repository.** Both paths write an encrypted
+> private key that must live **outside** the checkout. The repository's `.gitignore`
+> excludes `*.pem`, `*.key`, and `root/private/`, but it does **not** exclude a
+> `*.enc` file. Put the `ch root keygen` output somewhere outside the tree (e.g.
+> `/secure/offline/root-key.enc`, `$HOME`, a removable offline medium), or add your
+> own `.gitignore` rule (`*.enc`) **in your repository** before generating one inside
+> it. Never commit the envelope or the passphrase.
+
+> **Which one does step 8 use?** Path A + `cosign verify-blob` is the path step 8 shows.
+> If you took path B, sign with `ch root sign-doc` and verify with `ch root verify-doc`
+> (or publish the `public_key` and check it with `cosign verify-blob` only if you also
+> exported it in a cosign-readable form — the envelope's `public_key` is base64 raw
+> bytes, not a PEM).
 
 ## Step 3: create your own Apps
 
