@@ -1,0 +1,67 @@
+# Host Adapters and Control Plane
+
+Status: foundation implemented; server/UI/forge writes are staged.
+
+## Boundary
+
+```text
+ch core (host-neutral)
+  policy / verify / evidence / r3 / root contract
+
+services/control-plane
+  webhook verification / host adapters / status payloads / future auth+UI
+  hosts/github.py, hosts/gitlab.py, hosts/gerrit.py
+
+adapters/
+  host-specific templates (GitHub base-ref reusable workflow/caller)
+```
+
+The core never imports a forge SDK. Host adapters normalize a webhook into
+`change_harness.host_contract.HostEvent` and turn a `Decision` into a
+host-specific status payload. The control plane does not merge code.
+
+## Host mapping
+
+| Host | Event | Verdict surface | Merge execution |
+|---|---|---|---|
+| GitHub | `pull_request`, `merge_group` | check-run `change-harness/verdict` | author agent enables auto-merge/merge queue |
+| GitLab | merge request webhook | commit status / MR approval | merge when pipeline succeeds / merge train |
+| Gerrit | `patchset-created` hook | `Verified` label/comment | self-hosted service bot submit |
+
+GitHub/GitLab webhook secrets are verified with constant-time comparisons.
+Adapters build request bodies but do not perform network writes yet.
+
+## Base-ref verification
+
+Base-ref tests are the consumer's own tests from the trusted base commit. The
+default execution path is host CI, not a duplicate control-plane test run:
+
+1. A protected base workflow checks out the base SHA and the head SHA.
+2. Base tests/configuration overlay the head workspace.
+3. The trusted test command runs against head code without secrets.
+4. The trusted workflow publishes evidence; the control plane consumes it and
+   creates the verdict.
+
+The template for this is `adapters/github/base-ref.yml`; the PPTForge caller is
+`adapters/github/pptforge-caller.yml`. Both are templates until copied to an
+active workflow and pinned to an audited SHA.
+
+## Remote UI and local root helper
+
+Remote UI (managed control-plane) handles OAuth, repository selection,
+reviewer/grant configuration, evidence and audit. It never receives GitHub App
+private keys or consumer root private keys.
+
+The local helper (`ch`/local UI) generates and stores the root key in the OS
+keychain, signs root documents and uploads public documents. The Remote UI
+only displays a one-time command/flow and refreshes state.
+
+## Security defaults
+
+- Required checks: `quality (3.11/3.12/3.13)`, `base-ref`, and
+  `change-harness/verdict`; `render-preview` stays advisory.
+- Merge: host-native auto-merge, never manual for R3.
+- Hidden suites are optional and only enabled when the owner commits to
+  maintaining them; base-ref tests are the default.
+- App outage: verdict is blocking; root-signed waiver or admin bypass is an
+  incident with an expiry and audit record.

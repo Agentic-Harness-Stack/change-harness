@@ -49,6 +49,13 @@ HIDDEN_BINDING = {
     "ref": "a" * 40,
     "test_ids": list(TEST_IDS),
 }
+VERIFICATION = {
+    "schema": "change-harness/verification-provider/v0.1",
+    "provider": "base-ref",
+    "command": "python -m pytest",
+    "workflow": ".github/workflows/base-ref.yml",
+    "hidden_suite": "disabled",
+}
 RESULTS = {test_id: {"status": "pass"} for test_id in TEST_IDS}
 
 
@@ -155,6 +162,88 @@ class HiddenEvidencePreflightTests(unittest.TestCase):
 
     def checks(self, document: dict) -> dict[str, dict]:
         return {str(item["id"]): item for item in document["checks"]}
+
+    def write_provider(self, **overrides: object) -> None:
+        document = dict(VERIFICATION)
+        document.update(overrides)
+        write_json(self.root / "root" / "verification.json", document)
+
+    def test_base_ref_without_hidden_binding_skips_hidden_checks(self) -> None:
+        (self.root / "root" / "hidden-tests.json").unlink()
+        self.write_provider()
+
+        document = self.preflight()
+        checks = self.checks(document)
+
+        self.assertTrue(document["ready"], document["blockers"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "skip")
+        self.assertNotIn("hidden_evidence", checks)
+
+    def test_base_ref_with_hidden_binding_requires_pinned_evidence(self) -> None:
+        self.write_provider()
+
+        document = self.preflight()
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "fail")
+
+    def test_base_ref_with_hidden_binding_and_evidence_passes(self) -> None:
+        write_json(self.root / "root" / "hidden-evidence-results.json", RESULTS)
+        write_json(
+            self.root / r3.HIDDEN_EVIDENCE_FILE,
+            {
+                "binding": "root/hidden-tests.json",
+                "results": "root/hidden-evidence-results.json",
+                "pinned_digest": pin(),
+            },
+        )
+        self.write_provider()
+
+        document = self.preflight()
+        checks = self.checks(document)
+
+        self.assertTrue(document["ready"], document["blockers"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "pass")
+
+    def test_hidden_tests_provider_still_requires_evidence(self) -> None:
+        self.write_provider(provider="hidden-tests")
+
+        document = self.preflight()
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "fail")
+
+    def test_invalid_provider_document_blocks_without_echoing_values(self) -> None:
+        secret = "ghp_" + "b" * 36
+        write_json(
+            self.root / "root" / "verification.json",
+            {
+                **VERIFICATION,
+                "provider": secret,
+                "workflow": f"{self.root}/.github/workflows/base-ref.yml",
+            },
+        )
+
+        document = self.preflight()
+        rendered = json.dumps(document, sort_keys=True)
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(checks["verification"]["status"], "fail")
+        self.assertIn(
+            "verification", [item["id"] for item in document["blockers"]]
+        )
+        self.assertNotIn(str(self.root), rendered)
+        self.assertNotIn(secret, rendered)
 
     def test_absent_evidence_with_root_binding_blocks(self) -> None:
         document = self.preflight()

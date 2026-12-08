@@ -1,0 +1,748 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import importlib
+import json
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+SERVICES = ROOT / "services" / "control-plane"
+for entry in (str(SERVICES), str(ROOT / "src")):
+    if entry not in sys.path:
+        sys.path.insert(0, entry)
+
+host_contract = importlib.import_module("change_harness.host_contract")
+webhook = importlib.import_module("control_plane.hosts.webhook")
+github = importlib.import_module("control_plane.hosts.github")
+gitlab = importlib.import_module("control_plane.hosts.gitlab")
+gerrit = importlib.import_module("control_plane.hosts.gerrit")
+
+HostEvent = host_contract.HostEvent
+Decision = host_contract.Decision
+CHECK_NAME = host_contract.CHECK_NAME
+body_digest = host_contract.body_digest
+document_digest = host_contract.document_digest
+
+SECRET = "github-webhook-secret-value"
+TOKEN = "gitlab-webhook-token-value"
+BASE = "a" * 40
+HEAD = "b" * 40
+OTHER = "c" * 40
+DIGEST = "sha256:" + "d" * 64
+REPO = "owner/repo"
+PROJECT = "group/subgroup/project"
+CHANGE_ID = "I" + "3" * 40
+
+
+def json_body(payload: object) -> bytes:
+    return json.dumps(payload, separators=(",", ":")).encode("utf-8")
+
+
+def github_signature(body: bytes, secret: str = SECRET) -> str:
+    return "sha256=" + hmac.new(
+        secret.encode("utf-8"), body, hashlib.sha256
+    ).hexdigest()
+
+
+def github_headers(
+    body: bytes,
+    *,
+    event: str = "pull_request",
+    signature: str | None = None,
+) -> dict[str, str]:
+    return {
+        "X-Hub-Signature-256": (
+            github_signature(body) if signature is None else signature
+        ),
+        "X-GitHub-Event": event,
+    }
+
+
+def pull_request_payload() -> dict[str, object]:
+    return {
+        "action": "opened",
+        "number": 7,
+        "repository": {"full_name": REPO},
+        "pull_request": {
+            "number": 7,
+            "base": {"sha": BASE, "repo": {"full_name": REPO}},
+            "head": {"sha": HEAD},
+            "user": {"login": "author"},
+            "labels": [
+                {"name": "ready"},
+                {"name": "gate"},
+                {"name": "ready"},
+            ],
+        },
+        "sender": {"login": "author"},
+    }
+
+
+def merge_group_payload(
+    head_ref: str = "refs/heads/gh-readonly-queue/main/pr-7",
+) -> dict[str, object]:
+    return {
+        "action": "checks_requested",
+        "merge_group": {
+            "head_ref": head_ref,
+            "base_sha": BASE,
+            "head_sha": HEAD,
+        },
+        "repository": {"full_name": REPO},
+        "sender": {"login": "queue[bot]"},
+    }
+
+
+def merge_request_payload() -> dict[str, object]:
+    return {
+        "object_kind": "merge_request",
+        "user": {"username": "alice"},
+        "project": {"path_with_namespace": PROJECT},
+        "object_attributes": {
+            "iid": 42,
+            "action": "open",
+            "diff_refs": {
+                "base_sha": BASE,
+                "head_sha": HEAD,
+                "start_sha": BASE,
+            },
+            "last_commit": {"id": HEAD},
+            "labels": [{"title": "ignored"}],
+        },
+        "labels": [{"title": "ready"}, {"title": "gate"}, {"title": "ready"}],
+    }
+
+
+def gitlab_headers(token: str = TOKEN) -> dict[str, str]:
+    return {
+        "X-Gitlab-Token": token,
+        "X-Gitlab-Event": "Merge Request Hook",
+    }
+
+
+def patchset_payload() -> dict[str, object]:
+    return {
+        "type": "patchset-created",
+        "change": {
+            "id": f"team/project~main~{CHANGE_ID}",
+            "project": "team/project",
+            "branch": "main",
+            "owner": {"username": "owner"},
+        },
+        "patchSet": {
+            "number": 2,
+            "revision": HEAD,
+            "parents": [BASE],
+            "uploader": {"email": "alice@example.com"},
+        },
+    }
+
+
+def make_event(
+    provider: str = "github",
+    *,
+    repo: str = REPO,
+    labels: tuple[str, ...] = (),
+) -> HostEvent:
+    return HostEvent(
+        provider=provider,
+        repo=repo,
+        change_id="42",
+        base_sha=BASE,
+        head_sha=HEAD,
+        actor="alice",
+        raw_digest=DIGEST,
+        labels=labels,
+    )
+
+
+class GitHubWebhookTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.adapter = github.GitHubHostAdapter(
+            SECRET, expected_repo=REPO
+        )
+
+    def test_parses_pull_request_to_host_event(self) -> None:
+        body = json_body(pull_request_payload())
+
+        event = self.adapter.parse_event(github_headers(body), body)
+
+        self.assertEqual(
+            event,
+            HostEvent(
+                provider="github",
+                repo=REPO,
+                change_id="7",
+                base_sha=BASE,
+                head_sha=HEAD,
+                actor="author",
+                raw_digest=body_digest(body),
+                labels=("ready", "gate"),
+            ),
+        )
+
+    def test_header_lookup_is_case_insensitive(self) -> None:
+        body = json_body(pull_request_payload())
+        headers = {
+            "x-hub-signature-256": github_signature(body),
+            "x-github-event": "pull_request",
+        }
+
+        event = self.adapter.parse_event(headers, body)
+
+        self.assertEqual(event.change_id, "7")
+
+    def test_rejects_bad_signature(self) -> None:
+        body = json_body(pull_request_payload())
+        for signature in (
+            github_signature(body, "wrong-secret"),
+            "sha1=" + "0" * 40,
+            "sha256=" + "0" * 64,
+            "sha256=not-hex",
+            "",
+        ):
+            with self.subTest(signature=signature):
+                with self.assertRaises(webhook.WebhookVerificationError) as caught:
+                    self.adapter.parse_event(
+                        github_headers(body, signature=signature), body
+                    )
+                self.assertNotIn(SECRET, str(caught.exception))
+
+    def test_rejects_missing_signature_and_event_headers(self) -> None:
+        body = json_body(pull_request_payload())
+        with self.assertRaises(webhook.WebhookVerificationError):
+            self.adapter.parse_event({}, body)
+        with self.assertRaises(github.GitHubWebhookError):
+            self.adapter.parse_event(
+                {"X-Hub-Signature-256": github_signature(body)}, body
+            )
+
+    def test_rejects_unsupported_event(self) -> None:
+        body = json_body({"action": "opened"})
+        with self.assertRaises(github.GitHubWebhookError):
+            self.adapter.parse_event(
+                github_headers(body, event="issues"), body
+            )
+
+    def test_rejects_malformed_payloads(self) -> None:
+        cases: list[tuple[bytes, str]] = [
+            (b"{", "pull_request"),
+            (b"[]", "pull_request"),
+            (json_body({"action": "opened"}), "pull_request"),
+        ]
+        for body, event in cases:
+            with self.subTest(body=body):
+                with self.assertRaises(github.GitHubWebhookError):
+                    self.adapter.parse_event(
+                        github_headers(body, event=event), body
+                    )
+
+    def test_rejects_invalid_numbers_shas_actors_and_labels(self) -> None:
+        payloads: list[dict[str, object]] = []
+        payload = pull_request_payload()
+        payload["pull_request"]["number"] = 0  # type: ignore[index]
+        payloads.append(payload)
+        payload = pull_request_payload()
+        payload["pull_request"]["head"]["sha"] = OTHER[:-1]  # type: ignore[index]
+        payloads.append(payload)
+        payload = pull_request_payload()
+        del payload["sender"]
+        del payload["pull_request"]["user"]  # type: ignore[index]
+        payloads.append(payload)
+        payload = pull_request_payload()
+        payload["pull_request"]["labels"] = "ready"  # type: ignore[index]
+        payloads.append(payload)
+        payload = pull_request_payload()
+        payload["pull_request"]["base"]["repo"]["full_name"] = "other/repo"  # type: ignore[index]
+        payloads.append(payload)
+        payload = pull_request_payload()
+        payload["repository"]["full_name"] = "owner"  # type: ignore[index]
+        payloads.append(payload)
+        for payload in payloads:
+            body = json_body(payload)
+            with self.subTest(payload=payload):
+                with self.assertRaises(github.GitHubWebhookError):
+                    self.adapter.parse_event(github_headers(body), body)
+
+    def test_rejects_unexpected_repository(self) -> None:
+        adapter = github.GitHubHostAdapter(SECRET, expected_repo="other/repo")
+        body = json_body(pull_request_payload())
+        with self.assertRaises(github.GitHubWebhookError):
+            adapter.parse_event(github_headers(body), body)
+
+    def test_parses_merge_group_minimally(self) -> None:
+        body = json_body(merge_group_payload())
+        event = self.adapter.parse_event(
+            github_headers(body, event="merge_group"), body
+        )
+        self.assertEqual(event.provider, "github")
+        self.assertEqual(event.change_id, "7")
+        self.assertEqual(event.base_sha, BASE)
+        self.assertEqual(event.head_sha, HEAD)
+        self.assertEqual(event.actor, "queue[bot]")
+        self.assertEqual(event.labels, ())
+        self.assertEqual(event.raw_digest, body_digest(body))
+
+        non_pr = json_body(
+            merge_group_payload("refs/heads/gh-readonly-queue/main/batch-1")
+        )
+        event = self.adapter.parse_event(
+            github_headers(non_pr, event="merge_group"), non_pr
+        )
+        self.assertEqual(
+            event.change_id, "refs/heads/gh-readonly-queue/main/batch-1"
+        )
+
+    def test_builds_deterministic_check_run_payloads(self) -> None:
+        event = make_event()
+        decision = Decision(
+            verdict="pass",
+            risk="R0",
+            reasons=("policy passed",),
+            evidence_digests=(DIGEST,),
+        )
+
+        payload = self.adapter.build_check_run(event, decision)
+
+        self.assertEqual(
+            payload,
+            {
+                "name": CHECK_NAME,
+                "head_sha": HEAD,
+                "status": "completed",
+                "conclusion": "success",
+                "output": {
+                    "title": f"{CHECK_NAME}: pass",
+                    "summary": (
+                        "verdict: pass\n"
+                        "risk: R0\n"
+                        "reasons: policy passed\n"
+                        f"evidence: {DIGEST}"
+                    ),
+                },
+            },
+        )
+        self.assertEqual(payload, self.adapter.build_status(event, decision))
+        self.assertEqual(
+            payload, self.adapter.build_check_run(event, decision)
+        )
+
+        conclusions = {
+            "fail": "failure",
+            "unknown": "neutral",
+        }
+        for verdict, conclusion in conclusions.items():
+            with self.subTest(verdict=verdict):
+                payload = self.adapter.build_check_run(
+                    event, Decision(verdict=verdict, risk="C0")
+                )
+                self.assertEqual(payload["conclusion"], conclusion)
+
+    def test_rejects_wrong_provider_for_check_run(self) -> None:
+        with self.assertRaises(github.GitHubWebhookError):
+            self.adapter.build_check_run(
+                make_event("gitlab"), Decision(verdict="pass", risk="R0")
+            )
+
+    def test_module_level_entry_points(self) -> None:
+        body = json_body(pull_request_payload())
+        event = github.parse_event(
+            github_headers(body), body, SECRET, expected_repo=REPO
+        )
+        self.assertEqual(
+            event, self.adapter.parse_event(github_headers(body), body)
+        )
+        decision = Decision(verdict="pass", risk="R0")
+        self.assertEqual(
+            github.build_check_run(event, decision),
+            self.adapter.build_check_run(event, decision),
+        )
+
+    def test_check_payload_does_not_leak_secret_or_local_paths(self) -> None:
+        payload = pull_request_payload()
+        payload["pull_request"]["labels"] = [  # type: ignore[index]
+            {"name": "/home/alice/private"}
+        ]
+        body = json_body(payload)
+        event = self.adapter.parse_event(github_headers(body), body)
+        decision = Decision(verdict="pass", risk="R0")
+
+        rendered = json.dumps(
+            self.adapter.build_check_run(event, decision), sort_keys=True
+        )
+
+        self.assertNotIn(SECRET, rendered)
+        self.assertNotIn("/home/alice/private", rendered)
+        self.assertNotIn(event.raw_digest, rendered)
+        self.assertNotIn(SECRET, repr(self.adapter))
+
+
+class GitLabWebhookTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.adapter = gitlab.GitLabHostAdapter(
+            TOKEN, expected_project=PROJECT
+        )
+
+    def test_parses_merge_request_to_host_event(self) -> None:
+        body = json_body(merge_request_payload())
+
+        event = self.adapter.parse_event(gitlab_headers(), body)
+
+        self.assertEqual(
+            event,
+            HostEvent(
+                provider="gitlab",
+                repo=PROJECT,
+                change_id="42",
+                base_sha=BASE,
+                head_sha=HEAD,
+                actor="alice",
+                raw_digest=body_digest(body),
+                labels=("ready", "gate"),
+            ),
+        )
+
+    def test_header_lookup_is_case_insensitive(self) -> None:
+        body = json_body(merge_request_payload())
+        headers = {
+            "x-gitlab-token": TOKEN,
+            "x-gitlab-event": "Merge Request Hook",
+        }
+        self.assertEqual(
+            self.adapter.parse_event(headers, body).change_id, "42"
+        )
+
+    def test_rejects_bad_token(self) -> None:
+        body = json_body(merge_request_payload())
+        for token in ("wrong-token", ""):
+            with self.subTest(token=token):
+                with self.assertRaises(webhook.WebhookVerificationError) as caught:
+                    self.adapter.parse_event(gitlab_headers(token), body)
+                self.assertNotIn(TOKEN, str(caught.exception))
+        with self.assertRaises(webhook.WebhookVerificationError):
+            self.adapter.parse_event(
+                {"X-Gitlab-Event": "Merge Request Hook"}, body
+            )
+
+    def test_rejects_unsupported_or_malformed_events(self) -> None:
+        body = json_body(merge_request_payload())
+        with self.assertRaises(gitlab.GitLabWebhookError):
+            self.adapter.parse_event(
+                {
+                    "X-Gitlab-Token": TOKEN,
+                    "X-Gitlab-Event": "Push Hook",
+                },
+                body,
+            )
+        for body in (b"{", b"[]"):
+            with self.subTest(body=body):
+                with self.assertRaises(gitlab.GitLabWebhookError):
+                    self.adapter.parse_event(gitlab_headers(), body)
+
+    def test_rejects_invalid_payload_fields(self) -> None:
+        payloads: list[dict[str, object]] = []
+        payload = merge_request_payload()
+        payload["object_kind"] = "push"
+        payloads.append(payload)
+        payload = merge_request_payload()
+        payload["project"]["path_with_namespace"] = "other/project"  # type: ignore[index]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        payload["project"]["path_with_namespace"] = "project"  # type: ignore[index]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        payload["object_attributes"]["iid"] = 0  # type: ignore[index]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        del payload["object_attributes"]["action"]  # type: ignore[index]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        del payload["object_attributes"]["diff_refs"]  # type: ignore[index]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        payload["object_attributes"]["diff_refs"]["head_sha"] = "bad"  # type: ignore[index]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        payload["object_attributes"]["last_commit"]["id"] = OTHER  # type: ignore[index]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        del payload["user"]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        payload["labels"] = "ready"
+        payloads.append(payload)
+        for payload in payloads:
+            body = json_body(payload)
+            with self.subTest(payload=payload):
+                with self.assertRaises(gitlab.GitLabWebhookError):
+                    self.adapter.parse_event(gitlab_headers(), body)
+
+    def test_rejects_unexpected_project(self) -> None:
+        adapter = gitlab.GitLabHostAdapter(
+            TOKEN, expected_project="other/project"
+        )
+        body = json_body(merge_request_payload())
+        with self.assertRaises(gitlab.GitLabWebhookError):
+            adapter.parse_event(gitlab_headers(), body)
+
+    def test_builds_deterministic_commit_status_payloads(self) -> None:
+        event = make_event("gitlab", repo=PROJECT)
+        decision = Decision(
+            verdict="pass", risk="R0", reasons=("policy passed",)
+        )
+
+        payload = self.adapter.build_commit_status(event, decision)
+
+        self.assertEqual(
+            payload,
+            {
+                "name": CHECK_NAME,
+                "state": "success",
+                "sha": HEAD,
+                "description": "pass (R0): policy passed",
+            },
+        )
+        self.assertEqual(payload, self.adapter.build_status(event, decision))
+        self.assertEqual(
+            payload, self.adapter.build_commit_status(event, decision)
+        )
+
+        states = {"fail": "failed", "unknown": "pending"}
+        for verdict, state in states.items():
+            with self.subTest(verdict=verdict):
+                payload = self.adapter.build_commit_status(
+                    event, Decision(verdict=verdict, risk="R1")
+                )
+                self.assertEqual(payload["state"], state)
+
+    def test_rejects_wrong_provider_for_status(self) -> None:
+        with self.assertRaises(gitlab.GitLabWebhookError):
+            self.adapter.build_commit_status(
+                make_event("github"), Decision(verdict="pass", risk="R0")
+            )
+
+    def test_module_level_entry_points(self) -> None:
+        body = json_body(merge_request_payload())
+        event = gitlab.parse_event(
+            gitlab_headers(), body, TOKEN, expected_project=PROJECT
+        )
+        self.assertEqual(
+            event, self.adapter.parse_event(gitlab_headers(), body)
+        )
+        decision = Decision(verdict="fail", risk="R1")
+        self.assertEqual(
+            gitlab.build_commit_status(event, decision),
+            self.adapter.build_commit_status(event, decision),
+        )
+
+    def test_status_payload_does_not_leak_secret_or_local_paths(self) -> None:
+        payload = merge_request_payload()
+        payload["labels"] = [{"title": "/home/alice/private"}]
+        body = json_body(payload)
+        event = self.adapter.parse_event(gitlab_headers(), body)
+        decision = Decision(verdict="pass", risk="R0")
+
+        rendered = json.dumps(
+            self.adapter.build_commit_status(event, decision), sort_keys=True
+        )
+
+        self.assertNotIn(TOKEN, rendered)
+        self.assertNotIn("/home/alice/private", rendered)
+        self.assertNotIn(event.raw_digest, rendered)
+        self.assertNotIn(TOKEN, repr(self.adapter))
+
+
+class GerritWebhookTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.adapter = gerrit.GerritHostAdapter(
+            expected_project="team/project"
+        )
+
+    def test_parses_patchset_created_to_host_event(self) -> None:
+        body = json_body(patchset_payload())
+
+        event = self.adapter.parse_event({}, body)
+
+        self.assertEqual(
+            event,
+            HostEvent(
+                provider="gerrit",
+                repo="team/project",
+                change_id=CHANGE_ID,
+                base_sha=BASE,
+                head_sha=HEAD,
+                actor="alice@example.com",
+                raw_digest=body_digest(body),
+                labels=(),
+            ),
+        )
+
+    def test_mapping_input_uses_canonical_digest(self) -> None:
+        payload = patchset_payload()
+        event = self.adapter.parse_event(None, payload)
+        self.assertEqual(event.raw_digest, document_digest(payload))
+
+    def test_accepts_hook_data_without_type(self) -> None:
+        payload = patchset_payload()
+        del payload["type"]
+        event = self.adapter.parse_event({}, json_body(payload))
+        self.assertEqual(event.change_id, CHANGE_ID)
+
+    def test_rejects_unsupported_or_malformed_events(self) -> None:
+        payload = patchset_payload()
+        payload["type"] = "change-merged"
+        with self.assertRaises(gerrit.GerritWebhookError):
+            self.adapter.parse_event({}, json_body(payload))
+        for body in (b"{", b"[]", b"not-json"):
+            with self.subTest(body=body):
+                with self.assertRaises(gerrit.GerritWebhookError):
+                    self.adapter.parse_event({}, body)
+
+    def test_rejects_invalid_payload_fields(self) -> None:
+        payloads: list[dict[str, object]] = []
+        payload = patchset_payload()
+        del payload["change"]
+        payloads.append(payload)
+        payload = patchset_payload()
+        del payload["patchSet"]
+        payloads.append(payload)
+        payload = patchset_payload()
+        payload["change"]["project"] = "team/other"  # type: ignore[index]
+        payloads.append(payload)
+        payload = patchset_payload()
+        payload["patchSet"]["revision"] = "bad"  # type: ignore[index]
+        payloads.append(payload)
+        payload = patchset_payload()
+        del payload["patchSet"]["parents"]  # type: ignore[index]
+        payloads.append(payload)
+        payload = patchset_payload()
+        del payload["patchSet"]["uploader"]  # type: ignore[index]
+        del payload["change"]["owner"]  # type: ignore[index]
+        payloads.append(payload)
+        payload = patchset_payload()
+        payload["labels"] = 7
+        payloads.append(payload)
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                with self.assertRaises(gerrit.GerritWebhookError):
+                    self.adapter.parse_event({}, payload)
+
+    def test_rejects_unexpected_project(self) -> None:
+        adapter = gerrit.GerritHostAdapter(
+            expected_project="team/other"
+        )
+        with self.assertRaises(gerrit.GerritWebhookError):
+            adapter.parse_event({}, patchset_payload())
+
+    def test_builds_deterministic_verified_label_payloads(self) -> None:
+        event = make_event("gerrit", repo="team/project")
+        decision = Decision(
+            verdict="pass",
+            risk="R0",
+            reasons=("policy passed",),
+            evidence_digests=(DIGEST,),
+        )
+
+        payload = self.adapter.build_verified_label(event, decision)
+
+        self.assertEqual(
+            payload,
+            {
+                "labels": {"Verified": "+1"},
+                "message": (
+                    f"{CHECK_NAME}: pass (R0)\n"
+                    "reasons: policy passed\n"
+                    f"evidence: {DIGEST}"
+                ),
+                "tag": "change-harness",
+            },
+        )
+        self.assertEqual(payload, self.adapter.build_status(event, decision))
+        self.assertEqual(
+            payload, self.adapter.build_verified_label(event, decision)
+        )
+
+        values = {"fail": "-1", "unknown": "0"}
+        for verdict, value in values.items():
+            with self.subTest(verdict=verdict):
+                payload = self.adapter.build_verified_label(
+                    event, Decision(verdict=verdict, risk="R2")
+                )
+                self.assertEqual(payload["labels"]["Verified"], value)
+
+    def test_rejects_wrong_provider_for_label(self) -> None:
+        with self.assertRaises(gerrit.GerritWebhookError):
+            self.adapter.build_verified_label(
+                make_event("github"), Decision(verdict="pass", risk="R0")
+            )
+
+    def test_module_level_entry_points(self) -> None:
+        event = gerrit.parse_event(
+            {}, patchset_payload(), expected_project="team/project"
+        )
+        self.assertEqual(
+            event, self.adapter.parse_event({}, patchset_payload())
+        )
+        decision = Decision(verdict="fail", risk="R2")
+        self.assertEqual(
+            gerrit.build_verified_label(event, decision),
+            self.adapter.build_verified_label(event, decision),
+        )
+
+    def test_label_payload_does_not_leak_paths(self) -> None:
+        payload = patchset_payload()
+        payload["change"]["id"] = (  # type: ignore[index]
+            f"/home/alice/private~main~{CHANGE_ID}"
+        )
+        event = self.adapter.parse_event({}, json_body(payload))
+        rendered = json.dumps(
+            self.adapter.build_verified_label(
+                event, Decision(verdict="pass", risk="R0")
+            ),
+            sort_keys=True,
+        )
+        self.assertNotIn("/home/alice/private", rendered)
+
+
+class WebhookPrimitiveTests(unittest.TestCase):
+    def test_github_verification_uses_compare_digest(self) -> None:
+        body = b"{}"
+        signature = github_signature(body)
+        with mock.patch.object(
+            webhook.hmac,
+            "compare_digest",
+            wraps=hmac.compare_digest,
+        ) as compare:
+            webhook.verify_github_signature(SECRET, body, signature)
+        compare.assert_called_once()
+
+    def test_gitlab_verification_uses_compare_digest(self) -> None:
+        with mock.patch.object(
+            webhook.hmac,
+            "compare_digest",
+            wraps=hmac.compare_digest,
+        ) as compare:
+            webhook.verify_gitlab_token(TOKEN, TOKEN)
+        compare.assert_called_once()
+
+    def test_secret_validation_fails_closed(self) -> None:
+        for secret in ("", b"", None, 1):
+            with self.subTest(secret=secret):
+                with self.assertRaises(webhook.WebhookVerificationError):
+                    webhook.secret_bytes(secret)  # type: ignore[arg-type]
+
+    def test_header_lookup_rejects_malformed_input(self) -> None:
+        with self.assertRaises(webhook.WebhookVerificationError):
+            webhook.header_value([], "X-Test")  # type: ignore[arg-type]
+        with self.assertRaises(webhook.WebhookVerificationError):
+            webhook.header_value({"X-Test": 1}, "X-Test")  # type: ignore[dict-item]
+        self.assertEqual(webhook.header_value({"x-test": "v"}, "X-Test"), "v")
+        self.assertIsNone(webhook.header_value({}, "X-Test"))
+
+
+if __name__ == "__main__":
+    unittest.main()
