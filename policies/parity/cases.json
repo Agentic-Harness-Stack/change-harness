@@ -812,6 +812,21 @@
           "src/change_harness/verify.py"
         ]
       }
+    },
+    {
+      "id": "c0-protection",
+      "description": "Protection snapshot/state derivation is C0 because it decides whether a repository is protected.",
+      "paths": [
+        "src/change_harness/protection.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/protection.py"
+        ]
+      }
     }
   ]
 }

@@ -20,6 +20,7 @@
     "src/change_harness/attestation.py",
     "src/change_harness/hidden_tests.py",
     "src/change_harness/merge_queue.py",
+    "src/change_harness/protection.py",
     "src/change_harness/permit.py",
     "src/change_harness/policy.py",
     "src/change_harness/r3_seats.py",
