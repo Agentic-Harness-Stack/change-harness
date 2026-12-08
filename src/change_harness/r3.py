@@ -11,9 +11,12 @@ Verification provider
 ``root/verification.json`` (schema
 ``change-harness/verification-provider/v0.1``) selects the test provider:
 
-* ``base-ref`` is the default: the host CI runs the tests on the base ref, so a
-  non-empty ``command`` and ``workflow`` are required.  A hidden-test binding is
-  optional; when it is absent the ``hidden_tests`` check reports ``skip``.
+* ``base-ref`` is the default: the host CI runs the tests on the base ref.  A
+  non-trivial ``command`` and an existing repo-relative ``workflow`` under
+  ``.github/workflows/`` are required, and ``hidden_suite`` must be ``enabled``
+  or ``disabled``.  ``disabled`` makes the hidden binding optional (the check
+  reports ``skip`` when absent); ``enabled`` requires the hidden binding and
+  pinned evidence.
 * ``hidden-tests`` keeps the strict behavior: a valid
   ``root/hidden-tests.json`` binding and pinned ``hidden-evidence.json`` results
   are required.
@@ -47,7 +50,8 @@ HIDDEN_EVIDENCE_FILE = "hidden-evidence.json"
 VERIFICATION_SCHEMA = "change-harness/verification-provider/v0.1"
 VERIFICATION_FILE = "verification.json"
 VERIFICATION_PROVIDERS = ("base-ref", "hidden-tests")
-_HIDDEN_SUITE_VALUES = frozenset({"enabled", "disabled"})
+_HIDDEN_SUITE_VALUES = ("enabled", "disabled")
+_TRIVIAL_COMMANDS = frozenset({"true", "false", ":", "exit 0"})
 _EVIDENCE_BINDING_KEYS = (
     "binding",
     "binding_path",
@@ -220,6 +224,48 @@ def _hidden_tests(root: Path) -> dict[str, Any] | None:
     return document
 
 
+def _command_error(value: object) -> str | None:
+    """Reject empty or trivial base-ref commands without echoing the value."""
+
+    if not isinstance(value, str) or not value.strip():
+        return "base-ref provider requires a non-empty command"
+    normalized = " ".join(value.split()).lower()
+    if normalized in _TRIVIAL_COMMANDS:
+        return (
+            "base-ref provider command must run a test suite, "
+            "not true/false/:/exit 0"
+        )
+    return None
+
+
+def _workflow_error(root: Path, value: object) -> str | None:
+    """Require an existing workflow file inside the inspected repository."""
+
+    if not isinstance(value, str) or not value.strip():
+        return "base-ref provider requires a non-empty workflow"
+    text = value.strip()
+    parts = text.replace("\\", "/").split("/")
+    if (
+        text.startswith(("/", "~"))
+        or len(parts) < 3
+        or parts[0] != ".github"
+        or parts[1] != "workflows"
+        or any(part in {"", ".", ".."} for part in parts)
+    ):
+        return (
+            "base-ref workflow must be a repo-relative path under "
+            ".github/workflows/"
+        )
+    candidate = root / Path(*parts)
+    try:
+        candidate.resolve().relative_to(root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return "base-ref workflow must stay inside the inspected root"
+    if not candidate.is_file():
+        return "base-ref workflow is missing under .github/workflows/"
+    return None
+
+
 def _verification(
     root: Path,
 ) -> tuple[dict[str, Any] | None, bool, list[str]]:
@@ -246,16 +292,24 @@ def _verification(
     provider = document.get("provider")
     if provider not in VERIFICATION_PROVIDERS:
         errors.append("verification provider must be base-ref or hidden-tests")
-    if (
-        "hidden_suite" in document
-        and document["hidden_suite"] not in _HIDDEN_SUITE_VALUES
+    suite = document.get("hidden_suite")
+    if suite not in _HIDDEN_SUITE_VALUES and (
+        "hidden_suite" in document or provider == "base-ref"
     ):
         errors.append("verification hidden_suite must be enabled or disabled")
     if provider == "base-ref":
-        for field in ("command", "workflow"):
-            value = document.get(field)
-            if not isinstance(value, str) or not value.strip():
-                errors.append(f"base-ref provider requires a non-empty {field}")
+        command_error = _command_error(document.get("command"))
+        if command_error is not None:
+            errors.append(command_error)
+        workflow_error = _workflow_error(root, document.get("workflow"))
+        if workflow_error is not None:
+            errors.append(workflow_error)
+        if suite == "enabled" and not _entry_exists(
+            root / "root" / "hidden-tests.json"
+        ):
+            errors.append(
+                "base-ref hidden_suite enabled requires root/hidden-tests.json"
+            )
     return document, True, errors
 
 
@@ -691,13 +745,18 @@ def preflight(root: Path | str, repo: str | None = None) -> dict[str, Any]:
             )
 
     if provider == "base-ref":
+        hidden_suite_enabled = (
+            verification is not None
+            and verification.get("hidden_suite") == "enabled"
+        )
         hidden, hidden_present = _root_hidden_binding(root)
-        if not hidden_present:
+        if not hidden_present and not hidden_suite_enabled:
             checks.append(
                 _check(
                     "hidden_tests",
                     "skip",
-                    "verification provider is base-ref; the hidden suite is optional",
+                    "verification provider is base-ref with hidden_suite "
+                    "disabled; the hidden suite is optional",
                 )
             )
         elif hidden is None:
@@ -705,8 +764,8 @@ def preflight(root: Path | str, repo: str | None = None) -> dict[str, Any]:
                 _check(
                     "hidden_tests",
                     "fail",
-                    "root/hidden-tests.json is invalid",
-                    "fix or remove the optional hidden-test binding",
+                    "root/hidden-tests.json is missing or invalid",
+                    "bind the hidden tests or set hidden_suite to disabled",
                 )
             )
         else:

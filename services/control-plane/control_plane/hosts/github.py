@@ -1,8 +1,8 @@
 """GitHub webhook parsing and check-run payloads.
 
 The adapter is offline and deterministic.  It verifies the raw-body HMAC before
-parsing, normalizes ``pull_request`` webhooks (and, minimally, ``merge_group``
-webhooks) into :class:`~change_harness.host_contract.HostEvent`, and builds the
+parsing, normalizes ``pull_request`` and ``merge_group`` webhooks into
+:class:`~change_harness.host_contract.HostEvent`, and builds the
 ``change-harness/verdict`` check-run request.  It never calls GitHub.
 """
 
@@ -37,8 +37,15 @@ _REPOSITORY = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*"
 )
 _SHA = re.compile(r"[0-9a-fA-F]{40}")
-_MERGE_GROUP_PR = re.compile(r"(?:^|/)pr-([1-9][0-9]*)$")
-_CONCLUSIONS = {"pass": "success", "fail": "failure", "unknown": "neutral"}
+_MERGE_GROUP_REF = re.compile(
+    r"^(?:refs/heads/)?gh-readonly-queue/(?P<base>.+)/"
+    r"pr-(?P<number>[1-9][0-9]*)(?:-(?P<head>[0-9a-f]{40}))?$"
+)
+_CONCLUSIONS = {
+    "pass": "success",
+    "fail": "failure",
+    "unknown": "action_required",
+}
 
 
 class GitHubWebhookError(ValueError):
@@ -54,10 +61,12 @@ class GitHubHostAdapter:
         self,
         webhook_secret: str | bytes,
         *,
-        expected_repo: str | None = None,
+        expected_repo: str,
     ) -> None:
         self._secret = secret_bytes(webhook_secret, "GitHub webhook secret")
-        self._expected_repo = _optional_repository(expected_repo)
+        self._expected_repo = _repository_name(
+            expected_repo, "expected_repo"
+        )
 
     def verify(self, body: bytes, signature: str) -> None:
         verify_github_signature(self._secret, body, signature)
@@ -125,10 +134,23 @@ class GitHubHostAdapter:
         head_ref = _text(
             group.get("head_ref"), "merge_group.head_ref", max_length=512
         )
+        base_branch, change_id = _merge_group_ref(head_ref)
+        base_ref = group.get("base_ref")
+        if base_ref is not None:
+            rendered = _text(
+                base_ref, "merge_group.base_ref", max_length=512
+            )
+            if rendered not in (
+                f"refs/heads/{base_branch}",
+                base_branch,
+            ):
+                raise GitHubWebhookError(
+                    "merge_group.base_ref does not match the queue base ref"
+                )
         return HostEvent(
             provider=self.provider,
             repo=repository,
-            change_id=_merge_group_change_id(head_ref),
+            change_id=change_id,
             base_sha=_sha(group.get("base_sha"), "merge_group.base_sha"),
             head_sha=_sha(group.get("head_sha"), "merge_group.head_sha"),
             actor=_actor(payload, None),
@@ -141,10 +163,7 @@ class GitHubHostAdapter:
         full_name = _repository_name(
             repository.get("full_name"), "repository.full_name"
         )
-        if (
-            self._expected_repo is not None
-            and full_name.casefold() != self._expected_repo.casefold()
-        ):
+        if full_name.casefold() != self._expected_repo.casefold():
             raise GitHubWebhookError(
                 "repository does not match the configured expected repository"
             )
@@ -226,12 +245,6 @@ def _repository_name(value: object, name: str) -> str:
     return text
 
 
-def _optional_repository(value: object) -> str | None:
-    if value is None:
-        return None
-    return _repository_name(value, "expected_repo")
-
-
 def _actor(
     payload: Mapping[str, Any], pull_request: Mapping[str, Any] | None
 ) -> str:
@@ -278,11 +291,21 @@ def _labels(value: object) -> tuple[str, ...]:
     return tuple(labels)
 
 
-def _merge_group_change_id(head_ref: str) -> str:
-    match = _MERGE_GROUP_PR.search(head_ref)
-    if match is not None:
-        return match.group(1)
-    return head_ref
+def _merge_group_ref(head_ref: str) -> tuple[str, str]:
+    match = _MERGE_GROUP_REF.fullmatch(head_ref)
+    if match is None:
+        raise GitHubWebhookError(
+            "merge_group.head_ref is not a "
+            "gh-readonly-queue/<base>/pr-<n>[-<sha>] ref"
+        )
+    base_branch = match.group("base")
+    if any(
+        part in {"", ".", ".."} for part in base_branch.split("/")
+    ):
+        raise GitHubWebhookError(
+            "merge_group.head_ref has an invalid queue base ref"
+        )
+    return base_branch, match.group("number")
 
 
 def parse_event(
@@ -290,7 +313,7 @@ def parse_event(
     body: bytes,
     secret: str | bytes,
     *,
-    expected_repo: str | None = None,
+    expected_repo: str,
 ) -> HostEvent:
     """Parse one GitHub webhook with a fresh adapter."""
 
@@ -313,7 +336,9 @@ def _check_run_payload(
         "name": decision.check_name,
         "head_sha": event.head_sha,
         "status": "completed",
-        "conclusion": _CONCLUSIONS.get(decision.verdict, "neutral"),
+        "conclusion": _CONCLUSIONS.get(
+            decision.verdict, "action_required"
+        ),
         "output": {
             "title": f"{decision.check_name}: {decision.verdict}",
             "summary": _summary(decision),

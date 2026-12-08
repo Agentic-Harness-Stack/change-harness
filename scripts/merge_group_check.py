@@ -25,7 +25,8 @@ from typing import Any, Mapping, Sequence
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _QUEUE_REF = re.compile(
-    r"^(?:refs/heads/)?gh-readonly-queue/(?P<base>.+)/pr-(?P<number>[0-9]+)$"
+    r"^(?:refs/heads/)?gh-readonly-queue/(?P<base>.+)/"
+    r"pr-(?P<number>[1-9][0-9]*)(?:-(?P<head>[0-9a-f]{40}))?$"
 )
 
 
@@ -94,9 +95,16 @@ def parse_event(document: Mapping[str, Any]) -> MergeGroup:
     match = _QUEUE_REF.fullmatch(head_ref)
     if match is None:
         raise MergeGroupError(
-            "merge_group.head_ref is not a gh-readonly-queue/<base>/pr-<n> ref"
+            "merge_group.head_ref is not a "
+            "gh-readonly-queue/<base>/pr-<n>[-<sha>] ref"
         )
     base_branch = match.group("base")
+    if any(
+        part in {"", ".", ".."} for part in base_branch.split("/")
+    ):
+        raise MergeGroupError(
+            "merge_group.head_ref has an invalid queue base ref"
+        )
     pr = int(match.group("number"))
     if base_ref not in (
         f"refs/heads/{base_branch}",

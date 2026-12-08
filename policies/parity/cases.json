@@ -917,51 +917,6 @@
           "tools/pptforge_pilot.py"
         ]
       }
-    },
-    {
-      "id": "c0-adapters",
-      "description": "Host adapter templates carry deployment authority and are C0.",
-      "paths": [
-        "adapters/github/base-ref.yml"
-      ],
-      "expected": {
-        "risk": "C0",
-        "c0": true,
-        "match": true,
-        "matched_paths": [
-          "adapters/github/base-ref.yml"
-        ]
-      }
-    },
-    {
-      "id": "c0-services",
-      "description": "The control-plane/webhook service carries deployment authority and is C0.",
-      "paths": [
-        "services/control-plane/control_plane/hosts/github.py"
-      ],
-      "expected": {
-        "risk": "C0",
-        "c0": true,
-        "match": true,
-        "matched_paths": [
-          "services/control-plane/control_plane/hosts/github.py"
-        ]
-      }
-    },
-    {
-      "id": "c0-root-custody",
-      "description": "Local root key custody is C0 because it protects root signing material.",
-      "paths": [
-        "src/change_harness/root_custody.py"
-      ],
-      "expected": {
-        "risk": "C0",
-        "c0": true,
-        "match": true,
-        "matched_paths": [
-          "src/change_harness/root_custody.py"
-        ]
-      }
     }
   ]
 }

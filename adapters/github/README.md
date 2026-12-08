@@ -11,12 +11,42 @@ change can pass by weakening them. Base-ref trusted tests run the tests from
 the trusted base commit against the head commit's code:
 
 - `base-ref` is the trusted commit or ref. Its `tests/`, `profiles/`,
-  `change-harness.yaml`, `pytest.ini`, `tox.ini`, and `conftest.py` are the
-  source of truth when present.
-- `head-sha` is the commit under test. Its code and package metadata are used.
+  `change-harness.yaml`, `pytest.ini`, `tox.ini`, `setup.cfg`, and
+  `conftest.py` are the source of truth when present. Its package metadata is
+  also the only source used to install test dependencies.
+- `head-sha` is the commit under test. Its code is reached through
+  `PYTHONPATH`; its package and build metadata are never installed.
 - The workflow checks the base into `base/` and the head into `head/`, overlays
-  the trusted base test and configuration paths onto `head/`, and runs
-  `test-command` with `head/` as the working directory.
+  the trusted base test and configuration paths onto `head/`, installs test
+  dependencies from `base/`, re-overlays those paths, and runs `test-command`
+  with `head/` as the working directory.
+
+### Build-backend boundary
+
+The head package is never installed. An editable install of the head tree
+would execute the pull request's `setup.py` or pyproject build backend before
+the trusted tests even start. Instead:
+
+- test dependencies come from base-owned `pyproject.toml` extras (`test`, then
+  `dev`) or base-owned `requirements-dev.txt`, `requirements-test.txt`, or
+  `requirements.txt`;
+- the overlay is applied again after the install, because an installer may
+  write into the workspace;
+- `head/tests/` and the trusted test configuration are made read-only before
+  the test command runs;
+- `PYTEST_ADDOPTS` is cleared, and head pytest configuration is neutralized:
+  `pytest.ini`, `tox.ini`, and `setup.cfg` are replaced from base, and a head
+  `[tool.pytest.ini_options]` table is stripped before the base-owned table is
+  appended.
+
+The `test-command` input is a trusted input from the base branch, never a pull
+request value. The summary is written as JSON so the command is escaped rather
+than interpolated into a shell string.
+
+The head code still executes in this job. The boundary above prevents a pull
+request from changing the trusted tests, dependency metadata, or pytest
+configuration; it is not a sandbox. The result is advisory unless the runner
+itself is isolated.
 
 The result is a summary and an artifact named `base-ref-result`. It is
 advisory: this workflow does not create a GitHub App check, a
@@ -69,10 +99,10 @@ attestation write permission. Do not add `secrets: inherit`.
 
 The trust decision does not depend on network access. The workflow itself only
 needs the two checkouts and the pinned actions. The optional dependency step
-uses `pip` and therefore needs a package index or a warmed cache; on an
-egress-restricted runner, preinstall the test dependencies in the runner image
-and remove that step in the harness-owned copy. Tests should not assume network
-access at runtime.
+uses base-owned metadata with `pip` and therefore needs a package index or a
+warmed cache; on an egress-restricted runner, preinstall the test dependencies
+in the runner image and replace that step in the harness-owned copy. Tests
+should not assume network access at runtime.
 
 ## PPTForge usage
 
@@ -85,8 +115,10 @@ a separate base-ref job. The job uses the repository's existing pytest suite
 2. Copy `pptforge-caller.yml` to PPTForge's `.github/workflows/base-ref.yml`.
 3. Replace `0000000000000000000000000000000000000000` with the audited full
    harness commit SHA; adjust the harness owner/name only if it moved.
-4. Confirm PPTForge's runner provides Python and the test dependencies, or keep
-   the dependency step and allow package-index access.
+4. Ensure the PPTForge base commit exposes a `test` or `dev` extra, or a
+   `requirements-dev.txt`/`requirements-test.txt`/`requirements.txt`, so the
+   dependency step has base-owned metadata. Otherwise preinstall dependencies
+   in the runner image and replace that step in the harness-owned copy.
 5. Treat the result as advisory. Making it a required status is a separate
    ruleset change and is not part of this template.
 
@@ -105,6 +137,8 @@ Activating a trusted workflow is a separate reviewed change:
 - copy `base-ref.yml` into the harness `.github/workflows/` (this changes the
   workflow digest and pins and is C0-critical in this repository);
 - publish and audit the pinned harness commit;
+- confirm the consumer base commit carries dependency metadata or preinstall
+  dependencies in the runner image;
 - copy the caller into PPTForge and replace the placeholder SHA;
 - decide whether the status is advisory or required in the ruleset.
 

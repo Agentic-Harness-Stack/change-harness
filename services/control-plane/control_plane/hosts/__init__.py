@@ -3,9 +3,11 @@
 Each adapter verifies or accepts a host event, normalizes it to the
 provider-neutral :class:`~change_harness.host_contract.HostEvent`, and builds a
 provider-specific status request from
-:class:`~change_harness.host_contract.Decision`.  Adapters are pure: they never
-call the host API.  Publishing a check, commit status, or label vote is a
-separate control-plane action that is not implemented yet.
+:class:`~change_harness.host_contract.Decision`.  Every adapter requires an
+explicit expected repository/project binding and rejects events from any other
+host target.  Adapters are pure: they never call the host API.  Publishing a
+check, commit status, or label vote is a separate control-plane action that is
+not implemented yet.
 """
 
 from __future__ import annotations

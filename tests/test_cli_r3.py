@@ -14,6 +14,7 @@ from change_harness.r3_provision import (
     REVIEW_POLICY_FILE,
     SEAT_REGISTRY_FILE,
     STANDING_GRANT_FILE,
+    VERIFICATION_FILE,
 )
 
 SEATS = ["primary_reviewer", "adversarial_reviewer", "contracts_reviewer"]
@@ -113,12 +114,12 @@ class ProvisionCliTests(unittest.TestCase):
         )
         self.assertEqual(
             {item["path"] for item in document["files"]},
-            {REVIEW_POLICY_FILE, SEAT_REGISTRY_FILE, STANDING_GRANT_FILE},
+            {REVIEW_POLICY_FILE, SEAT_REGISTRY_FILE, STANDING_GRANT_FILE, VERIFICATION_FILE},
         )
         self.assertEqual(list(self.root.iterdir()), [])
         self.assertFalse((self.root / "root").exists())
 
-    def test_confirm_writes_the_three_candidate_files(self) -> None:
+    def test_confirm_writes_the_four_candidate_files(self) -> None:
         code, stdout, _stderr = run_cli(self.argv("--confirm"))
 
         self.assertEqual(code, 0)
@@ -128,7 +129,7 @@ class ProvisionCliTests(unittest.TestCase):
         )
         self.assertEqual(
             set(document["written"]),
-            {REVIEW_POLICY_FILE, SEAT_REGISTRY_FILE, STANDING_GRANT_FILE},
+            {REVIEW_POLICY_FILE, SEAT_REGISTRY_FILE, STANDING_GRANT_FILE, VERIFICATION_FILE},
         )
         for relative in document["written"]:
             self.assertTrue((self.root / relative).is_file(), relative)

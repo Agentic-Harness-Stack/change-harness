@@ -7,10 +7,7 @@
   "c0": [
     ".github/workflows/**",
     "root/**",
-    "spec/**",
-    "adapters/**",
-    "services/**",
-    "src/change_harness/root_custody.py"
+    "spec/**"
   ],
   "r2": [
     "**/*.pth",

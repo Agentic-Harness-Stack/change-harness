@@ -114,6 +114,7 @@ class R3PreflightTests(unittest.TestCase):
         )
         write(root / "root" / "lightweight-policy.json", json.dumps({"epoch": 1}))
         write(root / "root" / "trustees.public.pem", "public")
+        write(root / ".github" / "workflows" / "base-ref.yml", "name: base-ref\n")
         return root
 
     def write_verification(self, root: Path, **overrides: object) -> None:
@@ -201,6 +202,128 @@ class R3PreflightTests(unittest.TestCase):
         self.assertEqual(checks["hidden_tests"]["status"], "pass")
         self.assertEqual(checks["hidden_evidence"]["status"], "fail")
 
+    def test_base_ref_hidden_suite_enabled_requires_binding(self) -> None:
+        root = self.make_root()
+        (root / "root" / "hidden-tests.json").unlink()
+        (root / r3.HIDDEN_EVIDENCE_FILE).unlink()
+        self.write_verification(root, hidden_suite="enabled")
+
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(checks["verification"]["status"], "fail")
+        self.assertIn("hidden_suite", checks["verification"]["detail"])
+        self.assertEqual(checks["hidden_tests"]["status"], "fail")
+        self.assertNotEqual(checks["hidden_tests"]["status"], "skip")
+
+    def test_base_ref_hidden_suite_enabled_with_evidence_is_ready(self) -> None:
+        root = self.make_root()
+        self.write_verification(root, hidden_suite="enabled")
+
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertTrue(document["ready"], document["blockers"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "pass")
+
+    def test_base_ref_hidden_suite_enabled_requires_evidence(self) -> None:
+        root = self.make_root()
+        (root / r3.HIDDEN_EVIDENCE_FILE).unlink()
+        self.write_verification(root, hidden_suite="enabled")
+
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "fail")
+
+    def test_base_ref_requires_hidden_suite_value(self) -> None:
+        root = self.make_root()
+        document = dict(VERIFICATION)
+        document.pop("hidden_suite")
+        write(root / "root" / "verification.json", json.dumps(document))
+
+        result = self.preflight(root)
+        check = self.checks(result)["verification"]
+
+        self.assertFalse(result["ready"])
+        self.assertEqual(check["status"], "fail")
+        self.assertIn("hidden_suite", check["detail"])
+
+    def test_base_ref_missing_workflow_blocks(self) -> None:
+        root = self.make_root()
+        self.write_verification(
+            root, workflow=".github/workflows/missing.yml"
+        )
+
+        document = self.preflight(root)
+        check = self.checks(document)["verification"]
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(check["status"], "fail")
+        self.assertIn("workflow", check["detail"])
+        self.assertIn("missing", check["detail"])
+
+    def test_base_ref_workflow_must_be_repo_relative_under_workflows(self) -> None:
+        cases = (
+            "../base-ref.yml",
+            "/home/alice/base-ref.yml",
+            ".github/workflows/../base-ref.yml",
+            "workflows/base-ref.yml",
+            ".github/other/base-ref.yml",
+            "file:///home/alice/base-ref.yml",
+        )
+        for workflow in cases:
+            with self.subTest(workflow=workflow):
+                root = self.make_root()
+                self.write_verification(root, workflow=workflow)
+
+                document = self.preflight(root)
+                check = self.checks(document)["verification"]
+
+                self.assertFalse(document["ready"])
+                self.assertEqual(check["status"], "fail")
+                self.assertIn("workflow", check["detail"])
+                self.assertNotIn(workflow, check["detail"])
+
+    def test_base_ref_trivial_commands_block(self) -> None:
+        cases = ("true", "false", ":", "exit 0", "  exit   0  ")
+        for command in cases:
+            with self.subTest(command=command):
+                root = self.make_root()
+                self.write_verification(root, command=command)
+
+                document = self.preflight(root)
+                check = self.checks(document)["verification"]
+
+                self.assertFalse(document["ready"])
+                self.assertEqual(check["status"], "fail")
+                self.assertIn("command", check["detail"])
+
+    def test_provider_validation_details_do_not_echo_paths_or_secrets(self) -> None:
+        root = self.make_root()
+        secret = "ghp_" + "c" * 36
+        self.write_verification(
+            root,
+            command=secret,
+            workflow=f"/home/alice/{secret}.yml",
+        )
+
+        document = self.preflight(root)
+        rendered = json.dumps(document, sort_keys=True)
+        check = self.checks(document)["verification"]
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(check["status"], "fail")
+        self.assertNotIn(str(root), rendered)
+        self.assertNotIn(secret, rendered)
+        self.assertNotIn("/home/alice", rendered)
+
     def test_hidden_tests_provider_requires_binding_and_evidence(self) -> None:
         root = self.make_root()
         (root / "root" / "hidden-tests.json").unlink()
@@ -258,6 +381,7 @@ class R3PreflightTests(unittest.TestCase):
             ({"command": "REPLACE_WITH pytest"}, "placeholder"),
             ({"workflow": "   "}, "workflow"),
             ({"hidden_suite": "maybe"}, "hidden_suite"),
+            ({"hidden_suite": []}, "hidden_suite"),
         )
         for overrides, expected in cases:
             with self.subTest(overrides=overrides):

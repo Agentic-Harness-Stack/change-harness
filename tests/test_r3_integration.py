@@ -145,6 +145,9 @@ class HiddenEvidencePreflightTests(unittest.TestCase):
         (self.root / "root" / "trustees.public.pem").write_text(
             "public", encoding="utf-8"
         )
+        workflow = self.root / ".github" / "workflows" / "base-ref.yml"
+        workflow.parent.mkdir(parents=True)
+        workflow.write_text("name: base-ref\n", encoding="utf-8")
 
     def preflight(self, root: Path | None = None) -> dict:
         state = Path(tempfile.mkdtemp())
@@ -210,6 +213,75 @@ class HiddenEvidencePreflightTests(unittest.TestCase):
         self.assertEqual(checks["verification"]["status"], "pass")
         self.assertEqual(checks["hidden_tests"]["status"], "pass")
         self.assertEqual(checks["hidden_evidence"]["status"], "pass")
+
+    def test_base_ref_hidden_suite_enabled_requires_binding(self) -> None:
+        (self.root / "root" / "hidden-tests.json").unlink()
+        self.write_provider(hidden_suite="enabled")
+
+        document = self.preflight()
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(checks["verification"]["status"], "fail")
+        self.assertIn("hidden_suite", checks["verification"]["detail"])
+        self.assertEqual(checks["hidden_tests"]["status"], "fail")
+        self.assertNotEqual(checks["hidden_tests"]["status"], "skip")
+
+    def test_base_ref_hidden_suite_enabled_with_evidence_passes(self) -> None:
+        write_json(self.root / "root" / "hidden-evidence-results.json", RESULTS)
+        write_json(
+            self.root / r3.HIDDEN_EVIDENCE_FILE,
+            {
+                "binding": "root/hidden-tests.json",
+                "results": "root/hidden-evidence-results.json",
+                "pinned_digest": pin(),
+            },
+        )
+        self.write_provider(hidden_suite="enabled")
+
+        document = self.preflight()
+        checks = self.checks(document)
+
+        self.assertTrue(document["ready"], document["blockers"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "pass")
+
+    def test_base_ref_missing_workflow_blocks(self) -> None:
+        self.write_provider(workflow=".github/workflows/missing.yml")
+
+        document = self.preflight()
+        check = self.checks(document)["verification"]
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(check["status"], "fail")
+        self.assertIn("workflow", check["detail"])
+
+    def test_base_ref_unsafe_workflow_blocks_without_echoing_it(self) -> None:
+        workflow = f"{self.root}/.github/workflows/base-ref.yml"
+        self.write_provider(workflow=workflow)
+
+        document = self.preflight()
+        rendered = json.dumps(document, sort_keys=True)
+        check = self.checks(document)["verification"]
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(check["status"], "fail")
+        self.assertIn("workflow", check["detail"])
+        self.assertNotIn(workflow, check["detail"])
+        self.assertNotIn(str(self.root), rendered)
+
+    def test_base_ref_trivial_command_blocks(self) -> None:
+        for command in ("true", "false", ":", "exit 0"):
+            with self.subTest(command=command):
+                self.write_provider(command=command)
+
+                document = self.preflight()
+                check = self.checks(document)["verification"]
+
+                self.assertFalse(document["ready"])
+                self.assertEqual(check["status"], "fail")
+                self.assertIn("command", check["detail"])
 
     def test_hidden_tests_provider_still_requires_evidence(self) -> None:
         self.write_provider(provider="hidden-tests")

@@ -137,16 +137,95 @@ class GitHubAdapterTemplateTests(unittest.TestCase):
 
     def test_overlay_takes_tests_and_config_from_base(self) -> None:
         self.assertIn(
-            "for path in tests profiles change-harness.yaml pytest.ini tox.ini conftest.py",
+            "for path in tests profiles change-harness.yaml pytest.ini tox.ini setup.cfg conftest.py",
             self.base,
         )
         self.assertIn('cp -R "base/$path" "head/$path"', self.base)
         self.assertIn('rm -rf "head/$path"', self.base)
 
+    def test_overlay_is_repeated_after_dependency_install(self) -> None:
+        pre = self.base.index("name: Overlay trusted base tests and configuration")
+        install = self.base.index(
+            "name: Install test dependencies from base-owned metadata"
+        )
+        post = self.base.index(
+            "name: Re-overlay trusted base tests and configuration after install"
+        )
+        self.assertLess(pre, install)
+        self.assertLess(install, post)
+        post_step = self.base[post:]
+        self.assertIn(
+            "for path in tests profiles change-harness.yaml pytest.ini tox.ini setup.cfg conftest.py",
+            post_step,
+        )
+        self.assertIn('cp -R "base/$path" "head/$path"', post_step)
+
+    def test_dependencies_install_from_base_metadata_only(self) -> None:
+        self.assertIn('python -m pip install --quiet -e "base[test]"', self.base)
+        self.assertIn('python -m pip install --quiet -e "base[dev]"', self.base)
+        self.assertIn("python -m pip install --quiet -e base", self.base)
+        self.assertIn("-r base/requirements-dev.txt", self.base)
+        self.assertIn("-r base/requirements-test.txt", self.base)
+        self.assertIn("-r base/requirements.txt", self.base)
+        self.assertNotIn('pip install --quiet -e "head', self.base)
+        self.assertNotIn("pip install --quiet -e head", self.base)
+        self.assertNotIn("pip install -e head", self.base)
+
+    def test_head_code_is_reached_through_pythonpath(self) -> None:
+        self.assertIn(
+            "PYTHONPATH: ${{ github.workspace }}/head:${{ github.workspace }}/head/src",
+            self.base,
+        )
+        self.assertIn('PYTHONDONTWRITEBYTECODE: "1"', self.base)
+
+    def test_tests_and_config_are_read_only_before_the_run(self) -> None:
+        self.assertIn("chmod -R a-w head/tests", self.base)
+        self.assertIn("chmod -R a-w head/profiles", self.base)
+        self.assertIn('chmod a-w "$path"', self.base)
+        post = self.base.index(
+            "name: Re-overlay trusted base tests and configuration after install"
+        )
+        chmod = self.base.index("chmod -R a-w head/tests")
+        test = self.base.index("name: Run the trusted test command")
+        self.assertLess(post, chmod)
+        self.assertLess(chmod, test)
+        for path in (
+            "head/change-harness.yaml",
+            "head/pytest.ini",
+            "head/tox.ini",
+            "head/setup.cfg",
+            "head/pyproject.toml",
+            "head/conftest.py",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(path, self.base)
+
+    def test_pytest_addopts_cleared_and_base_config_owns_pytest(self) -> None:
+        self.assertIn('PYTEST_ADDOPTS: ""', self.base)
+        self.assertNotIn("PYTEST_ADDOPTS: ${{", self.base)
+        self.assertIn("[tool.pytest.ini_options]", self.base)
+        self.assertIn("[tool.pytest]", self.base)
+        self.assertIn("[tool:pytest]", self.base)
+        self.assertIn("without_sections", self.base)
+        self.assertIn("section(base_text, header)", self.base)
+        self.assertIn("head/pyproject.toml", self.base)
+        self.assertIn("base/pyproject.toml", self.base)
+
     def test_test_command_input_is_executed_in_the_head(self) -> None:
         self.assertIn("TEST_COMMAND: ${{ inputs.test-command }}", self.base)
         self.assertIn('bash -euo pipefail -c "$TEST_COMMAND"', self.base)
         self.assertIn("working-directory: head", self.base)
+
+    def test_test_command_is_documented_as_trusted_input(self) -> None:
+        block = "\n".join(input_block(self.base, "test-command"))
+        self.assertIn("Trusted base-branch command", block)
+        self.assertIn("never taken from the pull request", block)
+        self.assertIn("trusted input", self.readme.lower())
+
+    def test_summary_escapes_the_test_command(self) -> None:
+        self.assertIn("json.dumps(", self.base)
+        self.assertIn('os.environ["TEST_COMMAND"]', self.base)
+        self.assertNotIn("printf '{\"result\"", self.base)
 
     def test_result_summary_and_artifact_name_are_outputs(self) -> None:
         self.assertIn("value: ${{ jobs.base_ref.outputs.result }}", self.base)
@@ -190,6 +269,7 @@ class GitHubAdapterTemplateTests(unittest.TestCase):
         self.assertIn("not an active workflow", self.readme.lower())
         self.assertIn("advisory", self.readme.lower())
         self.assertIn("not a required check", self.readme.lower())
+        self.assertIn("not a sandbox", self.readme.lower())
 
     def test_readme_covers_trust_and_pptforge_usage(self) -> None:
         for phrase in (
