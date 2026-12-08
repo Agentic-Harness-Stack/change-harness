@@ -10,8 +10,10 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import sysconfig
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1897,6 +1899,41 @@ def _add_ui_parser(sub: argparse._SubParsersAction) -> None:
     )
 
 
+def _add_root_store_arguments(parser: argparse.ArgumentParser) -> None:
+    """Flags shared by the local-custody commands (keygen and sign-doc)."""
+
+    parser.add_argument(
+        "--store",
+        choices=("file", "keychain"),
+        default="file",
+        help="where the root key lives (default: file; keychain needs the optional keyring package)",
+    )
+    parser.add_argument(
+        "--path",
+        type=Path,
+        help="passphrase-encrypted root key file (required with --store file)",
+    )
+    parser.add_argument(
+        "--service",
+        default="change-harness-root-key",
+        help="keychain service name (--store keychain)",
+    )
+    parser.add_argument(
+        "--account",
+        default="default",
+        help="keychain account name (--store keychain)",
+    )
+    parser.add_argument(
+        "--passphrase-env",
+        default="CHANGE_HARNESS_ROOT_PASSPHRASE",
+        metavar="NAME",
+        help=(
+            "environment variable holding the file-store passphrase "
+            "(default: CHANGE_HARNESS_ROOT_PASSPHRASE; never read interactively)"
+        ),
+    )
+
+
 def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
     root = sub.add_parser("root", help="sign or verify a consumer root document")
     root_sub = root.add_subparsers(dest="root_command", required=True)
@@ -1922,6 +1959,51 @@ def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
     root_verify.add_argument("--key-id", action="append", default=[], help="acceptable root key id (repeatable)")
     root_verify.add_argument("--cosign", default="cosign")
     root_verify.add_argument("--json", action="store_true")
+
+    root_keygen = root_sub.add_parser(
+        "keygen",
+        help="generate a local Ed25519 root key and store only its encrypted private half",
+    )
+    _add_root_store_arguments(root_keygen)
+    root_keygen.add_argument(
+        "--force",
+        action="store_true",
+        help="replace an existing root key in the chosen store",
+    )
+    root_sign_doc = root_sub.add_parser(
+        "sign-doc",
+        help="sign a document's canonical bytes with a locally stored root key",
+    )
+    _add_root_store_arguments(root_sign_doc)
+    root_sign_doc.add_argument("--document", required=True, type=Path)
+    root_sign_doc.add_argument(
+        "--out",
+        type=Path,
+        help="write the signature JSON here (atomically); stdout always gets it too",
+    )
+    root_sign_doc.add_argument(
+        "--force",
+        action="store_true",
+        help="replace an existing --out file",
+    )
+    root_verify_doc = root_sub.add_parser(
+        "verify-doc",
+        help="verify a document signature made by sign-doc (0 valid, 1 invalid, 2 usage)",
+    )
+    root_verify_doc.add_argument(
+        "--public-key",
+        required=True,
+        help="base64 Ed25519 public key, or a file containing it (or keygen/sign-doc JSON)",
+    )
+    root_verify_doc.add_argument("--document", required=True, type=Path)
+    root_verify_doc.add_argument(
+        "--signature",
+        required=True,
+        help=(
+            "sign-doc JSON output (a path), a file containing only the base64 "
+            "signature, or the base64 signature itself"
+        ),
+    )
 
     # ADR 0013 §6: the upload half. The approval pair is offered to the verdict
     # workflow through `workflow_dispatch`; the workflow mints the artifact the
@@ -2151,8 +2233,341 @@ def _default_audited_refs() -> frozenset[str]:
     return frozenset(getattr(module, "AUDITED_REUSE_REFS", frozenset()))
 
 
+ROOT_DOCUMENT_SIGNATURE_SCHEMA = "change-harness/root-document-signature/v0.1"
+
+
+def _root_store(args: argparse.Namespace) -> tuple[Any, str]:
+    """Build the custody store named by ``--store`` for a local root key."""
+
+    from . import root_custody
+
+    if args.store == "keychain":
+        return root_custody.KeychainStore(args.service, args.account), "keychain"
+    if args.path is None:
+        raise root_custody.CustodyError("--path is required with --store file")
+    name = args.passphrase_env
+    if not isinstance(name, str) or not name.strip():
+        raise root_custody.CustodyError("--passphrase-env must name an environment variable")
+    passphrase = os.environ.get(name)
+    if not passphrase:
+        raise root_custody.CustodyError(
+            f"passphrase environment variable {name} is not set or empty; "
+            "export it rather than typing the passphrase into the command line"
+        )
+    return root_custody.EncryptedFileStore(args.path, passphrase), "file"
+
+
+def _canonical_document_bytes(data: bytes) -> bytes:
+    """The exact bytes sign-doc and verify-doc both bind a signature to.
+
+    Root documents are JSON objects, and a signature must survive a whitespace
+    or key-order change that leaves the document itself unchanged. Signing the
+    compact, key-sorted serialisation makes that true for both ends because
+    they call this one function.
+    """
+
+    from . import root_sign
+
+    try:
+        parsed = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise root_sign.RootSignError(f"document is not valid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise root_sign.RootSignError("document must be a JSON object")
+    return json.dumps(parsed, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _document_digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _write_atomic_json(
+    target: Path,
+    payload: Mapping[str, Any],
+    *,
+    force: bool,
+    document: Path | None = None,
+) -> None:
+    """Write ``payload`` to ``target`` atomically without following symlinks."""
+
+    from . import root_custody
+
+    try:
+        info = target.lstat()
+    except FileNotFoundError:
+        info = None
+    except OSError:
+        raise root_custody.CustodyError("cannot inspect the signature output path") from None
+    if info is not None:
+        if stat.S_ISLNK(info.st_mode):
+            raise root_custody.CustodyError(
+                "refusing to write the signature through a symlink"
+            )
+        if not stat.S_ISREG(info.st_mode):
+            raise root_custody.CustodyError(
+                "refusing to write the signature to a non-regular file"
+            )
+        if not force:
+            raise root_custody.CustodyError(
+                f"{target} already exists; pass --force to replace it"
+            )
+    if document is not None and target.resolve() == document.resolve():
+        raise root_custody.CustodyError(
+            "refusing to overwrite the document with its signature; choose another --out"
+        )
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    descriptor = -1
+    temporary: str | None = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            descriptor = -1
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+        temporary = None
+    except OSError:
+        raise root_custody.CustodyError(
+            "cannot write the signature file atomically"
+        ) from None
+    finally:
+        if descriptor >= 0:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+
+
+def _resolve_public_key(value: str) -> str:
+    """Accept a literal base64 key, a file holding one, or keygen/sign-doc JSON."""
+
+    from . import root_custody
+
+    candidate = Path(value)
+    try:
+        is_file = candidate.is_file()
+    except OSError:
+        is_file = False
+    if is_file:
+        text = candidate.read_text(encoding="utf-8-sig").strip()
+        if not text:
+            raise root_custody.CustodyError("public key file is empty")
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict):
+            embedded = parsed.get("public_key")
+            if not isinstance(embedded, str) or not embedded.strip():
+                raise root_custody.CustodyError(
+                    "public key JSON does not contain a public_key field"
+                )
+            text = embedded.strip()
+        if "-----BEGIN" in text:
+            raise root_custody.CustodyError(
+                "verify-doc takes a raw base64 Ed25519 public key, not PEM; "
+                "extract the base64 key from the ceremony output"
+            )
+        value = text
+    try:
+        root_custody.key_id_for_public_key(value)
+    except root_custody.CustodyError:
+        if candidate.suffix or os.sep in value:
+            raise root_custody.CustodyError(
+                f"public key file {value} does not exist or is unreadable"
+            ) from None
+        raise
+    return value
+
+
+def _load_signature_file(path: str | Path) -> tuple[str, dict[str, Any] | None]:
+    """Return ``(base64 signature, envelope-or-None)`` from a file or literal."""
+
+    from . import root_sign
+
+    candidate = Path(path)
+    try:
+        is_file = candidate.is_file()
+    except OSError:
+        is_file = False
+    if is_file:
+        text = candidate.read_text(encoding="utf-8-sig").strip()
+    else:
+        text = str(path).strip()
+        # A missing path is an input error, not a malformed signature value.
+        # Ed25519 signatures are 88 base64 characters and never contain a dot.
+        if candidate.suffix or (os.sep in text and len(text) != 88):
+            raise root_sign.RootSignError(f"signature file {text} does not exist")
+    if not text:
+        raise root_sign.RootSignError("signature file is empty")
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return text, None
+    if isinstance(parsed, str):
+        if not parsed.strip():
+            raise root_sign.RootSignError("signature file is empty")
+        return parsed.strip(), None
+    if not isinstance(parsed, dict):
+        raise root_sign.RootSignError(
+            "signature file must contain a JSON object or a base64 signature"
+        )
+    signature = parsed.get("signature")
+    if not isinstance(signature, str) or not signature.strip():
+        raise root_sign.RootSignError("signature file does not contain a signature")
+    return signature.strip(), parsed
+
+
+def _run_root_keygen(args: argparse.Namespace) -> int:
+    from . import root_custody
+
+    try:
+        store, kind = _root_store(args)
+        if store.exists() and not args.force:
+            print(
+                "error: a root key already exists in the chosen store; "
+                "pass --force to replace it",
+                file=sys.stderr,
+            )
+            return 2
+        key = root_custody.generate_root_key()
+        store.save(key)
+    except root_custody.CustodyError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    payload: dict[str, Any] = {
+        "ok": True,
+        "store": kind,
+        "public_key": key.public_key_b64,
+        "key_id": key.key_id,
+        "fingerprint": key.fingerprint,
+    }
+    if kind == "file":
+        payload["path"] = str(args.path)
+    else:
+        payload["service"] = args.service
+        payload["account"] = args.account
+    print(json.dumps(payload, indent=2, sort_keys=True))
+    return 0
+
+
+def _run_root_sign_doc(args: argparse.Namespace) -> int:
+    from . import root_custody, root_sign
+
+    try:
+        store, kind = _root_store(args)
+        key = store.load()
+        data = args.document.read_bytes()
+        payload = _canonical_document_bytes(data)
+        signature = root_custody.sign_payload(key, payload)
+        result: dict[str, Any] = {
+            "schema": ROOT_DOCUMENT_SIGNATURE_SCHEMA,
+            "document": args.document.name,
+            "digest": _document_digest(payload),
+            "signature": signature,
+            "public_key": key.public_key_b64,
+            "key_id": key.key_id,
+            "fingerprint": key.fingerprint,
+            "store": kind,
+        }
+        if args.out is not None:
+            _write_atomic_json(
+                args.out, result, force=args.force, document=args.document
+            )
+    except (root_custody.CustodyError, root_sign.RootSignError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0
+
+
+def _run_root_verify_doc(args: argparse.Namespace) -> int:
+    from . import root_custody, root_sign
+
+    try:
+        public_key = _resolve_public_key(args.public_key)
+        key_id = root_custody.key_id_for_public_key(public_key)
+        data = args.document.read_bytes()
+        payload = _canonical_document_bytes(data)
+        signature, envelope = _load_signature_file(args.signature)
+    except (root_custody.CustodyError, root_sign.RootSignError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    digest = _document_digest(payload)
+    verdict: dict[str, Any] = {
+        "valid": False,
+        "detail": "",
+        "document": str(args.document),
+        "signature": str(args.signature),
+        "digest": digest,
+        "public_key": public_key,
+        "key_id": key_id,
+    }
+    if envelope is not None:
+        claimed_key = envelope.get("public_key")
+        if isinstance(claimed_key, str) and claimed_key.strip():
+            if claimed_key.strip() != public_key:
+                verdict["detail"] = "signature was made by a different public key"
+                print(json.dumps(verdict, indent=2, sort_keys=True))
+                return 1
+        claimed_key_id = envelope.get("key_id")
+        if isinstance(claimed_key_id, str) and claimed_key_id.strip():
+            if claimed_key_id.strip() != key_id:
+                verdict["detail"] = "signature key_id does not match the supplied public key"
+                print(json.dumps(verdict, indent=2, sort_keys=True))
+                return 1
+        claimed_digest = envelope.get("digest")
+        if isinstance(claimed_digest, str) and claimed_digest.strip():
+            if claimed_digest.strip() != digest:
+                verdict["detail"] = (
+                    f"document digest {digest} does not match the signed "
+                    f"{claimed_digest.strip()}"
+                )
+                print(json.dumps(verdict, indent=2, sort_keys=True))
+                return 1
+        claimed_document = envelope.get("document")
+        if isinstance(claimed_document, str) and claimed_document.strip():
+            if claimed_document.strip() != args.document.name:
+                verdict["detail"] = (
+                    "signature names a different document: "
+                    f"{claimed_document.strip()!r} != {args.document.name!r}"
+                )
+                print(json.dumps(verdict, indent=2, sort_keys=True))
+                return 1
+    accepted = root_custody.verify_payload(public_key, payload, signature)
+    verdict["valid"] = accepted
+    verdict["detail"] = (
+        "signature verified and document matches"
+        if accepted
+        else "signature did not verify with the supplied public key"
+    )
+    print(json.dumps(verdict, indent=2, sort_keys=True))
+    return 0 if accepted else 1
+
+
 def _run_root(args: argparse.Namespace) -> int:
     from . import root_sign
+
+    if args.root_command == "keygen":
+        return _run_root_keygen(args)
+
+    if args.root_command == "sign-doc":
+        return _run_root_sign_doc(args)
+
+    if args.root_command == "verify-doc":
+        return _run_root_verify_doc(args)
 
     if args.root_command == "sign":
         try:

@@ -26,11 +26,14 @@ from .hosts import (
     HostAdapter,
     WebhookVerificationError,
 )
+from .settings import ConfigurationError, Settings
+from .webhooks import dispatch_webhook
 
 __version__ = "0.1.0.dev0"
 
 __all__ = [
     "CHECK_NAME",
+    "ConfigurationError",
     "Decision",
     "GerritHostAdapter",
     "GerritWebhookError",
@@ -40,7 +43,9 @@ __all__ = [
     "GitLabWebhookError",
     "HostAdapter",
     "HostEvent",
+    "Settings",
     "WebhookVerificationError",
     "body_digest",
+    "dispatch_webhook",
     "document_digest",
 ]
