@@ -224,6 +224,27 @@ class KeygenTests(RootCustodyCliCase):
         self.assertIn("--force", err)
         self.assertEqual(self.load_stored_key().key_id, first)
 
+    def test_keygen_succeeds_where_fchmod_is_unavailable(self) -> None:
+        # Windows Python has no ``os.fchmod``: the root key file must still be
+        # written. Deleting the attribute (rather than branching on the host
+        # OS) reproduces that environment on any platform, so this test fails
+        # on the old ``os.fchmod(descriptor, 0o600)`` line everywhere, not just
+        # on a Windows runner.
+        self.assertTrue(hasattr(os, "fchmod") or os.name == "nt")
+        real_fchmod = getattr(os, "fchmod", None)
+        if real_fchmod is not None:
+            self.addCleanup(setattr, os, "fchmod", real_fchmod)
+            del os.fchmod
+        try:
+            code, out, err = self.keygen()
+            self.assertEqual(code, 0, err)
+            self.assertTrue(self.key_path.is_file())
+            self.assertEqual(json.loads(out)["store"], "file")
+            self.load_stored_key()
+        finally:
+            if real_fchmod is not None:
+                os.fchmod = real_fchmod
+
     def test_force_replaces_the_existing_key(self) -> None:
         self.assertEqual(self.keygen()[0], 0)
         first = self.load_stored_key().key_id

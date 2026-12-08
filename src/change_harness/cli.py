@@ -2477,7 +2477,8 @@ def _run_root_sign_doc(args: argparse.Namespace) -> int:
         # is exactly what ADR 0006 forbids. `ch root sign` already enforces this;
         # sign-doc reads the same gate so the two cannot drift.
         confirmed = root_sign.operator_confirmed(
-            "Sign this document with the locally stored root key? [y/N] "
+            "Sign this document with the locally stored root key? [y/N] ",
+            out=sys.stderr,
         )
         # The prompt says [y/N]: a n or a bare newline must not sign. Asking and
         # then ignoring the answer is worse than not asking—it looks like a gate
