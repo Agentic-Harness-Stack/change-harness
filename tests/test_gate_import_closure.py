@@ -126,8 +126,13 @@ class GateImportClosureTests(unittest.TestCase):
 
     def test_every_closure_module_is_pinned(self) -> None:
         pins = set(_gate_module().GATE_SCRIPT_FILES)
+        # GATE_SCRIPT_FILES is posix-relative; str(Path.relative_to()) uses the
+        # host separator (\\ on Windows), so normalise before comparing. Without
+        # this the check reports every pinned file as "unpinned" on Windows.
         missing = sorted(
-            str(path.relative_to(REPO)) for path in _closure() if str(path.relative_to(REPO)) not in pins
+            rel
+            for rel in (path.relative_to(REPO).as_posix() for path in _closure())
+            if rel not in pins
         )
         self.assertEqual(missing, [], f"unpinned admission imports: {missing}")
 
