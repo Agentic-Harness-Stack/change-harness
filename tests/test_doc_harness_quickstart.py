@@ -180,11 +180,15 @@ class DocHarnessQuickstartTests(unittest.TestCase):
         )
 
     def test_quickstart_uses_the_documented_commands(self) -> None:
+        # Each string must appear in a runnable command line. The bootstrap is
+        # run through scripts/consumer_init.py; the plan, apply and doctor steps
+        # through `python -m change_harness.cli <command>`, which is the entry
+        # point this file exercised end to end on 2026-12-09.
         for command in (
-            "consumer_init.py --mode shadow --autonomy R0 --profile auto",
+            "consumer_init.py --mode shadow --autonomy R0 --layout lightweight",
             "consumer-apply plan --config change-harness.yaml",
             "consumer-apply apply --config change-harness.yaml",
-            "scripts/doctor.py --repo Agentic-Harness-Stack/doc-harness",
+            "doctor --repo . --environment admission",
             "scripts/shadow_github.py --repo Agentic-Harness-Stack/doc-harness",
             "--mode enforce --autonomy R0",
         ):
