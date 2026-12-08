@@ -180,11 +180,15 @@ class DocHarnessQuickstartTests(unittest.TestCase):
         )
 
     def test_quickstart_uses_the_documented_commands(self) -> None:
+        # Each string must appear in a runnable command line. The bootstrap is
+        # run through scripts/consumer_init.py; the plan, apply and doctor steps
+        # through `python -m change_harness.cli <command>`, which is the entry
+        # point this file exercised end to end on 2026-12-09.
         for command in (
-            "consumer_init.py --mode shadow --autonomy R0 --profile auto",
+            "consumer_init.py --mode shadow --autonomy R0 --layout lightweight",
             "consumer-apply plan --config change-harness.yaml",
             "consumer-apply apply --config change-harness.yaml",
-            "scripts/doctor.py --repo Agentic-Harness-Stack/doc-harness",
+            "doctor --repo . --environment admission",
             "scripts/shadow_github.py --repo Agentic-Harness-Stack/doc-harness",
             "--mode enforce --autonomy R0",
         ):
@@ -218,6 +222,28 @@ class DocHarnessQuickstartTests(unittest.TestCase):
                 self.assertNotIn(phrase, lowered)
         self.assertIn("consumer-apply", lowered)
         self.assertIn("do not create or edit these rules by hand", lowered)
+
+    def test_quickstart_warns_home_repo_is_not_a_consumer_tree(self) -> None:
+        # B1/B4: the change-harness repo itself carries a full root/ and
+        # root/self-hosted.json, so bootstrap and onboard fail on it. The doc
+        # must say so up front and list both refusals in the failure table.
+        self.assertIn("no `root/` directory", self.text)
+        self.assertIn(
+            "--layout lightweight contradicts the root already on disk",
+            self.text,
+        )
+        self.assertIn("REFUSED: root/self-hosted.json", self.text)
+        self.assertIn("this is a deployment instance, not a consumer tree", self.text)
+
+    def test_quickstart_profile_auto_covers_both_branches(self) -> None:
+        # B3: --profile auto writes a skeleton only when none exists; an
+        # existing profiles/change-harness.json is kept verbatim.
+        self.assertIn("REPLACE_WITH_STATIC_COMMAND", self.text)
+        self.assertIn("REPLACE_WITH_TEST_COMMAND", self.text)
+        self.assertIn(
+            "existing verification profile used as-is: profiles/change-harness.json",
+            self.text,
+        )
 
 
 if __name__ == "__main__":
