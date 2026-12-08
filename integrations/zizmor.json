@@ -17,5 +17,5 @@
     "docs/design/oss-integration-backlog.md"
   ],
   "status": "phase-0",
-  "notes": "CI workflow security advisory through zizmor-action; advanced-security disabled, not blocking."
+  "notes": "CI workflow security advisory through the pinned zizmor 1.33.1 binary; SARIF artifact only, not blocking."
 }

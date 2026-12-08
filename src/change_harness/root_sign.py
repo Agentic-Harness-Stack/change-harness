@@ -336,14 +336,46 @@ def verify_root_document(
 
 
 def cosign_signer(cosign: str, key: Path, runner: Callable[..., Any] | None = None) -> Signer:
-    """Sign bytes with cosign ``sign-blob`` and return the raw signature."""
+    """Sign bytes with cosign ``sign-blob`` and return the raw signature.
+
+    The signing config turns off every remote service (fulcio, OIDC, rekor,
+    TSA). Without it cosign wants to reach sigstore, and on the offline machine
+    a root ceremony is supposed to run on, it fails with the sigstore terms of
+    use rather than a network error -- the same flags
+    ``change-harness-enforce.yml`` already passes. A ceremony that needs the
+    network is not an offline ceremony.
+    """
 
     def sign(payload: bytes) -> str:
         run = runner or subprocess.run
         with tempfile.TemporaryDirectory() as tmp:
             payload_path = Path(tmp) / "payload"
             bundle_path = Path(tmp) / "signature.bundle"
+            config_path = Path(tmp) / "signing-config.json"
             payload_path.write_bytes(payload)
+
+            created = run(
+                [
+                    cosign,
+                    "signing-config",
+                    "create",
+                    "--no-default-fulcio",
+                    "--no-default-oidc",
+                    "--no-default-rekor",
+                    "--no-default-tsa",
+                    "--out",
+                    str(config_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if created.returncode != 0 or not config_path.is_file():
+                raise RootSignError(
+                    "cosign signing-config create failed: "
+                    f"{created.stderr.strip()[:500]}"
+                )
+
             completed = run(
                 [
                     cosign,
@@ -351,6 +383,8 @@ def cosign_signer(cosign: str, key: Path, runner: Callable[..., Any] | None = No
                     "--key",
                     str(key),
                     "--yes",
+                    "--signing-config",
+                    str(config_path),
                     "--bundle",
                     str(bundle_path),
                     str(payload_path),

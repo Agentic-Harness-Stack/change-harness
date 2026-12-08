@@ -1034,9 +1034,14 @@ class BootstrapWithoutDocsChainTests(unittest.TestCase):
         self.assertEqual(code, 0)
         failed = [item["name"] for item in result["checks"] if item["status"] == "FAIL"]
         self.assertEqual(failed, [])
-        # bootstrap writes no root/ templates, so template-identity is WARN
-        # here; that is a warning, not a failure, and the layer still passes.
-        self.assertEqual(result["local_status"], "WARN")
+        # bootstrap writes no root/ at all, so there is nothing that could
+        # inherit factory identity: template-identity is PASS and the local
+        # layer passes without a warning the reader cannot act on. (It was
+        # WARN before the empty-root case was split out; a consumer never
+        # receives root/*.example.*, so that WARN was permanent.)
+        template_check = self.check(result, "template-identity")
+        self.assertEqual(template_check["status"], "PASS", template_check["reason"])
+        self.assertEqual(result["local_status"], "PASS")
         self.assertTrue(result["local_ok"])
         self.assertEqual(result["remote_status"], "SKIP")
         self.assertFalse(result["remote_ok"])
@@ -1229,7 +1234,7 @@ class BootstrapRootPointerTests(unittest.TestCase):
         data = self.bootstrap()
         self.assertEqual(data["resolved"]["root"], "create")
         steps = "\n".join(data["next_steps"])
-        self.assertIn("python scripts/init_consumer_root.py --out .", steps)
+        self.assertRegex(steps, r"init_consumer_root\.py --out \.")
         # The scaffold lives in the harness checkout, and bootstrap writes no
         # scripts/ directory, so the step must say where it is run from.
         self.assertIn("from a change-harness checkout", steps)
@@ -1246,7 +1251,7 @@ class BootstrapRootPointerTests(unittest.TestCase):
         """
         data = self.bootstrap()
         self.assertNotIn(
-            "python scripts/init_consumer_root.py --out .", data["next_commands"]
+            "scripts/init_consumer_root.py --out .", data["next_commands"]
         )
         self.assertFalse(any("init_consumer_root" in cmd for cmd in data["next_commands"]))
         for command in data["next_commands"]:
@@ -1342,8 +1347,12 @@ class BootstrapRootPointerTests(unittest.TestCase):
             step for step in data["next_steps"] if "init_consumer_root.py" in step
         )
         self.assertIn(
-            "python scripts/init_consumer_root.py --out . --mode lightweight", step
+            f"init_consumer_root.py --out . --mode lightweight", step
         )
+        # The printed command must name a path the consumer can execute; a
+        # bare `python scripts/...` resolves inside the consumer tree, which
+        # has no scripts/ (measured: Errno 2 on D:\scripts\init_consumer_root.py).
+        self.assertIn(str(consumer_init.HARNESS_REPO_ROOT), step)
         self.assertIn("lightweight-policy.json", step)
 
     def test_existing_lightweight_root_is_named_as_the_lightweight_layout(self) -> None:
@@ -1402,7 +1411,7 @@ class BootstrapRootPointerTests(unittest.TestCase):
         step = next(
             step for step in data["next_steps"] if "init_consumer_root.py" in step
         )
-        self.assertIn("python scripts/init_consumer_root.py --out . ", step)
+        self.assertRegex(step, r"init_consumer_root\.py --out \. ")
         self.assertNotIn("--mode lightweight", step)
         self.assertIn("root/gates.lock", step)
 
@@ -1413,7 +1422,7 @@ class BootstrapRootPointerTests(unittest.TestCase):
             step for step in data["next_steps"] if "init_consumer_root.py" in step
         )
         arguments = (
-            step.split("python scripts/init_consumer_root.py ", 1)[1]
+            step.split("init_consumer_root.py ", 1)[1]
             .split(" (", 1)[0]
             .split()
         )
@@ -1448,7 +1457,7 @@ class BootstrapRootPointerTests(unittest.TestCase):
         data = payload(result)
         self.assertEqual(data["resolved"]["root"], "existing")
         self.assertNotIn(
-            "python scripts/init_consumer_root.py --out .", data["next_commands"]
+            "scripts/init_consumer_root.py --out .", data["next_commands"]
         )
 
 

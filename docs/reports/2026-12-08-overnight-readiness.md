@@ -57,14 +57,14 @@ adopter experience (needs fixes).
 | R0-only preview 的准入/证据/permit/ledger 路径 | 全量测试通过；`docs/operations/pilot.md` |
 | cosign 安全升级 | `v3.1.6`，commit/digest pin；现有 trust-policy bundle 验证通过 |
 | Action SHA pin + 回归 guard | `integration_readiness.py --fail-on-workflow`；4 个 mutable action 已修 |
-| CI 静态/安全审查 | actionlint 1.7.12、gitleaks 8.30.1、zizmor 1.33.1（advisory）、Regal 0.43.0、Conftest 0.71.1 |
+| CI 静态/安全审查 | actionlint 1.7.12、gitleaks 8.30.1、zizmor 1.33.1 binary（advisory）、Regal 0.43.0、Conftest 0.71.1 |
 | SBOM/CVE/许可证 | Syft 1.57.2 + OSV 2.7.1；high/critical gate；SBOM `purl` license policy |
 | OPA shadow | `policy.rego` 50/50 parity；OPA tests 9/9；CI bundle build + bundle parity |
 | `merge_group` exact-tree | new workflow + `scripts/merge_group_check.py`；conflict/stale/tree mismatch fail-closed |
 | 上游更新吸收 | weekly `upstream-watch.yml` + `tools/upstream_watch.py` |
 | 私有仓库 posture | weekly Scorecard 2.6.0，`publish_results: false`，SARIF artifact |
 | Review connector scaffold | OCR advisory connector + JSON/SARIF conformance；不改变 authority |
-| Runner egress audit | harden-runner 2.24.0，audit-only，只记录不阻塞 |
+| Runner egress audit | harden-runner deferred：org Actions allowlist 导致 `ci` startup_failure，PR 未接线 |
 | Test report interop | CTRF 0.3.0 validate + JUnit conversion；JUnit 仍是 gate baseline |
 | Dependency updates | Existing Dependabot weekly config covers pip and GitHub Actions；SHA bumps need version comments/pin review |
 | Transparency clarity | `docs/design/transparency-modes.md` + `tools/verify_sigstore_bundle.py` explicit offline/online; online not enabled |
@@ -91,8 +91,8 @@ still requires root-signed production keys/registry; see §3.
    - 阻塞：没有 root-signed `root/seat-registry.json` 和 per-agent keys；`r1_doctor.py` 会 fail-closed。R1 不能声称可用。
 
 3. **GitHub artifact attestation**
-   - 已接入 `actions/attest-build-provenance` v4.2.2，但由 `vars.ENABLE_ATTESTATIONS` 控制，默认关闭。
-   - 阻塞：当前 private Team 仓库的 artifact attestation 可用性未最终确认；确认后再打开 flag。
+   - 已准备 `actions/attest-build-provenance` v4.2.2 pin/manifest，但 **未接入 PR CI**：private Team 仓库可用性未确认，PR CI 因 `ci` startup failure 已移除该 job。
+   - 状态：P2 deferred；cosign 仍是签名路径。
 
 4. **dependency-review**
    - 当前 org Team + 仓库 `code_security: disabled`；private Team repo 需要 GitHub Code Security。
@@ -174,7 +174,7 @@ Achieved:
 
 - OSS P0 gaps 0; 15 pins; workflow findings 0; `upstream_watch` 0 findings.
 - Clean commit `b90f071` full suite **3439 OK (8 skipped)**; pre-commit tree **3493 OK**; `make promotion-check` EXIT 0.
-- cosign 3.1.6; actionlint/gitleaks/harden-runner; OPA shadow 50/50 + tests 9/9 + bundle build/parity; Regal/Conftest; Syft/OSV SBOM+CVE+license; Scorecard; merge_group exact-tree; CTRF; in-toto Statement CLI; transparency-mode verifier; existing Dependabot config.
+- cosign 3.1.6; actionlint/gitleaks; harden-runner deferred (org Actions allowlist); OPA shadow 50/50 + tests 9/9 + bundle build/parity; Regal/Conftest; Syft/OSV SBOM+CVE+license; Scorecard; merge_group exact-tree; CTRF; in-toto Statement CLI; transparency-mode verifier; existing Dependabot config.
 
 Blocked (no unblocked implementation remains):
 

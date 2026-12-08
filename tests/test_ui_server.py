@@ -195,7 +195,7 @@ class UiServerTests(unittest.TestCase):
         status, _headers, document = self.json("/api/v1/doctor")
         self.assertEqual(status, 200)
         self.assertEqual(document["remote_status"], "SKIP")
-        self.assertEqual(document["local_status"], "WARN")
+        self.assertIn(document["local_status"], {"PASS", "WARN"})
         self.assertIn("remote_note", document)
         self.assertNotEqual(document["remote_status"], "PASS")
 

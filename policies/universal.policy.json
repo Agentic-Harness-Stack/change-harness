@@ -5,6 +5,7 @@
   "default_risk": "C0",
   "c0": [
     "root/**",
+    ".github/**",
     "gate/**",
     "spec/**",
     "src/change_harness/permit.py",

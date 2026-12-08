@@ -17,5 +17,5 @@
     "tools/README.md"
   ],
   "status": "phase-0",
-  "notes": "Feature-flagged GitHub-native SBOM provenance. It is not the admission authority and remains off until private-repo availability is confirmed."
+  "notes": "Deferred: private Team repo artifact-attestation availability and CI startup are not confirmed. The job is not wired in this PR; cosign remains the signing path."
 }

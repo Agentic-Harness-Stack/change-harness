@@ -287,7 +287,12 @@ class OnboardingCliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         # No token: the remote layer is skipped, so nothing is printed as a
         # passed or failed token check, and the run reports the layers.
-        self.assertIn("LAYERS: local=WARN remote=SKIP", out.getvalue())
+        # bootstrap writes no root/, so template-identity no longer WARNs for
+        # an empty root: the local layer passes cleanly. (It read WARN when the
+        # absent-template case could not tell "nothing to check" from "checked
+        # and clean".) The property this test is about -- a usable tree with no
+        # token concludes locally and skips the remote layer -- is unchanged.
+        self.assertIn("LAYERS: local=PASS remote=SKIP", out.getvalue())
         self.assertNotIn("token:", out.getvalue())
         self.assertEqual(snapshot(self.root), before)
 

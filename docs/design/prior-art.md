@@ -106,11 +106,11 @@ PR base `$BASE`, matching trusted_evidence.
 
 | Area | Community prior art | Decision | Acceptance |
 |---|---|---|---|
-| Workflow/CI hardening | actionlint, zizmor, harden-runner | **Adopt now** | every `uses:` is a 40-hex SHA; actionlint/gitleaks pinned; zizmor advisory; harden-runner audit-only |
+| Workflow/CI hardening | actionlint, zizmor, harden-runner | **Adopt now; harden-runner deferred** | every `uses:` is a 40-hex SHA; actionlint/gitleaks pinned; zizmor binary advisory; harden-runner blocked by org Actions allowlist |
 | SBOM | Syft (CycloneDX), cdxgen | **Adopt now** | SBOM is evidence, never authority; one generator per ecosystem |
 | Vulnerability | OSV-Scanner, Grype, Trivy, dependency-review-action | **Adopt now** | Syft 1.57.2 + OSV 2.7.1 wired; high/critical fail. Grype deferred (OSV primary); dependency-review deferred (private Team repo lacks Code Security) |
 | VEX | OpenVEX spec, vexctl | **Adapt** | signed VEX with provenance; no unsigned suppression |
-| Artifact attestations | GitHub `actions/attest-build-provenance`/`actions/attest`, cosign/Sigstore bundle | **Adopt/Adapt** | GitHub-native SBOM attestation is flag-gated (`vars.ENABLE_ATTESTATIONS`) pending private-repo availability; cosign remains provider-neutral/offline. `slsa-github-generator`/`slsa-verifier` are archived |
+| Artifact attestations | GitHub `actions/attest-build-provenance`/`actions/attest`, cosign/Sigstore bundle | **Adopt/Adapt** | GitHub-native SBOM attestation is deferred pending private-repo availability; cosign remains provider-neutral/offline. `slsa-github-generator`/`slsa-verifier` are archived |
 | Transparency | Rekor, timestamp-authority | **Adapt** | online inclusion proof; offline trusted root + timestamp; record the mode |
 | Static analysis / review | Semgrep, CodeQL, SARIF, reviewdog, PR-Agent, Open Code Review | **Adapt advisory** | parse JSON/SARIF; deterministic SAST + LLM review + optional human seat; risk-based quorum; findings are evidence, never approval |
 | Test evidence | JUnit, CTRF | **Adopt JUnit, adapt CTRF** | JUnit baseline; CTRF 0.3.0 validate + JUnit conversion wired; no custom test format |

@@ -131,15 +131,15 @@
       "repo": "actions/attest-build-provenance",
       "category": "provenance",
       "seam": "GitHub native attestation",
-      "decision": "adapt",
-      "priority": "P0",
-      "phase": "M1",
+      "decision": "defer",
+      "priority": "P2",
+      "phase": "post-v0.1",
       "trusted_path": true,
       "pin_required": true,
       "expected_license": "MIT",
       "why": "GitHub-native attestations are the maintained successor to the archived SLSA GitHub generator for Actions artifacts.",
       "exit": "Use for GitHub artifacts; keep cosign/Sigstore bundle for provider-neutral and offline evidence.",
-      "notes": "Feature-flagged in CI (vars.ENABLE_ATTESTATIONS); org plan Team, availability must be confirmed before enabling by default."
+      "notes": "Private Team repo artifact-attestation availability and CI startup are not confirmed; the job was removed from the PR and is deferred until plan validation."
     },
     {
       "id": "github-attest",
@@ -372,14 +372,15 @@
       "repo": "step-security/harden-runner",
       "category": "workflow-security",
       "seam": "runner egress/audit",
-      "decision": "adapt",
-      "priority": "P1",
-      "phase": "M1",
+      "decision": "defer",
+      "priority": "P2",
+      "phase": "post-v0.1",
       "trusted_path": true,
       "pin_required": true,
       "expected_license": "Apache-2.0",
       "why": "Runtime EDR for GitHub runners; detects unexpected egress and process/file activity.",
-      "exit": "Start in audit mode; enforce only after the allowlist is stable."
+      "exit": "Start in audit mode; enforce only after the allowlist is stable.",
+      "notes": "Org Actions allowlist caused ci startup_failure for the third-party harden-runner action; deferred until the action is allowed. The pin/manifest are preparation only."
     },
     {
       "id": "zizmor",

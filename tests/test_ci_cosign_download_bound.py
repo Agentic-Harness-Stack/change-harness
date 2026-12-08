@@ -344,3 +344,31 @@ def _disabled_step_red(text: str) -> int:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ENFORCE = ROOT / ".github" / "workflows" / "change-harness-enforce.yml"
+VERDICT = ROOT / ".github" / "workflows" / "verdict.yml"
+
+
+class EveryCosignDownloadIsBoundedTests(unittest.TestCase):
+    """#571 residual: every Install pinned cosign step, not just ci.yml."""
+
+    def _steps(self, path: pathlib.Path) -> list[str]:
+        text = path.read_text(encoding="utf-8")
+        steps = re.findall(
+            r"- name: Install pinned cosign\s*\n(.*?)(?=\n\s*-\s+(?:name|uses):|\Z)",
+            text,
+            flags=re.DOTALL,
+        )
+        self.assertTrue(steps, f"no Install pinned cosign step in {path}")
+        return steps
+
+    def test_all_workflow_downloads_are_bounded(self) -> None:
+        for path in (CI, ENFORCE, VERDICT):
+            with self.subTest(workflow=path.name):
+                for step in self._steps(path):
+                    command = curl_command(step)
+                    self.assertIsNotNone(_seconds(command, "max-time"), command)
+                    self.assertGreater(_seconds(command, "retry") or 0, 0, command)
+                    self.assertGreater(_seconds(command, "retry-delay") or 0, 0, command)
+                    self.assertLess(worst_case_seconds(command), JOB_BUDGET, command)

@@ -3,7 +3,6 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 CI = REPO / ".github" / "workflows" / "ci.yml"
@@ -29,14 +28,14 @@ class WorkflowSecurityStepsTests(unittest.TestCase):
         )
         self.assertIn("--config .gitleaks.toml", self.ci)
 
-    def test_zizmor_is_advisory_and_version_pinned(self) -> None:
+    def test_zizmor_is_advisory_and_binary_pinned(self) -> None:
+        self.assertIn("zizmor-x86_64-unknown-linux-gnu.tar.gz", self.ci)
         self.assertIn(
-            "zizmorcore/zizmor-action@bd12b495c90993a4301c73398142281a61499af3",
+            "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43",
             self.ci,
         )
-        self.assertIn("version: 1.33.1", self.ci)
-        self.assertIn("advanced-security: false", self.ci)
-        self.assertIn("min-severity: high", self.ci)
+        self.assertIn("--min-severity high", self.ci)
+        self.assertIn("zizmor.sarif", self.ci)
 
     def test_policy_and_supply_chain_checks_are_wired(self) -> None:
         for token in (
@@ -51,32 +50,17 @@ class WorkflowSecurityStepsTests(unittest.TestCase):
 
 
 class AttestationStepTests(unittest.TestCase):
-    def test_attestation_is_main_only_and_pinned(self) -> None:
-        document = yaml.safe_load(CI.read_text(encoding="utf-8"))
-        review = document["jobs"]["review-security"]
-        self.assertNotIn("id-token", review.get("permissions", {}))
-        self.assertNotIn("attestations", review.get("permissions", {}))
-        attest = document["jobs"]["attest-sbom"]
-        self.assertEqual(attest["permissions"]["id-token"], "write")
-        self.assertEqual(attest["permissions"]["attestations"], "write")
-        self.assertIn("github.event_name == 'push'", attest["if"])
-        self.assertIn("review-security", attest["needs"])
+    def test_pr_job_never_gets_attestation_write(self) -> None:
         text = CI.read_text(encoding="utf-8")
-        self.assertIn(
-            "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8",
-            text,
-        )
+        self.assertNotIn("id-token: write", text)
+        self.assertNotIn("attestations: write", text)
+        self.assertNotIn("attest-sbom", text)
 
 
 class HardenRunnerTests(unittest.TestCase):
-    def test_harden_runner_is_pinned_and_audit_only(self) -> None:
+    def test_harden_runner_is_deferred_due_to_org_action_policy(self) -> None:
         text = CI.read_text(encoding="utf-8")
-        self.assertIn(
-            "step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab",
-            text,
-        )
-        self.assertIn("egress-policy: audit", text)
-        self.assertIn("disable-sudo: true", text)
+        self.assertNotIn("step-security/harden-runner", text)
 
 
 if __name__ == "__main__":

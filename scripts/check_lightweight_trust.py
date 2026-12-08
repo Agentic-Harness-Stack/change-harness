@@ -49,7 +49,40 @@ AUDITED_REUSE_REFS = frozenset(
         # consumers extend was introduced, so a consumer pinned here gets the
         # lightweight policy and the establishment path together.
         "3462ecf7c885e8f30d70aded6c70d455ac2ad2e2",
+        # ADR 0033: the first commit carrying the establishment-record path.
+        # A deployment whose root key is gone advances its pin here to reach
+        # ROOT_ESTABLISHMENT_ATTESTED; pinning below it cannot, because the
+        # code that reads a record does not exist there.
+        "260fe9effa16346061df520c8f0eff14bcfc5a04",
     }
+)
+
+# ADR 0033 §1 / §"relationship to ADR 0030": the reviewed establishment-record
+# digests. This is the *single source*: the literal lives in
+# ``src/change_harness/establishment_records.py`` (the module the verifier can
+# import) and is re-exported here by import, never copied. A copy would let the
+# gate and the verifier disagree about which records were reviewed, which is
+# exactly the drift the parity test
+# (``tests/test_establishment_record_parity.py``) exists to prevent.
+_REPO_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_REPO_SRC) not in sys.path:
+    sys.path.insert(0, str(_REPO_SRC))
+
+from change_harness.establishment_records import (  # noqa: E402
+    AUDITED_ESTABLISHMENT_REFS,
+    RECORD_ROOT as ESTABLISHMENT_RECORD_ROOT,
+)
+
+# ADR 0034 §2: the reviewed pin-line record digests. Same single-source rule as
+# the establishment set above: the literal lives in ``src/change_harness/
+# pin_lines.py`` and is re-exported here by import, never copied.
+# ``tests/test_pin_line_parity.py`` asserts the object identity. The shape
+# checks and the refusal for a ``pin_line`` pointer that names an unaudited
+# record live in ``pin_lines`` and are applied in ``evaluate_policy`` below.
+from change_harness import pin_lines as pin_lines_mod  # noqa: E402
+from change_harness.pin_lines import (  # noqa: E402
+    AUDITED_PIN_LINES,
+    PIN_LINE_ROOT as PIN_LINE_RECORD_ROOT,
 )
 
 # The repo every audited commit lives in. ``_is_ancestor`` only runs git when
@@ -359,6 +392,57 @@ def _validate_permit_ttl(document: dict[str, Any]) -> bool:
     return value == MAX_PERMIT_TTL_SECONDS
 
 
+def _validate_pin_line(root: Path, document: dict[str, Any]) -> list[str]:
+    """ADR 0034 §2B: the ``pin_line`` pointer, and the record it names.
+
+    Returns the violations; empty means either no pointer (allowed) or a
+    pointer to an audited, present, well-shaped record. Every failure is a
+    refusal because the pointer is the only after-the-fact evidence that the
+    pin moved by a reviewed value rather than by an owner typing YAML.
+    """
+
+    pointer = document.get("pin_line")
+    if pointer is None:
+        return []
+    if not isinstance(pointer, str) or not pointer:
+        return ["pin_line: the pointer is not a digest string"]
+
+    errors = pin_lines_mod.digest_errors(pointer, AUDITED_PIN_LINES)
+    if errors:
+        return errors
+
+    # The record must be present in the tree the check runs against. The digest
+    # in the pointer is recomputed from the file; a record edited after review
+    # has a different digest and matches nothing.
+    directory = root / PIN_LINE_RECORD_ROOT
+    found: Path | None = None
+    if directory.is_dir():
+        for path in sorted(directory.glob("*" + pin_lines_mod.PIN_LINE_SUFFIX)):
+            try:
+                candidate = pin_lines_mod.sha256_digest(path.read_bytes())
+            except OSError:
+                continue
+            if candidate == pointer:
+                found = path
+                break
+    if found is None:
+        return [
+            "pin_line: the pointer names %s, but no %s/%s matches it in the "
+            "tree under check" % (pointer[:21], PIN_LINE_RECORD_ROOT, "*" + pin_lines_mod.PIN_LINE_SUFFIX)
+        ]
+
+    try:
+        record = json.loads(found.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        record = None
+    slug = found.name[: -len(pin_lines_mod.PIN_LINE_SUFFIX)]
+    # `to` is the *harness* commit, so it is checked against the audited reuse
+    # set (this same module's literal); `establishment_record` against the
+    # establishment set (the default). Confusing the two is exactly the read
+    # that would admit an unaudited `to` under a reviewed record digest.
+    return pin_lines_mod.record_errors(record, slug=slug, audited_refs=AUDITED_REUSE_REFS)
+
+
 def evaluate_policy(
     *,
     root: Path,
@@ -472,6 +556,17 @@ def evaluate_policy(
     checks["external-tests-shape"] = _validate_external_tests(root, document)
     checks["boundary-allowlist-shape"] = _validate_boundary_allowlist(root, document, moment)
     checks["permit-ttl"] = _validate_permit_ttl(document)
+
+    # ADR 0034 §2B: a deployment that used a pin-line record to move its pin
+    # carries ``pin_line: <record digest>`` in its signed lightweight policy.
+    # Every later reader checks it: the pointer must be a well-formed digest of
+    # a record that is in AUDITED_PIN_LINES *and* present in the tree the check
+    # runs against, and that record must itself be well-shaped. A pointer to an
+    # unaudited record is a refusal, not a warning - the move would otherwise be
+    # unverified after the fact. Absence is allowed: a deployment that never
+    # used a pin-line has nothing to show.
+    pin_errors = _validate_pin_line(root, document)
+    checks["pin-line-shape"] = not pin_errors
 
     failed = sorted(name for name, ok in checks.items() if not ok)
     result: dict[str, Any] = {

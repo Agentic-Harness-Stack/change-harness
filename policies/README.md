@@ -40,7 +40,16 @@ under its own root (ADR 0014). See ADR 0024.
 Which name an overlay should `extends`, and how a lowering value is held at the
 floor, is documented for adopters in `../docs/operations/consumer-root.md`
 ("The risk-policy overlay"). The empty-`risk_policy` fallback in the reusable
-workflows still points at this repository's own policy; see #573.
+workflows now fall back to `universal.policy.json`; see #573.
+
+**`.github/**` is C0 in every policy here** (ADR 0034 §4). This repository's own
+`change-harness.policy.json` used to rate `.github/**` at R2; it now carries it
+in `c0`, because a pull request that can edit the pinned `uses:` line chooses
+which code judges it. `tests/test_pin_line_policy.py` walks every
+`policies/*.policy.json` (and every audited `universal.policy.json`) and fails
+if either change-harness workflow ever classifies below C0. An overlay may not
+lower `default_risk` or delete a `c0` entry its base declared - the merge is a
+monotone meet (ADR 0034 §4, closing ADR 0030's known gap).
 
 Profiles in `../profiles/` are **verification** profiles (phases and cadences),
 not path-risk policies. Run the parity corpus with:

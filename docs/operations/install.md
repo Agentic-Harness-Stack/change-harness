@@ -212,6 +212,61 @@ make install INSTALL_ARGS=--no-build-isolation
   `python -m pip show -f change-harness` and confirm the
   `share/change-harness/...` entries. A source checkout still has the
   authoritative files under `policies/`, `profiles/`, and `spec/`.
+## First end-to-end run: an empty repository
+
+Everything below is measured from a clean tree on `main`, in the order a new
+adopter runs it. Commands that need the harness sources say so; nothing here
+needs a GitHub token.
+
+1. **Install and wire the consumer repository.** From the *target* repository
+   root (it only needs `git init` and a remote, no commits):
+
+   ```bash
+   ch bootstrap --ref <audited-commit-sha>
+   ```
+
+   `ch bootstrap` writes the two thin workflow callers, `change-harness.yaml`,
+   the profile skeleton, the policy overlay, and the ownership files. It prints
+   `next_commands` (stage, commit, push) and `next_steps` (what a human still
+   owns). `--ref` is what the callers `uses:`; pin it before enforcing, the
+   default (`main`) is a moving target.
+
+2. **Scaffold the root.** The harness does **not** copy `root/` into the
+   consumer, so this step runs from a change-harness checkout and names the
+   consumer tree as its target:
+
+   ```bash
+   CH=/path/to/change-harness
+   python "$CH/scripts/init_consumer_root.py" --out /path/to/consumer --mode lightweight
+   ```
+
+   This writes `root/trustees.yaml`, `root/apps.yaml`, `root/authority.yaml`,
+   `root/lightweight-policy.json`, and the `.example.*` templates. Every value
+   the adopter must supply is a `REPLACE_WITH_...` marker, on purpose: the
+   scaffold produces no key and no signature.
+
+3. **Ask the doctor what remains.** `doctor` is read-only and works offline;
+   without a token it checks the local tree and reports the remote layer as
+   SKIP, not PASS:
+
+   ```bash
+   PYTHONPATH="$CH/src" python "$CH/scripts/doctor.py" \
+     --repo <owner>/<name> --root-dir /path/to/consumer
+   ```
+
+   On the tree from step 2 the expected result is `RESULT: FAIL` with one
+   line naming exactly what is unfilled — every `REPLACE_WITH_...` above, plus
+   `lightweight-policy.json` digests. That list *is* the remaining work: fill
+   the yaml identities, compute the digests, sign the policy, then re-run the
+   doctor until it passes. The ADR-level choices behind those fields are in
+   [consumer-root.md](consumer-root.md); the enforcement behaviour is in
+   [../design/lightweight-enforce.md](../design/lightweight-enforce.md).
+
+Order matters: run 1, then 2, then 3. `ch bootstrap` deliberately writes no
+`root/`, so a directory where `ch onboard --apply` and the scaffold are merged
+into one step does not exist yet; treating the two as one command leaves the
+tree half-wired.
+
 ## Next
 
 `ch --help` confirms the package works; it does not yet wire anything into a

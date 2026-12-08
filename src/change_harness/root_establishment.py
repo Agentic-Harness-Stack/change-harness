@@ -80,6 +80,13 @@ SURRENDERS_SCHEMA = "change-harness/root-surrenders/v0.1"
 
 #: The only paths an establishment pull request may touch. Anything else is an
 #: ordinary C0 change again and needs an ordinary approval.
+#:
+#: ``.github/**`` is deliberately **not** here and must never be added
+#: (ADR 0034). A pull request that can edit the pinned ``uses:`` line chooses
+#: which code judges it, so widening this set to the workflows is circular: the
+#: bound would be enforced by the old commit, which does not carry the entry.
+#: The pin move is therefore a principal action against a reviewed pin-line
+#: record (:mod:`change_harness.pin_lines`), not an establishment path.
 ESTABLISHMENT_PATHS = frozenset({
     "root/trustees.yaml",
     "root/trustees.public.pem",
@@ -189,6 +196,23 @@ ROOT_NEVER_HELD = "root-never-held"
 #: the permit and `git log root/recovery.json` cannot disagree about which of
 #: the three admissions happened.
 ROOT_NEVER_HELD_KIND = ROOT_NEVER_HELD
+
+#: ADR 0033: the deployment pinned a root that existed and signed once, and the
+#: private half is gone. The record that admits it lives outside this tree - in
+#: this repository's reviewed `establishments/` and in the executing commit's
+#: checkout - so this module can only name the shape.
+#:
+#: Its admission rests on seven facts (R1-R7), and **not one of them is in the
+#: trees**: one installation commit between base and head is a history fact, the
+#: record is a file this module cannot locate, its digest is a reviewed literal,
+#: and the post-adoption ledger is a walk. `classify` has none of those, and
+#: `classify_for_actor` has only the owner gate. So this kind is absent from
+#: ADMITTED, and the only code that can admit it is
+#: `change_harness.verify._attested_admission`, which reads all seven.
+ROOT_ESTABLISHMENT_ATTESTED = "root-establishment-attested"
+
+#: The value `root/recovery.json` carries as ``kind`` for this path.
+ROOT_ESTABLISHMENT_ATTESTED_KIND = ROOT_ESTABLISHMENT_ATTESTED
 
 ADMITTED = frozenset({GENESIS, RECOVERY, NO_OP})
 
@@ -478,9 +502,16 @@ class EstablishmentVerdict(Verdict):
     #: removed from the type, not discouraged in a docstring.
     _seal: object = field(default=None, init=False, repr=False, compare=False)
 
+    #: Set only by :func:`verify._attested_admission`, after R1-R7 passed. Like
+    #: ``keyless_admission``, it is kept out of ``ADMITTED`` so a classifier
+    #: that can see neither the record nor the history cannot admit by naming
+    #: the kind, and it is set only from a conclusion built at the call site
+    #: that read both.
+    attested_admission: bool = False
+
     @property
     def admitted(self) -> bool:
-        if self.keyless_admission:
+        if self.keyless_admission or self.attested_admission:
             return True
         if isinstance(self._seal, _NeverHeldSeal):
             return True
@@ -532,7 +563,8 @@ def classify_for_actor(
                        outgoing_verifier_for=outgoing_verifier_for,
                        incoming_verifier=incoming_verifier,
                        root_evidence=root_evidence)
-    if verdict.kind not in (GENESIS, RETIREMENT_WITHOUT_KEY, ROOT_NEVER_HELD):
+    if verdict.kind not in (GENESIS, RETIREMENT_WITHOUT_KEY, ROOT_NEVER_HELD,
+                            ROOT_ESTABLISHMENT_ATTESTED):
         return EstablishmentVerdict(**verdict.as_kwargs())
 
     if not owner or authority is None:
@@ -594,6 +626,20 @@ def classify_for_actor(
             "verify, not here" % verdict.reason,
             outgoing=verdict.outgoing, incoming=verdict.incoming,
             extra={"never_held": True}, owner=owner, owner_verified=True)
+
+    if verdict.kind == ROOT_ESTABLISHMENT_ATTESTED:
+        # ADR 0033: the same shape of statement one rung further out. The owner
+        # is established (that is the only gate this module can run); the seven
+        # facts that decide the admission - the installation bound, the record,
+        # its reviewed digest, the known_use measurement, the ledger walk and
+        # the stray signatures - are all outside this module. So this is a
+        # name, and ``owner_verified`` says the one fact that *was* checked.
+        return EstablishmentVerdict(
+            ROOT_ESTABLISHMENT_ATTESTED,
+            "%s; R1-R7 are decided in verify, which reads the record and the "
+            "history, not here" % verdict.reason,
+            outgoing=verdict.outgoing, incoming=verdict.incoming,
+            extra={"attested": True}, owner=owner, owner_verified=True)
 
     return EstablishmentVerdict(
         verdict.kind, verdict.reason, outgoing=verdict.outgoing,
@@ -1033,6 +1079,13 @@ def _stray_recovery_signature(base: Path, head: Path, changed: set[str]) -> str 
             return None
         return ("%s is present on a change that declares the pinned key was "
                 "never held, so there was never a key to sign it" % RECOVERY_SIGNATURE)
+    if RECOVERY_SIGNATURE in changed and _declared_kind(head) == ROOT_ESTABLISHMENT_ATTESTED_KIND:
+        # ADR 0033: a staged signature under the outgoing key is not compatible
+        # with "the outgoing key is lost". The record names what the key signed;
+        # a new signature is not one of those names, and the walk cannot see it.
+        return ("%s is present on a change that declares the outgoing key is "
+                "lost, so a fresh signature by it is not evidence of retirement"
+                % RECOVERY_SIGNATURE)
     if RECOVERY_SIGNATURE in changed and _read_json(head / "root" / "recovery.json") is None:
         # Nothing is retiring, and nothing is declared. A signature with no
         # commitment is a pre-staged credential; refusing now keeps it from
@@ -1069,6 +1122,12 @@ def _declares_retirement(base: Path, head: Path) -> bool:
     return head_fp is not None and head_fp != base_fp
 
 
+def _declared_kind_is_attested(tree: Path) -> bool:
+    """Does this tree declare ``kind: root-establishment-attested``?"""
+
+    return _declared_kind(tree) == ROOT_ESTABLISHMENT_ATTESTED_KIND
+
+
 def _anchor_policy(tree: Path) -> Path:
     """The policy file that pins the root, whichever layout the tree uses."""
 
@@ -1095,6 +1154,7 @@ def _outgoing_key_error(
     *,
     verifier_supplied: bool,
     declares_never_held: bool = False,
+    declares_no_outgoing_key: bool = False,
 ) -> str | None:
     """Why ``outgoing_key`` is not the key ``base`` pins, or ``None``.
 
@@ -1125,11 +1185,11 @@ def _outgoing_key_error(
 
     if outgoing_key is None:
         # ADR 0029: a change that declares the pinned key was never held has no
-        # outgoing key to supply, by construction. Requiring one here would
-        # refuse that path for the exact reason it exists (the key is gone), so
-        # the absence is only harmless when the change says so. Any other change
-        # that supplies a verifier still has to name the key it is bound to.
-        if declares_never_held:
+        # outgoing key to supply, by construction. ADR 0033's attested path is
+        # the same absence for a different reason: the key existed and is gone.
+        # Both are only harmless when the change says so; anything else that
+        # supplies a verifier still has to name the key it is bound to.
+        if declares_never_held or declares_no_outgoing_key:
             return None
         if not verifier_supplied:
             return None
@@ -1305,6 +1365,19 @@ def classify(
     if problem:
         return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
 
+    # ADR 0033, before the compromised branch: a record outside the tree admits
+    # this change. The trees are checked exactly as for the keyless path - the
+    # incoming policy sealed and verified by the incoming key, the pin moved,
+    # the declaration naming both anchors - and the result is a *name*. The
+    # record, its digest, the installation bound and the ledger are decided in
+    # verify, which is the only place that can read them.
+    if declaration.get("kind") == ROOT_ESTABLISHMENT_ATTESTED_KIND:
+        return _attested_verdict(
+            head, declaration,
+            base_fp=base_fp, head_fp=head_fp,
+            incoming_verifier=incoming_verifier,
+        )
+
     # ADR 0029: the deployment declares the root it pins was never held. This is
     # evaluated before the recovery checks because the shape is the opposite of
     # a recovery's: there is no outgoing signature to find, and the incoming key
@@ -1365,7 +1438,12 @@ def classify(
         base, base_fp, outgoing_key,
         verifier_supplied=outgoing_verifier_for is not None,
         declares_never_held=(
-            (declaration or {}).get("kind") == ROOT_NEVER_HELD_KIND))
+            (declaration or {}).get("kind") == ROOT_NEVER_HELD_KIND),
+        # ADR 0033: this path also has no outgoing key by construction, and the
+        # function it is handed for the seal check answers ``None`` on every
+        # call. That is a statement about the missing key, not a wiring fault.
+        declares_no_outgoing_key=(
+            (declaration or {}).get("kind") == ROOT_ESTABLISHMENT_ATTESTED_KIND))
     if pinned_key:
         return Verdict(TAMPERING, pinned_key, outgoing=base_fp, incoming=head_fp)
     base_key_path = base / "root" / "trustees.public.pem"
@@ -1559,6 +1637,64 @@ def _never_held_surrender_error(head: Path, base_fp: str) -> str | None:
     return None
 
 
+def _attested_verdict(
+    head: Path,
+    declaration: dict[str, Any],
+    *,
+    base_fp: str,
+    head_fp: str,
+    incoming_verifier: Callable[[Path], Callable[[bytes, str], bool] | None] | None,
+) -> Verdict:
+    """ADR 0033's *tree-visible* conditions for a ``root-establishment-attested``
+    change.
+
+    Only what the two trees show: the incoming policy names the incoming
+    trustees and is sealed by the *incoming* key, and the declaration's
+    ``known_use`` pointer is present in the shape R2 compares. R1's
+    one-installation bound, R2's digest measurement, R3's record, R4's reviewed
+    digest, R5's ledger walk, R6's stray signatures and R7's authority are all
+    decided in :func:`change_harness.verify._attested_admission`.
+
+    Nothing here admits. The returned verdict is named
+    ``ROOT_ESTABLISHMENT_ATTESTED`` and is absent from ``ADMITTED`` by
+    construction, so a caller that stops here has a name and no admission -
+    which is the property ADR 0033 requires of ``classify``.
+    """
+
+    if not isinstance(declaration.get("known_use"), dict):
+        return Verdict(
+            TAMPERING,
+            "root/recovery.json declares %s but carries no known_use pointer to "
+            "the record that admits it" % ROOT_ESTABLISHMENT_ATTESTED_KIND,
+            outgoing=base_fp, incoming=head_fp)
+
+    new_fp, _, new_sealed = anchor_of(head)
+    if not new_sealed:
+        return Verdict(TAMPERING, "the installed policy is not sealed",
+                       outgoing=base_fp, incoming=head_fp)
+    if new_fp != head_fp:
+        return Verdict(TAMPERING,
+                       "the policy names %s while trustees.yaml names %s"
+                       % (str(new_fp)[:17], head_fp[:17]),
+                       outgoing=base_fp, incoming=head_fp)
+
+    problem = _consistency_error(
+        head, head_fp,
+        require_seal=True,
+        verify_seal=True,
+        trusted_key=head / "root" / "trustees.public.pem",
+        verifier_for=incoming_verifier)
+    if problem:
+        return Verdict(TAMPERING, problem, outgoing=base_fp, incoming=head_fp)
+
+    return Verdict(
+        ROOT_ESTABLISHMENT_ATTESTED,
+        "the trees are shaped like an establishment from an external record; "
+        "R1-R7 are decided in verify, which reads the record and the history",
+        outgoing=base_fp, incoming=head_fp,
+        extra={"attested": True})
+
+
 def _never_held_verdict(
     base: Path,
     head: Path,
@@ -1699,9 +1835,11 @@ def _declaration_error(
 
     if declaration.get("schema") != RECOVERY_SCHEMA:
         return "root/recovery.json has the wrong schema: %r" % declaration.get("schema")
-    if declaration.get("kind") not in ("lost-key", "compromised", ROOT_NEVER_HELD_KIND):
-        return ("root/recovery.json kind must be lost-key, compromised or %s"
-                % ROOT_NEVER_HELD_KIND)
+    if declaration.get("kind") not in (
+            "lost-key", "compromised", ROOT_NEVER_HELD_KIND,
+            ROOT_ESTABLISHMENT_ATTESTED_KIND):
+        return ("root/recovery.json kind must be lost-key, compromised, %s or %s"
+                % (ROOT_NEVER_HELD_KIND, ROOT_ESTABLISHMENT_ATTESTED_KIND))
 
     outgoing = declaration.get("outgoing")
     incoming = declaration.get("incoming")
@@ -1718,6 +1856,25 @@ def _declaration_error(
                 % (str(declared_in)[:17], head_fp[:17]))
     if declared_out == declared_in:
         return "root/recovery.json installs the key it retires"
+    # ADR 0033: an attested establishment names its use in `known_use` and has
+    # no `reason` or `last_seen_ref` of its own - those live in the record that
+    # admits it, outside this tree. Requiring them here would either be
+    # satisfied by text the pull request made up (a reason is not evidence), or
+    # refuse the path for the shape it is supposed to have.
+    if declaration.get("kind") == ROOT_ESTABLISHMENT_ATTESTED_KIND:
+        use = declaration.get("known_use")
+        if not isinstance(use, dict):
+            return "root/recovery.json must carry a known_use pointer for %s" % (
+                ROOT_ESTABLISHMENT_ATTESTED_KIND,)
+        if not isinstance(use.get("artifact"), str) or not use.get("artifact"):
+            return "root/recovery.json known_use names no artifact"
+        if not isinstance(use.get("policy_sha"), str) or not use.get("policy_sha"):
+            return "root/recovery.json known_use names no policy_sha"
+        # The record that admits this change carries the operator's full
+        # statement (`claim.outgoing.known_use`). What the change carries is a
+        # pointer to it; a `reason` here would be text the pull request wrote
+        # about itself, which ADR 0033 §"why not in the pull request" refuses.
+        return None
     if not outgoing.get("last_seen_ref"):
         return "root/recovery.json names no outgoing.last_seen_ref"
     if not declaration.get("reason"):

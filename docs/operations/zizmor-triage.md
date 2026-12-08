@@ -1,7 +1,7 @@
 # Zizmor triage (2026-12-08)
 
-- Tool: zizmor 1.33.1 (pinned in CI via `zizmor-action@bd12b495...`)
-- Mode: offline, regular persona, `--min-severity high`
+- Tool: zizmor 1.33.1 (pinned binary download in CI; the third-party Action is not used because the org Actions allowlist caused `ci` startup_failure)
+- Mode: offline, pinned binary, `--min-severity high`; SARIF artifact only
 - Result: **29 high findings**; CI keeps zizmor **advisory** (`advanced-security: false`).
 
 ## Findings by class

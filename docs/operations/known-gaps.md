@@ -167,6 +167,16 @@ step, or a check that fails the job when the interpreter is below 3.11 — or
 record 3.11 as a supported minimum somewhere a reader of the workflows will see
 it. Today it is recorded nowhere.
 
+**Partially resolved (2026-12-08), PR #651:** `ci.yml`'s `ledger-integrity` was
+the last job running the package from source with no provisioned interpreter.
+It now gets the hosted-only `setup-python` step its siblings already carry, plus
+an explicit assertion that the interpreter is 3.11 or newer, so a pass below the
+floor fails with the version named instead of inside an import. The assertion
+was proved able to go red (threshold forced to 3.99 -> exit 1 with a readable
+message). The reading half was already done: `README.md` says `Requires Python
+3.12+` and carries a 3.12 badge, so "recorded nowhere" above was out of date.
+What remains open is 3.10 support, which is the 50 imports, not this page.
+
 Note that adding `setup-python` to every job would not make the package run on
 3.10. It would only make the failure arrive at a point where someone can read
 it. If 3.10 support is ever wanted, the 50 imports are the work.

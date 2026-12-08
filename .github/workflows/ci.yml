@@ -112,6 +112,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+      # Hosted-only: same AnolisOS 8.8 3.12 gap as consumer-smoke. Self-hosted
+      # uses the runner's python3.
+      #
+      # This job ran without a provisioned interpreter until now, and passed
+      # only because both runner kinds happen to ship one newer than the floor.
+      # `scripts/check_ledger.py` imports `change_harness.ledger`, which uses
+      # `datetime.UTC` (3.11+), so an older host would fail at import, before
+      # any ledger was read -- see docs/operations/known-gaps.md #4.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        if: vars.CI_RUNNER_LABELS == ''
+        with:
+          python-version: "3.12"
+      # Make the floor an assertion rather than an observation about the host:
+      # a pass below 3.11 means the machine, not the configuration, was enough.
+      #
+      # Two numbers, on purpose. `pyproject.toml` says `>=3.12` and governs
+      # installation; 3.11 is the floor for running from source, because the
+      # code uses `datetime.UTC`. This job runs from source via PYTHONPATH, so
+      # the assertion below checks 3.11 -- the weaker of the two -- and the
+      # hosted runner is pinned to 3.12 above. known-gaps.md #4 has the detail.
+      - name: Interpreter meets the package floor (3.11+)
+        run: |
+          python3 --version
+          python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "change-harness needs Python 3.11+; this host has %d.%d" % sys.version_info[:2])'
       # The three network reads below are gate *inputs*, not verdicts. When the
       # runner loses github.com mid-connection the checker still passes on the
       # same files (verified locally), so a bare `git fetch` turned runner
@@ -265,23 +289,19 @@ jobs:
         run: make promotion-check
 
   review-security:
+    timeout-minutes: 20
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     permissions:
       contents: read
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Harden runner (audit)
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab
-        with:
-          egress-policy: audit
-          disable-sudo: true
       - name: Workflow pin readiness
         run: python3 tools/integration_readiness.py --root . --fail-on-workflow
       - name: actionlint
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/actionlint.tar.gz" \
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/actionlint.tar.gz" \
             https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
@@ -289,18 +309,25 @@ jobs:
           # context properties; ignore only that known schema lag.
           "$RUNNER_TEMP/actionlint" -no-color -shellcheck= \
             -ignore 'property "workflow_(sha|repository)" is not defined'
-      - name: zizmor (advisory)
-        uses: zizmorcore/zizmor-action@bd12b495c90993a4301c73398142281a61499af3
+      - name: zizmor (advisory, binary)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/zizmor.tar.gz" \
+            https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
+          echo "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  $RUNNER_TEMP/zizmor.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/zizmor.tar.gz" -C "$RUNNER_TEMP" zizmor
+          "$RUNNER_TEMP/zizmor" --min-severity high --format sarif . > "$RUNNER_TEMP/zizmor.sarif" || true
+          "$RUNNER_TEMP/zizmor" --min-severity high --format plain . || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
         with:
-          advanced-security: false
-          online-audits: false
-          version: 1.33.1
-          min-severity: high
-          annotations: false
+          name: zizmor-sarif
+          path: ${{ runner.temp }}/zizmor.sarif
       - name: gitleaks
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
             https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
@@ -308,7 +335,7 @@ jobs:
       - name: OPA shadow parity
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/opa" \
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/opa" \
             https://github.com/open-policy-agent/opa/releases/download/v1.23.0/opa_linux_amd64_static
           echo "5a3fe2aee94c370a5cdf59acca2101e2a48ae17d2cf911d45f0af6cdd3fe4e6a  $RUNNER_TEMP/opa" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/opa"
@@ -325,7 +352,7 @@ jobs:
       - name: Regal policy lint
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/regal" \
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/regal" \
             https://github.com/open-policy-agent/regal/releases/download/v0.43.0/regal_Linux_x86_64
           echo "5e7d030064e307d54e6ffa3d85b8d9052d3d40b7afa10262c86c886f8a76559d  $RUNNER_TEMP/regal" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/regal"
@@ -333,7 +360,7 @@ jobs:
       - name: Conftest policy smoke
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/conftest.tar.gz" \
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/conftest.tar.gz" \
             https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz
           echo "c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985  $RUNNER_TEMP/conftest.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/conftest.tar.gz" -C "$RUNNER_TEMP" conftest
@@ -345,11 +372,11 @@ jobs:
       - name: SBOM and high/critical CVE audit
         run: |
           set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/syft.tar.gz" \
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/syft.tar.gz" \
             https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
           echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  $RUNNER_TEMP/syft.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP" syft
-          curl -fsSL -o "$RUNNER_TEMP/osv-scanner" \
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/osv-scanner" \
             https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
           echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/osv-scanner"
@@ -366,23 +393,3 @@ jobs:
         with:
           name: supply-chain
           path: ${{ runner.temp }}/supply-chain
-
-  attest-sbom:
-    # Main-only: PR jobs must never receive OIDC/attestation write while they
-    # execute checked-out PR code.
-    if: vars.ENABLE_ATTESTATIONS == 'true' && github.event_name == 'push'
-    needs: review-security
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: supply-chain
-          path: ${{ runner.temp }}/supply-chain
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
-        with:
-          subject-path: "${{ runner.temp }}/supply-chain/sbom.cdx.json"
-
