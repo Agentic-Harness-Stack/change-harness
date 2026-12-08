@@ -541,9 +541,12 @@ jobs:
           # same fact: a force-push between the two reads would attest one head
           # and merge another. One read, one subject.
           SUBJECT_HEAD="$PR_HEAD_SHA"
-          SUBJECT_BASE=$(gh api "repos/$GITHUB_REPOSITORY/commits/${SUBJECT_HEAD}^" --jq .sha 2>/dev/null || true)
+          # Admission inputs and trusted_evidence must use the same subject
+          # base: the PR base, not the head's first parent. A multi-commit PR
+          # whose parent is not the base would otherwise fail closed.
+          SUBJECT_BASE="$BASE"
           if [ -z "$SUBJECT_BASE" ]; then
-            echo "cannot resolve the merge base parent for ${SUBJECT_HEAD}; refusing" >&2
+            echo "cannot resolve the PR base for ${SUBJECT_HEAD}; refusing" >&2
             exit 1
           fi
           QUORUM_ARGS=()

@@ -38,13 +38,14 @@ adopter experience (needs fixes).
 - `merge_group_check.py` prefers `git merge-tree --write-tree` (ort semantics)
   with the old read-tree path only as a fallback.
 - cosign manifest/runbook and upstream-watch failure behavior are aligned.
+- admission inputs now use the PR base (`$BASE`), matching trusted_evidence;
+  the old `HEAD^` binding could fail normal multi-commit PRs.
 
 **Still open (must-fix before promotion)**
 
 - Gate classification still puts `.github/**`, `scripts/**`, `policies/**` in R2
   while the design says C0; this invalidates the pinned-gate claim.
-- Admission inputs bind `HEAD^` while verification expects the PR base; normal
-  multi-commit PRs can fail closed on the R1 path.
+- Admission base is fixed in the working tree; still needs CI/canary proof.
 - README/pilot/adopter path needs product fixes; counts/claims must be updated.
 - Pin commit/digest verification remains manual; `gates.lock.gate.commit` is
   stale; `integration_readiness` treats a textual repo match as pinned.

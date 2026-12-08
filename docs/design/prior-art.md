@@ -98,9 +98,9 @@ JUnit/CTRF parsing, `merge_group` exact-tree workflow, OPA shadow + bundle
 build/parity, SBOM/CVE/license audit, Scorecard, and weekly upstream-watch exist.
 OPA is **still not** the authority, SLSA provenance is **not** mapped, online
 Sigstore transparency is **off** (`--insecure-ignore-tlog=true`), and TUF/SPIFFE
-are **design only**. Gate classification (`.github/**`/`scripts/**`/`policies/**`
-as R2 while the design says C0) and the admission `HEAD^`/base mismatch remain
-open must-fix items.
+are **design only**. Gate classification (`.github/**`/`scripts/**`/`policies/**` as R2 while
+the design says C0) remains an open must-fix; the admission base now uses the
+PR base `$BASE`, matching trusted_evidence.
 
 ### Additional adopt/adapt decisions
 

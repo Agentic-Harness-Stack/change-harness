@@ -220,8 +220,8 @@ class ResolveStepTests(unittest.TestCase):
         The privileged job is boundary-checked not to read base/head out of the
         workflow_run payload. The head is the `PR_HEAD_SHA` that "Resolve PR
         authorization" read from `/pulls/<n>` and cross-checked against the
-        evidence; the base is that head's parent, which is the commit the run
-        was dispatched against. Neither is taken from the event.
+        evidence; the base is the PR base (`$BASE`) that trusted_evidence also
+        verifies. Neither is taken from the event.
         """
 
         for name, source in workflows():
@@ -231,10 +231,7 @@ class ResolveStepTests(unittest.TestCase):
             )
             with self.subTest(workflow=name):
                 self.assertIn('SUBJECT_HEAD="$PR_HEAD_SHA"', code)
-                self.assertIn(
-                    'SUBJECT_BASE=$(gh api "repos/$GITHUB_REPOSITORY/commits/${SUBJECT_HEAD}^"',
-                    code,
-                )
+                self.assertIn('SUBJECT_BASE="$BASE"', code)
                 self.assertNotIn("workflow_run.pull_requests[0].head.sha", code)
                 self.assertNotIn("workflow_run.pull_requests[0].base.sha", code)
                 self.assertIn("refusing to invent a quorum size", code)
