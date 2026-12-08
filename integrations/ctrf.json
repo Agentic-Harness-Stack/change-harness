@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "ctrf",
+  "upstream": {
+    "repo": "ctrf-io/ctrf",
+    "pin": "ctrf-spec",
+    "license": "MIT",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": "tools/ctrf_report.py",
+  "tool": null,
+  "conformance": "tests/test_ctrf_report.py",
+  "examples": null,
+  "docs": [
+    "tools/README.md",
+    "docs/design/oss-integration-backlog.md"
+  ],
+  "status": "active",
+  "notes": "Format helper only: validate CTRF and convert JUnit XML. JUnit remains the gate's test-evidence baseline."
+}

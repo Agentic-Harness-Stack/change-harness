@@ -26,7 +26,7 @@ STEP_NAME = "Install pinned cosign"
 JOB_BUDGET = 20 * 60  # ci.yml `timeout-minutes: 20`
 COMMAND_CEILING = 180  # a max-time above this cannot leave room for the rehearsal
 
-CHECKSUM = "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa"
+CHECKSUM = "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
 ASSET = "cosign-linux-amd64"
 
 

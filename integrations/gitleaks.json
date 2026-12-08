@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "gitleaks",
+  "upstream": {
+    "repo": "gitleaks/gitleaks",
+    "pin": "gitleaks-gitleaks",
+    "license": "MIT",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": ".github/workflows/ci.yml",
+  "tool": null,
+  "conformance": "tests/test_workflow_security_steps.py",
+  "examples": null,
+  "docs": [
+    "tools/README.md",
+    "docs/design/oss-integration-backlog.md"
+  ],
+  "status": "active",
+  "notes": "CI secret scan; review evidence only."
+}

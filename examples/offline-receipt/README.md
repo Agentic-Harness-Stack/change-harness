@@ -6,7 +6,7 @@ over it, two cosign signature bundles and their public keys — plus
 GitHub App, a root key, or the transparency log.
 
 You need a checkout of this repository and **cosign v3** (this repository pins
-v3.1.4; a cosign v2 verifier cannot check a v3-signed bundle — see
+v3.1.6; a cosign v2 verifier cannot check a v3-signed bundle — see
 [Compatibility](#compatibility)). Run the commands below from this directory
 with the CLI on your `PATH` (`pip install .`), or prefix each with
 `PYTHONPATH=../../src python3 -m change_harness.cli`.
@@ -130,11 +130,11 @@ producer end to end.
 
 ## Compatibility
 
-* Signed with cosign v3.1.4 (the version this repository pins). A v3-signed
-  bundle fails under a cosign v2 verifier (`ecdsa: Invalid IEEE_P1363 encoded
-  bytes`); a v2-signed bundle verifies under v3. The producer detects which
-  signing flow the installed cosign supports (`signing-config` on v3,
-  `--tlog-upload=false` on v2).
+* This checked-in receipt was signed with cosign v3.1.4; the current repository
+  pin is v3.1.6. A v3-signed bundle fails under a cosign v2 verifier
+  (`ecdsa: Invalid IEEE_P1363 encoded bytes`); a v2-signed bundle verifies under
+  v3. The producer detects which signing flow the installed cosign supports
+  (`signing-config` on v3, `--tlog-upload=false` on v2).
 * Without a cosign binary, `ch verify` fails with `cosign is not available`,
   and `make_demo.py` exits 1 before writing anything.
 

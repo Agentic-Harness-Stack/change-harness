@@ -70,13 +70,26 @@ never satisfy an active pin.
 
 | Upstream | Seam | Channel | Version | Notes |
 |---|---|---|---|---|
-| `sigstore-cosign` | DSSE/bundle verification | `canary` | `3.1.4` | Release tag and linux-amd64 SHA-256 verified in `.github/workflows/verdict.yml`. The git commit for `v3.1.4` is not recorded in this repository, so the pin is explicitly non-production. Fill `commit` from an independently verified tag before promoting it. |
+| `sigstore-cosign` | DSSE/bundle verification | `production` | `3.1.6` | Release tag, verified tag commit, and linux-amd64 SHA-256 are pinned. `v3.1.6` fixes GHSA-m887-h3mp-ww97, GHSA-vv3j-mww7-7h5p, GHSA-2x42-5f92-cm4x, GHSA-8984-84r5-8mvx; `v3.1.4` was affected (<=3.1.5). |
 | `github-rest-api` | Merge/check API version | `production` | `2022-11-28` | Date-based `X-GitHub-Api-Version` sent by `scripts/bootstrap.py`. API versions are immutable identifiers, so `kind: api` applies. |
+| `open-policy-agent-opa` | Policy-engine shadow | `experimental` | `1.23.0` | Shadow only: `tools/opa_shadow.py` runs the parity corpus. The Python classifier remains the authority; promote only with a signed bundle, rollback, and the authority switch. |
+| `anchore-syft` | SBOM generation | `experimental` | `1.57.2` | Evidence only: `tools/supply_chain_audit.py` writes a CycloneDX SBOM in CI. |
+| `google-osv-scanner` | Vulnerability scan | `experimental` | `2.7.1` | Evidence only: consumes the Syft SBOM and gates high/critical CVEs in CI. |
+| `open-policy-agent-conftest` | Policy test harness | `experimental` | `0.71.1` | CI smoke: C0 fixture must deny, R0 fixture must pass. |
+| `in-toto-statement` | Statement format | `experimental` | `3.1.0` | Format reference; the in-tree wrapper remains our code. |
+| `in-toto-attestation` | Predicate format | `experimental` | `1.2.0` | Format reference; the in-tree wrapper remains our code. |
+| `rhysd-actionlint` | Workflow lint | `experimental` | `1.7.12` | CI review-security only. |
+| `gitleaks-gitleaks` | Secret scan | `experimental` | `8.30.1` | CI review-security only. |
+| `zizmorcore-zizmor` | Workflow security | `experimental` | `1.33.1` | CI advisory via zizmor-action. |
+| `github-attest-build-provenance` | GitHub-native attestation | `experimental` | `4.2.2` | Flag-gated SBOM provenance (`vars.ENABLE_ATTESTATIONS`); not the admission authority. |
+| `ossf-scorecard-action` | Supply-chain posture | `experimental` | `2.6.0` | Weekly private-repo SARIF artifact; `publish_results: false`, not an authority. |
+| `step-security-harden-runner` | Runner egress audit | `experimental` | `2.24.0` | `review-security` audit mode only; not an authority. |
+| `ctrf-spec` | Test report format | `experimental` | `0.3.0` | Format helper: validate CTRF and convert JUnit XML; not a gate authority. |
 
 Unused upstreams from the earlier draft (`gh-aw`, `in-toto/attestation`,
-`open-policy-agent/opa`, `github/docs` merge queue) are not v0.1 pins. Add them
-with real provenance only when the corresponding seam is actually wired; do not
-re-add a `pending` placeholder.
+`github/docs` merge queue) are not v0.1 gate pins. `open-policy-agent/opa` now
+has an experimental shadow pin; add the others only when the corresponding seam
+is wired, and never re-add a `pending` placeholder.
 
 ## Updating a pin
 

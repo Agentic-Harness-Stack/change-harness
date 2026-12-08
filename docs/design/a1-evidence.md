@@ -6,8 +6,8 @@ Use Sigstore/cosign with a CI evidence key. The root key certifies the evidence 
 
 ## Pinned tool
 
-- cosign `v3.1.4`
-- Windows binary checksum: `cbe953787074611f1334cbf37dc1cf953995bb8c45398eb4fc7bb781d29c1f2a`
+- cosign `v3.1.6`
+- Windows binary checksum: `0a5abb35f16b18266d6f3991cb69f8933c4449c1eafb475ae57bde554b273ddf`
 - The local test binary lives outside the repository.
 - CI must install a pinned cosign release and verify its checksum.
 

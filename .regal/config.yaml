@@ -1,0 +1,30 @@
+rules:
+  idiomatic:
+    directory-package-mismatch:
+      # The parity package intentionally lives next to its corpus.
+      level: ignore
+    no-defined-entrypoint:
+      # This is a library, not a policy entrypoint.
+      level: ignore
+  style:
+    prefer-some-in-iteration:
+      # The set comprehensions already use `some ... in`; the rule reports
+      # valid comprehensions that cannot be rewritten without losing clarity.
+      level: ignore
+    external-reference:
+      level: ignore
+      ignore:
+        files:
+          - "policies/parity/policy_test.rego"
+  performance:
+    with-outside-test-context:
+      level: ignore
+      ignore:
+        files:
+          - "policies/parity/policy_test.rego"
+  testing:
+    test-outside-test-package:
+      level: ignore
+      ignore:
+        files:
+          - "policies/parity/policy_test.rego"

@@ -1,5 +1,13 @@
 # R1 Readiness
 
+## 2026-12-08 update
+
+- **R1 registry/attestation machinery**: `tools/r1/r1_e2e.py` passed with ephemeral keys; two seats, signed registry, per-agent attestations, and all fail-closed negatives. Production root-signed registry/per-agent keys are still missing.
+- **Merge queue**: `change-harness-merge-group.yml` + `scripts/merge_group_check.py` now check the synthetic candidate tree with a three-way rebuild; ruleset required-check and auto-revert remain open.
+- **Transparency**: `tools/verify_sigstore_bundle.py` makes offline/online explicit; online Rekor inclusion and timestamp remain open.
+- **OPA**: shadow is 50/50 and `tools/opa_bundle.py` can build/sign/verify; authority switch and rollback rehearsal remain root-owned.
+- Full readiness evidence: [`docs/reports/2026-12-08-overnight-readiness.md`](../reports/2026-12-08-overnight-readiness.md).
+
 ## Current state
 
 - R0 docs gate: ready.
@@ -21,7 +29,7 @@ R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework,
 | Environment secrets | all 10 required names uploaded; values not read by doctor | done |
 | Repository-scoped secrets | deleted; no copies remain | done |
 | Environment canary | passed; ledger updated | done |
-| Root-signed seat registry | not created | root |
+| Root-signed seat registry | not created; e2e with ephemeral keys passes | root |
 | Per-agent cosign keys/attestations | not created; public Kilo docs (2026-01) expose no independent content signer, so onboarding must provision a separate B/C key and register its public key; R1 remains blocked | agent/root |
 | Admission-input verdict tool | `scripts/check_admission_inputs.py` implemented and tested; `trusted_evidence --admission-inputs` validates and binds the verdict (authority set hash, registry digest, attestation set digest) into evidence | engineering |
 | R1+ gate authority | implemented: `trusted_evidence` runs `admission_gate` with a signed registry, attestations, quorum policy, per-seat key verification and a verification report; shadow admission cannot pass a non-R0 change; `permit_issue` and `verify_documents` reject shadow authority | engineering |
@@ -30,7 +38,7 @@ R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework,
 | Main-controlled hidden tests | implemented and wired; results are main-computed but not yet an independent oracle (see D-15) | engineering |
 | Verification report as required CI | wired: `verdict.yml` builds and signs the report, and `trusted_evidence --require-verification-report-signature` consumes it for non-R0 changes | engineering |
 | R1 tests-only gate | wired: `verdict.yml` runs the main-controlled admission tests and `trusted_evidence` enforces `validate_r1_oracle`; evidence still needs a live canary | engineering |
-| Merge queue candidate tree | pre-merge prediction: `scripts/merge_tree_check.py` recomputes the merge result tree from current main and the authorized head, and refuses the merge when it differs from the permit; post-merge check remains | engineering |
+| Merge queue candidate tree | `merge_group` exact-tree workflow + `scripts/merge_group_check.py` added; required-check and post-merge auto-revert remain | engineering |
 | Required CI checks | ruleset `main protection` requires `test`, `change-harness/verdict`, `test-311` (full suite on Python 3.11), and `ledger-integrity`; strict up-to-date branches; linear history; force-push and deletion blocked | done |
 | Packaging | CI installs the package into a clean venv with `pip install .`, runs the `ch` console script, and requires `import change_harness` to resolve inside `site-packages` rather than the checkout | done |
 

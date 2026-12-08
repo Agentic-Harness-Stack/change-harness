@@ -1,0 +1,13 @@
+{
+  "verdict": "REJECT",
+  "summary": "one blocking finding",
+  "findings": [
+    {
+      "rule_id": "OCR-SQL-001",
+      "severity": "error",
+      "file": "src/app/query.py",
+      "line": 42,
+      "message": "string interpolation reaches a SQL statement"
+    }
+  ]
+}

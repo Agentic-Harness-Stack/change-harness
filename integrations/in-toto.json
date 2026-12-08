@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "in-toto",
+  "upstream": {
+    "repo": "in-toto/in-toto",
+    "pin": "in-toto-statement",
+    "license": "Apache-2.0",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": "src/change_harness/intoto.py",
+  "tool": null,
+  "conformance": "tests/test_intoto.py",
+  "examples": null,
+  "docs": [
+    "docs/design/a1-evidence.md",
+    "docs/design/prior-art.md"
+  ],
+  "status": "active",
+  "notes": "Statement v1 envelope is adopted; the admission predicate remains a versioned extension until the SLSA mapping is verified. No upstream runtime pin because this is a format adoption, not a bundled library."
+}
