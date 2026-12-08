@@ -63,6 +63,10 @@ root 密钥，而不是一排等着批准的 PR。
 `root/gates.lock`，而它是 C0，所以整次变更是组合意义上的 C0。Agent 无法修改
 裁决它的规则。
 
+> **Reference repository 说明。** 本仓库目前没有可用的 root 私钥。它自己的 C0
+> 变更由 owner 按 ADR 0037 合并，不经过 root approval 路径；带 root 的 consumer
+> 部署仍然经过。`main` 保护缺口见 #672。
+
 | 原生控制手段 | Change Harness |
 | --- | --- |
 | 强制一个检查**名字** | 验证**证据是谁产生的、覆盖的是哪棵树** |

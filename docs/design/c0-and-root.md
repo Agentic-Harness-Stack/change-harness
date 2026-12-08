@@ -67,6 +67,12 @@ change-harness/
 - 1-of-1 solo trustee in v0.1.
 - The schema supports 2-of-3 later without changing the model.
 
+## Reference repository bootstrap
+
+This repository currently has no active root key. Its own C0 changes are
+owner-merged under ADR 0037 and do not exercise the path below; consumer
+deployments with a root still do. #672 tracks the `main` protection gap.
+
 ## Root approval
 
 A C0 change requires a signed root approval:

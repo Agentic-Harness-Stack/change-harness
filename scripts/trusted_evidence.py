@@ -884,6 +884,61 @@ def _unique(values: list[str]) -> list[str]:
     return list(dict.fromkeys(values))
 
 
+def _shadow_request(
+    *,
+    risk: str,
+    repo: str,
+    change_id: str,
+    base: str,
+    head: str,
+    tree: str,
+    paths: list[str],
+    policy: dict,
+) -> AdmissionRequest:
+    return AdmissionRequest(
+        risk=risk,
+        base_sha=base,
+        head_sha=head,
+        tree_sha=tree,
+        policy_digest=digest(policy),
+        evidence_bundle_digest=digest(
+            {
+                "repo": repo,
+                "change_id": change_id,
+                "base_sha": base,
+                "head_sha": head,
+                "tree_sha": tree,
+                "paths": list(paths),
+            }
+        ),
+    )
+
+
+def _shadow_plan(
+    profile: VerificationProfile, risk: str
+) -> tuple[list[str], list[str], list[str], bool, list[str]]:
+    selected: list[str] = []
+    required: list[str] = []
+    missing: list[str] = []
+    plan_ok = False
+    plan_reasons: list[str] = []
+    try:
+        planned = plan(profile, "verify", risk)
+    except ValueError as exc:
+        plan_reasons.append(f"verification plan could not be computed: {exc}")
+    else:
+        selected = list(planned.selected)
+        required = list(planned.required)
+        missing = list(planned.missing)
+        plan_ok = planned.ok
+        if planned.reason:
+            plan_reasons.append(planned.reason)
+        plan_reasons.extend(
+            f"verify cadence is missing required phase: {name}" for name in planned.missing
+        )
+    return selected, required, missing, plan_ok, plan_reasons
+
+
 def admission_shadow(
     *,
     profile_path: Path | str,
@@ -905,22 +960,15 @@ def admission_shadow(
     """
     try:
         profile: VerificationProfile = load_profile(profile_path)
-        request = AdmissionRequest(
+        request = _shadow_request(
             risk=risk,
-            base_sha=base,
-            head_sha=head,
-            tree_sha=tree,
-            policy_digest=digest(policy),
-            evidence_bundle_digest=digest(
-                {
-                    "repo": repo,
-                    "change_id": change_id,
-                    "base_sha": base,
-                    "head_sha": head,
-                    "tree_sha": tree,
-                    "paths": list(paths),
-                }
-            ),
+            repo=repo,
+            change_id=change_id,
+            base=base,
+            head=head,
+            tree=tree,
+            paths=paths,
+            policy=policy,
         )
         decision = admit_with_policy(
             request,
@@ -939,26 +987,7 @@ def admission_shadow(
     except Exception as exc:  # fail closed on any shadow computation error
         return _shadow_error(risk, exc)
 
-    selected: list[str] = []
-    required: list[str] = []
-    missing: list[str] = []
-    plan_ok = False
-    plan_reasons: list[str] = []
-    try:
-        planned = plan(profile, "verify", risk)
-    except ValueError as exc:
-        plan_reasons.append(f"verification plan could not be computed: {exc}")
-    else:
-        selected = list(planned.selected)
-        required = list(planned.required)
-        missing = list(planned.missing)
-        plan_ok = planned.ok
-        if planned.reason:
-            plan_reasons.append(planned.reason)
-        plan_reasons.extend(
-            f"verify cadence is missing required phase: {name}" for name in planned.missing
-        )
-
+    selected, required, missing, plan_ok, plan_reasons = _shadow_plan(profile, risk)
     reasons = _unique([*decision.reasons, *plan_reasons])
     return {
         "schema": ADMISSION_SCHEMA,

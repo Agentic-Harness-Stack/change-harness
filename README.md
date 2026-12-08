@@ -71,6 +71,11 @@ Gate code, policy material, and build inputs are pinned: changing one moves
 `root/gates.lock`, which is C0, so the change is C0 by composition. Agents
 cannot edit the rules that judge them.
 
+> **Reference repository note.** This repository currently has no active root
+> key. Its own C0 changes are merged by the owner under ADR 0037 and do not
+> exercise the root-approval path; consumer deployments with a root still do.
+> See #672 for the `main` protection gap.
+
 | Native controls | Change Harness |
 | --- | --- |
 | Enforce a check **name** | Verify **who produced the evidence and which tree it covered** |
