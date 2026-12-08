@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
-import sys
+import re
 import unittest
 from pathlib import Path
 
@@ -57,10 +57,30 @@ def _resolve_relative(path: Path, level: int, module: str | None) -> Path | None
     return None
 
 
+def _workflow_entrypoints() -> set[Path]:
+    """Python scripts executed by the pinned gate workflows."""
+
+    entrypoints: set[Path] = set()
+    for workflow in _gate_module().GATE_WORKFLOW_FILES:
+        text = (REPO / workflow).read_text(encoding="utf-8")
+        for match in re.finditer(r"python3?\s+([^\s\"'\\]+\.py)", text):
+            raw = match.group(1)
+            relative = raw
+            for marker in ("/scripts/", "/tools/", "/gate/", "/upstream/"):
+                if marker in raw:
+                    relative = marker[1:] + raw.split(marker, 1)[1]
+                    break
+            candidate = REPO / relative
+            if candidate.is_file():
+                entrypoints.add(candidate)
+    return entrypoints
+
+
 def _closure() -> set[Path]:
     package, scripts = _project_modules()
     seen: set[Path] = set()
     stack = [REPO / entry for entry in ENTRYPOINTS]
+    stack.extend(_workflow_entrypoints())
     while stack:
         path = stack.pop()
         if path in seen or not path.is_file():
@@ -100,6 +120,9 @@ class GateImportClosureTests(unittest.TestCase):
         closure = _closure()
         self.assertGreaterEqual(len(closure), len(ENTRYPOINTS))
         self.assertIn(REPO / "scripts" / "trusted_evidence.py", closure)
+
+    def test_gate_workflows_contribute_entrypoints(self) -> None:
+        self.assertTrue(_workflow_entrypoints())
 
     def test_every_closure_module_is_pinned(self) -> None:
         pins = set(_gate_module().GATE_SCRIPT_FILES)
