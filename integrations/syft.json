@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "syft",
+  "upstream": {
+    "repo": "anchore/syft",
+    "pin": "anchore-syft",
+    "license": "Apache-2.0",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": "tools/supply_chain_audit.py",
+  "tool": null,
+  "conformance": "tests/test_supply_chain_audit.py",
+  "examples": null,
+  "docs": [
+    "tools/README.md",
+    "docs/design/oss-integration-backlog.md"
+  ],
+  "status": "phase-0",
+  "notes": "CycloneDX SBOM producer used by the CI supply-chain audit; evidence only."
+}

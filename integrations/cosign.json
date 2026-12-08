@@ -1,0 +1,22 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "cosign",
+  "upstream": {
+    "repo": "sigstore/cosign",
+    "pin": "sigstore-cosign",
+    "license": "Apache-2.0",
+    "channel": "canary"
+  },
+  "authority": "none",
+  "adapter": "src/change_harness/signature.py",
+  "tool": null,
+  "conformance": "tests/test_signature_characterization.py",
+  "examples": null,
+  "docs": [
+    "docs/design/a1-evidence.md",
+    "docs/design/keyless-signing-mode.md",
+    "docs/design/signature-choice.md"
+  ],
+  "status": "active",
+  "notes": "Evidence/permit/report signing and keyless reviewer bundles. The upstream pin is canary until the tag commit is recorded; cosign is not an authority, it only signs and verifies."
+}

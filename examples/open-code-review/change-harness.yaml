@@ -1,0 +1,10 @@
+reviewers:
+  -
+    seat: primary_reviewer
+    principal: agent:open-code-review
+    command: ["open-code-review", "review", "--base", "{base}", "--head", "{head}", "--format", "sarif", "--out", "{sarif}"]
+    adapter: open-code-review
+    vendor: alibaba
+    model_family: unknown
+    framework: open-code-review
+    context: review-primary

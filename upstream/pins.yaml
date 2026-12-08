@@ -12,23 +12,267 @@ upstreams:
     repo: sigstore/cosign
     seam: dsse-bundle-verification
     kind: binary
-    channel: canary
+    channel: production
     status: active
-    version: "3.1.4"
-    ref: "v3.1.4"
-    digest: "sha256:424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa"
+    version: "3.1.6"
+    ref: "v3.1.6"
+    commit: "252f10a80ba871152a12e5ee324ad1e02c85d079"
+    digest: "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
     license: "Apache-2.0"
     owner: ralf003
-    last_verified: "2026-11-24"
-    expires: "2026-12-24"
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
     compatibility_key: cosign
     trusted_path: true
     notes: >
-      Pinned by release tag and the linux-amd64 artifact SHA-256 that
-      .github/workflows/verdict.yml downloads and verifies. The git commit for
-      tag v3.1.4 is not recorded in this repository, so the pin stays on the
-      canary channel until that commit is independently verified. Do not
-      promote it to production with a guessed commit.
+      Pinned by release tag, the verified tag commit, and the linux-amd64
+      artifact SHA-256 that the workflows download and verify. v3.1.6 fixes
+      GHSA-m887-h3mp-ww97, GHSA-vv3j-mww7-7h5p, GHSA-2x42-5f92-cm4x and
+      GHSA-8984-84r5-8mvx; v3.1.4 was affected (<=3.1.5).
+  - id: open-policy-agent-opa
+    repo: open-policy-agent/opa
+    seam: policy-engine-shadow
+    kind: binary
+    channel: experimental
+    status: active
+    version: "1.23.0"
+    ref: "v1.23.0"
+    commit: "7c0ba9de299900febb624e46c8255fdf97847b12"
+    digest: "sha256:5a3fe2aee94c370a5cdf59acca2101e2a48ae17d2cf911d45f0af6cdd3fe4e6a"
+    license: "Apache-2.0"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: opa
+    trusted_path: false
+    notes: >
+      Shadow only: tools/opa_shadow.py runs this binary against the parity
+      corpus. The Python classifier remains the admission authority. Do not
+      promote OPA to production without a signed bundle, a rollback path and
+      an explicit authority switch.
+  - id: anchore-syft
+    repo: anchore/syft
+    seam: sbom-generation
+    kind: binary
+    channel: experimental
+    status: active
+    version: "1.57.2"
+    ref: "v1.57.2"
+    commit: "1a72047fd46c72e0a12ee77e24b23d2316753d08"
+    digest: "sha256:ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"
+    license: "Apache-2.0"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: syft
+    trusted_path: false
+    notes: >
+      Evidence producer only: tools/supply_chain_audit.py uses this binary to
+      generate a CycloneDX SBOM in CI. It does not decide admission.
+  - id: google-osv-scanner
+    repo: google/osv-scanner
+    seam: vulnerability-scan
+    kind: binary
+    channel: experimental
+    status: active
+    version: "2.7.1"
+    ref: "v2.7.1"
+    commit: "02f96a40691c2d155fdda799af436e111231e365"
+    digest: "sha256:fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+    license: "Apache-2.0"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: osv_scanner
+    trusted_path: false
+    notes: >
+      Evidence producer only: tools/supply_chain_audit.py consumes the Syft SBOM
+      and gates high/critical findings in CI. It does not decide admission.
+  - id: open-policy-agent-conftest
+    repo: open-policy-agent/conftest
+    seam: policy-test-harness
+    kind: binary
+    channel: experimental
+    status: active
+    version: "0.71.1"
+    ref: "v0.71.1"
+    commit: "8f7ac015cb51d81992f2ffbe2b0c1451fd05d1c5"
+    digest: "sha256:c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985"
+    license: "Apache-2.0"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: conftest
+    trusted_path: false
+    notes: >
+      CI policy-harness only: it runs the C0-deny and R0-allow fixtures through
+      policies/parity/conftest.rego. It does not decide admission.
+  - id: in-toto-statement
+    repo: in-toto/in-toto
+    seam: statement-format
+    kind: git
+    channel: experimental
+    status: active
+    version: "3.1.0"
+    ref: "v3.1.0"
+    commit: "c82fe5d21aaa61c7f1a213db20a46f10bb3f411a"
+    license: "Apache-2.0"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: in_toto
+    trusted_path: true
+    notes: >
+      Format reference only: the in-tree Statement v1 wrapper is our code; this
+      pin tracks the upstream spec/toolchain we claim compatibility with.
+  - id: in-toto-attestation
+    repo: in-toto/attestation
+    seam: statement-predicates
+    kind: git
+    channel: experimental
+    status: active
+    version: "1.2.0"
+    ref: "v1.2.0"
+    commit: "df02077bf97218a8860a5c534eff1f1381f56984"
+    license: "Apache-2.0"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: in_toto_attestation
+    trusted_path: true
+    notes: >
+      Format reference only: canonical Statement/predicate definitions. The
+      in-tree wrapper and versioned admission predicate remain our code.
+  - id: rhysd-actionlint
+    repo: rhysd/actionlint
+    seam: workflow-static-analysis
+    kind: binary
+    channel: experimental
+    status: active
+    version: "1.7.12"
+    ref: "v1.7.12"
+    commit: "914e7df21a07ef503a81201c76d2b11c789d3fca"
+    digest: "sha256:8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+    license: "MIT"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: actionlint
+    trusted_path: false
+    notes: >
+      CI review-security only: lints the workflow YAML. It is advisory to the
+      admission decision.
+  - id: gitleaks-gitleaks
+    repo: gitleaks/gitleaks
+    seam: secret-scan
+    kind: binary
+    channel: experimental
+    status: active
+    version: "8.30.1"
+    ref: "v8.30.1"
+    commit: "83d9cd684c87d95d656c1458ef04895a7f1cbd8e"
+    digest: "sha256:551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    license: "MIT"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: gitleaks
+    trusted_path: false
+    notes: >
+      CI review-security only: scans the working tree for secrets with the
+      checked-in .gitleaks.toml allowlist. It is not an admission authority.
+  - id: zizmorcore-zizmor
+    repo: zizmorcore/zizmor
+    seam: workflow-static-analysis
+    kind: binary
+    channel: experimental
+    status: active
+    version: "1.33.1"
+    ref: "v1.33.1"
+    commit: "0af0be985a4cae71ecfaa64ef574a94b35dc722a"
+    digest: "sha256:3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43"
+    license: "MIT"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: zizmor
+    trusted_path: false
+    notes: >
+      CI review-security advisory: zizmor-action runs zizmor 1.33.1 with
+      advanced-security disabled. It is not an admission authority.
+  - id: github-attest-build-provenance
+    repo: actions/attest-build-provenance
+    seam: github-native-attestation
+    kind: git
+    channel: experimental
+    status: active
+    version: "4.2.2"
+    ref: "v4.2.2"
+    commit: "4d101475d8b20a2381f78447822ac1eab6504dd8"
+    license: "MIT"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: github_attestations
+    trusted_path: false
+    notes: >
+      Feature-flagged (vars.ENABLE_ATTESTATIONS) so private-repo availability
+      can be confirmed without reddening every run. It attests the SBOM artifact;
+      cosign remains the provider-neutral signing path.
+  - id: ossf-scorecard-action
+    repo: ossf/scorecard-action
+    seam: supply-chain-posture
+    kind: git
+    channel: experimental
+    status: active
+    version: "2.6.0"
+    ref: "v2.6.0"
+    commit: "23f22cd43608bae7a1f1fa2603d7314dee9538a5"
+    license: "Apache-2.0"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: scorecard
+    trusted_path: false
+    notes: >
+      Weekly private-repo posture report; publish_results is false and the SARIF
+      is retained as an artifact. It is not an admission authority.
+  - id: step-security-harden-runner
+    repo: step-security/harden-runner
+    seam: workflow-runtime-audit
+    kind: git
+    channel: experimental
+    status: active
+    version: "2.24.0"
+    ref: "v2.24.0"
+    commit: "a0aec960f8e7f7f2a0335a089fb53d28a4bedeab"
+    license: "Apache-2.0"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: harden_runner
+    trusted_path: false
+    notes: >
+      Audit mode only in the read-only review-security job; it records runner
+      egress and never blocks the job yet. It is not an admission authority.
+  - id: ctrf-spec
+    repo: ctrf-io/ctrf
+    seam: test-report-format
+    kind: git
+    channel: experimental
+    status: active
+    version: "0.3.0"
+    ref: "v0.3.0"
+    commit: "6cafa1ebdf4d5286f6e208124d313269aa357411"
+    license: "MIT"
+    owner: ralf003
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
+    compatibility_key: ctrf
+    trusted_path: true
+    notes: >
+      Format reference only: tools/ctrf_report.py validates CTRF and converts
+      JUnit XML. JUnit remains the gate's baseline test-evidence format.
   - id: github-rest-api
     repo: github/docs
     seam: merge-group-expected-head-oid
@@ -39,8 +283,8 @@ upstreams:
     ref: "X-GitHub-Api-Version: 2022-11-28"
     license: "GitHub-API-Terms-of-Service"
     owner: ralf003
-    last_verified: "2026-11-24"
-    expires: "2026-12-24"
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
     compatibility_key: github_api
     notes: >
       Date-based REST API version sent by scripts/bootstrap.py. API versions

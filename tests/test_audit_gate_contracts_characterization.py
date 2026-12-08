@@ -18,6 +18,7 @@ depends on another test file.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -34,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "policies" / "change-harness.policy.json"
 
 GIT_ENV = {
+    "PATH": os.environ.get("PATH", ""),
     "GIT_AUTHOR_NAME": "Audit Contract Test",
     "GIT_AUTHOR_EMAIL": "audit-contract@example.com",
     "GIT_COMMITTER_NAME": "Audit Contract Test",

@@ -1,0 +1,22 @@
+name: change-harness-merge-group
+
+on:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  exact-tree:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.merge_group.head_sha }}
+          fetch-depth: 0
+      - name: Verify the candidate tree is the tested tree
+        run: |
+          python3 scripts/merge_group_check.py \
+            --event "$GITHUB_EVENT_PATH" \
+            --repo-dir . \
+            --fetch-pr-head

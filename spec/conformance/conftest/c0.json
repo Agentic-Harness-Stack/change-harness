@@ -1,0 +1,13 @@
+{
+  "paths": ["root/gates.lock"],
+  "policy": {
+    "default_risk": "C0",
+    "c0": ["root/**"],
+    "r0": ["docs/**"],
+    "r1": [],
+    "r2": [],
+    "r3": [],
+    "test_paths": [],
+    "source_paths": []
+  }
+}

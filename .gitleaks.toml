@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Checked-in test keys and fixtures are intentionally non-production material."
+paths = [
+  '''tests/test_root_keygen_is_usable\.py''',
+  '''tests/test_root_registry\.py''',
+  '''tests/test_dsse\.py''',
+  '''tests/__pycache__/.*''',
+]

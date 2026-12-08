@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "conftest",
+  "upstream": {
+    "repo": "open-policy-agent/conftest",
+    "pin": "open-policy-agent-conftest",
+    "license": "Apache-2.0",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": "policies/parity/conftest.rego",
+  "tool": null,
+  "conformance": "spec/conformance/conftest",
+  "examples": null,
+  "docs": [
+    "policies/parity/README.md",
+    "docs/design/oss-integration-backlog.md"
+  ],
+  "status": "phase-0",
+  "notes": "Policy test harness only; the Python classifier remains the admission authority."
+}

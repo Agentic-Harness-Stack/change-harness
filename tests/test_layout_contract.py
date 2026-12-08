@@ -198,12 +198,15 @@ class LayoutContractTests(unittest.TestCase):
     def test_declared_triggers_match_the_workflow_files(self) -> None:
         expected = {
             "change-harness-enforce.yml": "workflow_call",
+            "change-harness-merge-group.yml": "merge_group",
             "change-harness-pr.yml": "workflow_call",
             "change-harness-verdict.yml": "workflow_call",
             "change-harness-verify.yml": "workflow_call",
             "ci.yml": "pull_request",
             "evidence.yml": "pull_request",
             "policy-shadow.yml": "pull_request",
+            "scorecard.yml": "schedule",
+            "upstream-watch.yml": "schedule",
             "verdict.yml": "workflow_run",
         }
         self.assertEqual(set(expected), {p.name for p in WORKFLOWS.glob("*.yml")})

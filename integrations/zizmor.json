@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "zizmor",
+  "upstream": {
+    "repo": "zizmorcore/zizmor",
+    "pin": "zizmorcore-zizmor",
+    "license": "MIT",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": ".github/workflows/ci.yml",
+  "tool": null,
+  "conformance": "tests/test_workflow_security_steps.py",
+  "examples": null,
+  "docs": [
+    "tools/README.md",
+    "docs/design/oss-integration-backlog.md"
+  ],
+  "status": "phase-0",
+  "notes": "CI workflow security advisory through zizmor-action; advanced-security disabled, not blocking."
+}

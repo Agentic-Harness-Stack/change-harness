@@ -1,0 +1,33 @@
+name: upstream-watch
+
+on:
+  schedule:
+    # Weekly, Monday 03:17 UTC. Offset from the top of the hour to avoid the
+    # GitHub Actions busy window.
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Watch pinned upstreams
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tools/upstream_watch.py --root . --json --out "$RUNNER_TEMP/upstream-watch.json" >/dev/null
+          python3 tools/upstream_watch.py --root . --out "$RUNNER_TEMP/upstream-watch.md" >/dev/null
+          cat "$RUNNER_TEMP/upstream-watch.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: upstream-watch
+          path: |
+            ${{ runner.temp }}/upstream-watch.json
+            ${{ runner.temp }}/upstream-watch.md

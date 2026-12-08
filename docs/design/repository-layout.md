@@ -81,6 +81,9 @@ the only `workflow_run` workflow and is triggered by a completed
 | `change-harness-verify.yml` | `workflow_call` | No | Reusable verification stage |
 | `change-harness-verdict.yml` | `workflow_call` | No | Reusable verdict stage (also publishes the advisory `change-harness/verdict`) |
 | `change-harness-enforce.yml` | `workflow_call` | No | Reusable enforce stage: `inspect` -> `test` -> `verify` -> `merge` |
+| `change-harness-merge-group.yml` | `merge_group` | `exact-tree` (when configured) | Read-only candidate-tree check: rebuilt merge tree must equal `head_sha^{tree}` |
+| `scorecard.yml` | `schedule`, `push(main)`, `workflow_dispatch` | No | Weekly private-repo Scorecard SARIF artifact; `publish_results: false` |
+| `upstream-watch.yml` | `schedule`, `workflow_dispatch` | No | Weekly pinned-upstream release/advisory report; no writes |
 
 The `main protection` ruleset additionally requires linear history and strict
 up-to-date branches; `ledger protection` guards the ledger branch. Adding a

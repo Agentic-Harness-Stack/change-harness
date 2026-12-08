@@ -63,5 +63,5 @@
 - 当前 gate 仍必须表述为 **R0-only preview + executable primitives**；不能宣称 L5 或 R1-R3 已完成。
 - R1 仍 blocked：root-signed seat registry、per-agent keys/attestations、hidden oracle、verification-report required CI、R1 tests-only gate、merge queue candidate tree（见 `docs/operations/r1-readiness.md`）。
 - D-04/D-17 已通过采用离线提交 `4f582de` 修复：R1+ 走真实 gate（signed registry + attestations + quorum + verification），shadow admission 不能通过非 R0，permit/verify 拒绝 shadow authority 与缺失 verification block。R1 仍未 live，因为缺少 root-signed registry 与真实 agent attestations。
-- 已删除：D-01、D-03（unique seat 已修）、D-04/D-17（gate authority 已接入）、D-05、D-09（upstream pins 已机器校验并进 CI）、D-10、D-11（ch why/ch observe 已合入）、D-14、D-16（DSSE envelope 已被接受并按 PAE 验签，schema discriminator 已强制）、D-18（可移植性已修：测试用 sys.executable、Makefile 探测 python3、requires-python >=3.12）、I-01..I-06，以及全部历史快照/长文/incident 记录。
+- 已删除：D-01、D-03（unique seat 已修）、D-04/D-17（gate authority 已接入）、D-05、D-09（upstream pins 已机器校验并进 CI）、D-10、D-11（ch why/ch observe 已合入）、D-14、D-16（DSSE envelope 已被接受并按 PAE 验签，schema discriminator 已强制）、D-18（可移植性已修：测试用 sys.executable、Makefile 探测 python3、requires-python >=3.12）、I-01..I-06、D-21（cosign 3.1.4→3.1.6 已应用，2026-12-07；待 CI canary），以及全部历史快照/长文/incident 记录。
 - D-13 需要 operator/root 的独立账户/硬件/外部 signer；不能由本地 agent 自签解决。
