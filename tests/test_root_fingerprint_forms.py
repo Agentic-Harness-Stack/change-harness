@@ -1,7 +1,7 @@
 """A fingerprint names a key, whichever way it is written.
 
 ``_normalise`` used to strip every non-hex character. That conflated the colon
-separated form ``scripts/root_keygen.mjs`` prints with bare hex -- which is the
+separated form ``scripts/ceremony/root_keygen.mjs`` prints with bare hex -- which is the
 behaviour the classifier needs -- but it corrupted the ``sha256:`` form this
 repository uses for every other digest: the literal ``sha256`` contributed its
 own hex characters, so ``sha256:<correct key>`` read as a *different* key.

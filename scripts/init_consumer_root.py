@@ -79,7 +79,7 @@ PROFILE_KEYS = frozenset(
 
 FULL_NEXT_STEPS = (
     "Review root/trustees.yaml, root/apps.yaml, and root/authority.yaml; replace every placeholder.",
-    "Run scripts/root_ceremony.ps1 on an offline machine to create your root key and public key.",
+    "Run scripts/ceremony/root_ceremony.ps1 on an offline machine to create your root key and public key.",
     "Create your own adjudicator and merger Apps, then record their ids in root/apps.yaml.",
     "Generate evidence and permit key pairs with cosign, commit only the .pub files.",
     "Compute the real pins with scripts/check_trust_policy.py --root-dir . and write them into root/gates.lock.",
@@ -89,7 +89,7 @@ FULL_NEXT_STEPS = (
 
 LIGHTWEIGHT_NEXT_STEPS = (
     "Review root/trustees.yaml, root/apps.yaml, and root/authority.yaml; replace every placeholder.",
-    "Run scripts/root_ceremony.ps1 on an offline machine to create your root key and public key.",
+    "Run scripts/ceremony/root_ceremony.ps1 on an offline machine to create your root key and public key.",
     "Create your own adjudicator and merger Apps, then record their ids in root/apps.yaml.",
     "Generate evidence and permit key pairs with cosign, commit only the .pub files.",
     "Fill root/lightweight-policy.json with the real root fingerprint, key digests, App ids, reuse SHA, and validity window.",

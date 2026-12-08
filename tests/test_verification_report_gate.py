@@ -382,7 +382,7 @@ class VerificationWorkflowWiringTests(unittest.TestCase):
         keeps the two paths from drifting again.
         """
 
-        script = REPO_ROOT / "scripts" / "prepare_test_deps.sh"
+        script = REPO_ROOT / "scripts" / "ci" / "prepare_test_deps.sh"
         self.assertTrue(script.is_file(), "the shared dependency step is missing")
         script_text = script.read_text(encoding="utf-8")
         # Fail closed when a manifest exists but installs nothing: a silent

@@ -85,7 +85,7 @@ function runScript(port, reportPath) {
         GH_APP_ID: "7",
         GH_INSTALLATION_ID: "1",
         // a syntactically valid but unusable key; the stub never verifies it
-        GH_APP_KEY: join(tmpdir, "stub-app.pem"),
+        GH_APP_KEY: stubKey,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

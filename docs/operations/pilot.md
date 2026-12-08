@@ -33,12 +33,12 @@ carries `root/self-hosted.json`.
 
 On an offline machine:
 
-1. `powershell -File scripts/root_ceremony.ps1` creates your root key pair.
+1. `powershell -File scripts/ceremony/root_ceremony.ps1` creates your root key pair.
 2. Commit only `root/trustees.public.pem`.
 3. `cosign generate-key-pair` twice for evidence and permit; commit only the
    `.pub` files.
 4. Fill `root/trust-policy.json` with your fingerprint and the two key digests.
-5. `powershell -File scripts/root_sign_policy.ps1`, then verify:
+5. `powershell -File scripts/ceremony/root_sign_policy.ps1`, then verify:
    `cosign verify-blob --key root/trustees.public.pem --bundle root/trust-policy.bundle --insecure-ignore-tlog=true root/trust-policy.json`
 
 ## 4. Environment and Apps

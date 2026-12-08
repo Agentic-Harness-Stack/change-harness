@@ -181,7 +181,7 @@ class VerdictWorkflowTests(unittest.TestCase):
         # extras come from this checkout (`.[...]`, never a path a PR controls)
         # and that verdict names them, so the prefix it passes on really
         # contains the declared test dependencies.
-        prepare = (REPO / "scripts" / "prepare_test_deps.sh").read_text(encoding="utf-8")
+        prepare = (REPO / "scripts" / "ci" / "prepare_test_deps.sh").read_text(encoding="utf-8")
         self.assertRegex(
             prepare,
             r"--target \"\$DEPS_DIR\" \"\.[\[]",

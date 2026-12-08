@@ -1047,7 +1047,7 @@ Tier 3；记录实际耗时、失败阶段、手工动作数。验收不是“�
 | **P1.1** | 状态机骨架 | `onboarding/state.py`、`stages.py`、`plan.py`、`cli.py`、self-policy 的 r2 登记 | 与现有 `ch onboard` 兼容；新模块默认 C0 | plan/apply/status/resume 的单元测试 |
 | **P1.2** | environment/secrets | `onboarding/github_env.py`、`github_settings.py`、`bootstrap.py` 包装 | PyNaCl；token 权限；secret 不落盘 | fake server 全流程；redaction 测试 |
 | **P1.3** | App manifest flow | `onboarding/github_app.py` | 浏览器/回调/权限 API；App 名称全局唯一 | fake conversion + 权限漂移/安装失败用例 |
-| **P2.1** | root kit/ceremony | `onboarding/root_kit.py`、`root_sign.py`、`scripts/root_ceremony` 兼容 | cosign 获取；离线边界；恢复材料语义 | 离线两段式 + restore-check |
+| **P2.1** | root kit/ceremony | `onboarding/root_kit.py`、`root_sign.py`、`scripts/ceremony/root_ceremony` 兼容 | cosign 获取；离线边界；恢复材料语义 | 离线两段式 + restore-check |
 | **P2.2** | rules + doctor 集成 | `onboarding/stages.py`、`github_settings.py` | 组织 ruleset/经典保护冲突 | 远程 doctor PASS；冲突 fail closed |
 | **P2.3** | canary + report | `onboarding/canary.py`、`report.py` | 需要真实仓库；网络轮询 | 正/负 canary + 报告 |
 | **P3.1** | sandbox dev root（可选） | `onboarding/root_kit.py` | 安全风险；必须显式 `sandbox: true` | 只能用于 disposable repo，不能升级 |

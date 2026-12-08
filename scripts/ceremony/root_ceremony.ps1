@@ -54,7 +54,7 @@ try {
     # PEM is refused by cosign with "unsupported pem type", which is how a
     # deployment can finish a ceremony and still be unable to produce a single
     # approval. $Cosign is already a parameter of this script.
-    $Plain | & node (Join-Path $Repo "scripts\root_keygen.mjs") `
+    $Plain | & node (Join-Path $Repo "scripts\ceremony\root_keygen.mjs") `
         --key-out $KeyOut `
         --public-out $PublicOut `
         --cosign $Cosign `
