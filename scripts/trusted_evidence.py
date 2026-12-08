@@ -250,24 +250,8 @@ def _parse_summary_line(line: str) -> dict | None:
     return counts
 
 
-def parse_tests(output: str, returncode: int) -> dict:
-    """Summarise a unittest run without inventing counts it did not see.
-
-    Every field is either read from the output or reported as unknown. The
-    previous version derived ``failed: 1`` from *any* non-zero exit and
-    ``collected: max(collected, 1)`` from an empty output, so three different
-    situations produced byte-identical evidence (night board round 19):
-
-    * the interpreter never started,
-    * the suite aborted after printing ``Ran N tests`` but before the result
-      line,
-    * exactly one test failed.
-
-    All three read as "1 failed", and the artifact carried nothing that could
-    tell them apart - the #414 bundle reported ``collected: 2481, failed: 1,
-    skipped: 0`` for a run that never printed a result line at all. A count
-    that a gate acts on must mean one thing.
-    """
+def _scan_test_summary(output: str) -> tuple[int | None, int | None, int | None, bool]:
+    """Read the unittest counts that are actually present in ``output``."""
 
     collected: int | None = None
     skipped: int | None = None
@@ -300,6 +284,29 @@ def parse_tests(output: str, returncode: int) -> dict:
     # ``skipped`` is read from whichever summary line carries it. unittest
     # omits it when nothing skipped, so a FAILED line without ``skipped=``
     # leaves the count unknown rather than zero.
+    return collected, skipped, failed, summary_seen
+
+
+def parse_tests(output: str, returncode: int) -> dict:
+    """Summarise a unittest run without inventing counts it did not see.
+
+    Every field is either read from the output or reported as unknown. The
+    previous version derived ``failed: 1`` from *any* non-zero exit and
+    ``collected: max(collected, 1)`` from an empty output, so three different
+    situations produced byte-identical evidence (night board round 19):
+
+    * the interpreter never started,
+    * the suite aborted after printing ``Ran N tests`` but before the result
+      line,
+    * exactly one test failed.
+
+    All three read as "1 failed", and the artifact carried nothing that could
+    tell them apart - the #414 bundle reported ``collected: 2481, failed: 1,
+    skipped: 0`` for a run that never printed a result line at all. A count
+    that a gate acts on must mean one thing.
+    """
+
+    collected, skipped, failed, summary_seen = _scan_test_summary(output)
     if collected is None:
         return {
             "collected": None,
