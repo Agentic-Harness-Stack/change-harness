@@ -308,8 +308,16 @@ class ConsumerRootColdStartTests(unittest.TestCase):
         self.assertIn("encrypted JSON envelope", self.text)
         self.assertIn("--path", self.text)
 
-    def test_python_path_says_non_tty_signing_is_refused(self) -> None:
-        # exit 3 on a non-terminal stdin is the control working, not a bug;
+    def test_verify_doc_example_passes_every_required_flag(self) -> None:
+        # ``verify-doc`` marks --public-key, --document and --signature all
+        # required, so a one-flag example exits 2 when copy-pasted. The example
+        # must carry all three (a missing one is a runbook bug, not a user one).
+        self.assertIn("ch root verify-doc", self.flat)
+        for flag in ("--public-key", "--document", "--signature"):
+            with self.subTest(flag=flag):
+                self.assertIn(flag, self.text)
+
+    def test_python_path_says_non_tty_signing_is_refused(self) -> None:        # exit 3 on a non-terminal stdin is the control working, not a bug;
         # the runbook has to say so or a user will script around it.
         self.assertIn("exit code **3**", self.text)
         self.assertIn("there is no --yes bypass", self.flat)

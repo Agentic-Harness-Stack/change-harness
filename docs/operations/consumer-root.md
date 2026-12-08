@@ -204,8 +204,17 @@ interactive ceremony; there is no --yes bypass)
 
 At the terminal it asks `Sign this document with the locally stored root key? [y/N]`;
 anything but `y`/`yes` declines and exits `3`. It refuses to sign bytes that are not a
-JSON object. Verify the result with `ch root verify-doc --public-key <public_key>`
-(exit `0` valid, `1` invalid) — verification uses only the public key.
+JSON object. Verify the result with a full `ch root verify-doc` (all three flags are required;
+`--public-key` takes the base64 value from `keygen`, the signature is the file
+`sign-doc` wrote):
+
+```bash
+ch root verify-doc --public-key <public_key> \
+  --document root/trust-policy.json --signature root/trust-policy.signature.json
+```
+
+Exit `0` means valid, `1` invalid, `2` usage (for example a missing flag) —
+verification uses only the public key.
 
 Record the three printed values in `root/trustees.yaml`:
 
