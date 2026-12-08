@@ -17,6 +17,7 @@ SCHEMA = REPO_ROOT / "spec" / "upstream.schema.json"
 PINS = REPO_ROOT / "upstream" / "pins.yaml"
 COMPATIBILITY = REPO_ROOT / "upstream" / "compatibility.json"
 TODAY = date(2026, 11, 24)
+REPO_TODAY = date(2026, 12, 7)
 COMMIT = "a" * 40
 DIGEST = "sha256:" + "b" * 64
 
@@ -265,13 +266,14 @@ class UpstreamCheckTests(unittest.TestCase):
 
     def test_repository_registry_is_valid(self) -> None:
         report = self.module.check_paths(
-            PINS, COMPATIBILITY, SCHEMA, today=TODAY
+            PINS, COMPATIBILITY, SCHEMA, today=REPO_TODAY
         )
 
         self.assert_valid(report)
-        self.assertEqual(report.entries, 2)
+        self.assertEqual(report.entries, 15)
+        self.assertEqual(len(report.warnings), 6)
         self.assertTrue(
-            any("sigstore-cosign" in warning and "commit" in warning for warning in report.warnings),
+            all("missing production fields: digest" in warning for warning in report.warnings),
             report.warnings,
         )
 
@@ -279,16 +281,30 @@ class UpstreamCheckTests(unittest.TestCase):
         document = self.module.load_pins(PINS)
 
         self.assertEqual(document["version"], 1)
-        self.assertEqual(len(document["upstreams"]), 2)
-        self.assertIs(document["upstreams"][0]["trusted_path"], True)
-        self.assertEqual(document["upstreams"][1]["kind"], "api")
+        self.assertEqual(len(document["upstreams"]), 15)
+        by_id = {pin["id"]: pin for pin in document["upstreams"]}
+        self.assertIs(by_id["sigstore-cosign"]["trusted_path"], True)
+        self.assertEqual(by_id["open-policy-agent-opa"]["kind"], "binary")
+        self.assertEqual(by_id["anchore-syft"]["kind"], "binary")
+        self.assertEqual(by_id["google-osv-scanner"]["kind"], "binary")
+        self.assertEqual(by_id["open-policy-agent-conftest"]["kind"], "binary")
+        self.assertEqual(by_id["in-toto-statement"]["kind"], "git")
+        self.assertEqual(by_id["in-toto-attestation"]["kind"], "git")
+        self.assertEqual(by_id["rhysd-actionlint"]["kind"], "binary")
+        self.assertEqual(by_id["gitleaks-gitleaks"]["kind"], "binary")
+        self.assertEqual(by_id["zizmorcore-zizmor"]["kind"], "binary")
+        self.assertEqual(by_id["github-attest-build-provenance"]["kind"], "git")
+        self.assertEqual(by_id["ossf-scorecard-action"]["kind"], "git")
+        self.assertEqual(by_id["step-security-harden-runner"]["kind"], "git")
+        self.assertEqual(by_id["ctrf-spec"]["kind"], "git")
+        self.assertEqual(by_id["github-rest-api"]["kind"], "api")
         self.assertIn("A pin is executable", document["policy"])
 
     def test_cli_accepts_repository_registry(self) -> None:
         stdout = io.StringIO()
         stderr = io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            code = self.module.main(["--today", TODAY.isoformat()])
+            code = self.module.main(["--today", REPO_TODAY.isoformat()])
 
         self.assertEqual(code, 0, stderr.getvalue())
         self.assertIn("upstream registry ok", stdout.getvalue())

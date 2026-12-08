@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "scorecard",
+  "upstream": {
+    "repo": "ossf/scorecard-action",
+    "pin": "ossf-scorecard-action",
+    "license": "Apache-2.0",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": ".github/workflows/scorecard.yml",
+  "tool": null,
+  "conformance": "tests/test_scorecard_workflow.py",
+  "examples": null,
+  "docs": [
+    "docs/design/oss-integration-backlog.md",
+    "docs/design/prior-art.md"
+  ],
+  "status": "phase-0",
+  "notes": "Private-repo posture report only; publish_results is false and the SARIF is an artifact. It never decides admission."
+}

@@ -94,14 +94,14 @@ jobs:
             echo "::warning::onboard_app_id/onboard_app_private_key are unset; the harness checkout uses github.token; a private harness cannot be read with it."
           fi
       - name: Checkout consumer head
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           path: consumer
 
       - name: Checkout change-harness
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Agentic-Harness-Stack/change-harness
           ref: ${{ inputs.harness-ref }}
@@ -109,7 +109,7 @@ jobs:
           token: ${{ steps.harness-token.outputs.token || secrets.mechanism_token || github.token }}
           persist-credentials: false
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: ${{ inputs.python-version }}
 
@@ -143,7 +143,7 @@ jobs:
 
       - name: Upload verification artifact
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: change-harness-verification
           path: |

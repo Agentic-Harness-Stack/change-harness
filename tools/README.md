@@ -67,6 +67,100 @@ python3 tools/check_docs_integrity.py --list-baseline --json  # declared debt
 `tests/test_docs_layout.py` owns relative Markdown link resolution; this tool
 deliberately does not duplicate that check.
 
+`oss_landscape.py` is a **read-only** design tool over the curated candidate
+registry in `tools/oss_candidates.json`. It fetches star/licence/archived/last
+push metadata through the `gh` CLI (or reads an offline snapshot), validates the
+registry and the licence policy, and renders Markdown or JSON. The registry is
+design input only: `upstream/pins.yaml` remains the authoritative pin registry,
+and nothing here authorises a merge or promotes a pin.
+
+```bash
+python3 tools/oss_landscape.py --candidates tools/oss_candidates.json
+python3 tools/oss_landscape.py --write-metadata /tmp/oss-meta.json
+python3 tools/oss_landscape.py --metadata /tmp/oss-meta.json --json
+```
+
+`verify_sigstore_bundle.py` verifies a cosign/Sigstore blob bundle in an explicit
+mode: `offline` accepts the documented no-inclusion mode, `online` requires the
+bundle's transparency-log inclusion proof. It never silently downgrades.
+
+```bash
+python3 tools/verify_sigstore_bundle.py --input /tmp/blob --key pub.pem --bundle blob.sig --mode offline
+python3 tools/verify_sigstore_bundle.py --input /tmp/blob --key pub.pem --bundle blob.sig --mode online
+```
+
+`evidence_statement.py` emits the in-toto Statement v1 envelope for an EvidenceBundle
+using the in-tree wrapper. It is read-only and does not sign or authorize a merge.
+
+```bash
+python3 tools/evidence_statement.py --bundle examples/offline-receipt/evidence.bundle.json
+python3 tools/evidence_statement.py --bundle ... --digest
+```
+
+`ctrf_report.py` validates CTRF JSON test reports and converts JUnit XML to CTRF.
+It is a format helper only; JUnit remains the gate's test-evidence baseline.
+
+```bash
+python3 tools/ctrf_report.py validate --report /tmp/report.json
+python3 tools/ctrf_report.py from-junit --junit /tmp/junit.xml --out /tmp/report.json
+```
+
+`opa_bundle.py` builds the shadow OPA policy into a bundle, signs it with a
+caller-supplied cosign key, and verifies the signature. It does not switch the
+gate; the Python classifier remains the authority until a signed bundle is
+reviewed, pinned, and deliberately enabled.
+
+```bash
+python3 tools/opa_bundle.py build --opa /path/to/opa --out /tmp/policy.tar.gz
+python3 tools/opa_bundle.py sign --cosign /path/to/cosign --key key.pem --bundle /tmp/policy.tar.gz --out /tmp/policy.tar.gz.bundle
+python3 tools/opa_bundle.py verify --cosign /path/to/cosign --key key.pub --bundle /tmp/policy.tar.gz --signature /tmp/policy.tar.gz.bundle
+```
+
+`supply_chain_audit.py` runs pinned Syft and OSV-Scanner binaries, writes a
+CycloneDX SBOM plus the raw OSV report, and fails on high/critical findings
+(threshold configurable). It also checks package (`purl`) licences against the
+policy in `tools/oss_candidates.json`; blocked licences fail, review licences
+are reported. It is evidence only; it never decides admission.
+
+```bash
+python3 tools/supply_chain_audit.py --root . --out-dir /tmp/ch-audit
+python3 tools/supply_chain_audit.py --root . --fail-on critical --json
+```
+
+`opa_shadow.py` runs the shadow Rego policy in `policies/parity/policy.rego`
+against `policies/parity/cases.json` and compares the result with the Python
+classifier's expected decisions. It never becomes the authority; the Python
+classifier stays the gate until a signed/pinned OPA bundle is deliberately
+switched.
+
+```bash
+python3 tools/opa_shadow.py --opa /path/to/opa
+python3 tools/opa_shadow.py --opa /path/to/opa --json
+```
+
+`upstream_watch.py` is a **read-only** preflight for `upstream/pins.yaml`. It reports
+expired/expiring pins, stale verification, newer upstream releases, published
+security advisories since the last verification, and archived upstreams. It
+never bumps a pin or opens a PR; use its output as the next review task list.
+
+```bash
+python3 tools/upstream_watch.py --root .
+python3 tools/upstream_watch.py --root . --json
+python3 tools/upstream_watch.py --root . --fail-on-issues
+```
+
+`integration_readiness.py` is a **read-only** gap report for the OSS integration backlog. It scans
+workflow action references for mutable refs, and checks whether every P0
+candidate in `tools/oss_candidates.json` has a pin, an `integrations/*.json`
+manifest, and a `spec/conformance/<name>/` path. It never edits a workflow, a
+pin, or a manifest, and never authorises a merge.
+
+```bash
+python3 tools/integration_readiness.py --root .
+python3 tools/integration_readiness.py --root . --json
+python3 tools/integration_readiness.py --root . --fail-on-p0
+```
+
 See:
 
 - [`r1/README.md`](r1/README.md)

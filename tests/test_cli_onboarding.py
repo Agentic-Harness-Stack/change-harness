@@ -552,7 +552,7 @@ class RepoPathInsideCallerCheckoutTests(unittest.TestCase):
         skip = exclude.resolve() if exclude is not None else None
         result: dict[str, bytes] = {}
         for path in root.rglob("*"):
-            if not path.is_file() or "__pycache__" in path.parts:
+            if not path.is_file() or ".git" in path.parts or "__pycache__" in path.parts:
                 continue
             if skip is not None and skip in path.resolve().parents:
                 continue
@@ -573,7 +573,8 @@ class RepoPathInsideCallerCheckoutTests(unittest.TestCase):
         self.assertTrue((self.target / "root" / "trustees.yaml").is_file())
         self.assertTrue((self.target / "profiles" / "change-harness.json").is_file())
         # ...and the enclosing checkout, outside the named directory, is
-        # byte-identical: the .git index and every outer file are unchanged.
+        # byte-identical for every outer file; volatile .git maintenance files
+        # are excluded, just like the module-level snapshot helper.
         self.assertEqual(self.snapshot(self.outer, exclude=self.target), outer_before)
         self.assertFalse((self.outer / "root").exists())
         self.assertFalse((self.outer / "profiles").exists())

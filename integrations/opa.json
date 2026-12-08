@@ -1,0 +1,22 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "opa",
+  "upstream": {
+    "repo": "open-policy-agent/opa",
+    "pin": "open-policy-agent-opa",
+    "license": "Apache-2.0",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": "tools/opa_shadow.py",
+  "tool": null,
+  "conformance": "policies/parity",
+  "examples": null,
+  "docs": [
+    "policies/parity/README.md",
+    "docs/design/oss-integration-backlog.md",
+    "docs/design/prior-art.md"
+  ],
+  "status": "phase-0",
+  "notes": "Shadow parity only. The Python classifier remains the admission authority; OPA is not in the trusted decision path yet."
+}

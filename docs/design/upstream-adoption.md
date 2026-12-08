@@ -200,7 +200,7 @@
 | Ports/adapters | `ForgePort` primitive（role contract）；无 PolicyEnginePort/EvidencePort/MergeQueuePort/LedgerPort 完整实现 | 换 vendor 要改 core |
 | Policy engine | 自研 `policy.py:57-82` shadow classifier | RFC/roadmap 声明 OPA；实现/claim 漂移 |
 | Evidence format | cosign blob（A1） | in-toto/DSSE 只在设计/roadmap，未实现 |
-| Merge queue | 直接 merge；事后 actual tree check | 无 `merge_group` candidate-tree re-gate |
+| Merge queue | `merge_group` exact-tree workflow；serial merge + actual tree check | 已有 candidate-tree re-gate 与 conflict/stale fail-closed；仍缺 auto-revert 和 ruleset required-check 配置 |
 | Ledger | persistent merge branch + local permit ledger | pre-merge `CONSUMED` receipt、签名、链验证仍缺 |
 | Agent seats | `root/authority.yaml` 配置 + `grants.py` parser | 未接线 attestation/quorum；model family 获取不可靠 |
 | Supply chain | cosign checksum；Actions SHA | 无 SBOM/license/dependency review；Python/Node/OPA/runner 未 pin |
@@ -296,7 +296,7 @@
 | `PolicyEnginePort` | OPA/Conftest 或自研 shadow 的稳定接口 | 先接 OPA 目标；当前 custom classifier 不可作为最终 authority |
 | `EvidencePort` | cosign/DSSE/JUnit/SARIF 的验证/解析 | cosign + JUnit；DSSE 后置 |
 | `ForgePort` | GitHub/GitLab/Gerrit 的 PR/check/merge | GitHub；其他 post-v0.1 |
-| `MergeQueuePort` | `merge_group`/candidate tree | post-v0.1；v0.1 fallback serial + actual tree |
+| `MergeQueuePort` | `merge_group`/candidate tree | exact-tree workflow added; required-check optional; v0.1 fallback serial + actual tree |
 | `LedgerPort` | CAS append/replay/chain/export | persistent branch; Postgres/Tessera later |
 | `AgentPort` | RuntimeManifest/attestation/model_claim | M4 |
 | `Clock`/`BudgetPort` | 测试性与成本 | v0.1 简单实现 |
@@ -331,15 +331,15 @@ upstreams:
     trusted_path: true
     channel: production        # v0.1: production | canary only
     status: active             # active | pending | deprecated
-    version: "3.1.4"
-    ref: "v3.1.4"
-    commit: "<40-hex>"
-    digest: "sha256:<64-hex>"
+    version: "3.1.6"
+    ref: "v3.1.6"
+    commit: "252f10a80ba871152a12e5ee324ad1e02c85d079"
+    digest: "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
     license: "Apache-2.0"
     sbom: "upstream/sbom/cosign.json"
     owner: "seat:verifier"
-    last_verified: "2026-11-23"
-    expires: "2026-12-23"
+    last_verified: "2026-12-07"
+    expires: "2027-02-05"
     conformance: "tests/upstream/cosign"
     compatibility: "upstream/compatibility.json#cosign"
     fallback: "previous pinned cosign"
@@ -362,7 +362,7 @@ v0.1 只需 **single tested tuple**（`0001-findings:170`）：
 {
   "v0.1": {
     "change_harness": "0.1.x",
-    "cosign": "3.1.4",
+    "cosign": "3.1.6",
     "opa": "not-yet-in-gate",
     "in_toto": "not-yet-in-gate",
     "github_api": "2022-11-28",
@@ -650,3 +650,19 @@ upstream-watch opens task/PR
 - v0.1 的正确动作是：**registry + pin + CI + conformance + SBOM + OPA/JUnit 迁移**，不是引入一堆新轮子。
 - 长期动作是：**AgentPort/attestation、standing grant、merge queue、DSSE、多 forge、Tessera**，按 roadmap M4/M5/post-v0.1。
 - 一切上游引入都必须满足：**可 pin、可验证、可回滚、有 exit、agent 可维护、root 守宪法**。
+
+---
+
+## 17. 2026-12-07 复核更新
+
+本节只记录变化，不重写上面的设计。
+
+- **注册表已不再是“全部 pending”**：`upstream/pins.yaml` 现有 2 个 production pin（`sigstore-cosign` `3.1.6`、`github-rest-api` `2022-11-28`）和 13 个 experimental evidence/harness pin（OPA、Syft、OSV、Conftest、in-toto、in-toto/attestation、actionlint、gitleaks、zizmor、GitHub attest-build-provenance、Scorecard、harden-runner、CTRF），未使用的 gh-aw/in-toto/OPA/merge-queue 假 pin 已移除；`upstream/upstream_check.py` 在 CI 中校验 schema/pending/digest/license/owner/expiry。
+- **仍未进入 gate 的**：OPA、in-toto/DSSE、SLSA、TUF、SPIFFE、github merge queue、JUnit 之外的工具。`upstream/compatibility.json` 仍明确 `opa`/`in_toto` 为 `not-yet-in-gate`。
+- **2026-12-07 已修**：4 处 mutable action tag 已换成 40-hex commit；`sigstore-cosign` 从 `3.1.4` 升到 `3.1.6`（4 个 GHSA），并重算 `root/gates.lock`。SBOM/CVE/许可证已接入（Syft + OSV，high/critical 会红）；Scorecard 已接入；GitHub attestation 为 push-only flag-gated；`merge_group` exact-tree workflow 已接入但 required-check 未配置；weekly `upstream-watch` 已接入；OPA shadow/bundle parity 已接入，OPA 仍不是 authority（2026-12-08）。
+- **社区选型更新**：SLSA GitHub Generator 与 SLSA Verifier 已 **archived**，不应新接入；GitHub 原生 `actions/attest-build-provenance`/`actions/attest` 是维护中的替代。OPA/Conftest/Regal、Syft/Grype/OSV、OpenVEX、zizmor/actionlint、gitleaks、Scorecard 进入 P0/P1。详见 [0002 开源组件审查](../reviews/0002-open-source-integration-review.md)。
+- **机器可读候选清单**：`tools/oss_candidates.json`；刷新命令 `python3 tools/oss_landscape.py`。
+- **建议顺序**：先 P0（workflow SHA pin + actionlint/zizmor + SBOM/CVE/secret + OPA shadow + in-toto/SLSA/Sigstore bundle + GitHub attestation），再 P1（OPA authority、Rekor/timestamp、`merge_group`、CTRF/SARIF、OpenVEX、Renovate/Dependabot），最后 P2（TUF/SPIFFE/ledger 后端/GUAC/Chainloop）。
+- **文档规则**：任何 gate-critical 组件只要在文档里被点名，就必须在 `upstream/pins.yaml` 有 active pin 和 conformance，或明确标注 `design-only`；不能继续让“声明—注册表—实现”三方漂移。
+- **Review 是 evidence layer，不是 authority**：deterministic SAST + LLM review + 可选 human seat；按风险取 quorum；独立性/多样性/head-tree 绑定；任何 vendor 都不能单独决定 merge。见 backlog 的 Review reliability 任务。
+- **可执行任务清单**：[OSS integration backlog](oss-integration-backlog.md)（含 P0/P1/P2、依赖、验收、C0 标记）；只读缺口报告：`python3 tools/integration_readiness.py --root .`。

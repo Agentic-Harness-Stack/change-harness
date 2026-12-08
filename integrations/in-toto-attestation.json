@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "in-toto-attestation",
+  "upstream": {
+    "repo": "in-toto/attestation",
+    "pin": "in-toto-attestation",
+    "license": "Apache-2.0",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": "src/change_harness/intoto.py",
+  "tool": null,
+  "conformance": "tests/test_intoto.py",
+  "examples": null,
+  "docs": [
+    "docs/design/a1-evidence.md",
+    "docs/design/prior-art.md"
+  ],
+  "status": "active",
+  "notes": "Canonical Statement/predicate reference. The in-tree wrapper and versioned admission predicate remain our code; no upstream library is vendored."
+}

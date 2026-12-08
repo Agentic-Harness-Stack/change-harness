@@ -273,8 +273,123 @@ jobs:
         run: |
           curl -fsSL --retry 3 --retry-delay 5 \
             --connect-timeout 10 --max-time 120 \
-            -o "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v3.1.4/cosign-linux-amd64
-          echo "424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa  $RUNNER_TEMP/cosign" | sha256sum -c -
+            -o "$RUNNER_TEMP/cosign" https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  $RUNNER_TEMP/cosign" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/cosign"
       - name: Rehearse the R1 ceremony
         run: PYTHONPATH=src python3 scripts/ceremony_dryrun.py --cosign "$RUNNER_TEMP/cosign"
+
+  promotion-check:
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Local promotion gate
+        run: make promotion-check
+
+  review-security:
+    timeout-minutes: 20
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Workflow pin readiness
+        run: python3 tools/integration_readiness.py --root . --fail-on-workflow
+      - name: actionlint
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          # actionlint 1.7.12 predates GitHub's job.workflow_sha/workflow_repository
+          # context properties; ignore only that known schema lag.
+          "$RUNNER_TEMP/actionlint" -no-color -shellcheck= \
+            -ignore 'property "workflow_(sha|repository)" is not defined'
+      - name: zizmor (advisory, binary)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/zizmor.tar.gz" \
+            https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
+          echo "3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  $RUNNER_TEMP/zizmor.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/zizmor.tar.gz" -C "$RUNNER_TEMP" zizmor
+          "$RUNNER_TEMP/zizmor" --min-severity high --format sarif . > "$RUNNER_TEMP/zizmor.sarif" || true
+          "$RUNNER_TEMP/zizmor" --min-severity high --format plain . || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: zizmor-sarif
+          path: ${{ runner.temp }}/zizmor.sarif
+      - name: gitleaks
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" dir . --no-banner --redact --config .gitleaks.toml
+      - name: OPA shadow parity
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/opa" \
+            https://github.com/open-policy-agent/opa/releases/download/v1.23.0/opa_linux_amd64_static
+          echo "5a3fe2aee94c370a5cdf59acca2101e2a48ae17d2cf911d45f0af6cdd3fe4e6a  $RUNNER_TEMP/opa" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/opa"
+          python3 tools/opa_shadow.py --opa "$RUNNER_TEMP/opa"
+      - name: OPA policy tests
+        run: |
+          "$RUNNER_TEMP/opa" test policies/parity
+      - name: OPA bundle build and parity
+        run: |
+          python3 tools/opa_bundle.py build --opa "$RUNNER_TEMP/opa" \
+            --out "$RUNNER_TEMP/policy-bundle.tar.gz" --revision "$GITHUB_SHA"
+          python3 tools/opa_shadow.py --opa "$RUNNER_TEMP/opa" \
+            --bundle "$RUNNER_TEMP/policy-bundle.tar.gz"
+      - name: Regal policy lint
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/regal" \
+            https://github.com/open-policy-agent/regal/releases/download/v0.43.0/regal_Linux_x86_64
+          echo "5e7d030064e307d54e6ffa3d85b8d9052d3d40b7afa10262c86c886f8a76559d  $RUNNER_TEMP/regal" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/regal"
+          "$RUNNER_TEMP/regal" lint policies/parity
+      - name: Conftest policy smoke
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/conftest.tar.gz" \
+            https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz
+          echo "c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985  $RUNNER_TEMP/conftest.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/conftest.tar.gz" -C "$RUNNER_TEMP" conftest
+          if "$RUNNER_TEMP/conftest" test spec/conformance/conftest/c0.json --policy policies/parity; then
+            echo "expected the C0 fixture to be denied"
+            exit 1
+          fi
+          "$RUNNER_TEMP/conftest" test spec/conformance/conftest/r0.json --policy policies/parity
+      - name: SBOM and high/critical CVE audit
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/syft.tar.gz" \
+            https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  $RUNNER_TEMP/syft.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP" syft
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 -o "$RUNNER_TEMP/osv-scanner" \
+            https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          python3 tools/supply_chain_audit.py \
+            --root . \
+            --syft "$RUNNER_TEMP/syft" \
+            --osv "$RUNNER_TEMP/osv-scanner" \
+            --out-dir "$RUNNER_TEMP/supply-chain" \
+            --fail-on high \
+            --out "$RUNNER_TEMP/supply-chain/audit.md"
+          cat "$RUNNER_TEMP/supply-chain/audit.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: supply-chain
+          path: ${{ runner.temp }}/supply-chain

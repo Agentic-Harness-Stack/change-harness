@@ -13,7 +13,7 @@ Change Harness must not rebuild proven primitives. This workstream decides what 
 | Policy | OPA, Conftest, Gatekeeper, Kyverno | **Adapt** | policy bundle digest; deterministic local fallback; path/risk parity tests |
 | Service/agent identity | SPIFFE/SPIRE, OIDC | **Adopt** | workload identity; short-lived credentials; no static agent key in PR jobs |
 | Root trust / updates | TUF | **Adapt** | signed root metadata; key rotation and revocation; offline root |
-| Supply chain | Syft, Grype, OpenSSF Scorecard | **Adopt later** | SBOM, CVE gate, scorecard report in daily/weekly |
+| Supply chain | Syft, OSV-Scanner, Grype, OpenSSF Scorecard | **Adopt now / defer alternatives** | Syft + OSV + license gate and Scorecard are wired; Grype deferred for image coverage |
 | Test evidence | JUnit, Bazel, Nix, TestGrid/Prow | **Adopt JUnit; adapt reproducibility** | JUnit freshness; expected IDs; reproducible build digest |
 | Agent orchestration | LangGraph, AutoGen, CrewAI, MCP | **Do not use as authority** | orchestration may propose work; it cannot approve/merge |
 | AI code review (external CLI) | Alibaba Open Code Review (`alibaba/open-code-review`, Go, Apache-2.0) | **Adapt, advisory** | pluggable through `ReviewerAdapter`; JSON/SARIF parsed to `ReviewerOutput`; never authority; a quorum entry only after a mode A/C content signature |
@@ -84,3 +84,54 @@ Decision: **build a provider-neutral MergeQueuePort; adapt proven semantics.** T
 ## Current status
 
 In-toto Statement v1 wrapper is implemented. OPA/SPIFFE/TUF/merge-queue decisions are recorded in ADR 0003; integrations remain backlog, not implemented. This workstream is required before claiming provider-neutral or production-grade supply-chain guarantees.
+
+## 2026-12 review addendum
+
+The detailed review, community snapshot, and acceptance criteria live in
+[`docs/reviews/0002-open-source-integration-review.md`](../reviews/0002-open-source-integration-review.md).
+The machine-readable candidate list is `tools/oss_candidates.json`; refresh the
+landscape with `python3 tools/oss_landscape.py`.
+
+**Precise implementation status at `b90f071`.** The in-toto
+Statement wrapper, DSSE PAE, cosign blob signing, keyless reviewer bundles,
+JUnit/CTRF parsing, `merge_group` exact-tree workflow, OPA shadow + bundle
+build/parity, SBOM/CVE/license audit, Scorecard, and weekly upstream-watch exist.
+OPA is **still not** the authority, SLSA provenance is **not** mapped, online
+Sigstore transparency is **off** (`--insecure-ignore-tlog=true`), and TUF/SPIFFE
+are **design only**. Gate classification (`.github/**`/`scripts/**`/`policies/**` as R2 while
+the design says C0) remains an open must-fix; the admission base now uses the
+PR base `$BASE`, matching trusted_evidence.
+
+### Additional adopt/adapt decisions
+
+| Area | Community prior art | Decision | Acceptance |
+|---|---|---|---|
+| Workflow/CI hardening | actionlint, zizmor, harden-runner | **Adopt now; harden-runner deferred** | every `uses:` is a 40-hex SHA; actionlint/gitleaks pinned; zizmor binary advisory; harden-runner blocked by org Actions allowlist |
+| SBOM | Syft (CycloneDX), cdxgen | **Adopt now** | SBOM is evidence, never authority; one generator per ecosystem |
+| Vulnerability | OSV-Scanner, Grype, Trivy, dependency-review-action | **Adopt now** | Syft 1.57.2 + OSV 2.7.1 wired; high/critical fail. Grype deferred (OSV primary); dependency-review deferred (private Team repo lacks Code Security) |
+| VEX | OpenVEX spec, vexctl | **Adapt** | signed VEX with provenance; no unsigned suppression |
+| Artifact attestations | GitHub `actions/attest-build-provenance`/`actions/attest`, cosign/Sigstore bundle | **Adopt/Adapt** | GitHub-native SBOM attestation is deferred pending private-repo availability; cosign remains provider-neutral/offline. `slsa-github-generator`/`slsa-verifier` are archived |
+| Transparency | Rekor, timestamp-authority | **Adapt** | online inclusion proof; offline trusted root + timestamp; record the mode |
+| Static analysis / review | Semgrep, CodeQL, SARIF, reviewdog, PR-Agent, Open Code Review | **Adapt advisory** | parse JSON/SARIF; deterministic SAST + LLM review + optional human seat; risk-based quorum; findings are evidence, never approval |
+| Test evidence | JUnit, CTRF | **Adopt JUnit, adapt CTRF** | JUnit baseline; CTRF 0.3.0 validate + JUnit conversion wired; no custom test format |
+| Supply-chain posture | OpenSSF Scorecard, Allstar | **Adopt Scorecard, defer Allstar** | private-repo weekly SARIF artifact (`publish_results: false`); posture report, not merge authority |
+| Dependency updates | Dependabot, Renovate | **Adapt** | Existing Dependabot weekly config covers pip and GitHub Actions; SHA bumps still require version comments and pin review; Renovate deferred (AGPL) |
+| Supply-chain graph | GUAC, Chainloop | **Evaluate** | read-only evidence index/complement; never authority |
+| Policy distribution | OPA + Conftest + Regal | **Adopt now** | OPA shadow `policy.rego` is 50/50 on the corpus, has 9/9 OPA policy tests, Regal lint, a Conftest C0/R0 smoke, and a build/sign/verify bundle path; signed bundle and authority switch still required; rollback |
+| Ledger backends | Trillian, Tessera, immudb | **Defer** | git ref remains v0.1; sign events first |
+
+### Adoption order (2026-12)
+
+1. **P0**: keep every action SHA-pinned (the four mutable refs were fixed on
+   2026-12-07); actionlint/zizmor; gitleaks; Syft +
+   OSV/Grype + dependency-review; Scorecard; OPA shadow parity; in-toto/SLSA
+   mapping + Sigstore bundle; GitHub-native attestations; registry truth.
+2. **P1**: OPA authority; Rekor/timestamp; `merge_group`; CTRF/SARIF; OpenVEX;
+   Renovate/Dependabot; harden-runner.
+3. **P2**: TUF, SPIFFE/SPIRE, Trillian/Tessera/immudb, GUAC/Chainloop,
+   ORT/ScanCode, ORAS/notation, OpenTelemetry, reproducible builds, multi-forge.
+
+**Rule added by the review:** every gate-critical component named in a design or
+status document must either have an active pin and a conformance path, or be
+explicitly marked `design-only`. Documentation must not imply that a component
+is in the trusted path before that is true.

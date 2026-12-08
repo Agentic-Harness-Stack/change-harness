@@ -82,6 +82,7 @@ GATE_SCRIPT_FILES = (
     "scripts/trusted_evidence.py",
     "scripts/verification_report.py",
     "scripts/trusted_tests.py",
+    "scripts/merge_group_check.py",
     "scripts/merge_tree_check.py",
     "scripts/root_decrypt_key.mjs",
     "scripts/root_registry.py",
@@ -167,6 +168,7 @@ GATE_R2_ALLOWLIST = (
 )
 
 GATE_WORKFLOW_FILES = (
+    ".github/workflows/change-harness-merge-group.yml",
     ".github/workflows/change-harness-pr.yml",
     ".github/workflows/change-harness-verify.yml",
     ".github/workflows/change-harness-verdict.yml",
@@ -174,6 +176,8 @@ GATE_WORKFLOW_FILES = (
     ".github/workflows/ci.yml",
     ".github/workflows/evidence.yml",
     ".github/workflows/policy-shadow.yml",
+    ".github/workflows/scorecard.yml",
+    ".github/workflows/upstream-watch.yml",
     ".github/workflows/verdict.yml",
 )
 

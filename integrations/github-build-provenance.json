@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "github-build-provenance",
+  "upstream": {
+    "repo": "actions/attest-build-provenance",
+    "pin": "github-attest-build-provenance",
+    "license": "MIT",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": ".github/workflows/ci.yml",
+  "tool": null,
+  "conformance": "tests/test_workflow_security_steps.py",
+  "examples": null,
+  "docs": [
+    "docs/design/oss-integration-backlog.md",
+    "tools/README.md"
+  ],
+  "status": "phase-0",
+  "notes": "Deferred: private Team repo artifact-attestation availability and CI startup are not confirmed. The job is not wired in this PR; cosign remains the signing path."
+}

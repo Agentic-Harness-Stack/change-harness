@@ -8,7 +8,7 @@ INSTALL_ARGS ?=
 RUFF ?= ruff
 MYPY ?= mypy
 
-.PHONY: help install test runtime validate check lint type upstream-check
+.PHONY: help install test runtime validate check lint type upstream-check promotion-check
 
 help:
 	@echo "install  - editable install with the test extra (PyNaCl) into the current Python 3.12+ environment"
@@ -46,3 +46,13 @@ type:
 
 upstream-check:
 	$(PYTHON) upstream/upstream_check.py
+
+promotion-check:
+	$(PYTHON) tools/integration_readiness.py --root . --fail-on-p0
+	$(PYTHON) tools/live_pins.py --root .
+	$(PYTHON) upstream/upstream_check.py
+	$(PYTHON) scripts/check_workflow_boundaries.py --root .
+	$(PYTHON) tools/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
+	$(PYTHON) tools/check_docs_integrity.py --root .
+	$(PYTHON) tools/check_encoding.py --root .
+	$(PYTHON) scripts/check_plan.py

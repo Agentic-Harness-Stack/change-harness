@@ -1,0 +1,21 @@
+{
+  "schema": "change-harness/integration/v0.1",
+  "id": "harden-runner",
+  "upstream": {
+    "repo": "step-security/harden-runner",
+    "pin": "step-security-harden-runner",
+    "license": "Apache-2.0",
+    "channel": "experimental"
+  },
+  "authority": "none",
+  "adapter": ".github/workflows/ci.yml",
+  "tool": null,
+  "conformance": "tests/test_workflow_security_steps.py",
+  "examples": null,
+  "docs": [
+    "tools/README.md",
+    "docs/design/oss-integration-backlog.md"
+  ],
+  "status": "retired",
+  "notes": "Deferred/retired: the org Actions allowlist caused ci startup_failure for step-security/harden-runner. The pin/manifest are retained as preparation, but the action is not wired in CI."
+}
