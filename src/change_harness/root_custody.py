@@ -439,7 +439,20 @@ class EncryptedFileStore:
                 prefix=f".{self.path.name}.",
                 suffix=".tmp",
             )
-            os.fchmod(descriptor, 0o600)
+            # Lock the temporary file to 0600 before any secret is written.
+            # ``mkstemp`` already asks for 0600, but the mode is subject to the
+            # process umask, so it is tightened by descriptor on POSIX.
+            # ``os.fchmod`` only exists on POSIX. On Windows there are no mode
+            # bits to set: the file keeps the ACL that ``mkstemp`` inherits, so
+            # this guard does NOT by itself make the temporary file private to
+            # the current user. The bytes written below are the sealed
+            # (passphrase-encrypted) envelope, not the raw key, so the window
+            # is bounded by the passphrase, not by a mode bit.
+            # Do not inject a path-based ``os.chmod`` here: on some platforms it
+            # raises on temporary paths and would mask the write, and Windows
+            # ignores the mode argument anyway.
+            if hasattr(os, "fchmod"):
+                os.fchmod(descriptor, 0o600)
             with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
                 descriptor = -1
                 handle.write(text)
