@@ -1,4 +1,4 @@
-# ADR 0035: The minimal C0 trust base and pin-coupled changes
+# ADR 0036: The minimal C0 trust base and pin-coupled changes
 
 - Status: Accepted, 2026-12-08.
 - Related: ADR 0004 (C0 minimization), ADR 0012 (CLI boundary), ADR 0034

@@ -194,11 +194,16 @@ pass it explicitly. Treat the following as required before R1 enforcement:
   `--attestation-public-keys-dir`, and `--author`, and it rejects an R1 bundle
   without a passed verification object.
 
-Wiring those arguments into the privileged verdict workflow is gate-critical and
-belongs to the gate owner. Until that wiring exists and is reviewed, R1
-enforcement is blocked; the canary can still run in shadow and collect evidence.
-Do not hand-edit the workflow in a doc-harness PR and do not weaken the gate to
-make the canary pass.
+The privileged enforce workflow now passes those inputs: it reads the seven
+admission/quorum variables and forwards `--admission-inputs`, `--seat-registry`,
+`--attestations`, `--quorum-policy`, `--attestation-public-keys-dir`, and
+`--author` (`change-harness-enforce.yml`; `tests/test_quorum_wiring.py`). The
+remaining blocker is operational and root-owned: a root-signed
+`root/seat-registry.json`, per-agent attestation keys, reviewer attestations, and
+a live canary run. That work is tracked in #659.
+
+Do not hand-edit the workflow in a doc-harness PR and do not weaken the gate or
+the root-signed registry to make the canary pass.
 
 Use the R1 profile as a copy, keeping the R0 profile untouched:
 

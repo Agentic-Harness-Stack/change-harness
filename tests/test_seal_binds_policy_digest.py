@@ -3,7 +3,7 @@
 A signature string is attacker-controlled JSON. If the bundle's
 ``messageDigest`` names a different document, the seal is not this policy's
 seal even when a verifier is willing to accept the string. Wrong-key refusal
-is already covered by ``test_coo_r109_seal_mutation`` and
+is already covered by ``test_seal_mutation_refused`` and
 ``test_root_establishment``; this module covers the digest binding itself and
 keeps a genuine recovery admitted as the control.
 """

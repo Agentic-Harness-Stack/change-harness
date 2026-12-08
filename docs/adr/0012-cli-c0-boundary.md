@@ -1,6 +1,6 @@
 # ADR 0012: The CLI is C0 only where it carries gate authority
 
-- Status: Superseded by ADR 0035 (2026-12-08). The CLI boundary analysis below
+- Status: Superseded by ADR 0036 (2026-12-08). The CLI boundary analysis below
   remains historical context; C0 is now the minimal trust base, and the
   enforcement modules are R2 but pinned in `GATE_SCRIPT_FILES`.
 - Date: 2026-11-28

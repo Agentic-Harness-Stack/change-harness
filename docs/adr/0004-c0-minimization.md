@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted. Amended by ADR 0035 (2026-12-08): the C0 path list in §Decision is
-superseded by ADR 0035 and `policies/change-harness.policy.json`. C0 is now the
+Accepted. Amended by ADR 0036 (2026-12-08): the C0 path list in §Decision is
+superseded by ADR 0036 and `policies/change-harness.policy.json`. C0 is now the
 minimal trust base (`root/**`, `spec/**`, `.github/workflows/**`); gate code,
 policy material, and build inputs are R2 but pinned, so a change is C0 by
 composition through `root/gates.lock`. The minimization principle, migration

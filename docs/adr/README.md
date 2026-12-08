@@ -44,4 +44,5 @@ ADR status is authoritative only when the implementation and truth documents agr
 - [ADR 0032: The root layout is an explicit input, not a derived fact](0032-layout-authority.md) (Proposed)
 - [ADR 0033: An establishment is admitted only from a record outside the pull request](0033-establishment-only-from-an-external-establishment-record.md) (Proposed)
 - [ADR 0034: The pin move is a principal action, recorded against a reviewed pin line](0034-the-pin-that-reaches-the-establishment-path.md) (Proposed)
-- [ADR 0035: The minimal C0 trust base and pin-coupled changes](0035-minimal-c0-trust-base.md) (Accepted)
+- [ADR 0035: This repository carries no consumer's name](0035-this-repository-carries-no-consumers-name.md) (Proposed)
+- [ADR 0036: The minimal C0 trust base and pin-coupled changes](0036-minimal-c0-trust-base.md) (Accepted)
