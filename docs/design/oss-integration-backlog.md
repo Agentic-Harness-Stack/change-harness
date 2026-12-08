@@ -166,7 +166,7 @@
 
 ## 9. 进展（2026-12-07）
 
-- **2026-12-08 readiness**：`docs/reports/2026-12-08-overnight-readiness.md` 记录 R0 preview 可推广结论、13 个 pin、0 个 P0 缺口，以及 root/外部计划阻塞（OPA authority、R1 registry、attestation flag、dependency-review/Grype defer、transparency、zizmor triage）。
+- **2026-12-08 readiness**：`docs/reports/2026-12-08-overnight-readiness.md` 记录 R0 candidate 状态、15 个 pin、0 个 P0 inventory 缺口，以及 root/外部计划阻塞（OPA authority、R1 registry、attestation flag、dependency-review/Grype defer、transparency、zizmor triage）。Independent review 的 must-fix 已在 follow-up 修复一部分，见报告 §2.2。
 
 - **OSS-005 已实现**：`tools/upstream_watch.py` + `tests/test_upstream_watch.py`（7 个测试）。只读报告 expiry、stale verification、新 release、security advisory、archived；不自动 bump。
 - **OSS-002 zizmor triage（2026-12-08）**：zizmor 1.33.1 报告 29 个 high findings（17 template-injection、6 github-app、5 github-env、1 dangerous-trigger）。新增 `docs/operations/zizmor-triage.md`；blocking 需 workflow 硬化 C0，当前保持 advisory。
@@ -176,7 +176,7 @@
 - **OSS-043 CTRF 已接入（2026-12-07）**：`tools/ctrf_report.py` 支持 CTRF validate 与 JUnit→CTRF 转换；JUnit 仍是 gate baseline；CTRF 0.3.0 pin/manifest/conformance 已补。
 - **OSS-046 harden-runner 已接入（audit-only, 2026-12-07）**：review-security 第一步运行 `step-security/harden-runner` v2.24.0，`egress-policy: audit`、`disable-sudo: true`；只记录 egress，不阻塞。pin/manifest/conformance 已补。
 - **OSS-044 Scorecard 已接入（2026-12-07）**：`.github/workflows/scorecard.yml` weekly + push main + dispatch；私有仓库 `publish_results: false`，SARIF 只作 artifact，不上传 code scanning；`ossf/scorecard-action` v2.6.0 pin/manifest/conformance 已补。
-- **Promotion gate（2026-12-08）**：`make promotion-check` 使用 `tools/check_trust_policy.py` 包装器，避免 Makefile 依赖 `PYTHONPATH`；full suite **3487 OK**。：`ci.yml` 增加只读 `promotion-check` job，运行 `make promotion-check`；本地和 CI 使用同一 gate。：新增 `make promotion-check`（readiness/pins/upstream/trust/workflow boundaries/docs/encoding/plan），并写入 `docs/operations/promotion-checklist.md`；不改 gate 行为。
+- **Promotion gate（2026-12-08）**：新增 `make promotion-check`（readiness/pins/upstream/trust/workflow boundaries/docs/encoding/plan）和只读 CI `promotion-check` job；`tools/check_trust_policy.py` 包装器避免 Makefile 依赖 `PYTHONPATH`。
 - **R1 机制验证（2026-12-08）**：`tools/r1/r1_e2e.py` 用 ephemeral keys 跑通两席 registry/attestation/quorum 正例，并拒绝 unsigned registry、wrong key、duplicate seat、self-review、stale head、duplicate principal。生产 root-signed registry 仍是 blocker。
 - **P0 收口（2026-12-07）**：GitHub `actions/attest-build-provenance` v4.2.2 以 `vars.ENABLE_ATTESTATIONS` flag-gated 接入并补 pin/manifest；Fulcio 以 `keyless.py` + `tests/test_keyless.py` 登记，trust root 走 Sigstore；dependency-review/Grype 明确转 P2 defer。P0 缺口从 4 降到 **0**。
 - **OSS-002/003 已应用（2026-12-07）**：actionlint `1.7.12`、gitleaks `8.30.1`、zizmor `1.33.1` 已补 experimental pin + manifest + `tests/test_workflow_security_steps.py` conformance；三者都只是 review evidence。：`ci.yml` 新增只读 `review-security` job；actionlint `1.7.12` 与 gitleaks `8.30.1` 以 SHA-256 校验后运行；gitleaks 用 `.gitleaks.toml` 只 allowlist 测试 fixture。zizmor 暂缓：本机 glibc 太旧，CI runner 可跑，但还没做本地 conformance，避免盲接。

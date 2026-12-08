@@ -1,5 +1,5 @@
 version: 1
-updated_at: "2026-11-24"
+updated_at: "2026-12-08"
 policy: >
   A pin is executable only when upstream/upstream_check.py can validate it
   against spec/upstream.schema.json. Production pins fail on pending status,

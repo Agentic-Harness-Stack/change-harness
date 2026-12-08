@@ -20,7 +20,15 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
+
+try:
+    from change_harness import policy as python_policy
+except ModuleNotFoundError:  # pragma: no cover - source-tree fallback
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from change_harness import policy as python_policy
+
+python_classify = python_policy.classify
 
 DEFAULT_POLICY = Path(__file__).resolve().parents[1] / "policies" / "change-harness.policy.json"
 DEFAULT_CORPUS = Path(__file__).resolve().parents[1] / "policies" / "parity" / "cases.json"
@@ -40,6 +48,7 @@ class CaseResult:
     passed: bool
     expected: Mapping[str, Any]
     actual: Mapping[str, Any]
+    python: Mapping[str, Any] | None = None
     error: str = ""
 
     def as_dict(self) -> dict[str, Any]:
@@ -48,6 +57,7 @@ class CaseResult:
             "passed": self.passed,
             "expected": dict(self.expected),
             "actual": dict(self.actual),
+            "python": dict(self.python) if self.python is not None else None,
             "error": self.error,
         }
 
@@ -95,9 +105,13 @@ def load_corpus(path: Path) -> dict[str, Any]:
 
 
 def load_policy(path: Path) -> dict[str, Any]:
-    policy = _load_json(path, "policy")
-    if not isinstance(policy, dict):
+    raw = _load_json(path, "policy")
+    if not isinstance(raw, dict):
         raise ShadowError("policy must be a JSON object")
+    try:
+        policy = python_policy.load_policy(path)
+    except Exception as exc:  # noqa: BLE001 - policy loader errors are data
+        raise ShadowError(f"cannot resolve policy {path}: {exc}") from exc
     for unsupported in ("packages", "risk_overrides"):
         if policy.get(unsupported):
             raise ShadowError(
@@ -146,27 +160,38 @@ def evaluate(
     opa: str,
     rego: Path,
     bundle: Path | None = None,
+    python_parity: bool = True,
+    python_decider: Callable[[list[str], Mapping[str, Any]], Mapping[str, Any]] | None = None,
 ) -> list[CaseResult]:
     results: list[CaseResult] = []
+    decider = python_decider or python_classify
     for case in cases:
         expected = dict(case["expected"])
+        python_result: Mapping[str, Any] | None = None
         try:
+            if python_parity:
+                python_result = decider(list(case["paths"]), policy)
             actual = run_opa(opa, rego, {"paths": case["paths"], "policy": policy}, bundle)
+            passed = compare(expected, actual)
+            if python_parity and python_result is not None:
+                passed = passed and compare(expected, python_result)
             results.append(
                 CaseResult(
                     id=str(case["id"]),
-                    passed=compare(expected, actual),
+                    passed=passed,
                     expected=expected,
                     actual=actual,
+                    python=python_result,
                 )
             )
-        except (ShadowError, subprocess.SubprocessError) as exc:
+        except (ShadowError, subprocess.SubprocessError, Exception) as exc:
             results.append(
                 CaseResult(
                     id=str(case["id"]),
                     passed=False,
                     expected=expected,
                     actual={},
+                    python=python_result,
                     error=str(exc),
                 )
             )
@@ -229,6 +254,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
     parser.add_argument("--rego", type=Path, default=DEFAULT_REGO)
     parser.add_argument("--bundle", type=Path, help="evaluate a built OPA bundle instead of the Rego source")
+    parser.add_argument(
+        "--no-python-parity",
+        action="store_true",
+        help="compare only against the corpus, not the Python authority",
+    )
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
@@ -238,7 +268,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise ShadowError(f"OPA binary not found: {args.opa}")
         corpus = load_corpus(args.corpus)
         policy = load_policy(args.policy)
-        results = evaluate(corpus["cases"], policy, args.opa, args.rego, args.bundle)
+        results = evaluate(
+            corpus["cases"],
+            policy,
+            args.opa,
+            args.rego,
+            args.bundle,
+            python_parity=not args.no_python_parity,
+        )
         output = (
             json.dumps(report_json(results), indent=2, sort_keys=True) + "\n"
             if args.json

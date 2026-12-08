@@ -128,11 +128,29 @@ def scan_sbom(osv: str, sbom: Path, report: Path) -> None:
         raise AuditError("osv-scanner did not write the report")
 
 
+def _severity(value: object) -> float:
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        number = 10.0
+    return number if number > 0 else 10.0
+
+
+def _vulnerability_severity(vulnerability: Mapping[str, Any]) -> float:
+    database = vulnerability.get("database_specific")
+    if isinstance(database, Mapping):
+        label = str(database.get("severity") or "").upper()
+        mapping = {"CRITICAL": 9.5, "HIGH": 8.0, "MODERATE": 5.5, "MEDIUM": 5.5, "LOW": 2.0}
+        if label in mapping:
+            return mapping[label]
+    return 10.0
+
+
 def parse_findings(document: Mapping[str, Any]) -> list[Finding]:
     findings: list[Finding] = []
     results = document.get("results")
     if not isinstance(results, list):
-        return findings
+        raise AuditError("OSV report has no results list")
     for result in results:
         if not isinstance(result, Mapping):
             continue
@@ -149,20 +167,40 @@ def parse_findings(document: Mapping[str, Any]) -> list[Finding]:
             version = str(package.get("version") or "")
             ecosystem = str(package.get("ecosystem") or "")
             groups = entry.get("groups")
-            if not isinstance(groups, list):
+            vulnerabilities = entry.get("vulnerabilities")
+            groups = groups if isinstance(groups, list) else []
+            vulnerabilities = vulnerabilities if isinstance(vulnerabilities, list) else []
+            if not groups and not vulnerabilities:
+                continue
+            if not groups:
+                for vulnerability in vulnerabilities:
+                    if not isinstance(vulnerability, Mapping):
+                        continue
+                    identifier = str(vulnerability.get("id") or "UNKNOWN")
+                    findings.append(
+                        Finding(
+                            name,
+                            version,
+                            ecosystem,
+                            _vulnerability_severity(vulnerability),
+                            (identifier,),
+                        )
+                    )
                 continue
             for group in groups:
                 if not isinstance(group, Mapping):
                     continue
-                try:
-                    severity = float(group.get("max_severity") or 0)
-                except (TypeError, ValueError):
-                    severity = 0.0
+                severity = _severity(group.get("max_severity"))
                 ids = tuple(str(item) for item in group.get("ids", []) if item)
-                if ids:
-                    findings.append(
-                        Finding(name, version, ecosystem, severity, ids)
+                if not ids:
+                    ids = tuple(
+                        str(vulnerability.get("id"))
+                        for vulnerability in vulnerabilities
+                        if isinstance(vulnerability, Mapping) and vulnerability.get("id")
                     )
+                if not ids:
+                    ids = ("UNKNOWN",)
+                findings.append(Finding(name, version, ecosystem, severity, ids))
     findings.sort(key=lambda finding: (-finding.severity, finding.package))
     return findings
 
@@ -170,13 +208,15 @@ def parse_findings(document: Mapping[str, Any]) -> list[Finding]:
 def load_license_policy(path: Path | None) -> tuple[frozenset[str], frozenset[str], frozenset[str]] | None:
     if path is None:
         return None
+    if not path.is_file():
+        raise AuditError(f"license policy not found: {path}")
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
+    except (OSError, json.JSONDecodeError) as exc:
+        raise AuditError(f"cannot read license policy {path}: {exc}") from exc
     policy = document.get("license_policy") if isinstance(document, Mapping) else None
     if not isinstance(policy, Mapping):
-        return None
+        raise AuditError(f"license policy {path} has no license_policy object")
     allow = frozenset(str(item) for item in policy.get("allow", []) if item)
     review = frozenset(str(item) for item in policy.get("review", []) if item)
     block = frozenset(str(item) for item in policy.get("block", []) if item)

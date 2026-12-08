@@ -3,6 +3,8 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+import yaml
+
 REPO = Path(__file__).resolve().parents[1]
 CI = REPO / ".github" / "workflows" / "ci.yml"
 
@@ -49,15 +51,21 @@ class WorkflowSecurityStepsTests(unittest.TestCase):
 
 
 class AttestationStepTests(unittest.TestCase):
-    def test_attestation_is_pinned_and_flag_gated(self) -> None:
+    def test_attestation_is_main_only_and_pinned(self) -> None:
+        document = yaml.safe_load(CI.read_text(encoding="utf-8"))
+        review = document["jobs"]["review-security"]
+        self.assertNotIn("id-token", review.get("permissions", {}))
+        self.assertNotIn("attestations", review.get("permissions", {}))
+        attest = document["jobs"]["attest-sbom"]
+        self.assertEqual(attest["permissions"]["id-token"], "write")
+        self.assertEqual(attest["permissions"]["attestations"], "write")
+        self.assertIn("github.event_name == 'push'", attest["if"])
+        self.assertIn("review-security", attest["needs"])
         text = CI.read_text(encoding="utf-8")
         self.assertIn(
             "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8",
             text,
         )
-        self.assertIn("vars.ENABLE_ATTESTATIONS == 'true'", text)
-        self.assertIn("id-token: write", text)
-        self.assertIn("attestations: write", text)
 
 
 class HardenRunnerTests(unittest.TestCase):

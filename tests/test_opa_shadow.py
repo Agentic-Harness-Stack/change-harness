@@ -96,7 +96,11 @@ class EvaluateTests(unittest.TestCase):
 
         with mock.patch.object(self.module, "run_opa", side_effect=fake):
             results = self.module.evaluate(
-                self.corpus["cases"], {"default_risk": "C0"}, "opa", Path("policy.rego")
+                self.corpus["cases"],
+                {"default_risk": "C0"},
+                "opa",
+                Path("policy.rego"),
+                python_parity=False,
             )
         self.assertTrue(all(result.passed for result in results))
 
@@ -106,17 +110,58 @@ class EvaluateTests(unittest.TestCase):
 
         with mock.patch.object(self.module, "run_opa", side_effect=fake):
             results = self.module.evaluate(
-                self.corpus["cases"], {"default_risk": "C0"}, "opa", Path("policy.rego")
+                self.corpus["cases"],
+                {"default_risk": "C0"},
+                "opa",
+                Path("policy.rego"),
+                python_parity=False,
             )
         self.assertTrue(all(not result.passed for result in results))
 
     def test_error_is_reported_as_failure(self) -> None:
         with mock.patch.object(self.module, "run_opa", side_effect=self.module.ShadowError("boom")):
             results = self.module.evaluate(
-                self.corpus["cases"], {"default_risk": "C0"}, "opa", Path("policy.rego")
+                self.corpus["cases"],
+                {"default_risk": "C0"},
+                "opa",
+                Path("policy.rego"),
+                python_parity=False,
             )
         self.assertTrue(all(not result.passed for result in results))
         self.assertIn("boom", results[0].error)
+
+
+class PythonParityTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_module()
+
+    def test_python_mismatch_fails_even_if_opa_matches_expected(self) -> None:
+        corpus = self.module.load_corpus(self.module.DEFAULT_CORPUS)
+        policy = self.module.load_policy(self.module.DEFAULT_POLICY)
+        case = corpus["cases"][0]
+
+        def wrong(paths, selected):
+            return {"risk": "C0", "c0": True, "matched_paths": []}
+
+        results = self.module.evaluate(
+            [case],
+            policy,
+            "opa",
+            self.module.DEFAULT_REGO,
+            python_parity=True,
+            python_decider=wrong,
+        )
+        self.assertFalse(results[0].passed)
+
+    def test_repository_corpus_matches_python_authority(self) -> None:
+        corpus = self.module.load_corpus(self.module.DEFAULT_CORPUS)
+        policy = self.module.load_policy(self.module.DEFAULT_POLICY)
+        for case in corpus["cases"]:
+            result = self.module.python_classify(list(case["paths"]), policy)
+            self.assertTrue(
+                self.module.compare(case["expected"], result),
+                f"{case['id']}: {result} != {case['expected']}",
+            )
 
 
 class CliTests(unittest.TestCase):

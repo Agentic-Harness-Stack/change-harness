@@ -21,9 +21,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 tools/upstream_watch.py --root . --json --out "$RUNNER_TEMP/upstream-watch.json" >/dev/null
           python3 tools/upstream_watch.py --root . --out "$RUNNER_TEMP/upstream-watch.md" >/dev/null
           cat "$RUNNER_TEMP/upstream-watch.md" >> "$GITHUB_STEP_SUMMARY"
+          python3 tools/upstream_watch.py --root . --json --fail-on-issues --out "$RUNNER_TEMP/upstream-watch.json" >/dev/null
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:

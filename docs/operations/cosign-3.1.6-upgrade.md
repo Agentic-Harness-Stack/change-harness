@@ -14,7 +14,7 @@
 - GHSA-2x42-5f92-cm4x：本地 OCI registry 可被篡改。
 - GHSA-8984-84r5-8mvx：`cosign verify` 未要求 `cosign sign` 生成的 predicate type。
 
-修复版本：`3.1.6`。当前 `verdict.yml`、`change-harness-enforce.yml`、`ci.yml` 仍下载并校验 `v3.1.4`。
+修复版本：`3.1.6`。2026-12-07 之前上述 workflow 仍下载并校验 `v3.1.4`；本升级已改为 `v3.1.6`。
 
 ## 目标值
 

@@ -15,11 +15,14 @@ class MergeGroupWorkflowTests(unittest.TestCase):
         self.assertIn("on:\n  merge_group:", self.text)
         self.assertNotIn("pull_request:", self.text)
 
-    def test_checks_the_merge_group_head(self) -> None:
+    def test_checks_out_the_trusted_base_and_fetches_the_candidate(self) -> None:
         self.assertIn(
-            "ref: ${{ github.event.merge_group.head_sha }}", self.text
+            "ref: ${{ github.event.merge_group.base_sha }}", self.text
         )
-        self.assertIn("fetch-depth: 0", self.text)
+        self.assertIn(
+            'git fetch --no-tags origin "${{ github.event.merge_group.head_sha }}"',
+            self.text,
+        )
         self.assertIn("scripts/merge_group_check.py", self.text)
         self.assertIn("--fetch-pr-head", self.text)
 

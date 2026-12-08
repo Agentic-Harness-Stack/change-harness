@@ -5,7 +5,7 @@
     "repo": "sigstore/cosign",
     "pin": "sigstore-cosign",
     "license": "Apache-2.0",
-    "channel": "canary"
+    "channel": "production"
   },
   "authority": "none",
   "adapter": "src/change_harness/signature.py",
@@ -18,5 +18,5 @@
     "docs/design/signature-choice.md"
   ],
   "status": "active",
-  "notes": "Evidence/permit/report signing and keyless reviewer bundles. The upstream pin is canary until the tag commit is recorded; cosign is not an authority, it only signs and verifies."
+  "notes": "Evidence/permit/report signing and keyless reviewer bundles. The production pin records the v3.1.6 tag commit and digest; cosign is not an authority, it only signs and verifies."
 }

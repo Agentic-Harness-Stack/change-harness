@@ -147,7 +147,22 @@ def _merge_base(repo: Path, base_sha: str, pr_head: str) -> str:
 
 
 def expected_tree(repo: Path, base_sha: str, pr_head: str) -> str:
-    """Return the clean three-way merge tree, or fail closed on conflicts."""
+    """Return the clean three-way merge tree, or fail closed on conflicts.
+
+    Modern Git's ``merge-tree --write-tree`` uses ort semantics (including
+    renames). Older Git only has the read-tree path; it is kept as a fallback
+    for the local 2.27 environment and is still fail-closed.
+    """
+
+    completed = _git(repo, ["merge-tree", "--write-tree", base_sha, pr_head])
+    if completed.returncode == 0 and completed.stdout.strip():
+        return completed.stdout.splitlines()[0].strip()
+    if completed.returncode == 1:
+        message = (completed.stdout or completed.stderr or "merge-tree conflict").strip()
+        raise MergeGroupError(f"candidate merge is not clean: {message.splitlines()[0][:300]}")
+    if completed.returncode not in (128, 129):
+        message = (completed.stderr or completed.stdout or "merge-tree failed").strip()
+        raise MergeGroupError(f"candidate merge failed: {message.splitlines()[0][:300]}")
 
     common = _merge_base(repo, base_sha, pr_head)
     with tempfile.TemporaryDirectory(prefix="change-harness-merge-group-") as tmp:

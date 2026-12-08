@@ -13,7 +13,7 @@ Change Harness must not rebuild proven primitives. This workstream decides what 
 | Policy | OPA, Conftest, Gatekeeper, Kyverno | **Adapt** | policy bundle digest; deterministic local fallback; path/risk parity tests |
 | Service/agent identity | SPIFFE/SPIRE, OIDC | **Adopt** | workload identity; short-lived credentials; no static agent key in PR jobs |
 | Root trust / updates | TUF | **Adapt** | signed root metadata; key rotation and revocation; offline root |
-| Supply chain | Syft, Grype, OpenSSF Scorecard | **Adopt later** | SBOM, CVE gate, scorecard report in daily/weekly |
+| Supply chain | Syft, OSV-Scanner, Grype, OpenSSF Scorecard | **Adopt now / defer alternatives** | Syft + OSV + license gate and Scorecard are wired; Grype deferred for image coverage |
 | Test evidence | JUnit, Bazel, Nix, TestGrid/Prow | **Adopt JUnit; adapt reproducibility** | JUnit freshness; expected IDs; reproducible build digest |
 | Agent orchestration | LangGraph, AutoGen, CrewAI, MCP | **Do not use as authority** | orchestration may propose work; it cannot approve/merge |
 | AI code review (external CLI) | Alibaba Open Code Review (`alibaba/open-code-review`, Go, Apache-2.0) | **Adapt, advisory** | pluggable through `ReviewerAdapter`; JSON/SARIF parsed to `ReviewerOutput`; never authority; a quorum entry only after a mode A/C content signature |
@@ -92,15 +92,15 @@ The detailed review, community snapshot, and acceptance criteria live in
 The machine-readable candidate list is `tools/oss_candidates.json`; refresh the
 landscape with `python3 tools/oss_landscape.py`.
 
-**Precise implementation status at `c2e5238`.** The in-toto Statement wrapper,
-DSSE PAE, cosign blob signing, keyless reviewer bundles, JUnit parsing, the
-serial merge-queue primitive, and the OPA parity *corpus* exist. OPA is **not**
-the authority, SLSA provenance is **not** mapped, Sigstore transparency is
-**off** (`--insecure-ignore-tlog=true`), TUF/SPIFFE are **design only**, there is
-no `merge_group`, and there is no SBOM/CVE/licence/secret/Scorecard check. The
-registry has two production pins (cosign `3.1.6`, GitHub API `2022-11-28`), one
-experimental OPA shadow pin, and the four mutable action refs in
-`change-harness-verify.yml` were replaced with 40-hex commits on 2026-12-07.
+**Precise implementation status at `214aa7a` + follow-up fixes.** The in-toto
+Statement wrapper, DSSE PAE, cosign blob signing, keyless reviewer bundles,
+JUnit/CTRF parsing, `merge_group` exact-tree workflow, OPA shadow + bundle
+build/parity, SBOM/CVE/license audit, Scorecard, and weekly upstream-watch exist.
+OPA is **still not** the authority, SLSA provenance is **not** mapped, online
+Sigstore transparency is **off** (`--insecure-ignore-tlog=true`), and TUF/SPIFFE
+are **design only**. Gate classification (`.github/**`/`scripts/**`/`policies/**`
+as R2 while the design says C0) and the admission `HEAD^`/base mismatch remain
+open must-fix items.
 
 ### Additional adopt/adapt decisions
 

@@ -12,8 +12,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.merge_group.head_sha }}
+          # Checkout the trusted queue base, never the candidate. The checker
+          # itself must come from the base tree; only the candidate commit is
+          # fetched as data.
+          ref: ${{ github.event.merge_group.base_sha }}
           fetch-depth: 0
+      - name: Fetch the candidate commit
+        run: git fetch --no-tags origin "${{ github.event.merge_group.head_sha }}"
       - name: Verify the candidate tree is the tested tree
         run: |
           python3 scripts/merge_group_check.py \

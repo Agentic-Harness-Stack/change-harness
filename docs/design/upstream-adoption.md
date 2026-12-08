@@ -296,7 +296,7 @@
 | `PolicyEnginePort` | OPA/Conftest 或自研 shadow 的稳定接口 | 先接 OPA 目标；当前 custom classifier 不可作为最终 authority |
 | `EvidencePort` | cosign/DSSE/JUnit/SARIF 的验证/解析 | cosign + JUnit；DSSE 后置 |
 | `ForgePort` | GitHub/GitLab/Gerrit 的 PR/check/merge | GitHub；其他 post-v0.1 |
-| `MergeQueuePort` | `merge_group`/candidate tree | post-v0.1；v0.1 fallback serial + actual tree |
+| `MergeQueuePort` | `merge_group`/candidate tree | exact-tree workflow added; required-check optional; v0.1 fallback serial + actual tree |
 | `LedgerPort` | CAS append/replay/chain/export | persistent branch; Postgres/Tessera later |
 | `AgentPort` | RuntimeManifest/attestation/model_claim | M4 |
 | `Clock`/`BudgetPort` | 测试性与成本 | v0.1 简单实现 |
@@ -659,7 +659,7 @@ upstream-watch opens task/PR
 
 - **注册表已不再是“全部 pending”**：`upstream/pins.yaml` 现有 2 个 production pin（`sigstore-cosign` `3.1.6`、`github-rest-api` `2022-11-28`）和 13 个 experimental evidence/harness pin（OPA、Syft、OSV、Conftest、in-toto、in-toto/attestation、actionlint、gitleaks、zizmor、GitHub attest-build-provenance、Scorecard、harden-runner、CTRF），未使用的 gh-aw/in-toto/OPA/merge-queue 假 pin 已移除；`upstream/upstream_check.py` 在 CI 中校验 schema/pending/digest/license/owner/expiry。
 - **仍未进入 gate 的**：OPA、in-toto/DSSE、SLSA、TUF、SPIFFE、github merge queue、JUnit 之外的工具。`upstream/compatibility.json` 仍明确 `opa`/`in_toto` 为 `not-yet-in-gate`。
-- **2026-12-07 已修**：4 处 mutable action tag 已换成 40-hex commit；`sigstore-cosign` 从 `3.1.4` 升到 `3.1.6`（4 个 GHSA），并重算 `root/gates.lock`。SBOM/CVE 已接入（Syft + OSV，high/critical 会红）；GitHub attestation 已 flag-gated 接入；仍缺许可证/Scorecard 检查；evidence/permit/report 仍 `--insecure-ignore-tlog=true`；没有 `merge_group`。weekly `upstream-watch` workflow 已接入；OPA shadow 50/50 已接入，Syft/OSV SBOM+CVE 已接入；OPA 仍不是 authority（2026-12-07）。
+- **2026-12-07 已修**：4 处 mutable action tag 已换成 40-hex commit；`sigstore-cosign` 从 `3.1.4` 升到 `3.1.6`（4 个 GHSA），并重算 `root/gates.lock`。SBOM/CVE/许可证已接入（Syft + OSV，high/critical 会红）；Scorecard 已接入；GitHub attestation 为 push-only flag-gated；`merge_group` exact-tree workflow 已接入但 required-check 未配置；weekly `upstream-watch` 已接入；OPA shadow/bundle parity 已接入，OPA 仍不是 authority（2026-12-08）。
 - **社区选型更新**：SLSA GitHub Generator 与 SLSA Verifier 已 **archived**，不应新接入；GitHub 原生 `actions/attest-build-provenance`/`actions/attest` 是维护中的替代。OPA/Conftest/Regal、Syft/Grype/OSV、OpenVEX、zizmor/actionlint、gitleaks、Scorecard 进入 P0/P1。详见 [0002 开源组件审查](../reviews/0002-open-source-integration-review.md)。
 - **机器可读候选清单**：`tools/oss_candidates.json`；刷新命令 `python3 tools/oss_landscape.py`。
 - **建议顺序**：先 P0（workflow SHA pin + actionlint/zizmor + SBOM/CVE/secret + OPA shadow + in-toto/SLSA/Sigstore bundle + GitHub attestation），再 P1（OPA authority、Rekor/timestamp、`merge_group`、CTRF/SARIF、OpenVEX、Renovate/Dependabot），最后 P2（TUF/SPIFFE/ledger 后端/GUAC/Chainloop）。

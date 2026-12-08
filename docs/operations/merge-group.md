@@ -1,8 +1,9 @@
 # Merge-group exact-tree check
 
 The workflow `.github/workflows/change-harness-merge-group.yml` runs on the
-GitHub `merge_group` event. It checks out the synthetic candidate merge commit
-and runs `scripts/merge_group_check.py`:
+GitHub `merge_group` event. It checks out the trusted queue base (never the
+candidate), fetches the synthetic candidate commit as data, and runs
+`scripts/merge_group_check.py` from the base tree:
 
 1. Parse `merge_group.head_ref` (`gh-readonly-queue/<base>/pr-<n>`) and require
    `base_ref` to match the queue base.

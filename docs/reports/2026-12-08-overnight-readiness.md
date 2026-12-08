@@ -1,7 +1,7 @@
 # 2026-12-08 Overnight Readiness
 
 - 日期：2026-12-08（CST）
-- 基线：`main` `c2e5238` + working-tree changes（未 commit）
+- 基线：`214aa7a` + follow-up working-tree fixes（评审修复，未 commit）
 - 范围：OSS 引入收口、CI 安全基线、OPA shadow/bundle 准备、`merge_group` exact-tree、R0 preview 可推广性评估
 - 关联：`docs/design/oss-integration-backlog.md`、`docs/reviews/0002-open-source-integration-review.md`
 
@@ -9,16 +9,47 @@
 
 ## 1. 结论
 
-**R0-only preview 可以面向 pilot/adopter 推广；R1+ 仍被 root 签名材料和 required-check 配置阻塞。**
+**R0 candidate after independent-review fixes; not yet promoted. R1+ remains blocked.**
 
-- OSS P0 集成缺口：**0**。
+- OSS P0 inventory gaps：**0**（只表示 pin/manifest/conformance 清单完整，不等于 production proof）。
 - 上游注册表：**15 个 pin**（2 production + 13 experimental）。
-- Workflow pin findings：**0**。
-- `upstream_watch`：**0 findings**。
-- 全量测试：**3487 tests，OK（8 skipped）**。
-- 所有列出的 gate/security 检查通过。
+- Workflow pin findings：**0**；`upstream_watch`：**0 findings**。
+- 全量测试：clean commit `214aa7a` **3434 OK（8 skipped）**；pre-commit working tree **3487 OK**。
+- Independent review found must-fix issues; the follow-up working-tree fixes address the code-owned ones. Push/CI and root/R1 remain. 
+- 详见 §2.2 和 §7。
 
-## 2. 已可推广的能力
+## 2.2 Independent review findings (2026-12-08)
+
+Three read-only sub-agent reviews were run against `214aa7a`: security/correctness
+(BLOCK), architecture/necessity (component hardening, not promotion-ready), and
+adopter experience (needs fixes).
+
+**Fixed in the follow-up working tree**
+
+- `merge_group` now checks out the trusted queue base, not the candidate tree,
+  and fetches the candidate commit as data; the checker can no longer be
+  replaced by the PR.
+- `review-security` no longer receives `id-token`/`attestations` write; SBOM
+  attestation moved to a push-only `attest-sbom` job.
+- `supply_chain_audit.py` fails closed on missing OSV results/groups/severity and
+  on a missing/malformed license policy.
+- OPA shadow now compares against the Python authority, not just the static
+  corpus.
+- `merge_group_check.py` prefers `git merge-tree --write-tree` (ort semantics)
+  with the old read-tree path only as a fallback.
+- cosign manifest/runbook and upstream-watch failure behavior are aligned.
+
+**Still open (must-fix before promotion)**
+
+- Gate classification still puts `.github/**`, `scripts/**`, `policies/**` in R2
+  while the design says C0; this invalidates the pinned-gate claim.
+- Admission inputs bind `HEAD^` while verification expects the PR base; normal
+  multi-commit PRs can fail closed on the R1 path.
+- README/pilot/adopter path needs product fixes; counts/claims must be updated.
+- Pin commit/digest verification remains manual; `gates.lock.gate.commit` is
+  stale; `integration_readiness` treats a textual repo match as pinned.
+
+## 2. 已可推广的能力（candidate）
 
 | 能力 | 证据 |
 |---|---|
@@ -99,7 +130,7 @@ python3 tools/opa_bundle.py build ... + opa_shadow --bundle ...  # 50/50 bundle 
 regal lint policies/parity                                      # 0
 conftest test spec/conformance/conftest/{c0,r0}.json ...        # C0 deny, R0 allow
 python3 tools/supply_chain_audit.py ...                         # 0 blocking CVE/license
-python3 -m unittest discover -s tests                           # 3469 OK, 8 skipped
+python3 -m unittest discover -s tests                           # clean commit: 3434 OK; pre-commit tree: 3487 OK
 ```
 
 全量测试需要现代 `git`（`init -b`）和 `jq`；本机使用临时 `git 2.56.1` / `jq 1.8.2` 环境。CI 的 `ubuntu-latest` 具备这些工具。
@@ -129,20 +160,20 @@ Root 操作步骤已整理在 [`docs/operations/root-handoff.md`](../operations/
 | Conftest | C0 deny (EXIT 1, expected), R0 allow (EXIT 0) |
 | supply-chain audit | 0 CVE/license blocking findings |
 | targeted unittest | 194 OK (latest targeted run) |
-| full unittest | 3487 OK, 8 skipped (latest run) |
+| full unittest | clean commit 3434 OK, 8 skipped；pre-commit tree 3487 OK |
 
 Known expected warnings: `upstream_check` reports 6 non-production `kind: git` pins without an
 artifact digest; these are format/action references, not artifact binaries.
 
 ## 7. Final status (2026-12-08 04:37 CST)
 
-**Status: blocked on root/external dependencies; R0-only preview is promotable.**
+**Status: R0 candidate; not promoted. Root/R1 and CI/remote blockers remain.**
 
 Achieved:
 
 - OSS P0 gaps 0; 15 pins; workflow findings 0; `upstream_watch` 0 findings.
-- Full suite **3487 OK (8 skipped)**; `make promotion-check` EXIT 0.
-- cosign 3.1.6; actionlint/gitleaks/harden-runner; OPA shadow 50/50 + tests 9/9 + bundle build/parity; Regal/Conftest; Syft/OSV SBOM+CVE+license; Scorecard; merge_group exact-tree; CTRF; in-toto Statement CLI; transparency-mode verifier; Dependabot config.
+- Clean commit full suite **3434 OK (8 skipped)**; pre-commit tree **3487 OK**; `make promotion-check` EXIT 0.
+- cosign 3.1.6; actionlint/gitleaks/harden-runner; OPA shadow 50/50 + tests 9/9 + bundle build/parity; Regal/Conftest; Syft/OSV SBOM+CVE+license; Scorecard; merge_group exact-tree; CTRF; in-toto Statement CLI; transparency-mode verifier; existing Dependabot config.
 
 Blocked (no unblocked implementation remains):
 

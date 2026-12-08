@@ -87,8 +87,51 @@ class ParseTests(unittest.TestCase):
         self.assertEqual([finding.package for finding in findings], ["b", "a", "a"])
         self.assertEqual(findings[0].severity, 9.8)
 
-    def test_missing_results_is_empty(self) -> None:
-        self.assertEqual(self.module.parse_findings({}), [])
+    def test_missing_results_fails_closed(self) -> None:
+        with self.assertRaises(self.module.AuditError):
+            self.module.parse_findings({})
+
+    def test_missing_groups_uses_vulnerability_severity(self) -> None:
+        document = {
+            "results": [
+                {
+                    "packages": [
+                        {
+                            "package": {"name": "pkg", "version": "1", "ecosystem": "npm"},
+                            "vulnerabilities": [
+                                {
+                                    "id": "GHSA-high",
+                                    "database_specific": {"severity": "HIGH"},
+                                }
+                            ],
+                        }
+                    ]
+                }
+            ]
+        }
+        findings = self.module.parse_findings(document)
+        self.assertEqual(findings[0].severity, 8.0)
+        self.assertEqual(findings[0].ids, ("GHSA-high",))
+
+    def test_missing_max_severity_fails_closed(self) -> None:
+        document = {
+            "results": [
+                {
+                    "packages": [
+                        {
+                            "package": {"name": "pkg", "version": "1", "ecosystem": "npm"},
+                            "groups": [{"ids": ["GHSA-unknown"]}],
+                        }
+                    ]
+                }
+            ]
+        }
+        findings = self.module.parse_findings(document)
+        self.assertEqual(findings[0].severity, 10.0)
+
+    def test_missing_license_policy_fails_closed(self) -> None:
+        with self.assertRaises(self.module.AuditError):
+            self.module.load_license_policy(Path("/definitely-missing-policy.json"))
 
 
 class CliTests(unittest.TestCase):
