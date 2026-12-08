@@ -1,7 +1,7 @@
 # 2026-12-08 Overnight Readiness
 
 - 日期：2026-12-08（CST）
-- 基线：`b90f071`（`214aa7a` + independent-review fixes，已 commit）
+- 基线：`7b93270`（`214aa7a` + independent-review fixes，已 commit）
 - 范围：OSS 引入收口、CI 安全基线、OPA shadow/bundle 准备、`merge_group` exact-tree、R0 preview 可推广性评估
 - 关联：`docs/design/oss-integration-backlog.md`、`docs/reviews/0002-open-source-integration-review.md`
 
@@ -45,7 +45,7 @@ adopter experience (needs fixes).
 
 - Gate classification still puts `.github/**`, `scripts/**`, `policies/**` in R2
   while the design says C0; this invalidates the pinned-gate claim.
-- Admission base is fixed in the working tree; still needs CI/canary proof.
+- Admission base is fixed in ; still needs CI/canary proof.
 - README/pilot/adopter path needs product fixes; counts/claims must be updated.
 - Pin commit/digest verification remains manual; `gates.lock.gate.commit` is
   stale; `integration_readiness` treats a textual repo match as pinned.
