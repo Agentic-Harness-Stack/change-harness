@@ -1,0 +1,270 @@
+"""Gate scope for ``tools/`` scripts and the self-protecting policy tier.
+
+Two fail-closed properties:
+
+* A new tracked Python file under ``tools/`` is gate-relevant. It must be
+  pinned in ``GATE_SCRIPT_FILES`` or classified non-C0 by the change policy;
+  otherwise ``gate-scripts-extra`` fails.
+* ``policies/**`` classifies C0, so the file that defines the risk tiers (and
+  the parity corpus that describes it) cannot be edited at R2.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from change_harness.policy import classify, load_policy
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "scripts" / "check_trust_policy.py"
+POLICY = REPO / "policies" / "change-harness.policy.json"
+CASES = REPO / "policies" / "parity" / "cases.json"
+GIT = ("git", "-c", "core.autocrlf=false")
+TOOL_PATTERNS = ("tools/*.py", "tools/**/*.py")
+
+
+def load_gate_module():
+    spec = importlib.util.spec_from_file_location("check_trust_policy_gate_scope", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def git_init(root: Path) -> None:
+    subprocess.run([*GIT, "init", "-q"], cwd=root, check=True)
+
+
+def track(root: Path, relative: str) -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("print('tool')\n", encoding="utf-8")
+    subprocess.run([*GIT, "-C", str(root), "add", "--", relative], check=True)
+
+
+class ToolsGateScopeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_gate_module()
+        self.policy = load_policy(POLICY)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        git_init(self.root)
+
+    def extras(
+        self,
+        policy: dict | None = None,
+        allowlist: tuple[str, ...] | None = None,
+    ) -> list[str]:
+        if allowlist is None:
+            allowlist = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST
+        return self.module.extra_gate_files(
+            self.root,
+            self.module.GATE_SCRIPT_PATTERNS,
+            allowlist,
+            self.policy if policy is None else policy,
+        )
+
+    def test_tools_patterns_cover_flat_and_nested_files(self) -> None:
+        patterns = set(self.module.GATE_SCRIPT_PATTERNS)
+        for pattern in TOOL_PATTERNS:
+            with self.subTest(pattern=pattern):
+                self.assertIn(pattern, patterns)
+        for extension in (".sh", ".mjs", ".js", ".ts", ".ps1"):
+            for pattern in (f"tools/*{extension}", f"tools/**/*{extension}"):
+                with self.subTest(pattern=pattern):
+                    self.assertIn(pattern, patterns)
+        for pattern in ("tools/*", "tools/**/*"):
+            with self.subTest(pattern=pattern):
+                self.assertIn(pattern, patterns)
+
+    def test_new_tracked_tool_fails_until_listed_or_classified(self) -> None:
+        track(self.root, "tools/foo.py")
+        self.assertIn("tools/foo.py", self.extras())
+
+        listed = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST + (
+            "tools/foo.py",
+        )
+        self.assertNotIn("tools/foo.py", self.extras(allowlist=listed))
+
+        ordinary = dict(self.policy)
+        ordinary["c0"] = []
+        ordinary["r2"] = [*ordinary.get("r2", []), "tools/**"]
+        ordinary["default_risk"] = "R2"
+        self.assertNotIn("tools/foo.py", self.extras(policy=ordinary))
+
+    def test_new_non_python_tools_fail_until_listed_or_classified(self) -> None:
+        for relative in ("tools/evil.sh", "tools/evil.mjs", "tools/evil.rb", "tools/evil.wasm", "tools/evil"):
+            with self.subTest(relative=relative):
+                track(self.root, relative)
+                self.assertIn(relative, self.extras())
+
+                listed = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST + (
+                    relative,
+                )
+                self.assertNotIn(relative, self.extras(allowlist=listed))
+
+                ordinary = dict(self.policy)
+                ordinary["c0"] = []
+                ordinary["r2"] = [*ordinary.get("r2", []), "tools/**"]
+                ordinary["default_risk"] = "R2"
+                self.assertNotIn(relative, self.extras(policy=ordinary))
+
+    def test_ordinary_tools_data_and_docs_are_not_flagged(self) -> None:
+        for relative in ("tools/README.md", "tools/data.json", "tools/nested/NOTES.md"):
+            with self.subTest(relative=relative):
+                track(self.root, relative)
+        self.assertEqual(self.extras(), [])
+
+    def test_new_nested_tracked_tool_fails_until_listed(self) -> None:
+        track(self.root, "tools/pkg/bar.py")
+        self.assertIn("tools/pkg/bar.py", self.extras())
+        listed = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST + (
+            "tools/pkg/bar.py",
+        )
+        self.assertNotIn("tools/pkg/bar.py", self.extras(allowlist=listed))
+
+    def test_untracked_tool_is_not_gate_relevant(self) -> None:
+        path = self.root / "tools" / "scratch.py"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("print('scratch')\n", encoding="utf-8")
+        self.assertEqual(self.extras(), [])
+
+    def test_every_tracked_tool_is_listed(self) -> None:
+        tracked = self.module._tracked_files(REPO, TOOL_PATTERNS)
+        self.assertIsNotNone(tracked)
+        assert tracked is not None
+        listed = set(self.module.GATE_SCRIPT_FILES) | set(self.module.GATE_R2_ALLOWLIST)
+        self.assertTrue(tracked, "no tracked tools/*.py files were found")
+        for relative in sorted(tracked):
+            with self.subTest(relative=relative):
+                self.assertIn(relative, listed)
+
+    def test_repository_has_no_unlisted_gate_files(self) -> None:
+        self.assertEqual(
+            self.module.extra_gate_files(
+                REPO,
+                self.module.GATE_SCRIPT_PATTERNS,
+                self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST,
+                self.policy,
+            ),
+            [],
+        )
+
+
+class PolicyIsC0MirrorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_gate_module()
+
+    @staticmethod
+    def _policy(**fields: object) -> dict:
+        policy: dict[str, object] = {
+            "c0": [],
+            "r3": [],
+            "r2": [],
+            "r1": [],
+            "r0": [],
+            "default_risk": "R0",
+        }
+        policy.update(fields)
+        return policy
+
+    def test_source_paths_risk_is_mirrored(self) -> None:
+        policy = self._policy(source_paths=["src/**"], source_risk="C0")
+        self.assertTrue(self.module.policy_is_c0("src/app.py", policy))
+        policy["source_risk"] = "R2"
+        self.assertFalse(self.module.policy_is_c0("src/app.py", policy))
+
+    def test_test_paths_risk_is_mirrored(self) -> None:
+        policy = self._policy(test_paths=["tests/**"], test_risk="C0")
+        self.assertTrue(self.module.policy_is_c0("tests/test_x.py", policy))
+        policy["test_risk"] = "R1"
+        self.assertFalse(self.module.policy_is_c0("tests/test_x.py", policy))
+
+    def test_protected_and_truth_paths_are_c0(self) -> None:
+        policy = self._policy(
+            protected_paths=["root/**"],
+            truth_paths=["spec/**"],
+        )
+        self.assertTrue(self.module.policy_is_c0("root/trust-policy.json", policy))
+        self.assertTrue(self.module.policy_is_c0("spec/schema.json", policy))
+
+    def test_unmirrored_stages_fail_closed(self) -> None:
+        overrides = self._policy(
+            r2=["tools/**"],
+            risk_overrides={"tools/evil": "R0"},
+        )
+        self.assertTrue(self.module.policy_is_c0("tools/evil", overrides))
+
+        packages = self._policy(
+            r2=["packages/**"],
+            packages={"roots": ["packages"]},
+        )
+        self.assertTrue(self.module.policy_is_c0("packages/pkg/app.py", packages))
+
+    def test_real_policy_keeps_ordinary_tiers_non_c0(self) -> None:
+        policy = load_policy(POLICY)
+        self.assertTrue(self.module.policy_is_c0("policies/change-harness.policy.json", policy))
+        self.assertFalse(self.module.policy_is_c0("src/change_harness/forge.py", policy))
+        self.assertFalse(self.module.policy_is_c0("tests/test_policy_parity.py", policy))
+
+
+class PolicySelfProtectionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.policy = load_policy(POLICY)
+        self.module = load_gate_module()
+
+    def test_policy_file_classifies_c0(self) -> None:
+        relative = "policies/change-harness.policy.json"
+        decision = classify([relative], self.policy)
+        self.assertEqual(decision["risk"], "C0")
+        self.assertTrue(decision["c0"])
+        self.assertEqual(decision["matched_paths"], [relative])
+        self.assertTrue(self.module.policy_is_c0(relative, self.policy))
+
+    def test_all_policy_material_classifies_c0(self) -> None:
+        for relative in (
+            "policies/change-harness.policy.json",
+            "policies/parity/cases.json",
+            "policies/new/overlay.json",
+        ):
+            with self.subTest(relative=relative):
+                decision = classify([relative], self.policy)
+                self.assertEqual(decision["risk"], "C0")
+                self.assertTrue(decision["c0"])
+                self.assertEqual(decision["matched_paths"], [relative])
+
+    def test_policies_glob_is_c0_and_not_still_r2(self) -> None:
+        self.assertIn("policies/**", self.policy["c0"])
+        self.assertNotIn("policies/**", self.policy["r2"])
+
+    def test_parity_corpus_has_a_c0_case_for_the_policy_file(self) -> None:
+        corpus = json.loads(CASES.read_text(encoding="utf-8-sig"))
+        cases = [
+            case
+            for case in corpus["cases"]
+            if "policies/change-harness.policy.json" in case["paths"]
+        ]
+        self.assertTrue(cases, "the parity corpus does not exercise the policy file")
+        self.assertTrue(
+            any(
+                case["expected"]["risk"] == "C0" and case["expected"]["c0"]
+                for case in cases
+            ),
+            "no corpus case expects the policy file to be C0",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

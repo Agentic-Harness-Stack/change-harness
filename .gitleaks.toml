@@ -9,5 +9,6 @@ paths = [
   '''tests/test_dsse\.py''',
   '''tests/test_action_bundle\.py''',
   '''tests/test_public_action\.py''',
+  '''tests/test_public_release\.py''',
   '''tests/__pycache__/.*''',
 ]

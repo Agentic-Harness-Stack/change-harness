@@ -647,9 +647,176 @@ def _run_adopt(args: argparse.Namespace) -> int:
     return 0
 
 
+def _r3_input_error(command: str, message: str) -> int:
+    print(f"ch r3 {command}: error: {message}", file=sys.stderr)
+    return 2
+
+
+def _r3_roster(path: Path) -> object:
+    """Read a roster JSON file without echoing its path or parse fragment."""
+
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        raise ValueError("cannot read the --roster file") from None
+    try:
+        return json.loads(text)
+    except ValueError:
+        raise ValueError("the --roster file is not valid JSON") from None
+
+
+def _r3_scope_values(values: Sequence[str]) -> list[object]:
+    """Parse each ``--scope`` as JSON text or a path to a JSON file."""
+
+    scopes: list[object] = []
+    for value in values:
+        candidate = Path(value)
+        if candidate.is_file():
+            try:
+                text = candidate.read_text(encoding="utf-8-sig")
+            except OSError:
+                raise ValueError("cannot read a --scope file") from None
+            try:
+                parsed: object = json.loads(text)
+            except ValueError:
+                raise ValueError("a --scope file is not valid JSON") from None
+        else:
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                raise ValueError(
+                    "--scope must be a JSON value or a path to a JSON file"
+                ) from None
+        if isinstance(parsed, list):
+            scopes.extend(parsed)
+        else:
+            scopes.append(parsed)
+    return scopes
+
+
+def _run_r3_provision(args: argparse.Namespace) -> int:
+    from . import r3_provision
+    from .r3_seats import R3SeatsError
+
+    missing = [
+        flag
+        for flag, value in (
+            ("--repo", args.repo),
+            ("--roster", args.roster),
+            ("--grant-id", args.grant_id),
+            ("--valid-from", args.valid_from),
+            ("--valid-until", args.valid_until),
+        )
+        if not value
+    ]
+    if missing:
+        return _r3_input_error(
+            "provision", "missing required input(s): " + ", ".join(missing)
+        )
+    root = Path(args.root) if args.root is not None else Path.cwd()
+    if not root.is_dir():
+        return _r3_input_error("provision", "--root must be an existing directory")
+    try:
+        kit = r3_provision.build_kit(
+            repo=args.repo,
+            seats=_r3_roster(Path(args.roster)),
+            grant_id=args.grant_id,
+            valid_from=args.valid_from,
+            valid_until=args.valid_until,
+            scopes=_r3_scope_values(args.scope or []),
+            forbidden_paths=args.forbidden_path or [],
+        )
+    except (r3_provision.R3ProvisionError, R3SeatsError, ValueError) as exc:
+        return _r3_input_error("provision", str(exc))
+    if args.confirm:
+        try:
+            document = r3_provision.write_kit(
+                root, kit, confirm=True, force=bool(args.force)
+            )
+        except r3_provision.R3ProvisionError as exc:
+            print(f"ch r3 provision: error: {exc}", file=sys.stderr)
+            return 1
+        except OSError:
+            # OSError text can carry the absolute target path; report only that
+            # the write failed so no filesystem path leaks into CLI output.
+            print(
+                "ch r3 provision: error: the candidate kit could not be written",
+                file=sys.stderr,
+            )
+            return 1
+    else:
+        try:
+            document = r3_provision.preview_kit(root, kit)
+        except (r3_provision.R3ProvisionError, R3SeatsError) as exc:
+            return _r3_input_error("provision", str(exc))
+    print(json.dumps(document, indent=2, sort_keys=True))
+    return 0
+
+
+def _evidence_human(report: Mapping[str, object]) -> str:
+    lines = [
+        "hidden evidence: " + ("OK" if report.get("ok") else "FAILED"),
+        f"binding digest: {report.get('binding_digest') or '(invalid)'}",
+        "expected: {expected} actual: {actual}".format(
+            expected=report.get("expected_count"),
+            actual=report.get("actual_count"),
+        ),
+    ]
+    for key in ("missing", "failed", "extra"):
+        values = report.get(key)
+        if isinstance(values, list) and values:
+            lines.append(f"{key}: " + ", ".join(str(item) for item in values))
+    errors = report.get("errors")
+    if isinstance(errors, list):
+        for error in errors:
+            lines.append(f"error: {error}")
+    return "\n".join(lines)
+
+
+def _run_r3_evidence(args: argparse.Namespace) -> int:
+    from . import hidden_evidence, hidden_tests
+
+    if args.binding is None or args.results is None:
+        return _r3_input_error(
+            "evidence", "missing required input(s): --binding, --results"
+        )
+    try:
+        binding_document = json.loads(
+            args.binding.read_text(encoding="utf-8-sig")
+        )
+    except OSError:
+        return _r3_input_error("evidence", "the --binding file is unreadable")
+    except ValueError:
+        return _r3_input_error("evidence", "the --binding file is not valid JSON")
+    try:
+        results_document = json.loads(
+            args.results.read_text(encoding="utf-8-sig")
+        )
+    except OSError:
+        return _r3_input_error("evidence", "the --results file is unreadable")
+    except ValueError:
+        return _r3_input_error("evidence", "the --results file is not valid JSON")
+    report = hidden_evidence.verify_evidence(
+        binding_document, results_document, pinned_digest=args.pinned_digest
+    )
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(_evidence_human(report))
+    if report["ok"]:
+        return 0
+    if hidden_tests.validate_binding(binding_document):
+        return 2
+    return 1
+
+
 def _run_r3(args: argparse.Namespace) -> int:
     from . import consumer_config, r3
 
+    if args.r3_command == "provision":
+        return _run_r3_provision(args)
+    if args.r3_command == "evidence":
+        return _run_r3_evidence(args)
     if args.r3_command != "preflight":
         print("ch r3: error: unsupported command", file=sys.stderr)
         return 2
@@ -1557,6 +1724,64 @@ def _add_r3_parser(sub: argparse._SubParsersAction) -> None:
     preflight.add_argument("--repo", type=Path, required=True)
     preflight.add_argument("--slug", default=None, help="owner/name for state lookup")
     preflight.add_argument("--json", action="store_true")
+
+    provision = commands.add_parser(
+        "provision",
+        help="build an unsigned candidate R3 root kit; dry-run unless --confirm",
+    )
+    provision.add_argument("--repo", default=None, help="owner/name repository identifier")
+    provision.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="repository root to inspect or write (default: the current directory)",
+    )
+    provision.add_argument(
+        "--roster",
+        type=Path,
+        default=None,
+        help="JSON roster: a list of seat binding objects",
+    )
+    provision.add_argument("--grant-id", default=None)
+    provision.add_argument("--valid-from", default=None)
+    provision.add_argument("--valid-until", default=None)
+    provision.add_argument(
+        "--scope",
+        action="append",
+        default=[],
+        metavar="JSON|PATH",
+        help="grant scope as inline JSON or a path to a JSON file (repeatable)",
+    )
+    provision.add_argument(
+        "--forbidden-path",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="path pattern the standing grant may never cover (repeatable)",
+    )
+    provision.add_argument(
+        "--confirm",
+        action="store_true",
+        help="write the three root/*.candidate.json files",
+    )
+    provision.add_argument(
+        "--force",
+        action="store_true",
+        help="with --confirm, replace existing non-empty candidate files",
+    )
+    provision.add_argument(
+        "--json",
+        action="store_true",
+        help="print JSON (the default; accepted for symmetry with other commands)",
+    )
+
+    evidence = commands.add_parser(
+        "evidence", help="verify pinned hidden-test evidence; reads only"
+    )
+    evidence.add_argument("--binding", type=Path, default=None)
+    evidence.add_argument("--results", type=Path, default=None)
+    evidence.add_argument("--pinned-digest", default=None)
+    evidence.add_argument("--json", action="store_true")
 
 
 def _add_adopt_parser(sub: argparse._SubParsersAction) -> None:

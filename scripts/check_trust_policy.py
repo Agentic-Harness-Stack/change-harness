@@ -123,7 +123,40 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/r3_seats.py",
     "src/change_harness/review_policy.py",
     "tools/public_action.py",
+    "tools/pptforge_pilot.py",
+    "tools/public_release.py",
     "tools/build_action_bundle.py",
+    # Every Python tool under tools/ is pinned. The change policy files no
+    # tools path at R2 and keeps default_risk at C0, so a tool that runs inside
+    # a workflow (or produces an artifact the gate consumes) is gate-relevant
+    # until the policy says otherwise. The tools patterns in
+    # GATE_SCRIPT_PATTERNS are broad enough to catch non-Python scripts and
+    # extensionless executables, so a new tracked tool fails closed until it is
+    # either listed here or classified non-C0 by the policy.
+    "tools/check_docs_integrity.py",
+    "tools/check_encoding.py",
+    "tools/check_trust_policy.py",
+    "tools/ctrf_report.py",
+    "tools/evidence_statement.py",
+    "tools/gate_digest.py",
+    "tools/gh_aw/attest.py",
+    "tools/gh_aw/check_workflow.py",
+    "tools/integration_readiness.py",
+    "tools/live_pins.py",
+    "tools/merge_pr.py",
+    "tools/opa_bundle.py",
+    "tools/opa_shadow.py",
+    "tools/oss_landscape.py",
+    "tools/preflight.py",
+    "tools/r1/agent_keygen.py",
+    "tools/r1/node_keys.py",
+    "tools/r1/r1_e2e.py",
+    "tools/r1/sign_registry.py",
+    "tools/retry_cmd.py",
+    "tools/supply_chain_audit.py",
+    "tools/upstream_watch.py",
+    "tools/verify_sigstore_bundle.py",
+    "tools/worktree_audit.py",
     "src/change_harness/r3_provision.py",
     "src/change_harness/hidden_evidence.py",
     "src/change_harness/roles.py",
@@ -199,8 +232,50 @@ GATE_WORKFLOW_FILES = (
 # `/` but `**` then requires at least one nested directory, while
 # `pathlib.Path.glob` `*` stops at `/` and `**` covers zero or more
 # directories. Listing both keeps tracked-file discovery (CI) and the non-git
-# fallback fail-closed as ADR 0001 introduces scripts/{ci,dev,ops/root},
-# layered src/change_harness packages, and gate/github.
+# fallback fail-closed as ADR 0001 introduces scripts/{ci,dev,ops/root}, layered
+# src/change_harness packages, tools/{gh_aw,r1}, and gate/github.
+# Tool extensions that carry executable behaviour under `tools/`. A tracked
+# `tools/foo.sh` or `tools/foo` is gate-relevant just like `tools/foo.py`: it can
+# run inside a workflow or produce an artifact the gate consumes. Ordinary data
+# and documentation (`tools/README.md`, `tools/*.json` fixtures) must not join
+# the gate set by accident, so `extra_gate_files` keeps only suffixless files or
+# files with one of these extensions for paths under `tools/`.
+GATE_TOOL_SCRIPT_EXTENSIONS = (
+    ".py",
+    ".pyc",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".rb",
+    ".lua",
+    ".pl",
+    ".php",
+    ".wasm",
+    ".mjs",
+    ".cjs",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".mts",
+    ".cts",
+    ".ps1",
+    ".psm1",
+    ".bat",
+    ".cmd",
+)
+GATE_TOOL_SCRIPT_PATTERNS = tuple(
+    f"tools/{directory}{extension}"
+    for directory in ("*", "**/*")
+    for extension in GATE_TOOL_SCRIPT_EXTENSIONS
+) + (
+    # Extensionless tool files (for example `tools/evil`) have no suffix for a
+    # glob to select. Discover everything under tools/ and let
+    # `_tool_script_candidate` drop ordinary data/docs by extension.
+    "tools/*",
+    "tools/**/*",
+)
+
 GATE_SCRIPT_PATTERNS = (
     "scripts/*.py",
     "scripts/**/*.py",
@@ -208,6 +283,7 @@ GATE_SCRIPT_PATTERNS = (
     "scripts/**/*.mjs",
     "src/change_harness/*.py",
     "src/change_harness/**/*.py",
+    *GATE_TOOL_SCRIPT_PATTERNS,
     "gate/*",
     "gate/**/*",
 )
@@ -262,6 +338,11 @@ def _policy_match(path: str, pattern: str) -> bool:
 
     Kept local so this script still runs in CI without `PYTHONPATH=src`.
     """
+    if pattern.startswith("/"):
+        anchored = pattern[1:]
+        if anchored.endswith("/**"):
+            return _policy_under(path, anchored[:-3])
+        return path == anchored or _policy_under(path, anchored)
     if pattern.endswith("/**"):
         return _policy_under(path, pattern[:-3])
     if pattern.startswith("**/"):
@@ -274,15 +355,80 @@ def _policy_match(path: str, pattern: str) -> bool:
     return fnmatch.fnmatchcase(path, pattern)
 
 
+def _policy_glob_match(path: str, pattern: str) -> bool:
+    """Mirror `change_harness.policy._glob_match` used by source/test paths."""
+    if not pattern:
+        return False
+    if pattern.startswith("/"):
+        pattern = pattern[1:]
+    parts: list[str] = []
+    index = 0
+    while index < len(pattern):
+        if pattern.startswith("**/", index):
+            parts.append("(?:.*/)?")
+            index += 3
+        elif pattern.startswith("**", index):
+            parts.append(".*")
+            index += 2
+        elif pattern[index] == "*":
+            parts.append("[^/]*")
+            index += 1
+        elif pattern[index] == "?":
+            parts.append("[^/]")
+            index += 1
+        else:
+            parts.append(re.escape(pattern[index]))
+            index += 1
+    return re.match("^" + "".join(parts) + "$", path) is not None
+
+
+def _policy_matches_any(path: str, patterns: list[str]) -> bool:
+    return any(
+        _policy_match(path, pattern) or _policy_glob_match(path, pattern)
+        for pattern in patterns
+    )
+
+
+def _policy_risk_is_c0(risk: object) -> bool:
+    """C0 only for a known risk label; an invalid label fails closed."""
+    return risk == "C0" if risk in ("R0", "R1", "R2", "R3", "C0") else True
+
+
+def _tool_script_candidate(path: str) -> bool:
+    """Whether a path under `tools/` is executable/tool material, not data/docs."""
+    suffix = Path(path.rsplit("/", 1)[-1]).suffix.lower()
+    return not suffix or suffix in GATE_TOOL_SCRIPT_EXTENSIONS
+
+
 def policy_is_c0(path: str, policy: dict[str, Any]) -> bool:
     """Return True when the change policy classifies `path` as C0.
 
-    Mirrors `change_harness.policy.classify`: explicit C0 rules win, otherwise
-    the first matching lower-risk tier applies, and unmatched paths fall back to
-    `default_risk` (C0 in this policy, so unknown paths still fail closed).
+    Mirrors `change_harness.policy._path_risk`: explicit C0 rules (including
+    `protected_paths`/`truth_paths`, which `load_policy` folds into C0) win,
+    then `source_paths`/`test_paths` are consulted before the tier lists. A
+    policy that uses `risk_overrides` or `packages` is not mirrored here, so it
+    fails closed instead of assuming the path is ordinary source.
     """
-    if any(_policy_match(path, str(pattern)) for pattern in policy.get("c0") or ()):
+    c0_patterns: list[str] = []
+    for key in ("c0", "protected_paths", "truth_paths"):
+        value = policy.get(key) or []
+        if isinstance(value, (list, tuple)):
+            c0_patterns.extend(str(item) for item in value)
+    if any(_policy_match(path, pattern) for pattern in c0_patterns):
         return True
+    for key in ("risk_overrides", "packages"):
+        if policy.get(key):
+            return True
+    source_paths = policy.get("source_paths") or []
+    if isinstance(source_paths, (list, tuple)) and _policy_matches_any(
+        path, [str(item) for item in source_paths]
+    ):
+        return _policy_risk_is_c0(policy.get("source_risk", "R2"))
+    test_paths = policy.get("test_paths") or []
+    if isinstance(test_paths, (list, tuple)) and _policy_matches_any(
+        path, [str(item) for item in test_paths]
+    ):
+        return _policy_risk_is_c0(policy.get("test_risk", "R1"))
     for tier in ("r3", "r2", "r1", "r0"):
         if any(_policy_match(path, str(pattern)) for pattern in policy.get(tier) or ()):
             return False
@@ -316,6 +462,14 @@ def extra_gate_files(
             if path.is_file()
         }
     extras = tracked - allowed
+    # The `tools/` globs are deliberately broad so extensionless executables are
+    # discovered. Keep only tool-shaped paths there: documentation and data
+    # (`tools/README.md`, `tools/oss_candidates.json`) stay out of the gate set.
+    extras = {
+        path
+        for path in extras
+        if not path.startswith("tools/") or _tool_script_candidate(path)
+    }
     if policy is None:
         return sorted(extras)
     return sorted(path for path in extras if policy_is_c0(path, policy))

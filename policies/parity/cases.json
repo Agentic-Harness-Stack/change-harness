@@ -186,16 +186,31 @@
     },
     {
       "id": "r2-policy-file",
-      "description": "Policy files are R2 here.",
+      "description": "The historical id is retained because the corpus contract pins it; the policy file now classifies as C0 so the rules that bound agent authority cannot be edited at R2.",
       "paths": [
         "policies/change-harness.policy.json"
       ],
       "expected": {
-        "risk": "R2",
-        "c0": false,
+        "risk": "C0",
+        "c0": true,
         "match": true,
         "matched_paths": [
           "policies/change-harness.policy.json"
+        ]
+      }
+    },
+    {
+      "id": "c0-policy-parity-corpus",
+      "description": "All policy material is C0, including the parity corpus that describes expected classification.",
+      "paths": [
+        "policies/parity/cases.json"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "policies/parity/cases.json"
         ]
       }
     },
@@ -870,6 +885,36 @@
         "match": true,
         "matched_paths": [
           "tools/public_action.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-public-release",
+      "description": "The public release sanitizer decides what may leave the private tree and is C0.",
+      "paths": [
+        "tools/public_release.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "tools/public_release.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-pptforge-pilot",
+      "description": "The PPTForge pilot inspector reads R3 evidence and is pinned C0 by the tools rule.",
+      "paths": [
+        "tools/pptforge_pilot.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "tools/pptforge_pilot.py"
         ]
       }
     }

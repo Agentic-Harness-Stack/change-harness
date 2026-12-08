@@ -14,6 +14,7 @@ digest covers the schema, source commit and file list but deliberately excludes
 from __future__ import annotations
 
 import argparse
+import codecs
 import hashlib
 import json
 import os
@@ -131,6 +132,80 @@ TOKEN_VALUE_RE = re.compile(
     rb"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,})"
 )
 
+# Byte-order marks, longest first: the UTF-32LE BOM starts with the UTF-16LE
+# BOM, so it must be tested before it.  ``encoding`` names the body codec; the
+# BOM itself is returned separately so a sanitizer can preserve it.
+BOM_TEXT_ENCODINGS: tuple[tuple[bytes, str], ...] = (
+    (codecs.BOM_UTF32_LE, "utf-32-le"),
+    (codecs.BOM_UTF32_BE, "utf-32-be"),
+    (codecs.BOM_UTF8, "utf-8"),
+    (codecs.BOM_UTF16_LE, "utf-16-le"),
+    (codecs.BOM_UTF16_BE, "utf-16-be"),
+)
+# A BOM-less UTF-16/UTF-32 file cannot be identified unambiguously, but any
+# plausible text view must still be scanned so the encoding is not a bypass.
+BOMLESS_TEXT_ENCODINGS = ("utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be")
+
+
+def decode_bom_text(data: bytes) -> tuple[str, bytes, str] | None:
+    """Decode BOM-marked text as ``(text, bom, encoding)``.
+
+    Returns ``None`` when ``data`` carries no recognized byte-order mark.  A
+    recognized BOM with an invalid body raises :class:`UnicodeDecodeError`;
+    callers must refuse that file rather than treat it as opaque binary.
+    """
+
+    for bom, encoding in BOM_TEXT_ENCODINGS:
+        if data.startswith(bom):
+            return data[len(bom):].decode(encoding), bom, encoding
+    return None
+
+
+def decode_text_variants(data: bytes) -> list[tuple[str, bytes, str]]:
+    """Plausible text views of ``data`` as ``(text, bom, encoding)``.
+
+    BOM-marked files normally have exactly one declared view.  If the body
+    after the BOM contains NUL bytes, it may instead be UTF-16/UTF-32 text
+    hidden behind a different BOM (for example UTF-8 BOM plus a UTF-16LE
+    body).  In that case every strict alternate decode of the body is
+    returned too, so a marker cannot hide behind the declared encoding.
+    """
+
+    bom_text = decode_bom_text(data)
+    if bom_text is not None:
+        declared_text, bom, _encoding = bom_text
+        variants = [bom_text]
+        body = data[len(bom):]
+        if b"\x00" in body:
+            for encoding in BOMLESS_TEXT_ENCODINGS:
+                try:
+                    text = body.decode(encoding)
+                except UnicodeDecodeError:
+                    continue
+                if text != declared_text:
+                    variants.append((text, b"", encoding))
+        return variants
+    if b"\x00" not in data:
+        return []
+    variants: list[tuple[str, bytes, str]] = []
+    for encoding in BOMLESS_TEXT_ENCODINGS:
+        try:
+            variants.append((data.decode(encoding), b"", encoding))
+        except UnicodeDecodeError:
+            continue
+    return variants
+
+
+def text_scan_blobs(data: bytes) -> list[bytes]:
+    """The raw bytes plus every plausible decoded text view, as UTF-8."""
+
+    blobs = [data]
+    for text, _bom, _encoding in decode_text_variants(data):
+        encoded = text.encode("utf-8")
+        if encoded != data:
+            blobs.append(encoded)
+    return blobs
+
 
 class BundleError(Exception):
     """A refusal that must leave the output directory untouched."""
@@ -196,6 +271,12 @@ def _resolve_source_commit(source: Path, override: str | None) -> str | None:
 
 
 def _source_is_dirty(source: Path) -> bool:
+    """Whether the checkout has uncommitted changes or status is unknown.
+
+    A failed ``git status`` is treated as dirty: a public release must not
+    assume a checkout is clean when it cannot prove it.
+    """
+
     try:
         completed = subprocess.run(
             ["git", "-C", str(source), "status", "--porcelain"],
@@ -205,8 +286,10 @@ def _source_is_dirty(source: Path) -> bool:
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return False
-    return completed.returncode == 0 and bool(completed.stdout.strip())
+        return True
+    if completed.returncode != 0:
+        return True
+    return bool(completed.stdout.strip())
 
 
 def _resolve_generated_at(value: str | None) -> str | None:
@@ -335,7 +418,9 @@ def _collect_candidates(source: Path) -> dict[str, Path]:
     return candidates
 
 
-def _read_candidate(path: Path, relative: str, max_file_size: int) -> tuple[bytes, str]:
+def _read_candidate(
+    path: Path, relative: str, max_file_size: int
+) -> tuple[bytes, str, list[bytes]]:
     try:
         size = path.stat().st_size
     except OSError as exc:
@@ -352,11 +437,31 @@ def _read_candidate(path: Path, relative: str, max_file_size: int) -> tuple[byte
         raise BundleError(
             f"{relative} grew to {len(data)} bytes, above the {max_file_size}-byte cap"
         )
-    if PRIVATE_KEY_BLOCK_RE.search(data):
-        raise BundleError(f"{relative} contains private key material; refusing to stage it")
-    if TOKEN_VALUE_RE.search(data):
-        raise BundleError(f"{relative} contains a credential-like value; refusing to stage it")
-    return data, "sha256:" + hashlib.sha256(data).hexdigest()
+    try:
+        bom_text = decode_bom_text(data)
+        blobs = text_scan_blobs(data)
+    except UnicodeDecodeError as exc:
+        raise BundleError(
+            f"{relative} has a recognized byte-order mark but is not valid text; "
+            "refusing to stage it"
+        ) from exc
+    if bom_text is not None:
+        _text, bom, encoding = bom_text
+        if encoding == "utf-8" and b"\x00" in data[len(bom):]:
+            raise BundleError(
+                f"{relative} has a UTF-8 byte-order mark but a NUL-bearing body; "
+                "refusing an ambiguous encoding mismatch"
+            )
+    for blob in blobs:
+        if PRIVATE_KEY_BLOCK_RE.search(blob):
+            raise BundleError(
+                f"{relative} contains private key material; refusing to stage it"
+            )
+        if TOKEN_VALUE_RE.search(blob):
+            raise BundleError(
+                f"{relative} contains a credential-like value; refusing to stage it"
+            )
+    return data, "sha256:" + hashlib.sha256(data).hexdigest(), blobs
 
 
 def _contains_local_path(data: bytes, source: Path) -> bool:
@@ -423,8 +528,12 @@ def stage_bundle(
     files: list[dict[str, Any]] = []
     try:
         for relative, path in sorted(candidates.items()):
-            data, digest = _read_candidate(path, relative, max_file_size)
-            if _contains_local_path(data, source):
+            data, digest, scan_blobs = _read_candidate(
+                path, relative, max_file_size
+            )
+            if any(
+                _contains_local_path(blob, source) for blob in scan_blobs
+            ):
                 raise BundleError(
                     f"{relative} embeds the local checkout path; refusing to stage it"
                 )

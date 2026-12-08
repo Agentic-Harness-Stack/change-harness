@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import hashlib
 import importlib.util
 import json
@@ -45,6 +46,18 @@ def write(path: Path, value: str | bytes) -> None:
         path.write_bytes(value)
     else:
         path.write_text(value, encoding="utf-8", newline="\n")
+
+
+BOM_ENCODINGS = {
+    "utf-16-le": codecs.BOM_UTF16_LE,
+    "utf-16-be": codecs.BOM_UTF16_BE,
+    "utf-32-le": codecs.BOM_UTF32_LE,
+    "utf-32-be": codecs.BOM_UTF32_BE,
+}
+
+
+def write_bom(path: Path, text: str, encoding: str) -> None:
+    write(path, BOM_ENCODINGS[encoding] + text.encode(encoding))
 
 
 def build_source(root: Path) -> None:
@@ -344,6 +357,91 @@ class OutputSafetyTests(BundleFixture):
         )
         with self.assertRaisesRegex(build_action_bundle.BundleError, "credential-like"):
             self.stage()
+
+    def test_refuses_utf16_private_key_block(self) -> None:
+        write_bom(
+            self.source / "scripts" / "utf16.txt",
+            PRIVATE_PEM,
+            "utf-16-le",
+        )
+        with self.assertRaisesRegex(
+            build_action_bundle.BundleError, "private key material"
+        ):
+            self.stage()
+
+    def test_refuses_utf32_credential_like_value(self) -> None:
+        write_bom(
+            self.source / "scripts" / "utf32.txt",
+            'TOKEN = "ghp_' + "a" * 36 + '"\n',
+            "utf-32-be",
+        )
+        with self.assertRaisesRegex(
+            build_action_bundle.BundleError, "credential-like"
+        ):
+            self.stage()
+
+    def test_refuses_invalid_bom_body(self) -> None:
+        write(
+            self.source / "scripts" / "bad-bom.txt",
+            codecs.BOM_UTF16_LE + b"\x00",
+        )
+        with self.assertRaisesRegex(
+            build_action_bundle.BundleError, "byte-order mark"
+        ):
+            self.stage()
+
+    def test_refuses_utf8_bom_with_utf16_or_utf32_body(self) -> None:
+        markers = {
+            "private-key": PRIVATE_PEM,
+            "mechanism-token": "token = secrets.mechanism_token\n",
+            "private-source": (
+                "source = Agentic-Harness-Stack/change-harness\n"
+            ),
+        }
+        for encoding in (
+            "utf-16-le",
+            "utf-16-be",
+            "utf-32-le",
+            "utf-32-be",
+        ):
+            for label, text in markers.items():
+                with self.subTest(encoding=encoding, marker=label):
+                    write(
+                        self.source / "scripts" / "mismatch.txt",
+                        codecs.BOM_UTF8 + text.encode(encoding),
+                    )
+                    with self.assertRaisesRegex(
+                        build_action_bundle.BundleError, "encoding mismatch"
+                    ):
+                        self.stage()
+
+    def test_stages_utf16_sanitizable_references(self) -> None:
+        write_bom(
+            self.source / "scripts" / "utf16-notes.txt",
+            "token = secrets.mechanism_token\n"
+            "source = Agentic-Harness-Stack/change-harness\n",
+            "utf-16-le",
+        )
+        manifest = self.stage()
+        self.assertIn("scripts/utf16-notes.txt", self.staged_paths(manifest))
+        self.assertTrue(
+            (
+                self.out / "scripts" / "utf16-notes.txt"
+            ).read_bytes().startswith(codecs.BOM_UTF16_LE)
+        )
+
+    def test_non_git_source_is_unknown_dirty(self) -> None:
+        manifest = self.stage()
+        self.assertTrue(manifest["source_dirty"])
+
+    def test_git_status_failure_is_unknown_dirty(self) -> None:
+        with mock.patch.object(
+            build_action_bundle.subprocess,
+            "run",
+            side_effect=OSError("git unavailable"),
+        ):
+            manifest = self.stage()
+        self.assertTrue(manifest["source_dirty"])
 
     def test_refuses_embedded_local_absolute_path(self) -> None:
         write(self.source / "spec" / "local.txt", f"root: {self.source}\n")

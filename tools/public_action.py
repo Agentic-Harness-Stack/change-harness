@@ -12,6 +12,10 @@ that must never reach a public Action release:
 * credential-like values and private-key blocks;
 * live root key material under ``root/``.
 
+BOM-marked UTF-16/UTF-32 files, and plausible BOM-less UTF-16/UTF-32 views of
+NUL-bearing files, are decoded and scanned instead of being treated as opaque
+binary.  A recognized BOM with an invalid body is itself a violation.
+
 The gate is offline: it never publishes, pushes, tags, uploads, or opens a
 network connection.  It refuses by default.  ``allow_private_token=True`` only
 permits the token reference and marks the resulting bundle non-public; every
@@ -154,7 +158,7 @@ def _is_live_root_key(relative: str, data: bytes) -> bool:
     return PRIVATE_KEY_BLOCK_PATTERN.search(data) is not None
 
 
-def _scan_file(
+def _scan_blob(
     relative: str, data: bytes, *, allow_private_token: bool
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     violations: list[dict[str, Any]] = []
@@ -226,6 +230,62 @@ def _scan_file(
         )
 
     return violations, allowed
+
+
+def _merge_file_records(
+    records: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Collapse the same rule hit from several text views of one file."""
+
+    merged: dict[tuple[str, str, str], dict[str, Any]] = {}
+    order: list[tuple[str, str, str]] = []
+    for record in records:
+        key = (record["code"], record["path"], record["detail"])
+        existing = merged.get(key)
+        if existing is None:
+            merged[key] = dict(record)
+            order.append(key)
+            continue
+        existing["count"] = max(existing["count"], record["count"])
+        existing["line"] = min(existing["line"], record["line"])
+    return [merged[key] for key in order]
+
+
+def _scan_file(
+    relative: str, data: bytes, *, allow_private_token: bool
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Scan raw bytes and every plausible BOM-aware decoded text view."""
+
+    try:
+        variants = build_action_bundle.decode_text_variants(data)
+    except UnicodeDecodeError:
+        return (
+            [
+                _simple_record(
+                    "encoding",
+                    relative,
+                    1,
+                    "file has a recognized byte-order mark but is not valid text",
+                )
+            ],
+            [],
+        )
+
+    views = [data]
+    for text, _bom, _encoding in variants:
+        encoded = text.encode("utf-8")
+        if encoded != data:
+            views.append(encoded)
+
+    violations: list[dict[str, Any]] = []
+    allowed: list[dict[str, Any]] = []
+    for view in views:
+        file_violations, file_allowed = _scan_blob(
+            relative, view, allow_private_token=allow_private_token
+        )
+        violations.extend(file_violations)
+        allowed.extend(file_allowed)
+    return _merge_file_records(violations), _merge_file_records(allowed)
 
 
 def _raise_walk_error(error: OSError) -> None:

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from change_harness import cli, protection, r3, r3_seats, registry
+from change_harness import cli, hidden_evidence, protection, r3, r3_seats, registry
 
 CONFIG = '''\
 schema: change-harness/consumer/v0.1
@@ -94,6 +94,16 @@ class R3PreflightTests(unittest.TestCase):
         write(root / "root" / "seat-registry.json", json.dumps(REGISTRY))
         write(root / "root" / "standing-grants.json", json.dumps(GRANT))
         write(root / "root" / "hidden-tests.json", json.dumps(HIDDEN))
+        write(
+            root / r3.HIDDEN_EVIDENCE_FILE,
+            json.dumps(
+                {
+                    "binding": "root/hidden-tests.json",
+                    "results": {"test_r3_alpha": {"status": "pass"}},
+                    "pinned_digest": hidden_evidence.binding_digest(HIDDEN),
+                }
+            ),
+        )
         write(root / "root" / "lightweight-policy.json", json.dumps({"epoch": 1}))
         write(root / "root" / "trustees.public.pem", "public")
         return root

@@ -14,10 +14,54 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import consumer_config, grants, hidden_tests, protection, registry, review_policy
+from . import (
+    consumer_config,
+    grants,
+    hidden_evidence,
+    hidden_tests,
+    protection,
+    registry,
+    review_policy,
+)
 
 SCHEMA = "change-harness/r3-readiness/v0.1"
 HIDDEN_SCHEMA = hidden_tests.SCHEMA
+HIDDEN_EVIDENCE_FILE = "hidden-evidence.json"
+_EVIDENCE_BINDING_KEYS = (
+    "binding",
+    "binding_path",
+    "binding_file",
+    "binding_document",
+    "hidden_tests",
+    "hidden_tests_path",
+)
+_EVIDENCE_RESULTS_KEYS = (
+    "results",
+    "results_path",
+    "results_file",
+    "results_document",
+    "evidence",
+    "evidence_path",
+    "hidden_evidence",
+    "hidden_evidence_path",
+)
+_EVIDENCE_PIN_KEYS = (
+    "pinned_digest",
+    "pinned-digest",
+    "pinned_binding_digest",
+    "binding_digest",
+    "pinned",
+    "pin",
+    "digest",
+)
+_EVIDENCE_RUNNER_KEYS = (
+    "ids",
+    "succeeded",
+    "skipped",
+    "failures",
+    "errors",
+    "deleted",
+)
 
 
 def _now() -> str:
@@ -153,6 +197,198 @@ def _hidden_tests(root: Path) -> dict[str, Any] | None:
     if hidden_tests.validate_binding(document):
         return None
     return document
+
+
+def _first_present(
+    document: Mapping[str, Any], keys: tuple[str, ...]
+) -> tuple[bool, Any]:
+    for key in keys:
+        if key in document:
+            return True, document[key]
+    return False, None
+
+
+def _entry_exists(path: Path) -> bool:
+    """True for any directory entry, including a broken symlink."""
+
+    return path.exists() or path.is_symlink()
+
+
+def _root_evidence_path(root: Path, value: str) -> Path | None:
+    """Resolve an evidence path inside ``root`` or return ``None``.
+
+    Absolute paths, ``..`` traversal, and symlinks that resolve outside the
+    inspected root are refused.  A relative name may resolve against ``root`` or
+    ``root/root`` so a config can name either ``hidden-tests.json`` or
+    ``root/hidden-tests.json`` without escaping the root.
+    """
+
+    candidate = Path(value)
+    if candidate.is_absolute() or ".." in candidate.parts:
+        return None
+    try:
+        direct = root / candidate
+        nested = root / "root" / candidate
+        path = direct if direct.is_file() or not nested.is_file() else nested
+        path.resolve().relative_to(root)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return path
+
+
+def _evidence_source(
+    root: Path, value: object
+) -> tuple[object, str | None]:
+    """Resolve a configured evidence document or inline mapping safely."""
+
+    if isinstance(value, Mapping):
+        return value, None
+    if isinstance(value, str):
+        path = _root_evidence_path(root, value)
+        if path is None:
+            return None, "hidden evidence paths must stay inside the inspected root"
+        return _read_json(path), None
+    return None, "hidden evidence sources must be a path or an object"
+
+
+def _root_hidden_binding(
+    root: Path,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Load the authoritative binding; the boolean reports entry presence."""
+
+    path = root / "root" / "hidden-tests.json"
+    if not _entry_exists(path):
+        return None, False
+    document = _read_json(path)
+    if document is None or hidden_tests.validate_binding(document):
+        return None, True
+    return document, True
+
+
+def _hidden_evidence_failure(detail: str) -> dict[str, str]:
+    return _check(
+        "hidden_evidence",
+        "fail",
+        detail,
+        "provide pinned results anchored to root/hidden-tests.json",
+    )
+
+
+def _hidden_evidence(root: Path) -> dict[str, str] | None:
+    """Return the hidden-evidence check for the configured binding state.
+
+    ``root/hidden-tests.json`` is the authoritative binding: its canonical
+    digest is the only accepted pin.  ``hidden-evidence.json`` supplies results
+    and a pin, and may repeat the binding only when it is equivalent to the
+    root binding.  Evidence is optional only while no root binding exists.
+    """
+
+    root = Path(root).resolve()
+    config_path = root / HIDDEN_EVIDENCE_FILE
+    config_present = _entry_exists(config_path)
+    binding, binding_present = _root_hidden_binding(root)
+
+    if not binding_present and not config_present:
+        return None
+    if not binding_present:
+        return _hidden_evidence_failure(
+            "hidden evidence requires root/hidden-tests.json as its binding"
+        )
+    if binding is None:
+        return _hidden_evidence_failure(
+            "root/hidden-tests.json is invalid; hidden evidence cannot be anchored"
+        )
+    if not config_present:
+        return _hidden_evidence_failure(
+            "hidden-evidence.json is required while root/hidden-tests.json is present"
+        )
+    if config_path.is_symlink():
+        try:
+            resolved_config = config_path.resolve(strict=True)
+            resolved_config.relative_to(root)
+            regular_config = resolved_config.is_file()
+        except (OSError, RuntimeError, ValueError):
+            regular_config = False
+        if not regular_config:
+            return _hidden_evidence_failure(
+                "hidden-evidence.json must resolve to a regular file inside "
+                "the inspected root, not a broken symlink or directory"
+            )
+    elif not config_path.is_file():
+        return _hidden_evidence_failure(
+            "hidden-evidence.json must be a regular file, not a directory"
+        )
+    document = _read_json(config_path)
+    if document is None:
+        return _hidden_evidence_failure(
+            "hidden-evidence.json is unreadable or not a JSON object"
+        )
+
+    expected_digest = hidden_tests.binding_digest(binding)
+
+    evidence_binding_present, evidence_binding_value = _first_present(
+        document, _EVIDENCE_BINDING_KEYS
+    )
+    if evidence_binding_present:
+        evidence_binding, source_error = _evidence_source(
+            root, evidence_binding_value
+        )
+        if source_error is not None:
+            return _hidden_evidence_failure(source_error)
+        if not isinstance(evidence_binding, Mapping):
+            return _hidden_evidence_failure(
+                "hidden evidence binding must be a JSON object"
+            )
+        if hidden_tests.validate_binding(evidence_binding):
+            return _hidden_evidence_failure("hidden evidence binding is invalid")
+        if hidden_tests.binding_digest(evidence_binding) != expected_digest:
+            return _hidden_evidence_failure(
+                "hidden evidence binding does not match root/hidden-tests.json"
+            )
+
+    _, pinned_value = _first_present(document, _EVIDENCE_PIN_KEYS)
+    if not isinstance(pinned_value, str) or pinned_value != expected_digest:
+        return _hidden_evidence_failure(
+            "hidden evidence pinned_digest does not match root/hidden-tests.json"
+        )
+
+    results_present, results_value = _first_present(
+        document, _EVIDENCE_RESULTS_KEYS
+    )
+    results_document: object
+    if results_present:
+        results_document, source_error = _evidence_source(root, results_value)
+        if source_error is not None:
+            return _hidden_evidence_failure(source_error)
+        if results_document is None:
+            return _hidden_evidence_failure(
+                "hidden evidence results are missing or unreadable"
+            )
+    elif document.get("schema") in {
+        hidden_evidence.RESULTS_SCHEMA,
+        hidden_evidence.SCHEMA,
+    } or any(key in document for key in _EVIDENCE_RUNNER_KEYS):
+        # The config may itself be the runner result document.
+        results_document = document
+    else:
+        return _hidden_evidence_failure("hidden evidence results are missing")
+
+    report = hidden_evidence.verify_evidence(
+        binding, results_document, pinned_digest=expected_digest
+    )
+    if report["ok"]:
+        return _check(
+            "hidden_evidence",
+            "pass",
+            "pinned hidden evidence verified for "
+            f"{report['expected_count']} expected test ID(s)",
+        )
+
+    errors = [str(item) for item in report.get("errors", [])]
+    detail = "hidden evidence is not usable"
+    if errors:
+        detail = "hidden evidence is not usable: " + "; ".join(errors)
+    return _hidden_evidence_failure(detail)
 
 
 def preflight(root: Path | str, repo: str | None = None) -> dict[str, Any]:
@@ -390,6 +626,10 @@ def preflight(root: Path | str, repo: str | None = None) -> dict[str, Any]:
                 f"hidden test binding present for {hidden['repo']} with {len(hidden['test_ids'])} IDs",
             )
         )
+
+    evidence_check = _hidden_evidence(root)
+    if evidence_check is not None:
+        checks.append(evidence_check)
 
     root_policy = root / "root" / "lightweight-policy.json"
     if root_policy.is_file():

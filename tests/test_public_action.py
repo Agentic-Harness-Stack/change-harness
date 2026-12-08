@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import importlib.util
 import json
 import os
@@ -63,6 +64,18 @@ def write(path: Path, value: str | bytes) -> None:
         path.write_bytes(value)
     else:
         path.write_text(value, encoding="utf-8", newline="\n")
+
+
+BOM_ENCODINGS = {
+    "utf-16-le": codecs.BOM_UTF16_LE,
+    "utf-16-be": codecs.BOM_UTF16_BE,
+    "utf-32-le": codecs.BOM_UTF32_LE,
+    "utf-32-be": codecs.BOM_UTF32_BE,
+}
+
+
+def write_bom(path: Path, text: str, encoding: str) -> None:
+    write(path, BOM_ENCODINGS[encoding] + text.encode(encoding))
 
 
 def build_source(root: Path) -> None:
@@ -455,6 +468,120 @@ class DirtyBundleTests(PublicActionFixture):
         self.assertFalse(report["public"])
         self.assertIn(
             "symlink", [item["code"] for item in report["violations"]]
+        )
+
+
+class BomEncodingTests(PublicActionFixture):
+    def setUp(self) -> None:
+        super().setUp()
+        build_source(self.source)
+
+    def test_utf16le_mechanism_token_is_a_violation(self) -> None:
+        write_bom(
+            self.source / "scripts" / "utf16.txt",
+            "token = secrets.mechanism_token\n",
+            "utf-16-le",
+        )
+        with self.assertRaises(public_action.PublicBundleError) as caught:
+            self.stage()
+        report = caught.exception.report
+        self.assertFalse(report["public"])
+        self.assertIn(
+            "mechanism-token",
+            [item["code"] for item in report["violations"]],
+        )
+        self.assertFalse(self.out.exists())
+
+    def test_utf16be_private_source_is_a_violation(self) -> None:
+        write_bom(
+            self.source / "README.md",
+            "See Agentic-Harness-Stack/change-harness for details.\n",
+            "utf-16-be",
+        )
+        with self.assertRaises(public_action.PublicBundleError) as caught:
+            self.stage()
+        report = caught.exception.report
+        self.assertIn(
+            "private-source",
+            [item["code"] for item in report["violations"]],
+        )
+        self.assertFalse(self.out.exists())
+
+    def test_utf32le_private_key_is_a_violation_on_direct_scan(self) -> None:
+        self.out.mkdir()
+        write_bom(
+            self.out / "scripts" / "key.txt",
+            "-----BEGIN PRIVATE KEY-----\n"
+            "MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA0Z3VS5JJcds3xfn\n"
+            "-----END PRIVATE KEY-----\n",
+            "utf-32-le",
+        )
+        report = public_action.scan_public_bundle(self.out)
+        self.assertFalse(report["public"])
+        self.assertIn(
+            "private-key",
+            [item["code"] for item in report["violations"]],
+        )
+
+    def test_bomless_utf16_mechanism_token_is_a_violation(self) -> None:
+        self.out.mkdir()
+        write(
+            self.out / "scripts" / "utf16-nobom.txt",
+            "secrets.mechanism_token".encode("utf-16-le"),
+        )
+        report = public_action.scan_public_bundle(self.out)
+        self.assertFalse(report["public"])
+        self.assertIn(
+            "mechanism-token",
+            [item["code"] for item in report["violations"]],
+        )
+
+    def test_utf8_bom_with_utf16_or_utf32_body_is_a_violation(self) -> None:
+        markers = {
+            "private-key": (
+                "-----BEGIN PRIVATE KEY-----\n"
+                "MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA0Z3VS5JJcds3xfn\n"
+                "-----END PRIVATE KEY-----\n",
+                "private-key",
+            ),
+            "mechanism-token": (
+                "token = secrets.mechanism_token\n",
+                "mechanism-token",
+            ),
+            "private-source": (
+                "source = Agentic-Harness-Stack/change-harness\n",
+                "private-source",
+            ),
+        }
+        for encoding in (
+            "utf-16-le",
+            "utf-16-be",
+            "utf-32-le",
+            "utf-32-be",
+        ):
+            for label, (text, code) in markers.items():
+                with self.subTest(encoding=encoding, marker=label):
+                    output = self.temp / f"scan-{encoding}-{label}"
+                    output.mkdir()
+                    write(
+                        output / "scripts" / "mismatch.txt",
+                        codecs.BOM_UTF8 + text.encode(encoding),
+                    )
+                    report = public_action.scan_public_bundle(output)
+                    self.assertFalse(report["public"])
+                    self.assertIn(
+                        code,
+                        [item["code"] for item in report["violations"]],
+                    )
+
+    def test_invalid_bom_is_an_encoding_violation(self) -> None:
+        self.out.mkdir()
+        write(self.out / "scripts" / "bad-bom.txt", codecs.BOM_UTF16_LE + b"\x00")
+        report = public_action.scan_public_bundle(self.out)
+        self.assertFalse(report["public"])
+        self.assertIn(
+            "encoding",
+            [item["code"] for item in report["violations"]],
         )
 
 
