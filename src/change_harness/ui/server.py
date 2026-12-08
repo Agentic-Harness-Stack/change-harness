@@ -1,0 +1,774 @@
+"""Loopback-only HTTP server for the local console.
+
+Design constraints:
+
+* bind ``127.0.0.1`` only -- there is no remote mode in v0.1;
+* the browser receives a random bearer token in the URL fragment, stores it in
+  ``sessionStorage``, and never puts it in a cookie or a query string;
+* every ``/api/v1/*`` request requires that token; the static shell does not;
+* every response carries a restrictive CSP and no-store caching;
+* only exact, known asset paths are served, so no request can walk the
+  filesystem;
+* repository views are read-only. Safe writes are the loopback workspace
+  registry (``POST /api/v1/workspace/repos`` / ``active``) and an explicitly
+  previewed local scaffold (``POST .../actions/scaffold``); both require the
+  bearer token, a same-origin request, ``application/json``, and a bounded body.
+  Apps, secrets, root, and canary remain terminal/operator actions.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import re
+import secrets
+import sys
+import threading
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, cast
+from urllib.parse import urlsplit
+
+from .api import (
+    ERROR_SCHEMA,
+    UiContext,
+    api_routes,
+    build_admission,
+    build_admissions,
+    build_adoption,
+    build_config,
+    build_context,
+    build_doctor,
+    build_evidence,
+    build_overview,
+    build_protection,
+    build_r3,
+    build_repo_home,
+    build_setup,
+    build_status,
+    build_trust,
+    build_workspace_summary,
+    apply_scaffold,
+)
+from .workspace import RepoEntry, Workspace, WorkspaceError
+
+ASSETS = Path(__file__).with_name("assets")
+STATIC_ASSETS: dict[str, tuple[str, str]] = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/assets/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/assets/styles.css": ("styles.css", "text/css; charset=utf-8"),
+}
+REPO_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)(?:/(status|home|overview|setup|evidence|protection|readiness|trust|admissions|config|r3|adoption))?$"
+)
+ACTION_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/actions/(scaffold)$"
+)
+ADMISSION_ROUTE = re.compile(
+    r"^/api/v1/repos/([A-Za-z0-9_.-]+)/admissions/([A-Za-z0-9_.-]+)$"
+)
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; "
+        "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
+        "form-action 'none'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cache-Control": "no-store",
+}
+
+
+class UiServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 16
+
+    def __init__(
+        self,
+        address: tuple[str, int],
+        root: Path,
+        repo: str | None,
+        token: str,
+        *,
+        workspace_path: Path | str | None = None,
+        register: bool = True,
+    ) -> None:
+        super().__init__(address, UiHandler)
+        self.root = root
+        self.repo = repo
+        self.token = token
+        self.workspace = Workspace(workspace_path)
+        if register:
+            try:
+                self.workspace.add(root, repo)
+            except WorkspaceError:
+                # The legacy single-repo view still works even if the registry
+                # cannot be persisted (for example a read-only home directory).
+                pass
+        self._context_lock = threading.Lock()
+        self._context: UiContext = self._legacy_context()
+
+    def _legacy_context(self) -> UiContext:
+        entry = self.workspace.active()
+        if entry is not None:
+            return build_context(Path(entry.path), entry.full_name)
+        return build_context(self.root, self.repo)
+
+    @property
+    def context(self) -> UiContext:
+        return self._context
+
+    def refresh_context(self) -> UiContext:
+        """Re-read the active repo and its config for every legacy request."""
+
+        with self._context_lock:
+            self._context = self._legacy_context()
+            return self._context
+
+    def context_for(self, repo_id: str) -> tuple[UiContext, RepoEntry]:
+        entry = self.workspace.get(repo_id)
+        if entry is None:
+            raise KeyError(repo_id)
+        return build_context(Path(entry.path), entry.full_name), entry
+
+    def workspace_summary(self) -> dict[str, Any]:
+        return build_workspace_summary(self.workspace)
+
+
+class UiHandler(BaseHTTPRequestHandler):
+    server_version = "change-harness-ui"
+    sys_version = ""
+    timeout = 10
+
+    @property
+    def ui_server(self) -> UiServer:
+        return cast(UiServer, self.server)
+
+    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        if not self._host_allowed():
+            return
+        path = urlsplit(self.path).path
+        if path == "/favicon.ico":
+            self._send_bytes(HTTPStatus.NO_CONTENT, "image/x-icon", b"")
+            return
+        if path in STATIC_ASSETS:
+            self._send_asset(path)
+            return
+        if path.startswith("/api/"):
+            if not self._authorized():
+                return
+            try:
+                document, status = self._api_document(path)
+            except Exception as exc:  # noqa: BLE001 - never leak a traceback to the browser
+                sys.stderr.write(f"ch ui: route failed: {exc.__class__.__name__}\n")
+                self._send_json(
+                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                    self._error(
+                        "ui.route.failed",
+                        "the local builder failed; run the CLI for the full diagnostic",
+                    ),
+                )
+                return
+            self._send_json(status, document)
+            return
+        self._send_json(
+            HTTPStatus.NOT_FOUND,
+            {
+                "schema": "change-harness/ui-error/v0.1",
+                "error": {"code": "ui.route.not_found", "message": path},
+            },
+        )
+
+    def _api_document(self, path: str) -> tuple[dict[str, Any], HTTPStatus]:
+        if path in {"/api/v1/workspace", "/api/v1/repos"}:
+            return self.ui_server.workspace_summary(), HTTPStatus.OK
+        exact = api_routes().get(path)
+        if exact is not None:
+            document = exact(self.ui_server.refresh_context())
+            return document, self._status_for(document)
+        admission = ADMISSION_ROUTE.fullmatch(path)
+        if admission is not None:
+            repo_id, seq = admission.groups()
+            try:
+                context, _entry = self.ui_server.context_for(repo_id)
+            except KeyError:
+                return self._error("ui.repo.not_found", "no such repo in the workspace"), HTTPStatus.NOT_FOUND
+            admission_document = build_admission(context, seq)
+            if admission_document is None:
+                return self._error("ui.admission.not_found", "no such ledger event"), HTTPStatus.NOT_FOUND
+            return admission_document, HTTPStatus.OK
+        match = REPO_ROUTE.fullmatch(path)
+        if match is None:
+            return self._error("ui.route.not_found", path), HTTPStatus.NOT_FOUND
+        repo_id, section = match.groups()
+        try:
+            context, entry = self.ui_server.context_for(repo_id)
+        except KeyError:
+            return self._error("ui.repo.not_found", "no such repo in the workspace"), HTTPStatus.NOT_FOUND
+        section = section or "status"
+        if section == "status":
+            document = build_status(context)
+        elif section == "home":
+            document = build_repo_home(entry)
+        elif section == "overview":
+            document = build_overview(entry)
+        elif section == "setup":
+            document = build_setup(entry)
+        elif section == "evidence":
+            document = build_evidence(entry)
+        elif section == "protection":
+            document = build_protection(entry)
+        elif section == "readiness":
+            document = build_doctor(context)
+        elif section == "trust":
+            document = build_trust(context)
+        elif section == "admissions":
+            document = build_admissions(context)
+        elif section == "config":
+            document = build_config(context)
+        elif section == "r3":
+            document = build_r3(entry)
+        elif section == "adoption":
+            document = build_adoption(entry)
+        else:
+            return self._error("ui.route.not_found", path), HTTPStatus.NOT_FOUND
+        return document, self._status_for(document)
+
+    @staticmethod
+    def _status_for(document: dict[str, Any]) -> HTTPStatus:
+        return (
+            HTTPStatus.INTERNAL_SERVER_ERROR
+            if isinstance(document, dict) and document.get("schema") == ERROR_SCHEMA
+            else HTTPStatus.OK
+        )
+
+    @staticmethod
+    def _error(code: str, message: str) -> dict[str, Any]:
+        return {
+            "schema": "change-harness/ui-error/v0.1",
+            "error": {"code": code, "message": message},
+        }
+
+    def do_HEAD(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        if not self._host_allowed():
+            return
+        if not self._authorized():
+            return
+        self._send_json(
+            HTTPStatus.METHOD_NOT_ALLOWED,
+            {
+                "schema": "change-harness/ui-error/v0.1",
+                "error": {
+                    "code": "ui.method.not_allowed",
+                    "message": "This console is read-only; use GET.",
+                },
+            },
+            extra_headers={"Allow": "GET"},
+            body=False,
+        )
+
+    def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        if not self._host_allowed():
+            return
+        if not self._authorized():
+            return
+        path = urlsplit(self.path).path
+        if path == "/api/v1/workspace/repos":
+            self._post_add_repo()
+            return
+        if path == "/api/v1/workspace/active":
+            self._post_active_repo()
+            return
+        if path == "/api/v1/workspace/prune":
+            self._post_prune()
+            return
+        if path == "/api/v1/workspace/forget":
+            self._post_forget()
+            return
+        action = ACTION_ROUTE.fullmatch(path)
+        if action is not None:
+            self._post_scaffold(action.group(1))
+            return
+        self._read_only()
+
+    def _post_prune(self) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        removed = self.ui_server.workspace.prune_missing()
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "schema": "change-harness/workspace-prune/v0.1",
+                "removed": removed,
+                "workspace": self.ui_server.workspace.summary(),
+            },
+        )
+
+    def _post_forget(self) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        repo_id = body.get("repo_id")
+        if not isinstance(repo_id, str) or not repo_id:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.workspace.repo_required", "repo_id is required"),
+            )
+            return
+        removed = self.ui_server.workspace.remove(repo_id)
+        if not removed:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.workspace.repo_not_found", "no such repo in the workspace"),
+            )
+            return
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "schema": "change-harness/workspace-forget/v0.1",
+                "repo_id": repo_id,
+                "workspace": self.ui_server.workspace.summary(),
+            },
+        )
+
+    def _post_add_repo(self) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        path_value = body.get("path")
+        full_name = body.get("full_name")
+        if not isinstance(path_value, str) or not path_value.strip():
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.workspace.path_required", "path is required"),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.add(
+                Path(path_value),
+                full_name if isinstance(full_name, str) and full_name.strip() else None,
+            )
+        except WorkspaceError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.workspace.add_failed", str(exc)),
+            )
+            return
+        except (OSError, ValueError):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.workspace.add_failed", "invalid repository path"),
+            )
+            return
+        self._send_json(
+            HTTPStatus.CREATED,
+            {
+                "schema": "change-harness/workspace-repo/v0.1",
+                "repo": entry.to_document(redact_path=True),
+                "workspace": self.ui_server.workspace.summary(),
+            },
+        )
+
+    def _post_active_repo(self) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        repo_id = body.get("repo_id")
+        if not isinstance(repo_id, str) or not repo_id:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.workspace.repo_required", "repo_id is required"),
+            )
+            return
+        try:
+            entry = self.ui_server.workspace.set_active(repo_id)
+        except WorkspaceError as exc:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.workspace.repo_not_found", str(exc)),
+            )
+            return
+        self._send_json(
+            HTTPStatus.OK,
+            {
+                "schema": "change-harness/workspace-active/v0.1",
+                "repo": entry.to_document(redact_path=True),
+            },
+        )
+
+    def _post_scaffold(self, repo_id: str) -> None:
+        if not self._origin_allowed():
+            return
+        body = self._read_json_body()
+        if body is None:
+            return
+        if not isinstance(body, dict) or not isinstance(body.get("preview"), bool):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.action.invalid_preview",
+                    "scaffold preview must be a JSON boolean",
+                ),
+            )
+            return
+        preview = body["preview"]
+        try:
+            entry = self.ui_server.workspace.get(repo_id)
+        except WorkspaceError:
+            entry = None
+        if entry is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                self._error("ui.repo.not_found", "no such repo in the workspace"),
+            )
+            return
+        try:
+            document = apply_scaffold(entry, preview=preview)
+        except Exception as exc:  # noqa: BLE001 - report a safe action failure
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(
+                    "ui.action.scaffold_failed",
+                    f"{exc.__class__.__name__}: scaffold failed",
+                ),
+            )
+            return
+        self._send_json(HTTPStatus.OK, document)
+
+    def _origin_allowed(self) -> bool:
+        origin = self.headers.get("Origin")
+        if not origin:
+            fetch_site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+            if fetch_site in {"cross-site", "same-site"}:
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    self._error("ui.origin.rejected", "cross-site write request rejected"),
+                )
+                return False
+            return True
+        port = self.ui_server.server_address[1]
+        allowed = {
+            f"http://127.0.0.1:{port}",
+            f"http://localhost:{port}",
+        }
+        if origin in allowed:
+            return True
+        self._send_json(
+            HTTPStatus.FORBIDDEN,
+            self._error("ui.origin.rejected", "only the local console origin may write"),
+        )
+        return False
+
+    def _read_json_body(self) -> dict[str, Any] | None:
+        content_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if content_type != "application/json":
+            self._send_json(
+                HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                self._error("ui.content_type.required", "Content-Type must be application/json"),
+            )
+            return None
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            self._send_json(
+                HTTPStatus.LENGTH_REQUIRED,
+                self._error("ui.length.required", "Content-Length is required"),
+            )
+            return None
+        try:
+            length = int(raw_length)
+        except ValueError:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.length.invalid", "invalid Content-Length"),
+            )
+            return None
+        if length <= 0:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.body.required", "a JSON object is required"),
+            )
+            return None
+        if length > 65536:
+            self._send_json(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                self._error("ui.body.too_large", "request body is too large"),
+            )
+            return None
+        payload = self.rfile.read(length)
+        try:
+            document = json.loads(payload)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.body.invalid", "request body is not valid JSON"),
+            )
+            return None
+        if not isinstance(document, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error("ui.body.object_required", "request body must be a JSON object"),
+            )
+            return None
+        return document
+
+    def do_PUT(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        self._read_only()
+
+    def do_PATCH(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        self._read_only()
+
+    def do_DELETE(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        self._read_only()
+
+    def do_OPTIONS(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
+        self._read_only()
+
+    def send_error(
+        self,
+        code: int,
+        message: str | None = None,
+        explain: str | None = None,
+    ) -> None:
+        """Replace http.server's HTML error page with the JSON envelope.
+
+        ``parse_request`` calls this for malformed request lines before
+        ``self.path``/``self.command`` exist, so the response must not depend on
+        them and must still carry the console's security headers.
+        """
+
+        try:
+            status = HTTPStatus(code)
+        except ValueError:
+            status = HTTPStatus.BAD_REQUEST
+        detail = message or explain or "invalid request"
+        # A malformed request line can leave request_version at HTTP/0.9,
+        # which suppresses headers entirely. Force a normal response.
+        self.request_version = "HTTP/1.0"
+        try:
+            self._send_json(
+                status,
+                {
+                    "schema": "change-harness/ui-error/v0.1",
+                    "error": {"code": "ui.http.invalid", "message": detail},
+                },
+            )
+        except Exception:  # noqa: BLE001 - the socket may already be gone
+            self.close_connection = True
+
+    def _read_only(self) -> None:
+        if not self._host_allowed():
+            return
+        self._send_json(
+            HTTPStatus.METHOD_NOT_ALLOWED,
+            {
+                "schema": "change-harness/ui-error/v0.1",
+                "error": {
+                    "code": "ui.method.not_allowed",
+                    "message": "This console is read-only; use GET.",
+                },
+            },
+            extra_headers={"Allow": "GET"},
+        )
+
+    def _host_allowed(self) -> bool:
+        host = self.headers.get("Host", "").strip().lower().rstrip(".")
+        port = self.ui_server.server_address[1]
+        allowed = {
+            f"127.0.0.1:{port}",
+            f"localhost:{port}",
+            "127.0.0.1",
+            "localhost",
+        }
+        if host in allowed:
+            return True
+        self._send_json(
+            HTTPStatus.FORBIDDEN,
+            {
+                "schema": "change-harness/ui-error/v0.1",
+                "error": {
+                    "code": "ui.host.rejected",
+                    "message": "This console only serves 127.0.0.1.",
+                },
+            },
+        )
+        return False
+
+    def _authorized(self) -> bool:
+        header = self.headers.get("Authorization", "")
+        prefix = "Bearer "
+        if not header.startswith(prefix):
+            self._unauthorized("missing bearer token")
+            return False
+        supplied = header[len(prefix):]
+        try:
+            matches = hmac.compare_digest(
+                supplied.encode("utf-8"), self.ui_server.token.encode("utf-8")
+            )
+        except UnicodeEncodeError:
+            matches = False
+        if not matches:
+            self._unauthorized("bearer token rejected")
+            return False
+        return True
+
+    def _unauthorized(self, message: str) -> None:
+        self._send_json(
+            HTTPStatus.UNAUTHORIZED,
+            {
+                "schema": "change-harness/ui-error/v0.1",
+                "error": {"code": "ui.auth.rejected", "message": message},
+            },
+            extra_headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    def _send_asset(self, path: str) -> None:
+        name, content_type = STATIC_ASSETS[path]
+        try:
+            body = (ASSETS / name).read_bytes()
+        except OSError:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {
+                    "schema": "change-harness/ui-error/v0.1",
+                    "error": {
+                        "code": "ui.asset.missing",
+                        "message": f"packaged asset is missing: {name}",
+                    },
+                },
+            )
+            return
+        self._send_bytes(HTTPStatus.OK, content_type, body)
+
+    def _send_json(
+        self,
+        status: HTTPStatus,
+        document: Any,
+        *,
+        extra_headers: dict[str, str] | None = None,
+        body: bool = True,
+    ) -> None:
+        payload = json.dumps(document, indent=2, sort_keys=True).encode("utf-8")
+        self._send_bytes(
+            status,
+            "application/json; charset=utf-8",
+            payload,
+            extra_headers=extra_headers,
+            body=body,
+        )
+
+    def _send_bytes(
+        self,
+        status: HTTPStatus,
+        content_type: str,
+        payload: bytes,
+        *,
+        extra_headers: dict[str, str] | None = None,
+        body: bool = True,
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Connection", "close")
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
+        if extra_headers:
+            for name, value in extra_headers.items():
+                self.send_header(name, value)
+        self.end_headers()
+        self.close_connection = True
+        if body:
+            self.wfile.write(payload)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        # The default logger writes the raw request line, which would include a
+        # query string. The only secret this server handles is a bearer token,
+        # and it lives in a header, but suppressing the default logger keeps the
+        # rule simple: the console never logs request details.
+        return
+
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        # ``parse_request`` can call send_error before path/command are set.
+        path = urlsplit(getattr(self, "path", "") or "").path or "/"
+        command = getattr(self, "command", "-") or "-"
+        sys.stderr.write(f"ch ui: {command} {path} {code}\n")
+
+
+def create_server(
+    root: Path | str,
+    repo: str | None = None,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    token: str | None = None,
+    workspace_path: Path | str | None = None,
+    register: bool = True,
+) -> UiServer:
+    """Create (but do not start) a loopback-only console server."""
+
+    if host != "127.0.0.1":
+        raise ValueError("the local console binds 127.0.0.1 only")
+    effective_token = token or secrets.token_urlsafe(32)
+    return UiServer(
+        (host, port),
+        Path(root).resolve(),
+        repo,
+        effective_token,
+        workspace_path=workspace_path,
+        register=register,
+    )
+
+
+def serve(
+    root: Path | str,
+    repo: str | None = None,
+    *,
+    host: str = "127.0.0.1",
+    port: int = 0,
+    open_browser: bool = True,
+    workspace_path: Path | str | None = None,
+) -> int:
+    """Run the console until interrupted, printing the tokenized local URL."""
+
+    server = create_server(
+        root, repo, host=host, port=port, workspace_path=workspace_path
+    )
+    actual_port = server.server_address[1]
+    url = f"http://{host}:{actual_port}/#token={server.token}"
+    print(f"ch ui: {url}", flush=True)
+    print(
+        "ch ui: local-only; repository reads are read-only; press Ctrl+C to stop",
+        file=sys.stderr,
+        flush=True,
+    )
+    if open_browser:
+        try:
+            opened = webbrowser.open(url)
+        except Exception:  # noqa: BLE001 - a missing browser is not fatal
+            opened = False
+        if not opened:
+            print(
+                "ch ui: could not open a browser; use the URL above",
+                file=sys.stderr,
+            )
+    try:
+        server.serve_forever(poll_interval=0.2)
+    except KeyboardInterrupt:
+        print("ch ui: stopped", file=sys.stderr)
+    finally:
+        server.server_close()
+    return 0

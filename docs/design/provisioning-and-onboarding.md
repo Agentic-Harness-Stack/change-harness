@@ -162,6 +162,11 @@ interfaces are provider-neutral.
 
 ## Relationship to existing documents
 
+- [Adoption experience](adoption-experience.md) turns this document's north star
+  into the four-tier trial/deployment path, the `ch onboard` state machine, the
+  GitHub App manifest flow, the offline root kit, the release engineering, and
+  the acceptance tests. This document remains the product/trust rationale; it
+  does not claim that the detailed command surface exists yet.
 - ADR 0005 defines internal policy, quorum, and the risk table. This document
   defines the adopter-facing experience and the provisioning layer that
   produces the configuration ADR 0005 assumes.

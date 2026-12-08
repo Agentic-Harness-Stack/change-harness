@@ -80,7 +80,7 @@ root can authorize. Agents cannot edit the rules that judge them.
 
 Requires Python 3.12+. The CLI has no runtime dependencies.
 
-**Try it now, no setup.** Two read-only commands work on any clone with no
+**Try it now, no setup.** Three read-only commands work on any clone with no
 credentials, apps, or keys:
 
 ```bash
@@ -88,6 +88,7 @@ pip install .
 cd change-harness        # or any repository you want to look at
 ch doctor                 # readiness check; PASS/WARN/FAIL, never merges
 ch observe --repo .       # recompute the risk of a real tree; read-only
+ch ui                     # local repository console on 127.0.0.1
 ```
 
 `ch observe` recomputes policy risk from first principles and explains the
@@ -95,6 +96,21 @@ result. On this repository it reports `BLOCKED` with `risk C0`: this
 repository rates its own enforcement core as C0, so a change to it needs the
 root approval path. That is the design working — a red answer is an answer,
 never a silent pass. `authorizes_merge` is always `false`.
+
+`ch ui` opens a local, single-column console for one repository at a time:
+overview, setup, and evidence. It answers two questions first: **is this repo
+protected, and what is the next action?** It never reads a GitHub token and never
+creates Apps, secrets, or root keys. Repository views are read-only; the only
+writes are the local workspace registry (Add repo) and an explicitly previewed
+local scaffold. Sensitive setup steps are copied as terminal commands. The
+"protected" state comes from a terminal-generated protection snapshot:
+
+```bash
+ch protection refresh      # observe local/remote checks and write the snapshot
+ch protection status       # read the snapshot; no token required
+```
+
+Use `--no-open` on a headless machine. The API is versioned at `/api/v1/*`.
 
 **Set up your repository** when you want real admission:
 

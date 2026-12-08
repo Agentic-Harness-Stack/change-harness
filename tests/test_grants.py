@@ -45,6 +45,35 @@ class GrantTests(unittest.TestCase):
         ok, reason = authorize_c0(self.grant, ["src/core.py"], now=NOW, signature_verified=True, quorum_ok=True, seats=SEATS)
         self.assertFalse(ok)
 
+    def test_c0_scoped_grant_requires_two_distinct_seats(self) -> None:
+        grant = dict(self.grant)
+        grant["scopes"] = [{"paths": ["docs/**"], "risk": "C0-scoped", "required_seats": ["qianwen"]}]
+        ok, reason = authorize_c0(
+            grant,
+            ["docs/design/a.md"],
+            now=NOW,
+            signature_verified=True,
+            quorum_ok=True,
+            seats=SEATS[:1],
+        )
+        self.assertFalse(ok)
+        self.assertIn("two distinct seats", reason)
+
+    def test_normalized_forbidden_pattern_is_enforced(self) -> None:
+        grant = dict(self.grant)
+        grant["scopes"] = [{"paths": ["secrets/**"]}]
+        grant["forbidden_paths"] = ["docs/../secrets/**"]
+        ok, reason = authorize_c0(
+            grant,
+            ["secrets/token.txt"],
+            now=NOW,
+            signature_verified=True,
+            quorum_ok=True,
+            seats=SEATS,
+        )
+        self.assertFalse(ok)
+        self.assertIn("forbidden", reason)
+
     def test_expired(self) -> None:
         ok, _ = authorize_c0(self.grant, ["docs/design/a.md"], now=datetime(2027, 3, 1, tzinfo=UTC), signature_verified=True, quorum_ok=True, seats=SEATS)
         self.assertFalse(ok)

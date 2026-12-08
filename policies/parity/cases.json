@@ -724,6 +724,66 @@
       }
     },
     {
+      "id": "c0-core-review-policy",
+      "description": "Engine-core file src/change_harness/review_policy.py is C0 under this repository's self-restraint policy.",
+      "paths": [
+        "src/change_harness/review_policy.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/review_policy.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-r3-seats",
+      "description": "R3 seat and grant provisioning is C0 because it defines the reviewer quorum and grant candidate.",
+      "paths": [
+        "src/change_harness/r3_seats.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/r3_seats.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-hidden-tests",
+      "description": "Hidden-test binding validation is C0 because it decides which tests count as trusted evidence.",
+      "paths": [
+        "src/change_harness/hidden_tests.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/hidden_tests.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-action-bundle",
+      "description": "The public distribution bundler is C0 because it selects what leaves the private tree.",
+      "paths": [
+        "tools/build_action_bundle.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "tools/build_action_bundle.py"
+        ]
+      }
+    },
+    {
       "id": "c0-core-signature",
       "description": "Engine-core file src/change_harness/signature.py is C0 under this repository's self-restraint policy.",
       "paths": [

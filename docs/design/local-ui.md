@@ -1,0 +1,154 @@
+# 本机控制台（`ch ui`）：仓库接入与保护状态
+
+> 状态：已实现（v1 单列产品界面），2026-12-07。
+> 主用户：仓库负责人/接入者。
+> 主任务：确认这个仓库是否受保护，并完成当前唯一需要的下一步。
+> 不变量：裁决仍由 `policy`/`verify`/`permit`/ledger 产生；控制台不读 token，
+> 不创建 App/secret/root，不执行合并。
+
+## 1. 产品结构
+
+```text
+顶部栏：Change Harness · repo switcher · 添加仓库 · 全部仓库 · 帮助 · 刷新
+区域：  概览 | 接入 | 证据
+主内容：单列，max 880px
+详情：  按需右侧抽屉，不常驻
+```
+
+- 打开 `ch ui` 默认进入**当前目录仓库的概览**。
+- 没有仓库时显示“添加仓库”空态。
+- 多仓库通过顶部 switcher 切换；“全部仓库”是二级页，不是默认首页。
+- 中文 only；`root`、`App`、`ch` 命令、路径、`R0/C0` 等技术标识符保留英文。
+
+## 2. 四状态
+
+| 状态 | 判定 | 主按钮 |
+|---|---|---|
+| 未接入 | 无 `change-harness.yaml` | 开始接入 |
+| 接入中 | 有配置，但保护快照缺失/不完整 | 继续接入 |
+| 已受保护 | 快照新鲜，且 required checks 全部通过 | 查看保护详情 |
+| 需处理 | 快照有失败项、过期或漂移 | 修复问题 |
+
+“已受保护”必须同时满足：
+
+1. config 有效
+2. 两个 App 已安装且权限正确
+3. `admission` environment + 10 个 secret 名称存在
+4. root/证据/许可公钥与策略验证通过
+5. required check `change-harness/verdict` 生效
+6. 正 canary 已合并
+7. 反 canary 被拒绝
+8. 保护快照未过期
+
+“已配置”不等于“已受保护”。
+
+显示层还有两个细分：
+- **待验证**：本地配置/App/root 已存在，但没有有效保护快照；主按钮是“运行保护检查”。
+- **部署实例**：本仓库/self-hosted 树；不提供消费者接入，只读查看。
+
+## 3. 概览
+
+第一屏只保留五项：
+
+1. 仓库名 + 状态 + 最近检查时间
+2. 一句状态解释
+3. 唯一主按钮
+4. “接下来”三条
+5. “保护依据”摘要：最近 canary、required check、Root/信任
+
+不放指标卡、最近裁决列表、完整检查表、账本或凭据明细；这些进“证据”或抽屉。
+
+## 4. 接入
+
+四阶段，已完成折叠，只展开当前阶段：
+
+| 阶段 | 任务 | 操作 |
+|---|---|---|
+| 1 准备 | 检测仓库、确认验证命令、写入本地脚手架 | UI 安全动作：预览并写入 |
+| 2 身份与访问 | 两个 App、environment、secrets | 终端/文档交接 |
+| 3 Root 与密钥 | signing key、离线 root ceremony、导入验证 | 终端/离线交接 |
+| 4 验证 | required check、正/反 canary、保护快照 | 终端交接 + 重新检查 |
+
+- 安全动作必须“预览并写入”，显示将写/不会写。
+- 敏感动作只提供“复制命令”/“打开终端步骤”，执行后“我已执行，重新检查”。
+- 不提供 root/App/secret 的“执行”按钮。
+- 老仓库第 1 步先“检查已有配置”，显示复用/修复/冲突；不覆盖已有 App/secret/root/ruleset。
+
+## 5. 证据
+
+第一层是三条摘要：
+
+- 裁决：最近事件、条数、是否已验证
+- 就绪：本地/远程状态、最后验证
+- 信任：凭据/App/root 的已验证/缺失/过期
+
+点开后进入对应 section：
+
+- 裁决列表 → 事件详情（证据、permit、ledger、结果树/合并提交）；未验证账本明确标注。
+- 就绪检查表 + remote coverage。
+- 信任与凭据元数据；不显示 secret 值。
+
+## 6. 保护快照
+
+UI 不读 GitHub token，因此不能从配置推断“受保护”。operator 在终端运行：
+
+```bash
+ch protection refresh
+ch protection status [--json]
+```
+
+- `refresh` 执行本地检查、远程 readiness（有 token 时）、root 验证、rules/settings
+  检查，并读取可选的 canary 报告。
+- 快照写入 `$XDG_STATE_HOME/change-harness/repos/<repo_id>/protection.json`
+  （默认 `~/.local/state/...`），原子写、0600、不含 secret。
+- 默认 24h 过期；过期后 UI 降级为“需处理”。
+- UI 只读快照；缺失/过期/失败都不显示“已受保护”。
+
+## 7. API
+
+| Method | Path | 作用 |
+|---|---|---|
+| GET | `/api/v1/workspace` | 工作区与仓库列表 |
+| GET | `/api/v1/repos/{id}/overview` | 状态、解释、主行动、三条下一步、保护依据 |
+| GET | `/api/v1/repos/{id}/setup` | 四阶段、当前任务、reconcile、安全动作 |
+| GET | `/api/v1/repos/{id}/evidence` | 三条摘要 + 裁决/就绪/信任 |
+| GET | `/api/v1/repos/{id}/protection` | 保护快照 |
+| GET | `/api/v1/repos/{id}/r3` | R3 离线就绪预检（只读） |
+| GET | `/api/v1/repos/{id}/adoption` | 采纳计划（本地 workflow，只读） |
+| GET | `/api/v1/repos/{id}/admissions` | 裁决列表 |
+| GET | `/api/v1/repos/{id}/readiness` | 就绪检查 |
+| GET | `/api/v1/repos/{id}/trust` | 信任元数据 |
+| POST | `/api/v1/repos/{id}/actions/scaffold` | 预览/写入本地脚手架 |
+| POST | `/api/v1/workspace/repos` | 添加本地 checkout |
+| POST | `/api/v1/workspace/active` | 切换 active repo |
+
+所有 `/api/*` 需要 bearer token；POST 还需要同源 Origin、`application/json`、
+64 KiB 上限。浏览器不接收 token/App 私钥/passphrase/root 材料。
+
+## 8. 安全边界
+
+- 只绑定 `127.0.0.1`。
+- token 只在 URL fragment → `sessionStorage`，不写 cookie/query。
+- 仓库路由只接受 workspace registry 中的 repo ID，不接受客户端路径。
+- 路径脱敏；文件读取有 symlink/大小限制；账本明确“未验证”。
+- 唯一仓库写入是显式预览后的本地脚手架；不创建 App/secret/root，不联网。
+- 单机单用户单 token；未来 hosted 必须重新设计 per-repo 授权。
+- 保护快照是本地观测缓存，不是签名授权；同一用户的本地 agent 仍可能修改它。
+  真正的保护来自 GitHub required check、root 验证和 ledger，而不是 UI 的徽章。
+
+## 9. 验收
+
+- `tests/test_ui_server.py`：HTML/JS、路由、四状态、setup、evidence、scaffold、
+  多 repo/IDOR、无 secret/绝对路径。
+- `tests/test_protection.py`：状态派生、快照读写、过期、无 secret。
+- `ch onboarding`/docs 测试继续通过。
+- Playwright：桌面/移动、当前仓库、切换、抽屉、中文、无 console error。
+
+## 10. 与其他文档
+
+- [Console information architecture](console-ia.md)：历史 IA 研究；v1 外壳
+  已收敛为顶部栏 + 单列 + 抽屉，本文是实现基线。
+- [Setup experience](setup-experience.md)：接入安全边界和凭据矩阵仍有效；
+  线性 12 步被四阶段清单取代。
+- [Design references](design-references.md)：参考产品的信息层级仍适用；v1
+  不采用常驻三栏。

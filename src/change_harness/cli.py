@@ -163,9 +163,13 @@ def _bootstrap_argv(args: argparse.Namespace) -> list[str]:
         (args.app_mode, "--app"),
         (args.runner, "--runner"),
         (args.ref, "--ref"),
+        (getattr(args, "distribution_repo", None), "--distribution-repo"),
+        (getattr(args, "distribution_ref", None), "--distribution-ref"),
     ):
         if value:
             argv.extend([flag, str(value)])
+    if getattr(args, "public_action", False):
+        argv.append("--public-action")
     if args.dry_run:
         argv.append("--dry-run")
     if args.force:
@@ -482,6 +486,195 @@ def _run_onboard(args: argparse.Namespace) -> int:
         # from "a stage failed": onboard.py's exit-code table calls this 2.
         return 2
     return 0 if document["ok"] else 1
+
+
+def _run_ui(args: argparse.Namespace) -> int:
+    """Start the read-only local console; it never writes or reads a token."""
+    from .ui import serve
+
+    try:
+        root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
+    except (RepoPathError, repo_root.RepoRootError) as exc:
+        print(f"ch ui: error: {exc}", file=sys.stderr)
+        return 2
+    raw = _consumer_config(root)
+    if explicit_repo is None:
+        repo, warning = _resolve_onboard_repo(root, raw)
+        if warning:
+            print(f"ch ui: warning: {warning}", file=sys.stderr)
+    else:
+        repo = explicit_repo
+    if isinstance(repo, str) and repo.startswith("local/"):
+        # A directory named "my repo" has no GitHub slug. The console is
+        # read-only and only uses the slug as a label, so sanitize the
+        # placeholder rather than refusing a checkout with a space in its name.
+        repo = "local/" + (
+            re.sub(r"[^A-Za-z0-9_.-]+", "-", repo[len("local/"):]).strip("-")
+            or "repo"
+        )
+    if not isinstance(repo, str) or not _REPOSITORY_RE.fullmatch(repo):
+        print(
+            f"ch ui: error: repository must be owner/name, got {repo!r}; "
+            "pass --repo owner/name or run from a checkout with a GitHub origin",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        return serve(
+            root,
+            repo,
+            port=args.port,
+            open_browser=not args.no_open,
+            workspace_path=getattr(args, "workspace", None),
+        )
+    except OSError as exc:
+        print(f"ch ui: error: cannot start the local console: {exc}", file=sys.stderr)
+        return 1
+
+
+def _run_protection(args: argparse.Namespace) -> int:
+    from . import protection
+
+    try:
+        root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
+    except (RepoPathError, repo_root.RepoRootError) as exc:
+        print(f"ch protection: error: {exc}", file=sys.stderr)
+        return 2
+    raw = _consumer_config(root)
+    if explicit_repo is None:
+        repo, warning = _resolve_onboard_repo(root, raw)
+        if warning:
+            print(f"ch protection: warning: {warning}", file=sys.stderr)
+    else:
+        repo = explicit_repo
+    if not isinstance(repo, str) or not _REPOSITORY_RE.fullmatch(repo):
+        print(f"ch protection: error: repository must be owner/name, got {repo!r}", file=sys.stderr)
+        return 2
+    repo_id = protection.repo_key(root, repo)
+    if args.protection_command == "refresh":
+        try:
+            result = protection.refresh(
+                root,
+                repo,
+                token_env=args.token_env,
+                canary_report=args.canary_report,
+                max_age_hours=args.max_age_hours,
+            )
+        except (protection.ProtectionError, OSError) as exc:
+            print(f"ch protection: error: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(result, indent=2, sort_keys=True))
+        else:
+            snapshot = result["snapshot"]
+            print(f"change-harness protection: repo={repo} snapshot={repo_id}")
+            for check in snapshot["checks"]:
+                print(f"{check['status']:<5} {check['id']}: {check['detail']}")
+            print(f"expires: {snapshot['expires_at']}")
+        return 0
+    snapshot = protection.read_snapshot(repo_id)
+    document = protection.state_for((root / "change-harness.yaml").is_file(), snapshot)
+    if args.json:
+        print(json.dumps(document, indent=2, sort_keys=True))
+    else:
+        print(f"change-harness protection: repo={repo} state={document['state']}")
+        print(document["reason"])
+        if document["fresh"] and snapshot:
+            print(f"checked: {snapshot['checked_at']} expires: {snapshot['expires_at']}")
+    return 0
+
+
+def _run_adopt(args: argparse.Namespace) -> int:
+    from . import adoption
+    from . import consumer_config
+
+    if args.adopt_command != "plan":
+        print("ch adopt: error: unsupported command", file=sys.stderr)
+        return 2
+    try:
+        workflow_jobs = adoption.scan_repository(args.repo)
+    except adoption.AdoptionError as exc:
+        print(f"ch adopt: error: {exc}", file=sys.stderr)
+        return 2
+    runs = []
+    for item in args.check:
+        name, _, conclusion = item.partition(":")
+        name = name.strip()
+        if not name:
+            continue
+        runs.append(
+            adoption.CheckRun(
+                name=name,
+                conclusion=(conclusion.strip() or "completed"),
+            )
+        )
+    try:
+        repo_slug = consumer_config.infer_repository(args.repo)
+    except consumer_config.ConsumerConfigError:
+        repo_slug = f"local/{args.repo.resolve().name}"
+    document = adoption.plan(
+        adoption.AdoptionInput(
+            repo=repo_slug,
+            branch=args.branch,
+            required_checks=tuple(args.required),
+            check_runs=tuple(runs),
+            workflow_jobs=workflow_jobs,
+            profile_digest=args.profile_digest,
+        )
+    )
+    if args.json:
+        print(json.dumps(document, indent=2, sort_keys=True))
+        return 0
+    print("change-harness adoption plan")
+    print("required:")
+    for item in document["required"]:
+        print(f"  + {item['name']}: {item['reason']}")
+    print("retire from required:")
+    if not document["retire_from_required"]:
+        print("  (none)")
+    for item in document["retire_from_required"]:
+        print(f"  - {item['name']}: {item['reason']}")
+    print("advisory:")
+    if not document["advisory"]:
+        print("  (none)")
+    for item in document["advisory"]:
+        print(f"  ~ {item['name']}: {item['reason']}")
+    print("conflicts:")
+    if not document["conflicts"]:
+        print("  (none)")
+    for item in document["conflicts"]:
+        print(f"  ! {item['name']}: {item['reason']}")
+    return 0
+
+
+def _run_r3(args: argparse.Namespace) -> int:
+    from . import consumer_config, r3
+
+    if args.r3_command != "preflight":
+        print("ch r3: error: unsupported command", file=sys.stderr)
+        return 2
+    root = args.repo.resolve()
+    if not root.is_dir():
+        print(f"ch r3: error: not a directory: {root}", file=sys.stderr)
+        return 2
+    if args.slug:
+        slug = args.slug
+    else:
+        try:
+            slug = consumer_config.infer_repository(root)
+        except consumer_config.ConsumerConfigError:
+            slug = f"local/{root.name}"
+    document = r3.preflight(root, slug)
+    if args.json:
+        print(json.dumps(document, indent=2, sort_keys=True))
+    else:
+        print(f"R3 preflight: {document['repo']}")
+        print("READY" if document["ready"] else "BLOCKED")
+        for item in document["checks"]:
+            print(f"{item['status']:<4} {item['id']}: {item['detail']}")
+            if item["status"] != "pass" and item["fix"]:
+                print(f"     fix: {item['fix']}")
+    return 0 if document["ready"] else 1
 
 
 def _onboard_list(key: str) -> Callable[[Mapping[str, object]], list[Any]]:
@@ -1219,6 +1412,21 @@ def _add_bootstrap_parser(sub: argparse._SubParsersAction) -> None:
     )
     bootstrap.add_argument("--runner", default=None, help="github-hosted or self-hosted:LABEL")
     bootstrap.add_argument("--ref", default=None, help="audited change-harness SHA or ref")
+    bootstrap.add_argument(
+        "--distribution-repo",
+        default=None,
+        help="public distribution repo (default: the source harness repo)",
+    )
+    bootstrap.add_argument(
+        "--distribution-ref",
+        default=None,
+        help="public distribution ref/tag (default: --ref)",
+    )
+    bootstrap.add_argument(
+        "--public-action",
+        action="store_true",
+        help="generate public callers without a MECHANISM_TOKEN secret",
+    )
     bootstrap.add_argument("--dry-run", action="store_true", help="print the plan only")
     bootstrap.add_argument("--force", action="store_true", help="overwrite generated files")
 
@@ -1294,6 +1502,122 @@ def _add_onboard_parser(sub: argparse._SubParsersAction) -> None:
         ),
     )
     onboard.add_argument("--json", action="store_true")
+
+
+def _add_r3_parser(sub: argparse._SubParsersAction) -> None:
+    r3 = sub.add_parser("r3", help="offline R3 readiness preflight")
+    commands = r3.add_subparsers(dest="r3_command", required=True)
+    preflight = commands.add_parser("preflight", help="inspect local R3 artifacts; never writes")
+    preflight.add_argument("--repo", type=Path, required=True)
+    preflight.add_argument("--slug", default=None, help="owner/name for state lookup")
+    preflight.add_argument("--json", action="store_true")
+
+
+def _add_adopt_parser(sub: argparse._SubParsersAction) -> None:
+    adopt = sub.add_parser(
+        "adopt",
+        help="analyze existing CI and produce one required-check adoption plan",
+    )
+    commands = adopt.add_subparsers(dest="adopt_command", required=True)
+    plan = commands.add_parser("plan", help="plan; never writes")
+    plan.add_argument(
+        "--repo",
+        type=Path,
+        required=True,
+        help="local consumer checkout whose workflows should be analyzed",
+    )
+    plan.add_argument("--branch", default="main")
+    plan.add_argument(
+        "--check",
+        action="append",
+        default=[],
+        help="recent PR check as name:conclusion (repeatable)",
+    )
+    plan.add_argument(
+        "--required",
+        action="append",
+        default=[],
+        help="currently required check name (repeatable)",
+    )
+    plan.add_argument("--profile-digest", default=None)
+    plan.add_argument("--json", action="store_true")
+
+
+def _add_protection_parser(sub: argparse._SubParsersAction) -> None:
+    protection = sub.add_parser(
+        "protection",
+        help="write or read the local protection snapshot used by the console",
+    )
+    commands = protection.add_subparsers(dest="protection_command", required=True)
+
+    def common(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("--repo", default=None, help="repository directory or owner/name")
+        parser.add_argument("--root", type=Path, default=None, help="repository root")
+        parser.add_argument("--json", action="store_true", help="print JSON")
+
+    refresh = commands.add_parser(
+        "refresh",
+        help="observe local/remote protection and write the snapshot",
+    )
+    common(refresh)
+    refresh.add_argument("--token-env", default="GITHUB_TOKEN")
+    refresh.add_argument("--canary-report", type=Path, default=None)
+    refresh.add_argument("--max-age-hours", type=int, default=24)
+
+    status = commands.add_parser("status", help="read the current protection snapshot")
+    common(status)
+
+
+def _add_ui_parser(sub: argparse._SubParsersAction) -> None:
+    # The local console is read-only by construction: it has no action
+    # endpoint, never reads a GitHub token, and binds loopback only. The flags
+    # describe where to look and how to open, never what to write.
+    ui = sub.add_parser(
+        "ui",
+        help=(
+            "start the local repository console on 127.0.0.1; repository views "
+            "are read-only, safe local actions require an explicit preview, "
+            "sensitive setup stays in the terminal, and it never reads a token "
+            "or authorizes a merge"
+        ),
+    )
+    ui.add_argument(
+        "--repo",
+        default=None,
+        help=(
+            "the checkout to inspect (directory; default: the cwd) or an "
+            "owner/name (default: change-harness.yaml or git)"
+        ),
+    )
+    ui.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help=(
+            "repository root to inspect (default: the nearest ancestor of the "
+            "current directory holding change-harness.yaml or .git)"
+        ),
+    )
+    ui.add_argument(
+        "--port",
+        type=int,
+        default=0,
+        help="port to bind on 127.0.0.1 (default: 0 chooses a free port)",
+    )
+    ui.add_argument(
+        "--no-open",
+        action="store_true",
+        help="print the URL without opening a browser",
+    )
+    ui.add_argument(
+        "--workspace",
+        type=Path,
+        default=None,
+        help=(
+            "workspace registry JSON path (default: "
+            "$CHANGE_HARNESS_WORKSPACE or ~/.config/change-harness/workspace.json)"
+        ),
+    )
 
 
 def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
@@ -1447,6 +1771,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_settings_parsers(sub)
     _add_doctor_parser(sub)
     _add_onboard_parser(sub)
+    _add_ui_parser(sub)
+    _add_protection_parser(sub)
+    _add_adopt_parser(sub)
+    _add_r3_parser(sub)
     sub.add_parser("version", help="print the version")
     _add_root_parsers(sub)
     return parser
@@ -2001,6 +2329,18 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "onboard":
         return _run_onboard(args)
+
+    if args.command == "ui":
+        return _run_ui(args)
+
+    if args.command == "protection":
+        return _run_protection(args)
+
+    if args.command == "adopt":
+        return _run_adopt(args)
+
+    if args.command == "r3":
+        return _run_r3(args)
 
     if args.command == "consumer-apply":
         from .github_settings import main as settings_main

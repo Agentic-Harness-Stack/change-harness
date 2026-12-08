@@ -18,7 +18,7 @@ import json
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,6 +27,7 @@ if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
 from change_harness import registry as _registry  # noqa: E402
+from change_harness import review_policy as _review_policy  # noqa: E402
 from change_harness.attestation import (  # noqa: E402
     Attestation,
     QuorumPolicy,
@@ -295,7 +296,7 @@ def evaluate(
     change_id: str,
     base_sha: str,
     head_sha: str,
-    required_seats: int,
+    required_seats: int | None,
     registry_verifier: SignatureVerifier,
     attestation_signature_verifier: Callable[[Attestation], bool] | None = None,
     keyring: dict[str, Path] | None = None,
@@ -304,7 +305,13 @@ def evaluate(
     oidc_issuer: str = DEFAULT_OIDC_ISSUER,
     trusted_root: Path | str | None = None,
     now: datetime | None = None,
+    review_policy: _review_policy.ReviewPolicy | Mapping[str, object] | None = None,
+    risk: str | None = None,
 ) -> dict[str, object]:
+    if review_policy is None and required_seats is None:
+        raise InputError(
+            "--required-seats is required unless --review-policy supplies the quorum"
+        )
     registry = _registry.load_seat_registry(
         registry_path,
         registry_verifier,
@@ -328,9 +335,35 @@ def evaluate(
         signature_verifier = attestation_signature_verifier
         keys_mode = "single"
     attestations = load_attestations(attestations_path)
+    policy_object = None
+    rule_metadata = None
+    if review_policy is not None:
+        if isinstance(review_policy, Mapping):
+            policy_object = _review_policy.parse_policy(review_policy)
+        elif isinstance(review_policy, _review_policy.ReviewPolicy):
+            policy_object = review_policy
+        else:
+            raise InputError("review_policy must be a ReviewPolicy or mapping")
+        if not risk:
+            raise InputError("risk is required with a review policy")
+        rule = policy_object.rule_for(risk)
+        attestations = policy_object.filter_attestations(attestations)
+        required_seats = rule.required
+        quorum = rule.quorum_policy()
+        rule_metadata = {
+            "risk": rule.risk,
+            "required": rule.required,
+            "of": rule.of,
+            "waivers": list(rule.waivers),
+            "root_required": rule.root_required,
+        }
+    else:
+        if required_seats is None:
+            raise InputError("required_seats is required")
+        quorum = quorum_policy(required_seats)
     result = verify_quorum(
         attestations,
-        quorum_policy(required_seats),
+        quorum,
         change_id=change_id,
         repo=repo,
         base_sha=base_sha,
@@ -353,6 +386,7 @@ def evaluate(
         "missing_seats": result.missing_seats,
         "authority_set_hash": result.authority_set_hash,
         "attestation_keys": keys_mode,
+        "review_rule": rule_metadata,
         "accepted_principals": list(result.accepted_principals),
         "registry": registry_metadata(registry_path, registry),
         "attestation_set_digest": attestation_set_digest(attestations),
@@ -371,7 +405,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--pr", required=True, dest="change_id")
     parser.add_argument("--base", required=True, dest="base_sha")
     parser.add_argument("--head", required=True, dest="head_sha")
-    parser.add_argument("--required-seats", required=True, type=int)
+    parser.add_argument(
+        "--required-seats",
+        type=int,
+        default=None,
+        help="required quorum size; required unless --review-policy supplies it",
+    )
+    parser.add_argument("--review-policy", type=Path, default=None)
+    parser.add_argument("--risk", default=None, choices=("R0", "R1", "R2", "R3", "C0"))
     parser.add_argument("--public-key", required=True, type=Path)
     parser.add_argument(
         "--agent-keys-dir",
@@ -420,6 +461,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             base_sha=args.base_sha,
             head_sha=args.head_sha,
             required_seats=args.required_seats,
+            review_policy=(
+                _review_policy.load_policy(args.review_policy)
+                if args.review_policy is not None
+                else None
+            ),
+            risk=args.risk,
             registry_verifier=verify_raw,
             attestation_signature_verifier=attestation_verifier(verify_raw),
             keyring=keyring,

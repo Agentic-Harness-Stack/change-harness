@@ -11,6 +11,7 @@ consume a permit, and always report ``authorizes_merge: false``.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -481,13 +482,33 @@ def _discover_policy(repo: Path) -> Path | None:
     return None
 
 
+def _safe_profile_path(repo: Path, name: str) -> Path | None:
+    """Resolve a policy-named profile without allowing it outside profiles/."""
+
+    value = name.strip()
+    if not value or value.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", value):
+        return None
+    if ":" in value:
+        return None
+    parts = re.split(r"[\\/]+", value)
+    if any(part in {"", ".", ".."} for part in parts):
+        return None
+    try:
+        base = (repo / "profiles").resolve()
+        candidate = (base / f"{value}.json").resolve()
+        candidate.relative_to(base)
+    except (OSError, ValueError):
+        return None
+    return candidate if candidate.is_file() else None
+
+
 def _discover_profile(
     repo: Path, policy: dict[str, Any] | None
 ) -> Path | None:
     name = policy.get("profile") if isinstance(policy, dict) else None
     if isinstance(name, str) and name.strip():
-        candidate = repo / "profiles" / f"{name.strip()}.json"
-        if candidate.is_file():
+        candidate = _safe_profile_path(repo, name)
+        if candidate is not None:
             return candidate
     preferred = repo / "profiles" / "change-harness.json"
     if preferred.is_file():

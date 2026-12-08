@@ -34,6 +34,7 @@ PROTECTED_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # Every policy lives under ``policies/``; a ``*.policy.json`` outside it
     # is caught by the basename rule in :func:`hard_protected_reason`.
     ("policies/", re.compile(r"^policies(?:/|$)")),
+    ("gate/", re.compile(r"^gate(?:/|$)")),
     (
         "src/change_harness/verify.py",
         re.compile(r"^src/change_harness/verify\.py$"),
@@ -41,6 +42,22 @@ PROTECTED_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "src/change_harness/grants.py",
         re.compile(r"^src/change_harness/grants\.py$"),
+    ),
+    (
+        "src/change_harness/r3_seats.py",
+        re.compile(r"^src/change_harness/r3_seats\.py$"),
+    ),
+    (
+        "src/change_harness/hidden_tests.py",
+        re.compile(r"^src/change_harness/hidden_tests\.py$"),
+    ),
+    (
+        "src/change_harness/review_policy.py",
+        re.compile(r"^src/change_harness/review_policy\.py$"),
+    ),
+    (
+        "tools/build_action_bundle.py",
+        re.compile(r"^tools/build_action_bundle\.py$"),
     ),
 )
 
@@ -115,6 +132,7 @@ def _under(path: str, prefix: str) -> bool:
 
 
 def _match(path: str, pattern: str) -> bool:
+    pattern = _normalize(pattern)
     if pattern.endswith("/**"):
         return _under(path, pattern[:-3])
     if pattern.startswith("**/"):
@@ -191,6 +209,12 @@ def authorize_c0(
             for pattern in scope.get("paths", [])
         ):
             return False, f"path is not covered by a standing grant: {path}"
+    for scope in grants.get("scopes", []):
+        if str(scope.get("risk", "")).upper() != "C0-SCOPED":
+            continue
+        scope_seats = scope.get("required_seats") or required_seats
+        if len(set(scope_seats)) < 2:
+            return False, "C0-scoped grant requires at least two distinct seats"
     seat_error = _seat_independence_error(required_seats, seats)
     if seat_error is not None:
         return False, seat_error

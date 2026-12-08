@@ -118,7 +118,7 @@ class AdmissionInputsTests(unittest.TestCase):
         payload = [item.__dict__ for item in items]
         self.attestations_path.write_text(json.dumps(payload), encoding="utf-8")
 
-    def evaluate(self, *, required_seats: int = 1, verifier=accept):
+    def evaluate(self, *, required_seats: int = 1, verifier=accept, review_policy=None, risk=None):
         return self.module.evaluate(
             registry_path=self.registry_path,
             attestations_path=self.attestations_path,
@@ -127,12 +127,83 @@ class AdmissionInputsTests(unittest.TestCase):
             base_sha=BASE,
             head_sha=HEAD,
             required_seats=required_seats,
+            review_policy=review_policy,
+            risk=risk,
             registry_verifier=verifier,
             attestation_signature_verifier=lambda item: accept(
                 self.module.canonical_attestation_bytes(item), item.signature
             ),
             now=NOW,
         )
+
+    def policy(self, *, waivers: list[str] | None = None) -> dict:
+        return {
+            "schema": "change-harness/review-policy/v0.1",
+            "allowed_seats": [
+                "primary_reviewer",
+                "adversarial_reviewer",
+                "contracts_reviewer",
+            ],
+            "rules": {
+                "R3": {
+                    "required": 2,
+                    "of": 3,
+                    "waivers": waivers or [],
+                }
+            },
+        }
+
+    def test_missing_required_seats_without_a_policy_is_unusable(self) -> None:
+        self.write_registry(binding())
+        self.write_attestations(attestation())
+        with self.assertRaises(self.module.InputError):
+            self.evaluate(required_seats=None)
+
+    def test_cli_without_required_seats_or_policy_is_exit_2(self) -> None:
+        self.write_attestations(attestation())
+        exit_code = self.module.main(
+            [
+                "--seat-registry",
+                str(self.root / "missing.json"),
+                "--attestations",
+                str(self.attestations_path),
+                "--repo",
+                "owner/repo",
+                "--pr",
+                "7",
+                "--base",
+                BASE,
+                "--head",
+                HEAD,
+                "--public-key",
+                str(self.root / "root.pem"),
+            ]
+        )
+        self.assertEqual(exit_code, 2)
+
+    def test_three_seats_two_of_three_passes(self) -> None:
+        self.write_registry(
+            binding(),
+            binding(seat="adversarial_reviewer", principal="agent:beta", vendor="vendor-b", model_family="model-b", framework="framework-b", context="ctx-b"),
+            binding(seat="contracts_reviewer", principal="agent:gamma", vendor="vendor-c", framework="framework-c"),
+        )
+        self.write_attestations(attestation(), attestation(attestation_id="att-beta", seat="adversarial_reviewer", principal="agent:beta", vendor="vendor-b", model_family="model-b", framework="framework-b", context="ctx-b", key_id="key-beta"))
+        result = self.evaluate(review_policy=self.policy(), risk="R3")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["required_seats"], 2)
+        self.assertEqual(result["review_rule"]["of"], 3)
+
+    def test_same_framework_needs_explicit_waiver(self) -> None:
+        self.write_registry(
+            binding(),
+            binding(seat="adversarial_reviewer", principal="agent:beta", vendor="vendor-b", model_family="model-b", framework="framework-a", context="ctx-b"),
+            binding(seat="contracts_reviewer", principal="agent:gamma", vendor="vendor-c", framework="framework-c"),
+        )
+        self.write_attestations(attestation(), attestation(attestation_id="att-beta", seat="adversarial_reviewer", principal="agent:beta", vendor="vendor-b", model_family="model-b", framework="framework-a", context="ctx-b", key_id="key-beta"))
+        strict = self.evaluate(review_policy=self.policy(), risk="R3")
+        self.assertFalse(strict["ok"])
+        waived = self.evaluate(review_policy=self.policy(waivers=["framework"]), risk="R3")
+        self.assertTrue(waived["ok"], waived)
 
     def test_single_registered_seat_passes(self) -> None:
         self.write_registry(binding())
