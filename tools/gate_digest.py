@@ -24,22 +24,10 @@ import hashlib
 import sys
 from pathlib import Path
 
-GATE_WORKFLOW_FILES = (
-    ".github/workflows/change-harness-pr.yml",
-    ".github/workflows/change-harness-verify.yml",
-    ".github/workflows/change-harness-verdict.yml",
-    ".github/workflows/change-harness-enforce.yml",
-    ".github/workflows/ci.yml",
-    ".github/workflows/evidence.yml",
-    ".github/workflows/policy-shadow.yml",
-    ".github/workflows/verdict.yml",
-)
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def gate_script_files() -> tuple[str, ...]:
-    """Read the script set from the gate script so the two cannot disagree."""
+def _gate_module():
     import importlib.util
 
     path = REPO_ROOT / "scripts" / "check_trust_policy.py"
@@ -54,7 +42,17 @@ def gate_script_files() -> tuple[str, ...]:
         spec.loader.exec_module(module)
     finally:
         sys.dont_write_bytecode = previous
-    return tuple(module.GATE_SCRIPT_FILES)
+    return module
+
+
+def gate_workflow_files() -> tuple[str, ...]:
+    """Read the workflow set from the gate script so the two cannot disagree."""
+    return tuple(_gate_module().GATE_WORKFLOW_FILES)
+
+
+def gate_script_files() -> tuple[str, ...]:
+    """Read the script set from the gate script so the two cannot disagree."""
+    return tuple(_gate_module().GATE_SCRIPT_FILES)
 
 
 def directory_digest(root: Path, files: tuple[str, ...]) -> str:
@@ -80,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     root = args.root.resolve()
-    files = GATE_WORKFLOW_FILES if args.set == "workflows" else gate_script_files()
+    files = gate_workflow_files() if args.set == "workflows" else gate_script_files()
     digest = directory_digest(root, files)
     print(digest)
     if args.expect is not None and args.expect != digest:

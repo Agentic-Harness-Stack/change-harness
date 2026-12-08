@@ -276,7 +276,7 @@ All work is in this repository. Nothing here changes a consumer's tree, and noth
 | 15 | `tests/test_verify.py` | One end-to-end: a repo shaped like Zeren, one installation, a real bundle, a ledger, a record in a fake `$GITHUB_ACTION_PATH`, admitted; then flip one byte in each of R3's fingerprint fields and one field in R5 and require the *specific* refusal string. | R1 |
 | 16 | `.github/workflows/change-harness-*.yml` | Export `$GITHUB_ACTION_PATH` into the verifier step (it is already set by the runner for JS actions; confirm for composite/shell steps) or pass it explicitly as `--mechanism-dir`. Do not infer it from `reuse.ref`. | C0 |
 
-Tests that must **stay green** and are the regression net: `test_root_never_held` (G3 still refuses the Zeren-shaped tree), `test_ledger_record`, `test_r109_pin_outgoing_key` (the outgoing key still comes from the base and both trees still have to agree), `test_policy_overlay_demotion`, `test_check_lightweight_trust`.
+Tests that must **stay green** and are the regression net: `test_root_never_held` (G3 still refuses the Zeren-shaped tree), `test_ledger_record`, `test_pin_uses_outgoing_key` (the outgoing key still comes from the base and both trees still have to agree), `test_policy_overlay_demotion`, `test_check_lightweight_trust`.
 
 ### The adoption procedure (not code, and part of the deliverable)
 

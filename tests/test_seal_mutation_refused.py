@@ -140,7 +140,7 @@ class SealMustNotBeSatisfiableByTheIncomingKey(unittest.TestCase):
 
     Reviewed on r109: this class used to end by asserting that the swap *was*
     admitted, documenting the hole rather than closing it. `classify` now
-    derives the outgoing key from `base` (tests/test_r109_pin_outgoing_key.py),
+    derives the outgoing key from `base` (tests/test_pin_uses_outgoing_key.py),
     so the assertion is flipped: naming the head's key is refused.
     """
 

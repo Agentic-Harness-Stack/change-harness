@@ -32,7 +32,7 @@ R3, not C0. The policy and the schemas decide; the documents describe.
 Ordinary product modules under `src/change_harness/` (`forge.py`,
 `github_forge.py`, `gitlab_forge.py`, `cli.py`, `report.py`, and similar)
 classify as R2. The enforcement modules are also R2 in this policy but pinned; a
-change to one is C0 by composition. See ADR 0035.
+change to one is C0 by composition. See ADR 0036.
 
 Actions/objects:
 
