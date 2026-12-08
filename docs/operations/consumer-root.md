@@ -395,7 +395,7 @@ PYTHONPATH=<checkout>/src python3 -c "from change_harness.policy import load_pol
 ```
 
 **Pass `risk_policy` every time.** When a caller passes none, the reusable
-workflows currently fall back to the harness's own policy (#573), with the R2
+workflows now fall back to `universal.policy.json` (#573), with the R2
 result above for agent configuration and build files.
 
 Authority is not a workflow input: `root/trust-policy.json` or
