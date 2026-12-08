@@ -57,9 +57,12 @@ operator-only (see [Privileged bootstrap](#privileged-bootstrap-is-not-ch-bootst
 python -m pip install -e ".[bootstrap]"
 ```
 
-The `test` extra pins PyNaCl, PyYAML, ruff, and mypy so `pip install -e ".[test]"`
-yields a zero-skip test/tooling run. The `dev` extra is intentionally empty;
-install additional developer tooling separately if you want it.
+The `test` extra pins PyNaCl, PyYAML, ruff, and mypy: without them
+`pip install -e ".[test]"` is not a zero-skip run, because
+`tests/test_gh_aw_attest.py` skips without PyNaCl and the lint/type guards in
+`tests/test_tooling_baseline.py` skip when `ruff` or `mypy` is missing.
+The `dev` extra is intentionally empty; install additional developer tooling
+separately if you want it.
 
 ## ECS install
 
