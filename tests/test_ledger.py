@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import threading
 import unittest
@@ -118,6 +119,28 @@ class LocalLedgerTests(unittest.TestCase):
             result = ledger.consume(changed, "request-1", now=NOW)
             self.assertFalse(result.ok)
             self.assertEqual(result.state, "BINDING_MISMATCH")
+
+    def test_max_epoch_and_recorded_epoch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_permit()
+            permit["epoch"] = 5
+            result = ledger.consume(permit, "request-1", now=NOW)
+            self.assertTrue(result.ok)
+            self.assertEqual(result.record["epoch"], 5)
+            self.assertEqual(ledger.max_epoch(), 5)
+
+    def test_corrupt_epoch_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_permit()
+            ledger.consume(permit, "request-1", now=NOW)
+            path = next((Path(tmp) / "permits").glob("*.json"))
+            record = json.loads(path.read_text(encoding="utf-8"))
+            record["epoch"] = "not-an-int"
+            path.write_text(json.dumps(record), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ledger.max_epoch()
 
     def test_concurrent_consume_has_one_winner(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

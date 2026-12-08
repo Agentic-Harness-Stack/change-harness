@@ -181,26 +181,11 @@ def build(args: argparse.Namespace) -> tuple[dict, dict[str, object]]:
         epoch = args.epoch
     else:
         epoch = _read_epoch(args.gates, "gates.lock")
-        revocation_epoch = _read_epoch(args.revocations, "revocations.json")
-        # The verifier compares the approval to the LIVE revocation epoch
-        # (`root/revocations.json`), because that is the value a revocation
-        # bump moves. `gates.lock:epoch` tracks the same counter but is a
-        # separate document, and today the repo carries gates 1 / revocations
-        # 0. A mismatch is reported so the owner can see it, but it is not
-        # fatal and it does not silently pick one: the revocation epoch is the
-        # one the verifier checks, so that is what gets written. Without
-        # `--epoch` this can only ever fail one of the two comparisons --
-        # writing a value neither document holds is worse.
+        # The verifier reads the live epoch from gates.lock and the revocation
+        # list carries the same counter as metadata. gates.lock is the single
+        # authority; do not write an epoch the verifier will not compare.
         if args.epoch is not None:
             epoch = args.epoch
-        elif epoch != revocation_epoch:
-            print(
-                f"note: gates.lock epoch ({epoch}) != revocations.json epoch "
-                f"({revocation_epoch}); writing the revocation epoch, which "
-                "is what the verifier compares (pass --epoch to override)",
-                file=sys.stderr,
-            )
-            epoch = revocation_epoch
 
     ttl = args.ttl
     if ttl <= 0:
@@ -276,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--epoch", type=int, default=None,
         help=(
-            "epoch to bind. Read from --revocations on a full tree; required "
+            "epoch to bind. Read from --gates on a full tree; required "
             "for a lightweight tree (use the lightweight policy's epoch)."
         ),
     )
