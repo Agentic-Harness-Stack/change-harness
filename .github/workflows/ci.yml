@@ -53,17 +53,12 @@ jobs:
       - name: Trust policy check
         run: python3 scripts/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
   test-311:
-    # The job name is a required check in the `main protection` ruleset, so it stays
-    # even where a 3.11 interpreter cannot be fetched. On the self-hosted runner the
-    # step name says what actually ran rather than implying a 3.11 matrix that did
-    # not happen.
+    # The job id is retained because the main protection ruleset requires the
+    # check name `test-311`. It runs the runner's Python (3.12 on our images),
+    # matching requires-python; it is not a 3.11 matrix.
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
-        with:
-          python-version: "3.11"
       - name: Install the package
         run: |
           set -euo pipefail
@@ -77,12 +72,29 @@ jobs:
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Python version (the one the later steps use)
         run: python3 -c "import sys; print(sys.version)"
-      - name: Full test suite on 3.11 (hosted only)
-        if: vars.CI_RUNNER_LABELS == ''
-        run: PYTHONPATH=src python -m unittest discover -s tests -q
-      - name: Full test suite on the runner's interpreter (self-hosted only)
-        if: vars.CI_RUNNER_LABELS != ''
+      - name: Full test suite on the runner's interpreter
         run: PYTHONPATH=src python3 -m unittest discover -s tests -q
+
+  quality:
+    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install test tooling
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet -e '.[test]'
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: lint
+        run: make lint
+      - name: type
+        run: make type
+      - name: encoding baseline
+        run: python3 tools/check_encoding.py --root .
+      - name: docs integrity
+        run: python3 tools/check_docs_integrity.py --root .
+
   consumer-smoke:
     if: github.event_name == 'push'
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}

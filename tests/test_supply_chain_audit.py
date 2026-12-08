@@ -258,5 +258,18 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 2)
 
 
+class OsvCommandTests(unittest.TestCase):
+    def test_empty_package_sources_are_allowed(self) -> None:
+        module = load_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            syft, osv = fake_tools(root, "5.3")
+            sbom = root / "sbom.cdx.json"
+            report = root / "osv.json"
+            sbom.write_text("{}", encoding="utf-8")
+            module.scan_sbom(str(osv), sbom, report)
+            self.assertTrue(report.is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
