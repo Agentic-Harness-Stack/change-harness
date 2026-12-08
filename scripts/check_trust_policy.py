@@ -200,6 +200,7 @@ GATE_SCRIPT_FILES = (
     "tools/retry_cmd.py",
     "tools/supply_chain_audit.py",
     "tools/upstream_watch.py",
+    "upstream/upstream_check.py",
     "tools/verify_sigstore_bundle.py",
     "tools/worktree_audit.py",
     "src/change_harness/r3_provision.py",
