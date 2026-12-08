@@ -66,6 +66,7 @@ class LocalLedger:
             "head_sha": permit.get("head_sha"),
             "head_tree_sha": permit.get("head_tree_sha"),
             "result_tree_sha": permit.get("result_tree_sha"),
+            "epoch": permit.get("epoch"),
             "consumed_at": current.isoformat().replace("+00:00", "Z"),
             "state": "CONSUMED",
         }
@@ -84,6 +85,27 @@ class LocalLedger:
         finally:
             temp_path.unlink(missing_ok=True)
         return LedgerResult(True, "CONSUMED", "permit consumed", record)
+
+    def max_epoch(self) -> int:
+        """Highest epoch recorded by any consumed permit.
+
+        A missing/malformed epoch is treated as a corrupt ledger entry and
+        fails closed rather than lowering the floor.
+        """
+
+        highest = 0
+        for path in self.permits.glob("*.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"ledger record is unreadable: {path}: {exc}") from exc
+            if not isinstance(record, dict):
+                raise ValueError(f"ledger record is not an object: {path}")
+            epoch = record.get("epoch")
+            if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0:
+                raise ValueError(f"ledger record has no valid epoch: {path}")
+            highest = max(highest, epoch)
+        return highest
 
     def lookup(self, permit: dict[str, Any], request_id: str) -> LedgerResult:
         permit_id = permit.get("permit_id")

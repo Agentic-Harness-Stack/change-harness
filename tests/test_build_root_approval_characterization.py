@@ -581,13 +581,11 @@ class BuildDocumentTests(_Base):
         self.assertEqual(result.err, "")
         self.assertEqual(result.document["epoch"], 1)
 
-    def test_mismatched_epochs_warn_and_bind_revocation_epoch(self) -> None:
+    def test_gates_epoch_is_the_single_authority(self) -> None:
         self._write_epochs(gates=1, revocations=0)
         result = self._build()
-        self.assertIn("gates.lock epoch (1) != revocations.json epoch (0)", result.err)
-        self.assertIn("writing the revocation epoch", result.err)
-        self.assertIn("pass --epoch to override", result.err)
-        self.assertEqual(result.document["epoch"], 0)
+        self.assertEqual(result.err, "")
+        self.assertEqual(result.document["epoch"], 1)
 
     def test_explicit_epoch_overrides_both_documents(self) -> None:
         self._write_epochs(gates=1, revocations=0)
@@ -595,15 +593,12 @@ class BuildDocumentTests(_Base):
         self.assertEqual(result.document["epoch"], 99)
         self.assertEqual(result.err, "")
 
-    def test_explicit_epoch_still_reads_both_epoch_files(self) -> None:
+    def test_explicit_epoch_only_reads_gates_lock(self) -> None:
         reader = mock.Mock(return_value=4)
         with mock.patch.object(bra, "_read_epoch", reader):
             result = self._build(self._args(epoch=99))
-        self.assertEqual(reader.call_count, 2)
-        self.assertEqual(
-            [call.args[1] for call in reader.call_args_list],
-            ["gates.lock", "revocations.json"],
-        )
+        self.assertEqual(reader.call_count, 1)
+        self.assertEqual(reader.call_args.args[1], "gates.lock")
         self.assertEqual(result.document["epoch"], 99)
 
     def test_summary_reports_base_policy_changed_and_c0_counts(self) -> None:

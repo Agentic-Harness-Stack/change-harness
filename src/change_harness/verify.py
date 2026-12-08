@@ -330,10 +330,24 @@ def load_live_bindings(gates_path: Path, revocations_path: Path) -> dict[str, An
         revocations = json.loads(revocations_path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as exc:
         raise ValueError(f"live revocation list is unreadable: {exc}") from exc
+    if not isinstance(revocations, dict):
+        raise ValueError("live revocation list must be a JSON object")
+    revoked = revocations.get("revoked")
+    if not isinstance(revoked, list):
+        raise ValueError("live revocation list must carry a revoked array")
+    revoked_key_ids: list[str] = []
+    for index, entry in enumerate(revoked):
+        if not isinstance(entry, dict):
+            raise ValueError(f"live revocation {index} must be an object")
+        key_id = entry.get("key_id")
+        if not isinstance(key_id, str) or not key_id.strip():
+            raise ValueError(f"live revocation {index} is missing key_id")
+        revoked_key_ids.append(key_id)
     return {
         "epoch": int(epoch_match.group(1)),
         "gate_digest": "sha256:" + hashlib.sha256(raw_gates).hexdigest(),
         "revocation_digest": digest(revocations),
+        "revoked_key_ids": tuple(revoked_key_ids),
     }
 
 
@@ -365,6 +379,7 @@ def load_live_bindings_lightweight(policy_path: Path) -> dict[str, Any]:
         "epoch": int(epoch),
         "gate_digest": "sha256:" + hashlib.sha256(raw).hexdigest(),
         "revocation_digest": digest({"revoked": []}),
+        "revoked_key_ids": (),
     }
 
 
@@ -389,6 +404,47 @@ def live_binding_errors(
             errors.append(f"live {field} is unavailable")
         elif permit.get(field) != expected:
             errors.append(f"permit {field} does not match the live trust anchor")
+    revoked = bindings.get("revoked_key_ids")
+    if isinstance(revoked, (list, tuple, set, frozenset)):
+        revoked_ids = set(str(item) for item in revoked)
+        root_key_id = permit.get("root_key_id")
+        if isinstance(root_key_id, str) and root_key_id in revoked_ids:
+            errors.append("permit root_key_id is revoked")
+        signatures = permit.get("signatures")
+        if isinstance(signatures, list):
+            for signature in signatures:
+                if not isinstance(signature, dict):
+                    continue
+                key_id = signature.get("key_id")
+                if isinstance(key_id, str) and key_id in revoked_ids:
+                    errors.append("permit signature key is revoked")
+    return errors
+
+
+def epoch_floor_errors(
+    permit: dict[str, Any],
+    bindings: dict[str, Any] | None,
+    floor: int | None,
+) -> list[str]:
+    """Reject a permit or live anchor whose epoch is below the ledger floor."""
+
+    if floor is None:
+        return []
+    errors: list[str] = []
+    permit_epoch = permit.get("epoch")
+    if not isinstance(permit_epoch, int) or isinstance(permit_epoch, bool):
+        errors.append("permit epoch is unavailable")
+    elif permit_epoch < floor:
+        errors.append(
+            f"permit epoch {permit_epoch} is below the ledger floor {floor}"
+        )
+    if isinstance(bindings, dict):
+        live_epoch = bindings.get("epoch")
+        if isinstance(live_epoch, int) and not isinstance(live_epoch, bool):
+            if live_epoch < floor:
+                errors.append(
+                    f"live epoch {live_epoch} is below the ledger floor {floor}"
+                )
     return errors
 
 
@@ -1235,9 +1291,11 @@ def verify_documents(
     root_approval_epoch: int | None = None,
     root_approval_pr: str | int | None = None,
     root_approval_artifact_pr: str | int | None = None,
+    epoch_floor: int | None = None,
 ) -> list[str]:
     errors: list[str] = []
     errors.extend(live_binding_errors(permit, live_bindings))
+    errors.extend(epoch_floor_errors(permit, live_bindings, epoch_floor))
     current = now or datetime.now(UTC)
 
     if bundle.get("schema") != "change-harness/evidence-bundle/v0.1":
@@ -1431,6 +1489,7 @@ def verify_documents(
                 root_approval_epoch=root_approval_epoch,
                 root_approval_pr=root_approval_pr,
                 root_approval_artifact_pr=root_approval_artifact_pr,
+                revoked_key_ids=(live_bindings or {}).get("revoked_key_ids", ()),
             )
             if root_approval is not None:
                 # Supplied and not admitted by the establishment path: final.
@@ -1579,6 +1638,7 @@ def _c0_approval_errors(
     root_approval_epoch: int | None,
     root_approval_pr: str | int | None = None,
     root_approval_artifact_pr: str | int | None = None,
+    revoked_key_ids: Any = (),
 ) -> list[str]:
     """ADR 0013 闂?: the C0 branch that replaces the old constant stub.
 
@@ -1691,6 +1751,7 @@ def _c0_approval_errors(
             # The PR number the artifact travelled with. Tests and embedders pass
             # it directly; the CLI reads it from beside the pair.
             artifact_pr=root_approval_artifact_pr,
+            revoked_key_ids=revoked_key_ids,
         )
     except approval_module.RootApprovalError as exc:
         specific = [f"root approval cannot be evaluated: {exc}"]

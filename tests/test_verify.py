@@ -625,6 +625,27 @@ class LiveBindingTests(unittest.TestCase):
             self.binding_errors(stale),
         )
 
+    def test_revoked_root_key_rejects_the_permit(self) -> None:
+        self.permit["root_key_id"] = "compromised-root"
+        bindings = dict(self.bindings)
+        bindings["revoked_key_ids"] = ("compromised-root",)
+        self.assertIn(
+            "permit root_key_id is revoked",
+            live_binding_errors(self.permit, bindings),
+        )
+
+    def test_epoch_floor_rejects_a_rolled_back_permit(self) -> None:
+        errors = verify_documents(
+            self.bundle,
+            self.permit,
+            now=NOW,
+            live_bindings=self.bindings,
+            epoch_floor=2,
+        )
+        self.assertTrue(
+            any("below the ledger floor" in error for error in errors), errors
+        )
+
     def test_changing_gate_scripts_rejects_an_already_signed_permit(self) -> None:
         self.gates.write_text(
             self.gates.read_text(encoding="utf-8") + "# gate scripts changed\n",
