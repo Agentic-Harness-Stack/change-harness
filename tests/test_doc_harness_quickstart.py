@@ -317,16 +317,24 @@ class ConsumerRootColdStartTests(unittest.TestCase):
             with self.subTest(flag=flag):
                 self.assertIn(flag, self.text)
 
-    def test_python_path_says_non_tty_signing_is_refused(self) -> None:        # exit 3 on a non-terminal stdin is the control working, not a bug;
+    def test_python_path_says_non_tty_signing_is_refused(self) -> None:
+        # exit 3 on a non-terminal stdin is the control working, not a bug;
         # the runbook has to say so or a user will script around it.
         self.assertIn("exit code **3**", self.text)
         self.assertIn("there is no --yes bypass", self.flat)
 
     def test_private_key_stays_out_of_the_repository(self) -> None:
-        # .gitignore has *.pem/*.key but not *.enc; the runbook must say the
-        # keygen output lives outside the tree (we do not edit .gitignore).
-        self.assertIn("does **not** exclude a", self.text)
-        self.assertIn("`*.enc` file", self.text)
+        # .gitignore now ignores *.enc too; the runbook must still say the keygen
+        # output lives outside the tree, and must warn the consumer repo needs
+        # its own rule (this repo's .gitignore is not inherited).
+        self.assertIn("must live **outside** the checkout", self.text)
+        self.assertIn("`*.enc`", self.text)
+        self.assertIn("your own consumer repository does not inherit it", self.text)
+        self.assertIn("Never commit the envelope", self.text)
+        # No line may still claim .gitignore lacks a *.enc rule; that now contradicts
+        # the rule this repo ships. Two spots used to say so (the bullet and the box).
+        self.assertNotIn("does not yet exclude", self.text)
+        self.assertNotIn("does **not** exclude", self.text)
 
     def test_both_paths_record_the_public_material(self) -> None:
         for field in ("key_id", "fingerprint", "public_key"):
