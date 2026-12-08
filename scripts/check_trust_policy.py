@@ -20,6 +20,32 @@ from typing import Any
 # live in `GATE_R2_ALLOWLIST` so routine R2 work does not force a root/pin
 # regeneration. See `docs/adr/0004-c0-minimization.md`.
 GATE_SCRIPT_FILES = (
+    # Policy material is pinned because the classifier reads it. A policy file
+    # is R2 in the change policy, but an edit also moves this digest in
+    # `root/gates.lock`, and that lock is C0; the change is therefore C0 by
+    # composition rather than by a growing C0 path list.
+    "policies/change-harness.policy.json",
+    "policies/universal.policy.json",
+    "policies/default.policy.json",
+    "policies/parity/cases.json",
+    "policies/parity/policy.rego",
+    "policies/parity/conftest.rego",
+    "policies/parity/policy_test.rego",
+    # Build inputs that can execute code or change checkout bytes. They are R2
+    # in the policy; the pin is the control, so a change moves root/gates.lock.
+    ".gitattributes",
+    "Makefile",
+    "pyproject.toml",
+    # Trusted CLI/evidence import closure. The admission jobs import these
+    # modules; R2 classification plus this pin means a change moves the lock
+    # (C0) instead of silently altering the judge.
+    "src/change_harness/__init__.py",
+    "src/change_harness/audit.py",
+    "src/change_harness/cli.py",
+    "src/change_harness/report.py",
+    "src/change_harness/repo_root.py",
+    "src/change_harness/self_review.py",
+    "src/change_harness/verification_report.py",
     # ADR 0028: decides whether a root may be installed without a root's
     # signature. It carries admission authority, so it is pinned rather than
     # allowlisted; the policy floors it at C0 and gate-r2-allowlist-safe
@@ -48,6 +74,8 @@ GATE_SCRIPT_FILES = (
     "scripts/check_ledger.py",
     "scripts/ceremony_dryrun.py",
     "scripts/check_admission_inputs.py",
+    "scripts/check_establishment_record.py",
+    "scripts/root_activation_evidence.py",
     "scripts/check_workflow_boundaries.py",
     "scripts/check_trust_policy.py",
     "scripts/check_lightweight_trust.py",
@@ -188,24 +216,22 @@ GATE_SCRIPT_FILES = (
 # `gate-r2-allowlist-safe` check rejects an entry here if the policy later
 # promotes it to C0.
 GATE_R2_ALLOWLIST = (
-    "src/change_harness/__init__.py",
-    "src/change_harness/audit.py",
-    "src/change_harness/cli.py",
+    "src/change_harness/adoption.py",
+    "src/change_harness/consumer_config.py",
     "src/change_harness/forge.py",
+    "src/change_harness/gh_aw.py",
     "src/change_harness/github_forge.py",
+    "src/change_harness/github_settings.py",
     "src/change_harness/gitlab_forge.py",
-    "src/change_harness/report.py",
-    # The new-adopter walk. Ordinary product source that calls the shipped
-    # scripts; `policies/change-harness.policy.json` does not classify it C0, so
-    # accepting it here keeps a routine edit from needing a root/pin update and
-    # still fails closed if the policy later promotes it (gate-r2-allowlist-safe).
     "src/change_harness/onboard.py",
-    # The `ch root policy` drafter and the shared root resolver it and
-    # ch onboard use. Ordinary product source (the policy classifies them R2),
-    # so they are accepted here rather than pinned; gate-r2-allowlist-safe
-    # still fails closed if the policy later promotes either to C0.
+    "src/change_harness/r3.py",
+    "src/change_harness/reviewer_config.py",
+    "src/change_harness/reviewers.py",
     "src/change_harness/root_policy.py",
-    "src/change_harness/repo_root.py",
+    "src/change_harness/ui/__init__.py",
+    "src/change_harness/ui/api.py",
+    "src/change_harness/ui/server.py",
+    "src/change_harness/ui/workspace.py",
 )
 
 GATE_WORKFLOW_FILES = (
@@ -286,6 +312,12 @@ GATE_SCRIPT_PATTERNS = (
     *GATE_TOOL_SCRIPT_PATTERNS,
     "gate/*",
     "gate/**/*",
+    # Policy material is a pin set, not a broad R2 tier. A new policy file must
+    # be pinned in GATE_SCRIPT_FILES or explicitly allowlisted; otherwise it
+    # would change the classifier without moving root/gates.lock.
+    "policies/*.json",
+    "policies/**/*.json",
+    "policies/**/*.rego",
 )
 GATE_WORKFLOW_PATTERNS = (
     ".github/workflows/*.yml",
@@ -655,11 +687,13 @@ def main() -> int:
     if code_pins:
         scripts_missing = missing_files(repo, GATE_SCRIPT_FILES)
         workflows_missing = missing_files(repo, GATE_WORKFLOW_FILES)
+        # No change policy here: a broad `scripts/**` R2 match must not accept a
+        # new script. New entries are pinned in GATE_SCRIPT_FILES or listed in
+        # GATE_R2_ALLOWLIST; anything else fails closed.
         scripts_extra = extra_gate_files(
             repo,
             GATE_SCRIPT_PATTERNS,
             GATE_SCRIPT_FILES + GATE_R2_ALLOWLIST,
-            change_policy,
         )
         workflows_extra = extra_gate_files(repo, GATE_WORKFLOW_PATTERNS, GATE_WORKFLOW_FILES)
     else:

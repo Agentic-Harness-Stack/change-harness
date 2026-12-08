@@ -36,37 +36,40 @@ fall back to `default_risk: C0`.
 
 | Path | Role | Runtime | Risk / owner | Pinned | Verification entrypoint |
 |---|---|---|---|---|---|
-| `.github/` | CI workflows, issue/PR templates, `CODEOWNERS`, dependabot config. | YAML | C0; root principal | Yes — all 8 workflows via `gate_workflows_digest` | `python3 scripts/check_workflow_boundaries.py --root . --environment admission` |
+| `.github/` | CI workflows, issue/PR templates, `CODEOWNERS`, dependabot config. | YAML | C0 for `.github/workflows/**`; R2 for metadata | Yes — every workflow via `gate_workflows_digest` | `python3 scripts/check_workflow_boundaries.py --root . --environment admission` |
 | `deploy/` | Deployment assets (systemd unit + README). | Config / Markdown | C0 by default | No | Manual review; no CI job |
-| `docs/` | Design contracts, ADRs, RFCs, reviews, reports, operations notes, plan. | Markdown / JSON | R0 (`**/*.md`); `docs/design/**` is R3 | No | `tests.test_docs_layout` (zero broken links, no duplicate dirs) |
+| `docs/` | Design contracts, ADRs, RFCs, reviews, reports, operations notes, plan. | Markdown / JSON | R0 by default; R3 for `docs/design/**`, `docs/reviews/**`, `docs/plan.json`, `docs/roadmap.md`, `docs/status.md`; R2 for `docs/rfc/**` | No | `tests.test_docs_layout` (zero broken links, no duplicate dirs) |
 | `brand/` | Organization and project logo marks (PNG) plus the brand grammar. Presentation assets, never authority. | PNG / Markdown | R0 | No | `tests.test_layout_contract` (top-level directory contract) |
 | `establishments/` | One reviewed record per deployment whose root key existed, signed a policy seal once, and is gone (ADR 0033). A record is a *credential*, never a claim the admitted pull request can write. | JSON / Markdown | C0; root principal | Yes — digests are pinned in `AUDITED_ESTABLISHMENT_REFS` | `scripts/check_establishment_record.py` (adoption review) |
 | `examples/` | Example consumer configs and manifests; documentation only, never authority. | JSON / YAML / Markdown | R0 for Markdown | No | No CI entrypoint; consumed by hand |
-| `gate/` | Main-controlled gate: `gate/admission-tests/` (Python hidden oracle) and `gate/github/` (Node merge/verdict gate + tests). | Python + Node ESM | C0; root principal | Yes — all 8 files under `gate/` are in `GATE_SCRIPT_FILES` | `node --test gate/github/tests/*.test.mjs` (manual; see Node gate boundaries) |
+| `gate/` | Main-controlled gate: `gate/admission-tests/` (Python hidden oracle) and `gate/github/` (Node merge/verdict gate + tests). | Python + Node ESM | R2; pinned | Yes — every file under `gate/` is in `GATE_SCRIPT_FILES` | `node --test gate/github/tests/*.test.mjs` (manual; see Node gate boundaries) |
 | `integrations/` | One manifest per third-party project; indexes adapter, upstream pin, conformance, tools, examples, docs. Never code, never authority. | JSON / Markdown | R2 metadata; authority `none` | No | Schema tests in `tests/` |
-| `policies/` | Risk classification policy and trust inputs consumed by the gate. | JSON / Markdown | C0; root principal | No — read at runtime, not digest-pinned | `scripts/policy_parity.py` |
-| `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | C0; root principal | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
+| `policies/` | Risk classification policy and trust inputs consumed by the gate. | JSON / Markdown | R2; pinned | Yes — policy JSON, parity corpus, and rego are in `GATE_SCRIPT_FILES` | `scripts/policy_parity.py` |
+| `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | R2; pinned live profile | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
 | `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal, never PR-editable | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
-| `scripts/` | Pinned CI, gate and root entrypoints; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | C0; root principal | Yes — 43 `.py` + 2 `.mjs` are in `GATE_SCRIPT_FILES`; the 3 `.ps1` ceremony scripts are not | `python3 -P -m unittest discover -s tests` |
-| `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — 6 schema digests in the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
-| `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: 21 modules in `GATE_SCRIPT_FILES` (C0), 7 on `GATE_R2_ALLOWLIST`, the rest R2 under policy | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
+| `scripts/` | Pinned CI, gate and root entrypoints; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Yes — trusted `.py` and `.mjs` entrypoints are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts are not | `python3 -P -m unittest discover -s tests` |
+| `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
+| `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: trusted/evidence closure is R2 and pinned; ordinary modules are R2 | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | `tests/` | PR-editable unit, contract, integration and workflow tests. Never the hidden oracle. | Python | R1; PR authors | No | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
-| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight, docs-integrity ratchet). Production gate code must not live here. | Python / Markdown | Non-gate workspace | No — deliberately outside `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json`; `python3 tools/check_docs_integrity.py --root .` |
-| `upstream/` | Upstream pin, registry and conformance checker. | Python / JSON / YAML | C0; root principal | No | `python3 upstream/upstream_check.py` |
+| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight, docs-integrity ratchet). Production gate code must not live here. | Python / Markdown | R2; pinned | Yes — every tracked tool is in `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json`; `python3 tools/check_docs_integrity.py --root .` |
+| `upstream/` | Upstream pin, registry and conformance checker. | Python / JSON / YAML | R2 | No | `python3 upstream/upstream_check.py` |
 
 Top-level files are not directories but still carry authority:
-`Makefile`, `pyproject.toml`, `SECURITY.md`, `.gitattributes`, `.editorconfig`,
-`.pre-commit-config.yaml`, `ruff.toml`, `mypy.ini` are C0 or toolchain inputs;
-`README.md`, `README.zh-CN.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
-`GOVERNANCE.md`, `MAINTAINERS.md`, `CODE_OF_CONDUCT.md`, `LICENSE` are
-documentation (R0). `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
-`uv.lock`, `requirements*.txt` are listed as **both C0 and dependency_paths** —
+`Makefile`, `pyproject.toml`, `.gitattributes` are R2 and pinned in
+`GATE_SCRIPT_FILES`; changing one moves `root/gates.lock` (C0).
+`SECURITY.md`, `.editorconfig`, `.pre-commit-config.yaml`, `ruff.toml`,
+`mypy.ini` are R2 toolchain inputs. `README.md`, `README.zh-CN.md`,
+`CHANGELOG.md`, `CONTRIBUTING.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
+`CODE_OF_CONDUCT.md`, `LICENSE` are documentation (R3 for the truth documents
+named above, R0 otherwise). `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
+`uv.lock`, `requirements*.txt` are listed as **both R2 and dependency_paths** —
 adding one is not a neutral formatting change.
 
 ## Workflow index
 
-Eight workflows; the four `change-harness-*.yml` files are reusable
-(`workflow_call`) and are called by consumer repositories pinned to a SHA.
+The workflow index below is machine-checked; the reusable
+`change-harness-*.yml` files use `workflow_call` and are called by consumer
+repositories pinned to a SHA.
 There is deliberately no in-repo `uses:` reference to them — consumers check
 out `.change-harness/` and pass `--reusable-sha` themselves. `verdict.yml` is
 the only `workflow_run` workflow and is triggered by a completed

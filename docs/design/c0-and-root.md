@@ -8,23 +8,31 @@ C0 is not a risk class. It is a constitutional class.
 
 ## C0 set
 
-C0 is narrower than "all source". It covers what can change the decision boundary.
+C0 is the minimal trust base, not a directory inventory. Only these are C0 by
+classification:
 
-Paths:
+- `root/**` — keys, trustees, trust policy, `gates.lock`, and root approval anchors.
+- `spec/**` — schemas and conformance fixtures that define evidence, permits,
+  receipts, and root approvals.
+- `.github/workflows/**` — a PR that can edit the pinned `uses:` line chooses
+  which code judges it (ADR 0034 §4).
 
-- `root/**`, `policies/**`, `profiles/**`, `spec/**`
-- `.github/**` (workflows, actions, ruleset and automation config)
-- `gate/**` main-controlled oracle and production merge gate
-- `scripts/**` gate and trust entrypoints pending extraction
-- gate-critical `src/change_harness/*.py`: `verify`, `permit`, `signature`, `policy`, `admission`, `attestation`, `runtime`, `verification`, `roles`, `grants`, `artifact`, `ledger`, `verify_profile`, `intoto`, `dsse`, `identity`
-- `upstream/**`, `root/gates.lock`
-- agent definitions and permission manifests (`.kilo/**`, `kilo.json`)
-- build/test config that can execute code (`pyproject.toml`, `Makefile`, lockfiles, `conftest.py`, pytest plugins, `.pth`, customizers)
-- `AGENTS.md`, `SECURITY.md`
+Everything else is R2, R3, R1, or R0. Gate code, policy material, profiles,
+trusted scripts, tools, build inputs (`Makefile`, `pyproject.toml`,
+`.gitattributes`), and the trusted CLI/evidence closure are R2 in the policy but
+pinned in `GATE_SCRIPT_FILES`; changing one moves `root/gates.lock`, which is
+C0, so the change is C0 by composition. Pinning is integrity, not
+classification. A new executable file must be pinned or explicitly allowlisted;
+a new unlisted path still falls to `default_risk: C0`.
 
-Ordinary product modules under `src/change_harness/` (`forge.py`, `github_forge.py`, `gitlab_forge.py`, `cli.py`, `report.py`, `merge_queue.py`, and similar) classify as R2, not C0. A module is promoted to C0 only when it gains gate, policy, signing, verification, admission, identity, or evidence authority. See ADR 0004.
+Truth documents (`README.md`, `README.zh-CN.md`, `docs/design/**`,
+`docs/plan.json`, `docs/reviews/**`, `docs/roadmap.md`, `docs/status.md`) are
+R3, not C0. The policy and the schemas decide; the documents describe.
 
-Default behavior stays fail-closed: `default_risk` is C0, so an unmatched path (including `Dockerfile` and new areas) is C0.
+Ordinary product modules under `src/change_harness/` (`forge.py`,
+`github_forge.py`, `gitlab_forge.py`, `cli.py`, `report.py`, and similar)
+classify as R2. The enforcement modules are also R2 in this policy but pinned; a
+change to one is C0 by composition. See ADR 0036.
 
 Actions/objects:
 
@@ -34,11 +42,12 @@ Actions/objects:
 - changing the autonomy ceiling, C0 list, risk classes, evidence retention
 - changing the root trustee set or keys
 
-All `policies/**` is C0. A policy packet that can expand auto-merge scope cannot be R2.
+Policy material is pinned; a policy change moves `root/gates.lock` and is C0 by
+composition. A policy packet that can expand auto-merge scope cannot be R2-only.
 
 ## Migration rule
 
-Do not lower protection until admission, reviewer quorum, deterministic verification, merge-queue/candidate-tree recheck, and the secret/environment boundary are wired and independently tested. Until then the current R0-only ceiling stands: R1, R2, and R3 remain blocked for agents. C0-minimization changes classification visibility, not merge authority. Moving a module between R2 and C0 is a policy change: update the policy, parity corpus, tests, and ADR together.
+Do not lower protection until admission, reviewer quorum, deterministic verification, merge-queue/candidate-tree recheck, and the secret/environment boundary are wired and independently tested. Until then the current R0-only ceiling stands: R1, R2, and R3 remain blocked for agents. C0-minimization changes classification visibility, not merge authority. Moving a path between a pinned and unpinned set, or between R2/R3/C0, is a policy change: update the policy, parity corpus, tests, and ADR together. A pinned file change is C0 by composition through `root/gates.lock`.
 
 ## Embedded root
 
@@ -57,6 +66,12 @@ change-harness/
 - Private keys are offline; only public keys and signed policy are committed.
 - 1-of-1 solo trustee in v0.1.
 - The schema supports 2-of-3 later without changing the model.
+
+## Reference repository bootstrap
+
+This repository currently has no active root key. Its own C0 changes are
+owner-merged under ADR 0037 and do not exercise the path below; consumer
+deployments with a root still do. #672 tracks the `main` protection gap.
 
 ## Root approval
 

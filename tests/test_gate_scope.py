@@ -1,12 +1,13 @@
-"""Gate scope for ``tools/`` scripts and the self-protecting policy tier.
+"""Gate scope for ``tools/`` scripts and policy material.
 
 Two fail-closed properties:
 
-* A new tracked Python file under ``tools/`` is gate-relevant. It must be
-  pinned in ``GATE_SCRIPT_FILES`` or classified non-C0 by the change policy;
-  otherwise ``gate-scripts-extra`` fails.
-* ``policies/**`` classifies C0, so the file that defines the risk tiers (and
-  the parity corpus that describes it) cannot be edited at R2.
+* A new tracked file under ``tools/`` or ``policies/`` is gate-relevant. It must
+  be pinned in ``GATE_SCRIPT_FILES`` or explicitly allowlisted; a broad R2 glob
+  is not enough, so ``gate-scripts-extra`` fails.
+* Policy material is R2 but pinned. A policy edit moves ``root/gates.lock``
+  (C0), so the file that defines the risk tiers cannot be changed without root
+  approval; a new policy file must be pinned or allowlisted.
 """
 
 from __future__ import annotations
@@ -64,7 +65,6 @@ class ToolsGateScopeTests(unittest.TestCase):
 
     def extras(
         self,
-        policy: dict | None = None,
         allowlist: tuple[str, ...] | None = None,
     ) -> list[str]:
         if allowlist is None:
@@ -73,7 +73,6 @@ class ToolsGateScopeTests(unittest.TestCase):
             self.root,
             self.module.GATE_SCRIPT_PATTERNS,
             allowlist,
-            self.policy if policy is None else policy,
         )
 
     def test_tools_patterns_cover_flat_and_nested_files(self) -> None:
@@ -89,37 +88,38 @@ class ToolsGateScopeTests(unittest.TestCase):
             with self.subTest(pattern=pattern):
                 self.assertIn(pattern, patterns)
 
-    def test_new_tracked_tool_fails_until_listed_or_classified(self) -> None:
+    def test_new_tracked_tool_fails_until_listed(self) -> None:
         track(self.root, "tools/foo.py")
         self.assertIn("tools/foo.py", self.extras())
+        # R2 classification is not enough: the pin or the explicit allowlist is
+        # the control, so a broad tools/** glob does not accept a new file.
+        self.assertEqual(classify(["tools/foo.py"], self.policy)["risk"], "R2")
 
         listed = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST + (
             "tools/foo.py",
         )
         self.assertNotIn("tools/foo.py", self.extras(allowlist=listed))
 
-        ordinary = dict(self.policy)
-        ordinary["c0"] = []
-        ordinary["r2"] = [*ordinary.get("r2", []), "tools/**"]
-        ordinary["default_risk"] = "R2"
-        self.assertNotIn("tools/foo.py", self.extras(policy=ordinary))
-
-    def test_new_non_python_tools_fail_until_listed_or_classified(self) -> None:
+    def test_new_non_python_tools_fail_until_listed(self) -> None:
         for relative in ("tools/evil.sh", "tools/evil.mjs", "tools/evil.rb", "tools/evil.wasm", "tools/evil"):
             with self.subTest(relative=relative):
                 track(self.root, relative)
                 self.assertIn(relative, self.extras())
+                self.assertEqual(classify([relative], self.policy)["risk"], "R2")
 
                 listed = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST + (
                     relative,
                 )
                 self.assertNotIn(relative, self.extras(allowlist=listed))
 
-                ordinary = dict(self.policy)
-                ordinary["c0"] = []
-                ordinary["r2"] = [*ordinary.get("r2", []), "tools/**"]
-                ordinary["default_risk"] = "R2"
-                self.assertNotIn(relative, self.extras(policy=ordinary))
+    def test_new_policy_file_fails_until_listed(self) -> None:
+        track(self.root, "policies/new.policy.json")
+        self.assertIn("policies/new.policy.json", self.extras())
+        self.assertEqual(classify(["policies/new.policy.json"], self.policy)["risk"], "R2")
+        listed = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST + (
+            "policies/new.policy.json",
+        )
+        self.assertNotIn("policies/new.policy.json", self.extras(allowlist=listed))
 
     def test_ordinary_tools_data_and_docs_are_not_flagged(self) -> None:
         for relative in ("tools/README.md", "tools/data.json", "tools/nested/NOTES.md"):
@@ -157,7 +157,6 @@ class ToolsGateScopeTests(unittest.TestCase):
                 REPO,
                 self.module.GATE_SCRIPT_PATTERNS,
                 self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST,
-                self.policy,
             ),
             [],
         )
@@ -213,43 +212,49 @@ class PolicyIsC0MirrorTests(unittest.TestCase):
         )
         self.assertTrue(self.module.policy_is_c0("packages/pkg/app.py", packages))
 
-    def test_real_policy_keeps_ordinary_tiers_non_c0(self) -> None:
+    def test_real_policy_keeps_policy_file_non_c0_but_pinned(self) -> None:
         policy = load_policy(POLICY)
-        self.assertTrue(self.module.policy_is_c0("policies/change-harness.policy.json", policy))
+        relative = "policies/change-harness.policy.json"
+        self.assertFalse(self.module.policy_is_c0(relative, policy))
+        self.assertIn(relative, self.module.GATE_SCRIPT_FILES)
         self.assertFalse(self.module.policy_is_c0("src/change_harness/forge.py", policy))
         self.assertFalse(self.module.policy_is_c0("tests/test_policy_parity.py", policy))
 
 
-class PolicySelfProtectionTests(unittest.TestCase):
+class PolicyPinTests(unittest.TestCase):
     def setUp(self) -> None:
         self.policy = load_policy(POLICY)
         self.module = load_gate_module()
 
-    def test_policy_file_classifies_c0(self) -> None:
+    def test_policy_file_is_r2_and_pinned(self) -> None:
         relative = "policies/change-harness.policy.json"
         decision = classify([relative], self.policy)
-        self.assertEqual(decision["risk"], "C0")
-        self.assertTrue(decision["c0"])
+        self.assertEqual(decision["risk"], "R2")
+        self.assertFalse(decision["c0"])
         self.assertEqual(decision["matched_paths"], [relative])
-        self.assertTrue(self.module.policy_is_c0(relative, self.policy))
+        self.assertFalse(self.module.policy_is_c0(relative, self.policy))
+        self.assertIn(relative, self.module.GATE_SCRIPT_FILES)
 
-    def test_all_policy_material_classifies_c0(self) -> None:
+    def test_all_policy_material_is_r2_and_pinned(self) -> None:
         for relative in (
             "policies/change-harness.policy.json",
+            "policies/universal.policy.json",
+            "policies/default.policy.json",
             "policies/parity/cases.json",
-            "policies/new/overlay.json",
+            "policies/parity/policy.rego",
         ):
             with self.subTest(relative=relative):
                 decision = classify([relative], self.policy)
-                self.assertEqual(decision["risk"], "C0")
-                self.assertTrue(decision["c0"])
+                self.assertEqual(decision["risk"], "R2")
+                self.assertFalse(decision["c0"])
                 self.assertEqual(decision["matched_paths"], [relative])
+                self.assertIn(relative, self.module.GATE_SCRIPT_FILES)
 
-    def test_policies_glob_is_c0_and_not_still_r2(self) -> None:
-        self.assertIn("policies/**", self.policy["c0"])
-        self.assertNotIn("policies/**", self.policy["r2"])
+    def test_policies_glob_is_r2_not_c0(self) -> None:
+        self.assertIn("policies/**", self.policy["r2"])
+        self.assertNotIn("policies/**", self.policy["c0"])
 
-    def test_parity_corpus_has_a_c0_case_for_the_policy_file(self) -> None:
+    def test_parity_corpus_has_an_r2_case_for_the_policy_file(self) -> None:
         corpus = json.loads(CASES.read_text(encoding="utf-8-sig"))
         cases = [
             case
@@ -259,10 +264,10 @@ class PolicySelfProtectionTests(unittest.TestCase):
         self.assertTrue(cases, "the parity corpus does not exercise the policy file")
         self.assertTrue(
             any(
-                case["expected"]["risk"] == "C0" and case["expected"]["c0"]
+                case["expected"]["risk"] == "R2" and not case["expected"]["c0"]
                 for case in cases
             ),
-            "no corpus case expects the policy file to be C0",
+            "no corpus case expects the policy file to be R2",
         )
 
 
