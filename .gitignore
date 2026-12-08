@@ -3,6 +3,7 @@
 !root/trustees.public.pem
 !tests/fixtures/keyless/test-cert.pem
 *.key
+*.enc
 *.p12
 *.pfx
 .env

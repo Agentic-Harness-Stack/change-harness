@@ -224,12 +224,13 @@ Record the three printed values in `root/trustees.yaml`:
 - `key_custody` and `backup`: how you actually store the envelope.
 
 > **Keep the private key out of the repository.** Both paths write an encrypted
-> private key that must live **outside** the checkout. The repository's `.gitignore`
-> excludes `*.pem`, `*.key`, and `root/private/`, but it does **not** exclude a
-> `*.enc` file. Put the `ch root keygen` output somewhere outside the tree (e.g.
-> `/secure/offline/root-key.enc`, `$HOME`, a removable offline medium), or add your
-> own `.gitignore` rule (`*.enc`) **in your repository** before generating one inside
-> it. Never commit the envelope or the passphrase.
+> private key that must live **outside** the checkout. This project's `.gitignore`
+> excludes `*.pem`, `*.key`, `*.enc`, and `root/private/`. That rule only protects
+> **this** repository: your own consumer repository does not inherit it. Put the
+> `ch root keygen` output somewhere outside your tree (e.g. `/secure/offline/root-key.enc`,
+> `$HOME`, a removable offline medium), or add your own `.gitignore` rule (`*.enc`)
+> **in your repository** before generating one inside it. Never commit the envelope
+> or the passphrase.
 
 > **Which one does step 8 use?** Path A + `cosign verify-blob` is the path step 8 shows.
 > If you took path B, sign with `ch root sign-doc` and verify with `ch root verify-doc`
