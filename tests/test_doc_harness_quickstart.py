@@ -245,6 +245,36 @@ class DocHarnessQuickstartTests(unittest.TestCase):
             self.text,
         )
 
+    def test_quickstart_layout_refusals_name_their_trigger(self) -> None:
+        # R172: the two refusals come from two different code paths
+        # (consumer_init._effective_layout). The contradiction message is the
+        # only one a passed --layout can produce; the "no layout: key" message
+        # is reachable only when the flag is omitted. The doc must not present
+        # them as two outcomes of the same command.
+        flat = " ".join(self.text.split())
+        self.assertIn("--layout` passed explicitly", self.text)
+        self.assertIn("--layout` omitted", self.text)
+        self.assertIn(
+            "these are two different messages from two different code paths",
+            flat,
+        )
+        # The omission branch carries the concrete remediation the code prints.
+        self.assertIn(
+            "root/ already carries the full layout (trust-policy.json, gates.lock) but change-harness.yaml has no layout: key.`",
+            self.text,
+        )
+
+    def test_quickstart_profile_auto_covers_unusable_file(self) -> None:
+        # R172: a third --profile auto branch. An existing but unusable profile
+        # (REPLACE_WITH_* / wrong schema / unparseable) is neither rewritten nor
+        # vouched for: the plan skips it and no "used as-is" warning appears.
+        flat = " ".join(self.text.split())
+        self.assertIn("A profile exists but is unusable", self.text)
+        self.assertIn(
+            '`"action": "skip"` with reason `existing file differs; use --force to overwrite`, and there is no `used as-is` warning',
+            flat,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

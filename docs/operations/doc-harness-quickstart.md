@@ -102,24 +102,49 @@ Three flags matter on a first run:
 - `--layout lightweight`. On a tree with no `root/` and no `layout:` key, an
   omitted `--layout` means lightweight and succeeds. Keep the flag anyway: on a
   tree that already carries a full-layout `root/` (as the change-harness
-  repository itself does) this command exits 1 with
-  `--layout lightweight contradicts the root already on disk: root/ carries trust-policy.json, gates.lock, the full layout.`,
-  and on a full-layout `root/` with no `layout:` key in `change-harness.yaml` it
-  exits 1 with
-  `root/ already carries the full layout (trust-policy.json, gates.lock) but change-harness.yaml has no layout: key`,
-  and no later step can fix it for you. Seeing either message means you are not
-  on a clean consumer tree (see the precondition above). A tree bootstrapped via
-  this block does record `layout: lightweight` in `change-harness.yaml`, so the
-  second run of the same command agrees with it.
+  repository itself does) bootstrap refuses it. The refusal depends on whether
+  you *passed* the flag — these are two different messages from two different
+  code paths, not two ways of saying the same thing:
+
+  1. **`--layout` passed explicitly, `root/` is full.** The flag is checked
+     against the tree on disk first, so this is always the contradiction
+     message, whether or not `change-harness.yaml` records a `layout:` key.
+     Exit 1:
+     `--layout lightweight contradicts the root already on disk: root/ carries trust-policy.json, gates.lock, the full layout.`
+  2. **`--layout` omitted, `root/` is full, `change-harness.yaml` has no
+     `layout:` key.** Nothing was requested, so there is nothing to contradict;
+     bootstrap will not invent the key on a tree it does not own and tells you
+     to add it yourself. Exit 1:
+     `root/ already carries the full layout (trust-policy.json, gates.lock) but change-harness.yaml has no layout: key.`
+
+  This second message is the one a *flagless* re-run on the change-harness
+  repository itself produces. Seeing either message means you are not on a
+  clean consumer tree (see the precondition above), and no later step can fix
+  it for you. A tree bootstrapped via this block does record
+  `layout: lightweight` in `change-harness.yaml`, so the second run of the same
+  command agrees with it.
 - `--profile profiles/doc-harness.json`. `--profile auto` is a valid value, but
-  it behaves differently depending on whether a profile already exists: on a
-  tree with no `profiles/change-harness.json` it writes a skeleton there whose
-  commands are `REPLACE_WITH_STATIC_COMMAND` / `REPLACE_WITH_TEST_COMMAND`
-  placeholders, and those placeholders fail verification in step 5; on a tree
-  that already has `profiles/change-harness.json` it prints
-  `existing verification profile used as-is: profiles/change-harness.json` and
-  writes no skeleton, so whatever that file already contains is what step 5
-  runs. Naming the copied doc-harness profile makes the file the profile phase
+  it picks the profile path itself and then has three outcomes:
+
+  1. **No profile file yet.** It writes a skeleton whose commands are
+     `REPLACE_WITH_STATIC_COMMAND` / `REPLACE_WITH_TEST_COMMAND` placeholders
+     (plan entry `"action": "create"`), and those placeholders fail
+     verification in step 5.
+  2. **A usable profile already exists** — parseable JSON with the expected
+     schema, every phase carrying a real command, and no `REPLACE_WITH_` text.
+     It leaves the file alone (plan entry `"action": "unchanged"`, reason
+     `existing verification profile preserved`) and prints
+     `existing verification profile used as-is: profiles/change-harness.json`,
+     so whatever that file already contains is what step 5 runs.
+  3. **A profile exists but is unusable** — placeholder commands, wrong schema,
+     or unparseable. It is neither rewritten nor vouched for: the plan reports
+     `"action": "skip"` with reason
+     `existing file differs; use --force to overwrite`, and there is no
+     `used as-is` warning. The file keeps whatever it already contained, so a
+     placeholder profile stays a placeholder until you edit it or re-run with
+     `--force` (which replaces it with the generated skeleton).
+
+  Naming the copied doc-harness profile makes the file the profile phase
   validates the file you actually run.
 - `--root existing` (pilot) or `--root create --app create` (production). The
   resolved values appear in the plan under `"resolved"`.
@@ -354,7 +379,7 @@ step is not part of the first bootstrap.
 | Symptom | Action |
 |---|---|
 | `consumer_init.py` exits 1 with `--layout lightweight contradicts the root already on disk` | You are not on a clean consumer tree: the tree already carries a full-layout `root/` (e.g. the change-harness repository itself, or a tree bootstrapped with `--layout full`). Bootstrap on a tree with no `root/` (a fresh clone/branch), or delete `root/` on a tree you have not deployed, then rerun. |
-| `consumer_init.py` exits 1 with `root/ already carries ... but change-harness.yaml has no layout: key` | Add the matching `layout: lightweight` (or `full`) line to `change-harness.yaml` by hand, or delete `root/` on a tree you have not deployed, then rerun. |
+| `consumer_init.py` exits 1 with `root/ already carries ... but change-harness.yaml has no layout: key` (only when `--layout` is omitted) | Add the matching `layout: lightweight` (or `full`) line to `change-harness.yaml` by hand, or delete `root/` on a tree you have not deployed, then rerun. |
 | `onboard` exits 2 with `REFUSED: root/self-hosted.json ... kind='self-hosting'` | The tree is a deployment instance (change-harness itself), not a consumer tree. Run `ch onboard` on the adopted consumer repository instead; there is nothing to onboard on the harness repository. |
 | `onboard` lists many `REPLACE_WITH_*` | Fill each one in `root/`; the list is the audit, not an error. Sign `root/lightweight-policy.json` with the deployment root key offline. |
 | `consumer-apply plan` reports an App installation check | Finish the one App install/consent step for the chosen root option, then rerun plan. |
