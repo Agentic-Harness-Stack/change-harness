@@ -114,6 +114,7 @@ def scan_sbom(osv: str, sbom: Path, report: Path) -> None:
             "source",
             "--sbom",
             str(sbom),
+            "--allow-no-lockfiles",
             "--format",
             "json",
             "--output-file",

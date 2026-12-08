@@ -57,9 +57,9 @@ operator-only (see [Privileged bootstrap](#privileged-bootstrap-is-not-ch-bootst
 python -m pip install -e ".[bootstrap]"
 ```
 
-The `dev` and `test` extras are declared but intentionally empty: the tests use
-only the standard library, and no linter or type checker is pinned. Install your
-own tooling separately if you want it.
+The `test` extra pins PyNaCl, PyYAML, ruff, and mypy so `pip install -e ".[test]"`
+yields a zero-skip test/tooling run. The `dev` extra is intentionally empty;
+install additional developer tooling separately if you want it.
 
 ## ECS install
 
