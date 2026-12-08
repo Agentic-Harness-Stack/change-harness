@@ -34,6 +34,7 @@ temp/
 Thumbs.db
 
 # Local state
+.comind/
 .change-harness/state/
 .change-harness/cache/
 .change-harness/ledger.local/
