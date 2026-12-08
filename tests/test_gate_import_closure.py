@@ -1,0 +1,117 @@
+"""#663: every module imported by an admission entrypoint must be pinned.
+
+The entrypoints below run inside the trusted admission environment. A new
+import that is not in ``GATE_SCRIPT_FILES`` would execute unpinned code there,
+so this test derives the closure from the AST instead of accepting a
+hand-written list.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+ENTRYPOINTS = (
+    Path("scripts/trusted_evidence.py"),
+    Path("scripts/trusted_tests.py"),
+    Path("scripts/check_trust_policy.py"),
+    Path("scripts/build_root_approval.py"),
+)
+
+
+def _gate_module():
+    spec = importlib.util.spec_from_file_location(
+        "check_trust_policy_closure", REPO / "scripts" / "check_trust_policy.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _project_modules() -> tuple[dict[str, Path], dict[str, Path]]:
+    package: dict[str, Path] = {}
+    for path in (REPO / "src" / "change_harness").rglob("*.py"):
+        relative = path.relative_to(REPO / "src").with_suffix("")
+        name = ".".join(relative.parts)
+        if name.endswith(".__init__"):
+            name = name[: -len(".__init__")]
+        package[name] = path
+    scripts = {path.stem: path for path in (REPO / "scripts").glob("*.py")}
+    return package, scripts
+
+
+def _resolve_relative(path: Path, level: int, module: str | None) -> Path | None:
+    base = path.parent
+    for _ in range(max(0, level - 1)):
+        base = base.parent
+    candidate = base / (module or "").replace(".", "/")
+    if candidate.with_suffix(".py").is_file():
+        return candidate.with_suffix(".py")
+    if (candidate / "__init__.py").is_file():
+        return candidate / "__init__.py"
+    return None
+
+
+def _closure() -> set[Path]:
+    package, scripts = _project_modules()
+    seen: set[Path] = set()
+    stack = [REPO / entry for entry in ENTRYPOINTS]
+    while stack:
+        path = stack.pop()
+        if path in seen or not path.is_file():
+            continue
+        seen.add(path)
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    name = alias.name
+                    if name in package:
+                        stack.append(package[name])
+                    elif name.split(".")[0] in scripts:
+                        stack.append(scripts[name.split(".")[0]])
+            elif isinstance(node, ast.ImportFrom):
+                if node.level:
+                    resolved = _resolve_relative(path, node.level, node.module)
+                    if resolved is not None:
+                        stack.append(resolved)
+                elif node.module:
+                    if node.module in package:
+                        stack.append(package[node.module])
+                    elif node.module.split(".")[0] in scripts:
+                        stack.append(scripts[node.module.split(".")[0]])
+    return seen
+
+
+class GateImportClosureTests(unittest.TestCase):
+    def test_entrypoints_exist(self) -> None:
+        for entry in ENTRYPOINTS:
+            self.assertTrue((REPO / entry).is_file(), entry)
+
+    def test_closure_is_non_empty(self) -> None:
+        closure = _closure()
+        self.assertGreaterEqual(len(closure), len(ENTRYPOINTS))
+        self.assertIn(REPO / "scripts" / "trusted_evidence.py", closure)
+
+    def test_every_closure_module_is_pinned(self) -> None:
+        pins = set(_gate_module().GATE_SCRIPT_FILES)
+        missing = sorted(
+            str(path.relative_to(REPO)) for path in _closure() if str(path.relative_to(REPO)) not in pins
+        )
+        self.assertEqual(missing, [], f"unpinned admission imports: {missing}")
+
+    def test_pin_list_has_no_duplicates(self) -> None:
+        pins = list(_gate_module().GATE_SCRIPT_FILES)
+        self.assertEqual(len(pins), len(set(pins)))
+
+
+if __name__ == "__main__":
+    unittest.main()
