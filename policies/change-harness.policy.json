@@ -7,7 +7,10 @@
   "c0": [
     ".github/workflows/**",
     "root/**",
-    "spec/**"
+    "spec/**",
+    "adapters/**",
+    "services/**",
+    "src/change_harness/root_custody.py"
   ],
   "r2": [
     "**/*.pth",
@@ -53,6 +56,7 @@
     "src/change_harness/grants.py",
     "src/change_harness/hidden_evidence.py",
     "src/change_harness/hidden_tests.py",
+    "src/change_harness/host_contract.py",
     "src/change_harness/identity.py",
     "src/change_harness/intoto.py",
     "src/change_harness/junit.py",

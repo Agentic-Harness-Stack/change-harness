@@ -1,0 +1,48 @@
+"""Offline host adapters for the Change Harness control plane.
+
+Each adapter verifies or accepts a host event, normalizes it to the
+provider-neutral :class:`~change_harness.host_contract.HostEvent`, and builds a
+provider-specific status request from
+:class:`~change_harness.host_contract.Decision`.  Adapters are pure: they never
+call the host API.  Publishing a check, commit status, or label vote is a
+separate control-plane action that is not implemented yet.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Protocol
+
+from change_harness.host_contract import Decision, HostEvent
+
+from .gerrit import GerritHostAdapter, GerritWebhookError
+from .github import GitHubHostAdapter, GitHubWebhookError
+from .gitlab import GitLabHostAdapter, GitLabWebhookError
+from .webhook import WebhookVerificationError
+
+__all__ = [
+    "GerritHostAdapter",
+    "GerritWebhookError",
+    "GitHubHostAdapter",
+    "GitHubWebhookError",
+    "GitLabHostAdapter",
+    "GitLabWebhookError",
+    "HostAdapter",
+    "WebhookVerificationError",
+]
+
+
+class HostAdapter(Protocol):
+    """The small surface the control plane needs from every host adapter."""
+
+    provider: str
+
+    def parse_event(
+        self, headers: Mapping[str, str], body: Any
+    ) -> HostEvent:
+        ...
+
+    def build_status(
+        self, event: HostEvent, decision: Decision
+    ) -> dict[str, Any]:
+        ...

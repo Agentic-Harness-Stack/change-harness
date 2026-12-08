@@ -1,10 +1,27 @@
 """Offline R3 readiness preflight.
 
 R3 is not a flag a consumer can set and trust.  It requires a root-signed
-three-seat registry, a 2-of-3 review policy, a standing grant, hidden tests,
+three-seat registry, a 2-of-3 review policy, a standing grant,
 verification/merge-queue controls and live evidence.  This module only inspects
 local artifacts and reports blockers; it never reads private keys, never calls
 GitHub, and never claims R3 is live.
+
+Verification provider
+---------------------
+``root/verification.json`` (schema
+``change-harness/verification-provider/v0.1``) selects the test provider:
+
+* ``base-ref`` is the default: the host CI runs the tests on the base ref, so a
+  non-empty ``command`` and ``workflow`` are required.  A hidden-test binding is
+  optional; when it is absent the ``hidden_tests`` check reports ``skip``.
+* ``hidden-tests`` keeps the strict behavior: a valid
+  ``root/hidden-tests.json`` binding and pinned ``hidden-evidence.json`` results
+  are required.
+
+A present provider document is validated by the blocking ``verification``
+check.  When the document is absent this module keeps the legacy behavior for
+backward compatibility: no ``verification`` check is emitted and a hidden-test
+binding remains required.
 """
 
 from __future__ import annotations
@@ -27,6 +44,10 @@ from . import (
 SCHEMA = "change-harness/r3-readiness/v0.1"
 HIDDEN_SCHEMA = hidden_tests.SCHEMA
 HIDDEN_EVIDENCE_FILE = "hidden-evidence.json"
+VERIFICATION_SCHEMA = "change-harness/verification-provider/v0.1"
+VERIFICATION_FILE = "verification.json"
+VERIFICATION_PROVIDERS = ("base-ref", "hidden-tests")
+_HIDDEN_SUITE_VALUES = frozenset({"enabled", "disabled"})
 _EVIDENCE_BINDING_KEYS = (
     "binding",
     "binding_path",
@@ -197,6 +218,45 @@ def _hidden_tests(root: Path) -> dict[str, Any] | None:
     if hidden_tests.validate_binding(document):
         return None
     return document
+
+
+def _verification(
+    root: Path,
+) -> tuple[dict[str, Any] | None, bool, list[str]]:
+    """Load ``root/verification.json`` and return ``(document, present, errors)``.
+
+    Errors never echo document values, so a path or credential written into the
+    provider file cannot leak through the preflight report.
+    """
+
+    path = root / "root" / VERIFICATION_FILE
+    if not _entry_exists(path):
+        return None, False, []
+    document = _read_json(path)
+    if document is None:
+        return None, True, [
+            "root/verification.json is unreadable or not a JSON object"
+        ]
+
+    errors: list[str] = []
+    if _has_placeholders(document):
+        errors.append("root/verification.json still has REPLACE_WITH placeholders")
+    if document.get("schema") != VERIFICATION_SCHEMA:
+        errors.append("verification provider schema mismatch")
+    provider = document.get("provider")
+    if provider not in VERIFICATION_PROVIDERS:
+        errors.append("verification provider must be base-ref or hidden-tests")
+    if (
+        "hidden_suite" in document
+        and document["hidden_suite"] not in _HIDDEN_SUITE_VALUES
+    ):
+        errors.append("verification hidden_suite must be enabled or disabled")
+    if provider == "base-ref":
+        for field in ("command", "workflow"):
+            value = document.get(field)
+            if not isinstance(value, str) or not value.strip():
+                errors.append(f"base-ref provider requires a non-empty {field}")
+    return document, True, errors
 
 
 def _first_present(
@@ -608,24 +668,74 @@ def preflight(root: Path | str, repo: str | None = None) -> dict[str, Any]:
                 )
             )
 
-    hidden = _hidden_tests(root)
-    if hidden is None:
-        checks.append(
-            _check(
-                "hidden_tests",
-                "fail",
-                "root/hidden-tests.json is missing or invalid",
-                "bind the private hidden-test repo/artifact and test IDs",
+    verification, verification_present, verification_errors = _verification(root)
+    provider = None
+    if verification_present:
+        if verification_errors:
+            checks.append(
+                _check(
+                    "verification",
+                    "fail",
+                    "; ".join(verification_errors),
+                    "fix root/verification.json",
+                )
             )
-        )
+        elif verification is not None:
+            provider = verification["provider"]
+            checks.append(
+                _check(
+                    "verification",
+                    "pass",
+                    f"verification provider is {provider}",
+                )
+            )
+
+    if provider == "base-ref":
+        hidden, hidden_present = _root_hidden_binding(root)
+        if not hidden_present:
+            checks.append(
+                _check(
+                    "hidden_tests",
+                    "skip",
+                    "verification provider is base-ref; the hidden suite is optional",
+                )
+            )
+        elif hidden is None:
+            checks.append(
+                _check(
+                    "hidden_tests",
+                    "fail",
+                    "root/hidden-tests.json is invalid",
+                    "fix or remove the optional hidden-test binding",
+                )
+            )
+        else:
+            checks.append(
+                _check(
+                    "hidden_tests",
+                    "pass",
+                    f"hidden test binding present for {hidden['repo']} with {len(hidden['test_ids'])} IDs",
+                )
+            )
     else:
-        checks.append(
-            _check(
-                "hidden_tests",
-                "pass",
-                f"hidden test binding present for {hidden['repo']} with {len(hidden['test_ids'])} IDs",
+        hidden = _hidden_tests(root)
+        if hidden is None:
+            checks.append(
+                _check(
+                    "hidden_tests",
+                    "fail",
+                    "root/hidden-tests.json is missing or invalid",
+                    "bind the private hidden-test repo/artifact and test IDs",
+                )
             )
-        )
+        else:
+            checks.append(
+                _check(
+                    "hidden_tests",
+                    "pass",
+                    f"hidden test binding present for {hidden['repo']} with {len(hidden['test_ids'])} IDs",
+                )
+            )
 
     evidence_check = _hidden_evidence(root)
     if evidence_check is not None:
@@ -753,7 +863,7 @@ def preflight(root: Path | str, repo: str | None = None) -> dict[str, Any]:
                 )
             )
 
-    blockers = [item for item in checks if item["status"] != "pass"]
+    blockers = [item for item in checks if item["status"] not in {"pass", "skip"}]
     return {
         "schema": SCHEMA,
         "repo": repo or root.name,

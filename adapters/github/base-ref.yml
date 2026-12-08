@@ -1,0 +1,173 @@
+# Template: trusted base-ref tests for a consumer pull request.
+#
+# This file is an adapter template, not an active workflow. It does nothing
+# until a maintainer copies it into the harness checkout's .github/workflows/
+# and calls it from a consumer's base branch by full commit SHA.
+#
+# Trust model:
+#   * the caller is loaded from the consumer's base branch (pull_request_target),
+#     so a pull request cannot edit the caller;
+#   * this reusable workflow is loaded from the pinned harness commit, so a pull
+#     request cannot edit the runner;
+#   * tests and test configuration come from the trusted base ref and are
+#     overlaid on the head tree;
+#   * the head SHA is checked out only as code under test;
+#   * the job receives no secret values, requests contents: read only, creates
+#     no GitHub App credential and no check run, and publishes an advisory
+#     summary.
+name: base-ref
+
+on:
+  workflow_call:
+    inputs:
+      base-ref:
+        description: Trusted base commit SHA or ref whose tests judge the head
+        required: true
+        type: string
+      head-sha:
+        description: Pull request head commit SHA under test
+        required: true
+        type: string
+      test-command:
+        description: Command run from the head workspace after the base overlay
+        required: false
+        default: python -m pytest
+        type: string
+      python-version:
+        description: Python version provisioned for the trusted test command
+        required: false
+        default: "3.12"
+        type: string
+    outputs:
+      result:
+        description: passed or failed summary for this run
+        value: ${{ jobs.base_ref.outputs.result }}
+      artifact-name:
+        description: Name of the uploaded result-summary artifact
+        value: ${{ jobs.base_ref.outputs.artifact-name }}
+
+permissions:
+  contents: read
+
+jobs:
+  base_ref:
+    name: base-ref trusted tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      result: ${{ steps.summary.outputs.result }}
+      artifact-name: ${{ steps.summary.outputs.artifact-name }}
+    steps:
+      - name: Checkout the trusted base ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.base-ref }}
+          path: base
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout the head SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.head-sha }}
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Overlay trusted base tests and configuration onto the head
+        run: |
+          set -euo pipefail
+          # tests/ is the trust-bearing overlay. profiles/ and
+          # change-harness.yaml follow it so a head cannot weaken the profile
+          # or consumer configuration the base tests read. Test-runner
+          # configuration follows the same rule. Remove the head copy even
+          # when the base has none: an absent base file must not let the head
+          # inject its own test configuration.
+          for path in tests profiles change-harness.yaml pytest.ini tox.ini conftest.py; do
+            rm -rf "head/$path"
+            if [ -e "base/$path" ]; then
+              mkdir -p "$(dirname "head/$path")"
+              cp -R "base/$path" "head/$path"
+            fi
+          done
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Prepare dependencies from the head tree
+        # This is the only step that may use the network. The trust decision
+        # does not depend on the package index: tests and test configuration
+        # still come from the base overlay. On an egress-restricted runner,
+        # preinstall the dependencies in the runner image and remove this step.
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet --upgrade pip
+          if [ -f head/pyproject.toml ]; then
+            if ! python -m pip install --quiet -e "head[test]"; then
+              python -m pip install --quiet -e head
+            fi
+          elif [ -f head/requirements.txt ]; then
+            python -m pip install --quiet -r head/requirements.txt
+          fi
+          python -m pip install --quiet pytest
+
+      - name: Run the trusted test command
+        id: test
+        continue-on-error: true
+        working-directory: head
+        env:
+          BASE_REF: ${{ inputs.base-ref }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          set -euo pipefail
+          bash -euo pipefail -c "$TEST_COMMAND"
+
+      - name: Write the result summary
+        id: summary
+        if: always()
+        env:
+          BASE_REF: ${{ inputs.base-ref }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          TEST_COMMAND: ${{ inputs.test-command }}
+          TEST_OUTCOME: ${{ steps.test.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$TEST_OUTCOME" = "success" ]; then
+            result=passed
+          else
+            result=failed
+          fi
+          artifact_name=base-ref-result
+          printf '{"result":"%s","base_ref":"%s","head_sha":"%s","test_command":"%s"}\n' \
+            "$result" "$BASE_REF" "$HEAD_SHA" "$TEST_COMMAND" \
+            > "$RUNNER_TEMP/base-ref-summary.json"
+          {
+            echo "result=$result"
+            echo "artifact-name=$artifact_name"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Base-ref trusted tests"
+            echo ""
+            echo "- result: \`$result\`"
+            echo "- base-ref: \`$BASE_REF\`"
+            echo "- head-sha: \`$HEAD_SHA\`"
+            echo ""
+            echo "Advisory only: this workflow creates no GitHub App check and no verdict."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the result summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.summary.outputs.artifact-name }}
+          path: ${{ runner.temp }}/base-ref-summary.json
+          if-no-files-found: error
+
+      - name: Fail when the trusted tests failed
+        if: steps.test.outcome != 'success'
+        run: |
+          echo "trusted base-ref tests failed" >&2
+          exit 1

@@ -1,0 +1,112 @@
+# GitHub base-ref trusted workflow templates
+
+Status: **template**. This directory is not an active workflow and nothing here
+runs on its own. GitHub Actions only executes files under `.github/workflows/`;
+these files do nothing until a maintainer copies and wires them deliberately.
+
+## What base-ref means
+
+A pull request can edit its own tests. If CI runs the pull request's tests, a
+change can pass by weakening them. Base-ref trusted tests run the tests from
+the trusted base commit against the head commit's code:
+
+- `base-ref` is the trusted commit or ref. Its `tests/`, `profiles/`,
+  `change-harness.yaml`, `pytest.ini`, `tox.ini`, and `conftest.py` are the
+  source of truth when present.
+- `head-sha` is the commit under test. Its code and package metadata are used.
+- The workflow checks the base into `base/` and the head into `head/`, overlays
+  the trusted base test and configuration paths onto `head/`, and runs
+  `test-command` with `head/` as the working directory.
+
+The result is a summary and an artifact named `base-ref-result`. It is
+advisory: this workflow does not create a GitHub App check, a
+`change-harness/verdict`, a permit, or a merge decision. A separate
+control-plane or verdict path can consume the artifact later; that wiring is
+not part of this template.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `base-ref.yml` | Harness-owned reusable workflow (`on: workflow_call`). Copy it to the harness repository's `.github/workflows/base-ref.yml` only during activation. |
+| `pptforge-caller.yml` | Template caller for the PPTForge base branch. Copy it to PPTForge's `.github/workflows/base-ref.yml` after replacing the pin. |
+
+## Pinned SHA
+
+The caller must reference the reusable workflow by a full 40-character commit
+SHA, never a branch, tag, or mutable ref:
+
+```yaml
+uses: Agentic-Harness-Stack/change-harness/.github/workflows/base-ref.yml@<40-character-audited-sha>
+```
+
+The template uses forty zeroes as a placeholder so an accidental copy cannot
+silently run against an unaudited revision. Replace it with the audited harness
+commit and re-audit on every bump.
+
+## Trust boundary
+
+- The caller runs on `pull_request_target`, so GitHub loads it from the base
+  branch. A pull request cannot edit the caller or choose a different reusable
+  workflow. Do not switch it to `pull_request`.
+- The reusable workflow is read from the pinned harness SHA, so the pull
+  request cannot edit the test runner either.
+- The head checkout is input data under test, not a source of workflow, tests,
+  or configuration.
+
+### No PR workflow trust
+
+Nothing here trusts a pull request workflow. A green result is advisory
+evidence; it is not a required check and it cannot merge anything.
+
+### No secrets
+
+The job requests `contents: read` only. It declares and receives no secret
+values, no GitHub App credentials, no `id-token: write`, and no check or
+attestation write permission. Do not add `secrets: inherit`.
+
+## Network
+
+The trust decision does not depend on network access. The workflow itself only
+needs the two checkouts and the pinned actions. The optional dependency step
+uses `pip` and therefore needs a package index or a warmed cache; on an
+egress-restricted runner, preinstall the test dependencies in the runner image
+and remove that step in the harness-owned copy. Tests should not assume network
+access at runtime.
+
+## PPTForge usage
+
+Keep PPTForge's existing `quality (3.11/3.12/3.13)` matrix; this template adds
+a separate base-ref job. The job uses the repository's existing pytest suite
+(`python -m pytest`) with test configuration taken from the base overlay.
+
+1. Land `base-ref.yml` in the harness repository's `.github/workflows/` and
+   audit that commit.
+2. Copy `pptforge-caller.yml` to PPTForge's `.github/workflows/base-ref.yml`.
+3. Replace `0000000000000000000000000000000000000000` with the audited full
+   harness commit SHA; adjust the harness owner/name only if it moved.
+4. Confirm PPTForge's runner provides Python and the test dependencies, or keep
+   the dependency step and allow package-index access.
+5. Treat the result as advisory. Making it a required status is a separate
+   ruleset change and is not part of this template.
+
+The caller passes:
+
+```yaml
+base-ref: ${{ github.event.pull_request.base.sha }}
+head-sha: ${{ github.event.pull_request.head.sha }}
+test-command: python -m pytest
+```
+
+## Activation is not performed by this directory
+
+Activating a trusted workflow is a separate reviewed change:
+
+- copy `base-ref.yml` into the harness `.github/workflows/` (this changes the
+  workflow digest and pins and is C0-critical in this repository);
+- publish and audit the pinned harness commit;
+- copy the caller into PPTForge and replace the placeholder SHA;
+- decide whether the status is advisory or required in the ruleset.
+
+Until all of those steps happen, this directory is a template only. No branch
+protection, check run, or merge behavior changes.

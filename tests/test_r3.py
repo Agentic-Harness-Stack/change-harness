@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,6 +73,13 @@ HIDDEN = {
     "ref": "b" * 40,
     "test_ids": ["test_r3_alpha"],
 }
+VERIFICATION = {
+    "schema": "change-harness/verification-provider/v0.1",
+    "provider": "base-ref",
+    "command": "python -m pytest",
+    "workflow": ".github/workflows/base-ref.yml",
+    "hidden_suite": "disabled",
+}
 
 
 def write(path: Path, text: str) -> None:
@@ -108,6 +116,30 @@ class R3PreflightTests(unittest.TestCase):
         write(root / "root" / "trustees.public.pem", "public")
         return root
 
+    def write_verification(self, root: Path, **overrides: object) -> None:
+        document = dict(VERIFICATION)
+        document.update(overrides)
+        write(root / "root" / "verification.json", json.dumps(document))
+
+    def preflight(self, root: Path) -> dict:
+        state = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        repo_id = protection.repo_key(root, "acme/app")
+        write(
+            state / "repos" / repo_id / "canary.json",
+            json.dumps(
+                {
+                    "positive": {"status": "pass"},
+                    "negative": {"status": "pass"},
+                }
+            ),
+        )
+        with mock.patch.dict(os.environ, {"CHANGE_HARNESS_STATE": str(state)}):
+            return r3.preflight(root, "acme/app")
+
+    def checks(self, document: dict) -> dict[str, dict]:
+        return {str(item["id"]): item for item in document["checks"]}
+
     def test_missing_config_blocks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             document = r3.preflight(Path(tmp), "acme/app")
@@ -131,6 +163,143 @@ class R3PreflightTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CHANGE_HARNESS_STATE": str(state)}):
             document = r3.preflight(root, "acme/app")
         self.assertTrue(document["ready"], document["blockers"])
+
+    def test_base_ref_provider_without_hidden_suite_is_ready(self) -> None:
+        root = self.make_root()
+        (root / "root" / "hidden-tests.json").unlink()
+        (root / r3.HIDDEN_EVIDENCE_FILE).unlink()
+        self.write_verification(root)
+
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertTrue(document["ready"], document["blockers"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "skip")
+        self.assertNotIn("hidden_evidence", checks)
+        self.assertNotIn(
+            "hidden_tests", [item["id"] for item in document["blockers"]]
+        )
+
+    def test_base_ref_provider_with_hidden_binding_keeps_evidence_rules(self) -> None:
+        root = self.make_root()
+        self.write_verification(root)
+
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertTrue(document["ready"], document["blockers"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "pass")
+
+        (root / r3.HIDDEN_EVIDENCE_FILE).unlink()
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "fail")
+
+    def test_hidden_tests_provider_requires_binding_and_evidence(self) -> None:
+        root = self.make_root()
+        (root / "root" / "hidden-tests.json").unlink()
+        (root / r3.HIDDEN_EVIDENCE_FILE).unlink()
+        self.write_verification(root, provider="hidden-tests")
+
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "fail")
+
+    def test_hidden_tests_provider_requires_evidence_with_binding(self) -> None:
+        root = self.make_root()
+        (root / r3.HIDDEN_EVIDENCE_FILE).unlink()
+        self.write_verification(root, provider="hidden-tests")
+
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "fail")
+
+    def test_hidden_tests_provider_with_evidence_is_ready(self) -> None:
+        root = self.make_root()
+        self.write_verification(root, provider="hidden-tests")
+
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertTrue(document["ready"], document["blockers"])
+        self.assertEqual(checks["verification"]["status"], "pass")
+        self.assertEqual(checks["hidden_tests"]["status"], "pass")
+        self.assertEqual(checks["hidden_evidence"]["status"], "pass")
+
+    def test_absent_verification_keeps_hidden_tests_required(self) -> None:
+        root = self.make_root()
+        (root / "root" / "hidden-tests.json").unlink()
+        (root / r3.HIDDEN_EVIDENCE_FILE).unlink()
+
+        document = self.preflight(root)
+        checks = self.checks(document)
+
+        self.assertFalse(document["ready"])
+        self.assertNotIn("verification", checks)
+        self.assertEqual(checks["hidden_tests"]["status"], "fail")
+
+    def test_invalid_verification_documents_block(self) -> None:
+        cases = (
+            ({"provider": "cloud"}, "provider"),
+            ({"schema": "change-harness/verification-provider/v9"}, "schema"),
+            ({"command": "REPLACE_WITH pytest"}, "placeholder"),
+            ({"workflow": "   "}, "workflow"),
+            ({"hidden_suite": "maybe"}, "hidden_suite"),
+        )
+        for overrides, expected in cases:
+            with self.subTest(overrides=overrides):
+                root = self.make_root()
+                self.write_verification(root, **overrides)
+
+                document = self.preflight(root)
+                checks = self.checks(document)
+
+                self.assertFalse(document["ready"])
+                self.assertEqual(checks["verification"]["status"], "fail")
+                self.assertIn(expected, checks["verification"]["detail"])
+                self.assertIn(
+                    "verification",
+                    [item["id"] for item in document["blockers"]],
+                )
+
+    def test_verification_details_do_not_echo_paths_or_secrets(self) -> None:
+        root = self.make_root()
+        secret = "ghp_" + "a" * 36
+        write(
+            root / "root" / "verification.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/verification-provider/v9",
+                    "provider": secret,
+                    "command": str(root / "private-command"),
+                    "workflow": "/home/alice/.ssh/base-ref.yml",
+                    "hidden_suite": "maybe",
+                }
+            ),
+        )
+
+        document = self.preflight(root)
+        rendered = json.dumps(document, sort_keys=True)
+        check = self.checks(document)["verification"]
+
+        self.assertEqual(check["status"], "fail")
+        self.assertFalse(document["ready"])
+        self.assertNotIn(str(root), rendered)
+        self.assertNotIn(secret, rendered)
+        self.assertNotIn("/home/alice", rendered)
 
     def test_hidden_test_binding_requires_an_immutable_commit(self) -> None:
         root = self.make_root()
