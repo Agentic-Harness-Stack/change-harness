@@ -137,11 +137,13 @@ def c0_errors(
     key_id: str | None = KEY_ID,
     paths: list[str] | None = None,
     now: datetime = NOW,
+    bindings: dict | None = None,
 ) -> list[str]:
     return verify_documents(
         bundle,
         permit,
         now=now,
+        live_bindings=bindings,
         root_approval=document,
         root_approval_bundle=envelope,
         root_cosign_verifier=verifier,
@@ -234,6 +236,17 @@ class C0ApprovalTests(unittest.TestCase):
         errors = c0_errors(bundle, permit, document, envelope, epoch=2)
         self.assertIn(C0_APPROVAL_ERROR, errors)
         self.assertTrue(any("epoch" in item for item in errors), errors)
+
+    def test_revoked_root_key_rejects_c0_approval(self) -> None:
+        bundle, permit, document, envelope = make_c0_case()
+        bindings = {
+            "epoch": permit["epoch"],
+            "revocation_digest": permit["revocation_digest"],
+            "gate_digest": permit["gate_digest"],
+            "revoked_key_ids": (KEY_ID,),
+        }
+        errors = c0_errors(bundle, permit, document, envelope, bindings=bindings)
+        self.assertTrue(any("revoked" in item for item in errors), errors)
 
     def test_c0_approval_expired_fails(self) -> None:
         bundle, permit, document, envelope = make_c0_case()

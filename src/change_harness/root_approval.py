@@ -467,6 +467,7 @@ def approval_errors(
     changed_paths: list[str] | None = None,
     artifact_pr: str | int | None = None,
     expected_pr: str | int | None = None,
+    revoked_key_ids: Any = (),
 ) -> list[str]:
     """Every reason this approval does not authorize ``target``.
 
@@ -494,6 +495,8 @@ def approval_errors(
 
     if document.get("root_key_id") != root_key_id:
         errors.append("root-approval root_key_id is not the trusted root key")
+    if document.get("root_key_id") in set(revoked_key_ids):
+        errors.append("root-approval root_key_id is revoked")
     if document.get("epoch") != epoch:
         errors.append("root-approval epoch does not match the live revocation epoch")
 

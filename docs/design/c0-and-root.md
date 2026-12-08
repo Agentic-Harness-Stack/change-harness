@@ -76,9 +76,15 @@ The gate verifies:
 - `c0_paths_digest` matches the base-tree C0 list;
 - `result_tree_sha` matches the candidate tree;
 - `policy_digest` matches the policy in force;
-- `epoch` matches current revocation epoch;
+- `epoch` matches `root/gates.lock` (single authority; `root/revocations.json`
+  carries the same counter as metadata);
+- `root_key_id` is not listed in `root/revocations.json` (`revoked[]`);
 - TTL is valid;
 - nonce is unused.
+
+Permit verification with `--ledger-dir` also rejects a permit or live anchor
+whose epoch is below the highest epoch recorded by a consumed permit. That is
+the monotonic floor: rolling the anchors back cannot revive an older permit.
 
 If any check fails, C0 is denied.
 

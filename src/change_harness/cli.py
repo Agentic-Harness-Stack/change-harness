@@ -79,6 +79,12 @@ def _verify_signature(
     return False, [f"{label} signature verification failed: {result.detail}"]
 
 
+def _ledger_epoch_floor(ledger_dir: Path | None) -> int | None:
+    if ledger_dir is None:
+        return None
+    return LocalLedger(ledger_dir).max_epoch()
+
+
 _SCRIPT_MODULES: dict[str, ModuleType] = {}
 _REPOSITORY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 # verify-profile defaults: the file bootstrap writes and a report beside it.
@@ -2532,11 +2538,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         bundle_bytes, bundle = _read(args.bundle)
         permit_bytes, permit = _read(args.permit)
         bindings, binding_errors = _live_trust_bindings(args)
+        try:
+            ledger_floor = _ledger_epoch_floor(args.ledger_dir)
+        except ValueError as exc:
+            print(json.dumps({"ok": False, "errors": [str(exc)]}, indent=2))
+            return 1
         errors = verify_documents(
             bundle,
             permit,
             live_bindings=bindings,
             expected_workflow_path=args.expected_workflow_path,
+            epoch_floor=ledger_floor,
             **_root_approval_inputs(args, permit),
         )
         errors.extend(binding_errors)
@@ -2585,11 +2597,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         bundle_bytes, bundle = _read(args.bundle)
         permit_bytes, permit = _read(args.permit)
         bindings, binding_errors = _live_trust_bindings(args)
+        try:
+            ledger_floor = _ledger_epoch_floor(args.ledger_dir)
+        except ValueError as exc:
+            print(json.dumps({"ok": False, "state": "REFUSED", "errors": [str(exc)]}, indent=2, sort_keys=True))
+            return 1
         errors = verify_documents(
             bundle,
             permit,
             live_bindings=bindings,
             expected_workflow_path=args.expected_workflow_path,
+            epoch_floor=ledger_floor,
             **_root_approval_inputs(args, permit),
         )
         errors.extend(binding_errors)
