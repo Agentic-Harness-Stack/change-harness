@@ -75,21 +75,83 @@ class RootCustodyCliCase(unittest.TestCase):
         )
 
     def sign_doc(self, *extra: str) -> tuple[int, str, str]:
-        return self.run_cli(
-            [
-                "root",
-                "sign-doc",
-                "--store",
-                "file",
-                "--path",
-                str(self.key_path),
-                "--passphrase-env",
-                PASSPHRASE_ENV,
-                "--document",
-                str(self.document),
-                *extra,
-            ]
-        )
+        # ADR 0006: sign-doc is an interactive ceremony. A real terminal is
+        # simulated with a yes on stdin plus isatty() forced True; a test that
+        # wants the refusal path overrides isatty instead.
+        with mock.patch.object(sys.stdin, "isatty", return_value=True), mock.patch.object(
+            sys.stdin, "readline", return_value="y\n"
+        ):
+            return self.run_cli(
+                [
+                    "root",
+                    "sign-doc",
+                    "--store",
+                    "file",
+                    "--path",
+                    str(self.key_path),
+                    "--passphrase-env",
+                    PASSPHRASE_ENV,
+                    "--document",
+                    str(self.document),
+                    *extra,
+                ]
+            )
+
+    def test_sign_doc_refuses_without_a_terminal(self) -> None:
+        # Non-interactive callers (agents, scripts with the env var exported)
+        # must not be able to mint a root signature: the human gate is the
+        # decision, not the passphrase presence.
+        with mock.patch.object(sys.stdin, "isatty", return_value=False):
+            code, out, err = self.run_cli(
+                [
+                    "root",
+                    "sign-doc",
+                    "--store",
+                    "file",
+                    "--path",
+                    str(self.key_path),
+                    "--passphrase-env",
+                    PASSPHRASE_ENV,
+                    "--document",
+                    str(self.document),
+                ]
+            )
+        self.assertEqual(code, 3)  # VERDICT_UNAVAILABLE, same code as `root sign`
+        self.assertIn("not a terminal", err)
+        self.assertEqual(out, "")
+        self.assertNotIn(PASSPHRASE, err)
+
+    def test_sign_doc_refuses_when_the_answer_is_not_yes(self) -> None:
+        # The prompt is [y/N]: a bare newline and an explicit n must both stop.
+        # Asking for consent and then signing anyway would be a gate in name only.
+        for answer in ("n\n", "\n", "no\n"):
+            with self.subTest(answer=answer):
+                out_path = self.root / "sig-should-not-exist.json"
+                with mock.patch.object(
+                    sys.stdin, "isatty", return_value=True
+                ), mock.patch.object(sys.stdin, "readline", return_value=answer):
+                    code, out, err = self.run_cli(
+                        [
+                            "root",
+                            "sign-doc",
+                            "--store",
+                            "file",
+                            "--path",
+                            str(self.key_path),
+                            "--passphrase-env",
+                            PASSPHRASE_ENV,
+                            "--document",
+                            str(self.document),
+                            "--out",
+                            str(out_path),
+                        ]
+                    )
+                self.assertEqual(code, 3)
+                self.assertIn("no confirmation", err)
+                # stdout holds only the prompt: no signature, digest or key.
+                for field in ("signature", "digest", "public_key", "fingerprint"):
+                    self.assertNotIn(field, out)
+                self.assertFalse(out_path.exists())
 
     def verify_doc(
         self, public_key: str, signature: Path, *extra: str
@@ -243,17 +305,20 @@ class KeychainCliTests(RootCustodyCliCase):
             public_key = json.loads(out)["public_key"]
 
             signature_path = self.root / "sig.json"
-            code, out, err = self.run_cli(
-                [
-                    "root",
-                    "sign-doc",
-                    *store,
-                    "--document",
-                    str(self.document),
-                    "--out",
-                    str(signature_path),
-                ]
-            )
+            with mock.patch.object(
+                sys.stdin, "isatty", return_value=True
+            ), mock.patch.object(sys.stdin, "readline", return_value="y\n"):
+                code, out, err = self.run_cli(
+                    [
+                        "root",
+                        "sign-doc",
+                        *store,
+                        "--document",
+                        str(self.document),
+                        "--out",
+                        str(signature_path),
+                    ]
+                )
             self.assertEqual(code, 0, err)
             self.assertEqual(json.loads(out)["public_key"], public_key)
 
