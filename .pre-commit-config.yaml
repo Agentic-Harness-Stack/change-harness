@@ -1,20 +1,28 @@
 # change-harness local pre-commit hooks (issue #320).
 #
 # All hooks use `language: system` so `pre-commit install` works offline and
-# never fetches an unrelated hook environment.
-#
-# Not wired up yet:
-#   * mypy - currently reports 48 known diagnostics (see mypy.ini); enable the
-#     hook once the ratchet reaches zero.
-#   * the UTF-8 BOM guard from PR #327 - that PR introduces
-#     tools/check_encoding.py. This branch stays independently mergeable, so
-#     its hook is added in a follow-up once both PRs have landed.
+# never fetches an unrelated hook environment. Install the checked tooling with
+# `python -m pip install -e ".[test]"` (ruff/mypy are pinned there).
 repos:
   - repo: local
     hooks:
       - id: ruff-check
         name: ruff check (src/)
         entry: ruff check --config ruff.toml src/change_harness
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: mypy
+        name: mypy (src/)
+        entry: mypy --config-file mypy.ini
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: encoding
+        name: encoding baseline (UTF-8/BOM)
+        entry: python3 tools/check_encoding.py --root .
         language: system
         pass_filenames: false
         always_run: true
