@@ -4,6 +4,12 @@ The adapter is offline and deterministic.  It parses Gerrit stream-event or
 hook ``patchset-created`` data into
 :class:`~change_harness.host_contract.HostEvent` and builds a review input that
 sets the ``Verified`` label.  It never calls Gerrit and never submits a change.
+
+Authenticity boundary: Gerrit provides no webhook HMAC or shared-token header
+for this adapter.  It validates event shape, not origin.  The control plane
+must feed it only data received through an authenticated, access-controlled
+channel (a Gerrit SSH ``stream-events`` session or a trusted hook runner) and
+must not expose this parser directly to untrusted HTTP input.
 """
 
 from __future__ import annotations
@@ -45,10 +51,12 @@ class GerritHostAdapter:
     def __init__(
         self,
         *,
-        expected_project: str | None = None,
+        expected_project: str,
         label: str = VERIFIED_LABEL,
     ) -> None:
-        self._expected_project = _optional_repository(expected_project)
+        self._expected_project = _repository_name(
+            expected_project, "expected_project"
+        )
         self._label = _label_name(label)
 
     def parse_event(
@@ -70,10 +78,7 @@ class GerritHostAdapter:
         change = _object(payload.get("change"), "change")
         patch_set = _object(payload.get("patchSet"), "patchSet")
         repository = _repository_name(change.get("project"), "change.project")
-        if (
-            self._expected_project is not None
-            and repository != self._expected_project
-        ):
+        if repository != self._expected_project:
             raise GerritWebhookError(
                 "change.project does not match the configured expected project"
             )
@@ -110,10 +115,14 @@ def parse_event(
     headers: Mapping[str, str] | None,
     body: bytes | str | Mapping[str, Any],
     *,
-    expected_project: str | None = None,
+    expected_project: str,
     label: str = VERIFIED_LABEL,
 ) -> HostEvent:
-    """Parse one Gerrit patchset event with a fresh adapter."""
+    """Parse one Gerrit patchset event with a fresh adapter.
+
+    The caller is responsible for delivering only authenticated Gerrit stream
+    or hook data; this adapter does not verify event origin.
+    """
 
     return GerritHostAdapter(
         expected_project=expected_project, label=label
@@ -213,12 +222,6 @@ def _repository_name(value: object, name: str) -> str:
             f"{name} must be a URL-safe repository path"
         )
     return text
-
-
-def _optional_repository(value: object) -> str | None:
-    if value is None:
-        return None
-    return _repository_name(value, "expected_project")
 
 
 def _label_name(value: object) -> str:

@@ -14,14 +14,19 @@ from unittest import mock
 from change_harness import r3_provision
 from change_harness.review_policy import SCHEMA as REVIEW_POLICY_SCHEMA
 from change_harness.r3_provision import (
+    DEFAULT_VERIFICATION,
     KIT_SCHEMA,
     REVIEW_POLICY_FILE,
     SEAT_REGISTRY_FILE,
     STANDING_GRANT_FILE,
+    VERIFICATION_FILE,
+    VERIFICATION_SCHEMA,
     R3ProvisionError,
     build_kit,
+    build_verification_provider,
     preview_kit,
     validate_kit,
+    validate_verification_provider,
     write_kit,
 )
 from change_harness.r3_seats import (
@@ -49,7 +54,19 @@ FORBIDDEN_PATHS = [
     "spec/**",
     "policies/**",
 ]
-EXPECTED_FILES = {REVIEW_POLICY_FILE, SEAT_REGISTRY_FILE, STANDING_GRANT_FILE}
+EXPECTED_FILES = {
+    REVIEW_POLICY_FILE,
+    SEAT_REGISTRY_FILE,
+    STANDING_GRANT_FILE,
+    VERIFICATION_FILE,
+}
+BASE_REF_VERIFICATION = {
+    "schema": VERIFICATION_SCHEMA,
+    "provider": "base-ref",
+    "command": "python -m pytest",
+    "workflow": ".github/workflows/base-ref.yml",
+    "hidden_suite": "disabled",
+}
 
 
 def make_binding(seat: str, index: int, **overrides: Any) -> dict[str, Any]:
@@ -117,6 +134,9 @@ class KitBuildTests(unittest.TestCase):
         self.assertEqual(grant["required_seats"], sorted(SEATS))
         self.assertEqual(grant["grant_id"], "r3-candidate-example")
 
+        self.assertEqual(kit["verification"], BASE_REF_VERIFICATION)
+        self.assertEqual(kit["verification"], DEFAULT_VERIFICATION)
+
         text = json.dumps(kit)
         self.assertNotIn('"signature"', text)
         self.assertNotIn("PRIVATE KEY", text.upper())
@@ -139,6 +159,101 @@ class KitBuildTests(unittest.TestCase):
         self.assertEqual(
             json.dumps(first, sort_keys=True), json.dumps(second, sort_keys=True)
         )
+        self.assertEqual(first["verification"], second["verification"])
+
+    def test_verification_defaults_to_base_ref(self) -> None:
+        kit = make_kit()
+
+        self.assertEqual(
+            kit["verification"],
+            {
+                "schema": "change-harness/verification-provider/v0.1",
+                "provider": "base-ref",
+                "command": "python -m pytest",
+                "workflow": ".github/workflows/base-ref.yml",
+                "hidden_suite": "disabled",
+            },
+        )
+        self.assertIsNone(validate_verification_provider(kit["verification"]))
+        self.assertEqual(build_verification_provider(), kit["verification"])
+
+    def test_verification_overrides_are_merged_over_defaults(self) -> None:
+        kit = make_kit(verification={"hidden_suite": "enabled"})
+
+        self.assertEqual(kit["verification"]["provider"], "base-ref")
+        self.assertEqual(kit["verification"]["hidden_suite"], "enabled")
+        self.assertEqual(
+            kit["verification"]["command"], "python -m pytest"
+        )
+        self.assertEqual(
+            kit["verification"]["workflow"], ".github/workflows/base-ref.yml"
+        )
+
+    def test_hidden_tests_verification_provider_is_accepted(self) -> None:
+        kit = make_kit(
+            verification={
+                "provider": "hidden-tests",
+                "command": "python -m pytest tests/",
+                "workflow": ".github/workflows/hidden-tests.yml",
+                "hidden_suite": "enabled",
+            }
+        )
+
+        self.assertEqual(kit["verification"]["provider"], "hidden-tests")
+        self.assertEqual(kit["verification"]["hidden_suite"], "enabled")
+        self.assertIsNone(validate_kit(kit))
+
+        minimal = make_kit(verification={"provider": "hidden-tests"})
+        self.assertEqual(minimal["verification"]["provider"], "hidden-tests")
+        self.assertEqual(minimal["verification"]["command"], "python -m pytest")
+
+    def test_invalid_verification_providers_and_fields_are_rejected(self) -> None:
+        cases: tuple[dict[str, Any], ...] = (
+            {"provider": "other"},
+            {"provider": None},
+            {"schema": "change-harness/verification-provider/v9"},
+            {"command": ""},
+            {"command": "   "},
+            {"workflow": ""},
+            {"workflow": "\t"},
+            {"hidden_suite": "maybe"},
+            {"hidden_suite": None},
+        )
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(R3ProvisionError):
+                    make_kit(verification=overrides)
+
+        kit = make_kit()
+        kit["verification"]["provider"] = "other"
+        with self.assertRaises(R3ProvisionError) as error:
+            validate_kit(kit)
+        self.assertIn("base-ref or hidden-tests", str(error.exception))
+
+        with self.assertRaises(R3ProvisionError):
+            build_verification_provider({"unknown": "value"})
+        with self.assertRaises(R3ProvisionError):
+            build_verification_provider(["not", "a", "mapping"])
+
+    def test_verification_rejects_placeholders_secrets_and_absolute_paths(
+        self,
+    ) -> None:
+        cases = (
+            ("command", "python -m pytest REPLACE_WITH_COMMAND"),
+            ("command", "ghp_" + "a" * 36),
+            ("workflow", "-----BEGIN PRIVATE KEY-----"),
+            ("command", "/usr/bin/python -m pytest"),
+            ("command", "python --root=/tmp/tests"),
+            ("workflow", "/tmp/base-ref.yml"),
+            ("workflow", "C:\\workflows\\base-ref.yml"),
+            ("workflow", "../workflows/base-ref.yml"),
+        )
+        for field, value in cases:
+            with self.subTest(field=field, value=value):
+                with self.assertRaises(R3ProvisionError):
+                    build_verification_provider({field: value})
+                with self.assertRaises(R3ProvisionError):
+                    make_kit(verification={field: value})
 
     def test_duplicate_seat_and_key_are_rejected_with_clear_errors(self) -> None:
         duplicate_seat = make_roster()
@@ -221,6 +336,7 @@ class KitBuildTests(unittest.TestCase):
             ("private_keys", None),
             ("private_keys", True),
             ("repo", None),
+            ("verification", None),
         )
         for key, value in cases:
             with self.subTest(key=key, value=value):
@@ -346,7 +462,9 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(
             {item["path"] for item in preview["files"]}, EXPECTED_FILES
         )
+        self.assertEqual(len(preview["files"]), 4)
         self.assertEqual(set(preview["writes"]), EXPECTED_FILES)
+        self.assertEqual(len(preview["writes"]), 4)
         self.assertEqual(set(preview["digests"]), EXPECTED_FILES)
         self.assertEqual(preview["digest"], "sha256:" + preview["sha256"])
         self.assertTrue(preview["unsigned"])
@@ -364,6 +482,10 @@ class PreviewTests(unittest.TestCase):
                 json.dumps(json.loads(text), indent=2, sort_keys=True) + "\n",
                 relative,
             )
+        self.assertEqual(
+            json.loads(first["writes"][VERIFICATION_FILE]),
+            BASE_REF_VERIFICATION,
+        )
 
 
 class WriteTests(unittest.TestCase):
@@ -379,7 +501,7 @@ class WriteTests(unittest.TestCase):
         self.assertIn("confirm", str(error.exception))
         self.assertEqual(list(root.iterdir()), [])
 
-    def test_confirm_writes_exactly_three_files(self) -> None:
+    def test_confirm_writes_exactly_four_files(self) -> None:
         root = self.make_root()
         kit = make_kit()
         preview = preview_kit(root, kit)
@@ -392,6 +514,8 @@ class WriteTests(unittest.TestCase):
         }
         self.assertEqual(actual, EXPECTED_FILES)
         self.assertEqual(set(result["written"]), EXPECTED_FILES)
+        self.assertEqual(len(result["written"]), 4)
+        self.assertEqual(len(result["digests"]), 4)
         self.assertEqual(result["digest"], preview["digest"])
         for relative in EXPECTED_FILES:
             self.assertEqual(
@@ -409,6 +533,10 @@ class WriteTests(unittest.TestCase):
         self.assertEqual(
             json.loads((root / STANDING_GRANT_FILE).read_text(encoding="utf-8")),
             kit["standing_grant"],
+        )
+        self.assertEqual(
+            json.loads((root / VERIFICATION_FILE).read_text(encoding="utf-8")),
+            BASE_REF_VERIFICATION,
         )
 
     def test_existing_non_empty_file_is_refused_without_force(self) -> None:
@@ -510,16 +638,28 @@ class WriteTests(unittest.TestCase):
     def test_writes_candidate_policy_not_live_policy(self) -> None:
         root = self.make_root()
         live = root / "root" / "review-policy.json"
+        live_verification = root / "root" / "verification.json"
         live.parent.mkdir(parents=True)
         live.write_text("live policy\n", encoding="utf-8")
+        live_verification.write_text("live verification\n", encoding="utf-8")
 
         result = write_kit(root, make_kit(), confirm=True)
 
         self.assertEqual(REVIEW_POLICY_FILE, "root/review-policy.candidate.json")
+        self.assertEqual(
+            VERIFICATION_FILE, "root/verification.candidate.json"
+        )
         self.assertIn(REVIEW_POLICY_FILE, result["written"])
+        self.assertIn(VERIFICATION_FILE, result["written"])
         self.assertNotIn("root/review-policy.json", result["written"])
+        self.assertNotIn("root/verification.json", result["written"])
         self.assertTrue((root / REVIEW_POLICY_FILE).is_file())
+        self.assertTrue((root / VERIFICATION_FILE).is_file())
         self.assertEqual(live.read_text(encoding="utf-8"), "live policy\n")
+        self.assertEqual(
+            live_verification.read_text(encoding="utf-8"),
+            "live verification\n",
+        )
 
     def test_mid_write_oserror_rolls_back_and_preserves_originals(self) -> None:
         root = self.make_root()
@@ -527,6 +667,7 @@ class WriteTests(unittest.TestCase):
             root / REVIEW_POLICY_FILE,
             root / SEAT_REGISTRY_FILE,
             root / STANDING_GRANT_FILE,
+            root / VERIFICATION_FILE,
         ]
         originals = {
             targets[0]: "original policy\n",
@@ -537,7 +678,7 @@ class WriteTests(unittest.TestCase):
             target.write_text(text, encoding="utf-8")
 
         real_replace = os.replace
-        failing_target = targets[1]
+        failing_target = targets[3]
 
         def flaky_replace(source: object, destination: object) -> None:
             if Path(destination) == failing_target:
@@ -553,6 +694,7 @@ class WriteTests(unittest.TestCase):
         for target, text in originals.items():
             self.assertEqual(target.read_text(encoding="utf-8"), text)
         self.assertFalse(targets[2].exists())
+        self.assertFalse(targets[3].exists())
         actual = {
             path.relative_to(root).as_posix()
             for path in root.rglob("*")

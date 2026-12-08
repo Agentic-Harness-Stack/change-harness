@@ -150,6 +150,10 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/protection.py",
     "src/change_harness/r3_seats.py",
     "src/change_harness/review_policy.py",
+    "services/control-plane/pyproject.toml",
+    "services/control-plane/README.md",
+    "services/control-plane/Dockerfile",
+    "adapters/github/README.md",
     "services/control-plane/control_plane/hosts/webhook.py",
     "services/control-plane/control_plane/hosts/gitlab.py",
     "services/control-plane/control_plane/hosts/github.py",
@@ -323,6 +327,8 @@ GATE_SCRIPT_PATTERNS = (
     *GATE_TOOL_SCRIPT_PATTERNS,
     "gate/*",
     "gate/**/*",
+    "services/**/*",
+    "adapters/**/*",
     # Policy material is a pin set, not a broad R2 tier. A new policy file must
     # be pinned in GATE_SCRIPT_FILES or explicitly allowlisted; otherwise it
     # would change the classifier without moving root/gates.lock.

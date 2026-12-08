@@ -83,15 +83,21 @@ def pull_request_payload() -> dict[str, object]:
 
 
 def merge_group_payload(
-    head_ref: str = "refs/heads/gh-readonly-queue/main/pr-7",
+    head_ref: str = (
+        f"refs/heads/gh-readonly-queue/main/pr-7-{HEAD}"
+    ),
+    base_ref: str | None = "refs/heads/main",
 ) -> dict[str, object]:
+    group: dict[str, object] = {
+        "head_ref": head_ref,
+        "base_sha": BASE,
+        "head_sha": HEAD,
+    }
+    if base_ref is not None:
+        group["base_ref"] = base_ref
     return {
         "action": "checks_requested",
-        "merge_group": {
-            "head_ref": head_ref,
-            "base_sha": BASE,
-            "head_sha": HEAD,
-        },
+        "merge_group": group,
         "repository": {"full_name": REPO},
         "sender": {"login": "queue[bot]"},
     }
@@ -287,15 +293,44 @@ class GitHubWebhookTests(unittest.TestCase):
         self.assertEqual(event.labels, ())
         self.assertEqual(event.raw_digest, body_digest(body))
 
-        non_pr = json_body(
-            merge_group_payload("refs/heads/gh-readonly-queue/main/batch-1")
+        nested = json_body(
+            merge_group_payload(
+                (
+                    "refs/heads/gh-readonly-queue/release/1.0/"
+                    f"pr-7-{HEAD}"
+                ),
+                base_ref="refs/heads/release/1.0",
+            )
         )
         event = self.adapter.parse_event(
-            github_headers(non_pr, event="merge_group"), non_pr
+            github_headers(nested, event="merge_group"), nested
         )
-        self.assertEqual(
-            event.change_id, "refs/heads/gh-readonly-queue/main/batch-1"
+        self.assertEqual(event.change_id, "7")
+
+    def test_rejects_malformed_merge_group_refs(self) -> None:
+        head_refs = (
+            "refs/heads/gh-readonly-queue/main/batch-1",
+            "refs/heads/gh-readonly-queue/main/pr-7-nothex",
+            "refs/heads/gh-readonly-queue/main/pr-0-" + HEAD,
+            "refs/heads/gh-readonly-queue/../main/pr-7-" + HEAD,
+            "refs/heads/gh-readonly-queue//pr-7-" + HEAD,
         )
+        for head_ref in head_refs:
+            body = json_body(merge_group_payload(head_ref))
+            with self.subTest(head_ref=head_ref):
+                with self.assertRaises(github.GitHubWebhookError):
+                    self.adapter.parse_event(
+                        github_headers(body, event="merge_group"), body
+                    )
+
+    def test_rejects_mismatched_merge_group_base_ref(self) -> None:
+        body = json_body(
+            merge_group_payload(base_ref="refs/heads/other")
+        )
+        with self.assertRaises(github.GitHubWebhookError):
+            self.adapter.parse_event(
+                github_headers(body, event="merge_group"), body
+            )
 
     def test_builds_deterministic_check_run_payloads(self) -> None:
         event = make_event()
@@ -333,7 +368,7 @@ class GitHubWebhookTests(unittest.TestCase):
 
         conclusions = {
             "fail": "failure",
-            "unknown": "neutral",
+            "unknown": "action_required",
         }
         for verdict, conclusion in conclusions.items():
             with self.subTest(verdict=verdict):
@@ -341,6 +376,13 @@ class GitHubWebhookTests(unittest.TestCase):
                     event, Decision(verdict=verdict, risk="C0")
                 )
                 self.assertEqual(payload["conclusion"], conclusion)
+        unknown = self.adapter.build_check_run(
+            event, Decision(verdict="unknown", risk="C0")
+        )
+        self.assertNotIn(
+            unknown["conclusion"],
+            {"success", "neutral", "skipped"},
+        )
 
     def test_rejects_wrong_provider_for_check_run(self) -> None:
         with self.assertRaises(github.GitHubWebhookError):
@@ -706,6 +748,99 @@ class GerritWebhookTests(unittest.TestCase):
             sort_keys=True,
         )
         self.assertNotIn("/home/alice/private", rendered)
+
+
+class RequiredBindingTests(unittest.TestCase):
+    def test_github_repository_binding_is_required(self) -> None:
+        with self.assertRaises(TypeError):
+            github.GitHubHostAdapter(SECRET)  # type: ignore[call-arg]
+        with self.assertRaises(github.GitHubWebhookError):
+            github.GitHubHostAdapter(
+                SECRET, expected_repo=None  # type: ignore[arg-type]
+            )
+
+    def test_gitlab_project_binding_is_required(self) -> None:
+        with self.assertRaises(TypeError):
+            gitlab.GitLabHostAdapter(TOKEN)  # type: ignore[call-arg]
+        with self.assertRaises(gitlab.GitLabWebhookError):
+            gitlab.GitLabHostAdapter(
+                TOKEN, expected_project=None  # type: ignore[arg-type]
+            )
+
+    def test_gerrit_project_binding_is_required(self) -> None:
+        with self.assertRaises(TypeError):
+            gerrit.GerritHostAdapter()  # type: ignore[call-arg]
+        with self.assertRaises(gerrit.GerritWebhookError):
+            gerrit.GerritHostAdapter(
+                expected_project=None  # type: ignore[arg-type]
+            )
+
+    def test_module_parse_event_requires_binding(self) -> None:
+        body = json_body(pull_request_payload())
+        with self.assertRaises(TypeError):
+            github.parse_event(  # type: ignore[call-arg]
+                github_headers(body), body, SECRET
+            )
+
+
+class MergeGroupRefTests(unittest.TestCase):
+    def _load_script(self) -> object:
+        path = ROOT / "scripts" / "merge_group_check.py"
+        spec = importlib.util.spec_from_file_location(
+            "merge_group_check_under_test", path
+        )
+        if spec is None or spec.loader is None:
+            raise AssertionError("cannot load merge_group_check.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.modules.pop(spec.name, None)
+        return module
+
+    def _document(self, head_ref: str) -> dict[str, object]:
+        return {
+            "repository": {"full_name": REPO},
+            "merge_group": {
+                "head_ref": head_ref,
+                "base_ref": "refs/heads/main",
+                "base_sha": BASE,
+                "head_sha": HEAD,
+            },
+        }
+
+    def test_script_accepts_real_and_nested_queue_refs(self) -> None:
+        script = self._load_script()
+        group = script.parse_event(
+            self._document(
+                f"refs/heads/gh-readonly-queue/main/pr-7-{HEAD}"
+            )
+        )
+        self.assertEqual(group.pr, 7)
+        self.assertEqual(group.base_branch, "main")
+
+        nested = self._document(
+            (
+                "refs/heads/gh-readonly-queue/release/1.0/"
+                f"pr-7-{HEAD}"
+            )
+        )
+        nested["merge_group"]["base_ref"] = "refs/heads/release/1.0"  # type: ignore[index]
+        group = script.parse_event(nested)
+        self.assertEqual(group.pr, 7)
+        self.assertEqual(group.base_branch, "release/1.0")
+
+    def test_script_rejects_malformed_queue_refs(self) -> None:
+        script = self._load_script()
+        for head_ref in (
+            "refs/heads/gh-readonly-queue/main/batch-1",
+            "refs/heads/gh-readonly-queue/main/pr-7-nothex",
+            "refs/heads/gh-readonly-queue/../main/pr-7-" + HEAD,
+        ):
+            with self.subTest(head_ref=head_ref):
+                with self.assertRaises(script.MergeGroupError):
+                    script.parse_event(self._document(head_ref))
 
 
 class WebhookPrimitiveTests(unittest.TestCase):

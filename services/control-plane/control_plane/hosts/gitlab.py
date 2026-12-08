@@ -55,10 +55,12 @@ class GitLabHostAdapter:
         self,
         webhook_token: str | bytes,
         *,
-        expected_project: str | None = None,
+        expected_project: str,
     ) -> None:
         self._token = secret_bytes(webhook_token, "GitLab webhook token")
-        self._expected_project = _optional_repository(expected_project)
+        self._expected_project = _repository_name(
+            expected_project, "expected_project"
+        )
 
     def verify(self, token: str) -> None:
         verify_gitlab_token(self._token, token)
@@ -101,10 +103,7 @@ class GitLabHostAdapter:
         repository = _repository_name(
             project.get("path_with_namespace"), "project.path_with_namespace"
         )
-        if (
-            self._expected_project is not None
-            and repository.casefold() != self._expected_project.casefold()
-        ):
+        if repository.casefold() != self._expected_project.casefold():
             raise GitLabWebhookError(
                 "project does not match the configured expected project"
             )
@@ -139,7 +138,7 @@ def parse_event(
     body: bytes,
     token: str | bytes,
     *,
-    expected_project: str | None = None,
+    expected_project: str,
 ) -> HostEvent:
     """Parse one GitLab webhook with a fresh adapter."""
 
@@ -223,12 +222,6 @@ def _repository_name(value: object, name: str) -> str:
             f"{name} must be a URL-safe repository path"
         )
     return text
-
-
-def _optional_repository(value: object) -> str | None:
-    if value is None:
-        return None
-    return _repository_name(value, "expected_project")
 
 
 def _actor(payload: Mapping[str, Any]) -> str:

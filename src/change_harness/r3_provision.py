@@ -1,10 +1,11 @@
 """Deterministic, offline R3 root-kit provisioning.
 
 This adapter turns validated deployment inputs into an unsigned candidate root
-kit: a candidate review policy, an unsigned seat-registry candidate, and an
-unsigned standing-grant candidate.  It reads no private key, performs no network
-access, signs nothing, and never claims that R3 is live.  Root review and
-offline signing remain separate operations.
+kit: a candidate review policy, an unsigned seat-registry candidate, an
+unsigned standing-grant candidate, and a verification-provider candidate.  It
+reads no private key, performs no network access, signs nothing, and never
+claims that R3 is live.  Root review and offline signing remain separate
+operations.
 
 ``preview_kit`` only describes the bytes that would be written.  ``write_kit``
 is opt-in (``confirm=True``) and refuses unsafe targets: absolute or traversal
@@ -40,16 +41,30 @@ from .r3_seats import (
 KIT_SCHEMA = "change-harness/r3-root-kit/v0.1"
 PREVIEW_SCHEMA = "change-harness/r3-root-kit-preview/v0.1"
 WRITE_SCHEMA = "change-harness/r3-root-kit-write/v0.1"
+VERIFICATION_SCHEMA = "change-harness/verification-provider/v0.1"
 
 REVIEW_POLICY_FILE = "root/review-policy.candidate.json"
 SEAT_REGISTRY_FILE = "root/seat-registry.candidate.json"
 STANDING_GRANT_FILE = "root/standing-grants.candidate.json"
+VERIFICATION_FILE = "root/verification.candidate.json"
 
 KIT_FILES: tuple[tuple[str, str], ...] = (
     ("review_policy", REVIEW_POLICY_FILE),
     ("seat_registry", SEAT_REGISTRY_FILE),
     ("standing_grant", STANDING_GRANT_FILE),
+    ("verification", VERIFICATION_FILE),
 )
+
+VERIFICATION_PROVIDERS = ("base-ref", "hidden-tests")
+_HIDDEN_SUITE_VALUES = frozenset({"disabled", "enabled"})
+DEFAULT_VERIFICATION: Mapping[str, str] = {
+    "schema": VERIFICATION_SCHEMA,
+    "provider": "base-ref",
+    "command": "python -m pytest",
+    "workflow": ".github/workflows/base-ref.yml",
+    "hidden_suite": "disabled",
+}
+_VERIFICATION_FIELDS = frozenset(DEFAULT_VERIFICATION)
 
 _KIT_FIELDS = frozenset(
     {
@@ -61,10 +76,14 @@ _KIT_FIELDS = frozenset(
         "review_policy",
         "seat_registry",
         "standing_grant",
+        "verification",
     }
 )
 _DOCUMENT_KEYS = frozenset({key for key, _ in KIT_FILES})
 _REPO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+_ABSOLUTE_PATH = re.compile(
+    r"^(?:/|\\\\|[A-Za-z]:[\\/]|~[\\/]|file://)", re.IGNORECASE
+)
 _REQUIRED_RISKS = ("R2", "R3", "C0")
 _SECRET_MARKERS = (
     "-----BEGIN",
@@ -136,6 +155,91 @@ def _reject_unsafe_strings(value: object, label: str = "kit") -> None:
     if isinstance(value, Sequence):
         for index, item in enumerate(value):
             _reject_unsafe_strings(item, f"{label}[{index}]")
+
+
+def _verification_text(document: Mapping[str, Any], field: str) -> str:
+    value = document.get(field)
+    if not isinstance(value, str) or not value:
+        _fail(f"verification provider {field} must be a non-empty string")
+    if value != value.strip():
+        _fail(
+            f"verification provider {field} must not have leading or trailing "
+            "whitespace"
+        )
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+        _fail(f"verification provider {field} must not contain control characters")
+    normalized = value.replace("\\", "/")
+    for token in normalized.split():
+        candidate = token.split("=", 1)[-1]
+        if _ABSOLUTE_PATH.match(candidate) is not None:
+            _fail(f"verification provider {field} must not contain an absolute path")
+        if candidate == ".." or candidate.startswith("../") or "/../" in candidate:
+            _fail(f"verification provider {field} must not contain a traversal path")
+    upper = value.upper()
+    for marker in _SECRET_MARKERS:
+        if marker in upper:
+            _fail(
+                f"verification provider {field} must not contain private key or "
+                "secret material"
+            )
+    if "REPLACE_WITH" in upper:
+        _fail(f"verification provider {field} must not contain a REPLACE_WITH placeholder")
+    return value
+
+
+def build_verification_provider(overrides: object = None) -> dict[str, Any]:
+    """Build a ``change-harness/verification-provider/v0.1`` candidate.
+
+    The default selects the ``base-ref`` provider with the standard pytest
+    command and base-ref workflow.  ``overrides`` is an optional mapping merged
+    over those defaults so callers can select ``hidden-tests`` or adjust the
+    command, workflow, or hidden-suite flag.  A ``hidden-tests`` provider still
+    needs its separate ``root/hidden-tests.json`` binding and pinned evidence;
+    those files remain preflight inputs and are deliberately not read here.
+    """
+
+    document: dict[str, Any] = dict(DEFAULT_VERIFICATION)
+    if overrides is not None:
+        if not isinstance(overrides, Mapping):
+            _fail("verification provider overrides must be an object")
+        unknown = sorted(set(overrides) - _VERIFICATION_FIELDS)
+        if unknown:
+            _fail(
+                "verification provider overrides have unknown fields: "
+                + ", ".join(map(str, unknown))
+            )
+        document.update(overrides)
+    validate_verification_provider(document)
+    return document
+
+
+def validate_verification_provider(document: object) -> None:
+    """Validate a verification-provider candidate; return ``None``.
+
+    The provider is ``base-ref`` or ``hidden-tests``; ``hidden_suite`` is
+    ``enabled`` or ``disabled``; ``command`` and ``workflow`` must be
+    non-empty, relative, and free of placeholders and secret material.  The
+    document is self-contained: hidden-test bindings and evidence are not read
+    or required here.
+    """
+
+    if not isinstance(document, Mapping):
+        _fail("verification provider must be an object")
+    unknown = sorted(set(document) - _VERIFICATION_FIELDS)
+    if unknown:
+        _fail(
+            "verification provider has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    if document.get("schema") != VERIFICATION_SCHEMA:
+        _fail(f"verification provider schema must be {VERIFICATION_SCHEMA}")
+    if document.get("provider") not in VERIFICATION_PROVIDERS:
+        _fail("verification provider must be base-ref or hidden-tests")
+    if document.get("hidden_suite") not in _HIDDEN_SUITE_VALUES:
+        _fail("verification hidden_suite must be enabled or disabled")
+    _verification_text(document, "command")
+    _verification_text(document, "workflow")
+    _reject_unsafe_strings(document, "verification provider")
 
 
 def _document(value: object, key: str) -> Mapping[str, Any]:
@@ -210,10 +314,12 @@ def validate_kit(kit: object) -> None:
     policy = _document(kit["review_policy"], "review_policy")
     registry = _document(kit["seat_registry"], "seat_registry")
     grant = _document(kit["standing_grant"], "standing_grant")
+    verification = _document(kit["verification"], "verification")
 
     validate_review_policy(policy)
     validate_seat_registry_candidate(registry)
     validate_standing_grant_candidate(grant)
+    validate_verification_provider(verification)
     _reject_unsafe_strings(kit)
 
     for risk in _REQUIRED_RISKS:
@@ -303,6 +409,7 @@ def build_kit(
     valid_until: object,
     scopes: object,
     forbidden_paths: object = (),
+    verification: object = None,
 ) -> dict[str, Any]:
     """Build a deterministic unsigned candidate root kit.
 
@@ -310,9 +417,10 @@ def build_kit(
     agent-to-binding mapping) with ``seat``, ``principal``, ``vendor``,
     ``model_family``, ``framework``, ``context``, and ``key_id``.  The review
     policy is built from the registry's seat names, and the grant is built with
-    all of those seats by default.  The result is marked unsigned and contains
-    no private key material; root approval and offline signing are still
-    required.
+    all of those seats by default.  The verification provider defaults to the
+    ``base-ref`` document; ``verification`` optionally overrides its fields.
+    The result is marked unsigned and contains no private key material; root
+    approval and offline signing are still required.
     """
 
     repo_name = _repo_name(repo)
@@ -328,6 +436,7 @@ def build_kit(
         required_seats=allowed_seats,
         forbidden_paths=forbidden_paths,
     )
+    verification_document = build_verification_provider(verification)
     kit: dict[str, Any] = {
         "schema": KIT_SCHEMA,
         "repo": repo_name,
@@ -337,6 +446,7 @@ def build_kit(
         "review_policy": policy,
         "seat_registry": registry,
         "standing_grant": grant,
+        "verification": verification_document,
     }
     validate_kit(kit)
     return kit
@@ -552,7 +662,7 @@ def write_kit(
     confirm: bool = False,
     force: bool = False,
 ) -> dict[str, Any]:
-    """Write exactly the three candidate ``root/`` files after full preflight.
+    """Write exactly the four candidate ``root/`` files after full preflight.
 
     Nothing is written unless ``confirm=True``.  Existing non-empty files are
     refused unless ``force=True``; symlinks, non-file targets, absolute or

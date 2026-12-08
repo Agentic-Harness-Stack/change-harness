@@ -5,6 +5,7 @@ import unittest
 
 from change_harness.host_contract import (
     CHECK_NAME,
+    PROVIDERS,
     Decision,
     HostEvent,
     body_digest,
@@ -53,12 +54,20 @@ class HostEventTests(unittest.TestCase):
         self.assertEqual(event.raw_digest, DIGEST)
 
     def test_accepts_each_known_provider(self) -> None:
-        for provider in ("github", "gitlab", "gerrit"):
+        self.assertEqual(PROVIDERS, ("github", "gitlab", "gerrit"))
+        for provider in PROVIDERS:
             with self.subTest(provider=provider):
                 self.assertEqual(make_event(provider=provider).provider, provider)
 
-    def test_rejects_malformed_provider(self) -> None:
-        for provider in ("", "GitHub", "git hub", "1github"):
+    def test_rejects_malformed_or_unknown_provider(self) -> None:
+        for provider in (
+            "",
+            "GitHub",
+            "git hub",
+            "1github",
+            "custom",
+            "bitbucket",
+        ):
             with self.subTest(provider=provider):
                 with self.assertRaises(ValueError):
                     make_event(provider=provider)

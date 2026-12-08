@@ -27,7 +27,6 @@ PROVIDERS = ("github", "gitlab", "gerrit")
 VERDICTS = ("pass", "fail", "unknown")
 RISKS = ("R0", "R1", "R2", "R3", "C0")
 
-_PROVIDER = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 _REPOSITORY = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*"
 )
@@ -51,8 +50,10 @@ def _text(value: object, name: str, *, max_length: int = 256) -> str:
 
 def _provider(value: object) -> str:
     text = _text(value, "provider", max_length=64)
-    if _PROVIDER.fullmatch(text) is None:
-        raise ValueError("provider must be a lowercase host identifier")
+    if text not in PROVIDERS:
+        raise ValueError(
+            f"provider must be one of {', '.join(PROVIDERS)}"
+        )
     return text
 
 

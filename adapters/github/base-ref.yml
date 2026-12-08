@@ -11,7 +11,10 @@
 #     request cannot edit the runner;
 #   * tests and test configuration come from the trusted base ref and are
 #     overlaid on the head tree;
-#   * the head SHA is checked out only as code under test;
+#   * test dependencies are installed from base-owned metadata only; the head
+#     package and its build backend are never installed or executed;
+#   * the head SHA is checked out only as code under test, reached through
+#     PYTHONPATH after the trusted overlay;
 #   * the job receives no secret values, requests contents: read only, creates
 #     no GitHub App credential and no check run, and publishes an advisory
 #     summary.
@@ -29,7 +32,7 @@ on:
         required: true
         type: string
       test-command:
-        description: Command run from the head workspace after the base overlay
+        description: Trusted base-branch command run from the head workspace; never taken from the pull request
         required: false
         default: python -m pytest
         type: string
@@ -74,7 +77,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Overlay trusted base tests and configuration onto the head
+      - name: Overlay trusted base tests and configuration
         run: |
           set -euo pipefail
           # tests/ is the trust-bearing overlay. profiles/ and
@@ -83,7 +86,7 @@ jobs:
           # configuration follows the same rule. Remove the head copy even
           # when the base has none: an absent base file must not let the head
           # inject its own test configuration.
-          for path in tests profiles change-harness.yaml pytest.ini tox.ini conftest.py; do
+          for path in tests profiles change-harness.yaml pytest.ini tox.ini setup.cfg conftest.py; do
             rm -rf "head/$path"
             if [ -e "base/$path" ]; then
               mkdir -p "$(dirname "head/$path")"
@@ -91,27 +94,111 @@ jobs:
             fi
           done
 
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: ${{ inputs.python-version }}
-
-      - name: Prepare dependencies from the head tree
+      - name: Install test dependencies from base-owned metadata
+        # Never install or build the head package: its pyproject.toml/setup.py
+        # build backend is pull-request code. Only trusted base metadata is
+        # used, and the test process reaches the head working tree through
+        # PYTHONPATH instead of an editable install.
+        #
         # This is the only step that may use the network. The trust decision
         # does not depend on the package index: tests and test configuration
         # still come from the base overlay. On an egress-restricted runner,
-        # preinstall the dependencies in the runner image and remove this step.
+        # preinstall the dependencies in the runner image and replace this step
+        # in the harness-owned copy.
         run: |
           set -euo pipefail
           python -m pip install --quiet --upgrade pip
-          if [ -f head/pyproject.toml ]; then
-            if ! python -m pip install --quiet -e "head[test]"; then
-              python -m pip install --quiet -e head
+          if [ -f base/pyproject.toml ]; then
+            if ! python -m pip install --quiet -e "base[test]"; then
+              if ! python -m pip install --quiet -e "base[dev]"; then
+                python -m pip install --quiet -e base
+              fi
             fi
-          elif [ -f head/requirements.txt ]; then
-            python -m pip install --quiet -r head/requirements.txt
+          elif [ -f base/requirements-dev.txt ]; then
+            python -m pip install --quiet -r base/requirements-dev.txt
+          elif [ -f base/requirements-test.txt ]; then
+            python -m pip install --quiet -r base/requirements-test.txt
+          elif [ -f base/requirements.txt ]; then
+            python -m pip install --quiet -r base/requirements.txt
           fi
           python -m pip install --quiet pytest
+
+      - name: Re-overlay trusted base tests and configuration after install
+        run: |
+          set -euo pipefail
+          # An installer may write into the workspace; restore the trusted
+          # base overlay before anything reads tests or configuration.
+          for path in tests profiles change-harness.yaml pytest.ini tox.ini setup.cfg conftest.py; do
+            rm -rf "head/$path"
+            if [ -e "base/$path" ]; then
+              mkdir -p "$(dirname "head/$path")"
+              cp -R "base/$path" "head/$path"
+            fi
+          done
+
+      - name: Neutralize head pytest configuration and make trusted inputs read-only
+        run: |
+          set -euo pipefail
+          # pytest would otherwise accept [tool.pytest.ini_options] from the
+          # head pyproject. Strip it, then append the base-owned section when
+          # the base declares one. setup.cfg [tool:pytest], tox.ini [pytest],
+          # and pytest.ini were replaced above, so head copies cannot win the
+          # config search.
+          python3 -I - <<'PY'
+          from pathlib import Path
+
+          HEADERS = ("[tool.pytest.ini_options]", "[tool.pytest]")
+
+
+          def section(text: str, header: str) -> str | None:
+              block: list[str] = []
+              active = False
+              for line in text.splitlines():
+                  stripped = line.strip()
+                  if stripped.startswith("[") and stripped.endswith("]"):
+                      if active:
+                          break
+                      active = stripped == header
+                  if active:
+                      block.append(line)
+              return "\n".join(block).rstrip() + "\n" if block else None
+
+
+          def without_sections(text: str) -> str:
+              kept: list[str] = []
+              skipping = False
+              for line in text.splitlines():
+                  stripped = line.strip()
+                  if stripped.startswith("[") and stripped.endswith("]"):
+                      skipping = stripped in HEADERS
+                  if not skipping:
+                      kept.append(line)
+              return "\n".join(kept).rstrip() + "\n"
+
+
+          head = Path("head/pyproject.toml")
+          base = Path("base/pyproject.toml")
+          merged = (
+              without_sections(head.read_text(encoding="utf-8"))
+              if head.is_file()
+              else ""
+          )
+          if base.is_file():
+              base_text = base.read_text(encoding="utf-8")
+              for header in HEADERS:
+                  block = section(base_text, header)
+                  if block is not None:
+                      merged = merged.rstrip() + "\n\n" + block
+                      break
+          if merged:
+              head.write_text(merged, encoding="utf-8")
+          PY
+          # The trusted tests and test configuration are read-only from here on.
+          if [ -e head/tests ]; then chmod -R a-w head/tests; fi
+          if [ -e head/profiles ]; then chmod -R a-w head/profiles; fi
+          for path in head/change-harness.yaml head/pytest.ini head/tox.ini head/setup.cfg head/pyproject.toml head/conftest.py; do
+            if [ -e "$path" ]; then chmod a-w "$path"; fi
+          done
 
       - name: Run the trusted test command
         id: test
@@ -121,6 +208,9 @@ jobs:
           BASE_REF: ${{ inputs.base-ref }}
           HEAD_SHA: ${{ inputs.head-sha }}
           TEST_COMMAND: ${{ inputs.test-command }}
+          PYTEST_ADDOPTS: ""
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONPATH: ${{ github.workspace }}/head:${{ github.workspace }}/head/src
         run: |
           set -euo pipefail
           bash -euo pipefail -c "$TEST_COMMAND"
@@ -133,6 +223,7 @@ jobs:
           HEAD_SHA: ${{ inputs.head-sha }}
           TEST_COMMAND: ${{ inputs.test-command }}
           TEST_OUTCOME: ${{ steps.test.outcome }}
+          SUMMARY_PATH: ${{ runner.temp }}/base-ref-summary.json
         run: |
           set -euo pipefail
           if [ "$TEST_OUTCOME" = "success" ]; then
@@ -141,9 +232,20 @@ jobs:
             result=failed
           fi
           artifact_name=base-ref-result
-          printf '{"result":"%s","base_ref":"%s","head_sha":"%s","test_command":"%s"}\n' \
-            "$result" "$BASE_REF" "$HEAD_SHA" "$TEST_COMMAND" \
-            > "$RUNNER_TEMP/base-ref-summary.json"
+          RESULT="$result" python3 -I - "$SUMMARY_PATH" <<'PY'
+          import json
+          import os
+          import sys
+
+          payload = {
+              "base_ref": os.environ["BASE_REF"],
+              "head_sha": os.environ["HEAD_SHA"],
+              "result": os.environ["RESULT"],
+              "test_command": os.environ["TEST_COMMAND"],
+          }
+          with open(sys.argv[1], "w", encoding="utf-8") as handle:
+              handle.write(json.dumps(payload, sort_keys=True) + "\n")
+          PY
           {
             echo "result=$result"
             echo "artifact-name=$artifact_name"

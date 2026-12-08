@@ -8,7 +8,9 @@
 # pull_request_target loads this definition from PPTForge's base branch, so a
 # pull request cannot edit the caller or choose another reusable workflow. The
 # job requests contents: read only, passes no secret values, and creates no
-# GitHub App check or verdict. The result is advisory.
+# GitHub App check or verdict. The test command is literal trusted input from
+# this base branch; never interpolate pull request data into it. The result is
+# advisory.
 name: pptforge-base-ref
 
 on:
