@@ -211,7 +211,7 @@ class PilotInspectionTests(unittest.TestCase):
         self.assertIsNotNone(report["commit"])
         self.assertEqual(report["commit"]["sha"], self.head)
         self.assertEqual(report["commit"]["short"], self.head[:12])
-        self.assertEqual(report["commit"]["date"], COMMIT_DATE)
+        self.assertEqual(report["commit"]["date"], COMMIT_DATE.replace("+00:00", "Z"))
 
     def test_reports_language_tooling_and_workflow_matrix(self) -> None:
         report = self.inspect()

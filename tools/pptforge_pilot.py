@@ -211,7 +211,7 @@ def _commit(root: Path) -> dict[str, str] | None:
     date = _run_git(root, "log", "-1", "--format=%cI", "HEAD")
     item = {"sha": sha, "short": sha[:12]}
     if date is not None:
-        item["date"] = date
+        item["date"] = date.replace("+00:00", "Z")
     return item
 
 

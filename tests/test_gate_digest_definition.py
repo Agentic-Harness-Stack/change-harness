@@ -17,6 +17,9 @@ against each other, and against the round-trip property the gate relies on.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
+import re
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -79,6 +82,38 @@ class DirectoryDigestJoiningTests(unittest.TestCase):
             one = gate.directory_digest(root, ("scripts/a.py",))
             two = gate.directory_digest(root, ("scripts/a.py", "scripts/b.py"))
         self.assertNotEqual(one, two)
+
+
+class WorkflowSetParityTests(unittest.TestCase):
+    """#664: the tool must not carry a second workflow list."""
+
+    def test_tool_workflows_equal_gate_workflows(self) -> None:
+        tool_path = REPO / "tools" / "gate_digest.py"
+        spec = importlib.util.spec_from_file_location("gate_digest_tool", tool_path)
+        assert spec is not None and spec.loader is not None
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        self.assertEqual(tuple(tool.gate_workflow_files()), tuple(gate.GATE_WORKFLOW_FILES))
+        self.assertEqual(len(tool.gate_workflow_files()), 11)
+        self.assertIn(".github/workflows/change-harness-merge-group.yml", tool.gate_workflow_files())
+        self.assertIn(".github/workflows/scorecard.yml", tool.gate_workflow_files())
+        self.assertIn(".github/workflows/upstream-watch.yml", tool.gate_workflow_files())
+
+    def test_cli_matches_the_locked_digest(self) -> None:
+        expected = re.search(
+            r"^\s*gate_workflows_digest:\s*(\S+)\s*$",
+            (REPO / "root" / "gates.lock").read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+        self.assertIsNotNone(expected)
+        completed = subprocess.run(
+            [sys.executable, str(REPO / "tools" / "gate_digest.py"), "--root", str(REPO), "workflows"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(completed.stdout.strip(), expected.group(1))  # type: ignore[union-attr]
 
 
 if __name__ == "__main__":
