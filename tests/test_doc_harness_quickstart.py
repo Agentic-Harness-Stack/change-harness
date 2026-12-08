@@ -331,6 +331,10 @@ class ConsumerRootColdStartTests(unittest.TestCase):
         self.assertIn("`*.enc`", self.text)
         self.assertIn("your own consumer repository does not inherit it", self.text)
         self.assertIn("Never commit the envelope", self.text)
+        # No line may still claim .gitignore lacks a *.enc rule; that now contradicts
+        # the rule this repo ships. Two spots used to say so (the bullet and the box).
+        self.assertNotIn("does not yet exclude", self.text)
+        self.assertNotIn("does **not** exclude", self.text)
 
     def test_both_paths_record_the_public_material(self) -> None:
         for field in ("key_id", "fingerprint", "public_key"):

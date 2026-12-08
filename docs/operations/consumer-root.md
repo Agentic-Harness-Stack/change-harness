@@ -183,8 +183,9 @@ Details that are easy to get wrong:
 - **`PyNaCl` is required** for the local-custody path (the cryptography behind the
   envelope). Without it `keygen` exits `2` with an install hint; install it with
   `pip install 'PyNaCl>=1.5'` (or `pip install 'change-harness[bootstrap]'`).
-- **Do not put the `.enc` file in the repository.** See the box below — `.gitignore`
-  does not yet exclude `*.enc`.
+- **Do not put the `.enc` file in the repository.** See the box below — this
+  project's `.gitignore` excludes `*.enc`, but a consumer repository does not
+  inherit that rule.
 
 **Signing with it is a ceremony, not a service call (ADR 0006).** `ch root sign-doc`
 loads the envelope, then requires an interactive confirmation at a terminal:
