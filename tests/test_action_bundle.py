@@ -297,6 +297,46 @@ class OutputSafetyTests(BundleFixture):
         with self.assertRaisesRegex(build_action_bundle.BundleError, "private key material"):
             self.stage()
 
+    def test_refuses_escaped_and_mid_line_private_key_blocks(self) -> None:
+        body = "MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA0Z3VS5JJcds3xfn"
+        forms = {
+            "escaped-newline": f'KEY = "-----BEGIN PRIVATE KEY-----\\n{body}\\n"\n',
+            "double-escaped-newline": (
+                f'KEY = "-----BEGIN PRIVATE KEY-----\\\\n{body}\\\\n"\n'
+            ),
+            "escaped-crlf": (
+                f'KEY = "-----BEGIN PRIVATE KEY-----\\r\\n{body}\\r\\n"\n'
+            ),
+            "mid-line-real-newline": (
+                f'KEY = """-----BEGIN PRIVATE KEY-----\n{body}\n"""\n'
+            ),
+            "escaped-short-body": (
+                'KEY = "-----BEGIN PRIVATE KEY-----\\nAAAA"\n'
+            ),
+            "mid-line-short-body": (
+                'KEY = """-----BEGIN PRIVATE KEY-----\nAAAA\n"""\n'
+            ),
+            "trailing-space-real-newline": (
+                'KEY = "-----BEGIN PRIVATE KEY-----   \nAAAA"\n'
+            ),
+            "unicode-escaped": (
+                'KEY = "-----BEGIN PRIVATE KEY-----\\u000aAAAA"\n'
+            ),
+            "hex-escaped": (
+                'KEY = "-----BEGIN PRIVATE KEY-----\\x0aAAAA"\n'
+            ),
+            "octal-escaped": (
+                'KEY = "-----BEGIN PRIVATE KEY-----\\012AAAA"\n'
+            ),
+        }
+        for label, text in forms.items():
+            with self.subTest(label=label):
+                write(self.source / "scripts" / "leak.py", text)
+                with self.assertRaisesRegex(
+                    build_action_bundle.BundleError, "private key material"
+                ):
+                    self.stage()
+
     def test_refuses_credential_like_values(self) -> None:
         write(
             self.source / "scripts" / "leak.py",

@@ -827,6 +827,51 @@
           "src/change_harness/protection.py"
         ]
       }
+    },
+    {
+      "id": "c0-r3-provision",
+      "description": "R3 provisioning writes candidate seat/grant policy artifacts and is C0.",
+      "paths": [
+        "src/change_harness/r3_provision.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/r3_provision.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-hidden-evidence",
+      "description": "Hidden-test evidence verification decides whether trusted tests passed and is C0.",
+      "paths": [
+        "src/change_harness/hidden_evidence.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "src/change_harness/hidden_evidence.py"
+        ]
+      }
+    },
+    {
+      "id": "c0-public-action",
+      "description": "The public Action release gate decides what may leave the private tree and is C0.",
+      "paths": [
+        "tools/public_action.py"
+      ],
+      "expected": {
+        "risk": "C0",
+        "c0": true,
+        "match": true,
+        "matched_paths": [
+          "tools/public_action.py"
+        ]
+      }
     }
   ]
 }

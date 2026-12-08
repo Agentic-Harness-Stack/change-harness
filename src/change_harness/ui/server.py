@@ -13,6 +13,8 @@ Design constraints:
   registry (``POST /api/v1/workspace/repos`` / ``active``) and an explicitly
   previewed local scaffold (``POST .../actions/scaffold``); both require the
   bearer token, a same-origin request, ``application/json``, and a bounded body.
+  A scaffold write additionally requires the short-lived HMAC ``preview_token``
+  returned by its preview, bound to the repo and the previewed write set.
   Apps, secrets, root, and canary remain terminal/operator actions.
 """
 
@@ -33,8 +35,10 @@ from urllib.parse import urlsplit
 
 from .api import (
     ERROR_SCHEMA,
+    PreviewTokenError,
     UiContext,
     api_routes,
+    apply_scaffold,
     build_admission,
     build_admissions,
     build_adoption,
@@ -43,6 +47,7 @@ from .api import (
     build_doctor,
     build_evidence,
     build_overview,
+    build_preview_plan,
     build_protection,
     build_r3,
     build_repo_home,
@@ -50,7 +55,8 @@ from .api import (
     build_status,
     build_trust,
     build_workspace_summary,
-    apply_scaffold,
+    issue_preview_token,
+    verify_preview_token,
 )
 from .workspace import RepoEntry, Workspace, WorkspaceError
 
@@ -103,6 +109,9 @@ class UiServer(ThreadingHTTPServer):
         self.root = root
         self.repo = repo
         self.token = token
+        # Preview confirmation tokens are stateless HMACs keyed by this
+        # per-process secret; nothing is persisted to the workspace registry.
+        self.preview_secret = secrets.token_bytes(32)
         self.workspace = Workspace(workspace_path)
         if register:
             try:
@@ -437,18 +446,86 @@ class UiHandler(BaseHTTPRequestHandler):
                 self._error("ui.repo.not_found", "no such repo in the workspace"),
             )
             return
-        try:
-            document = apply_scaffold(entry, preview=preview)
-        except Exception as exc:  # noqa: BLE001 - report a safe action failure
+        if preview:
+            try:
+                plan = build_preview_plan(entry)
+                document = apply_scaffold(entry, preview=True)
+            except PreviewTokenError as exc:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    self._error(exc.code, exc.message),
+                )
+                return
+            except Exception as exc:  # noqa: BLE001 - report a safe action failure
+                self._scaffold_failed(exc)
+                return
+            document["would_write"] = list(plan.would_write)
+            token, expires_at = issue_preview_token(
+                self.ui_server.preview_secret,
+                entry.repo_id,
+                plan,
+            )
+            document["preview_token"] = token
+            document["preview_expires_at"] = expires_at
+            self._send_json(HTTPStatus.OK, document)
+            return
+        supplied = body.get("preview_token")
+        if not isinstance(supplied, str) or not supplied:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
                 self._error(
-                    "ui.action.scaffold_failed",
-                    f"{exc.__class__.__name__}: scaffold failed",
+                    "ui.action.preview_required",
+                    "confirming a write requires a preview token; run preview first",
                 ),
             )
             return
+        # Rebuild the rendered plan on write so the token only authorizes the
+        # exact bytes the operator saw; the verified plan is then written.
+        try:
+            plan = build_preview_plan(entry)
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception as exc:  # noqa: BLE001 - report a safe action failure
+            self._scaffold_failed(exc)
+            return
+        try:
+            verify_preview_token(
+                self.ui_server.preview_secret,
+                supplied,
+                entry.repo_id,
+                plan,
+            )
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        try:
+            document = apply_scaffold(entry, preview=False, plan=plan)
+        except PreviewTokenError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                self._error(exc.code, exc.message),
+            )
+            return
+        except Exception as exc:  # noqa: BLE001 - report a safe action failure
+            self._scaffold_failed(exc)
+            return
         self._send_json(HTTPStatus.OK, document)
+
+    def _scaffold_failed(self, exc: Exception) -> None:
+        self._send_json(
+            HTTPStatus.BAD_REQUEST,
+            self._error(
+                "ui.action.scaffold_failed",
+                f"{exc.__class__.__name__}: scaffold failed",
+            ),
+        )
 
     def _origin_allowed(self) -> bool:
         origin = self.headers.get("Origin")

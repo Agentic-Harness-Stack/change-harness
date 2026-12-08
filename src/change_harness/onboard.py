@@ -37,9 +37,9 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import shutil
 import sys
 import sysconfig
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -211,8 +211,9 @@ def _record_layout_key(root: Path, layout: str) -> bool:
     # both, but a diff that flips every line for one key is noise the adopter
     # has to review. The BOM the read above tolerated is dropped, as it is on
     # every config the harness writes.
-    with path.open("w", encoding="utf-8", newline="\n") as handle:
-        handle.write(existing + f"layout: {layout}\n")
+    _write_bytes_safely(
+        path, root, (existing + f"layout: {layout}\n").encode("utf-8")
+    )
     return True
 
 
@@ -353,6 +354,62 @@ def _rel(path: Path, root: Path) -> str:
         return path.as_posix()
 
 
+def _check_write_target(path: Path, root: Path) -> None:
+    """Refuse a symlink write target or a parent symlink that escapes the root."""
+
+    try:
+        relative = path.relative_to(root)
+    except ValueError as exc:
+        raise OnboardError("refusing to write outside the repository") from exc
+    resolved_root = root.resolve()
+    current = resolved_root
+    for part in relative.parts[:-1]:
+        current = current / part
+        if not current.is_symlink():
+            continue
+        try:
+            current.resolve(strict=True).relative_to(resolved_root)
+        except (OSError, ValueError) as exc:
+            raise OnboardError(
+                "refusing to write through a symlink outside the repository: "
+                f"{relative.as_posix()}"
+            ) from exc
+    if path.is_symlink():
+        raise OnboardError(
+            f"refusing to write through a symlink: {relative.as_posix()}"
+        )
+
+
+def _write_bytes_safely(path: Path, root: Path, payload: bytes) -> None:
+    """Write via temp file + os.replace, never following a target symlink."""
+
+    _check_write_target(path, root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    resolved_root = root.resolve()
+    try:
+        parent = path.parent.resolve(strict=True)
+        parent.relative_to(resolved_root)
+    except (OSError, ValueError) as exc:
+        raise OnboardError("refusing to write outside the repository") from exc
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=parent
+    )
+    temporary_path = Path(temporary)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary_path, 0o644)
+        os.replace(temporary_path, parent / path.name)
+    except BaseException:
+        try:
+            temporary_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def policy_document(root: Path) -> Path | None:
     for relative in POLICY_DOCUMENTS:
         candidate = root / relative
@@ -461,14 +518,15 @@ def _copy_missing(root: Path, module: ModuleType) -> list[str]:
 
     The adopter's state, not a decision we make: whatever is already on disk is
     kept byte for byte, and only the gaps the runbook promised are filled. This
-    is the same set ``plan`` announces, minus what exists.
+    is the same set ``plan`` announces, minus what exists. Symlinked targets are
+    refused rather than followed.
     """
     created: list[str] = []
     for source, target in module.plan_files(root, detect_layout(root)):
+        _check_write_target(target, root)
         if target.exists():
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+        _write_bytes_safely(target, root, source.read_bytes())
         created.append(_rel(target, root))
     return created
 
@@ -478,17 +536,24 @@ def stage_root_scaffold(root: Path, apply: bool, layout: str | None = None) -> S
     # ``run`` reads the layout once, before the profile stage can write
     # anything; a direct caller (tests) gets the tree's own answer.
     layout = layout or detect_layout(root)
-    existing = templates_present(root, layout)
+    planned = _plan_files(root, layout)
+    policy_name = LAYOUTS[layout][0]
+    policy_target = root / "root" / policy_name
+    # Refuse symlinked destinations (and parent symlinks that escape the root)
+    # before any stage can copy through one, including the scaffold script.
+    for _source, target in planned:
+        _check_write_target(target, root)
+    _check_write_target(policy_target, root)
+    _check_write_target(profile_path(root), root)
     # Any target present means the stage has to look at the run, not shrug:
     # skipping only when *every* target exists is what left a half-filled tree
     # permanently reporting ``satisfied`` with a file still missing.
-    planned = _plan_files(root, layout)
+    existing = templates_present(root, layout)
     # The signed document is not part of ``plan_files`` for either layout
     # (``scaffold`` never copies it), so a tree missing only that file still
     # matches on length and would report ``satisfied`` while the document it is
     # told to sign is absent.
-    policy_name = LAYOUTS[layout][0]
-    policy_missing = not (root / "root" / policy_name).is_file()
+    policy_missing = not policy_target.is_file()
     if len(existing) == len(planned) and not policy_missing:
         return Stage(name, "satisfied", "root templates already present", existing)
     module = _load_script("init_consumer_root")
@@ -531,8 +596,7 @@ def stage_root_scaffold(root: Path, apply: bool, layout: str | None = None) -> S
                 f"policy template for the {layout} layout is missing from the harness "
                 f"(looked for {template})"
             )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(template, target)
+        _write_bytes_safely(target, root, template.read_bytes())
         created.append(f"root/{policy_name}")
     return Stage(
         name,
@@ -566,8 +630,9 @@ def stage_profile(root: Path, apply: bool) -> Stage:
         return Stage(name, "satisfied", "profile exists and has no placeholders", [relative])
     if not apply:
         return Stage(name, "planned", "would write the placeholder verification profile", [relative])
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(module.render_profile(root.name), encoding="utf-8", newline="\n")
+    _write_bytes_safely(
+        target, root, module.render_profile(root.name).encode("utf-8")
+    )
     return Stage(name, "applied", "wrote the placeholder verification profile", [relative])
 
 

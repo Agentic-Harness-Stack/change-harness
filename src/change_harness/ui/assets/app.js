@@ -57,6 +57,8 @@
     expandedPhase: null,
     setupR3: null,
     setupAdoption: null,
+    previewToken: null,
+    previewRepoId: null,
     lastFocus: null,
   };
 
@@ -420,6 +422,8 @@
   function closeDrawer() {
     $("drawer").hidden = true;
     $("drawer-backdrop").hidden = true;
+    state.previewToken = null;
+    state.previewRepoId = null;
   }
 
   function drawerSection(title, ...children) {
@@ -810,51 +814,78 @@
   }
 
   async function previewScaffold(repoId) {
+    state.previewToken = null;
+    state.previewRepoId = null;
+    let document;
     try {
-      const document = await apiRequest(`/api/v1/repos/${repoId}/actions/scaffold`, {
+      document = await apiRequest(`/api/v1/repos/${repoId}/actions/scaffold`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ preview: true }),
       });
-      const files = array(document.would_write || document.written);
-      openDrawer(
-        "预览写入",
-        [
-          drawerSection(
-            "将写入",
-            files.length
-              ? el("div", {}, ...files.map((file) => el("p", { class: "small" }, el("code", { text: file }))))
-              : el("p", { text: "没有需要写入的文件。" })
-          ),
-          drawerSection(
-            "不会做",
-            el("p", { text: "不会创建 App、不会上传密钥、不会生成 root 密钥、不会修改 GitHub 设置。" })
-          ),
-          el("button", {
-            class: "btn btn-primary",
-            type: "button",
-            text: "确认写入",
-            onclick: () => applyScaffold(repoId),
-          }),
-        ]
-      );
     } catch (error) {
-      toast(error instanceof Error ? error.message : String(error));
+      toast(`预览失败，未写入任何文件：${error instanceof Error ? error.message : String(error)}`);
+      return;
     }
+    const previewToken =
+      document && typeof document.preview_token === "string" ? document.preview_token : "";
+    if (!previewToken) {
+      toast("预览失败：没有收到确认令牌，未写入任何文件。请重新预览。");
+      return;
+    }
+    state.previewToken = previewToken;
+    state.previewRepoId = repoId;
+    const files = array(document.would_write || document.written);
+    openDrawer(
+      "预览写入",
+      [
+        drawerSection(
+          "将写入",
+          files.length
+            ? el("div", {}, ...files.map((file) => el("p", { class: "small" }, el("code", { text: file }))))
+            : el("p", { text: "没有需要写入的文件。" })
+        ),
+        drawerSection(
+          "不会做",
+          el("p", { text: "不会创建 App、不会上传密钥、不会生成 root 密钥、不会修改 GitHub 设置。" })
+        ),
+        drawerSection(
+          "确认",
+          el("p", {
+            class: "small",
+            text: `确认令牌只对这次预览的写入有效，截止 ${formatTime(document.preview_expires_at)}。`,
+          })
+        ),
+        el("button", {
+          class: "btn btn-primary",
+          type: "button",
+          text: "确认写入",
+          onclick: () => applyScaffold(repoId, previewToken),
+        }),
+      ]
+    );
   }
 
-  async function applyScaffold(repoId) {
+  async function applyScaffold(repoId, previewToken) {
+    const token = typeof previewToken === "string" ? previewToken : "";
+    if (!token || state.previewRepoId !== repoId || state.previewToken !== token) {
+      closeDrawer();
+      toast("预览已失效：缺少有效的确认令牌，未写入任何文件。请重新预览。");
+      return;
+    }
     try {
       await apiRequest(`/api/v1/repos/${repoId}/actions/scaffold`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ preview: false }),
+        body: JSON.stringify({ preview: false, preview_token: token }),
       });
       closeDrawer();
       toast("本地脚手架已写入");
       await refreshCurrent();
     } catch (error) {
-      toast(error instanceof Error ? error.message : String(error));
+      state.previewToken = null;
+      state.previewRepoId = null;
+      toast(`写入失败，请重新预览并检查：${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

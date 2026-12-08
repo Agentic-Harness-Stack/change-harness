@@ -747,12 +747,19 @@ class UiServerTests(unittest.TestCase):
         preview = json.loads(body)
         self.assertTrue(preview["preview"])
         self.assertTrue(preview["would_write"])
+        self.assertIsInstance(preview.get("preview_token"), str)
+        self.assertTrue(preview["preview_token"])
         self.assertFalse((self.root / "root" / "lightweight-policy.json").exists())
 
         status, _headers, body = self.request(
             f"/api/v1/repos/{repo_id}/actions/scaffold",
             method="POST",
-            body=json.dumps({"preview": False}).encode("utf-8"),
+            body=json.dumps(
+                {
+                    "preview": False,
+                    "preview_token": preview["preview_token"],
+                }
+            ).encode("utf-8"),
             content_type="application/json",
             origin=f"http://127.0.0.1:{self.port}",
         )

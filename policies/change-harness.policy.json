@@ -27,6 +27,9 @@
     "src/change_harness/receipt.py",
     "src/change_harness/registry.py",
     "src/change_harness/review_policy.py",
+    "tools/public_action.py",
+    "src/change_harness/r3_provision.py",
+    "src/change_harness/hidden_evidence.py",
     "src/change_harness/signature.py",
     "src/change_harness/verify.py",
     "tools/build_action_bundle.py"

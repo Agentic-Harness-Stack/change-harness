@@ -7,11 +7,15 @@ token: the console is an observation surface, not an admission authority.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import json
+import os
 import subprocess
+import tempfile
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -33,6 +37,8 @@ DEFAULT_TOKEN_SOURCE = (
     "printed URL fragment, then browser sessionStorage; never a cookie or "
     "a query string"
 )
+PREVIEW_TOKEN_TTL_SECONDS = 600
+PREVIEW_TOKEN_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -1571,16 +1577,365 @@ def build_adoption(entry: workspace_module.RepoEntry) -> dict[str, Any]:
     return document
 
 
-def apply_scaffold(entry: workspace_module.RepoEntry, *, preview: bool) -> dict[str, Any]:
+class PreviewTokenError(ValueError):
+    """A write-confirmation token is missing, invalid, expired, or bound elsewhere."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True)
+class PreviewWrite:
+    """One file a confirmed scaffold write would create or replace."""
+
+    relative: str
+    payload: bytes
+    base_digest: str | None
+
+
+@dataclass(frozen=True)
+class PreviewPlan:
+    """The rendered bytes a confirmed scaffold write would produce."""
+
+    writes: tuple[PreviewWrite, ...]
+    digest: str
+
+    @property
+    def would_write(self) -> tuple[str, ...]:
+        return tuple(write.relative for write in self.writes)
+
+
+def _digest_bytes(payload: bytes) -> str:
+    return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def _write_target(root: Path, relative: str) -> Path:
+    """Validate a root-relative write path and return its final target."""
+
+    resolved_root = root.resolve()
+    candidate = Path(relative)
+    if not relative or candidate.is_absolute() or ".." in candidate.parts:
+        raise PreviewTokenError(
+            "ui.action.unsafe_path",
+            "write path must stay inside the repository",
+        )
+    current = resolved_root
+    for part in candidate.parts[:-1]:
+        current = current / part
+        if not current.is_symlink():
+            continue
+        try:
+            current.resolve(strict=True).relative_to(resolved_root)
+        except (OSError, ValueError) as exc:
+            raise PreviewTokenError(
+                "ui.action.unsafe_path",
+                "refusing a symlink path component outside the repository: "
+                f"{relative}",
+            ) from exc
+    target = resolved_root / relative
+    if target.is_symlink():
+        raise PreviewTokenError(
+            "ui.action.unsafe_path",
+            f"refusing to write through a symlink: {relative}",
+        )
+    return target
+
+
+def _base_digest(target: Path) -> str | None:
+    if not target.exists():
+        return None
+    payload = _read_bytes_limited(target)
+    if payload is None:
+        raise PreviewTokenError(
+            "ui.action.preview_failed",
+            "cannot read an existing scaffold target",
+        )
+    return _digest_bytes(payload)
+
+
+def preview_plan_digest(writes: tuple[PreviewWrite, ...]) -> str:
+    entries = [
+        [write.relative, _digest_bytes(write.payload), write.base_digest]
+        for write in writes
+    ]
+    encoded = json.dumps(entries, separators=(",", ":"), ensure_ascii=True)
+    return _digest_bytes(encoded.encode("utf-8"))
+
+
+def _relative_target(root: Path, target: Path) -> str:
+    try:
+        return target.relative_to(root).as_posix()
+    except ValueError as exc:
+        raise PreviewTokenError(
+            "ui.action.unsafe_path",
+            "write path must stay inside the repository",
+        ) from exc
+
+
+def build_preview_plan(entry: workspace_module.RepoEntry) -> PreviewPlan:
+    """Render the exact bytes the scaffold would write, refusing unsafe paths."""
+
+    root = Path(entry.path).resolve()
+    layout = onboard_module.detect_layout(root)
+    module = onboard_module._load_script("init_consumer_root")
+    planned = module.plan_files(root, layout)
+    writes: dict[str, PreviewWrite] = {}
+
+    def stage(relative: str, payload: bytes, base_digest: str | None) -> None:
+        _write_target(root, relative)
+        writes.setdefault(relative, PreviewWrite(relative, payload, base_digest))
+
+    def stage_source(source: Path, relative: str) -> None:
+        payload = _read_bytes_limited(source)
+        if payload is None:
+            raise PreviewTokenError(
+                "ui.action.preview_failed",
+                f"cannot render the scaffold template for {relative}",
+            )
+        stage(relative, payload, None)
+
+    any_existing = False
+    for source, target in planned:
+        relative = _relative_target(root, target)
+        _write_target(root, relative)
+        if target.exists():
+            any_existing = True
+            continue
+        stage_source(source, relative)
+
+    policy_name = onboard_module.LAYOUTS[layout][0]
+    policy_relative = f"root/{policy_name}"
+    policy_target = _write_target(root, policy_relative)
+    if policy_relative not in writes and not policy_target.exists():
+        template = (
+            onboard_module._scripts_dir().parent
+            / "root"
+            / f"{policy_name[: -len('.json')]}.example.json"
+        )
+        stage_source(template, policy_relative)
+
+    profile_relative = onboard_module.DEFAULT_PROFILE
+    profile_target = _write_target(root, profile_relative)
+    if layout == "lightweight" and not any_existing:
+        action, planned_profile = module._plan_profile(
+            root, profile_relative, False, False
+        )
+        if planned_profile is not None and action in {"create", "update"}:
+            base_digest = None
+            base: dict[str, Any] | None = None
+            if action == "update":
+                base_digest = _base_digest(planned_profile)
+                base = module._read_json_object(planned_profile)
+            stage(
+                profile_relative,
+                module.render_profile(root.name, base).encode("utf-8"),
+                base_digest,
+            )
+    elif not profile_target.exists():
+        stage(
+            profile_relative,
+            module.render_profile(root.name).encode("utf-8"),
+            None,
+        )
+
+    if onboard_module.recorded_layout(root) is None:
+        config_relative = onboard_module.CONFIG_FILE
+        config_target = _write_target(root, config_relative)
+        existing_text = ""
+        config_base: str | None = None
+        if config_target.exists():
+            config_base = _base_digest(config_target)
+            existing_text = config_target.read_text(encoding="utf-8-sig")
+        if existing_text and not existing_text.endswith("\n"):
+            existing_text += "\n"
+        stage(
+            config_relative,
+            (existing_text + f"layout: {layout}\n").encode("utf-8"),
+            config_base,
+        )
+
+    ordered = tuple(writes[key] for key in sorted(writes))
+    return PreviewPlan(writes=ordered, digest=preview_plan_digest(ordered))
+
+
+def _atomic_write(target: Path, root: Path, payload: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        parent = target.parent.resolve(strict=True)
+        parent.relative_to(root)
+    except (OSError, ValueError) as exc:
+        raise PreviewTokenError(
+            "ui.action.unsafe_path",
+            "refusing to write outside the repository",
+        ) from exc
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".tmp", dir=parent
+    )
+    temporary_path = Path(temporary)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary_path, 0o644)
+        os.replace(temporary_path, parent / target.name)
+    except BaseException:
+        try:
+            temporary_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def write_preview_plan(root: Path | str, plan: PreviewPlan) -> list[str]:
+    """Re-check every planned path with lstat and write the verified bytes."""
+
+    resolved_root = Path(root).resolve()
+    written: list[str] = []
+    for write in plan.writes:
+        target = _write_target(resolved_root, write.relative)
+        if _base_digest(target) != write.base_digest:
+            raise PreviewTokenError(
+                "ui.action.preview_invalid",
+                "the preview changed; run preview again before writing",
+            )
+        _atomic_write(target, resolved_root, write.payload)
+        written.append(write.relative)
+    return written
+
+
+def _encode_token_part(payload: bytes) -> str:
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+def _decode_token_part(value: str) -> bytes:
+    padding = "=" * (-len(value) % 4)
+    try:
+        return base64.b64decode(value + padding, altchars=b"-_", validate=True)
+    except (TypeError, ValueError) as exc:
+        raise PreviewTokenError(
+            "ui.action.preview_invalid", "preview token is malformed"
+        ) from exc
+
+
+def issue_preview_token(
+    secret: bytes,
+    repo_id: str,
+    plan: PreviewPlan,
+    *,
+    ttl_seconds: int = PREVIEW_TOKEN_TTL_SECONDS,
+    now: datetime | None = None,
+) -> tuple[str, str]:
+    """Mint a stateless token binding the repo, rendered plan, and an expiry."""
+
+    issued = now or datetime.now(UTC)
+    expires = issued + timedelta(seconds=ttl_seconds)
+    claims = {
+        "v": PREVIEW_TOKEN_VERSION,
+        "repo": repo_id,
+        "digest": plan.digest,
+        "exp": int(expires.timestamp()),
+    }
+    body = _encode_token_part(
+        json.dumps(claims, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    )
+    signature = hmac.new(secret, body.encode("ascii"), hashlib.sha256).digest()
+    token = f"{body}.{_encode_token_part(signature)}"
+    expires_at = expires.isoformat(timespec="seconds").replace("+00:00", "Z")
+    return token, expires_at
+
+
+def verify_preview_token(
+    secret: bytes,
+    token: Any,
+    repo_id: str,
+    plan: PreviewPlan,
+    *,
+    now: datetime | None = None,
+) -> None:
+    """Reject a write unless the token matches this repo and rendered plan."""
+
+    if not isinstance(token, str) or not token:
+        raise PreviewTokenError(
+            "ui.action.preview_required",
+            "confirming a write requires a preview token; run preview first",
+        )
+    body, separator, signature_text = token.partition(".")
+    if not separator or not body or not signature_text or "." in signature_text:
+        raise PreviewTokenError(
+            "ui.action.preview_invalid", "preview token is malformed"
+        )
+    expected = hmac.new(secret, body.encode("utf-8"), hashlib.sha256).digest()
+    provided = _decode_token_part(signature_text)
+    if not hmac.compare_digest(provided, expected):
+        raise PreviewTokenError(
+            "ui.action.preview_invalid", "preview token signature rejected"
+        )
+    try:
+        claims = json.loads(_decode_token_part(body))
+    except (PreviewTokenError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise PreviewTokenError(
+            "ui.action.preview_invalid", "preview token is malformed"
+        ) from exc
+    if not isinstance(claims, dict):
+        raise PreviewTokenError(
+            "ui.action.preview_invalid", "preview token is malformed"
+        )
+    if claims.get("v") != PREVIEW_TOKEN_VERSION:
+        raise PreviewTokenError(
+            "ui.action.preview_invalid", "preview token version rejected"
+        )
+    if claims.get("repo") != repo_id:
+        raise PreviewTokenError(
+            "ui.action.preview_invalid",
+            "preview token is bound to another repository",
+        )
+    expiry = claims.get("exp")
+    if not isinstance(expiry, int):
+        raise PreviewTokenError(
+            "ui.action.preview_invalid", "preview token has no expiry"
+        )
+    current = now or datetime.now(UTC)
+    if int(current.timestamp()) >= expiry:
+        raise PreviewTokenError(
+            "ui.action.preview_invalid", "preview token expired; run preview again"
+        )
+    digest = claims.get("digest")
+    if not isinstance(digest, str) or digest != plan.digest:
+        raise PreviewTokenError(
+            "ui.action.preview_invalid",
+            "the preview changed; run preview again before writing",
+        )
+
+
+def apply_scaffold(
+    entry: workspace_module.RepoEntry,
+    *,
+    preview: bool,
+    plan: PreviewPlan | None = None,
+) -> dict[str, Any]:
     """Preview or write the local consumer scaffold; never secrets or network."""
 
-    document = onboard_module.run(
-        Path(entry.path),
-        apply=not preview,
-        repo=entry.full_name,
-        strict=False,
-    )
-    document = dict(document)
+    root = Path(entry.path)
+    if not preview and plan is not None:
+        written = write_preview_plan(root, plan)
+        document = onboard_module.run(
+            root, apply=True, repo=entry.full_name, strict=False
+        )
+        document = dict(document)
+        document["written"] = sorted(
+            set(written) | set(document.get("written") or [])
+        )
+    else:
+        document = onboard_module.run(
+            root,
+            apply=not preview,
+            repo=entry.full_name,
+            strict=False,
+        )
+        document = dict(document)
     document["preview"] = preview
     document["safe_action"] = "scaffold"
     document["writes_repository"] = not preview

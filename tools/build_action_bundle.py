@@ -119,7 +119,13 @@ SECRET_FILE_NAMES = frozenset(
 )
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")
 PRIVATE_KEY_BLOCK_RE = re.compile(
-    rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----\r?\n(?:[A-Za-z0-9+/=]{16,}\r?\n)+"
+    # Match the marker anywhere (not only at line start) and require an actual
+    # or escaped newline.  That catches one-line
+    # ``KEY = "-----BEGIN ... KEY-----\nMIIB..."`` forms, including
+    # double-escaped and unicode/octal newline escapes, without flagging prose
+    # that merely names the marker.
+    rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[ \t]*"
+    rb"(?:\r?\n|\\+(?:[rn]|u000[aA]|u000[dD]|x0[aAdD]|0(?:12|15)))"
 )
 TOKEN_VALUE_RE = re.compile(
     rb"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,})"
