@@ -225,6 +225,54 @@ class OnboardCliTests(unittest.TestCase):
             SCAFFOLDED,
             "plan must announce exactly the files --apply would create",
         )
+        # The list form must not repeat a path: ``set`` above hides duplicates,
+        # so a double-counted entry (the policy template is already in the
+        # layout's plan) would still pass the set assertion while the printed
+        # ``would_write`` list shows the same file twice.
+        self.assertEqual(
+            len(scaffold["files"]),
+            len(set(scaffold["files"])),
+            f"root-scaffold must not list a file twice: {scaffold['files']}",
+        )
+
+    def test_lightweight_plan_lists_the_policy_template_once(self) -> None:
+        # The lightweight layout's policy document is already one of
+        # ``LIGHTWEIGHT_TEMPLATES``, so the scaffold stage must not append it a
+        # second time. A ``set`` comparison hides that; the printed list does
+        # not, and a newcomer reads ``would_write`` literally.
+        self.write_layout("lightweight")
+        document = self.document_with(0, self.onboard("--json"))
+        self.assertEqual(document["mode"], "plan")
+        scaffold = self.stage(document, "root-scaffold")
+        self.assertEqual(scaffold["action"], "planned")
+        self.assertEqual(
+            scaffold["files"].count("root/lightweight-policy.json"),
+            1,
+            f"policy template listed more than once: {scaffold['files']}",
+        )
+        self.assertEqual(
+            document["would_write"].count("root/lightweight-policy.json"),
+            1,
+            f"would_write repeats the policy document: {document['would_write']}",
+        )
+
+    def test_plan_files_shape_per_layout_is_what_the_plan_depends_on(self) -> None:
+        # The scaffold stage decides whether to append the policy document by
+        # asking whether ``plan_files`` already lists it. That is a contract on
+        # ``init_consumer_root.plan_files``: lightweight's template set carries
+        # the policy, full's does not. Pin the shape so a change to the template
+        # dicts cannot silently make the append decision wrong.
+        from change_harness import onboard
+
+        lightweight = {
+            target.name
+            for _source, target in onboard._plan_files(self.root, "lightweight")
+        }
+        full = {target.name for _source, target in onboard._plan_files(self.root, "full")}
+        self.assertIn("lightweight-policy.json", lightweight)
+        self.assertNotIn("trust-policy.json", lightweight)
+        self.assertIn("gates.lock", full)
+        self.assertNotIn("lightweight-policy.json", full)
 
     # -- apply writes the scaffold, then a second run is a no-op ----------
     def test_apply_writes_then_reports_every_stage_satisfied(self) -> None:
