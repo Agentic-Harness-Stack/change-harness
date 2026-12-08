@@ -1,7 +1,7 @@
 # 2026-12-08 Overnight Readiness
 
 - 日期：2026-12-08（CST）
-- 基线：`214aa7a` + follow-up working-tree fixes（评审修复，未 commit）
+- 基线：`b90f071`（`214aa7a` + independent-review fixes，已 commit）
 - 范围：OSS 引入收口、CI 安全基线、OPA shadow/bundle 准备、`merge_group` exact-tree、R0 preview 可推广性评估
 - 关联：`docs/design/oss-integration-backlog.md`、`docs/reviews/0002-open-source-integration-review.md`
 
@@ -14,7 +14,7 @@
 - OSS P0 inventory gaps：**0**（只表示 pin/manifest/conformance 清单完整，不等于 production proof）。
 - 上游注册表：**15 个 pin**（2 production + 13 experimental）。
 - Workflow pin findings：**0**；`upstream_watch`：**0 findings**。
-- 全量测试：clean commit `214aa7a` **3434 OK（8 skipped）**；pre-commit working tree **3487 OK**。
+- 全量测试：clean commit `b90f071` **3439 OK（8 skipped）**；pre-commit working tree **3493 OK**。
 - Independent review found must-fix issues; the follow-up working-tree fixes address the code-owned ones. Push/CI and root/R1 remain. 
 - 详见 §2.2 和 §7。
 
@@ -24,7 +24,7 @@ Three read-only sub-agent reviews were run against `214aa7a`: security/correctne
 (BLOCK), architecture/necessity (component hardening, not promotion-ready), and
 adopter experience (needs fixes).
 
-**Fixed in the follow-up working tree**
+**Fixed in `b90f071`**
 
 - `merge_group` now checks out the trusted queue base, not the candidate tree,
   and fetches the candidate commit as data; the checker can no longer be
@@ -160,7 +160,7 @@ Root 操作步骤已整理在 [`docs/operations/root-handoff.md`](../operations/
 | Conftest | C0 deny (EXIT 1, expected), R0 allow (EXIT 0) |
 | supply-chain audit | 0 CVE/license blocking findings |
 | targeted unittest | 194 OK (latest targeted run) |
-| full unittest | clean commit 3434 OK, 8 skipped；pre-commit tree 3487 OK |
+| full unittest | clean commit 3439 OK, 8 skipped；pre-commit tree 3493 OK |
 
 Known expected warnings: `upstream_check` reports 6 non-production `kind: git` pins without an
 artifact digest; these are format/action references, not artifact binaries.
@@ -172,7 +172,7 @@ artifact digest; these are format/action references, not artifact binaries.
 Achieved:
 
 - OSS P0 gaps 0; 15 pins; workflow findings 0; `upstream_watch` 0 findings.
-- Clean commit full suite **3434 OK (8 skipped)**; pre-commit tree **3487 OK**; `make promotion-check` EXIT 0.
+- Clean commit `b90f071` full suite **3439 OK (8 skipped)**; pre-commit tree **3493 OK**; `make promotion-check` EXIT 0.
 - cosign 3.1.6; actionlint/gitleaks/harden-runner; OPA shadow 50/50 + tests 9/9 + bundle build/parity; Regal/Conftest; Syft/OSV SBOM+CVE+license; Scorecard; merge_group exact-tree; CTRF; in-toto Statement CLI; transparency-mode verifier; existing Dependabot config.
 
 Blocked (no unblocked implementation remains):

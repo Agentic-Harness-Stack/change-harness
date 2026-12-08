@@ -92,7 +92,7 @@ The detailed review, community snapshot, and acceptance criteria live in
 The machine-readable candidate list is `tools/oss_candidates.json`; refresh the
 landscape with `python3 tools/oss_landscape.py`.
 
-**Precise implementation status at `214aa7a` + follow-up fixes.** The in-toto
+**Precise implementation status at `b90f071`.** The in-toto
 Statement wrapper, DSSE PAE, cosign blob signing, keyless reviewer bundles,
 JUnit/CTRF parsing, `merge_group` exact-tree workflow, OPA shadow + bundle
 build/parity, SBOM/CVE/license audit, Scorecard, and weekly upstream-watch exist.
