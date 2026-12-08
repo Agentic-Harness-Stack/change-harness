@@ -1972,7 +1972,10 @@ def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
     )
     root_sign_doc = root_sub.add_parser(
         "sign-doc",
-        help="sign a document's canonical bytes with a locally stored root key",
+        help=(
+            "sign a document's canonical bytes with a locally stored root key "
+            "(interactive only; see ADR 0006)"
+        ),
     )
     _add_root_store_arguments(root_sign_doc)
     root_sign_doc.add_argument("--document", required=True, type=Path)
@@ -2466,6 +2469,16 @@ def _run_root_sign_doc(args: argparse.Namespace) -> int:
     from . import root_custody, root_sign
 
     try:
+        # ADR 0006: a root signature is a ceremony, not a service call. The
+        # passphrase may come from an environment variable (the key at rest is
+        # still encrypted), but the human decision to sign must be made at a
+        # terminal. Without this, any non-interactive caller—an agent, a script
+        # with the env var exported—can mint a root signature unattended, which
+        # is exactly what ADR 0006 forbids. `ch root sign` already enforces this;
+        # sign-doc reads the same gate so the two cannot drift.
+        confirmed = root_sign.operator_confirmed(
+            "Sign this document with the locally stored root key? [y/N] "
+        )
         store, kind = _root_store(args)
         key = store.load()
         data = args.document.read_bytes()
@@ -2485,6 +2498,9 @@ def _run_root_sign_doc(args: argparse.Namespace) -> int:
             _write_atomic_json(
                 args.out, result, force=args.force, document=args.document
             )
+    except root_sign.RootSignRefused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return root_sign.EXIT_CODES[root_sign.VERDICT_UNAVAILABLE]
     except (root_custody.CustodyError, root_sign.RootSignError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
