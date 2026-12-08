@@ -225,6 +225,36 @@ class OnboardCliTests(unittest.TestCase):
             SCAFFOLDED,
             "plan must announce exactly the files --apply would create",
         )
+        # The list form must not repeat a path: ``set`` above hides duplicates,
+        # so a double-counted entry (the policy template is already in the
+        # layout's plan) would still pass the set assertion while the printed
+        # ``would_write`` list shows the same file twice.
+        self.assertEqual(
+            len(scaffold["files"]),
+            len(set(scaffold["files"])),
+            f"root-scaffold must not list a file twice: {scaffold['files']}",
+        )
+
+    def test_lightweight_plan_lists_the_policy_template_once(self) -> None:
+        # The lightweight layout's policy document is already one of
+        # ``LIGHTWEIGHT_TEMPLATES``, so the scaffold stage must not append it a
+        # second time. A ``set`` comparison hides that; the printed list does
+        # not, and a newcomer reads ``would_write`` literally.
+        self.write_layout("lightweight")
+        document = self.document_with(0, self.onboard("--json"))
+        self.assertEqual(document["mode"], "plan")
+        scaffold = self.stage(document, "root-scaffold")
+        self.assertEqual(scaffold["action"], "planned")
+        self.assertEqual(
+            scaffold["files"].count("root/lightweight-policy.json"),
+            1,
+            f"policy template listed more than once: {scaffold['files']}",
+        )
+        self.assertEqual(
+            document["would_write"].count("root/lightweight-policy.json"),
+            1,
+            f"would_write repeats the policy document: {document['would_write']}",
+        )
 
     # -- apply writes the scaffold, then a second run is a no-op ----------
     def test_apply_writes_then_reports_every_stage_satisfied(self) -> None:
