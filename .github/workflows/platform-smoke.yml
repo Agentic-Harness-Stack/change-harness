@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: platform-smoke-${{ github.ref }}-${{ matrix.os }}
+  group: platform-smoke-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
