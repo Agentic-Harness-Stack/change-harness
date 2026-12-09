@@ -266,6 +266,35 @@ def _merge_packages(
     return merged
 
 
+def _validate_packages_shape(packages: Any) -> dict[str, Any]:
+    """Validate every schema-declared ``packages`` subfield on the plain path.
+
+    ``_merge_packages`` checks field *values* only inside the loop over the
+    overlay's keys. The plain-policy path used to call
+    ``_merge_packages(packages, {})``: the empty overlay ran the unknown-field
+    guard but validated no value at all. A scalar ``roots`` or a misspelled
+    ``source_risk: "c0"`` therefore loaded cleanly, and ``_package_risk``
+    silently fell back to its hard-coded R2/R1/C0, demoting a path the author
+    had marked C0. The extended path validated those same fields, so the two
+    paths disagreed on the very same document.
+
+    Run each declared subfield through the same validators the merge path uses,
+    without merging (no de-dup, no demotion floor), so a plain policy's values
+    are preserved exactly as written while the loader fails closed on a
+    malformed shape.
+    """
+    if not isinstance(packages, dict):
+        raise PolicyError("policy field packages must be an object")
+    _reject_unknown_fields(packages, POLICY_PACKAGE_FIELDS, "policy field packages")
+    for key in _PACKAGE_LIST_FIELDS:
+        if key in packages:
+            _validate_string_list(packages[key], f"packages.{key}")
+    for key in _PACKAGE_RISK_FIELDS:
+        if key in packages:
+            _validate_risk(packages[key], f"packages.{key}")
+    return packages
+
+
 def _floor_risk(path: str, base: dict[str, Any]) -> str | None:
     """What ``path`` is under ``base`` before this overlay touches it.
 
@@ -624,8 +653,13 @@ def load_policy(path: Path | str, _seen: frozenset[Path] | None = None) -> dict[
         if key in policy:
             _validate_risk(policy[key], key)
 
+    # R36: ``packages`` on the plain path was only passed through
+    # ``_merge_packages(packages, {})``, whose value validation lives in the
+    # overlay-key loop and so never ran. Validate every declared subfield here,
+    # the same way the extends path does, so a malformed C0 package risk cannot
+    # silently demote to the classifier's R2/R1 fallback.
     if "packages" in policy:
-        policy["packages"] = _merge_packages(policy["packages"], {})
+        _validate_packages_shape(policy["packages"])
 
     return policy
 
