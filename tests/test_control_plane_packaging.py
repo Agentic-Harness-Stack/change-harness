@@ -310,7 +310,11 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_publishes_github_release_and_optional_pypi(self) -> None:
         self.assertIn("gh release upload", self.text)
         self.assertIn("vars.PYPI_PUBLISH == 'true'", self.text)
-        self.assertIn("twine upload", self.text)
+        self.assertIn("pypa/gh-action-pypi-publish@", self.text)
+        self.assertIn("attestations: true", self.text)
+        self.assertIn("uvx --from", self.text)
+        self.assertNotIn("PYPI_API_TOKEN", self.text)
+        self.assertNotIn("twine upload", self.text)
 
     def test_records_digest_sbom_scan_and_signature(self) -> None:
         for needle in (
