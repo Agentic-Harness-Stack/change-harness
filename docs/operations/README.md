@@ -119,6 +119,7 @@ live automation.
 - [Merge-group exact-tree check](merge-group.md)
 - [Required-check audit](required-check-audit.md)
 - [ECS self-hosted runner](ecs-runner.md)
+- [Launch gates](launch-gates.md)
 
 ### R1, target, and final-state runbooks
 
