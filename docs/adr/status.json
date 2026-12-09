@@ -82,7 +82,10 @@
       "title": "The root of trust belongs to each deployment",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Amended by ADR 0040: reference repo has no active root; consumer deployments own root; ADR 0035 rejected as written."
+      "note": "Amended by ADR 0040: reference repo has no active root; consumer deployments own root; ADR 0035 rejected as written.",
+      "amended_by": [
+        "0041"
+      ]
     },
     {
       "file": "0008-gh-aw-agent-execution-adoption.md",
@@ -330,7 +333,10 @@
       "title": "The control plane is an optional service boundary, not a gate dependency",
       "status": "Experimental",
       "implementation": "partial",
-      "note": "Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending."
+      "note": "Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending.",
+      "amended_by": [
+        "0041"
+      ]
     },
     {
       "file": "0040-v0-1-authority-decisions.md",
@@ -339,6 +345,9 @@
       "status": "Accepted",
       "implementation": "partial",
       "note": "Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; implementation pending #672/Slice 0.",
+      "amended_by": [
+        "0041"
+      ],
       "amends": [
         "0001",
         "0002",
@@ -363,6 +372,19 @@
         "0035",
         "0036",
         "0037"
+      ]
+    },
+    {
+      "file": "0041-final-state-managed-control-plane.md",
+      "id": "0041",
+      "title": "Final-state hosted control plane, Managed App, Remote UI, and private GitLab",
+      "status": "Accepted",
+      "implementation": "none",
+      "note": "Owner direction for the final-state target; amends ADR 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation gates pass; full service must be a separate repository with security review.",
+      "amends": [
+        "0007",
+        "0038",
+        "0040"
       ]
     }
   ]
