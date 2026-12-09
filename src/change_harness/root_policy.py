@@ -41,6 +41,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from . import resources
+
 POLICY_SCHEMA = "change-harness/policy/v0.1"
 POLICY_SCHEMA_FILE = "policy-profile.schema.json"
 DEFAULT_OUTPUT = Path("root") / "policy.json"
@@ -397,35 +399,19 @@ def _load_schema(schema_path: Path) -> dict[str, Any]:
 def find_schema() -> Path:
     """Locate ``spec/v0.1/policy-profile.schema.json`` and prove it is there.
 
-    Two layouts ship the schema and they differ by one level:
-
-    * a checkout keeps it beside ``src`` — ``<repo>/spec/v0.1/...``, which is
-      ``parents[2]`` from this module;
-    * an install puts it beside *sysconfig's data dir* — ``<prefix>/share/
-      change-harness/spec/v0.1/...`` (see ``[tool.setuptools.data-files]``).
-
-    ``parents[2]`` alone silently resolves to ``<prefix>/Lib`` once installed,
-    so the installed case is looked up explicitly instead of guessed. When
-    neither exists the caller gets the same "cannot read policy schema" error
-    it would get from a bad ``--schema``, naming every path that was tried.
+    The schema ships in a checkout beside ``src``, under ``<prefix>/share/
+    change-harness`` after an install, and at the frozen bundle's runtime root.
+    One resolver answers all three, so a native package cannot silently lose
+    the file that validates a drafted policy. When none exists the caller gets
+    the same "cannot read policy schema" error it would get from a bad
+    ``--schema``, naming every path that was tried.
     """
-    package_root = Path(__file__).resolve().parents[2]
-    tried: list[Path] = []
-    checkout = package_root / "spec" / "v0.1" / POLICY_SCHEMA_FILE
-    tried.append(checkout)
-    if checkout.is_file():
-        return checkout
-    try:
-        import sysconfig
 
-        data_prefix = Path(sysconfig.get_path("data"))
-    except (ImportError, KeyError):
-        data_prefix = None
-    if data_prefix is not None:
-        installed = data_prefix / "share" / "change-harness" / "spec" / "v0.1" / POLICY_SCHEMA_FILE
-        tried.append(installed)
-        if installed.is_file():
-            return installed
+    found, tried = resources.locate_file(
+        f"spec/v0.1/{POLICY_SCHEMA_FILE}", module_file=__file__
+    )
+    if found is not None:
+        return found
     raise RootPolicyError(
         "policy schema not found; looked in "
         + ", ".join(str(path) for path in tried)

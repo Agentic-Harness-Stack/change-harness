@@ -38,12 +38,12 @@ import importlib.util
 import json
 import os
 import sys
-import sysconfig
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Sequence
+from . import resources
 from .consumer_config import ConsumerConfigError, load_document
 
 SCHEMA = "change-harness/onboard/v0.1"
@@ -292,39 +292,22 @@ class Stage:
 
 
 def _scripts_dir() -> Path:
-    """Locate ``scripts/`` in either the checkout or the installed layout.
+    """Locate ``scripts/`` in a checkout, an install, or a frozen bundle.
 
-    Two layouts ship the scripts and they differ by more than one level:
-
-    * a checkout keeps them beside ``src`` -- ``<repo>/scripts``, which is
-      ``parents[2]`` from this module;
-    * an install puts them beside *sysconfig's data dir* -- ``<prefix>/share/
-      change-harness/scripts`` (see ``[tool.setuptools.data-files]``).
-
-    ``parents[2]`` alone silently resolves to ``<prefix>/Lib`` once installed
-    (a directory that does not hold the scripts), so the installed case is
-    looked up explicitly, mirroring ``root_policy.find_schema``. When neither
-    exists the error names every path that was tried.
+    All three layouts are answered by :mod:`change_harness.resources` so this
+    stays in lock-step with ``cli._scripts_dir``: a checkout keeps the scripts
+    beside ``src``, an install puts them under ``<sysconfig data>/share/
+    change-harness``, and a frozen bundle keeps them at its runtime root. When
+    none exists the error names every path that was tried.
     """
-    tried: list[Path] = []
-    override = os.environ.get("CHANGE_HARNESS_SCRIPTS")
-    if override:
-        tried.append(Path(override))
-        if (Path(override) / "init_consumer_root.py").is_file():
-            return Path(override)
-    checkout = Path(__file__).resolve().parents[2] / "scripts"
-    tried.append(checkout)
-    if (checkout / "init_consumer_root.py").is_file():
-        return checkout
-    try:
-        data_prefix: Path | None = Path(sysconfig.get_path("data"))
-    except (KeyError, TypeError):
-        data_prefix = None
-    if data_prefix is not None:
-        installed = data_prefix / "share" / "change-harness" / "scripts"
-        tried.append(installed)
-        if (installed / "init_consumer_root.py").is_file():
-            return installed
+    found, tried = resources.locate_dir(
+        "scripts",
+        module_file=__file__,
+        marker="init_consumer_root.py",
+        override=os.environ.get(resources.SCRIPTS_ENV),
+    )
+    if found is not None:
+        return found
     raise OnboardError(
         "cannot find init_consumer_root.py; run from a change-harness source "
         "checkout or set CHANGE_HARNESS_SCRIPTS; looked in "

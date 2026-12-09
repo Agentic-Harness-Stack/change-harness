@@ -85,7 +85,8 @@ explicitly in the provider list.
 
 Pass secret values by reference (environment file, secret manager, or mounted
 file) rather than baking them into a derived image. The `HEALTHCHECK` probes
-`http://127.0.0.1:8765/healthz`.
+`http://127.0.0.1:8765/healthz`; `/readyz` additionally probes an attached
+store, and `/metrics` exposes per-process request/5xx/readiness counters.
 
 ## Compose, TLS, and the Remote UI
 
@@ -144,13 +145,19 @@ and documentation links). `.github/workflows/container-smoke.yml` builds the
 image on every PR and main push, runs the CLI and `control_plane` import inside
 it, confirms a missing binding fails closed, and probes `GET /healthz`.
 
+`.github/workflows/release.yml` pushes the tagged image to GHCR, records the
+manifest digest, generates a Syft CycloneDX SBOM, fails on high/critical OSV
+findings, signs the digest keylessly with cosign, verifies the signature, and
+attaches the digest/SBOM/OSV/signature bundle to the GitHub release.
+
 Remaining work before calling the image supported:
 
-1. Record the image digest from a green build.
-2. Generate and attach an SBOM (for example with BuildKit `--sbom=true`) and
-   record it with the image digest.
-3. Scan the image for vulnerabilities and confirm it contains no secret or
-   private-key material, then sign the digest.
+1. Run the first tagged release and record the actual digest and evidence
+   links in the release notes.
+2. Add an image secret scan (for example gitleaks/trivy); OSV covers package
+   CVEs, not embedded secrets.
+3. Verify the evidence from a clean host with the documented `cosign verify`
+   identity and issuer.
 
 Installation context and the local/ECS alternatives are in
 [docs/operations/install.md](../../docs/operations/install.md).

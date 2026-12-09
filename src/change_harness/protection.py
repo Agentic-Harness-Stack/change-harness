@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import consumer_config, github_settings, onboard, root_sign
+from . import consumer_config, github_settings, onboard, resources, root_sign
 
 SCHEMA = "change-harness/protection-snapshot/v0.1"
 STATE_SCHEMA = "change-harness/protection-state/v0.1"
@@ -59,13 +59,14 @@ def _parse_time(value: Any) -> datetime | None:
 
 
 def state_root(environ: Mapping[str, str] | None = None) -> Path:
-    env = os.environ if environ is None else environ
-    explicit = env.get("CHANGE_HARNESS_STATE")
-    if explicit:
-        return Path(explicit).expanduser()
-    xdg = env.get("XDG_STATE_HOME")
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "state"
-    return base / "change-harness"
+    """Per-user state root; XDG on Linux, ``%LOCALAPPDATA%`` on Windows.
+
+    ``CHANGE_HARNESS_STATE`` still wins so an operator can pin the location.
+    The default moved into :mod:`change_harness.resources` so the native
+    packages and the local console answer this question the same way.
+    """
+
+    return resources.state_home(environ)
 
 
 def snapshot_path(repo_id: str, environ: Mapping[str, str] | None = None) -> Path:

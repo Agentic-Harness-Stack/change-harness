@@ -21,6 +21,7 @@ INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
 OPERATIONS_INDEX = REPO / "docs" / "operations" / "README.md"
 CONTAINER_WORKFLOW = REPO / ".github" / "workflows" / "container-smoke.yml"
 RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
+PLATFORM_WORKFLOW = REPO / ".github" / "workflows" / "platform-smoke.yml"
 COMPOSE_FILE = REPO / "deploy" / "control-plane" / "compose.yaml"
 ENV_EXAMPLE = REPO / "deploy" / "control-plane" / "control-plane.env.example"
 OFFLINE_README = REPO / "deploy" / "offline" / "README.md"
@@ -310,7 +311,25 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_publishes_github_release_and_optional_pypi(self) -> None:
         self.assertIn("gh release upload", self.text)
         self.assertIn("vars.PYPI_PUBLISH == 'true'", self.text)
-        self.assertIn("twine upload", self.text)
+        self.assertIn("pypa/gh-action-pypi-publish@", self.text)
+        self.assertIn("attestations: true", self.text)
+        self.assertIn("uvx --from", self.text)
+        self.assertNotIn("PYPI_API_TOKEN", self.text)
+        self.assertNotIn("twine upload", self.text)
+
+    def test_records_digest_sbom_scan_and_signature(self) -> None:
+        for needle in (
+            "packages: write",
+            "containerimage.digest",
+            "syft",
+            "osv-scanner",
+            "cosign\" sign",
+            "cosign\" verify",
+            "image.sigstore.json",
+            "ghcr.io/",
+        ):
+            self.assertIn(needle, self.text)
+        self.assertIn("gh release upload", self.text)
 
     def test_is_gate_pinned(self) -> None:
         gate = read(REPO / "scripts" / "check_trust_policy.py")
@@ -329,6 +348,7 @@ class DeployAssetsTests(unittest.TestCase):
             "127.0.0.1:8765:8765",
             "http://127.0.0.1:8765/healthz",
             "env_file:",
+            "stop_grace_period: 30s",
         ):
             self.assertIn(needle, text)
 
@@ -396,6 +416,32 @@ class DeployAssetsTests(unittest.TestCase):
             self.assertIn(needle, unit)
         self.assertIn("../systemd/change-harness-control-plane.service", read(DEPLOY_README))
         self.assertIn("systemd", read(DEPLOY_INDEX).lower())
+
+
+class PlatformWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = read(PLATFORM_WORKFLOW)
+
+    def test_covers_linux_windows_and_macos(self) -> None:
+        for runner in ("ubuntu-latest", "windows-latest", "macos-latest"):
+            self.assertIn(runner, self.text)
+        self.assertIn('python: ["3.12"]', self.text)
+
+    def test_installs_the_wheel_and_smokes_cli_and_ui(self) -> None:
+        for needle in (
+            "python -m pip install .",
+            "ch version",
+            "change_harness.ui.server",
+            "test_runtime.py",
+            "test_ui_server.py",
+            "test_cli_server.py",
+        ):
+            self.assertIn(needle, self.text)
+
+    def test_is_gate_pinned(self) -> None:
+        gate = read(REPO / "scripts" / "check_trust_policy.py")
+        self.assertIn(".github/workflows/platform-smoke.yml", gate)
 
 
 if __name__ == "__main__":

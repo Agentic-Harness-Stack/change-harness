@@ -106,9 +106,15 @@ def _redact(value: Any, root: Path) -> str:
     """Keep exception/reason strings from disclosing a checkout or home path."""
 
     text = str(value)
-    root_text = str(root)
-    if root_text and root_text in text:
-        text = text.replace(root_text, ".")
+    candidates = {str(root), str(root.resolve())}
+    for candidate in tuple(candidates):
+        if candidate.startswith("/private/"):
+            candidates.add(candidate[len("/private"):])
+        elif candidate.startswith("/"):
+            candidates.add("/private" + candidate)
+    for candidate in sorted(candidates, key=len, reverse=True):
+        if candidate and candidate in text:
+            text = text.replace(candidate, ".")
     home = str(Path.home())
     if home and home not in {"/", ""} and home in text:
         text = text.replace(home, "~")
@@ -142,7 +148,15 @@ def _safe(
         errors.append({"section": section, "message": message})
         return _error(f"ui.{section}.failed", message)
     if document.get("schema") == ERROR_SCHEMA:
-        message = str(document.get("error", {}).get("message", "section failed"))
+        error = document.get("error")
+        raw = (
+            error.get("message", "section failed")
+            if isinstance(error, dict)
+            else "section failed"
+        )
+        message = _redact(raw, root)
+        if isinstance(error, dict):
+            error["message"] = message
         errors.append({"section": section, "message": message})
     return document
 

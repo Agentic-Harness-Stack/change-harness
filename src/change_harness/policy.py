@@ -27,6 +27,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from . import resources
 from .verify import digest
 
 RISK_ORDER = ("r3", "r2", "r1", "r0")
@@ -37,7 +38,22 @@ RANK_TO_RISK = {rank: risk for risk, rank in RISK_RANK.items()}
 POLICY_SCHEMA = "change-harness/policy/v0.1"
 OVERLAY_SCHEMA = "change-harness/policy-overlay/v0.1"
 SUPPORTED_SCHEMAS = {POLICY_SCHEMA, OVERLAY_SCHEMA}
-BUILTIN_POLICY_DIR = Path(__file__).resolve().parents[2] / "policies"
+
+
+def _builtin_policy_dir() -> Path:
+    """Resolve the shipped policy directory in checkout, install, or freeze."""
+
+    found, _tried = resources.locate_dir(
+        "policies", module_file=__file__, marker="default.policy.json"
+    )
+    if found is not None:
+        return found
+    # Preserve the previous failure mode when no payload is present: callers
+    # then report the missing policy by name instead of a resolver error.
+    return resources.module_root(__file__) / "policies"
+
+
+BUILTIN_POLICY_DIR = _builtin_policy_dir()
 
 _ADDITIVE_LIST_FIELDS = {
     "c0",
@@ -264,6 +280,35 @@ def _merge_packages(
         else:
             merged[key] = copy.deepcopy(value)
     return merged
+
+
+def _validate_packages_shape(packages: Any) -> dict[str, Any]:
+    """Validate every schema-declared ``packages`` subfield on the plain path.
+
+    ``_merge_packages`` checks field *values* only inside the loop over the
+    overlay's keys. The plain-policy path used to call
+    ``_merge_packages(packages, {})``: the empty overlay validated no value at
+    all. A scalar ``roots`` or a misspelled ``source_risk: "c0"`` therefore
+    loaded cleanly, and ``_package_risk`` silently fell back to its hard-coded
+    R2/R1/C0, demoting a path the author had marked C0. The extended path
+    validated those same fields, so the two paths disagreed on the very same
+    document.
+
+    Run each declared subfield through the same validators the merge path uses,
+    without merging (no de-dup, no demotion floor), so a plain policy's values
+    are preserved exactly as written while the loader fails closed on a
+    malformed shape. Unknown subfields are passed through, matching
+    ``_merge_packages``'s handling of keys it does not recognise.
+    """
+    if not isinstance(packages, dict):
+        raise PolicyError("policy field packages must be an object")
+    for key in _PACKAGE_LIST_FIELDS:
+        if key in packages:
+            _validate_string_list(packages[key], f"packages.{key}")
+    for key in _PACKAGE_RISK_FIELDS:
+        if key in packages:
+            _validate_risk(packages[key], f"packages.{key}")
+    return packages
 
 
 def _floor_risk(path: str, base: dict[str, Any]) -> str | None:
@@ -624,8 +669,13 @@ def load_policy(path: Path | str, _seen: frozenset[Path] | None = None) -> dict[
         if key in policy:
             _validate_risk(policy[key], key)
 
+    # R36: ``packages`` on the plain path was only passed through
+    # ``_merge_packages(packages, {})``, whose value validation lives in the
+    # overlay-key loop and so never ran. Validate every declared subfield here,
+    # the same way the extends path does, so a malformed C0 package risk cannot
+    # silently demote to the classifier's R2/R1 fallback.
     if "packages" in policy:
-        policy["packages"] = _merge_packages(policy["packages"], {})
+        _validate_packages_shape(policy["packages"])
 
     return policy
 

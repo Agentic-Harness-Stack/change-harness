@@ -1876,6 +1876,24 @@ class AppRegistrationTests(unittest.TestCase):
             self.assertEqual(app.state.store.schema_version, Store.SCHEMA_VERSION)
             self.assertTrue(path.is_file())
 
+    def test_readyz_fails_closed_when_the_store_closes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "store.sqlite3")
+            with patch.dict(
+                os.environ,
+                {**_BOOTSTRAP_ENV, "CHANGE_HARNESS_REMOTE_UI": "0"},
+                clear=False,
+            ):
+                app = app_module.create_app(make_settings(), store=store)
+            store.close()
+            client = TestClient(app, base_url="https://testserver")
+
+            response = client.get("/readyz")
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json(), {"status": "not_ready"})
+            metrics = client.get("/metrics")
+            self.assertIn("change_harness_ready 0", metrics.text)
+
     def test_create_app_with_store_builds_store_backed_ui(self) -> None:
         store = make_store(self)
         store.save_config_snapshot(TENANT, {"check_name": "custom/check"})

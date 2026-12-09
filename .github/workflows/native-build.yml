@@ -1,0 +1,243 @@
+name: native-build
+
+on:
+  pull_request:
+    paths:
+      - "src/change_harness/**"
+      - "services/control-plane/control_plane/**"
+      - "services/control-plane/pyproject.toml"
+      - "deploy/native/**"
+      - "tools/build_native.py"
+      - "pyproject.toml"
+      - ".github/workflows/native-build.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-zip:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install both distributions and PyInstaller
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install --quiet --upgrade pip
+          .venv\Scripts\python -m pip install --quiet .
+          .venv\Scripts\python -m pip install --quiet "./services/control-plane[server]"
+          .venv\Scripts\python -m pip install --quiet "pyinstaller==6.20.0"
+
+      - name: Freeze the one-folder executable
+        shell: pwsh
+        run: .venv\Scripts\python tools\build_native.py --dist dist/native --work build/native freeze
+
+      - name: Build the portable ZIP and checksum
+        shell: pwsh
+        run: .venv\Scripts\python tools\build_native.py --dist dist/native --out dist windows-zip
+
+      - name: Smoke with Python removed from PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Get-ChildItem dist\change-harness-*-windows-x64.zip | Select-Object -First 1
+          $smoke = Join-Path $env:RUNNER_TEMP "ch-native-smoke"
+          New-Item -ItemType Directory -Force $smoke | Out-Null
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $smoke
+          $stage = Get-ChildItem $smoke -Directory | Select-Object -First 1
+          $exe = Join-Path $stage.FullName "ch.exe"
+
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & $exe --version
+          & $exe --help | Out-Null
+
+          $env:CHANGE_HARNESS_PROVIDERS = "github"
+          $env:CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET = "native-smoke-secret"
+          $env:CHANGE_HARNESS_EXPECTED_REPO = "owner/repo"
+          & $exe server --check
+
+          $repo = Join-Path $env:RUNNER_TEMP "ch-native-repo"
+          New-Item -ItemType Directory -Force $repo | Out-Null
+          git -C $repo init --quiet
+          Push-Location $repo
+          try {
+            & $exe bootstrap --repo owner/repo --dry-run | Out-Null
+          } finally {
+            Pop-Location
+          }
+
+          $server = Start-Process -FilePath $exe `
+            -ArgumentList @("server", "--host", "127.0.0.1", "--port", "18765") `
+            -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                $response = Invoke-WebRequest -UseBasicParsing `
+                  -Uri "http://127.0.0.1:18765/healthz" -TimeoutSec 2
+                if ($response.StatusCode -eq 200) { $ready = $true; break }
+              } catch {
+                Start-Sleep -Seconds 1
+              }
+            }
+            if (-not $ready) { throw "healthz did not become ready" }
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-windows
+          path: |
+            dist/change-harness-*-windows-x64.zip
+            dist/change-harness-*-windows-x64.zip.sha256
+
+  linux-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install both distributions and PyInstaller
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet .
+          .venv/bin/python -m pip install --quiet "./services/control-plane[server]"
+          .venv/bin/python -m pip install --quiet "pyinstaller==6.20.0"
+
+      - name: Install pinned nfpm
+        run: |
+          set -euo pipefail
+          version=2.43.0
+          base="https://github.com/goreleaser/nfpm/releases/download/v${version}"
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/nfpm_${version}_Linux_x86_64.tar.gz" \
+            "${base}/nfpm_${version}_Linux_x86_64.tar.gz"
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/nfpm-checksums.txt" "${base}/checksums.txt"
+          (cd "$RUNNER_TEMP" && grep " nfpm_${version}_Linux_x86_64.tar.gz$" nfpm-checksums.txt | sha256sum -c -)
+          tar -xzf "$RUNNER_TEMP/nfpm_${version}_Linux_x86_64.tar.gz" -C "$RUNNER_TEMP" nfpm
+          chmod +x "$RUNNER_TEMP/nfpm"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Freeze and package
+        run: |
+          set -euo pipefail
+          .venv/bin/python tools/build_native.py --dist dist/native --work build/native freeze
+          .venv/bin/python tools/build_native.py --dist dist/native --out dist --nfpm "$RUNNER_TEMP/nfpm" linux-packages
+
+      - name: Install package inspection tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rpm
+
+      - name: Check package metadata and no Python dependency
+        run: |
+          set -euo pipefail
+          dpkg-deb --info dist/change-harness_*_amd64.deb
+          ! dpkg-deb -f dist/change-harness_*_amd64.deb Depends 2>/dev/null | grep -qi python
+          ! rpm -qR dist/change-harness-*.x86_64.rpm | grep -qi python
+          rpm -qip dist/change-harness-*.x86_64.rpm
+
+      - name: Clean Ubuntu install smoke (no system Python)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/dist:/artifacts:ro" ubuntu:24.04 bash -lc '
+            set -euo pipefail
+            if command -v python3 >/dev/null 2>&1; then
+              echo "python3 is unexpectedly present in the clean image" >&2
+              exit 1
+            fi
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends /artifacts/change-harness_*.deb
+            ch --version
+            ch --help >/dev/null
+            export CHANGE_HARNESS_PROVIDERS=github
+            export CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET=native-smoke-secret
+            export CHANGE_HARNESS_EXPECTED_REPO=owner/repo
+            ch server --check >/dev/null
+            ch server --host 127.0.0.1 --port 18765 &
+            server=$!
+            ready=0
+            for _ in $(seq 1 30); do
+              if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/18765; printf \"GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3; head -n 1 <&3 | grep -q \" 200 \""; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            kill "$server" 2>/dev/null || true
+            wait "$server" 2>/dev/null || true
+            test "$ready" -eq 1
+            dpkg -r change-harness >/dev/null
+          '
+
+      - name: Clean Fedora install smoke (no Python dependency)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/dist:/artifacts:ro" fedora:41 bash -lc '
+            set -euo pipefail
+            rpm -i /artifacts/change-harness-*.x86_64.rpm
+            # Fedora ships Python for dnf, so absence is the wrong assertion;
+            # prove the package declares no Python dependency and runs without
+            # any Python on PATH or a usable PYTHONHOME.
+            ! rpm -qR change-harness | grep -qi python
+            env -i PATH=/nonexistent HOME=/tmp /usr/bin/ch --version
+            env -i PATH=/nonexistent HOME=/tmp \
+              CHANGE_HARNESS_PROVIDERS=github \
+              CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET=native-smoke-secret \
+              CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+              /usr/bin/ch server --check >/dev/null
+            env -i PATH=/nonexistent HOME=/tmp \
+              CHANGE_HARNESS_PROVIDERS=github \
+              CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET=native-smoke-secret \
+              CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+              /usr/bin/ch server --host 127.0.0.1 --port 18765 &
+            server=$!
+            ready=0
+            for _ in $(seq 1 30); do
+              if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/18765; printf \"GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3; head -n 1 <&3 | grep -q \" 200 \""; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            kill "$server" 2>/dev/null || true
+            wait "$server" 2>/dev/null || true
+            test "$ready" -eq 1
+            rpm -e change-harness
+          '
+
+      - name: Check the hardened systemd unit is in the package
+        run: |
+          set -euo pipefail
+          test -f deploy/native/change-harness.service
+          for needle in "NoNewPrivileges=true" "ProtectSystem=strict" "User=change-harness" "ExecStart=/usr/lib/change-harness/ch server"; do
+            grep -F "$needle" deploy/native/change-harness.service
+          done
+          ar p dist/change-harness_*_amd64.deb data.tar.gz | tar -xzO ./lib/systemd/system/change-harness.service | grep -F "NoNewPrivileges=true"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-linux
+          path: |
+            dist/change-harness_*_amd64.deb
+            dist/change-harness-*.x86_64.rpm
+            dist/SHA256SUMS

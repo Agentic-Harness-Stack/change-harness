@@ -476,6 +476,16 @@ class AppTests(unittest.TestCase):
         self.assertEqual(response.json(), {"status": "ok"})
         self.assertNotIn(SECRET, response.text)
 
+    def test_readyz_and_metrics_are_available(self) -> None:
+        ready = self.client.get("/readyz")
+        self.assertEqual(ready.status_code, 200)
+        self.assertEqual(ready.json(), {"status": "ready"})
+
+        metrics = self.client.get("/metrics")
+        self.assertEqual(metrics.status_code, 200)
+        self.assertIn("change_harness_http_requests_total", metrics.text)
+        self.assertIn("change_harness_ready 1", metrics.text)
+
     def test_github_endpoint_accepts_and_rejects(self) -> None:
         body = json_body(pull_request_payload())
 

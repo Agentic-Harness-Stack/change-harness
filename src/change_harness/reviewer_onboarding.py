@@ -27,6 +27,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
+from . import resources
 from .reviewer_config import INDEPENDENCE_DIMENSIONS
 
 SEATS = ("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
@@ -683,10 +684,11 @@ def _registry_signed(path: Path) -> bool:
 
 
 def _registry_script() -> Path | None:
-    candidates = [
-        Path(__file__).resolve().parents[2] / "scripts" / "root_registry.py",
-        Path.cwd() / "scripts" / "root_registry.py",
-    ]
+    found, _tried = resources.locate_file(
+        "scripts/root_registry.py", module_file=__file__
+    )
+    candidates = [found] if found is not None else []
+    candidates.append(Path.cwd() / "scripts" / "root_registry.py")
     for candidate in candidates:
         if candidate.is_file():
             return candidate

@@ -48,6 +48,10 @@ path. The Remote UI still needs a reachable GitHub OAuth endpoint; a fully
 air-gapped UI deployment needs an internal OAuth/identity plan, which this
 bundle does not provide.
 
+## Drill record
+
+See [2026-12-09 offline bundle drill](../../docs/reports/2026-12-09-offline-bundle-drill.md).
+
 ## Notes
 
 - The bundle's manifest covers the wheelhouse and copied assets. It does not

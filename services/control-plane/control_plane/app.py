@@ -34,11 +34,12 @@ from .webhooks import dispatch_webhook
 
 try:
     from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse
+    from fastapi.responses import JSONResponse, PlainTextResponse
 except ImportError:
     FastAPI = None  # type: ignore[assignment,misc]
     Request = None  # type: ignore[assignment,misc]
     JSONResponse = None  # type: ignore[assignment,misc]
+    PlainTextResponse = None  # type: ignore[assignment,misc]
     FASTAPI_AVAILABLE = False
 else:
     FASTAPI_AVAILABLE = True
@@ -360,9 +361,48 @@ def create_app(
     app.state.ui = ui
     app.state.store = store
 
+    counts = {"requests_total": 0, "server_errors_total": 0}
+    app.state.metrics = counts
+
+    def store_ready() -> bool:
+        return store is None or store.ping()
+
+    @app.middleware("http")
+    async def count_requests(request: Any, call_next: Any) -> Any:
+        response = await call_next(request)
+        counts["requests_total"] += 1
+        if response.status_code >= 500:
+            counts["server_errors_total"] += 1
+        return response
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return dict(_HEALTH_STATUS)
+
+    @app.get("/readyz")
+    async def readyz() -> Any:
+        if not store_ready():
+            return JSONResponse({"status": "not_ready"}, status_code=503)
+        return {"status": "ready"}
+
+    @app.get("/metrics", include_in_schema=False)
+    async def metrics() -> Any:
+        ready = 1 if store_ready() else 0
+        body = "\n".join(
+            [
+                "# HELP change_harness_http_requests_total Total HTTP requests.",
+                "# TYPE change_harness_http_requests_total counter",
+                f"change_harness_http_requests_total {counts['requests_total']}",
+                "# HELP change_harness_http_server_errors_total 5xx responses.",
+                "# TYPE change_harness_http_server_errors_total counter",
+                f"change_harness_http_server_errors_total {counts['server_errors_total']}",
+                "# HELP change_harness_ready Store-backed readiness.",
+                "# TYPE change_harness_ready gauge",
+                f"change_harness_ready {ready}",
+                "",
+            ]
+        )
+        return PlainTextResponse(body, media_type="text/plain")
 
     for provider in config.enabled_providers():
         app.add_api_route(
