@@ -9,27 +9,45 @@ authorizes or performs a merge, and never performs network I/O.
 Signature trust is kept honest. The evidence formats in this repository carry
 either an empty embedded-signature array (permit/evidence schema) or a detached
 signature shape (DSSE envelope, sigstore bundle, or a detached signature
-descriptor). Those shapes are validated structurally, but no trusted public key
-or cryptographic verifier is available here, so the result always reports
-``signature_verification: "unavailable"`` and ``cryptographic_trust: false``.
-A caller must not upgrade that structural result into cryptographic trust.
+descriptor). Those shapes are validated structurally. Cryptographic trust is
+opt-in: the caller injects a :class:`PublisherVerifier` (or a callable with the
+same ``verify_signature(payload, signature, public_key)`` shape) and a public
+key. Without them the result reports ``signature_verification: "unavailable"``
+and ``cryptographic_trust: false``; a caller must not upgrade that structural
+result into cryptographic trust.
+
+When a verifier is supplied, a nonempty gate signature must verify over the
+exact gate payload before the result can be ``success``:
+
+* a DSSE envelope is verified over its exact DSSE PAE bytes, and its statement
+  must still digest to the evidence bundle;
+* every other signature shape is verified over
+  :func:`gate_signing_payload`, the canonical document that commits to the
+  exact permit digest and evidence digest.
+
+This module never handles private keys, never invokes a network, and never
+copies key material or paths into a result.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
+from . import dsse
 from .dsse import envelope_statement
-from .verify import digest
+from .verify import canonical_bytes, digest
 
 PUBLISHER_SCHEMA = "change-harness/publisher-verification/v0.1"
 PERMIT_SCHEMA = "change-harness/merge-permit/v0.1"
 EVIDENCE_SCHEMA = "change-harness/evidence-bundle/v0.1"
+GATE_SIGNATURE_SCHEMA = "change-harness/publisher-gate-signature/v0.1"
 
 STATUS_SUCCESS = "success"
 STATUS_ACTION_REQUIRED = "action_required"
@@ -37,7 +55,33 @@ STATUS_BLOCKING = "blocking"
 _STATUSES = frozenset({STATUS_SUCCESS, STATUS_ACTION_REQUIRED, STATUS_BLOCKING})
 
 SIGNATURE_UNAVAILABLE = "unavailable"
-_SIGNATURE_STATES = frozenset({SIGNATURE_UNAVAILABLE})
+SIGNATURE_VERIFIED = "verified"
+SIGNATURE_FAILED = "failed"
+_SIGNATURE_STATES = frozenset(
+    {SIGNATURE_UNAVAILABLE, SIGNATURE_VERIFIED, SIGNATURE_FAILED}
+)
+
+#: A public key is text (base64 Ed25519 material or a PEM public key). The
+#: verifier decides its encoding; this module only refuses private material.
+_PRIVATE_KEY_VALUE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+
+
+@runtime_checkable
+class PublisherVerifier(Protocol):
+    """Public-key-only signature verification injected by the publisher host.
+
+    Implementations must be pure local checks. They receive the exact bytes the
+    gate signed, the signature text, and the caller-supplied public key, and
+    return ``True`` only when that exact combination verifies.
+    """
+
+    def verify_signature(
+        self, payload: bytes, signature: str, public_key: str
+    ) -> bool: ...
+
+
+SignatureVerifier = Callable[[bytes, str, str], bool]
+VerifierPort = PublisherVerifier | SignatureVerifier
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -295,6 +339,130 @@ def _detached_signature_valid(value: object) -> bool:
     )
 
 
+def _entry_key_id(value: object) -> str:
+    if not isinstance(value, dict):
+        return ""
+    key_id = value.get("keyid", value.get("key_id"))
+    return key_id if isinstance(key_id, str) and key_id.strip() else ""
+
+
+def _entry_signature(value: object) -> str:
+    if isinstance(value, str):
+        return value if value.strip() else ""
+    if not isinstance(value, dict):
+        return ""
+    for name in ("sig", "signature"):
+        candidate = value.get(name)
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate
+    return ""
+
+
+def _signature_entries(value: object) -> tuple[tuple[str, str], ...]:
+    """Return ``(key_id, signature)`` pairs from a signature list."""
+
+    if not isinstance(value, list):
+        return ()
+    entries: list[tuple[str, str]] = []
+    for entry in value:
+        signature = _entry_signature(entry)
+        if signature:
+            entries.append((_entry_key_id(entry), signature))
+    return tuple(entries)
+
+
+def _dsse_payload(envelope: dict[str, Any]) -> bytes | None:
+    """Return the exact DSSE PAE bytes, or ``None`` if they cannot be built."""
+
+    payload_type = envelope.get("payloadType")
+    payload = envelope.get("payload")
+    if not isinstance(payload_type, str) or not isinstance(payload, str):
+        return None
+    try:
+        decoded = base64.b64decode(payload, validate=True)
+        return dsse.pae(payload_type, decoded)
+    except (TypeError, ValueError, binascii.Error):
+        return None
+
+
+def gate_signing_payload(
+    permit_digest: str,
+    evidence_bundle_digest: str,
+) -> bytes:
+    """Return the canonical bytes a non-DSSE gate signature must cover.
+
+    The document commits to the exact permit and evidence digests. A detached
+    signature, sigstore message signature, permit signature list, or bundle
+    signature list is accepted only when the injected verifier accepts these
+    bytes with the caller-supplied public key.
+    """
+
+    if not _is_digest(permit_digest):
+        raise ValueError("permit_digest must be sha256:<64 lowercase hex>")
+    if not _is_digest(evidence_bundle_digest):
+        raise ValueError(
+            "evidence_bundle_digest must be sha256:<64 lowercase hex>"
+        )
+    return canonical_bytes(
+        {
+            "schema": GATE_SIGNATURE_SCHEMA,
+            "permit_digest": permit_digest,
+            "evidence_bundle_digest": evidence_bundle_digest,
+        }
+    )
+
+
+def _public_key_text(value: object) -> str | None:
+    if isinstance(value, str):
+        text = value
+    elif isinstance(value, bytes):
+        try:
+            text = value.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    else:
+        return None
+    if not text.strip() or _PRIVATE_KEY_VALUE.search(text):
+        return None
+    if any(pattern.search(text) for pattern in _SECRET_VALUE_PATTERNS):
+        return None
+    return text
+
+
+def _verifier_supported(value: object) -> bool:
+    return callable(getattr(value, "verify_signature", None)) or callable(value)
+
+
+def _default_verify_signature(
+    payload: bytes, signature: str, public_key: str
+) -> bool:
+    """Verify base64 Ed25519 material with the existing custody primitive."""
+
+    try:
+        from .root_custody import verify_payload
+
+        return verify_payload(public_key, payload, signature) is True
+    except Exception:
+        return False
+
+
+def _call_verifier(
+    verifier: VerifierPort,
+    payload: bytes,
+    signature: str,
+    public_key: str,
+) -> bool:
+    method = getattr(verifier, "verify_signature", None)
+    try:
+        if callable(method):
+            return method(payload, signature, public_key) is True
+        if callable(verifier):
+            return verifier(payload, signature, public_key) is True
+    except Exception:
+        return False
+    return False
+
+
 def _declared_bindings(value: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     bindings: list[str] = []
     errors: list[str] = []
@@ -322,6 +490,8 @@ class _SignatureInfo:
     bindings: tuple[str, ...] = ()
     statement: dict[str, Any] | None = None
     errors: tuple[str, ...] = ()
+    signatures: tuple[tuple[str, str], ...] = ()
+    payload: bytes | None = None
 
 
 def _signature_from_mapping(value: dict[str, Any]) -> _SignatureInfo | None:
@@ -337,11 +507,16 @@ def _signature_from_mapping(value: dict[str, Any]) -> _SignatureInfo | None:
             statement = envelope_statement(value)
         except (TypeError, ValueError):
             return _SignatureInfo(errors=("gate signature envelope is malformed",))
+        payload = _dsse_payload(value)
+        if payload is None:
+            return _SignatureInfo(errors=("gate signature envelope is malformed",))
         return _SignatureInfo(
             kind="dsse",
             digest=_safe_digest(value),
             bindings=(_safe_digest(statement),),
             statement=statement,
+            signatures=_signature_entries(signatures),
+            payload=payload,
         )
 
     if "messageSignature" in keys:
@@ -356,12 +531,14 @@ def _signature_from_mapping(value: dict[str, Any]) -> _SignatureInfo | None:
             digest=_safe_digest(value),
             bindings=bindings,
             errors=errors,
+            signatures=((_entry_key_id(message), _entry_signature(message)),),
         )
 
     for name in ("signature", "gate_signature"):
         if name not in keys:
             continue
-        if not _detached_signature_valid(value.get(name)):
+        candidate = value.get(name)
+        if not _detached_signature_valid(candidate):
             return _SignatureInfo(errors=("gate signature is malformed",))
         bindings, errors = _declared_bindings(value)
         return _SignatureInfo(
@@ -369,6 +546,7 @@ def _signature_from_mapping(value: dict[str, Any]) -> _SignatureInfo | None:
             digest=_safe_digest(value),
             bindings=bindings,
             errors=errors,
+            signatures=((_entry_key_id(candidate), _entry_signature(candidate)),),
         )
 
     if "signatures" in keys:
@@ -386,6 +564,7 @@ def _signature_from_mapping(value: dict[str, Any]) -> _SignatureInfo | None:
             digest=_safe_digest(value),
             bindings=bindings,
             errors=binding_errors,
+            signatures=_signature_entries(signatures),
         )
     return None
 
@@ -409,6 +588,7 @@ def _locate_signature(
                 kind="permit-signatures",
                 digest=_safe_digest(signatures),
                 errors=errors,
+                signatures=_signature_entries(signatures),
             )
         if signatures is not None and not isinstance(signatures, list):
             extra_errors.append("permit signatures are malformed")
@@ -421,6 +601,7 @@ def _locate_signature(
                 kind="bundle-signatures",
                 digest=_safe_digest(signatures),
                 errors=errors,
+                signatures=_signature_entries(signatures),
             )
         if signatures is not None and not isinstance(signatures, list):
             extra_errors.append("evidence bundle signatures are malformed")
@@ -685,7 +866,9 @@ class PublisherRequest:
     ``bundle`` is the change-harness evidence bundle, ``permit`` is the merge
     permit, and ``evidence`` is the gate-signature evidence (a DSSE envelope, a
     sigstore bundle, or a detached signature descriptor). The request carries no
-    forge-specific change label and no trusted key material.
+    forge-specific change label. ``verifier`` and ``public_key`` are optional:
+    supplying either opts into cryptographic signature verification, and the
+    publisher never asks for, accepts, or stores private key material.
     """
 
     bundle: object
@@ -701,6 +884,8 @@ class PublisherRequest:
     delivery_id: str | None = None
     seen_delivery_ids: tuple[str, ...] = ()
     seen_nonces: tuple[str, ...] = ()
+    verifier: VerifierPort | None = None
+    public_key: object = None
 
 
 @dataclass(frozen=True)
@@ -735,7 +920,14 @@ class PublisherResult:
         if self.ok != (self.status == STATUS_SUCCESS):
             raise ValueError("ok must be true exactly when status is success")
         if self.signature_verification not in _SIGNATURE_STATES:
-            raise ValueError("signature_verification must be 'unavailable'")
+            raise ValueError(
+                "signature_verification must be unavailable, verified, or failed"
+            )
+        if (
+            self.signature_verification == SIGNATURE_VERIFIED
+            and self.signature_format == "none"
+        ):
+            raise ValueError("a verified signature must have a signature format")
         if self.authorizes_merge:
             raise ValueError("publisher results never authorize merge")
         if isinstance(self.reasons, (str, bytes)) or not isinstance(
@@ -754,6 +946,10 @@ class PublisherResult:
     @property
     def evidence_digest(self) -> str:
         return self.evidence_bundle_digest
+
+    @property
+    def cryptographic_trust(self) -> bool:
+        return self.ok and self.signature_verification == SIGNATURE_VERIFIED
 
     def to_dict(self) -> dict[str, Any]:
         """A deterministic, secret-free result document."""
@@ -777,7 +973,7 @@ class PublisherResult:
             "idempotency_key": self.idempotency_key,
             "signature_verification": self.signature_verification,
             "signature_format": self.signature_format,
-            "cryptographic_trust": False,
+            "cryptographic_trust": self.cryptographic_trust,
             "authorizes_merge": False,
             "policy_decision": self.policy_decision,
             "merge": self.merge,
@@ -802,14 +998,23 @@ def verify_publisher_input(
     delivery_id: str | None = None,
     seen_delivery_ids: Iterable[str] = (),
     seen_nonces: Iterable[str] = (),
+    verifier: VerifierPort | None = None,
+    public_key: object = None,
 ) -> PublisherResult:
     """Verify that a publisher may report success for the exact change.
 
     The result can be ``success`` only when the evidence bundle, permit, and
     gate-signature evidence agree on repository, base, head, result tree, policy
     digest, and evidence digest. Missing, malformed, expired, mismatched, or
-    replayed input becomes ``blocking`` or ``action_required``. This function
-    never decides policy, never merges, and never calls the network.
+    replayed input becomes ``blocking`` or ``action_required``.
+
+    Supplying ``verifier`` and/or ``public_key`` opts into cryptographic
+    verification. A verifier without a public key is blocking; a public key
+    without a verifier uses the local Ed25519 custody primitive. Without either,
+    the structural result is returned with ``signature_verification:
+    "unavailable"`` and ``cryptographic_trust: false``. This function never
+    decides policy, never merges, never handles a private key, and never calls
+    the network.
     """
 
     request = PublisherRequest(
@@ -826,6 +1031,8 @@ def verify_publisher_input(
         delivery_id=delivery_id,
         seen_delivery_ids=tuple(seen_delivery_ids),
         seen_nonces=tuple(seen_nonces),
+        verifier=verifier,
+        public_key=public_key,
     )
     return verify_publisher_request(request)
 
@@ -909,6 +1116,37 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
             if binding and binding != bundle_digest:
                 action.append("publisher evidence does not match the evidence bundle")
                 break
+
+    verification_requested = (
+        request.verifier is not None or request.public_key is not None
+    )
+    signature_verification = SIGNATURE_UNAVAILABLE
+    if verification_requested:
+        signature_verification = SIGNATURE_FAILED
+        public_key = _public_key_text(request.public_key)
+        verifier: VerifierPort | None = request.verifier
+        if public_key is None:
+            blocking.append("publisher public key is missing or malformed")
+        if verifier is None:
+            verifier = _default_verify_signature
+        elif not _verifier_supported(verifier):
+            blocking.append("publisher signature verifier is malformed")
+            verifier = None
+        if public_key is not None and verifier is not None:
+            payload = signature.payload
+            if payload is None and permit_digest and bundle_digest:
+                payload = gate_signing_payload(permit_digest, bundle_digest)
+            if not signature.signatures:
+                blocking.append("gate signature is missing")
+            elif payload is None:
+                blocking.append("gate signature payload is unavailable")
+            elif any(
+                _call_verifier(verifier, payload, value, public_key)
+                for _key_id, value in signature.signatures
+            ):
+                signature_verification = SIGNATURE_VERIFIED
+            else:
+                blocking.append("gate signature verification failed")
 
     if isinstance(bundle, dict) and isinstance(permit, dict):
         bundle_subject = bundle.get("subject")
@@ -1056,15 +1294,21 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
         evidence_bundle_digest=bundle_digest,
         gate_signature_digest=signature.digest,
         idempotency_key=idempotency_key,
-        signature_verification=SIGNATURE_UNAVAILABLE,
+        signature_verification=signature_verification,
         signature_format=signature.kind,
     )
 
 
 __all__ = [
+    "GATE_SIGNATURE_SCHEMA",
     "PUBLISHER_SCHEMA",
     "PublisherRequest",
     "PublisherResult",
+    "PublisherVerifier",
+    "SIGNATURE_FAILED",
+    "SIGNATURE_UNAVAILABLE",
+    "SIGNATURE_VERIFIED",
+    "gate_signing_payload",
     "verify_publisher_input",
     "verify_publisher_request",
 ]

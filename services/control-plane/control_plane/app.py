@@ -1,9 +1,12 @@
 """FastAPI server skeleton for the single-tenant control plane.
 
-The skeleton exposes only ``GET /healthz`` and the three webhook receivers.
-Handlers read the raw request bytes for signature verification and dispatch
-through :func:`control_plane.webhooks.dispatch_webhook`; they never call a host
-API, create a check/status/label, merge, or log secrets or request bodies.
+The skeleton exposes ``GET /healthz`` and the three webhook receivers.  An
+optional Remote UI auth/tenant foundation from :mod:`control_plane.web` is
+registered only when :func:`create_app` receives a ``ui`` object or router
+factory; without it the routes are unchanged.  Handlers read the raw request
+bytes for signature verification and dispatch through
+:func:`control_plane.webhooks.dispatch_webhook`; they never call a host API,
+create a check/status/label, merge, or log secrets or request bodies.
 
 FastAPI is optional.  Importing this module always succeeds; ``create_app``
 raises :class:`FastAPIUnavailableError` when the ``server`` extra is missing so
@@ -12,10 +15,12 @@ the pure dispatch tests can run against the standard library alone.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from .service import ControlPlaneService
 from .settings import ConfigurationError, Settings
+from .web import RemoteUI
 from .webhooks import dispatch_webhook
 
 try:
@@ -73,12 +78,15 @@ def _webhook_handler(
 def create_app(
     settings: Settings | None = None,
     service: ControlPlaneService | None = None,
+    ui: RemoteUI | Callable[[], Any] | None = None,
 ) -> Any:
     """Build the FastAPI application with explicit, validated settings.
 
     Without ``service`` the routes keep the pure dispatch behavior.  When a
     service is installed, each route delegates verification, gating, and
-    outbound publication to it.
+    outbound publication to it.  Without ``ui`` no Remote UI route is
+    registered; a :class:`RemoteUI` instance or a zero-argument router factory
+    adds the optional ``/ui`` foundation.
     """
 
     if not FASTAPI_AVAILABLE:
@@ -97,6 +105,8 @@ def create_app(
         getattr(service, "handle_webhook", None)
     ):
         raise ConfigurationError("service must provide handle_webhook()")
+    if ui is not None and not isinstance(ui, RemoteUI) and not callable(ui):
+        raise ConfigurationError("ui must be a RemoteUI or a router factory")
     config.validate()
 
     app = FastAPI(
@@ -109,6 +119,7 @@ def create_app(
     )
     app.state.settings = config
     app.state.service = service
+    app.state.ui = ui
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -122,6 +133,10 @@ def create_app(
             name=f"{provider}_webhook",
             response_model=None,
         )
+
+    if ui is not None:
+        router = ui.router() if isinstance(ui, RemoteUI) else ui()
+        app.include_router(router)
 
     return app
 

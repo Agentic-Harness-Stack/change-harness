@@ -135,3 +135,105 @@ wrong or missing App bindings, bypass actors, missing enforcement, malformed and
 empty input, duplicate names, pending/neutral checks, branch-protection input,
 and a deterministic path-free JSON report. See
 [`tests/test_required_check_audit.py`](../../tests/test_required_check_audit.py).
+
+## Offline ruleset plan generator (#672)
+
+`tools/ruleset_plan.py` is the writer-shaped counterpart to the audit. It builds
+a proposed GitHub ruleset payload, validates that payload by reusing the audit
+module's parser and pure audit/App-binding helpers, prints the plan, and stops.
+It never calls GitHub, never reads a token or private key, and never applies the
+plan. Applying the output remains a separate reviewed C0 change.
+
+The generated payload always:
+
+- requires `change-harness/verdict` and `change-harness/root-approval`, whether
+  or not they were named in `required_checks`;
+- adds `integration_id` to every check that has an App binding in
+  `required_apps` (the two mandatory checks included when bound);
+- sets `bypass_actors` to an empty list; retaining an actor fails validation;
+- sets `strict_required_status_checks_policy: true`;
+- adds the `merge_queue`, `pull_request`, `required_linear_history`,
+  `non_fast_forward`, and `deletion` rules;
+- targets the configured branch with `enforcement: "active"`.
+
+Validation fails closed before printing anything. A missing verdict or
+root-approval check, an App binding mismatch, any bypass actor, a missing
+merge-queue, pull-request, or linear-history rule, or a disabled strict policy
+prints a `FAIL (CODE)` line on stderr and exits `1`. Command-line usage errors
+still exit `2`.
+
+### Input
+
+Explicit arguments build a plan from scratch:
+
+```bash
+python3 tools/ruleset_plan.py \
+  --required-check test \
+  --required-check 'quality (3.11)' \
+  --required-app change-harness/verdict=123456 \
+  --required-app change-harness/root-approval=123456
+```
+
+`--input-json PATH` accepts either a plan-input object or an exported ruleset /
+classic branch-protection snapshot:
+
+```json
+{
+  "required_checks": ["test", "quality (3.11)"],
+  "required_apps": {
+    "change-harness/verdict": 123456,
+    "change-harness/root-approval": 123456
+  },
+  "remove_bypass_actors": true,
+  "merge_queue": true,
+  "strict": true
+}
+```
+
+```bash
+python3 tools/ruleset_plan.py --input-json /tmp/plan-input.json
+python3 tools/ruleset_plan.py --input-json /tmp/main-protection.json
+```
+
+When the input is an existing ruleset snapshot, its required check names and
+`integration_id` bindings are carried into the plan, so observed names such as
+the quality matrix and the exact `base-ref` check do not have to be guessed.
+Bypass actors are dropped. `--required-check` and `--required-app` may add or
+override entries on top of either input form. The flags `--keep-bypass-actors`,
+`--no-merge-queue`, and `--no-strict` exist only to prove the fail-closed path;
+using any of them exits `1` without a plan.
+
+The repository does not commit the live ruleset export. Export the current
+ruleset immediately before generating a plan, and treat a stale export as
+untrusted. Output is deterministic JSON with sorted keys and contains no paths,
+timestamps, environment values, tokens, or secrets.
+
+### What remains for live application
+
+This tool stops at the proposed payload. A live change still needs:
+
+1. a fresh export of the current ruleset (for example
+   `GET /repos/{owner}/{repo}/rulesets/{id}`) while the IDs and check names are
+   still current;
+2. review of the generated diff against the live ruleset, especially the App
+   `integration_id` for the adjudicator that publishes
+   `change-harness/verdict` and `change-harness/root-approval`;
+3. root approval, because a ruleset change is C0; there is no admin or `always`
+   bypass in the plan;
+4. applying the payload through the reviewed GitHub API/UI path, not through
+   this tool;
+5. re-exporting the applied ruleset and re-running
+   `tools/required_check_audit.py` with `--expected-app`, then recording that
+   report as the #672 evidence.
+
+The tests for the planner are:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m unittest tests.test_ruleset_plan -q
+```
+
+They cover a plan that passes the audit, missing verdict and root-approval
+checks, wrong and missing App bindings, retained bypass actors, missing merge
+queue and strict policy, missing pull-request/linear-history rules,
+deterministic output, CLI input forms, and path-free/no-secret output. See
+[`tests/test_ruleset_plan.py`](../../tests/test_ruleset_plan.py).

@@ -699,3 +699,65 @@ Nothing in this document authorizes a shadow/advisory product phase (ADR 0041
   installation tokens; the service must choose and review one before G4.
 - HSM/KMS vendor, key ceremony, and rotation schedule are open implementation
   decisions; they are gated by G4/G11, not by this document.
+
+## 8. Publisher verification trust status (2026-12-09)
+
+The hermetic publisher core (`src/change_harness/publisher.py`) now has an
+opt-in cryptographic verification layer. It is still a verifier only: it does
+not decide policy, merge, hold private keys, or perform network I/O.
+
+- **Default (no verifier/public key):** structural checks may still report
+  `success`, but the result is `signature_verification: "unavailable"` and
+  `cryptographic_trust: false`. This is not cryptographic trust.
+- **Injected verifier or public key:** a nonempty gate signature must verify
+  over the exact signed bytes before success is possible. DSSE envelopes are
+  checked over their exact PAE bytes and must still match the evidence bundle;
+  every other signature shape is checked over
+  `change-harness/publisher-gate-signature/v0.1`, which commits to the exact
+  permit digest and evidence digest. A bad key or signature, tampered payload,
+  missing signature, malformed public key, or malformed verifier is blocking.
+  Expired and replayed permits remain non-success outcomes. A successful
+  verified result reports `signature_verification: "verified"` and
+  `cryptographic_trust: true`; a verifier failure reports `"failed"`.
+- **Public-key-only mode:** a supplied base64 Ed25519 public key uses the local
+  `root_custody.verify_payload` primitive. Private key material is refused and
+  never copied into a result, reason, or error.
+
+Remaining trust-anchor and HSM gaps (not closed by this core):
+
+- The caller supplies the public key or verifier; the publisher does not yet
+  select the active policy key, enforce key revocation/epoch floors, or resolve
+  a key from a root-signed policy. Those remain service/operator obligations
+  under §1.2 and §6.3 (G4/G5/G11).
+- There is no HSM/KMS signer boundary, key ceremony, rotation drill, or
+  hardware-backed signing in this module; production App and gate signing
+  remain external signer responsibilities (§1.3, §5.3).
+- Sigstore keyless/certificate identity, transparency-log inclusion, and
+  host-current-head re-read are not established here; the injected verifier
+  contract only proves possession of the supplied public key over the exact
+  gate payload.
+
+## 9. Remote UI implementation status (2026-12-09)
+
+- Added the optional, single-tenant Remote UI auth/tenant route foundation in
+  `services/control-plane/control_plane/web.py`: `GET /ui/login`,
+  `GET /ui/callback`, `GET /ui/`, `GET /ui/config`, `GET /ui/evidence`, and
+  `POST /ui/logout`.
+- `create_app(..., ui=None)` registers those routes only when a `RemoteUI`
+  instance or router factory is supplied; without `ui` the application still
+  exposes only `GET /healthz` and the three webhook routes.
+- The callback validates the single-use OAuth state plus a `__Host-` state
+  cookie, calls an injected exchange function (no real network), binds the
+  session to the configured `TenantBinding`, and audits a successful login
+  through the existing hash-chained `AuditLog`. Sessions reuse the existing HMAC
+  `SessionSigner`; the `__Host-ch_session` cookie is `Secure`, `HttpOnly`,
+  `SameSite=Lax`, `Path=/`, and logout requires a session-derived CSRF token.
+- Config and evidence reads require a session and return `403` on a session or
+  query tenant mismatch. Read payloads come from the tenant binding or injected
+  readers; no live config, evidence, or tenant store is included.
+- Still not implemented or live: real GitHub OAuth code exchange/user fetch,
+  GitHub App install/bind routes, GitLab OAuth/PKCE, a shared/durable state or
+  session store, server-side session revocation, Origin/Referer enforcement,
+  the versioned `/v1` API, persistence, production deployment, and the §6.3
+  acceptance gates. This status is route-foundation evidence only, not a claim
+  that Remote UI traffic is supported.
