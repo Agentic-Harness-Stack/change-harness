@@ -1,6 +1,6 @@
 # ADR 0019: Registering a new `src/change_harness/*.py` module in the gate lists
 
-- **Status:** Proposed, 2026-11-30.
+- **Status:** Superseded by ADR 0036/0040 (2026-12-09); the static allowlist is authoritative.
 - **Classification of this change:** R0 (`docs/**`, `**/*.md`). This ADR changes no
   file under `src/`, `scripts/`, `policies/`, or `root/`. It decides a rule and
   specifies the assertions that enforce it; the code change it calls for is a

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for the target architecture; R0-only remains the current containment until independent tests, mandatory seat registry, and the secret boundary land.
+Accepted for the target architecture; **ADR 0040 (2026-12-09):** target only; current containment is R0-only. R0-only remains the current containment until independent tests, mandatory seat registry, and the secret boundary land.
 
 ## Decision
 

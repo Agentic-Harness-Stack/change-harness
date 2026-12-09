@@ -1,6 +1,6 @@
 # ADR 0034: The pin move is a principal action, recorded against a reviewed pin line
 
-Status: Proposed
+Status: Deferred/Experimental by ADR 0040 (2026-12-09); shipped #643 is not an accepted v0.1 authority claim; depends on real root custody.
 Date: 2026-12-07
 Amends: ADR 0033 (`docs/adr/0033-establishment-only-from-an-external-establishment-record.md`), the adoption procedure step 5
 Baseline: `b905d3e4bb3cfa77d2de478e004472ff467cbb86` (change-harness origin/main, 2026-12-07)

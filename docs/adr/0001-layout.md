@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted as the target layout; implementation is phased. The first Phase 1 slice moved the main-controlled admission tests to `gate/admission-tests/` and the production Node gate to `gate/github/`; `src`, `scripts`, and `tests` layering remains in place until behavior extraction and the remaining C0 migration land. See `docs/design/repository-layout.md`.
+Accepted as the target layout; implementation is phased. **ADR 0040 (2026-12-09):** the current flat tree is authoritative; no directory moves; this remains a target sketch. The first Phase 1 slice moved the main-controlled admission tests to `gate/admission-tests/` and the production Node gate to `gate/github/`; `src`, `scripts`, and `tests` layering remains in place until behavior extraction and the remaining C0 migration land. See `docs/design/repository-layout.md`.
 
 ## Context
 

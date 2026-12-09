@@ -1,6 +1,6 @@
 # ADR 0033: An establishment is admitted only from a record outside the pull request
 
-Status: Proposed
+Status: Deferred/Experimental by ADR 0040 (2026-12-09); shipped #640 is not an accepted v0.1 authority claim; conflicts with ADR 0035.
 Date: 2026-12-07
 Amends: ADR 0031 (`docs/adr/0031-recovery-when-the-ledger-predates-root-key-id.md`), the three candidates in its Decision; ADR 0028 (`docs/adr/0028-root-recovery.md`), the `recovery.json` schema; ADR 0029 (`docs/adr/0029-genesis-for-a-deployment-that-never-had-a-root.md`), Q5 only. Supersedes nothing.
 Baseline: `e6bedf0e94f782a242d34e1621fb010cd3d2e2dd` (`change-harness` origin/main, synced 2026-12-07 16:5x +0800; `git rev-list --count main..origin/main` = 0). Line numbers refer to that tree.

@@ -1,6 +1,6 @@
 # ADR 0010: Managed Root Custody and Reviewer Connectors
 
-- 状态：Proposed
+- 状态：Withdrawn by ADR 0040 (2026-12-09); managed root/keychain is not a v0.1 product.
 - 日期：2026-11-25
 - 关联：ADR 0005、ADR 0006、ADR 0007、ADR 0009、`docs/design/provisioning-and-onboarding.md`、`docs/design/r1-live-admission.md`
 

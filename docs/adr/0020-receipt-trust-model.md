@@ -1,6 +1,6 @@
 # ADR 0020: A receipt names the signature it relies on, and never carries one
 
-- **Status:** Proposed, 2026-11-30.
+- **Status:** Accepted by ADR 0040 (2026-12-09); shipped receipt schema/code.
 - **Classification of this change:** C0 in substance - it defines what counts as a
   trustworthy receipt. Merged under the owner's standing instruction that changes to
   this repository may be landed without per-change root signature.

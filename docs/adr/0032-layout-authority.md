@@ -1,6 +1,6 @@
 # ADR 0032 — The root layout is an explicit input, not a derived fact
 
-- Status: Proposed
+- Status: Deferred by ADR 0040 (2026-12-09); consumer-root layout only, not a repo-layout decision.
 - Date: 2026-12-07
 - Supersedes: none
 - Related: ADR 0014 (consumer risk policy ownership), ADR 0023 (live-root placeholder scope), ADR 0007 (root is per deployment)
