@@ -391,8 +391,10 @@ class HardProtectedPathTests(unittest.TestCase):
         "src/change_harness/verify.py",
         "src/change_harness/grants.py",
         "src/change_harness/r3_seats.py",
+        "src/change_harness/review/r3_seats.py",
         "src/change_harness/hidden_tests.py",
         "src/change_harness/review_policy.py",
+        "src/change_harness/review/review_policy.py",
         "gate/github/merge_pr.mjs",
         "tools/build_action_bundle.py",
     )

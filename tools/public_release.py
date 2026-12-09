@@ -178,7 +178,7 @@ _BOUNDARY_NO_SECRETS_REPLACEMENT = (
     "        return findings\n"
 )
 
-# ``src/change_harness/r3.py``: the public distribution is the correct source,
+# ``src/change_harness/review/r3.py``: the public distribution is the correct source,
 # so checks that reject the private source string are removed rather than
 # rewritten to reject the public repository.
 _R3_TOKEN_CHECK_RE = re.compile(
@@ -251,7 +251,7 @@ def _sanitize_known_file(
         text = _BOUNDARY_NO_SECRETS_RE.sub(
             _BOUNDARY_NO_SECRETS_REPLACEMENT, text
         )
-    elif relative == "src/change_harness/r3.py":
+    elif relative == "src/change_harness/review/r3.py":
         text = _R3_TOKEN_CHECK_RE.sub("", text)
         text = _R3_SOURCE_CHECK_RE.sub("", text)
     elif relative == "src/change_harness/local_ui/assets/app.js":

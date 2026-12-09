@@ -113,7 +113,7 @@ JSON document includes:
 - `registry_candidate`: readiness, path, whether a registry already exists, and
   whether that registry is signed.
 
-Independence follows `change_harness.reviewer_config.INDEPENDENCE_DIMENSIONS`:
+Independence follows `change_harness.review.reviewer_config.INDEPENDENCE_DIMENSIONS`:
 `vendor`, `model_family`, `framework`, and `context`. A duplicate dimension is
 invalid unless the `R3` rule in `root/review-policy.json` lists it under
 `waivers`; a waived duplicate is reported as a warning, not silently dropped.

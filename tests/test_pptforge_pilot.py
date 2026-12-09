@@ -13,7 +13,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from change_harness import consumer_config, r3_provision, verification
+from change_harness import consumer_config, verification
+from change_harness.review import r3_provision
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "pptforge_pilot.py"

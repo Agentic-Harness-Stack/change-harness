@@ -5,7 +5,7 @@ import unittest
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 
-from change_harness.merge_queue import (
+from change_harness.review.merge_queue import (
     CandidateTreeCheck,
     MergeQueuePort,
     QueueDecision,

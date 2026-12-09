@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from change_harness import hidden_evidence, hidden_tests, protection, r3, registry, r3_seats
+from change_harness import hidden_evidence, hidden_tests, protection, registry
+from change_harness.review import r3, r3_seats
 
 SEATS = ["primary_reviewer", "adversarial_reviewer", "contracts_reviewer"]
 REPO = "acme/app"

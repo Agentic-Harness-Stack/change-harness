@@ -30,7 +30,7 @@ from .ledger import LocalLedger
 from .policy import PolicyError
 from .report import build_report, write_report
 from .runtime import run_runtime
-from .self_review import check_self_review, load_agent_email_map
+from .review.self_review import check_self_review, load_agent_email_map
 from .signature import CosignVerifier
 from .verification import load_profile, plan as plan_verification
 from .verify_profile import failure_errors, run_profile
@@ -856,8 +856,8 @@ def _r3_scope_values(values: Sequence[str]) -> list[object]:
 
 
 def _run_r3_provision(args: argparse.Namespace) -> int:
-    from . import r3_provision
-    from .r3_seats import R3SeatsError
+    from .review import r3_provision
+    from .review.r3_seats import R3SeatsError
 
     missing = [
         flag
@@ -972,7 +972,8 @@ def _run_r3_evidence(args: argparse.Namespace) -> int:
 
 
 def _run_r3(args: argparse.Namespace) -> int:
-    from . import consumer_config, r3
+    from . import consumer_config
+    from .review import r3
 
     if args.r3_command == "provision":
         return _run_r3_provision(args)

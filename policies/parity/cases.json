@@ -680,16 +680,16 @@
     },
     {
       "id": "r2-core-merge-queue",
-      "description": "Engine-core file src/change_harness/merge_queue.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
+      "description": "Engine-core file src/change_harness/review/merge_queue.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/merge_queue.py"
+        "src/change_harness/review/merge_queue.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/merge_queue.py"
+          "src/change_harness/review/merge_queue.py"
         ]
       }
     },
@@ -740,16 +740,16 @@
     },
     {
       "id": "r2-core-review-policy",
-      "description": "Engine-core file src/change_harness/review_policy.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
+      "description": "Engine-core file src/change_harness/review/review_policy.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/review_policy.py"
+        "src/change_harness/review/review_policy.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/review_policy.py"
+          "src/change_harness/review/review_policy.py"
         ]
       }
     },
@@ -757,14 +757,14 @@
       "id": "r2-r3-seats",
       "description": "R3 seat and grant provisioning is C0 because it defines the reviewer quorum and grant candidate. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/r3_seats.py"
+        "src/change_harness/review/r3_seats.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/r3_seats.py"
+          "src/change_harness/review/r3_seats.py"
         ]
       }
     },
@@ -847,14 +847,14 @@
       "id": "r2-r3-provision",
       "description": "R3 provisioning writes candidate seat/grant policy artifacts and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/r3_provision.py"
+        "src/change_harness/review/r3_provision.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/r3_provision.py"
+          "src/change_harness/review/r3_provision.py"
         ]
       }
     },

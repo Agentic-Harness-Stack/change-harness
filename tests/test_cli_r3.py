@@ -9,8 +9,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness import cli, hidden_evidence, hidden_tests, r3_provision
-from change_harness.r3_provision import (
+from change_harness import cli, hidden_evidence, hidden_tests
+from change_harness.review import r3_provision
+from change_harness.review.r3_provision import (
     REVIEW_POLICY_FILE,
     SEAT_REGISTRY_FILE,
     STANDING_GRANT_FILE,

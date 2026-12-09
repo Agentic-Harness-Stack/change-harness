@@ -98,7 +98,7 @@ constraints:
   # ---- Roadmap: declared intent, NOT ENFORCED in v0.1 ----
   # These three are the product's central claim ("merge agent-authored changes
   # without handing agents the keys"). Nothing in the v0.1 merge path checks
-  # them. The logic exists in reviewers.py (role_conflicts, line 653) but the
+  # them. The logic exists in review/reviewers.py (role_conflicts, line 653) but the
   # only caller (orchestrate_review, line 819) has zero production call sites --
   # admission goes through verify_quorum (attestation.py:361), which takes no
   # author argument at all. Until that wiring exists, enforce role separation

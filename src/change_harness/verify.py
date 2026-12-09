@@ -31,8 +31,10 @@ _NON_DELEGABLE_PREFIXES = (
     "src/change_harness/verify.py",
     "src/change_harness/grants.py",
     "src/change_harness/r3_seats.py",
+    "src/change_harness/review/r3_seats.py",
     "src/change_harness/hidden_tests.py",
     "src/change_harness/review_policy.py",
+    "src/change_harness/review/review_policy.py",
     "tools/build_action_bundle.py",
 )
 

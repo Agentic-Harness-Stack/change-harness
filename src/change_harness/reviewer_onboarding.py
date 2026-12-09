@@ -7,7 +7,7 @@ existing ``scripts/root_registry.py`` candidate generator.
 
 ``add`` allows a partial roster. ``status`` requires all three seats, a valid
 public key per seat, unique seats/principals/key ids, and the independence
-dimensions from :mod:`change_harness.reviewer_config`. Root signing of the
+dimensions from :mod:`change_harness.review.reviewer_config`. Root signing of the
 generated registry candidate remains a separate offline step.
 """
 
@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from . import resources
-from .reviewer_config import INDEPENDENCE_DIMENSIONS
+from .review.reviewer_config import INDEPENDENCE_DIMENSIONS
 
 SEATS = ("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
 BINDING_FIELDS = ("seat", "principal", "vendor", "model_family", "framework", "context")

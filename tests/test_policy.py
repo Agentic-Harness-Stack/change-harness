@@ -16,7 +16,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "change_harness"
 ENFORCEMENT_MODULES = (
     "admission.py",
     "attestation.py",
-    "merge_queue.py",
+    "review/merge_queue.py",
     "permit.py",
     "policy.py",
     "receipt.py",
@@ -252,7 +252,7 @@ class PolicyTests(unittest.TestCase):
                 self.assertFalse(result["c0"])
 
     def test_change_merge_queue_is_c0(self) -> None:
-        result = classify(["src/change_harness/merge_queue.py"], load_policy(UNIVERSAL_POLICY))
+        result = classify(["src/change_harness/review/merge_queue.py"], load_policy(UNIVERSAL_POLICY))
         self.assertEqual(result["risk"], "C0")
 
     def test_floor_c0_critical_paths_are_c0(self) -> None:

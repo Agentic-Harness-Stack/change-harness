@@ -8,8 +8,9 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from change_harness import grants, registry, review_policy
-from change_harness.r3_seats import (
+from change_harness import grants, registry
+from change_harness.review import review_policy
+from change_harness.review.r3_seats import (
     DEFAULT_EPOCH,
     DEFAULT_VERSION,
     R3SeatsError,

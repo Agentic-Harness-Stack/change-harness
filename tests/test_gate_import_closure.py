@@ -126,7 +126,7 @@ PRODUCT_CLI = (
     "src/change_harness/audit.py",
     "src/change_harness/cli.py",
     "src/change_harness/repo_root.py",
-    "src/change_harness/self_review.py",
+    "src/change_harness/review/self_review.py",
 )
 
 

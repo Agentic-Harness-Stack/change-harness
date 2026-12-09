@@ -11,7 +11,7 @@ from __future__ import annotations
 import unittest
 from datetime import UTC, datetime, timedelta
 
-from change_harness.merge_queue import (
+from change_harness.review.merge_queue import (
     MergeQueuePort,
     QueueDecision,
     QueueEntry,

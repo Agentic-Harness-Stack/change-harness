@@ -13,7 +13,7 @@
     "`git config user.email` in its own workspace. The address does not need",
     "to receive mail; it is an identity label.",
     "",
-    "Limitation, stated here as well as in src/change_harness/self_review.py:",
+    "Limitation, stated here as well as in src/change_harness/review/self_review.py:",
     "`git commit --author` and GIT_COMMITTER_* can forge this value. The check",
     "raises the cost of an accidental self-review; it does not prove authorship.",
     "See docs/adr/0009-author-agnostic-admission.md decision 4."

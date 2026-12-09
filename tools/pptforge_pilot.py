@@ -12,7 +12,7 @@ The report contains:
 * detected language, tooling, workflow matrices and existing required checks;
 * an :mod:`change_harness.adoption` plan built from workflow declarations
   (required / retire / advisory / conflicts);
-* the :mod:`change_harness.r3` offline preflight result and blockers;
+* the :mod:`change_harness.review.r3` offline preflight result and blockers;
 * a dry-run checklist that classifies R0 docs, R1 tests, R2 source and a C0
   root/policy attempt with the product's policy engine.
 
@@ -40,7 +40,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from change_harness import adoption, consumer_config, policy, r3
+from change_harness import adoption, consumer_config, policy
+from change_harness.review import r3
 
 SCHEMA = "change-harness/pptforge-pilot-inspection/v0.1"
 _MATRIX_KEYS = (

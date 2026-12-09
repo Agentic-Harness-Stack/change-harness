@@ -24,7 +24,7 @@ from .. import adoption as adoption_module
 from .. import consumer_config
 from .. import onboard as onboard_module
 from .. import protection as protection_module
-from .. import r3 as r3_module
+from ..review import r3 as r3_module
 from ..audit import AuditError, observe_repo
 from ..policy import PolicyError
 from . import workspace as workspace_module

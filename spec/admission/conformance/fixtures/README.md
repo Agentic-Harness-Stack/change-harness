@@ -31,7 +31,7 @@ live in `spec/admission/conformance/README.md`.
 | `dsse-envelope.json` | `change_harness.evidence.dsse` | `payloadType` `application/vnd.in-toto+json`, canonical payload, fake `keyid`/`sig`, envelope digest. |
 | `intoto-statement.json` | `change_harness.evidence.intoto` | Statement v1 `_type`, subject name and sha256 digest, custom `predicateType`, test-only predicate, statement digest. |
 | `identity-claims.json` | `change_harness.identity` | GitHub-like and GitLab-like synthetic claims, expected normalized principal fields, no token. |
-| `merge-queue-candidate.json` | `change_harness.merge_queue` | One candidate entry with base/head/tree SHAs and queue epoch, plus expected queue transitions. |
+| `merge-queue-candidate.json` | `change_harness.review.merge_queue` | One candidate entry with base/head/tree SHAs and queue epoch, plus expected queue transitions. |
 
 The DSSE fixture wraps the recorded in-toto statement: decoding its payload and
 parsing it yields the same object as `intoto-statement.json`. The identity and

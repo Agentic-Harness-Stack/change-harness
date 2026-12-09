@@ -10,9 +10,9 @@ from types import SimpleNamespace
 from typing import Any
 
 from change_harness.evidence import dsse
-from change_harness import reviewers
-from change_harness.reviewer_config import ReviewersConfig, ReviewerConfigError, ReviewerSpec
-from change_harness.reviewers import (
+from change_harness.review import reviewers
+from change_harness.review.reviewer_config import ReviewersConfig, ReviewerConfigError, ReviewerSpec
+from change_harness.review.reviewers import (
     APPROVE,
     REJECT,
     REASON_CALLBACK_FAILED,

@@ -352,7 +352,7 @@ Signed attestation 必须包含：
   compatibility_key: "gh_aw"
   conformance: "tests/upstream/gh_aw"
   fallback: "previous pinned gh-aw (N-1) rollback drill"
-  exit: "reviewers.py adapter preserving attestation schema"
+  exit: "review/reviewers.py adapter preserving attestation schema"
 ```
 
 - 不 vendor Go 源码、不 fork；
@@ -454,5 +454,5 @@ Signed attestation 必须包含：
 6. generated lock C0；compile root approval。
 7. detection 非 authority。
 8. cost/token 预算。
-9. `reviewers.py` 与 gh-aw adapter 只能一个 canonical authority；fallback 需 conformance。
+9. `review/reviewers.py` 与 gh-aw adapter 只能一个 canonical authority；fallback 需 conformance。
 10. R1 仍受 `r1-readiness` blockers 限制；本设计不是恢复 R1 的捷径。

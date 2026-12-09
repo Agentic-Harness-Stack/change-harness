@@ -7,7 +7,7 @@ The harness runs one deterministic, offline chain with fakes:
    :mod:`tools.base_ref_sandbox`, which overlays the trusted base-owned tests,
    runs the trusted command in a temporary workspace, and removes it.
 2. ``reviewers``: three fake reviewer seats produce attestations through
-   :func:`change_harness.reviewers.orchestrate_review`; a fake signature port
+   :func:`change_harness.review.reviewers.orchestrate_review`; a fake signature port
    and the trusted seat registry are checked by
    :func:`change_harness.attestation.verify_quorum`.
 3. ``publisher``: a deterministic evidence bundle and merge permit are verified
@@ -70,8 +70,8 @@ from change_harness.publisher import (  # noqa: E402
     gate_signing_payload,
     verify_publisher_input,
 )
-from change_harness.reviewer_config import ReviewersConfig  # noqa: E402
-from change_harness.reviewers import (  # noqa: E402
+from change_harness.review.reviewer_config import ReviewersConfig  # noqa: E402
+from change_harness.review.reviewers import (  # noqa: E402
     FakeReviewerAdapter,
     ReviewRequest,
     orchestrate_review,

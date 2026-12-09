@@ -46,7 +46,7 @@ _SOURCE = _REPOSITORY / "src"
 if str(_SOURCE) not in sys.path:
     sys.path.insert(0, str(_SOURCE))
 
-from change_harness.r3_provision import (  # noqa: E402
+from change_harness.review.r3_provision import (  # noqa: E402
     REVIEW_POLICY_FILE,
     SEAT_REGISTRY_FILE,
     STANDING_GRANT_FILE,
@@ -55,7 +55,7 @@ from change_harness.r3_provision import (  # noqa: E402
     build_verification_provider,
     validate_kit as validate_r3_kit,
 )
-from change_harness.r3_seats import (  # noqa: E402
+from change_harness.review.r3_seats import (  # noqa: E402
     R3SeatsError,
     STANDING_GRANT_SCHEMA,
     build_review_policy,

@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness.self_review import (
+from change_harness.review.self_review import (
     AgentEmailMap,
     check_self_review,
     load_agent_email_map,
