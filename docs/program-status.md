@@ -2,6 +2,12 @@
 
 > Final-state target: ADR 0041-0044. Current implementation remains the v0.1
 > R0-only preview; percentages are not a live-enforcement claim.
+>
+> Declared policy target: `autonomy: R3-unrestricted`/`risk_ceiling: R3`;
+> effective reference deployment: `root/authority.yaml` current_mode
+> R0-only-preview. R1-R3 are not enabled. #672 was closed without applying the
+> control: the ruleset still requires only test/test-311/ledger-integrity with
+> an `always` bypass and no verdict/root check; the gate is unmet.
 
 Last updated against `0c58bbb` with `4434` tests.
 
@@ -28,7 +34,7 @@ Percentages are weighted against the target architecture, not the preview.
 **R0-only preview completeness: ~92%.**
 **L5 target: not achieved.**
 
-Branch state: only `main` and protected `ledger`; `delete_branch_on_merge` enabled.
+Branch state: feature branches are expected; a protected merge queue is target, not current.
 
 ## Active review accounting (2026-11-24)
 

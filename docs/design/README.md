@@ -1,5 +1,9 @@
 # Active Design Contracts
 
+> Not every page here is current enforcement: ADR 0040 is the current v0.1
+> authority, ADR 0041-0044 are the final-state target, and historical design
+> pages are marked or linked as such. Do not read a target page as live.
+
 - [A1 evidence](a1-evidence.md)
 - [Trusted verifier](trusted-verifier.md)
 - [Role contract](role-contract.md)

@@ -46,8 +46,10 @@ default execution path is host CI, not a duplicate control-plane test run:
 1. A protected base workflow checks out the base SHA and the head SHA.
 2. Base tests/configuration overlay the head workspace.
 3. The trusted test command runs against head code without secrets.
-4. The trusted workflow publishes evidence; the control plane consumes it and
-   creates the verdict.
+4. The trusted workflow publishes evidence; the **gate/trusted publisher**
+   verifies a gate-signed permit/evidence for the exact repo/base/head/tree
+   before publishing the verdict. The control plane never creates a green
+   verdict from an injected decision (ADR 0042/0043/0044).
 
 The template for this is `adapters/github/base-ref.yml`; the PPTForge caller is
 `adapters/github/pptforge-caller.yml`. Both are templates until copied to an
@@ -68,6 +70,11 @@ keychain is a convenience seal, not a boundary against a local agent
 refreshes state.
 
 ## Security defaults
+
+> Final-state target defaults, not current reference-repo enforcement. The live
+> `main protection` ruleset requires only `test`, `test-311`, and
+> `ledger-integrity`, with an `always` bypass and no `change-harness/verdict`
+> check (#672 was closed without applying the control).
 
 - Required checks: `quality (3.11/3.12/3.13)`, `base-ref`, and
   `change-harness/verdict`; `render-preview` stays advisory.

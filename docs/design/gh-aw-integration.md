@@ -1,5 +1,8 @@
 # GitHub Agentic Workflows (gh-aw) 集成设计（v2，多角色评审后）
 
+> Target design (Phase 0), not current enforcement. See ADR 0040/0041-0044.
+
+
 - 状态：**Proposed；多角色评审已完成；Phase 0 scaffold 已实现；等待 ADR + C0/root 批准，未进入 Phase 1**
 - 日期：2026-11-25
 - 基线：`main 2ecd439`

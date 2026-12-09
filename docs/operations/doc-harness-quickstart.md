@@ -46,11 +46,11 @@ Change Harness owns the gate, risk classification, permits, and evidence. A
 deployment supplies only its root/App identity and the admission secret names.
 Choose one root option before bootstrap:
 
-| Input | Pilot: `root: reference` | Production: `root: own` |
+| Input | Blocked: `root: reference` | Supported: `root: own` |
 |---|---|---|
-| Root of trust | Reuse the existing `Agentic-Harness-Stack` deployment root. Bootstrap records `--root existing`. Do **not** copy or run a new ceremony. | Run the [consumer root runbook](consumer-root.md) and create your own Apps. Bootstrap records `--root create --app create`. |
-| App consent | A repository owner installs/authorizes the existing Apps once if they are not already installed. This is the only App step. | The root principal installs the Apps it created. This is the only App step. |
-| Admission secrets | The operator places the ten `CHANGE_HARNESS_*` secret **names** in the `admission` environment, using the same deployment's values. Secrets never enter the repository, `change-harness.yaml`, logs, or agent context. | The operator generates new values for the same ten names and places them in `admission`. |
+| Root of trust | **Blocked in the reference repo:** there is no active root key (ADR 0037/0042), so reusing the factory root cannot sign. Do not reuse the factory or `Agentic-Harness-Stack` root; run the consumer root ceremony with an offline/external signer. | Run the [consumer root runbook](consumer-root.md) and create your own Apps. Bootstrap records `--root create --app create`. |
+| App consent | A repository owner installs/authorizes the consumer-owned Apps once. This is the only App step. | The root principal installs the Apps it created. This is the only App step. |
+| Admission secrets | The operator places the ten `CHANGE_HARNESS_*` secret **names** in the `admission` environment, using the consumer deployment's own values. Secrets never enter the repository, `change-harness.yaml`, logs, or agent context. | The operator generates new values for the same ten names and places them in `admission`. |
 | Author | Optional. Omit `--author` to use the pull-request principal. Set `--author kilo` when Kilo is the author. | Same. |
 | Reviewers | Optional for shadow and R0. Enforcement needs at least one independent reviewer seat; R1 and above need the configured quorum. Keep `reviewers: []` for the first shadow run. | Same. |
 
@@ -93,7 +93,7 @@ absent:
 ```powershell
 New-Item -ItemType Directory -Force profiles | Out-Null
 Copy-Item "$CH/profiles/doc-harness.json" profiles/doc-harness.json
-python $CH/scripts/consumer_init.py --mode shadow --autonomy R0 --layout lightweight --profile profiles/doc-harness.json --root existing --dry-run
+python $CH/scripts/consumer_init.py --mode shadow --autonomy R0 --layout lightweight --profile profiles/doc-harness.json --root create --app create --dry-run
 ```
 
 `--dry-run` prints the plan and writes nothing; drop it to write the files.
@@ -146,7 +146,9 @@ Three flags matter on a first run:
 
   Naming the copied doc-harness profile makes the file the profile phase
   validates the file you actually run.
-- `--root existing` (pilot) or `--root create --app create` (production). The
+- `--root create --app create` for a consumer-owned root. `--root existing` is
+  only for a deployment that already completed its root ceremony and has root
+  authority on disk; there is no shared factory root (ADR 0037/0040). The
   resolved values appear in the plan under `"resolved"`.
 
 The plan is JSON that starts `{"ok": true, "dry_run": true, ...}` and lists

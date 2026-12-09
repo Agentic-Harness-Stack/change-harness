@@ -1,5 +1,8 @@
 # Glossary
 
+> Current/target note: v0.1 is R0-only containment (ADR 0040); R1-R3 and the
+> final hosted service are target (ADR 0041-0044), not live in this reference repo.
+
 Quick reference for the terms used across the RFC, design docs, and gate output.
 Definitions follow [RFC 0001](rfc/0001-change-harness.md), the [role contract](design/role-contract.md),
 [C0 and root](design/c0-and-root.md), [permit and ledger semantics](operations/permit-and-ledger.md),

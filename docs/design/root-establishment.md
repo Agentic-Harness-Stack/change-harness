@@ -1,5 +1,8 @@
 # Design: how a root becomes trusted, from the first ceremony onward
 
+> Historical/design snapshot. Not the current root path; see ADR 0037/0040/0042.
+
+
 Status: design note for ADR 0028 revision. Not yet implemented.
 Date: 2026-12-04
 

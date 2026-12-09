@@ -1,5 +1,9 @@
 # Roadmap
 
+> Target roadmap, not current enforcement. v0.1 is ADR 0040; final state is
+> ADR 0041-0044. PPTForge is the active pilot target; zeren/doc-harness remain
+> historical/parallel references.
+
 > Current enforcement is **R0-only preview**. The L5 agent-native R0-R3 target is below; R1-R3 remain blocked until admission/quorum/verification and secret boundaries are wired. See `docs/program-status.md` and ADR 0002.
 
 ## v0.1: GitHub experimental preview -> agent-native target

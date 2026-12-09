@@ -1,5 +1,8 @@
 # Environment secret migration (2026-11-24)
 
+> Historical point-in-time record; not current authority. See ADR 0040/0041-0044.
+
+
 ## Result
 
 - Environment `admission` exists; deployment branch policy is exactly `main`; no required reviewers; `can_admins_bypass=false`.

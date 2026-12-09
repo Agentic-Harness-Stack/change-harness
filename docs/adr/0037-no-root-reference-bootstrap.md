@@ -1,7 +1,9 @@
 # ADR 0037: No-root bootstrap for the reference repository
 
 - Status: Accepted (owner bootstrap), 2026-12-08; **Current/transitional**;
-  expires at root ceremony/cutover per ADR 0042; #672 open.
+  expires at root ceremony/cutover per ADR 0042; #672 was closed without
+  applying the control, so the ruleset still lacks the verdict/root-approval
+  check.
 - Related: ADR 0036, #661, #672, `root/authority.yaml`.
 
 ## Context
@@ -9,7 +11,8 @@
 The reference repository currently has no active root private key. The public
 trustees bundle and `root/gates.lock` exist, but no holder can produce the
 offline signature. `main` is also unprotected (#672), so the
-verdict/root-approval check is advisory here. The project still needs to land
+verdict/root-approval check is advisory here; #672 was later closed without
+applying the control. The project still needs to land
 the minimal-C0 transition (#661) to shrink C0 and pin policy material.
 
 ## Decision
@@ -32,8 +35,9 @@ Until a root key is provisioned for this repository:
 - The reference repo can keep moving without an offline key, but its own merge
   history is not proof of the root path. The consumer/universal-floor path
   remains the product proof.
-- #672 (main unprotected) remains P0; branch protection/merge queue should be
-  enabled when the plan allows.
+- #672 was closed without applying the control; the required
+  verdict/root-approval check and merge queue remain target, so the gap is
+  still open.
 - No policy or test change is made by this ADR; it is a bootstrap record.
 
 ## Alternatives considered

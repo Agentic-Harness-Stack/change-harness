@@ -52,7 +52,7 @@ It does not create checks, edit rulesets, or bypass the required check.
 
 - The verify report is signed with the evidence key and verified before merge.
 - A ledger receipt is not yet attached to the report.
-- Auto-merge is enabled after a successful verdict and a signed report; the ledger remains per-run.
+- Auto-merge is enabled after a successful verdict and a signed report; `LocalLedger` is per-run, while the gate/merge path uses the shared `ledger` branch (known gap).
 - The candidate-tree check is not atomic with the merge API call and there is
   no auto-revert. Without a native GitHub merge queue, a base move between the
   check and the merge, and a post-merge mismatch, remain residual risks. This

@@ -52,6 +52,11 @@ files under the path are digest-pinned by `root/gates.lock` — pinning is
 tuples in `scripts/check_trust_policy.py`, not a blanket directory rule. The
 `Risk` column follows `policies/change-harness.policy.json`; unmatched paths
 fall back to `default_risk: C0`.
+The C0 entries for `adapters/`, `deploy/`, `establishments/`, and `services/` are
+the current fallback, not the ADR 0040 target; ADR 0040 requires an explicit
+R2/R3 classification before treating them as non-C0. The final multi-tenant
+service/Remote UI is a separate package/runtime target in this same product
+repository (ADR 0041/0043).
 
 | Path | Role | Runtime | Risk / owner | Pinned | Verification entrypoint |
 |---|---|---|---|---|---|
@@ -66,8 +71,8 @@ fall back to `default_risk: C0`.
 | `policies/` | Risk classification policy and trust inputs consumed by the gate. | JSON / Markdown | R2; pinned | Yes — policy JSON, parity corpus, and rego are in `GATE_SCRIPT_FILES` | `scripts/policy_parity.py` |
 | `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | R2; pinned live profile | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
 | `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal, never PR-editable | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
-| `scripts/` | Pinned CI, gate and root entrypoints, plus explicit dev/ops utilities; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission closure and gate entrypoints are in `GATE_SCRIPT_FILES`; dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
-| `services/` | Control-plane service package/runtime target in the same product repository: experimental single-tenant skeleton today (host adapters, webhook dispatch, optional FastAPI app, auth/credentials/tenant/service/audit modules, injected status clients); not a gate dependency; multi-tenant remote UI target; released with the core as one version/release/SBOM/manifest/chart. | Python / Docker / Markdown | C0; control-plane owner | Yes — all service files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_control_plane_*.py'` |
+| `scripts/` | Pinned CI, gate and root entrypoints, plus explicit dev/ops utilities; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission-closure and gate entrypoints (trusted `.py` and `.mjs` files) are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts are not; dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
+| `services/` | Control-plane service package/runtime target in the same product repository: experimental single-tenant skeleton today (host adapters, webhook dispatch, optional FastAPI app, auth/credentials/tenant/service/audit modules, injected status clients); not a gate dependency; multi-tenant remote UI target; released with the core as one version/release/SBOM/manifest/chart. | Python / Docker / Markdown | C0 by current fallback; ADR 0040 target is explicit R2/R3 | Yes — all service files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_control_plane_*.py'` |
 | `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
 | `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: trusted/evidence closure is R2 and pinned; ordinary modules are R2 | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | `tests/` | PR-editable unit, contract, integration and workflow tests. Never the hidden oracle. | Python | R1; PR authors | No | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |

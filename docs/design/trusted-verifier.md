@@ -1,5 +1,9 @@
 # Trusted Verifier — 2026-11-22
 
+> Current implementation notes for the v0.1 trusted-verifier path. The live
+> ruleset does not require `change-harness/verdict`/root approval, and
+> required-check/ledger items below are target; see Gate and Remaining limits.
+
 ## Architecture
 
 ```text
@@ -62,14 +66,14 @@ gate work tracked separately.
 ## Remaining limits (post-v0.1)
 
 - Tests run in a keyless job, but results are still stdout-count based and not a hidden-test oracle.
-- Verify report is signed; ledger is per-run, not persistent.
+- The verify report is signed; the gate/merge path appends `CONSUMED`/`MERGED` to the shared `ledger` branch, but ledger events are not cryptographically chained and the report has no receipt (D-07/D-19).
 - No `merge_group` candidate-tree re-gating.
 - Root bypass remains a manual admin bypass; no RootApproval automation.
 - No hidden-test oracle for adversarial code.
 
 ## Gate
 
-- `test` + `change-harness/verdict` required
+- target: `test` + `change-harness/verdict` required; live ruleset currently lacks the verdict/root-approval check and keeps an always bypass (#672 closed without applying)
 - adjudicator creates verdict
 - merger performs merge
 - C0 requires root bypass

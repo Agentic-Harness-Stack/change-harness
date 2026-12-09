@@ -1,5 +1,8 @@
 # 控制台信息架构（Console IA）：从单仓库查看器到多仓库准入台
 
+> Historical/design snapshot. Not current enforcement; see the Local UI page for v0.1.
+
+
 > 状态：历史 IA 研究；v1 产品界面已收敛为“顶部栏 + 单列 + 抽屉”，以实现基线
 > [Local console](local-ui.md) 为准。本文保留信息清单、scope 和参考分析。
 > 关系：本文是信息架构研究记录，曾用于 v0.1 多栏原型；v1 产品界面已收敛为
@@ -101,7 +104,7 @@ erDiagram
 | Workspace | `workspace_id` | 本地 `workspace.json` | 操作者的 repo 集合/偏好；不是安全边界 |
 | Repo | `repo_id`；`provider_repo_id` | GitHub 远端 + committed config | `owner/name` 只是显示；rename/transfer 保留 ID 与 aliases |
 | RepoLink | `link_id` = repo + 本地路径 + worktree | 文件系统/Git | 同一 repo 可有多个 checkout；本地路径不进 API |
-| App | `(provider, app_id)` | GitHub App API | adjudicator/merger 分离；Private key 不属于实体 |
+| App | `(provider, app_id)` | GitHub App API | adjudicator 与 merger 分离；Private key 不属于实体 |
 | Installation | `(provider, installation_id)` | GitHub | 一个 App 可有多个安装；按安装 ID 区分 |
 | AdmissionConfig | `(repo_id, commit_sha)` / digest | committed `change-harness.yaml` | “当前配置”必须说明 commit |
 | SetupRun | `(repo_id, workspace_id)` | 本地 state + 实时观测 | 只是 advisory；satisfied 必须重新观测 |

@@ -36,7 +36,7 @@ an active findings registry. The active registry stays at
 ## Historical smoke documents
 
 The [smoke drill index](smoke/README.md) catalogues the seven short notes moved
-out of the `docs/` root. The three originally indexed here are:
+out of the `docs/` root. The originally indexed smoke notes are:
 
 - [R0 smoke](smoke/r0-keyless-smoke.md) - early keyless/OIDC auto-merge drill.
 - [R0 smoke 2](smoke/r0-smoke-2.md) - second keyless/OIDC drill.
@@ -58,9 +58,19 @@ rather than broken links. Open/closed status is governed only by
 - `2026-11-23-oidc-provenance.md`
 - `2026-11-23-review-response.md`
 
+## Date-stamped reports at HEAD
+
+These are point-in-time records, not current-state claims. At HEAD there are four
+date-stamped reports, seven smoke notes, and six retired review snapshots listed
+by name above.
+
+- [2026-11-24 environment secret migration](2026-11-24-environment-migration.md)
+- [2026-11-28 fresh-user run](2026-11-28-fresh-user-run.md)
+- [2026-11-30 consumer pipeline run](2026-11-30-consumer-pipeline-run.md)
+- [2026-12-08 overnight readiness](2026-12-08-overnight-readiness.md)
+
 ## Boundaries
 
 - Runbooks and operational status: [docs/operations/README.md](../operations/README.md)
 - Active findings: [docs/reviews/README.md](../reviews/README.md)
 - Release notes: [docs/releases/v0.1.md](../releases/v0.1.md)
-- `docs/reports/2026-11-24-environment-migration.md`
