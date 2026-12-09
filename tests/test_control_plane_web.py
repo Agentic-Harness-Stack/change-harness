@@ -1592,6 +1592,21 @@ class AppRegistrationTests(unittest.TestCase):
         with self.assertRaises(ConfigurationError):
             app_module.create_app(make_settings(), ui=object())
 
+    def test_create_app_builds_store_from_environment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "store.sqlite3"
+            environ = {
+                **_BOOTSTRAP_ENV,
+                "CHANGE_HARNESS_REMOTE_UI": "1",
+                "CHANGE_HARNESS_STORE": str(path),
+            }
+            with patch.dict(os.environ, environ, clear=False):
+                app = app_module.create_app(make_settings())
+
+            self.assertIsInstance(app.state.store, Store)
+            self.assertEqual(app.state.store.schema_version, Store.SCHEMA_VERSION)
+            self.assertTrue(path.is_file())
+
     def test_create_app_with_store_builds_store_backed_ui(self) -> None:
         store = make_store(self)
         store.save_config_snapshot(TENANT, {"check_name": "custom/check"})

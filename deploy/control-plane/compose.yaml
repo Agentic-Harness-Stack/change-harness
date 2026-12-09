@@ -1,0 +1,34 @@
+name: change-harness-control-plane
+
+services:
+  control-plane:
+    build:
+      context: ../..
+      dockerfile: deploy/control-plane/Dockerfile
+    image: change-harness-control-plane:local
+    env_file:
+      - .env.control-plane
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - ./data:/var/lib/change-harness
+      - ./audit:/var/log/change-harness
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=2)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

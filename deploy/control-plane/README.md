@@ -87,6 +87,21 @@ Pass secret values by reference (environment file, secret manager, or mounted
 file) rather than baking them into a derived image. The `HEALTHCHECK` probes
 `http://127.0.0.1:8765/healthz`.
 
+## Compose, TLS, and the Remote UI
+
+[`compose.yaml`](compose.yaml) runs the image read-only, non-root, and bound to
+`127.0.0.1:8765`; terminate TLS at a reverse proxy and forward to that port.
+Copy [`control-plane.env.example`](control-plane.env.example) to
+`.env.control-plane` and fill it. The example includes the webhook binding,
+GitHub OAuth App, tenant, store, and audit-log variables.
+
+The Remote UI is single-tenant and experimental. Its cookies use the `__Host-`
+prefix, so HTTPS is required. Follow
+[control-plane-remote-ui.md](../../docs/operations/control-plane-remote-ui.md)
+for the OAuth App, store ownership, verification, and single-instance
+boundary. Backup, upgrade, and rollback are in
+[control-plane-upgrade.md](../../docs/operations/control-plane-upgrade.md).
+
 ## Image guarantees
 
 - Non-root: the runtime user is `controlplane`, UID 10001.
