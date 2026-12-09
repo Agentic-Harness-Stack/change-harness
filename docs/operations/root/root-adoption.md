@@ -1,4 +1,6 @@
-> Deferred in v0.1: lost-root establishment is not an admitted authority path. See [root limitations](root-limitations.md).
+> Deferred and quarantined in v0.1: lost-root establishment is not an admitted
+> authority path. No record is audited; the former Zeren records were removed.
+> See [root limitations](root-limitations.md).
 
 # Adopting a root on a deployment whose key is gone
 

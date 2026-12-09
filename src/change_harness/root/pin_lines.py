@@ -99,15 +99,10 @@ PIN_LINE_REASONS = frozenset({"root-establishment-attested"})
 #: ``establishments/<slug>.pin.json`` at its reviewed commit.
 #: ``tests/test_pin_lines.py`` recomputes every member from the file it names;
 #: ``tests/test_pin_line_parity.py`` proves the script re-exports this object.
-AUDITED_PIN_LINES: frozenset[str] = frozenset(
-    {
-        # Zeren (Agentic-Harness-Stack/Zeren). Moves 4e1536c -> 260fe9e so its
-        # executing commit carries the establishment branch it needs to read
-        # its own record. 260fe9e is an AUDITED_REUSE_REFS member and the
-        # named establishment digest is in AUDITED_ESTABLISHMENT_REFS.
-        "sha256:5726867f223551e1d54ba130608a8abd414ddde0d29ae9e079fc4790a8ac9d00",
-    }
-)
+AUDITED_PIN_LINES: frozenset[str] = frozenset()
+# v0.1 quarantine (ADR 0040): no pin-line is audited. The real Zeren pin line
+# was removed from establishments/ and this set was emptied with it; the code
+# remains shipped for the deferred path but grants no authority here.
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")

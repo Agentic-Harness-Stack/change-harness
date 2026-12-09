@@ -1,3 +1,8 @@
+> **Quarantined in v0.1 (ADR 0040).** No establishment or pin-line record is
+> audited or admitted. The former Zeren records were removed and
+> `AUDITED_ESTABLISHMENT_REFS` / `AUDITED_PIN_LINES` are empty. This directory
+> documents the deferred procedure only; it is not a v0.1 authority path.
+
 # Establishment records (ADR 0033)
 
 One file per deployment: `<owner>__<repo>.json`, where the slug is the

@@ -15,7 +15,7 @@ trustees:
       - revoker
       - freeze
 created_at: "2026-11-22T11:55:51Z"
-ceremony: docs/design/root-ceremony.md
+ceremony: docs/operations/root/root-ceremony.md
 notes: >
   Solo 1-of-1 root. The private key is offline and never stored in the repository,
   CI, logs, or agent context. Upgrade to 2-of-3 when a second trustee exists.
