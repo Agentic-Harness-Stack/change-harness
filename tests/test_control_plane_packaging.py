@@ -312,6 +312,20 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("vars.PYPI_PUBLISH == 'true'", self.text)
         self.assertIn("twine upload", self.text)
 
+    def test_records_digest_sbom_scan_and_signature(self) -> None:
+        for needle in (
+            "packages: write",
+            "containerimage.digest",
+            "syft",
+            "osv-scanner",
+            "cosign\" sign",
+            "cosign\" verify",
+            "image.sigstore.json",
+            "ghcr.io/",
+        ):
+            self.assertIn(needle, self.text)
+        self.assertIn("gh release upload", self.text)
+
     def test_is_gate_pinned(self) -> None:
         gate = read(REPO / "scripts" / "check_trust_policy.py")
         self.assertIn(".github/workflows/release.yml", gate)

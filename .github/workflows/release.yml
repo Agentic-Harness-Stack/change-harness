@@ -58,6 +58,142 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --generate-notes
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber
 
+  image:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set the lowercase image name
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/change-harness-control-plane" >> "$GITHUB_ENV"
+
+      - name: Install pinned image evidence tools
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/syft.tar.gz" \
+            https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  $RUNNER_TEMP/syft.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP" syft
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/osv-scanner" \
+            https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/cosign" \
+            https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ github.token }}" | \
+            docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push the image
+        id: image
+        run: |
+          set -euo pipefail
+          docker buildx version
+          docker buildx build --push \
+            --file deploy/control-plane/Dockerfile \
+            --tag "$IMAGE:${GITHUB_REF_NAME}" \
+            --tag "$IMAGE:sha-${GITHUB_SHA::12}" \
+            --metadata-file "$RUNNER_TEMP/image-meta.json" .
+          digest=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/image-meta.json"))["containerimage.digest"])')
+          test -n "$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$digest" > "$RUNNER_TEMP/image-digest.txt"
+
+      - name: Generate the image SBOM
+        run: |
+          "$RUNNER_TEMP/syft" scan \
+            "registry:$IMAGE@${{ steps.image.outputs.digest }}" \
+            -o "cyclonedx-json=$RUNNER_TEMP/image.sbom.cdx.json" -q
+
+      - name: Scan the SBOM and fail on high/critical
+        env:
+          IMAGE_OSV: ${{ runner.temp }}/image.osv.json
+        run: |
+          set +e
+          "$RUNNER_TEMP/osv-scanner" scan source \
+            --sbom "$RUNNER_TEMP/image.sbom.cdx.json" \
+            --allow-no-lockfiles \
+            --format json \
+            --output-file "$IMAGE_OSV"
+          status=$?
+          set -e
+          if [ "$status" -gt 1 ]; then
+            exit "$status"
+          fi
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          document = json.loads(Path(os.environ["IMAGE_OSV"]).read_text())
+          blocking = []
+          for result in document.get("results", []):
+              for entry in result.get("packages", []):
+                  package = entry.get("package", {})
+                  name = package.get("name", "unknown")
+                  for group in entry.get("groups", []):
+                      severity = float(group.get("max_severity") or 0)
+                      if severity >= 8.0:
+                          blocking.append((name, group.get("ids", [])))
+                  for vulnerability in entry.get("vulnerabilities", []):
+                      label = (
+                          vulnerability.get("database_specific", {})
+                          .get("severity", "")
+                          .upper()
+                      )
+                      if label in {"HIGH", "CRITICAL"}:
+                          blocking.append((name, [vulnerability.get("id", "UNKNOWN")]))
+          if blocking:
+              for name, ids in blocking:
+                  print(f"blocking image finding: {name} {ids}")
+              raise SystemExit(1)
+          print("no high/critical image findings")
+          PY
+
+      - name: Sign and verify the digest keylessly
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/cosign" sign --yes \
+            --bundle "$RUNNER_TEMP/image.sigstore.json" \
+            "$IMAGE@${{ steps.image.outputs.digest }}"
+          "$RUNNER_TEMP/cosign" verify \
+            "$IMAGE@${{ steps.image.outputs.digest }}" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image-evidence
+          path: |
+            ${{ runner.temp }}/image-digest.txt
+            ${{ runner.temp }}/image.sbom.cdx.json
+            ${{ runner.temp }}/image.osv.json
+            ${{ runner.temp }}/image.sigstore.json
+
+      - name: Attach the image evidence to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/image-digest.txt" \
+            "$RUNNER_TEMP/image.sbom.cdx.json" \
+            "$RUNNER_TEMP/image.osv.json" \
+            "$RUNNER_TEMP/image.sigstore.json" \
+            --clobber
+
   publish-pypi:
     needs: build
     runs-on: ubuntu-latest
