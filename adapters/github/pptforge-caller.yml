@@ -1,16 +1,29 @@
-# Template caller for PPTForge's base branch.
+# Template caller for PPTForge's base-ref job.
 #
-# This file is a template, not an active workflow. Copy it into PPTForge's
-# .github/workflows/ only after the harness-owned base-ref.yml has been
-# activated and audited. Replace the forty-zero placeholder below with that
-# full 40-character harness commit SHA. Do not replace it with a branch or tag.
+# This file is a template, not an active workflow, and it is not the verdict producer.
+# Copy it into PPTForge's .github/workflows/ only after the harness-owned
+# base-ref.yml has been activated and audited. Replace the forty-zero placeholder
+# below with that full 40-character harness commit SHA. Do not replace it with a
+# branch, tag, or short SHA.
 #
-# pull_request_target loads this definition from PPTForge's base branch, so a
-# pull request cannot edit the caller or choose another reusable workflow. The
-# job requests contents: read only, passes no secret values, and creates no
-# GitHub App check or verdict. The test command is literal trusted input from
-# this base branch; never interpolate pull request data into it. The result is
-# advisory.
+# The required `change-harness/verdict` check is published separately by the
+# per-deployment adjudicator App. This caller only runs the base-ref job and its
+# result stays advisory evidence. pull_request_target loads this definition from
+# PPTForge's base branch, so a pull request cannot edit the caller or choose
+# another reusable workflow. The job requests contents: read only, passes no
+# secret values, and creates no GitHub App check or verdict. The test command is
+# literal trusted input from this base branch; never interpolate pull request
+# data into it.
+#
+# Check-name observation checklist (observe, do not guess):
+# - [ ] Run this caller once on a pull request after pinning it.
+# - [ ] Record the exact check name GitHub reports for the reusable workflow
+#       call. A reusable-workflow check can be composed from the caller job and
+#       called job names, so the file name or job name is not enough.
+# - [ ] Put only that observed name in the ruleset and in the consumer
+#       required_checks list; do not add a guessed alias.
+# - [ ] Keep this base-ref result advisory. The required authority remains
+#       `change-harness/verdict` from the adjudicator App, never this caller.
 name: pptforge-base-ref
 
 on:

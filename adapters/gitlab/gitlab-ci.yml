@@ -1,0 +1,236 @@
+# TEMPLATE ONLY - this file is not active GitLab CI configuration.
+#
+# Copy these jobs into a CONSUMER repository's .gitlab-ci.yml from its protected
+# base branch, or include them from a harness-owned project pinned to a full
+# 40-character commit SHA. They do nothing until a maintainer makes that copy.
+#
+# This template runs trusted base-ref tests: tests and test configuration come
+# from the base commit, the head commit is reached only as code under test, and
+# the test job receives no secret values. It is not the verdict producer; the
+# self-hosted change-harness bot publishes change-harness/verdict separately.
+#
+# Trust model:
+#   * the runner is dedicated to this project/group and tagged
+#     change-harness-protected; do not use shared or fork-visible runners;
+#   * all variables below are protected and, where they carry a credential,
+#     masked; a fork merge request pipeline must never receive them;
+#   * the base SHA is taken from CI_MERGE_REQUEST_TARGET_BRANCH_SHA when GitLab
+#     provides it, otherwise CI_MERGE_REQUEST_DIFF_BASE_SHA; both must be full
+#     40-character commit IDs;
+#   * test dependencies must be preinstalled in the runner image, or installed
+#     from base-owned metadata only; the head package is never installed or
+#     built;
+#   * the head workspace is reached through PYTHONPATH after the trusted base
+#     overlay, so a merge request cannot weaken the tests that judge it.
+#
+# Required protected/masked CI/CD variables (values never belong in this file):
+#   CHANGE_HARNESS_GITLAB_WEBHOOK_TOKEN  X-Gitlab-Token value used by the bot
+#   CHANGE_HARNESS_GITLAB_API_TOKEN      API token used only by the status job
+#   CHANGE_HARNESS_TEST_COMMAND          trusted base-branch test command
+#
+# Optional protected variables:
+#   CHANGE_HARNESS_STATUS_NAME           default change-harness/base-ref
+#   CHANGE_HARNESS_INSTALL_BASE_DEPS     1 to install from base metadata
+#
+# There is no GitHub App, no App JWT, and no GitHub check-run in this path.
+
+.base-ref-tests:
+  stage: test
+  tags:
+    - self-hosted
+    - change-harness-protected
+  timeout: 30 minutes
+  interruptible: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_IID =~ /^[0-9]+$/'
+  variables:
+    GIT_DEPTH: "0"
+    GIT_STRATEGY: fetch
+    GIT_SUBMODULE_STRATEGY: none
+    PYTHONDONTWRITEBYTECODE: "1"
+    PYTHONPATH: ""
+    PYTEST_ADDOPTS: ""
+    CHANGE_HARNESS_TEST_COMMAND: "python -m pytest"
+  script:
+    - set -eu
+    - umask 077
+    - test -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" || { echo "missing merge request base SHA" >&2; exit 1; }
+    - |
+      BASE_SHA="${CI_MERGE_REQUEST_TARGET_BRANCH_SHA:-$CI_MERGE_REQUEST_DIFF_BASE_SHA}"
+      HEAD_SHA="${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}"
+      printf '%s' "$BASE_SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "base SHA is not a full 40-character commit ID" >&2; exit 1; }
+      printf '%s' "$HEAD_SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "head SHA is not a full 40-character commit ID" >&2; exit 1; }
+      export BASE_SHA HEAD_SHA
+    - |
+      WORKTREES="$CI_PROJECT_DIR/.change-harness-base-ref"
+      rm -rf "$WORKTREES"
+      mkdir -p "$WORKTREES"
+      git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+      git worktree add --detach "$WORKTREES/base" "$BASE_SHA"
+      git worktree add --detach "$WORKTREES/head" "$HEAD_SHA"
+    - |
+      BASE="$CI_PROJECT_DIR/.change-harness-base-ref/base"
+      HEAD="$CI_PROJECT_DIR/.change-harness-base-ref/head"
+      for path in tests profiles change-harness.yaml pytest.ini tox.ini setup.cfg conftest.py; do
+        rm -rf "$HEAD/$path"
+        if [ -e "$BASE/$path" ]; then
+          mkdir -p "$(dirname "$HEAD/$path")"
+          cp -R "$BASE/$path" "$HEAD/$path"
+        fi
+      done
+    - |
+      BASE="$CI_PROJECT_DIR/.change-harness-base-ref/base"
+      HEAD="$CI_PROJECT_DIR/.change-harness-base-ref/head"
+      if [ "${CHANGE_HARNESS_INSTALL_BASE_DEPS:-0}" = "1" ]; then
+        python -m pip install --quiet --disable-pip-version-check -e "$BASE"
+        for path in tests profiles change-harness.yaml pytest.ini tox.ini setup.cfg conftest.py; do
+          rm -rf "$HEAD/$path"
+          if [ -e "$BASE/$path" ]; then
+            mkdir -p "$(dirname "$HEAD/$path")"
+            cp -R "$BASE/$path" "$HEAD/$path"
+          fi
+        done
+      fi
+    - |
+      HEAD="$CI_PROJECT_DIR/.change-harness-base-ref/head"
+      BASE="$CI_PROJECT_DIR/.change-harness-base-ref/base"
+      python3 -I - "$HEAD/pyproject.toml" "$BASE/pyproject.toml" <<'PY'
+      from pathlib import Path
+      import sys
+
+      HEADERS = ("[tool.pytest.ini_options]", "[tool.pytest]")
+
+
+      def section(text: str, header: str) -> str | None:
+          block: list[str] = []
+          active = False
+          for line in text.splitlines():
+              stripped = line.strip()
+              if stripped.startswith("[") and stripped.endswith("]"):
+                  if active:
+                      break
+                  active = stripped == header
+              if active:
+                  block.append(line)
+          return "\n".join(block).rstrip() + "\n" if block else None
+
+
+      def without_sections(text: str) -> str:
+          kept: list[str] = []
+          skipping = False
+          for line in text.splitlines():
+              stripped = line.strip()
+              if stripped.startswith("[") and stripped.endswith("]"):
+                  skipping = stripped in HEADERS
+              if not skipping:
+                  kept.append(line)
+          return "\n".join(kept).rstrip() + "\n"
+
+
+      head = Path(sys.argv[1])
+      base = Path(sys.argv[2])
+      merged = without_sections(head.read_text(encoding="utf-8")) if head.is_file() else ""
+      if base.is_file():
+          base_text = base.read_text(encoding="utf-8")
+          for header in HEADERS:
+              block = section(base_text, header)
+              if block is not None:
+                  merged = merged.rstrip() + "\n\n" + block
+                  break
+      if merged:
+          head.write_text(merged, encoding="utf-8")
+      PY
+      if [ -e "$HEAD/tests" ]; then chmod -R a-w "$HEAD/tests"; fi
+      if [ -e "$HEAD/profiles" ]; then chmod -R a-w "$HEAD/profiles"; fi
+      for path in "$HEAD/change-harness.yaml" "$HEAD/pytest.ini" "$HEAD/tox.ini" "$HEAD/setup.cfg" "$HEAD/pyproject.toml" "$HEAD/conftest.py"; do
+        if [ -e "$path" ]; then chmod a-w "$path"; fi
+      done
+    - |
+      HEAD="$CI_PROJECT_DIR/.change-harness-base-ref/head"
+      set +e
+      ( cd "$HEAD" && PYTHONPATH="$HEAD:$HEAD/src" bash -euo pipefail -c "$CHANGE_HARNESS_TEST_COMMAND" )
+      status=$?
+      set -e
+      if [ "$status" -eq 0 ]; then result=passed; else result=failed; fi
+      printf '{"base_sha":"%s","head_sha":"%s","result":"%s"}\n' "$BASE_SHA" "$HEAD_SHA" "$result" > "$CI_PROJECT_DIR/base-ref-result.json"
+      cat "$CI_PROJECT_DIR/base-ref-result.json"
+      exit "$status"
+  after_script:
+    - git worktree remove --force "$CI_PROJECT_DIR/.change-harness-base-ref/base" 2>/dev/null || true
+    - git worktree remove --force "$CI_PROJECT_DIR/.change-harness-base-ref/head" 2>/dev/null || true
+    - rm -rf "$CI_PROJECT_DIR/.change-harness-base-ref"
+  artifacts:
+    when: always
+    expire_in: 7 days
+    paths:
+      - base-ref-result.json
+
+base-ref-tests:
+  extends: .base-ref-tests
+
+base-ref-status:
+  stage: test
+  tags:
+    - self-hosted
+    - change-harness-protected
+  timeout: 10 minutes
+  interruptible: true
+  needs:
+    - job: base-ref-tests
+      artifacts: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_IID =~ /^[0-9]+$/'
+  when: always
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - set -eu
+    - test -n "${CHANGE_HARNESS_GITLAB_API_TOKEN:-}" || { echo "protected CHANGE_HARNESS_GITLAB_API_TOKEN is missing" >&2; exit 1; }
+    - |
+      STATE=$(python3 -I - "$CI_PROJECT_DIR/base-ref-result.json" <<'PY'
+      import json
+      import sys
+
+      try:
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              value = json.load(handle).get("result")
+      except (OSError, ValueError):
+          value = None
+      print("success" if value == "passed" else "failed")
+      PY
+      )
+      export STATE
+    - |
+      STATUS_SHA="${CI_MERGE_REQUEST_SOURCE_BRANCH_SHA:-$CI_COMMIT_SHA}"
+      STATUS_NAME="${CHANGE_HARNESS_STATUS_NAME:-change-harness/base-ref}"
+      python3 -I - "$STATE" "$STATUS_NAME" "$STATUS_SHA" <<'PY'
+      import json
+      import os
+      import sys
+      import urllib.request
+
+      state, name, sha = sys.argv[1], sys.argv[2], sys.argv[3]
+      token = os.environ["CHANGE_HARNESS_GITLAB_API_TOKEN"]
+      project = os.environ["CI_PROJECT_ID"]
+      payload = {
+          "state": state,
+          "name": name,
+          "sha": sha,
+          "description": f"base-ref tests {state}",
+      }
+      target_url = os.environ.get("CI_PIPELINE_URL", "")
+      if target_url:
+          payload["target_url"] = target_url
+      request = urllib.request.Request(
+          f"{os.environ['CI_API_V4_URL']}/projects/{project}/statuses/{sha}",
+          data=json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"),
+          headers={
+              "Content-Type": "application/json",
+              "PRIVATE-TOKEN": token,
+          },
+          method="POST",
+      )
+      with urllib.request.urlopen(request, timeout=15) as response:
+          if not 200 <= response.status < 300:
+              raise SystemExit(f"commit status write failed with HTTP {response.status}")
+      PY

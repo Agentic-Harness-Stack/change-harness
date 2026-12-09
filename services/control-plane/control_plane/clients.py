@@ -288,11 +288,14 @@ class HostClient:
         *,
         token: str,
         project: str | int | None = None,
+        target_url: str | None = None,
     ) -> Response:
         """Create the ``change-harness/verdict`` commit status."""
 
         api_token = _credential(token, "token")
-        payload = gitlab.build_commit_status(event, decision)
+        payload = gitlab.build_commit_status(
+            event, decision, target_url=target_url
+        )
         project_id = _project_identifier(
             event.repo if project is None else project
         )

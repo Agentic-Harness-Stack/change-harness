@@ -345,7 +345,7 @@ class DispatchTests(unittest.TestCase):
 
         self.assertTrue(accepted["ok"])
         self.assertEqual(accepted["event"]["repo"], PROJECT)
-        self.assertEqual(accepted["status"]["state"], "pending")
+        self.assertEqual(accepted["status"]["state"], "failed")
         self.assertFalse(rejected["ok"])
         self.assertEqual(rejected["error"]["code"], "invalid_token")
         self.assertNotIn(TOKEN, json.dumps(rejected))

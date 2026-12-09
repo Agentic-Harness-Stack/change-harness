@@ -1,19 +1,32 @@
-# PPTForge pilot example. This is a template, not a live deployment.
+# PPTForge final-state consumer example. This is a template, not a live
+# deployment.
 #
+# The first live pull request runs this R3 policy in enforce mode; R0/R1/R2 are
+# risk classes, not rollout stages, and the final policy applies immediately.
 # Activation and evidence: docs/operations/pptforge-pilot.md
-# Keep the existing quality matrix and add the trusted base-ref job plus the
-# verdict. render-preview stays advisory.
 #
-# The matching root/verification.json provider document must use:
+# The existing quality matrix is preserved, base-ref is the trusted verification
+# provider, and change-harness/verdict is the merge authority. render-preview
+# stays advisory and is deliberately absent from required_checks.
+# The hidden suite stays disabled; no hidden-test check is required.
+#
+# The matching root/verification.json is a
+# change-harness/verification-provider/v0.1 document with:
+#   schema: change-harness/verification-provider/v0.1
 #   provider: base-ref
 #   command: python -m pytest
 #   workflow: .github/workflows/base-ref.yml
 #   hidden_suite: disabled
+#
+# The base-ref entry below is the caller job name, not a guessed GitHub check
+# name. Observe the exact name GitHub reports for the reusable workflow call
+# before enforcing the ruleset, and use that observed name.
 schema: change-harness/consumer/v0.1
 repo: acme/pptforge
 mode: enforce
 autonomy: R3
 profile: profiles/r3.json
+# Three user-owned reviewer seats; use the deployment's own principals.
 reviewers:
   primary_reviewer:
     principal: agent:pptforge-primary
@@ -25,7 +38,7 @@ required_checks:
   - quality (3.11)
   - quality (3.12)
   - quality (3.13)
-  - base-ref
+  - base-ref  # replace with the exact observed check name before enforcing
   - change-harness/verdict
 merge_queue:
   enabled: true

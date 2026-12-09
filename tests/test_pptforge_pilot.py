@@ -13,8 +13,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from change_harness import consumer_config, r3_provision, verification
+
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "pptforge_pilot.py"
+EXAMPLES = REPO / "examples" / "pptforge"
+EXAMPLE_CONFIG = EXAMPLES / "change-harness.yaml"
+EXAMPLE_PROFILE = EXAMPLES / "profiles" / "r3.json"
 
 CI = '''\
 name: CI
@@ -369,6 +374,110 @@ class PilotInspectionTests(unittest.TestCase):
                 ["--repo", str(self.root), "--json", "--require-ready"]
             )
         self.assertEqual(code, 0)
+
+
+class PPTForgeExampleKitTests(unittest.TestCase):
+    """The copyable example must parse as the final-state R3 consumer kit."""
+
+    def test_example_config_is_final_r3_enforce(self) -> None:
+        config = consumer_config.load_config(
+            EXAMPLE_CONFIG, require_repository=False
+        )
+        self.assertEqual(config.repository, "acme/pptforge")
+        self.assertEqual(config.mode, "enforce")
+        self.assertEqual(config.autonomy, "R3")
+        self.assertEqual(config.profile, "profiles/r3.json")
+        self.assertEqual(
+            [reviewer.seat for reviewer in config.reviewers],
+            [
+                "primary_reviewer",
+                "adversarial_reviewer",
+                "contracts_reviewer",
+            ],
+        )
+        checks = list(config.required_checks)
+        self.assertEqual(
+            checks[:3],
+            ["quality (3.11)", "quality (3.12)", "quality (3.13)"],
+        )
+        self.assertIn("base-ref", checks)
+        self.assertIn("change-harness/verdict", checks)
+        self.assertNotIn("render-preview", checks)
+        self.assertTrue(config.merge_queue_enabled)
+        self.assertFalse(config.can_admins_bypass)
+        self.assertTrue(config.block_force_push)
+        self.assertTrue(config.block_deletion)
+        self.assertTrue(config.require_linear_history)
+
+    def test_example_profile_parses_as_r3_verification_profile(self) -> None:
+        raw = json.loads(EXAMPLE_PROFILE.read_text(encoding="utf-8"))
+        self.assertEqual(
+            raw["schema"], "change-harness/verification-profile/v0.1"
+        )
+        profile = verification.load_profile(EXAMPLE_PROFILE)
+        self.assertEqual(profile.project, "pptforge")
+        self.assertEqual(profile.autonomy_ceiling, "R3")
+        for phase in ("static", "format", "build", "tests", "render"):
+            self.assertIn(phase, profile.phases)
+        required = set(profile.risks["R3"])
+        self.assertEqual(
+            required, {"static", "format", "build", "tests", "render"}
+        )
+        self.assertLessEqual(required, set(profile.cadences["merge"]))
+        plan = verification.plan(profile, "merge", "R3")
+        self.assertTrue(plan.ok, plan.missing)
+        self.assertFalse(plan.blocked)
+
+    def test_example_verification_provider_is_base_ref_with_hidden_disabled(
+        self,
+    ) -> None:
+        document = {
+            "schema": "change-harness/verification-provider/v0.1",
+            "provider": "base-ref",
+            "command": "python -m pytest",
+            "workflow": ".github/workflows/base-ref.yml",
+            "hidden_suite": "disabled",
+        }
+        self.assertEqual(document, dict(r3_provision.DEFAULT_VERIFICATION))
+        self.assertIsNone(r3_provision.validate_verification_provider(document))
+        text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
+        for line in (
+            "schema: change-harness/verification-provider/v0.1",
+            "provider: base-ref",
+            "command: python -m pytest",
+            "workflow: .github/workflows/base-ref.yml",
+            "hidden_suite: disabled",
+        ):
+            with self.subTest(line=line):
+                self.assertIn(line, text)
+
+    def test_example_and_profile_have_no_secrets_or_placeholders(self) -> None:
+        markers = (
+            "-----BEGIN",
+            "PRIVATE KEY",
+            "ghp_",
+            "gho_",
+            "ghs_",
+            "github_pat_",
+            "xoxb-",
+            "xoxp-",
+            "AKIA",
+            "REPLACE_WITH",
+            "0" * 40,
+        )
+        for path in (EXAMPLE_CONFIG, EXAMPLE_PROFILE):
+            text = path.read_text(encoding="utf-8")
+            upper = text.upper()
+            for marker in markers:
+                with self.subTest(file=path.name, marker=marker):
+                    self.assertNotIn(marker.upper(), upper)
+
+    def test_example_uses_final_state_wording(self) -> None:
+        text = EXAMPLE_CONFIG.read_text(encoding="utf-8").lower()
+        self.assertIn("render-preview", text)
+        self.assertIn("advisory", text)
+        self.assertIn("hidden suite stays disabled", text)
+        self.assertNotIn("shadow", text)
 
 
 if __name__ == "__main__":

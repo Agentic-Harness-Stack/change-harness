@@ -4,7 +4,8 @@
 The harness reproduces the trust shape of ``adapters/github/base-ref.yml`` on
 local directories or local commit SHAs: it copies the head tree into a temporary
 workspace, overlays the trusted base-owned tests and test configuration, runs
-the trusted test command there, and records digests plus a pass/fail result.
+the trusted test command there, and records digests plus an evidence-bound
+result.
 
 It never calls the network, never forwards secrets, never installs the head
 package, and writes only inside a temporary directory that is removed before it
@@ -24,8 +25,13 @@ Usage::
         --base <base-sha> --head <head-sha> \
         --policy root/verification.json --require-pass
 
+    python tools/base_ref_sandbox.py \
+        --base /path/to/base --head /path/to/head \
+        --test-command "python -m pytest" \
+        --expect-base-digest <sha256> --replay-result prior.json
+
 Exit codes: ``0`` when inspection completed (pass or fail), ``1`` with
-``--require-pass`` when the trusted tests did not pass, ``2`` when the fixture or
+``--require-pass`` when the result is not ok, ``2`` when the fixture, policy, or
 command cannot be inspected safely.
 """
 
@@ -92,14 +98,39 @@ SECRET_MARKERS = (
 TRIVIAL_COMMANDS = frozenset({"true", "false", ":", "exit 0"})
 _WINDOWS_ABSOLUTE = re.compile(r"^[A-Za-z]:[\\/]")
 _SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+_DIGEST = re.compile(r"^(?:sha256:)?([0-9a-fA-F]{64})$")
+MAX_REPLAY_RESULT_BYTES = 4 * 1024 * 1024
+EXPECTED_DIGEST_KEYS = (
+    "base_digest",
+    "head_digest",
+    "test_digest",
+    "environment_digest",
+    "result_digest",
+)
+EVIDENCE_INPUT_KEYS = (
+    "schema",
+    "base_digest",
+    "head_digest",
+    "command",
+    "test_digest",
+    "environment_digest",
+    "policy_sha256",
+)
+EVIDENCE_RUN_KEYS = ("exit_code", "timed_out", "output_digest")
 
 
 class SandboxError(ValueError):
-    """The fixture, overlay, policy, or command cannot be inspected safely."""
+    """The fixture, overlay, policy, command, or evidence cannot be inspected safely."""
 
 
 def _sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _canonical_json(value: Any) -> bytes:
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("utf-8")
 
 
 def _entry_exists(path: Path) -> bool:
@@ -110,6 +141,17 @@ def _relative(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
+def _expected_digest(value: Any, label: str) -> str:
+    if not isinstance(value, str):
+        raise SandboxError(f"the expected {label} digest must be a string")
+    match = _DIGEST.fullmatch(value.strip())
+    if match is None:
+        raise SandboxError(
+            f"the expected {label} digest must be a 64-character sha256 hex string"
+        )
+    return match.group(1).lower()
+
+
 def _iter_files(root: Path, label: str) -> Iterable[Path]:
     """Yield regular files, refusing links and special files as they appear."""
 
@@ -118,12 +160,12 @@ def _iter_files(root: Path, label: str) -> Iterable[Path]:
         kept: list[str] = []
         for name in sorted(dirnames):
             path = current / name
-            if name in EXCLUDED_DIRS:
-                continue
             if path.is_symlink():
                 raise SandboxError(
                     f"{label} tree contains a symlink: {_relative(path, root)}"
                 )
+            if name in EXCLUDED_DIRS:
+                continue
             if not path.is_dir():
                 raise SandboxError(
                     f"{label} tree contains a non-directory entry: "
@@ -132,13 +174,13 @@ def _iter_files(root: Path, label: str) -> Iterable[Path]:
             kept.append(name)
         dirnames[:] = kept
         for name in sorted(filenames):
-            if name in EXCLUDED_DIRS:
-                continue
             path = current / name
             if path.is_symlink():
                 raise SandboxError(
                     f"{label} tree contains a symlink: {_relative(path, root)}"
                 )
+            if name in EXCLUDED_DIRS:
+                continue
             if not path.is_file():
                 raise SandboxError(
                     f"{label} tree contains a special file: {_relative(path, root)}"
@@ -147,7 +189,7 @@ def _iter_files(root: Path, label: str) -> Iterable[Path]:
 
 
 def tree_digest(root: Path, label: str = "input") -> str:
-    """Return a deterministic digest over files, modes, and names."""
+    """Return a deterministic digest over relative names, modes, and bytes."""
 
     hasher = hashlib.sha256()
     count = 0
@@ -175,6 +217,19 @@ def tree_digest(root: Path, label: str = "input") -> str:
     return hasher.hexdigest()
 
 
+def _file_record(path: Path, root: Path, relative: str, label: str) -> dict[str, Any]:
+    try:
+        data = path.read_bytes()
+    except OSError as exc:
+        raise SandboxError(f"cannot read {label} file: {relative}") from exc
+    return {
+        "path": relative,
+        "mode": stat.S_IMODE(path.stat().st_mode),
+        "bytes": len(data),
+        "sha256": _sha256_hex(data),
+    }
+
+
 def _copy_tree(source: Path, destination: Path, label: str) -> None:
     try:
         destination.mkdir(parents=True, exist_ok=False)
@@ -187,12 +242,12 @@ def _copy_tree(source: Path, destination: Path, label: str) -> None:
         kept: list[str] = []
         for name in sorted(dirnames):
             path = current / name
-            if name in EXCLUDED_DIRS:
-                continue
             if path.is_symlink():
                 raise SandboxError(
                     f"{label} tree contains a symlink: {_relative(path, source)}"
                 )
+            if name in EXCLUDED_DIRS:
+                continue
             if not path.is_dir():
                 raise SandboxError(
                     f"{label} tree contains a non-directory entry: "
@@ -201,13 +256,13 @@ def _copy_tree(source: Path, destination: Path, label: str) -> None:
             kept.append(name)
         dirnames[:] = kept
         for name in sorted(filenames):
-            if name in EXCLUDED_DIRS:
-                continue
             path = current / name
             if path.is_symlink():
                 raise SandboxError(
                     f"{label} tree contains a symlink: {_relative(path, source)}"
                 )
+            if name in EXCLUDED_DIRS:
+                continue
             if not path.is_file():
                 raise SandboxError(
                     f"{label} tree contains a special file: "
@@ -238,12 +293,17 @@ def _overlay_path(value: str) -> str:
     if "://" in value:
         raise SandboxError("overlay paths must be relative repository paths")
     if value.startswith(("/", "\\", "~")) or _WINDOWS_ABSOLUTE.match(value):
-        raise SandboxError("overlay paths must be relative repository paths")
+        raise SandboxError(
+            "overlay paths must be relative repository paths, not absolute or "
+            "home-relative"
+        )
     if "\\" in value:
         raise SandboxError("overlay paths must use '/' separators")
     path = Path(value)
     if path.is_absolute():
-        raise SandboxError("overlay paths must be relative repository paths")
+        raise SandboxError(
+            "overlay paths must be relative repository paths, not absolute"
+        )
     parts = path.parts
     if not parts or any(part in {"", ".", ".."} for part in parts):
         raise SandboxError("overlay paths must not traverse outside the tree")
@@ -330,11 +390,15 @@ def _resolve_input(
     label: str,
 ) -> tuple[Path, dict[str, str]]:
     candidate = Path(value).expanduser()
+    if candidate.is_symlink():
+        raise SandboxError(f"{label} input must not be a symlink")
     if candidate.is_dir():
         return candidate.resolve(), {"kind": "directory"}
     if candidate.exists():
         raise SandboxError(f"{label} must be a directory or a local commit")
     repo_path = Path(repo).expanduser() if repo is not None else Path.cwd()
+    if repo_path.is_symlink():
+        raise SandboxError("the repository path must not be a symlink")
     if not repo_path.is_dir():
         raise SandboxError("the repository path is not a directory")
     sha = _rev_parse(repo_path, str(value))
@@ -363,6 +427,8 @@ def _load_policy(
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     if policy_arg is None:
         candidate = base / "root" / "verification.json"
+        if candidate.is_symlink():
+            raise SandboxError("the policy file must not be a symlink")
         if not candidate.is_file():
             return None, None
         path = candidate
@@ -370,8 +436,12 @@ def _load_policy(
     else:
         path = Path(policy_arg).expanduser()
         name = path.name
+        if path.is_symlink():
+            raise SandboxError("the policy file must not be a symlink")
         if not path.is_file() and not path.is_absolute() and ".." not in path.parts:
             candidate = base / path
+            if candidate.is_symlink():
+                raise SandboxError("the policy file must not be a symlink")
             if candidate.is_file():
                 path = candidate
                 name = _relative(candidate, base)
@@ -465,9 +535,12 @@ def _resolve_command(
 
 def _base_overlay_gap(base: Path, overlays: Sequence[str]) -> str | None:
     if "tests" in overlays and not (base / "tests").is_dir():
-        return "base has no tests/ directory to overlay onto head"
+        return "missing base tests: base has no tests/ directory to overlay onto head"
     if not any(_entry_exists(base / path) for path in overlays):
-        return "base has no trusted test or configuration overlay paths"
+        return (
+            "missing base tests: base has no trusted test or configuration "
+            "overlay paths"
+        )
     return None
 
 
@@ -618,12 +691,14 @@ def _command_env(
         "PIP_CACHE_DIR": str(pip_cache),
         "PIP_NO_INDEX": "1",
         "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        "UV_OFFLINE": "1",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_OPTIONAL_LOCKS": "0",
         "GIT_TERMINAL_PROMPT": "0",
         "PYTHONDONTWRITEBYTECODE": "1",
         "PYTHONHASHSEED": "0",
+        "PYTHONNOUSERSITE": "1",
         "PYTHONPATH": os.pathsep.join(
             [str(workspace), str(workspace / "src")]
         ),
@@ -642,6 +717,74 @@ def _command_env(
             if key in os.environ:
                 env[key] = os.environ[key]
     return env
+
+
+def _environment_evidence(
+    env: Mapping[str, str], temp_root: Path, workspace: Path
+) -> dict[str, Any]:
+    replacements: list[tuple[str, str]] = []
+    for path, token in (
+        (workspace, "<workspace>"),
+        (temp_root, "<sandbox-tmp>"),
+        (Path(sys.executable).resolve().parent, "<python-bin>"),
+    ):
+        replacements.append((str(path), token))
+        try:
+            replacements.append((str(path.resolve()), token))
+        except OSError:
+            continue
+    replacements = sorted(set(replacements), key=lambda item: len(item[0]), reverse=True)
+
+    normalized: dict[str, str] = {}
+    for key in sorted(env):
+        value = env[key]
+        for needle, token in replacements:
+            if needle:
+                value = value.replace(needle, token)
+        normalized[key] = value
+
+    return {
+        "digest": _sha256_hex(_canonical_json(normalized)),
+        "variables": sorted(env),
+        "normalization": "sandbox roots replaced",
+    }
+
+
+def _trusted_inputs_evidence(
+    workspace: Path, overlays: Sequence[str]
+) -> dict[str, Any]:
+    paths = list(dict.fromkeys([*overlays, "pyproject.toml"]))
+    records: list[dict[str, Any]] = []
+    present: list[str] = []
+    absent: list[str] = []
+    for relative in paths:
+        target = workspace / relative
+        if not _entry_exists(target):
+            absent.append(relative)
+            continue
+        if target.is_symlink():
+            raise SandboxError(f"trusted input is a symlink: {relative}")
+        present.append(relative)
+        if target.is_file():
+            records.append(_file_record(target, workspace, relative, "trusted input"))
+            continue
+        if not target.is_dir():
+            raise SandboxError(f"trusted input is not a file or directory: {relative}")
+        for path in _iter_files(target, "trusted input"):
+            records.append(
+                _file_record(path, workspace, _relative(path, workspace), "trusted input")
+            )
+    records.sort(key=lambda item: item["path"])
+    payload = {
+        "paths": paths,
+        "present": present,
+        "absent": absent,
+        "files": records,
+    }
+    return {
+        "digest": _sha256_hex(_canonical_json(payload)),
+        **payload,
+    }
 
 
 def _terminate(process: subprocess.Popen[bytes]) -> None:
@@ -737,6 +880,154 @@ def _force_rmtree(root: Path) -> None:
     shutil.rmtree(root, ignore_errors=True)
 
 
+def _evidence_payload(report: Mapping[str, Any]) -> dict[str, Any]:
+    output = report.get("output")
+    output_digest = report.get("output_digest")
+    if output_digest is None and isinstance(output, Mapping):
+        output_digest = output.get("sha256")
+    test_files = report.get("test_files")
+    test_digest = report.get("test_digest")
+    if test_digest is None and isinstance(test_files, Mapping):
+        test_digest = test_files.get("digest")
+    environment = report.get("environment")
+    environment_digest = report.get("environment_digest")
+    if environment_digest is None and isinstance(environment, Mapping):
+        environment_digest = environment.get("digest")
+    policy = report.get("policy")
+    policy_sha256 = report.get("policy_sha256")
+    if policy_sha256 is None and isinstance(policy, Mapping):
+        policy_sha256 = policy.get("sha256")
+    return {
+        "schema": report.get("schema"),
+        "base_digest": report.get("base_digest"),
+        "head_digest": report.get("head_digest"),
+        "command": report.get("command", report.get("test_command")),
+        "exit_code": report.get("exit_code"),
+        "timed_out": bool(report.get("timed_out", False)),
+        "output_digest": output_digest,
+        "test_digest": test_digest,
+        "environment_digest": environment_digest,
+        "policy_sha256": policy_sha256,
+    }
+
+
+def result_digest(report: Mapping[str, Any]) -> str:
+    """Return the deterministic digest binding one sandbox run's evidence."""
+
+    return _sha256_hex(_canonical_json(_evidence_payload(report)))
+
+
+def _load_replay_result(value: str | Path | Mapping[str, Any]) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        document: Any = dict(value)
+    else:
+        if not isinstance(value, (str, Path)):
+            raise SandboxError("the replay result must be a path or a JSON object")
+        path = Path(value).expanduser()
+        if path.is_symlink():
+            raise SandboxError("the replay result must not be a symlink")
+        if not path.is_file():
+            raise SandboxError("the replay result does not exist")
+        try:
+            size = path.stat().st_size
+        except OSError as exc:
+            raise SandboxError("the replay result could not be read") from exc
+        if size > MAX_REPLAY_RESULT_BYTES:
+            raise SandboxError("the replay result is too large")
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            raise SandboxError("the replay result could not be read") from exc
+        try:
+            document = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeError, ValueError) as exc:
+            raise SandboxError("the replay result is not valid JSON") from exc
+    if not isinstance(document, dict):
+        raise SandboxError("the replay result must be a JSON object")
+    schema = document.get("schema")
+    if not isinstance(schema, str) or not schema.startswith(
+        "change-harness/base-ref-sandbox/"
+    ):
+        raise SandboxError("the replay result has an unknown schema")
+    for key in ("base_digest", "head_digest", "command", "output_digest"):
+        if key not in document:
+            raise SandboxError(f"the replay result is missing {key}")
+    stored = document.get("result_digest")
+    if stored is not None and not isinstance(stored, str):
+        raise SandboxError("the replay result digest must be a string")
+    return document
+
+
+def _expected_digests(
+    expected: Mapping[str, Any] | None,
+    explicit: Mapping[str, Any],
+) -> dict[str, str]:
+    values: dict[str, Any] = {}
+    if expected is not None:
+        if not isinstance(expected, Mapping):
+            raise SandboxError("expected digests must be a mapping")
+        for key, value in expected.items():
+            normalized_key = str(key)
+            if normalized_key in {"base", "head", "test", "environment", "result"}:
+                normalized_key = f"{normalized_key}_digest"
+            if normalized_key not in EXPECTED_DIGEST_KEYS:
+                raise SandboxError(f"unknown expected digest {key}")
+            values[normalized_key] = value
+    for key, value in explicit.items():
+        if value is not None:
+            values[key] = value
+    return {
+        key: _expected_digest(value, key.removesuffix("_digest"))
+        for key, value in values.items()
+    }
+
+
+def _replay_input_mismatches(
+    prior: Mapping[str, Any], current: Mapping[str, Any]
+) -> list[str]:
+    prior_payload = _evidence_payload(prior)
+    mismatches: list[str] = []
+    stored = prior.get("result_digest")
+    computed = _sha256_hex(_canonical_json(prior_payload))
+    if stored is not None and stored != computed:
+        mismatches.append("replayed result digest mismatch")
+    for key in EVIDENCE_INPUT_KEYS:
+        if prior_payload.get(key) != current.get(key):
+            label = "policy digest" if key == "policy_sha256" else key
+            mismatches.append(f"replayed result {label} mismatch")
+    return mismatches
+
+
+def _replay_comparison(
+    prior: Mapping[str, Any], current: Mapping[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    prior_payload = _evidence_payload(prior)
+    current_payload = _evidence_payload(current)
+    computed = _sha256_hex(_canonical_json(prior_payload))
+    mismatches = _replay_input_mismatches(prior, current_payload)
+    duplicate = False
+    matched = False
+    if not mismatches:
+        for key in EVIDENCE_RUN_KEYS:
+            if prior_payload.get(key) != current_payload.get(key):
+                label = "output digest" if key == "output_digest" else key
+                mismatches.append(f"replayed result {label} mismatch")
+        if not mismatches:
+            duplicate = True
+            matched = True
+            mismatches.append("duplicate result for the same inputs and outputs")
+    info = {
+        "provided": True,
+        "prior_result_digest": prior.get("result_digest"),
+        "computed_prior_result_digest": computed,
+        "matched_inputs": not _replay_input_mismatches(prior, current_payload),
+        "matched": matched,
+        "duplicate": duplicate,
+        "mismatches": mismatches,
+    }
+    return info, mismatches
+
+
 def run_sandbox(
     base: str | Path,
     head: str | Path,
@@ -747,17 +1038,68 @@ def run_sandbox(
     provider: str | None = None,
     overlay_paths: Sequence[str] | None = None,
     timeout: int = 600,
+    expected_digests: Mapping[str, Any] | None = None,
+    expected_base_digest: str | None = None,
+    expected_base_tree_digest: str | None = None,
+    expected_head_digest: str | None = None,
+    expected_head_tree_digest: str | None = None,
+    expected_test_digest: str | None = None,
+    expected_test_file_digest: str | None = None,
+    expected_environment_digest: str | None = None,
+    expected_env_digest: str | None = None,
+    expected_result_digest: str | None = None,
+    replay_result: str | Path | Mapping[str, Any] | None = None,
+    prior_result: str | Path | Mapping[str, Any] | None = None,
+    previous_result: str | Path | Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run the trusted base overlay against a local head fixture.
 
     ``base`` and ``head`` may each be a directory or a local commit SHA. A SHA
     is resolved only inside ``repo`` (or the current directory) with local git
-    commands; no network verb is used.
+    commands; no network verb is used. Expected digests fail the run closed when
+    they disagree with what was inspected. ``replay_result`` accepts a previous
+    report and refuses a duplicate or unbound result.
     """
 
     if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout <= 0:
         raise SandboxError("timeout must be a positive integer")
+    supplied_prior = [
+        value
+        for value in (replay_result, prior_result, previous_result)
+        if value is not None
+    ]
+    if len(supplied_prior) > 1:
+        raise SandboxError("only one replay result may be supplied")
+    if supplied_prior:
+        replay_result = supplied_prior[0]
     overlays = _overlay_paths(overlay_paths)
+    expected = _expected_digests(
+        expected_digests,
+        {
+            "base_digest": (
+                expected_base_digest
+                if expected_base_digest is not None
+                else expected_base_tree_digest
+            ),
+            "head_digest": (
+                expected_head_digest
+                if expected_head_digest is not None
+                else expected_head_tree_digest
+            ),
+            "test_digest": (
+                expected_test_digest
+                if expected_test_digest is not None
+                else expected_test_file_digest
+            ),
+            "environment_digest": (
+                expected_environment_digest
+                if expected_environment_digest is not None
+                else expected_env_digest
+            ),
+            "result_digest": expected_result_digest,
+        },
+    )
+    prior = _load_replay_result(replay_result) if replay_result is not None else None
     try:
         temp_root = Path(tempfile.mkdtemp(prefix="change-harness-base-ref-sandbox-"))
     except OSError as exc:
@@ -771,41 +1113,100 @@ def run_sandbox(
         )
         base_digest = tree_digest(base_path, "base")
         head_digest = tree_digest(head_path, "head")
-        base_info = {**base_meta, "digest": base_digest}
-        head_info = {**head_meta, "digest": head_digest}
+        base_info = {
+            **base_meta,
+            "digest": base_digest,
+            "tree_digest": base_digest,
+            "digest_kind": "tree",
+        }
+        head_info = {
+            **head_meta,
+            "digest": head_digest,
+            "tree_digest": head_digest,
+            "digest_kind": "tree",
+        }
         policy_document, policy_info = _load_policy(policy, base_path)
         provider_name, hidden_suite = _provider_settings(policy_document, provider)
         command = _resolve_command(test_command, policy_document)
+        policy_sha256 = policy_info.get("sha256") if policy_info is not None else None
 
         workspace = temp_root / "workspace"
         _copy_tree(head_path, workspace, "head")
         gap = _base_overlay_gap(base_path, overlays)
-        ran = False
-        exit_code: int | None = None
-        timed_out = False
-        passed = False
-        failure_reason: str | None = gap
-        output = _output_summary(b"", b"")
         overlay_info = _overlay(base_path, workspace, overlays)
         if gap is None:
             overlay_info["pyproject_pytest"] = _neutralize_pyproject(
                 workspace, base_path
             )
-            _make_read_only(workspace, overlays)
-            env = _command_env(workspace, temp_root, base_info, head_info)
+        _make_read_only(workspace, overlays)
+        test_evidence = _trusted_inputs_evidence(workspace, overlays)
+        env = _command_env(workspace, temp_root, base_info, head_info)
+        env_evidence = _environment_evidence(env, temp_root, workspace)
+
+        reasons: list[str] = []
+        if gap is not None:
+            reasons.append(gap)
+
+        expectation_info: dict[str, Any] = {
+            "provided": dict(expected),
+            "matches": {},
+        }
+        actual_digests = {
+            "base_digest": base_digest,
+            "head_digest": head_digest,
+            "test_digest": test_evidence["digest"],
+            "environment_digest": env_evidence["digest"],
+        }
+        for key in ("base_digest", "head_digest", "test_digest", "environment_digest"):
+            if key not in expected:
+                continue
+            match = expected[key] == actual_digests[key]
+            expectation_info["matches"][key] = match
+            if not match:
+                reasons.append(
+                    f"digest mismatch: expected {key} does not match the inspected {key}"
+                )
+
+        replay_info: dict[str, Any] = {"provided": prior is not None}
+        current_inputs = {
+            "schema": SCHEMA,
+            "base_digest": base_digest,
+            "head_digest": head_digest,
+            "command": command,
+            "test_digest": test_evidence["digest"],
+            "environment_digest": env_evidence["digest"],
+            "policy_sha256": policy_sha256,
+        }
+        if prior is not None:
+            mismatches = _replay_input_mismatches(prior, current_inputs)
+            replay_info["prior_result_digest"] = prior.get("result_digest")
+            replay_info["computed_prior_result_digest"] = _sha256_hex(
+                _canonical_json(_evidence_payload(prior))
+            )
+            replay_info["matched_inputs"] = not mismatches
+            replay_info["duplicate"] = False
+            replay_info["matched"] = False
+            replay_info["mismatches"] = mismatches
+            reasons.extend(mismatches)
+
+        can_run = gap is None and not reasons
+        ran = False
+        exit_code: int | None = None
+        timed_out = False
+        stdout = b""
+        stderr = b""
+        if can_run:
             exit_code, timed_out, stdout, stderr = _run_command(
                 command, workspace, env, timeout
             )
             ran = True
-            passed = not timed_out and exit_code == 0
             if timed_out:
-                failure_reason = "the test command timed out"
-            elif not passed:
-                failure_reason = f"the test command exited with code {exit_code}"
-            else:
-                failure_reason = None
-            output = _output_summary(stdout, stderr)
+                reasons.append("timeout: the test command timed out")
+            elif exit_code != 0:
+                reasons.append(f"the test command exited with code {exit_code}")
 
+        output = _output_summary(stdout, stderr)
+        passed = ran and not timed_out and exit_code == 0
         report: dict[str, Any] = {
             "schema": SCHEMA,
             "base": base_info,
@@ -819,23 +1220,58 @@ def run_sandbox(
             ),
             "overlay": overlay_info,
             "test_command": command,
+            "command": command,
             "ran": ran,
             "exit_code": exit_code,
+            "exit": exit_code,
             "timed_out": timed_out,
             "passed": passed,
-            "failure_reason": failure_reason,
+            "command_passed": passed,
+            "ok": False,
+            "reasons": reasons,
+            "failure_reason": reasons[0] if reasons else None,
             "output": output,
+            "stdout_sha256": output["stdout_sha256"],
+            "stderr_sha256": output["stderr_sha256"],
+            "stdout_digest": output["stdout_sha256"],
+            "stderr_digest": output["stderr_sha256"],
+            "stdout_bytes": output["stdout_bytes"],
+            "stderr_bytes": output["stderr_bytes"],
             "base_digest": base_digest,
             "head_digest": head_digest,
+            "base_tree_digest": base_digest,
+            "head_tree_digest": head_digest,
+            "digest_kind": "tree",
+            "test_digest": test_evidence["digest"],
+            "test_file_digest": test_evidence["digest"],
+            "test_files_digest": test_evidence["digest"],
+            "test_files": test_evidence,
+            "environment_digest": env_evidence["digest"],
+            "environment": env_evidence,
             "output_digest": output["sha256"],
-            "command": command,
-            "result": "passed" if passed else "failed",
+            "digests": {
+                "base": base_digest,
+                "head": head_digest,
+                "test": test_evidence["digest"],
+                "test_file": test_evidence["digest"],
+                "environment": env_evidence["digest"],
+                "stdout": output["stdout_sha256"],
+                "stderr": output["stderr_sha256"],
+                "output": output["sha256"],
+                "result": None,
+            },
+            "result": "failed",
+            "expectations": expectation_info,
+            "replay": replay_info,
+            "replayed": prior is not None,
+            "duplicate": False,
             "network": False,
             "secrets": False,
             "isolation": {
                 "harness_network_calls": False,
                 "harness_secret_forwarding": False,
                 "test_command_network_isolated": False,
+                "test_command_os_isolated": False,
                 "test_command_env": "allowlist",
                 "writes": "temporary workspace only",
                 "cleanup": "always",
@@ -845,6 +1281,33 @@ def run_sandbox(
                 "command at the OS level and does not authorize a merge."
             ),
         }
+
+        if prior is not None and ran:
+            replay_info, replay_mismatches = _replay_comparison(prior, report)
+            reasons.extend(replay_mismatches)
+            replay_info["provided"] = True
+            report["replay"] = replay_info
+            report["duplicate"] = bool(replay_info.get("duplicate"))
+            report["replayed"] = True
+
+        report["result_digest"] = result_digest(report)
+        report["digests"]["result"] = report["result_digest"]
+        if "result_digest" in expected:
+            match = expected["result_digest"] == report["result_digest"]
+            expectation_info["matches"]["result_digest"] = match
+            if not match:
+                reasons.append(
+                    "digest mismatch: expected result_digest does not match the "
+                    "inspected result_digest"
+                )
+
+        report["ok"] = passed and not reasons
+        report["passed"] = report["ok"]
+        report["failure_reason"] = reasons[0] if reasons else None
+        report["digest_mismatch"] = any(
+            "digest mismatch" in reason for reason in reasons
+        )
+        report["result"] = "passed" if report["ok"] else "failed"
         return report
     finally:
         _force_rmtree(temp_root)
@@ -856,18 +1319,21 @@ def _summary(report: Mapping[str, Any]) -> str:
     base_id = base.get("sha") or str(base["digest"])[:12]
     head_id = head.get("sha") or str(head["digest"])[:12]
     lines = [
-        f"base-ref sandbox: {'PASS' if report['passed'] else 'FAIL'}",
+        f"base-ref sandbox: {'OK' if report['ok'] else 'FAIL'}",
         f"base: {base['kind']} {base_id} digest={base['digest']}",
         f"head: {head['kind']} {head_id} digest={head['digest']}",
         f"provider: {report['provider']} hidden_suite={report['hidden_suite']}",
         f"command: {report['test_command']}",
         f"exit_code: {report['exit_code']} ran={report['ran']}",
+        f"test_digest: {report['test_digest']}",
+        f"environment_digest: {report['environment_digest']}",
         f"output_sha256: {report['output']['sha256']}",
+        f"result_digest: {report['result_digest']}",
     ]
-    if report.get("failure_reason"):
-        lines.append(f"failure_reason: {report['failure_reason']}")
+    if report.get("reasons"):
+        lines.append("reasons: " + "; ".join(str(item) for item in report["reasons"]))
     else:
-        lines.append("failure_reason: none")
+        lines.append("reasons: none")
     return "\n".join(lines)
 
 
@@ -916,11 +1382,63 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="base-owned path to overlay; repeatable; defaults to the adapter set",
     )
     parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument(
+        "--expect-base-digest",
+        "--expected-base-digest",
+        "--expect-base-tree-digest",
+        "--expected-base-tree-digest",
+        dest="expected_base_digest",
+        default=None,
+        help="fail closed unless the base tree digest matches",
+    )
+    parser.add_argument(
+        "--expect-head-digest",
+        "--expected-head-digest",
+        "--expect-head-tree-digest",
+        "--expected-head-tree-digest",
+        dest="expected_head_digest",
+        default=None,
+        help="fail closed unless the head tree digest matches",
+    )
+    parser.add_argument(
+        "--expect-test-digest",
+        "--expected-test-digest",
+        "--expect-test-file-digest",
+        "--expected-test-file-digest",
+        dest="expected_test_digest",
+        default=None,
+        help="fail closed unless the trusted test-input digest matches",
+    )
+    parser.add_argument(
+        "--expect-environment-digest",
+        "--expected-environment-digest",
+        "--expect-env-digest",
+        "--expected-env-digest",
+        dest="expected_environment_digest",
+        default=None,
+        help="fail closed unless the command-environment digest matches",
+    )
+    parser.add_argument(
+        "--expect-result-digest",
+        "--expected-result-digest",
+        dest="expected_result_digest",
+        default=None,
+        help="fail closed unless the run-evidence digest matches",
+    )
+    parser.add_argument(
+        "--replay-result",
+        "--replay",
+        "--prior-result",
+        "--previous-result",
+        dest="replay_result",
+        default=None,
+        help="previous JSON report; refuse a duplicate or an unbound result",
+    )
     parser.add_argument("--json", action="store_true", help="print the JSON report")
     parser.add_argument(
         "--require-pass",
         action="store_true",
-        help="exit 1 unless the trusted tests passed",
+        help="exit 1 unless the result is ok and every evidence check passed",
     )
     args = parser.parse_args(argv)
     try:
@@ -933,6 +1451,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             provider=args.provider,
             overlay_paths=args.overlay_paths,
             timeout=args.timeout,
+            expected_base_digest=args.expected_base_digest,
+            expected_head_digest=args.expected_head_digest,
+            expected_test_digest=args.expected_test_digest,
+            expected_environment_digest=args.expected_environment_digest,
+            expected_result_digest=args.expected_result_digest,
+            replay_result=args.replay_result,
         )
     except SandboxError as exc:
         print(f"base-ref sandbox: {exc}", file=sys.stderr)
@@ -941,7 +1465,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
         print(_summary(report))
-    if args.require_pass and not report["passed"]:
+    if args.require_pass and not report["ok"]:
         return 1
     return 0
 

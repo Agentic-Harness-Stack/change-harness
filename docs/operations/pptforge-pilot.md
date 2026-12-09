@@ -1,30 +1,56 @@
 # PPTForge pilot activation
 
 Status: **not live**. This page is the activation checklist for the PPTForge
-pilot. The base-ref reusable workflow and the PPTForge caller are still
-templates; nothing here runs until a maintainer performs the reviewed changes
-below. No check is required, no auto-merge is configured, and no R3 claim is
-made by this document.
+pilot. Final target: the first live pull request runs the final policy at **R3**
+in enforce mode; R0/R1/R2 are risk classes, not rollout stages, and there is no
+trial rollout. Rehearsal happens only in disposable/sandbox repositories. The
+base-ref reusable workflow and the PPTForge caller are still templates; nothing
+here runs until a maintainer performs the reviewed changes below. No check is
+required, no auto-merge is configured, and no R3 claim is made by this document.
 
 Scope: the GitHub path for PPTForge, with the repository's existing
-`quality (3.11/3.12/3.13)` matrix preserved, a trusted `base-ref` job added, and
-the `change-harness/verdict` check as the merge authority. `render-preview`
-stays advisory. The trust model is in
+`quality (3.11/3.12/3.13)` matrix preserved, the trusted `base-ref` provider
+wired through the caller, and the `change-harness/verdict` check as the merge
+authority. `render-preview` stays advisory and is never a required check. The
+hidden suite stays disabled. The trust model is in
 [Host Adapters and Control Plane](../design/host-adapters.md) and
 [`adapters/github/README.md`](../../adapters/github/README.md).
 
 ## Preconditions
 
+Every item below is required before the first live pull request. Do not
+substitute a trial or advisory rollout.
+
+- The per-deployment PPTForge root exists and is the only trust anchor; no
+  factory root or another deployment's root is reused.
+- Two separate per-deployment GitHub Apps are installed and authorized: an
+  adjudicator App (`checks: write`, no `contents: write`) that publishes
+  `change-harness/verdict`, and a merger App (`contents: write`, no
+  `checks: write`) that performs the merge and writes the ledger. They never
+  share credentials. The caller and the base-ref workflow are not the verdict
+  producer.
+- The root principal plus three user-owned reviewer seats (root + 3 user-owned
+  reviewers) are registered. The three reviewers are independent principals with
+  their own keys, model tokens, runners, and costs; no managed reviewer pool is
+  part of the deployment. C0 changes require the root, not a reviewer quorum
+  alone.
 - A full 40-character audited Change Harness commit exists. Never pin a branch,
   tag, or short SHA.
 - PPTForge's base branch owns the tests and test configuration the pilot will
   trust. The base commit must expose a `test`/`dev` extra or a
   `requirements-dev.txt`/`requirements-test.txt`/`requirements.txt`, or the
   runner image must preinstall the test dependencies.
-- The PPTForge root kit is reviewed: root, review policy, three reviewer seats,
-  standing grant, and `root/verification.json`. The provider document must say
-  `provider: base-ref`, `command: python -m pytest`,
+- The PPTForge root kit is reviewed: root, review policy, the root plus three
+  reviewer seats, standing grant, and `root/verification.json`. The provider
+  document must be a `change-harness/verification-provider/v0.1` document that
+  says `provider: base-ref`, `command: python -m pytest`,
   `workflow: .github/workflows/base-ref.yml`, and `hidden_suite: disabled`.
+  Base-ref is the trusted verification provider; hidden tests remain disabled.
+- C0 root approval is wired and never auto-merges. Repository auto-merge and the
+  merge queue are enabled for R3, and only the merger identity performs the
+  merge.
+- Only the root principal holds break-glass. The break-glass and rollback steps
+  below are rehearsed before enforcement.
 - Reviewer identities, App ids, and keys are provisioned outside this repository.
   No private key, token, password, or secret value belongs in the PPTForge tree,
   the base-ref workflow, the caller, or an agent context.
@@ -32,9 +58,15 @@ stays advisory. The trust model is in
 The example inputs are
 [`examples/pptforge/change-harness.yaml`](../../examples/pptforge/change-harness.yaml)
 and [`examples/pptforge/profiles/r3.json`](../../examples/pptforge/profiles/r3.json).
-They are copyable templates, not live configuration. They show the R3 target;
-the first R0 canary uses an R0 ceiling and is raised only by a reviewed policy
-change after its evidence exists.
+They are copyable final-state templates, not live configuration. They show the
+R3 enforce policy, the base-ref provider, the preserved quality matrix,
+`render-preview` as advisory, and `hidden_suite: disabled`. The profile is a
+`change-harness/verification-profile/v0.1` document with
+`autonomy_ceiling: R3`, and the provider is a
+`change-harness/verification-provider/v0.1` document. The superseded first R0
+canary is not a rollout gate: R0 is a risk class, not a stage. Do not copy these
+inputs while lowering `mode` or `autonomy`; that would be a different,
+unsupported policy.
 
 ## Activation checklist
 
@@ -63,6 +95,13 @@ change after its evidence exists.
 - [ ] Confirm the caller and the reusable workflow add no secrets, no
       `secrets: inherit`, no App credential, and no check or attestation write
       permission.
+- [ ] Treat the caller as a template, not the verdict producer. It runs only the
+      base-ref job; `change-harness/verdict` comes from the adjudicator App.
+- [ ] Run the caller once on a pull request and record the exact check name
+      GitHub reports for the reusable workflow call. Reusable-workflow check
+      names can be composed from the caller job and called job names, so do not
+      guess the name from the file or job name. Use only the observed name in
+      the ruleset and in the consumer `required_checks` list.
 
 ### 3. Confirm base-owned test metadata
 
@@ -83,43 +122,62 @@ Configure the ruleset to require exactly the checks the repository produces:
 
 - [ ] `quality (3.11)`, `quality (3.12)`, and `quality (3.13)` from the existing
       PPTForge matrix.
-- [ ] The check produced by the `base-ref` caller job. Confirm the exact name
-      GitHub reports for the reusable workflow before making it required; do not
-      guess it from the workflow file.
-- [ ] `change-harness/verdict`, pinned to the adjudicator App id.
+- [ ] The check produced by the `base-ref` caller job, using the exact name
+      observed from a run. Do not guess it from the workflow file.
+- [ ] `change-harness/verdict`, pinned to the adjudicator App id. The merger App
+      does not publish this check.
 - [ ] Keep `render-preview` advisory. Do not make it required.
+- [ ] Keep the hidden suite disabled; do not add a hidden-test check to the
+      required set.
 - [ ] Require a pull request and linear history; block force-push and deletion.
 - [ ] Keep the root principal as the only break-glass bypass actor; do not add an
       App bypass actor.
+- [ ] Keep C0 root approval outside the auto-merge path; a C0 change never
+      merges through the verdict alone.
 
-### 5. Auto-merge
+### 5. Auto-merge and C0 root approval
 
-- [ ] Enable repository auto-merge and, if the repository uses it, the merge
-      queue.
+- [ ] Enable repository auto-merge and the merge queue before the first live
+      pull request.
 - [ ] The author agent enables auto-merge or enqueues the pull request after the
       required checks exist. The merger identity performs the merge. R3 is never
       a manual merge click.
-- [ ] Do not rely on auto-merge for R1/R2/R3 until the first R0 PR has merged
-      through this path and the ledger shows `CONSUMED` then `MERGED`.
+- [ ] C0 root approval remains a separate root decision. It never auto-merges and
+      is never satisfied by a reviewer quorum or a passing verdict.
+- [ ] Do not use the superseded first R0 canary to defer R3 enforcement. The
+      first live pull request is already R3, and no trial phase is inserted
+      while auto-merge is being enabled.
 
-## First R0 PR
+## First live PR (R3)
 
-Open a docs-only pull request and verify the whole path:
+Open the first live pull request on an R3 path (release, deploy, infrastructure,
+or another high-risk path) and verify the whole path:
 
-1. The `quality` matrix, `base-ref`, and `change-harness/verdict` checks appear.
+1. The `quality` matrix, the observed `base-ref` check, and
+   `change-harness/verdict` appear.
 2. `base-ref` runs the base tests against the head code and publishes
    `base-ref-result`. Its summary is advisory evidence; the verdict is the
    authority.
-3. The verdict reports success only when the policy, tests, and evidence agree.
+3. The verdict reports success only when the policy, the R3 profile phases, and
+   the evidence agree.
 4. Auto-merge queues the pull request and the merger identity merges it.
 5. The ledger records `CONSUMED` and then `MERGED` with the expected head and
    tree bindings.
+6. `render-preview` may run but remains advisory, and `hidden_suite` remains
+   disabled.
 
 If any item is false, stop and apply [Rollback](#rollback). Do not describe the
-pilot as active.
+pilot as active and do not fall back to an advisory path.
 
-## R1, R2, R3, and C1
+## Risk classes R0-R3, C1, and C0
 
+R0/R1/R2/R3 are risk classes applied to every live pull request; they are not
+rollout stages. The first live pull request is R3. Use disposable/sandbox
+repositories for rehearsal; do not insert a trial or advisory period in
+PPTForge.
+
+- **R0** is a docs-only change. It still runs through the required checks and
+  the verdict when it is live.
 - **R1** is a tests-only change. It must still pass the base overlay, the full
   quality matrix, and the verdict. A pull request that weakens or deletes a test
   cannot remove the base-owned copy; base-ref runs the base test.
@@ -127,15 +185,13 @@ pilot as active.
   produce the same check and ledger evidence as R1.
 - **R3** is release, deploy, infrastructure, or another high-risk path. It
   requires the R3 profile, the merge queue, and the full evidence set; it is
-  never merged by a human click while the pilot is active.
+  never merged by a human click while the pilot is active. The first live pull
+  request uses this class.
 - **C1** is not a risk class in this policy. A change labelled `C1` must be
   refused or escalated by the root, never treated as R1. Treat any `C1` mapping
   as a policy defect. If an external plan uses `C1` as a checkpoint name, map it
   to a real R0-R3 class before classification; it is not a risk label here.
 - **C0** is root approval. It never auto-merges. See the counterexample below.
-
-Run the canaries in order: first R0, then R1, then R2. Do not jump to R3 on the
-strength of a docs-only canary.
 
 ## C0 counterexample
 
@@ -161,6 +217,8 @@ Break-glass is an incident, not a normal path.
   pass.
 - Restore the required checks and the normal verdict path immediately after the
   incident, and keep the audit record.
+- Rotate only the affected per-deployment App or evidence material through the
+  root process; never replace it with a shared factory identity.
 
 ## Evidence
 
@@ -171,9 +229,11 @@ Retain, redacted where needed:
 | Harness commit SHA and PPTForge caller diff | Which workflow and pin ran |
 | Workflow run ids and conclusions | `quality`, `base-ref`, and `verdict` outcomes |
 | Check-run ids, names, conclusions, and App | Required-check identity and verdict authority |
+| Adjudicator and merger App ids plus installation ids | The per-deployment identities are separate |
 | `base-ref-result` summary artifact | Base/head inputs, command, and advisory result |
 | `tools/base_ref_sandbox.py --json` report | Local reproduction of the overlay, digests, and exit code |
 | Ledger `CONSUMED`/`MERGED` sequence and tree binding | Permit consumption and exact merged tree |
+| C0 root approval record | C0 never auto-merges |
 | Rejection reason for the C0 counterexample | Fail-closed behaviour |
 
 The local sandbox is evidence only. It makes no network calls, forwards no
@@ -210,10 +270,11 @@ local only.
    itself.
 3. Revert the PPTForge caller to its previous state. The reusable workflow stays
    a harness template until it is deliberately re-activated.
-4. Set the consumer to `mode: shadow` and `autonomy: R0` while the incident is
-   open. Keep the verdict advisory; do not delete the evidence.
+4. Keep `mode: enforce` and lower `autonomy` to `R0` only through a reviewed
+   policy change while the incident is open. Do not substitute an advisory path
+   and do not delete the evidence.
 5. If the pin or a key is implicated, revoke the pin and rotate the affected
-   App/evidence/permit material through the root process.
+   per-deployment App/evidence/permit material through the root process.
 6. Record the rollback reason, the affected runs, the restored ruleset, and the
    checks re-verified after rollback.
 
@@ -224,9 +285,15 @@ This page documents the plan only. Still required before any live claim:
 - the harness-owned `.github/workflows/base-ref.yml` does not exist at this
   HEAD; the file in `adapters/github/` is a template;
 - the PPTForge caller still carries the placeholder SHA and is not in PPTForge;
-- no required check, auto-merge, ruleset, or App change has been made;
-- no R0, R1, R2, or R3 canary has run for PPTForge;
-- `root/verification.json`, the root-signed registry, and the standing grant are
-  not in place for PPTForge.
+- the per-deployment adjudicator and merger Apps are not installed or
+  authorized for PPTForge;
+- the PPTForge root, `root/verification.json`, the root-signed registry, the
+  standing grant, and the root plus three user-owned reviewer seats are not in
+  place;
+- no required check, C0 root approval path, auto-merge, merge queue, or ruleset
+  change has been made;
+- no live pull request has run through this path, including the first live R3
+  pull request;
+- break-glass ownership and the rollback steps have not been rehearsed.
 
 Until those steps are complete and evidenced, the pilot is **not live**.

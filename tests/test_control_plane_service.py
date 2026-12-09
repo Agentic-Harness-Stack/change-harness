@@ -602,7 +602,7 @@ class FailureModeTests(unittest.TestCase):
         self.assertEqual(
             result["error"]["code"], "credential_error"
         )
-        self.assertEqual(result["status"]["state"], "pending")
+        self.assertEqual(result["status"]["state"], "failed")
 
     def test_publish_failure_is_blocking_and_hides_the_error(self) -> None:
         host = FakeHostClient(

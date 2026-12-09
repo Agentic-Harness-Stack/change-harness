@@ -291,6 +291,20 @@ class AdmissionInputsTests(unittest.TestCase):
             [item["code"] for item in result["rejections"]],
         )
 
+    def test_github_author_principal_is_excluded(self) -> None:
+        self.write_registry(binding(principal="github:octocat"))
+        self.write_attestations(
+            attestation(principal="github:octocat", key_id="key-octocat")
+        )
+        result = self.evaluate(author="github:octocat")
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["accepted_principals"], [])
+        self.assertEqual(result["author_excluded"], ["att-alpha"])
+        self.assertIn(
+            "AUTHOR_EXCLUDED",
+            [item["code"] for item in result["rejections"]],
+        )
+
     def test_author_is_not_counted_with_two_other_reviewers(self) -> None:
         self.write_registry(
             binding(principal="author"),

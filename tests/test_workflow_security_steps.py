@@ -6,6 +6,19 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 CI = REPO / ".github" / "workflows" / "ci.yml"
+ADMISSION_WORKFLOWS = {
+    "verdict": REPO / ".github" / "workflows" / "verdict.yml",
+    "enforce": REPO / ".github" / "workflows" / "change-harness-enforce.yml",
+}
+ADMISSION_STEP = "- name: Resolve admission quorum inputs"
+ADMISSION_STEP_END = "- name: Recompute trusted evidence"
+
+
+def admission_step(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    start = text.index(ADMISSION_STEP)
+    end = text.index(ADMISSION_STEP_END, start)
+    return text[start:end]
 
 
 class WorkflowSecurityStepsTests(unittest.TestCase):
@@ -61,6 +74,37 @@ class HardenRunnerTests(unittest.TestCase):
     def test_harden_runner_is_deferred_due_to_org_action_policy(self) -> None:
         text = CI.read_text(encoding="utf-8")
         self.assertNotIn("step-security/harden-runner", text)
+
+
+class AdmissionAuthorTests(unittest.TestCase):
+    def test_admission_steps_pass_author_and_ttl(self) -> None:
+        for name, path in ADMISSION_WORKFLOWS.items():
+            step = admission_step(path)
+            with self.subTest(workflow=name):
+                self.assertIn("GH_TOKEN: ${{ github.token }}", step)
+                self.assertIn('--author "github:$AUTHOR_LOGIN" \\', step)
+                self.assertIn("--max-attestation-ttl-seconds 86400 \\", step)
+
+    def test_admission_steps_resolve_author_from_the_live_pr(self) -> None:
+        for name, path in ADMISSION_WORKFLOWS.items():
+            step = admission_step(path)
+            with self.subTest(workflow=name):
+                self.assertIn(
+                    'AUTHOR_LOGIN=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" '
+                    "--jq .user.login)",
+                    step,
+                )
+
+    def test_admission_steps_fail_closed_when_author_is_missing(self) -> None:
+        for name, path in ADMISSION_WORKFLOWS.items():
+            step = admission_step(path)
+            with self.subTest(workflow=name):
+                self.assertRegex(
+                    step,
+                    r'if \[ -z "\$AUTHOR_LOGIN" \]; then\s+'
+                    r'echo "[^"]*; refusing" >&2\s+exit 1\s+fi',
+                )
+                self.assertIn("cannot resolve the author of PR $PR_NUMBER; refusing", step)
 
 
 if __name__ == "__main__":

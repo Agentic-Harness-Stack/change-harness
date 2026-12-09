@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import importlib
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -448,6 +449,16 @@ class GitLabWebhookTests(unittest.TestCase):
             ),
         )
 
+    def test_accepts_open_and_update_actions(self) -> None:
+        for action in ("open", "update", "Update"):
+            with self.subTest(action=action):
+                payload = merge_request_payload()
+                payload["object_attributes"]["action"] = action  # type: ignore[index]
+                body = json_body(payload)
+                event = self.adapter.parse_event(gitlab_headers(), body)
+                self.assertEqual(event.change_id, "42")
+                self.assertEqual(event.head_sha, HEAD)
+
     def test_header_lookup_is_case_insensitive(self) -> None:
         body = json_body(merge_request_payload())
         headers = {
@@ -502,6 +513,19 @@ class GitLabWebhookTests(unittest.TestCase):
         payload = merge_request_payload()
         del payload["object_attributes"]["action"]  # type: ignore[index]
         payloads.append(payload)
+        for action in ("merge", "close", "approved", "reopen", 1):
+            payload = merge_request_payload()
+            payload["object_attributes"]["action"] = action  # type: ignore[index]
+            payloads.append(payload)
+        payload = merge_request_payload()
+        payload["object_attributes"]["iid"] = "42"  # type: ignore[index]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        payload["object_attributes"]["iid"] = -1  # type: ignore[index]
+        payloads.append(payload)
+        payload = merge_request_payload()
+        payload["object_attributes"]["iid"] = True  # type: ignore[index]
+        payloads.append(payload)
         payload = merge_request_payload()
         del payload["object_attributes"]["diff_refs"]  # type: ignore[index]
         payloads.append(payload)
@@ -545,6 +569,7 @@ class GitLabWebhookTests(unittest.TestCase):
                 "name": CHECK_NAME,
                 "state": "success",
                 "sha": HEAD,
+                "target_url": f"/{PROJECT}/-/merge_requests/42",
                 "description": "pass (R0): policy passed",
             },
         )
@@ -553,13 +578,49 @@ class GitLabWebhookTests(unittest.TestCase):
             payload, self.adapter.build_commit_status(event, decision)
         )
 
-        states = {"fail": "failed", "unknown": "pending"}
+        states = {"fail": "failed", "unknown": "failed"}
         for verdict, state in states.items():
             with self.subTest(verdict=verdict):
                 payload = self.adapter.build_commit_status(
                     event, Decision(verdict=verdict, risk="R1")
                 )
                 self.assertEqual(payload["state"], state)
+                self.assertNotEqual(payload["state"], "success")
+
+    def test_target_url_can_be_overridden(self) -> None:
+        event = make_event("gitlab", repo=PROJECT)
+        decision = Decision(verdict="pass", risk="R0")
+
+        payload = self.adapter.build_commit_status(
+            event,
+            decision,
+            target_url="https://ci.example.test/verdict/42",
+        )
+
+        self.assertEqual(
+            payload["target_url"], "https://ci.example.test/verdict/42"
+        )
+        adapter = gitlab.GitLabHostAdapter(
+            TOKEN,
+            expected_project=PROJECT,
+            target_url="https://ci.example.test/fixed",
+        )
+        self.assertEqual(
+            adapter.build_commit_status(event, decision)["target_url"],
+            "https://ci.example.test/fixed",
+        )
+        for bad in (
+            "javascript:alert(1)",
+            "//evil.example/path",
+            "relative/path",
+            "/path with space",
+            "https://user:pass@ci.example/path",
+        ):
+            with self.subTest(target_url=bad):
+                with self.assertRaises(gitlab.GitLabWebhookError):
+                    self.adapter.build_commit_status(
+                        event, decision, target_url=bad
+                    )
 
     def test_rejects_wrong_provider_for_status(self) -> None:
         with self.assertRaises(gitlab.GitLabWebhookError):
@@ -596,6 +657,72 @@ class GitLabWebhookTests(unittest.TestCase):
         self.assertNotIn("/home/alice/private", rendered)
         self.assertNotIn(event.raw_digest, rendered)
         self.assertNotIn(TOKEN, repr(self.adapter))
+
+
+class GitLabAdapterTemplateTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        templates = ROOT / "adapters" / "gitlab"
+        cls.template = (templates / "gitlab-ci.yml").read_text(
+            encoding="utf-8"
+        )
+        cls.readme = (templates / "README.md").read_text(encoding="utf-8")
+
+    def test_template_is_not_active_gitlab_configuration(self) -> None:
+        lowered = self.template.lower()
+        self.assertIn("template only", lowered)
+        self.assertIn("not active gitlab ci configuration", lowered)
+        self.assertIn("copy", lowered)
+        self.assertIn("not the verdict producer", lowered)
+        self.assertIn("change-harness/verdict", lowered)
+
+    def test_template_uses_a_protected_runner_and_variables(self) -> None:
+        self.assertIn("change-harness-protected", self.template)
+        lowered = self.template.lower()
+        self.assertIn("protected", lowered)
+        self.assertIn("masked", lowered)
+        self.assertIn("CHANGE_HARNESS_GITLAB_API_TOKEN", self.template)
+        self.assertIn("CHANGE_HARNESS_GITLAB_WEBHOOK_TOKEN", self.template)
+
+    def test_template_covers_trusted_base_ref_tests(self) -> None:
+        self.assertIn('CI_PIPELINE_SOURCE == "merge_request_event"', self.template)
+        self.assertIn("CI_MERGE_REQUEST_DIFF_BASE_SHA", self.template)
+        self.assertIn("CI_MERGE_REQUEST_TARGET_BRANCH_SHA", self.template)
+        self.assertIn("CI_MERGE_REQUEST_SOURCE_BRANCH_SHA", self.template)
+        self.assertIn("CI_MERGE_REQUEST_IID", self.template)
+        self.assertIn("PYTHONPATH", self.template)
+        self.assertIn("pyproject.toml", self.template)
+
+    def test_template_contains_no_secret_values(self) -> None:
+        secret_patterns = (
+            r"glpat-[A-Za-z0-9_-]{8,}",
+            r"gldt-[A-Za-z0-9_-]{8,}",
+            r"glrt-[A-Za-z0-9_-]{8,}",
+            r"PRIVATE-TOKEN:\s*(?!\$)[^\s\"']+",
+            r"Bearer\s+(?!\$)[A-Za-z0-9._-]{16,}",
+        )
+        combined = self.template + "\n" + self.readme
+        for pattern in secret_patterns:
+            with self.subTest(pattern=pattern):
+                self.assertIsNone(re.search(pattern, combined))
+        self.assertNotIn("secrets.", combined)
+        self.assertNotIn("BEGIN PRIVATE KEY", combined)
+
+    def test_readme_documents_private_gitlab_boundary(self) -> None:
+        lowered = self.readme.lower()
+        for phrase in (
+            "template",
+            "not active",
+            "protected",
+            "masked",
+            "base-ref",
+            "no github app",
+            "commit status",
+            "mwps",
+            "merge train",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, lowered)
 
 
 class GerritWebhookTests(unittest.TestCase):

@@ -252,6 +252,30 @@ class GitHubAdapterTemplateTests(unittest.TestCase):
         self.assertNotIn("@main", self.caller)
         self.assertNotIn("@v", self.caller)
 
+    def test_caller_is_a_template_and_not_the_verdict_producer(self) -> None:
+        lowered = self.caller.lower()
+        self.assertIn("template", lowered)
+        self.assertIn("not an active workflow", lowered)
+        self.assertIn("not the verdict producer", lowered)
+        self.assertIn("change-harness/verdict", lowered)
+        self.assertIn("advisory", lowered)
+        self.assertNotIn("workflow_dispatch:", lowered)
+        self.assertNotIn("\n  push:", lowered)
+
+    def test_caller_carries_a_check_name_observation_checklist(self) -> None:
+        lowered = self.caller.lower()
+        for phrase in (
+            "observation checklist",
+            "observe, do not guess",
+            "exact check name",
+            "record",
+            "caller job",
+            "called job",
+            "required_checks",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, lowered)
+
     def test_caller_uses_base_branch_event_and_head_shas(self) -> None:
         self.assertIn("  pull_request_target:", self.caller)
         self.assertIn(

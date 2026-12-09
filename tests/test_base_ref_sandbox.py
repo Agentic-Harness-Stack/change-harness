@@ -23,6 +23,7 @@ TOOL = REPO / "tools" / "base_ref_sandbox.py"
 EXAMPLES = REPO / "examples" / "pptforge"
 PILOT = REPO / "docs" / "operations" / "pptforge-pilot.md"
 OPS_README = REPO / "docs" / "operations" / "README.md"
+SANDBOX_DOC = REPO / "docs" / "operations" / "base-ref-sandbox.md"
 COMMIT_DATE = "2026-01-02T03:04:05+00:00"
 SECRET_MARKERS = (
     "-----BEGIN",
@@ -147,16 +148,80 @@ class BaseRefSandboxTests(unittest.TestCase):
     def test_base_tests_pass_against_head_code(self) -> None:
         report = self.run_sandbox()
         self.assertTrue(report["passed"])
+        self.assertTrue(report["ok"])
         self.assertTrue(report["ran"])
         self.assertEqual(report["exit_code"], 0)
         self.assertEqual(report["provider"], "base-ref")
         self.assertEqual(report["hidden_suite"], "disabled")
+        self.assertEqual(report["reasons"], [])
         self.assertIn("tests", report["overlay"]["from_base"])
         self.assertEqual(
             report["output"]["stdout_sha256"],
             hashlib.sha256(b"base contract ok\n").hexdigest(),
         )
         self.assertEqual(report["output"]["stdout_bytes"], len(b"base contract ok\n"))
+
+    def test_result_json_binds_every_evidence_field(self) -> None:
+        report = self.run_sandbox()
+        for key in (
+            "base_digest",
+            "head_digest",
+            "test_digest",
+            "test_file_digest",
+            "environment_digest",
+            "output_digest",
+            "result_digest",
+            "stdout_sha256",
+            "stderr_sha256",
+        ):
+            with self.subTest(key=key):
+                self.assertRegex(report[key], r"^[0-9a-f]{64}$")
+        self.assertEqual(report["base"]["digest"], report["base_digest"])
+        self.assertEqual(report["head"]["digest"], report["head_digest"])
+        self.assertEqual(report["base"]["tree_digest"], report["base_tree_digest"])
+        self.assertEqual(report["head"]["tree_digest"], report["head_tree_digest"])
+        self.assertEqual(report["base"]["digest_kind"], "tree")
+        self.assertEqual(report["head"]["digest_kind"], "tree")
+        self.assertFalse(report["digest_mismatch"])
+        self.assertEqual(report["test_digest"], report["test_files"]["digest"])
+        self.assertEqual(report["test_digest"], report["test_file_digest"])
+        self.assertEqual(
+            report["environment_digest"], report["environment"]["digest"]
+        )
+        self.assertEqual(report["output_digest"], report["output"]["sha256"])
+        self.assertEqual(report["base_digest"], report["digests"]["base"])
+        self.assertEqual(report["head_digest"], report["digests"]["head"])
+        self.assertEqual(report["test_digest"], report["digests"]["test"])
+        self.assertEqual(report["environment_digest"], report["digests"]["environment"])
+        self.assertEqual(report["result_digest"], report["digests"]["result"])
+        self.assertEqual(report["exit"], report["exit_code"])
+        self.assertEqual(report["command_passed"], True)
+        self.assertEqual(report["command"], report["test_command"])
+        self.assertEqual(report["result"], "passed")
+        self.assertEqual(report["failure_reason"], None)
+        self.assertIn(
+            "tests/contract.py",
+            [item["path"] for item in report["test_files"]["files"]],
+        )
+        self.assertIn("PYTHONPATH", report["environment"]["variables"])
+
+    def test_environment_digest_is_deterministic_and_path_free(self) -> None:
+        first = self.run_sandbox()
+        second = self.run_sandbox()
+        self.assertEqual(first["environment_digest"], second["environment_digest"])
+        serialized = json.dumps(first, sort_keys=True)
+        self.assertNotIn(str(self.workspace), serialized)
+        self.assertNotIn(str(Path(sys.executable).resolve().parent), serialized)
+
+    def test_test_digest_tracks_base_test_inputs_not_head_tests(self) -> None:
+        baseline = self.run_sandbox()["test_digest"]
+        self.write(self.head, "tests/contract.py", "print('head test changed')\n")
+        after_head_change = self.run_sandbox()["test_digest"]
+        self.assertEqual(baseline, after_head_change)
+        original = (self.base / "tests" / "contract.py").read_text(encoding="utf-8")
+        self.write(self.base, "tests/contract.py", original + "\n")
+        after_base_change = self.run_sandbox()["test_digest"]
+        self.assertNotEqual(baseline, after_base_change)
 
     def test_head_test_tampering_does_not_replace_base_test(self) -> None:
         report = self.run_sandbox()
@@ -188,15 +253,156 @@ class BaseRefSandboxTests(unittest.TestCase):
             hashlib.sha256(b"contract failed\n").hexdigest(),
         )
 
+    def test_head_test_deletion_with_failing_head_still_blocks(self) -> None:
+        shutil.rmtree(self.head / "tests")
+        self.set_head_value(8)
+        report = self.run_sandbox()
+        self.assertFalse(report["ok"])
+        self.assertFalse(report["passed"])
+        self.assertTrue(report["ran"])
+        self.assertEqual(report["exit_code"], 1)
+        self.assertIn("code 1", report["failure_reason"] or "")
+
+    def test_timeout_fails_closed_and_cleans_up(self) -> None:
+        created: list[str] = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def tracking_mkdtemp(*args, **kwargs):
+            path = real_mkdtemp(*args, **kwargs)
+            created.append(path)
+            return path
+
+        with mock.patch.object(
+            self.module.tempfile, "mkdtemp", side_effect=tracking_mkdtemp
+        ):
+            report = self.run_sandbox(
+                test_command="python -c 'import time; time.sleep(30)'",
+                timeout=1,
+            )
+        self.assertFalse(report["ok"])
+        self.assertFalse(report["passed"])
+        self.assertTrue(report["ran"])
+        self.assertTrue(report["timed_out"])
+        self.assertIsNone(report["exit_code"])
+        self.assertIn("timed out", report["failure_reason"] or "")
+        self.assertTrue(created)
+        for path in created:
+            self.assertFalse(Path(path).exists())
+
+    def test_expected_digest_mismatch_fails_closed_before_running(self) -> None:
+        actual = self.run_sandbox()
+        report = self.run_sandbox(expected_base_digest="0" * 64)
+        self.assertFalse(report["ok"])
+        self.assertFalse(report["ran"])
+        self.assertIsNone(report["exit_code"])
+        self.assertFalse(report["expectations"]["matches"]["base_digest"])
+        self.assertTrue(report["digest_mismatch"])
+        self.assertTrue(
+            any("digest mismatch" in reason for reason in report["reasons"])
+        )
+        matching = self.run_sandbox(
+            expected_base_digest=actual["base_digest"],
+            expected_head_digest=actual["head_digest"],
+            expected_test_digest=actual["test_digest"],
+            expected_environment_digest=actual["environment_digest"],
+            expected_result_digest=actual["result_digest"],
+        )
+        self.assertTrue(matching["ok"])
+        self.assertTrue(matching["expectations"]["matches"]["result_digest"])
+
+    def test_each_expected_digest_mismatch_is_blocking(self) -> None:
+        for key in ("head_digest", "test_digest", "environment_digest"):
+            with self.subTest(key=key):
+                report = self.run_sandbox(**{f"expected_{key}": "0" * 64})
+                self.assertFalse(report["ok"])
+                self.assertFalse(report["ran"])
+                self.assertTrue(report["digest_mismatch"])
+        result_report = self.run_sandbox(expected_result_digest="0" * 64)
+        self.assertFalse(result_report["ok"])
+        self.assertTrue(result_report["ran"])
+        self.assertTrue(result_report["digest_mismatch"])
+        mapping_report = self.run_sandbox(expected_digests={"base": "0" * 64})
+        self.assertFalse(mapping_report["ok"])
+        self.assertFalse(mapping_report["ran"])
+        self.assertTrue(mapping_report["digest_mismatch"])
+
+    def test_malformed_expected_digest_is_refused(self) -> None:
+        for value in ("not-a-digest", "0" * 63, "sha256:zz"):
+            with self.subTest(value=value):
+                with self.assertRaises(self.module.SandboxError):
+                    self.run_sandbox(expected_base_digest=value)
+
+    def test_replay_of_the_same_result_is_duplicate_evidence(self) -> None:
+        first = self.run_sandbox()
+        prior = self.workspace / "prior-result.json"
+        prior.write_text(json.dumps(first), encoding="utf-8")
+        replay = self.run_sandbox(replay_result=prior)
+        self.assertFalse(replay["ok"])
+        self.assertTrue(replay["replayed"])
+        self.assertTrue(replay["duplicate"])
+        self.assertTrue(replay["replay"]["duplicate"])
+        self.assertEqual(replay["exit_code"], 0)
+        self.assertTrue(
+            any("duplicate result" in reason for reason in replay["reasons"])
+        )
+
+    def test_replayed_result_digest_tampering_is_refused(self) -> None:
+        first = self.run_sandbox()
+        tampered = dict(first)
+        tampered["result_digest"] = "0" * 64
+        prior = self.workspace / "tampered-result.json"
+        prior.write_text(json.dumps(tampered), encoding="utf-8")
+        replay = self.run_sandbox(replay_result=prior)
+        self.assertFalse(replay["ok"])
+        self.assertFalse(replay["duplicate"])
+        self.assertTrue(
+            any("result digest mismatch" in reason for reason in replay["reasons"])
+        )
+
+    def test_replayed_result_bound_to_other_inputs_is_refused(self) -> None:
+        first = self.run_sandbox()
+        tampered = dict(first)
+        tampered["base_digest"] = "0" * 64
+        prior = self.workspace / "rebound-result.json"
+        prior.write_text(json.dumps(tampered), encoding="utf-8")
+        replay = self.run_sandbox(replay_result=prior)
+        self.assertFalse(replay["ok"])
+        self.assertFalse(replay["duplicate"])
+        self.assertTrue(
+            any(
+                "base_digest" in reason and "mismatch" in reason
+                for reason in replay["reasons"]
+            )
+        )
+
     def test_missing_base_tests_fails_closed(self) -> None:
         empty = self.workspace / "empty-base"
         empty.mkdir()
         report = self.run_sandbox(base=empty)
         self.assertFalse(report["passed"])
+        self.assertFalse(report["ok"])
         self.assertFalse(report["ran"])
         self.assertIsNone(report["exit_code"])
         self.assertIn("tests", report["failure_reason"] or "")
         self.assertIn("tests", report["overlay"]["absent_in_base"])
+
+    def test_cli_require_pass_fails_closed_for_unrun_gap(self) -> None:
+        empty = self.workspace / "empty-cli-base"
+        empty.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = self.module.main(
+                [
+                    "--base",
+                    str(empty),
+                    "--head",
+                    str(self.head),
+                    "--test-command",
+                    "python tests/contract.py",
+                    "--json",
+                    "--require-pass",
+                ]
+            )
+        self.assertEqual(code, 1)
 
     def test_absolute_and_traversal_overlay_paths_are_refused(self) -> None:
         for value in ("/etc", "../outside", "C:\\outside", "~/outside"):
@@ -212,6 +418,39 @@ class BaseRefSandboxTests(unittest.TestCase):
         (self.base / "tests" / "link").symlink_to(outside, target_is_directory=True)
         with self.assertRaisesRegex(self.module.SandboxError, "symlink"):
             self.run_sandbox()
+
+    def test_symlink_in_head_tree_is_refused(self) -> None:
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks are unavailable")
+        outside = self.workspace / "outside"
+        outside.mkdir()
+        (self.head / "tests" / "link").symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(self.module.SandboxError, "symlink"):
+            self.run_sandbox()
+
+    def test_symlink_input_and_policy_are_refused(self) -> None:
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks are unavailable")
+        base_link = self.workspace / "base-link"
+        base_link.symlink_to(self.base, target_is_directory=True)
+        with self.assertRaisesRegex(self.module.SandboxError, "symlink"):
+            self.run_sandbox(base=base_link)
+
+        policy = self.workspace / "verification.json"
+        policy.write_text(
+            json.dumps(
+                {
+                    "provider": "base-ref",
+                    "command": "python tests/contract.py",
+                    "hidden_suite": "disabled",
+                }
+            ),
+            encoding="utf-8",
+        )
+        policy_link = self.workspace / "verification-link.json"
+        policy_link.symlink_to(policy)
+        with self.assertRaisesRegex(self.module.SandboxError, "symlink"):
+            self.run_sandbox(test_command=None, policy=policy_link)
 
     def test_policy_supplies_the_command_and_records_provider(self) -> None:
         policy = self.workspace / "verification.json"
@@ -366,11 +605,16 @@ class BaseRefSandboxTests(unittest.TestCase):
         for path in created:
             self.assertFalse(Path(path).exists())
 
-    def test_secret_environment_is_not_forwarded(self) -> None:
-        with mock.patch.dict(os.environ, {"SANDBOX_SECRET_TEST": "do-not-forward"}):
+    def test_secret_environment_is_not_forwarded_or_leaked(self) -> None:
+        secret = "do-not-forward-sandbox-secret"
+        with mock.patch.dict(os.environ, {"SANDBOX_SECRET_TEST": secret}):
             report = self.run_sandbox()
         self.assertTrue(report["passed"])
         self.assertFalse(report["secrets"])
+        serialized = json.dumps(report, sort_keys=True)
+        self.assertNotIn(secret, serialized)
+        self.assertNotIn("SANDBOX_SECRET_TEST", serialized)
+        self.assertNotIn(str(self.workspace), serialized)
 
     def test_harness_makes_no_network_calls(self) -> None:
         with (
@@ -456,6 +700,68 @@ class BaseRefSandboxTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("relative", stderr.getvalue())
 
+    def test_cli_expected_digest_mismatch_and_replay_exit_codes(self) -> None:
+        first = self.run_sandbox()
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self.module.main(
+                [
+                    "--base",
+                    str(self.base),
+                    "--head",
+                    str(self.head),
+                    "--test-command",
+                    "python tests/contract.py",
+                    "--expect-base-digest",
+                    "0" * 64,
+                    "--json",
+                    "--require-pass",
+                ]
+            )
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(code, 1)
+        self.assertFalse(report["ok"])
+        self.assertFalse(report["ran"])
+
+        prior = self.workspace / "cli-prior-result.json"
+        prior.write_text(json.dumps(first), encoding="utf-8")
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self.module.main(
+                [
+                    "--base",
+                    str(self.base),
+                    "--head",
+                    str(self.head),
+                    "--test-command",
+                    "python tests/contract.py",
+                    "--replay-result",
+                    str(prior),
+                    "--json",
+                    "--require-pass",
+                ]
+            )
+        report = json.loads(stdout.getvalue())
+        self.assertEqual(code, 1)
+        self.assertTrue(report["duplicate"])
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = self.module.main(
+                [
+                    "--base",
+                    str(self.base),
+                    "--head",
+                    str(self.head),
+                    "--test-command",
+                    "python tests/contract.py",
+                    "--expect-base-digest",
+                    "not-a-digest",
+                ]
+            )
+        self.assertEqual(code, 2)
+        self.assertIn("sha256", stderr.getvalue())
+
     def test_local_commit_shas_are_supported(self) -> None:
         if shutil.which("git") is None:
             self.skipTest("git is unavailable")
@@ -531,6 +837,48 @@ class BaseRefSandboxTests(unittest.TestCase):
             self.module.run_sandbox(
                 "f" * 40, head_sha, "python tests/contract.py", repo=repo
             )
+
+
+class BaseRefSandboxDocTests(unittest.TestCase):
+    def test_document_covers_claims_non_claims_and_the_evidence_matrix(self) -> None:
+        self.assertTrue(SANDBOX_DOC.is_file())
+        text = SANDBOX_DOC.read_text(encoding="utf-8")
+        lowered = text.lower()
+        for phrase in (
+            "what the sandbox proves",
+            "what the sandbox does not prove",
+            "no os isolation",
+            "not an authority",
+            "not a signature",
+            "evidence matrix",
+            "base test deletion",
+            "base test tampering",
+            "failing head",
+            "missing base tests",
+            "symlink",
+            "absolute",
+            "timeout",
+            "replay",
+            "duplicate",
+            "digest mismatch",
+            "test_digest",
+            "environment_digest",
+            "result_digest",
+            "no absolute temporary paths",
+            "pptforge",
+            "--require-pass",
+            "--replay-result",
+            "cleanup",
+            "no network",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, lowered)
+
+    def test_document_has_no_secret_markers(self) -> None:
+        text = SANDBOX_DOC.read_text(encoding="utf-8").upper()
+        for marker in SECRET_MARKERS:
+            with self.subTest(marker=marker):
+                self.assertNotIn(marker.upper(), text)
 
 
 class PPTForgeExampleTests(unittest.TestCase):

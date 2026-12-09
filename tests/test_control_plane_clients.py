@@ -248,10 +248,104 @@ class GitLabClientTests(unittest.TestCase):
         )
         self.assertEqual(call.headers["PRIVATE-TOKEN"], GITLAB_TOKEN)
         self.assertEqual(call.headers["Content-Type"], "application/json")
+        self.assertEqual(call.headers["Accept"], "application/json")
+        self.assertNotIn("Authorization", call.headers)
         self.assertEqual(call.timeout, 7.5)
         self.assertEqual(
             call.json(), gitlab.build_commit_status(event, decision)
         )
+        self.assertNotIn(GITLAB_TOKEN, call.url)
+        self.assertIsNotNone(call.body)
+        self.assertNotIn(GITLAB_TOKEN.encode("utf-8"), call.body)
+
+    def test_target_url_override_is_sent_in_the_body(self) -> None:
+        transport = FakeTransport([clients.Response(status=201)])
+        host = client(transport)
+        event = make_event("gitlab", repo=PROJECT)
+
+        host.create_commit_status(
+            event,
+            make_decision(),
+            token=GITLAB_TOKEN,
+            target_url="https://ci.example.test/verdict/42",
+        )
+
+        payload = transport.calls[0].json()
+        self.assertEqual(
+            payload["target_url"], "https://ci.example.test/verdict/42"
+        )
+
+    def test_2xx_statuses_are_accepted(self) -> None:
+        for status in (200, 201, 202):
+            with self.subTest(status=status):
+                transport = FakeTransport([clients.Response(status=status)])
+                host = client(transport)
+                response = host.create_commit_status(
+                    make_event("gitlab", repo=PROJECT),
+                    make_decision(),
+                    token=GITLAB_TOKEN,
+                )
+                self.assertEqual(response.status, status)
+
+    def test_4xx_fails_closed_without_retry(self) -> None:
+        for status in (400, 401, 403, 404, 422):
+            with self.subTest(status=status):
+                transport = FakeTransport([clients.Response(status=status)])
+                sleep = SleepRecorder()
+                host = client(transport, sleep=sleep)
+
+                with self.assertRaises(clients.HostClientError) as caught:
+                    host.create_commit_status(
+                        make_event("gitlab", repo=PROJECT),
+                        make_decision(),
+                        token=GITLAB_TOKEN,
+                    )
+
+                self.assertEqual(caught.exception.status, status)
+                self.assertEqual(len(transport.calls), 1)
+                self.assertEqual(sleep.delays, [])
+                self.assertNotIn(GITLAB_TOKEN, str(caught.exception))
+
+    def test_5xx_is_retried_then_fails_closed(self) -> None:
+        transport = FakeTransport(
+            [
+                clients.Response(status=500),
+                clients.Response(status=502),
+                clients.Response(status=503),
+            ]
+        )
+        sleep = SleepRecorder()
+        host = client(transport, sleep=sleep, max_attempts=3, backoff=0.25)
+
+        with self.assertRaises(clients.HostClientError) as caught:
+            host.create_commit_status(
+                make_event("gitlab", repo=PROJECT),
+                make_decision(),
+                token=GITLAB_TOKEN,
+            )
+
+        self.assertEqual(caught.exception.status, 503)
+        self.assertEqual(len(transport.calls), 3)
+        self.assertEqual(sleep.delays, [0.25, 0.5])
+        self.assertNotIn(GITLAB_TOKEN, str(caught.exception))
+
+    def test_timeout_is_not_retried_and_hides_the_token(self) -> None:
+        transport = FakeTransport([TimeoutError(GITLAB_TOKEN)])
+        sleep = SleepRecorder()
+        host = client(transport, sleep=sleep)
+
+        with self.assertRaises(clients.HostClientError) as caught:
+            host.create_commit_status(
+                make_event("gitlab", repo=PROJECT),
+                make_decision(),
+                token=GITLAB_TOKEN,
+            )
+
+        self.assertIn("timed out", str(caught.exception))
+        self.assertNotIn(GITLAB_TOKEN, str(caught.exception))
+        self.assertNotIn(GITLAB_TOKEN, repr(caught.exception))
+        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(sleep.delays, [])
 
     def test_numeric_project_override_is_not_percent_encoded(self) -> None:
         transport = FakeTransport([clients.Response(status=200)])

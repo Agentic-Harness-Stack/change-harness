@@ -7,9 +7,11 @@ skeleton.
 - `control_plane.hosts.github` - verify `X-Hub-Signature-256`, parse
   `pull_request` and `merge_group` webhooks, build the
   `change-harness/verdict` check-run request.
-- `control_plane.hosts.gitlab` - verify `X-Gitlab-Token`, parse
-  `merge_request` webhooks, build the `change-harness/verdict` commit-status
-  request.
+- `control_plane.hosts.gitlab` - verify `X-Gitlab-Token`, parse `merge_request`
+  `open`/`update` webhooks, build the `change-harness/verdict` commit-status
+  request with `target_url`. The private GitLab template and operations guide
+  are [adapters/gitlab](../../adapters/gitlab/README.md) and
+  [docs/operations/gitlab-self-hosted.md](../../docs/operations/gitlab-self-hosted.md).
 - `control_plane.hosts.gerrit` - parse `patchset-created` stream-event or hook
   data, build a `Verified` review-label request. Authenticity is the caller's
   responsibility (see below).
@@ -120,8 +122,8 @@ installation_id=None)` adds the outbound step without adding merge authority:
 
 1. `dispatch_webhook` verifies and parses the webhook.
 2. `gate(event, default_decision)` returns the decision to publish. A gate
-   exception or timeout becomes `unknown` at risk `C0`, which GitHub maps to
-   `action_required` and GitLab to `pending`; it never becomes success.
+   exception or timeout becomes `unknown` at risk `C0`, which GitHub and GitLab
+   map to `action_required`; it never becomes success.
 3. Exactly one write is attempted:
    - GitHub: mint an installation token through `InstallationTokenProvider`,
      then `HostClient.publish_check_run` (create, or update when a check-run id
@@ -181,7 +183,11 @@ A service-only build context is not supported.
   error. `InstallationTokenProvider` keeps both the JWT and the installation
   token out of `repr()` and every error.
 - GitHub conclusions are fail-closed: `pass` is `success`, `fail` is `failure`,
-  and `unknown` is `action_required` (never `neutral` or `skipped`).
+  and `unknown` is `action_required` (never `neutral` or `skipped`). GitLab
+  commit statuses use `success`, `failed`, and `action_required`; unknown never
+  becomes success. GitLab does not document `action_required` as a commit
+  status state, so a live deployment must map it or use an external status
+  check.
 - GitHub `merge_group.head_ref` must be a real
   `gh-readonly-queue/<base>/pr-<n>[-<40hex>]` ref, including nested base refs
   such as `release/1.0`. Malformed refs are rejected rather than treated as an
@@ -209,6 +215,11 @@ The package still stops before a live control plane:
 - No live GitHub/GitLab/Gerrit round-trip tests. The JWT/token exchange, check
   creation/update, commit status, and Gerrit review paths are exercised with
   injected signers, transports, and host clients only.
+- No live private GitLab deployment. The `adapters/gitlab` CI template is not
+  active configuration, MWPS/merge train is not exercised, base-owned MR CI
+  configuration is not enforceably pinned by the template alone, and GitLab
+  does not document the `action_required` commit-status state used for an
+  unknown verdict.
 - No authentication, authorization, tenant isolation, remote UI, delivery
   deduplication, durable state, or orchestration of retries across deliveries.
   The app factory is unauthenticated and single-tenant.

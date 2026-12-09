@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import urllib.parse
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -39,7 +40,14 @@ _SHA = re.compile(r"[0-9a-fA-F]{40}")
 _MERGE_REQUEST_EVENTS = frozenset(
     {"merge request hook", "merge_request_hook"}
 )
-_STATES = {"pass": "success", "fail": "failed", "unknown": "pending"}
+_MERGE_REQUEST_ACTIONS = frozenset({"open", "update"})
+_STATES = {
+    "pass": "success",
+    "fail": "failed",
+    "unknown": "failed",
+}
+_DEFAULT_UNKNOWN_STATE = "failed"
+_MAX_TARGET_URL = 255
 
 
 class GitLabWebhookError(ValueError):
@@ -56,10 +64,14 @@ class GitLabHostAdapter:
         webhook_token: str | bytes,
         *,
         expected_project: str,
+        target_url: str | None = None,
     ) -> None:
         self._token = secret_bytes(webhook_token, "GitLab webhook token")
         self._expected_project = _repository_name(
             expected_project, "expected_project"
+        )
+        self._target_url = (
+            None if target_url is None else _target_url(target_url)
         )
 
     def verify(self, token: str) -> None:
@@ -87,14 +99,27 @@ class GitLabHostAdapter:
         return self._merge_request(payload, body)
 
     def build_commit_status(
-        self, event: HostEvent, decision: Decision
+        self,
+        event: HostEvent,
+        decision: Decision,
+        *,
+        target_url: str | None = None,
     ) -> dict[str, Any]:
-        return _commit_status_payload(event, decision)
+        chosen = self._target_url if target_url is None else target_url
+        return _commit_status_payload(
+            event, decision, target_url=chosen
+        )
 
     def build_status(
-        self, event: HostEvent, decision: Decision
+        self,
+        event: HostEvent,
+        decision: Decision,
+        *,
+        target_url: str | None = None,
     ) -> dict[str, Any]:
-        return self.build_commit_status(event, decision)
+        return self.build_commit_status(
+            event, decision, target_url=target_url
+        )
 
     def _merge_request(
         self, payload: Mapping[str, Any], body: bytes
@@ -111,7 +136,7 @@ class GitLabHostAdapter:
             payload.get("object_attributes"), "object_attributes"
         )
         iid = _positive_int(attributes.get("iid"), "object_attributes.iid")
-        _text(attributes.get("action"), "object_attributes.action")
+        _merge_request_action(attributes.get("action"))
         diff_refs = _object(
             attributes.get("diff_refs"), "object_attributes.diff_refs"
         )
@@ -148,21 +173,34 @@ def parse_event(
 
 
 def build_commit_status(
-    event: HostEvent, decision: Decision
+    event: HostEvent,
+    decision: Decision,
+    *,
+    target_url: str | None = None,
 ) -> dict[str, Any]:
     """Build a commit-status request without needing the webhook token."""
 
-    return _commit_status_payload(event, decision)
+    return _commit_status_payload(
+        event, decision, target_url=target_url
+    )
 
 
 def _commit_status_payload(
-    event: HostEvent, decision: Decision
+    event: HostEvent,
+    decision: Decision,
+    *,
+    target_url: str | None = None,
 ) -> dict[str, Any]:
     _require_types(event, decision, GitLabHostAdapter.provider)
     return {
         "name": decision.check_name,
-        "state": _STATES.get(decision.verdict, "pending"),
+        "state": _STATES.get(decision.verdict, _DEFAULT_UNKNOWN_STATE),
         "sha": event.head_sha,
+        "target_url": (
+            _default_target_url(event)
+            if target_url is None
+            else _target_url(target_url)
+        ),
         "description": _description(decision),
     }
 
@@ -257,6 +295,53 @@ def _labels(value: object) -> tuple[str, ...]:
         if name not in labels:
             labels.append(name)
     return tuple(labels)
+
+
+def _merge_request_action(value: object) -> str:
+    action = _text(
+        value, "object_attributes.action", max_length=32
+    ).casefold()
+    if action not in _MERGE_REQUEST_ACTIONS:
+        raise GitLabWebhookError(
+            f"unsupported GitLab merge request action: {action}"
+        )
+    return action
+
+
+def _target_url(value: object) -> str:
+    text = _text(value, "target_url", max_length=_MAX_TARGET_URL)
+    if any(char.isspace() for char in text):
+        raise GitLabWebhookError("target_url must not contain whitespace")
+    if text.startswith("//"):
+        raise GitLabWebhookError(
+            "target_url must be an absolute HTTP(S) URL or a local path"
+        )
+    parts = urllib.parse.urlsplit(text)
+    if parts.scheme:
+        if parts.scheme not in {"http", "https"} or not parts.netloc:
+            raise GitLabWebhookError(
+                "target_url must be an absolute HTTP(S) URL or a local path"
+            )
+        if parts.username is not None or parts.password is not None:
+            raise GitLabWebhookError(
+                "target_url must not embed credentials"
+            )
+        return text
+    if not text.startswith("/"):
+        raise GitLabWebhookError(
+            "target_url must be an absolute HTTP(S) URL or a local path"
+        )
+    return text
+
+
+def _default_target_url(event: HostEvent) -> str:
+    repository = "/".join(
+        urllib.parse.quote(part, safe="") for part in event.repo.split("/")
+    )
+    change = urllib.parse.quote(event.change_id, safe="")
+    return _target_url(
+        f"/{repository}/-/merge_requests/{change}"
+    )
 
 
 def _check_last_commit(value: object, head_sha: str) -> None:
