@@ -17,11 +17,19 @@ against an existing pin. It is deliberately a preparation/review tool:
   revocation, and one unambiguous active key. A root signature is verified when
   one is present (or required); an embedded policy/envelope key is never trusted
   unless it matches the pin. Private, secret, and path values are refused.
+* :func:`build_rotation_pin`/:func:`verify_rotation_pin` preview a two-policy
+  rotation/revocation batch. The rotation pin commits to the canonical digest
+  of **both** the current and next policy (both are required) plus the
+  deterministic rotation digest, root key/fingerprint, epoch transition,
+  expiry, and added/revoked key ids. Verification fails closed on an epoch
+  rollback or mismatch, reused/revoked key material, ambiguous active keys,
+  missing overlap/extension, incomplete revocation, and private/secret/path
+  values; both root signatures can be delegated to the trust-policy loader.
 
 The CLI is preview-only: it prints the pin/verification JSON to stdout and
 never writes a file. No network is used. Root signing, HSM/KMS custody, the
-root-owned pin/allowlist update, and the rotation/revocation publication step
-remain external operator obligations.
+root-owned pin/allowlist update, and the rotation/revocation signing and
+distribution step remain external operator obligations.
 """
 
 from __future__ import annotations
@@ -47,21 +55,32 @@ try:
     from change_harness.trust_policy import (
         TRUST_POLICY_SCHEMAS,
         TrustPolicyError,
+        TrustPolicyKey,
+        TrustPolicyRotation,
+        TrustPolicyRotationState,
         TrustPolicySource,
         canonical_trust_policy_bytes,
         load_trust_policy,
+        load_trust_policy_rotation,
+        trust_policy_rotation_digest,
     )
 except ModuleNotFoundError:  # pragma: no cover - source-tree fallback
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
     from change_harness.trust_policy import (  # noqa: E402
         TRUST_POLICY_SCHEMAS,
         TrustPolicyError,
+        TrustPolicyKey,
+        TrustPolicyRotation,
+        TrustPolicyRotationState,
         TrustPolicySource,
         canonical_trust_policy_bytes,
         load_trust_policy,
+        load_trust_policy_rotation,
+        trust_policy_rotation_digest,
     )
 
 PIN_SCHEMA = "change-harness/trust-policy-pin/v0.1"
+ROTATION_PIN_SCHEMA = "change-harness/trust-policy-rotation-pin/v0.1"
 
 _TRUST_POLICY_SECTIONS = ("publisher", "gate", "signing")
 _TRUST_KEY_FIELDS = {
@@ -151,6 +170,28 @@ _PIN_FIELDS = (
     "digest",
 )
 _PIN_HASH_FIELDS = tuple(name for name in _PIN_FIELDS if name != "digest")
+
+_ROTATION_PIN_FIELDS = (
+    "schema",
+    "current_policy_digest",
+    "next_policy_digest",
+    "rotation_digest",
+    "root_public_key",
+    "root_fingerprint",
+    "current_epoch",
+    "next_epoch",
+    "repo",
+    "tenant",
+    "expires_at",
+    "added_key_ids",
+    "revoked_key_ids",
+    "current_source_digest",
+    "next_source_digest",
+    "digest",
+)
+_ROTATION_PIN_HASH_FIELDS = tuple(
+    name for name in _ROTATION_PIN_FIELDS if name != "digest"
+)
 
 _UNSET = object()
 
@@ -309,6 +350,253 @@ class PinVerification:
             "expires_at": _isoformat(self.expires_at),
             "signature_verified": self.signature_verified,
             "revoked_key_ids": list(self.revoked_key_ids),
+        }
+
+    def __bool__(self) -> bool:
+        return True
+
+    def __getitem__(self, name: str) -> object:
+        return self.to_dict()[name]
+
+    def get(self, name: str, default: object = None) -> object:
+        return self.to_dict().get(name, default)
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
+
+
+@dataclass(frozen=True)
+class TrustPolicyRotationPin:
+    """An immutable, unsigned preview pin over a two-policy rotation batch.
+
+    Both the current and the next policy are bound by their canonical policy
+    digests (signature fields removed), and the rotation batch is bound by its
+    own canonical digest. The pin also records the epoch transition, the
+    root key/fingerprint, repository/tenant scope, batch expiry, and the added
+    and revoked key ids. It carries only public data and never a path or private
+    key; it is not a signed or distributed artifact.
+    """
+
+    current_policy_digest: str
+    next_policy_digest: str
+    rotation_digest: str
+    root_public_key: str
+    root_fingerprint: str
+    current_epoch: int
+    next_epoch: int
+    repo: str
+    tenant: str
+    expires_at: datetime
+    added_key_ids: tuple[str, ...] = ()
+    revoked_key_ids: tuple[str, ...] = ()
+    current_source_digest: str = ""
+    next_source_digest: str = ""
+    schema: str = ROTATION_PIN_SCHEMA
+    digest: str = ""
+
+    def __post_init__(self) -> None:
+        if self.schema != ROTATION_PIN_SCHEMA:
+            raise TrustPolicyPinError(
+                "trust policy rotation pin schema is not supported"
+            )
+        current_digest = _normalise_digest(
+            self.current_policy_digest, "rotation pin current policy digest"
+        )
+        next_digest = _normalise_digest(
+            self.next_policy_digest, "rotation pin next policy digest"
+        )
+        rotation_digest = _normalise_digest(
+            self.rotation_digest, "rotation pin rotation digest"
+        )
+        root_public_key = _anchor_public_key(self.root_public_key)
+        if root_public_key is None:
+            raise TrustPolicyPinError(
+                "trust policy rotation pin root public key is malformed"
+            )
+        root_fingerprint = _normalise_fingerprint(self.root_fingerprint)
+        if not root_fingerprint:
+            raise TrustPolicyPinError(
+                "trust policy rotation pin root fingerprint is malformed"
+            )
+        if not _fingerprint_matches(root_public_key, root_fingerprint):
+            raise TrustPolicyPinError(
+                "trust policy rotation pin root public key does not match the fingerprint"
+            )
+        if not _is_int(self.current_epoch) or self.current_epoch < 0:
+            raise TrustPolicyPinError(
+                "trust policy rotation pin current epoch is malformed"
+            )
+        if not _is_int(self.next_epoch) or self.next_epoch < 0:
+            raise TrustPolicyPinError(
+                "trust policy rotation pin next epoch is malformed"
+            )
+        if self.next_epoch <= self.current_epoch:
+            raise TrustPolicyPinError(
+                "trust policy rotation pin next epoch must be greater than "
+                "the current epoch"
+            )
+        if not _is_repo(self.repo):
+            raise TrustPolicyPinError("trust policy rotation pin repo is malformed")
+        if not _is_id(self.tenant):
+            raise TrustPolicyPinError(
+                "trust policy rotation pin tenant is malformed"
+            )
+        expires_at = _coerce_time(self.expires_at, "rotation pin expiry")
+        added = _key_id_tuple(self.added_key_ids, "rotation pin added key ids")
+        revoked = _key_id_tuple(
+            self.revoked_key_ids, "rotation pin revoked key ids"
+        )
+        current_source = (
+            _normalise_digest(
+                self.current_source_digest, "rotation pin current source digest"
+            )
+            if self.current_source_digest
+            else ""
+        )
+        next_source = (
+            _normalise_digest(
+                self.next_source_digest, "rotation pin next source digest"
+            )
+            if self.next_source_digest
+            else ""
+        )
+        digest = (
+            _normalise_digest(self.digest, "rotation pin digest")
+            if self.digest
+            else ""
+        )
+        object.__setattr__(self, "current_policy_digest", current_digest)
+        object.__setattr__(self, "next_policy_digest", next_digest)
+        object.__setattr__(self, "rotation_digest", rotation_digest)
+        object.__setattr__(self, "root_public_key", root_public_key)
+        object.__setattr__(self, "root_fingerprint", root_fingerprint)
+        object.__setattr__(self, "expires_at", expires_at)
+        object.__setattr__(self, "added_key_ids", added)
+        object.__setattr__(self, "revoked_key_ids", revoked)
+        object.__setattr__(self, "current_source_digest", current_source)
+        object.__setattr__(self, "next_source_digest", next_source)
+        object.__setattr__(self, "digest", digest)
+
+    @property
+    def pin_digest(self) -> str:
+        return self.digest
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "schema": self.schema,
+            "current_policy_digest": self.current_policy_digest,
+            "next_policy_digest": self.next_policy_digest,
+            "rotation_digest": self.rotation_digest,
+            "root_public_key": self.root_public_key,
+            "root_fingerprint": self.root_fingerprint,
+            "current_epoch": self.current_epoch,
+            "next_epoch": self.next_epoch,
+            "repo": self.repo,
+            "tenant": self.tenant,
+            "expires_at": _isoformat(self.expires_at),
+            "added_key_ids": list(self.added_key_ids),
+            "revoked_key_ids": list(self.revoked_key_ids),
+            "current_source_digest": self.current_source_digest,
+            "next_source_digest": self.next_source_digest,
+            "digest": self.digest,
+            "pin_digest": self.digest,
+        }
+
+    def to_json(self) -> str:
+        return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
+
+    def __getitem__(self, name: str) -> object:
+        return self.to_dict()[name]
+
+    def get(self, name: str, default: object = None) -> object:
+        return self.to_dict().get(name, default)
+
+    @classmethod
+    def from_mapping(cls, value: object) -> TrustPolicyRotationPin:
+        if isinstance(value, cls):
+            return value
+        if isinstance(value, (str, bytes, bytearray)):
+            try:
+                value = json.loads(value)
+            except (TypeError, ValueError):
+                raise TrustPolicyPinError(
+                    "trust policy rotation pin is malformed"
+                ) from None
+        if not isinstance(value, Mapping):
+            raise TrustPolicyPinError("trust policy rotation pin is malformed")
+        _reject_unsafe(value, "trust policy rotation pin")
+        unknown = sorted(
+            str(name)
+            for name in value
+            if name not in _ROTATION_PIN_FIELDS and name != "pin_digest"
+        )
+        if unknown:
+            raise TrustPolicyPinError(
+                "trust policy rotation pin has unsupported fields"
+            )
+        fields: dict[str, object] = {}
+        for name in _ROTATION_PIN_FIELDS:
+            if name in value:
+                fields[name] = value[name]
+        if "pin_digest" in value and "digest" not in value:
+            fields["digest"] = value["pin_digest"]
+        for name in (
+            "current_policy_digest",
+            "next_policy_digest",
+            "rotation_digest",
+        ):
+            if not fields.get(name):
+                raise TrustPolicyPinError(
+                    f"trust policy rotation pin {name} is missing"
+                )
+        try:
+            return cls(**fields)  # type: ignore[arg-type]
+        except TypeError:
+            raise TrustPolicyPinError(
+                "trust policy rotation pin is malformed"
+            ) from None
+
+
+@dataclass(frozen=True)
+class RotationPinVerification:
+    """The successful result of :func:`verify_rotation_pin` (public data only)."""
+
+    pin_digest: str
+    current_policy_digest: str
+    next_policy_digest: str
+    rotation_digest: str
+    root_fingerprint: str
+    current_epoch: int
+    next_epoch: int
+    repo: str
+    tenant: str
+    expires_at: datetime
+    added_key_ids: tuple[str, ...] = ()
+    revoked_key_ids: tuple[str, ...] = ()
+    signature_verified: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return True
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "ok": True,
+            "rotation": True,
+            "pin_digest": self.pin_digest,
+            "digest": self.pin_digest,
+            "current_policy_digest": self.current_policy_digest,
+            "next_policy_digest": self.next_policy_digest,
+            "rotation_digest": self.rotation_digest,
+            "root_fingerprint": self.root_fingerprint,
+            "current_epoch": self.current_epoch,
+            "next_epoch": self.next_epoch,
+            "repo": self.repo,
+            "tenant": self.tenant,
+            "expires_at": _isoformat(self.expires_at),
+            "added_key_ids": list(self.added_key_ids),
+            "revoked_key_ids": list(self.revoked_key_ids),
+            "signature_verified": self.signature_verified,
         }
 
     def __bool__(self) -> bool:
@@ -544,6 +832,80 @@ def _verify_pin_digest(pin: TrustPolicyPin) -> None:
     expected = canonical_pin_digest(pin)
     if not hmac.compare_digest(pin.digest, expected):
         raise TrustPolicyPinError("trust policy pin digest does not match the pin")
+
+
+def _coerce_time(value: object, label: str) -> datetime:
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise TrustPolicyPinError(f"trust policy {label} is malformed")
+        return value.astimezone(UTC)
+    parsed = _parse_timestamp(value)
+    if parsed is None:
+        raise TrustPolicyPinError(f"trust policy {label} is malformed")
+    return parsed
+
+
+def _key_id_tuple(value: object, label: str) -> tuple[str, ...]:
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(
+        value, Iterable
+    ):
+        raise TrustPolicyPinError(f"trust policy {label} are malformed")
+    items = tuple(value)
+    if not all(
+        isinstance(item, str) and _KEY_ID_RE.fullmatch(item) for item in items
+    ):
+        raise TrustPolicyPinError(f"trust policy {label} are malformed")
+    if len(set(items)) != len(items):
+        raise TrustPolicyPinError(f"trust policy {label} have duplicates")
+    return tuple(sorted(items))
+
+
+def _rotation_pin_body(pin: TrustPolicyRotationPin) -> dict[str, object]:
+    return {
+        "schema": pin.schema,
+        "current_policy_digest": pin.current_policy_digest,
+        "next_policy_digest": pin.next_policy_digest,
+        "rotation_digest": pin.rotation_digest,
+        "root_public_key": pin.root_public_key,
+        "root_fingerprint": pin.root_fingerprint,
+        "current_epoch": pin.current_epoch,
+        "next_epoch": pin.next_epoch,
+        "repo": pin.repo,
+        "tenant": pin.tenant,
+        "expires_at": _isoformat(pin.expires_at),
+        "added_key_ids": list(pin.added_key_ids),
+        "revoked_key_ids": list(pin.revoked_key_ids),
+        "current_source_digest": pin.current_source_digest,
+        "next_source_digest": pin.next_source_digest,
+    }
+
+
+def canonical_rotation_pin_digest(pin: TrustPolicyRotationPin) -> str:
+    """Return the canonical digest over every rotation pin field but ``digest``."""
+
+    return _digest_bytes(_canonical_json(_rotation_pin_body(pin)))
+
+
+def _rotation_pin_with_digest(
+    pin: TrustPolicyRotationPin,
+) -> TrustPolicyRotationPin:
+    return replace(pin, digest=canonical_rotation_pin_digest(pin))
+
+
+def _verify_rotation_pin_digest(pin: TrustPolicyRotationPin) -> None:
+    if not pin.digest:
+        raise TrustPolicyPinError("trust policy rotation pin digest is missing")
+    expected = canonical_rotation_pin_digest(pin)
+    if not hmac.compare_digest(pin.digest, expected):
+        raise TrustPolicyPinError(
+            "trust policy rotation pin digest does not match the pin"
+        )
+
+
+def _coerce_rotation_pin(value: object) -> TrustPolicyRotationPin:
+    if isinstance(value, TrustPolicyRotationPin):
+        return value
+    return TrustPolicyRotationPin.from_mapping(value)
 
 
 def _coerce_pin(value: object) -> TrustPolicyPin:
@@ -981,6 +1343,69 @@ def _select_policy_key(
     return active[0]
 
 
+def _rotation_state_from_facts(facts: _PolicyFacts) -> TrustPolicyRotationState:
+    keys = tuple(
+        TrustPolicyKey(
+            public_key=key.public_key,
+            key_id=key.key_id,
+            epoch=key.epoch,
+            issued_at=key.issued_at,
+            expires_at=key.expires_at,
+            revoked=key.revoked,
+            repo=key.repo,
+            tenant=key.tenant,
+        )
+        for key in facts.keys
+    )
+    return TrustPolicyRotationState(
+        epoch=facts.epoch,
+        epoch_floor=facts.epoch_floor,
+        keys=keys,
+        revoked_key_ids=facts.revoked_key_ids,
+        repo=facts.repo,
+        tenant=facts.tenant,
+        issued_at=facts.issued_at,
+        expires_at=facts.expires_at,
+    )
+
+
+def _derive_rotation(
+    current: _PolicyFacts,
+    next_policy: _PolicyFacts,
+    *,
+    repo: str,
+    tenant: str,
+) -> TrustPolicyRotation:
+    current_state = _rotation_state_from_facts(current)
+    next_state = _rotation_state_from_facts(next_policy)
+    current_by_id = {key.key_id: key for key in current_state.keys}
+    next_ids = {key.key_id for key in next_state.keys}
+    added = [
+        key
+        for key in next_state.keys
+        if key.key_id not in current_by_id
+        and key.public_key not in {item.public_key for item in current_state.keys}
+    ]
+    revoked = set(next_state.revoked_key_ids) - set(current_state.revoked_key_ids)
+    for key in current_state.keys:
+        if key.key_id not in next_ids:
+            revoked.add(key.key_id)
+    if next_state.expires_at is None:
+        raise TrustPolicyPinError(
+            "trust policy rotation next policy requires a bounded expiry"
+        )
+    return TrustPolicyRotation.build(
+        current_epoch=current.epoch,
+        next_epoch=next_policy.epoch,
+        added_keys=added,
+        revoked_key_ids=revoked,
+        issued_at=next_state.issued_at,
+        expires_at=next_state.expires_at,
+        repo=repo,
+        tenant=tenant,
+    )
+
+
 def _embedded_root_values(
     document: Mapping[str, Any],
 ) -> tuple[list[object], list[object]]:
@@ -1243,6 +1668,364 @@ def verify_pin(
     )
 
 
+def build_rotation_pin(
+    current_policy_path: object,
+    next_policy_path: object,
+    *,
+    root_public_key: object,
+    root_fingerprint: object,
+    repo: str,
+    tenant: str,
+    rotation: object = None,
+    now: datetime | str | None = None,
+    expected_current_epoch: int | None = None,
+    expected_next_epoch: int | None = None,
+    current_policy_digest: str = "",
+    next_policy_digest: str = "",
+) -> TrustPolicyRotationPin:
+    """Build an immutable preview pin for a two-policy rotation batch.
+
+    Both policy files are read and structurally validated, the rotation batch
+    is checked against them, and the pin commits to the canonical digest of
+    each policy plus the canonical rotation digest. ``current_policy_digest`` /
+    ``next_policy_digest``, when supplied, are caller expectations that must
+    match. Nothing is signed, written, or fetched; the root-owned distribution
+    and HSM ceremony remain external.
+    """
+
+    anchor = _anchor_public_key(root_public_key)
+    if anchor is None:
+        raise TrustPolicyPinError("trust policy pin root public key is malformed")
+    fingerprint = _normalise_fingerprint(root_fingerprint)
+    if not fingerprint:
+        raise TrustPolicyPinError("trust policy pin root fingerprint is malformed")
+    if not _fingerprint_matches(anchor, fingerprint):
+        raise TrustPolicyPinError(
+            "trust policy pin root public key does not match the fingerprint"
+        )
+    if expected_current_epoch is not None and (
+        not _is_int(expected_current_epoch) or expected_current_epoch < 0
+    ):
+        raise TrustPolicyPinError(
+            "trust policy rotation current epoch is malformed"
+        )
+    if expected_next_epoch is not None and (
+        not _is_int(expected_next_epoch) or expected_next_epoch < 0
+    ):
+        raise TrustPolicyPinError("trust policy rotation next epoch is malformed")
+    if not _is_repo(repo):
+        raise TrustPolicyPinError("trust policy pin repo is malformed")
+    if not _is_id(tenant):
+        raise TrustPolicyPinError("trust policy pin tenant is malformed")
+    current_time = _coerce_now(now)
+    if current_time is None:
+        raise TrustPolicyPinError("evaluation time is malformed")
+
+    raw_current = _read_policy_bytes(current_policy_path)
+    raw_next = _read_policy_bytes(next_policy_path)
+    current_document = _decode_policy(raw_current)
+    next_document = _decode_policy(raw_next)
+    _reject_unsafe(current_document, "trust policy")
+    _reject_unsafe(next_document, "trust policy")
+    _check_embedded_root(current_document, anchor, fingerprint)
+    _check_embedded_root(next_document, anchor, fingerprint)
+
+    current_facts = _policy_facts(current_document)
+    next_facts = _policy_facts(next_document)
+    _validate_policy_facts(
+        current_facts,
+        expected_epoch=expected_current_epoch,
+        repo=repo,
+        tenant=tenant,
+        now=current_time,
+        require_expiry=True,
+    )
+    _validate_policy_facts(
+        next_facts,
+        expected_epoch=expected_next_epoch,
+        repo=repo,
+        tenant=tenant,
+        now=None,
+        require_expiry=True,
+    )
+
+    current_state = _rotation_state_from_facts(current_facts)
+    next_state = _rotation_state_from_facts(next_facts)
+    if rotation is not None:
+        try:
+            rotation_obj = load_trust_policy_rotation(rotation)
+        except TrustPolicyError as exc:
+            raise TrustPolicyPinError(str(exc)) from None
+    else:
+        try:
+            rotation_obj = _derive_rotation(
+                current_facts, next_facts, repo=repo, tenant=tenant
+            )
+        except TrustPolicyError as exc:
+            raise TrustPolicyPinError(str(exc)) from None
+    try:
+        rotation_obj.validate(
+            current=current_state, next_policy=next_state, now=current_time
+        )
+    except TrustPolicyError as exc:
+        raise TrustPolicyPinError(str(exc)) from None
+
+    computed_current = _digest_bytes(
+        canonical_trust_policy_bytes(current_document)
+    )
+    computed_next = _digest_bytes(canonical_trust_policy_bytes(next_document))
+    if current_policy_digest:
+        expected_current = _normalise_digest(
+            current_policy_digest, "rotation pin current policy digest"
+        )
+        if expected_current != computed_current:
+            raise TrustPolicyPinError(
+                "rotation pin current policy digest does not match the policy document"
+            )
+    if next_policy_digest:
+        expected_next = _normalise_digest(
+            next_policy_digest, "rotation pin next policy digest"
+        )
+        if expected_next != computed_next:
+            raise TrustPolicyPinError(
+                "rotation pin next policy digest does not match the policy document"
+            )
+
+    pin = TrustPolicyRotationPin(
+        current_policy_digest=computed_current,
+        next_policy_digest=computed_next,
+        rotation_digest=trust_policy_rotation_digest(rotation_obj),
+        root_public_key=anchor,
+        root_fingerprint=fingerprint,
+        current_epoch=rotation_obj.current_epoch,
+        next_epoch=rotation_obj.next_epoch,
+        repo=repo,
+        tenant=tenant,
+        expires_at=rotation_obj.expires_at,
+        added_key_ids=tuple(
+            sorted(key.key_id for key in rotation_obj.added_keys)
+        ),
+        revoked_key_ids=tuple(sorted(rotation_obj.revoked_key_ids)),
+        current_source_digest=_digest_bytes(raw_current),
+        next_source_digest=_digest_bytes(raw_next),
+    )
+    return _rotation_pin_with_digest(pin)
+
+
+def verify_rotation_pin(
+    pin: object,
+    current_policy: object,
+    next_policy: object,
+    *,
+    now: datetime | str | None = None,
+    repo: str = "",
+    tenant: str = "",
+    rotation: object = None,
+    verifier: object = None,
+    require_signature: bool = False,
+) -> RotationPinVerification:
+    """Verify a two-policy rotation against a rotation pin, failing closed.
+
+    The pin digest, both policy digests, optional raw source digests, rotation
+    digest, epoch transition, scope, expiry, key reuse/ambiguity, and revocation
+    completeness are checked. With ``require_signature=True`` (or an injected
+    verifier) each policy root signature is also verified against the pinned
+    root key; otherwise the structural preview binds the content by digest and
+    reports ``signature_verified: false``.
+    """
+
+    pin_obj = _coerce_rotation_pin(pin)
+    _verify_rotation_pin_digest(pin_obj)
+    current_document, current_raw = _coerce_policy(current_policy)
+    next_document, next_raw = _coerce_policy(next_policy)
+    _reject_unsafe(current_document, "trust policy")
+    _reject_unsafe(next_document, "trust policy")
+    _check_embedded_root(
+        current_document, pin_obj.root_public_key, pin_obj.root_fingerprint
+    )
+    _check_embedded_root(
+        next_document, pin_obj.root_public_key, pin_obj.root_fingerprint
+    )
+
+    current = _coerce_now(now)
+    if current is None:
+        raise TrustPolicyPinError("evaluation time is malformed")
+    event_repo = repo or pin_obj.repo
+    event_tenant = tenant or pin_obj.tenant
+    if not _is_repo(event_repo):
+        raise TrustPolicyPinError("trust policy pin repo is malformed")
+    if not _is_id(event_tenant):
+        raise TrustPolicyPinError("trust policy pin tenant is malformed")
+    if pin_obj.repo != event_repo:
+        raise TrustPolicyPinError("trust policy pin repo does not match the event")
+    if pin_obj.tenant != event_tenant:
+        raise TrustPolicyPinError("trust policy pin tenant does not match the event")
+
+    current_facts = _policy_facts(current_document)
+    next_facts = _policy_facts(next_document)
+    _validate_policy_facts(
+        current_facts,
+        expected_epoch=pin_obj.current_epoch,
+        repo=event_repo,
+        tenant=event_tenant,
+        now=current,
+        require_expiry=True,
+    )
+    _validate_policy_facts(
+        next_facts,
+        expected_epoch=pin_obj.next_epoch,
+        repo=event_repo,
+        tenant=event_tenant,
+        now=None,
+        require_expiry=True,
+    )
+
+    current_digest = _digest_bytes(canonical_trust_policy_bytes(current_document))
+    next_digest = _digest_bytes(canonical_trust_policy_bytes(next_document))
+    if not hmac.compare_digest(current_digest, pin_obj.current_policy_digest):
+        raise TrustPolicyPinError(
+            "rotation pin current policy digest does not match the policy document"
+        )
+    if not hmac.compare_digest(next_digest, pin_obj.next_policy_digest):
+        raise TrustPolicyPinError(
+            "rotation pin next policy digest does not match the policy document"
+        )
+    if pin_obj.current_source_digest and current_raw is not None:
+        if pin_obj.current_source_digest not in {
+            current_digest,
+            _digest_bytes(current_raw),
+        }:
+            raise TrustPolicyPinError(
+                "rotation pin current source digest does not match the policy document"
+            )
+    if pin_obj.next_source_digest and next_raw is not None:
+        if pin_obj.next_source_digest not in {
+            next_digest,
+            _digest_bytes(next_raw),
+        }:
+            raise TrustPolicyPinError(
+                "rotation pin next source digest does not match the policy document"
+            )
+
+    if rotation is not None:
+        try:
+            rotation_obj = load_trust_policy_rotation(rotation)
+        except TrustPolicyError as exc:
+            raise TrustPolicyPinError(str(exc)) from None
+    else:
+        try:
+            rotation_obj = _derive_rotation(
+                current_facts, next_facts, repo=event_repo, tenant=event_tenant
+            )
+        except TrustPolicyError as exc:
+            raise TrustPolicyPinError(str(exc)) from None
+    if not hmac.compare_digest(
+        trust_policy_rotation_digest(rotation_obj), pin_obj.rotation_digest
+    ):
+        raise TrustPolicyPinError(
+            "rotation pin rotation digest does not match the rotation batch"
+        )
+    if (
+        rotation_obj.current_epoch != pin_obj.current_epoch
+        or rotation_obj.next_epoch != pin_obj.next_epoch
+    ):
+        raise TrustPolicyPinError(
+            "rotation pin epoch transition does not match the rotation batch"
+        )
+    if tuple(sorted(key.key_id for key in rotation_obj.added_keys)) != (
+        pin_obj.added_key_ids
+    ):
+        raise TrustPolicyPinError(
+            "rotation pin added key ids do not match the rotation batch"
+        )
+    if tuple(sorted(rotation_obj.revoked_key_ids)) != pin_obj.revoked_key_ids:
+        raise TrustPolicyPinError(
+            "rotation pin revoked key ids do not match the rotation batch"
+        )
+    if rotation_obj.expires_at != pin_obj.expires_at:
+        raise TrustPolicyPinError(
+            "rotation pin expiry does not match the rotation batch"
+        )
+
+    current_state = _rotation_state_from_facts(current_facts)
+    next_state = _rotation_state_from_facts(next_facts)
+    try:
+        rotation_obj.validate(
+            current=current_state, next_policy=next_state, now=current
+        )
+    except TrustPolicyError as exc:
+        raise TrustPolicyPinError(str(exc)) from None
+
+    signature_verified = False
+    if require_signature or verifier is not None:
+        current_source = TrustPolicySource(
+            reference=f"trust-policy-rotation-pin://{pin_obj.current_policy_digest}",
+            repo=event_repo,
+            tenant=event_tenant,
+            digest=pin_obj.current_policy_digest,
+            root_public_key=pin_obj.root_public_key,
+            root_fingerprint=pin_obj.root_fingerprint,
+            epoch=pin_obj.current_epoch,
+        )
+        next_source = TrustPolicySource(
+            reference=f"trust-policy-rotation-pin://{pin_obj.next_policy_digest}",
+            repo=event_repo,
+            tenant=event_tenant,
+            digest=pin_obj.next_policy_digest,
+            root_public_key=pin_obj.root_public_key,
+            root_fingerprint=pin_obj.root_fingerprint,
+            epoch=pin_obj.next_epoch,
+        )
+        next_time = current
+        if next_facts.issued_at is not None and next_time < next_facts.issued_at:
+            next_time = next_facts.issued_at
+        try:
+            trusted_current = load_trust_policy(
+                current_document,
+                verifier=verifier,
+                root_public_key=pin_obj.root_public_key,
+                now=current,
+                repo=event_repo,
+                tenant=event_tenant,
+                expected_epoch=pin_obj.current_epoch,
+                source=current_source,
+            )
+            trusted_next = load_trust_policy(
+                next_document,
+                verifier=verifier,
+                root_public_key=pin_obj.root_public_key,
+                now=next_time,
+                repo=event_repo,
+                tenant=event_tenant,
+                expected_epoch=pin_obj.next_epoch,
+                source=next_source,
+            )
+            rotation_obj.validate(
+                current=trusted_current,
+                next_policy=trusted_next,
+                now=current,
+            )
+        except TrustPolicyError as exc:
+            raise TrustPolicyPinError(str(exc)) from None
+        signature_verified = True
+
+    return RotationPinVerification(
+        pin_digest=pin_obj.digest,
+        current_policy_digest=current_digest,
+        next_policy_digest=next_digest,
+        rotation_digest=trust_policy_rotation_digest(rotation_obj),
+        root_fingerprint=pin_obj.root_fingerprint,
+        current_epoch=current_facts.epoch,
+        next_epoch=next_facts.epoch,
+        repo=pin_obj.repo,
+        tenant=pin_obj.tenant,
+        expires_at=rotation_obj.expires_at,
+        added_key_ids=tuple(sorted(key.key_id for key in rotation_obj.added_keys)),
+        revoked_key_ids=tuple(sorted(rotation_obj.revoked_key_ids)),
+        signature_verified=signature_verified,
+    )
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
@@ -1258,6 +2041,17 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--repo", required=True)
     parser.add_argument("--tenant", required=True)
     parser.add_argument(
+        "--next-policy",
+        default="",
+        help="next trust-policy JSON file; enables the rotation pin preview",
+    )
+    parser.add_argument(
+        "--rotation",
+        default="",
+        help="optional rotation-batch JSON file for the rotation preview",
+    )
+    parser.add_argument("--next-expected-epoch", type=int, default=None)
+    parser.add_argument(
         "--json",
         action="store_true",
         help="emit one deterministic JSON document on stdout",
@@ -1268,22 +2062,53 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        pin = build_pin(
-            args.policy,
-            root_public_key=args.root_public_key,
-            root_fingerprint=args.root_fingerprint,
-            expected_epoch=args.expected_epoch,
-            repo=args.repo,
-            tenant=args.tenant,
-            source_digest="",
-        )
-        verification = verify_pin(
-            pin,
-            args.policy,
-            repo=args.repo,
-            tenant=args.tenant,
-            require_signature=False,
-        )
+        rotation_obj = None
+        if args.rotation:
+            rotation_obj = load_trust_policy_rotation(
+                Path(args.rotation).read_text(encoding="utf-8")
+            )
+        if args.next_policy:
+            pin = build_rotation_pin(
+                args.policy,
+                args.next_policy,
+                root_public_key=args.root_public_key,
+                root_fingerprint=args.root_fingerprint,
+                repo=args.repo,
+                tenant=args.tenant,
+                rotation=rotation_obj,
+                expected_current_epoch=args.expected_epoch,
+                expected_next_epoch=args.next_expected_epoch,
+            )
+            verification = verify_rotation_pin(
+                pin,
+                args.policy,
+                args.next_policy,
+                repo=args.repo,
+                tenant=args.tenant,
+                rotation=rotation_obj,
+                require_signature=False,
+            )
+        else:
+            if rotation_obj is not None:
+                raise TrustPolicyPinError(
+                    "--rotation requires --next-policy"
+                )
+            pin = build_pin(
+                args.policy,
+                root_public_key=args.root_public_key,
+                root_fingerprint=args.root_fingerprint,
+                expected_epoch=args.expected_epoch,
+                repo=args.repo,
+                tenant=args.tenant,
+                source_digest="",
+            )
+            verification = verify_pin(
+                pin,
+                args.policy,
+                repo=args.repo,
+                tenant=args.tenant,
+                require_signature=False,
+            )
     except (TrustPolicyError, TrustPolicyPinError, OSError, ValueError) as exc:
         if args.json:
             sys.stdout.write(
@@ -1314,6 +2139,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "verification": verification.to_dict(),
             }
         )
+        if isinstance(pin, TrustPolicyRotationPin):
+            payload["rotation"] = True
         sys.stdout.write(
             json.dumps(
                 payload,
@@ -1322,6 +2149,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             + "\n"
         )
+    elif isinstance(pin, TrustPolicyRotationPin):
+        sys.stdout.write(f"rotation pin: {pin.digest}\n")
+        sys.stdout.write(f"current policy digest: {pin.current_policy_digest}\n")
+        sys.stdout.write(f"next policy digest: {pin.next_policy_digest}\n")
+        sys.stdout.write(f"rotation digest: {pin.rotation_digest}\n")
+        sys.stdout.write(f"root fingerprint: {pin.root_fingerprint}\n")
+        sys.stdout.write(f"repo/tenant: {pin.repo} {pin.tenant}\n")
+        sys.stdout.write(f"epochs: {pin.current_epoch} -> {pin.next_epoch}\n")
+        sys.stdout.write(f"added keys: {len(pin.added_key_ids)}\n")
+        sys.stdout.write(f"revoked keys: {len(pin.revoked_key_ids)}\n")
+        sys.stdout.write(f"expires: {_isoformat(pin.expires_at)}\n")
+        sys.stdout.write("preview only: no files written; root signing is external\n")
     else:
         sys.stdout.write(f"pin: {pin.digest}\n")
         sys.stdout.write(f"policy digest: {pin.policy_digest}\n")
@@ -1336,13 +2175,19 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 __all__ = [
     "PIN_SCHEMA",
+    "ROTATION_PIN_SCHEMA",
     "PinVerification",
+    "RotationPinVerification",
     "TrustPolicyPin",
     "TrustPolicyPinError",
+    "TrustPolicyRotationPin",
     "build_pin",
+    "build_rotation_pin",
     "canonical_pin_digest",
+    "canonical_rotation_pin_digest",
     "main",
     "verify_pin",
+    "verify_rotation_pin",
 ]
 
 

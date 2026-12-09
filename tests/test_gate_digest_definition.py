@@ -94,7 +94,11 @@ class WorkflowSetParityTests(unittest.TestCase):
         tool = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tool)
         self.assertEqual(tuple(tool.gate_workflow_files()), tuple(gate.GATE_WORKFLOW_FILES))
-        self.assertEqual(len(tool.gate_workflow_files()), 11)
+        discovered = sorted(
+            path.relative_to(REPO).as_posix()
+            for path in (REPO / ".github" / "workflows").glob("*.yml")
+        )
+        self.assertEqual(sorted(gate.GATE_WORKFLOW_FILES), discovered)
         self.assertIn(".github/workflows/change-harness-merge-group.yml", tool.gate_workflow_files())
         self.assertIn(".github/workflows/scorecard.yml", tool.gate_workflow_files())
         self.assertIn(".github/workflows/upstream-watch.yml", tool.gate_workflow_files())

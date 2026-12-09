@@ -63,9 +63,12 @@ jobs:
     # a fast import-closure/runtime/layout compatibility subset so the required
     # check still reports without duplicating the 4k+ test run.
     timeout-minutes: 15
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Install the package
         run: |
           set -euo pipefail
@@ -154,21 +157,15 @@ jobs:
         run: PYTHONPATH=src python3 -m unittest tests.test_consumer_smoke -v
   ledger-integrity:
     timeout-minutes: 20
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      # Hosted-only: same AnolisOS 8.8 3.12 gap as consumer-smoke. Self-hosted
-      # uses the runner's python3.
-      #
-      # This job ran without a provisioned interpreter until now, and passed
-      # only because both runner kinds happen to ship one newer than the floor.
-      # `scripts/check_ledger.py` imports `change_harness.ledger`, which uses
-      # `datetime.UTC` (3.11+), so an older host would fail at import, before
-      # any ledger was read -- see docs/operations/known-gaps.md #4.
+      # Hosted on purpose: this check fetches main and the ledger branch. The
+      # self-hosted ECS network has failed that fetch with github.com timeouts,
+      # turning a required check red without a code failure.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       # Make the floor an assertion rather than an observation about the host:

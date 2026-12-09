@@ -87,6 +87,44 @@ Pass secret values by reference (environment file, secret manager, or mounted
 file) rather than baking them into a derived image. The `HEALTHCHECK` probes
 `http://127.0.0.1:8765/healthz`.
 
+## Compose, TLS, and the Remote UI
+
+[`compose.yaml`](compose.yaml) runs the image read-only, non-root, and bound to
+`127.0.0.1:8765`; terminate TLS at a reverse proxy and forward to that port.
+Copy [`control-plane.env.example`](control-plane.env.example) to
+`.env.control-plane` and fill it. The example includes the webhook binding,
+GitHub OAuth App, tenant, store, and audit-log variables.
+
+The Remote UI is single-tenant and experimental. Its cookies use the `__Host-`
+prefix, so HTTPS is required. Follow
+[control-plane-remote-ui.md](../../docs/operations/control-plane-remote-ui.md)
+for the OAuth App, store ownership, verification, and single-instance
+boundary. Backup, upgrade, and rollback are in
+[control-plane-upgrade.md](../../docs/operations/control-plane-upgrade.md).
+
+## systemd (no container)
+
+[`../systemd/change-harness-control-plane.service`](../systemd/change-harness-control-plane.service)
+runs the same `ch server` under a dedicated user with a read-only system,
+private tmp/home/devices, no capabilities, and `StateDirectory`/
+`LogsDirectory` for the SQLite store and audit log.
+
+```bash
+sudo useradd --system --home /opt/change-harness --shell /usr/sbin/nologin change-harness
+sudo install -d -m 0750 /etc/change-harness
+sudo cp deploy/control-plane/control-plane.env.example /etc/change-harness/control-plane.env
+sudo chmod 0600 /etc/change-harness/control-plane.env
+sudo cp deploy/systemd/change-harness-control-plane.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now change-harness-control-plane
+curl -fsS http://127.0.0.1:8765/healthz
+```
+
+Install the core and service distributions into `/opt/change-harness/venv`,
+keep the environment file root-only, and match `CHANGE_HARNESS_STORE` to
+`/var/lib/change-harness/control-plane.sqlite3`. Put TLS at a reverse proxy in
+front of the loopback bind.
+
 ## Image guarantees
 
 - Non-root: the runtime user is `controlplane`, UID 10001.

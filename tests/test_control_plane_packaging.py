@@ -21,6 +21,13 @@ INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
 OPERATIONS_INDEX = REPO / "docs" / "operations" / "README.md"
 CONTAINER_WORKFLOW = REPO / ".github" / "workflows" / "container-smoke.yml"
 RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
+COMPOSE_FILE = REPO / "deploy" / "control-plane" / "compose.yaml"
+ENV_EXAMPLE = REPO / "deploy" / "control-plane" / "control-plane.env.example"
+OFFLINE_README = REPO / "deploy" / "offline" / "README.md"
+OFFLINE_SCRIPT = REPO / "deploy" / "offline" / "build-bundle.sh"
+SYSTEMD_UNIT = REPO / "deploy" / "systemd" / "change-harness-control-plane.service"
+REMOTE_UI_DOC = REPO / "docs" / "operations" / "control-plane-remote-ui.md"
+UPGRADE_DOC = REPO / "docs" / "operations" / "control-plane-upgrade.md"
 SERVICE_PYPROJECT = REPO / "services" / "control-plane" / "pyproject.toml"
 SERVICE_DOCKERFILE = REPO / "services" / "control-plane" / "Dockerfile"
 SERVICES_README = REPO / "services" / "control-plane" / "README.md"
@@ -308,6 +315,87 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_is_gate_pinned(self) -> None:
         gate = read(REPO / "scripts" / "check_trust_policy.py")
         self.assertIn(".github/workflows/release.yml", gate)
+
+
+class DeployAssetsTests(unittest.TestCase):
+    def test_compose_is_read_only_non_root_and_loopback(self) -> None:
+        text = read(COMPOSE_FILE)
+
+        for needle in (
+            "read_only: true",
+            "cap_drop:",
+            "no-new-privileges:true",
+            'user: "10001:10001"',
+            "127.0.0.1:8765:8765",
+            "http://127.0.0.1:8765/healthz",
+            "env_file:",
+        ):
+            self.assertIn(needle, text)
+
+    def test_env_example_covers_oauth_store_and_audit(self) -> None:
+        text = read(ENV_EXAMPLE)
+
+        for key in (
+            "CHANGE_HARNESS_REMOTE_UI=1",
+            "CHANGE_HARNESS_TENANT_ID=",
+            "CHANGE_HARNESS_STORE=",
+            "CHANGE_HARNESS_REMOTE_UI_AUDIT_LOG=",
+            "CHANGE_HARNESS_GITHUB_OAUTH_CLIENT_ID=",
+            "CHANGE_HARNESS_GITHUB_OAUTH_CLIENT_SECRET=",
+            "CHANGE_HARNESS_GITHUB_OAUTH_REDIRECT_URI=",
+            "CHANGE_HARNESS_GITHUB_OAUTH_STATE_SECRET=",
+            "CHANGE_HARNESS_SESSION_SECRET=",
+        ):
+            self.assertIn(key, text)
+        self.assertIn("replace-with", text)
+
+    def test_remote_ui_and_upgrade_runbooks_are_linked(self) -> None:
+        operations = read(OPERATIONS_INDEX)
+        for name in (
+            "control-plane-remote-ui.md",
+            "control-plane-upgrade.md",
+        ):
+            self.assertIn(name, operations)
+            self.assertTrue((REPO / "docs" / "operations" / name).is_file())
+        self.assertIn("control-plane-remote-ui.md", read(DEPLOY_README))
+        self.assertIn("control-plane-upgrade.md", read(DEPLOY_README))
+
+    def test_offline_bundle_is_linked_and_offline_safe(self) -> None:
+        index = read(DEPLOY_INDEX)
+        self.assertIn("offline/README.md", index)
+
+        script = read(OFFLINE_SCRIPT)
+        for needle in (
+            "set -euo pipefail",
+            "pip wheel --no-deps",
+            "pip download",
+            "MANIFEST.sha256",
+        ):
+            self.assertIn(needle, script)
+        self.assertNotIn("change-harness[server]", script)
+
+        readme = read(OFFLINE_README)
+        self.assertIn("sha256sum -c MANIFEST.sha256", readme)
+        self.assertIn("--no-index", readme)
+        self.assertIn("change-harness-control-plane[server]", readme)
+
+    def test_systemd_unit_is_hardened_and_documented(self) -> None:
+        unit = read(SYSTEMD_UNIT)
+
+        for needle in (
+            "User=change-harness",
+            "EnvironmentFile=/etc/change-harness/control-plane.env",
+            "ExecStart=/opt/change-harness/venv/bin/ch server",
+            "StateDirectory=change-harness",
+            "LogsDirectory=change-harness",
+            "NoNewPrivileges=true",
+            "ProtectSystem=strict",
+            "CapabilityBoundingSet=",
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+        ):
+            self.assertIn(needle, unit)
+        self.assertIn("../systemd/change-harness-control-plane.service", read(DEPLOY_README))
+        self.assertIn("systemd", read(DEPLOY_INDEX).lower())
 
 
 if __name__ == "__main__":

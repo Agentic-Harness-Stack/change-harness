@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 from .audit import AuditLog
 from .auth import GitHubOAuth, GitHubOAuthConfig
@@ -51,6 +52,15 @@ REMOTE_UI_AUDIT_LOG_ENV = (
     "CHANGE_HARNESS_REMOTE_UI_AUDIT_LOG",
     "CHANGE_HARNESS_AUDIT_LOG",
     "CONTROL_PLANE_AUDIT_LOG",
+)
+REMOTE_UI_TRUSTED_ORIGINS_ENV = (
+    "CHANGE_HARNESS_REMOTE_UI_TRUSTED_ORIGINS",
+    "CONTROL_PLANE_REMOTE_UI_TRUSTED_ORIGINS",
+)
+STORE_ENV = (
+    "CHANGE_HARNESS_STORE",
+    "CHANGE_HARNESS_STORE_PATH",
+    "CONTROL_PLANE_STORE",
 )
 _ENABLED_VALUES = frozenset({"1", "true", "yes", "on"})
 _DISABLED_VALUES = frozenset({"", "0", "false", "no", "off"})
@@ -110,6 +120,39 @@ def _oauth_transport(
         if candidate is not None:
             return candidate
     return None
+
+
+def _trusted_origins(environ: Mapping[str, str]) -> tuple[str, ...]:
+    raw = _lookup(environ, REMOTE_UI_TRUSTED_ORIGINS_ENV)
+    if raw is None:
+        return ()
+    origins: list[str] = []
+    for entry in raw.split(","):
+        candidate = entry.strip()
+        if not candidate:
+            continue
+        try:
+            parts = urlsplit(candidate)
+            parts.port
+        except ValueError:
+            raise ConfigurationError(
+                "Remote UI trusted origins must be absolute http(s) origins"
+            ) from None
+        if (
+            parts.scheme not in {"http", "https"}
+            or not parts.hostname
+            or parts.username
+            or parts.password
+            or parts.path not in {"", "/"}
+            or parts.query
+            or parts.fragment
+        ):
+            raise ConfigurationError(
+                "Remote UI trusted origins must be absolute http(s) origins"
+            )
+        if candidate not in origins:
+            origins.append(candidate)
+    return tuple(origins)
 
 
 def build_remote_ui(
@@ -190,6 +233,7 @@ def build_remote_ui(
         exchange_code=exchange_code,
         data_provider=data_provider,
         store=store,
+        allowed_origins=_trusted_origins(env),
     )
 
 
@@ -281,6 +325,15 @@ def create_app(
             "a router factory cannot be combined with store; pass a RemoteUI"
         )
     config.validate()
+    if store is None and remote_ui_enabled():
+        store_path = _lookup(os.environ, STORE_ENV)
+        if store_path is not None:
+            try:
+                store = Store(store_path)
+            except Exception:
+                raise ConfigurationError(
+                    "the Remote UI store path is invalid or unavailable"
+                ) from None
     if isinstance(ui, RemoteUI) and store is not None:
         ui.attach_store(store)
     if ui is None and (store is not None or remote_ui_enabled()):
@@ -332,6 +385,8 @@ __all__ = [
     "FastAPIUnavailableError",
     "REMOTE_UI_AUDIT_LOG_ENV",
     "REMOTE_UI_ENV",
+    "REMOTE_UI_TRUSTED_ORIGINS_ENV",
+    "STORE_ENV",
     "WEBHOOK_PROVIDERS",
     "build_remote_ui",
     "create_app",
