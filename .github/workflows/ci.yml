@@ -21,6 +21,7 @@ permissions:
 
 jobs:
   test:
+    timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -41,6 +42,10 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
           .venv/bin/python -m pip install --quiet -e .
+          # Editable installs leave build metadata in the source tree. On a
+          # persistent self-hosted workspace, that top-level directory makes
+          # test_root_policy_tier_characterization treat the tree as dirty.
+          rm -rf change_harness.egg-info src/change_harness.egg-info
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Schema tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
@@ -54,11 +59,16 @@ jobs:
         run: python3 scripts/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
   test-311:
     # The job id is retained because the main protection ruleset requires the
-    # check name `test-311`. It runs the runner's Python (3.12 on our images),
-    # matching requires-python; it is not a 3.11 matrix.
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    # check name `test-311`. The full suite runs once in `test`; this job keeps
+    # a fast import-closure/runtime/layout compatibility subset so the required
+    # check still reports without duplicating the 4k+ test run.
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Install the package
         run: |
           set -euo pipefail
@@ -69,14 +79,26 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
           .venv/bin/python -m pip install --quiet -e .
+          # Editable installs leave build metadata in the source tree. On a
+          # persistent self-hosted workspace, that top-level directory makes
+          # test_root_policy_tier_characterization treat the tree as dirty.
+          rm -rf change_harness.egg-info src/change_harness.egg-info
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Python version (the one the later steps use)
         run: python3 -c "import sys; print(sys.version)"
-      - name: Full test suite on the runner's interpreter
-        run: PYTHONPATH=src python3 -m unittest discover -s tests -q
+      - name: Compatibility subset
+        run: |
+          set -euo pipefail
+          PYTHONPATH=src python3 -m compileall -q src
+          PYTHONPATH=src python3 -m unittest -q \
+            tests.test_runtime \
+            tests.test_gate_import_closure \
+            tests.test_control_plane_import_boundary \
+            tests.test_layout_contract
 
   node-gate:
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -87,9 +109,13 @@ jobs:
         run: npm test
 
   quality:
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Install test tooling
         run: |
           set -euo pipefail
@@ -130,21 +156,16 @@ jobs:
       - name: Consumer path smoke
         run: PYTHONPATH=src python3 -m unittest tests.test_consumer_smoke -v
   ledger-integrity:
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      # Hosted-only: same AnolisOS 8.8 3.12 gap as consumer-smoke. Self-hosted
-      # uses the runner's python3.
-      #
-      # This job ran without a provisioned interpreter until now, and passed
-      # only because both runner kinds happen to ship one newer than the floor.
-      # `scripts/check_ledger.py` imports `change_harness.ledger`, which uses
-      # `datetime.UTC` (3.11+), so an older host would fail at import, before
-      # any ledger was read -- see docs/operations/known-gaps.md #4.
+      # Hosted on purpose: this check fetches main and the ledger branch. The
+      # self-hosted ECS network has failed that fetch with github.com timeouts,
+      # turning a required check red without a code failure.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        if: vars.CI_RUNNER_LABELS == ''
         with:
           python-version: "3.12"
       # Make the floor an assertion rather than an observation about the host:
@@ -303,6 +324,7 @@ jobs:
         run: PYTHONPATH=src python3 scripts/ceremony_dryrun.py --cosign "$RUNNER_TEMP/cosign"
 
   promotion-check:
+    timeout-minutes: 10
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     permissions:
       contents: read
@@ -313,12 +335,15 @@ jobs:
 
   review-security:
     timeout-minutes: 20
-    runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
       - name: Workflow pin readiness
         run: python3 tools/integration_readiness.py --root . --fail-on-workflow
       - name: actionlint

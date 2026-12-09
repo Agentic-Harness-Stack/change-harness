@@ -96,14 +96,18 @@ supported; logout revocation does not propagate across replicas.
 ## Verify
 
 1. `curl -fsS http://127.0.0.1:8765/healthz` returns `{"status":"ok"}`.
-2. `GET /ui/login` renders the login page over HTTPS.
-3. Login redirects to GitHub, returns to `/ui/callback`, and sets
+2. `curl -fsS http://127.0.0.1:8765/readyz` returns `{"status":"ready"}`; it
+   returns 503 when the store is closed or fails its read probe.
+3. `curl -fsS http://127.0.0.1:8765/metrics` exposes the per-process request,
+   5xx, and readiness gauges. Metrics are not aggregated across replicas.
+4. `GET /ui/login` renders the login page over HTTPS.
+5. Login redirects to GitHub, returns to `/ui/callback`, and sets
    `__Host-ch_session`.
-4. `/ui` shows only the bound tenant/repository.
-5. `POST /ui/logout` with the session CSRF token clears the session.
-6. Restart the process; the old session is still valid until logout/expiry,
+6. `/ui` shows only the bound tenant/repository.
+7. `POST /ui/logout` with the session CSRF token clears the session.
+8. Restart the process; the old session is still valid until logout/expiry,
    and a logged-out session stays revoked.
-7. The audit file, when configured, receives login/logout events without
+9. The audit file, when configured, receives login/logout events without
    secret values or filesystem paths.
 
 ## Troubleshooting

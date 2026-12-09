@@ -1,10 +1,12 @@
 # Directory structure and migration plan
 
 Status: **Proposed** (expert-reviewed; revised after the control-plane skeleton
-landed; no directory moves are authorized by this document). Final-state target: ADR 0041-0044 (hosted service package/runtime target in this repository,
-Managed App, Remote UI); this document remains the v0.1 current layout, no moves. The current tree
-and [repository-layout.md](repository-layout.md) remain authoritative until
-this plan is accepted and its phases land. The control-plane boundary is
+landed; no directory moves are authorized by this document). Final-state target:
+ADR 0041-0044 (hosted service package/runtime target in this repository, Managed
+App, Remote UI); this document remains the v0.1 current layout, no moves. The
+current tree and [repository-layout.md](repository-layout.md) remain
+authoritative until this plan is accepted and its phases land. The
+control-plane boundary is
 recorded in [ADR 0038](../../adr/0038-control-plane-boundary.md).
 
 ## Related contracts
@@ -58,7 +60,7 @@ Relevant facts:
 - At this snapshot, `services/control-plane` 18 files, `adapters/github` 3
   files, and `tools/` 28 Python files were pinned in `GATE_SCRIPT_FILES` (about
   154 entries). Since #696 the current split is different: `GATE_SCRIPT_FILES`
-  has 112 entries, 11 `tools/` files are pinned, and 18 `tools/` files are in
+  has 113 entries, 11 `tools/` files are pinned, and 18 `tools/` files are in
   `GATE_UNPINNED_DEV`. Moving a pinned entry still changes `root/gates.lock`
   and is C0 by composition (ADR 0036).
 - `adapters/github/base-ref.yml` and `pptforge-caller.yml` are pinned consumer

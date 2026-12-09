@@ -116,6 +116,30 @@ class AppendTests(AuditTestCase):
         self.assertTrue(self.path.exists())
         self.assertTrue(self.line_text().endswith("\n"))
 
+    def test_bytes_on_disk_use_bare_line_feeds(self) -> None:
+        # On Windows an os.open without O_BINARY puts the handle in text mode,
+        # which rewrites "\n" as "\r\n". The stored digest is computed over
+        # the canonical JSON without a carriage return, so a translated newline
+        # makes check_audit_text report "line N is not in canonical form" for
+        # every record. Pin the raw bytes to catch that at the write layer.
+        self.append("login")
+        self.append("view")
+
+        raw = self.path.read_bytes()
+
+        self.assertNotIn(b"\r", raw, "audit log must not contain carriage returns")
+        self.assertEqual(raw.count(b"\n"), 2)
+        self.assertTrue(raw.endswith(b"\n"))
+
+    def test_written_log_verifies_as_a_chain(self) -> None:
+        self.append("login")
+        self.append("view")
+
+        verification = self.log.verify()
+
+        self.assertTrue(verification, verification.errors)
+        self.assertEqual(verification.errors, [])
+
     def test_read_returns_typed_events(self) -> None:
         first = self.append("login")
         second = self.append("view")

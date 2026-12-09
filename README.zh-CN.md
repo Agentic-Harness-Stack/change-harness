@@ -5,13 +5,17 @@
 
 ### Agent 代码的合并门禁。
 
+**预发布 · 目标态。** 本 README 描述发布时的目标状态。
+
 **让 Agent 写出的变更落地，但不把钥匙交给 Agent。**
 
-Change Harness 是面向 Agent 变更的控制平面，执行点是合并门禁：证据在变更
-之外验证，一次性许可绑定将要落地的精确代码树，可复验的回执记录为什么。
-策略裁决，独立身份合并，root 留在人手里。
+Change Harness 是面向平台、DevEx 和安全团队的控制平面，服务于让 Agent
+写代码的团队。执行点是合并门禁：证据在变更之外验证，一次性许可绑定将要
+落地的精确代码树，可复验的回执说明为什么。策略裁决，独立身份合并，root
+留在人手里。
 
-它以各平台原生集成和 CLI 交付，支持 GitHub、GitLab、Gerrit，可自托管或托管。
+发布时将以 GitHub、GitLab、Gerrit 原生集成和 CLI 交付，支持自托管和托管
+部署。
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
@@ -83,7 +87,7 @@ pipx install change-harness
 ch demo
 ```
 
-`ch demo` 会创建一个临时仓库，展示完整的案卷：
+`ch demo` 会创建一个临时仓库，展示完整的案卷（示意输出；CLI 实际输出为英文）：
 
 ```text
 ALLOW   docs/quickstart.md        R0   证据已验证   permit 01J...   已合并
@@ -114,9 +118,9 @@ ch onboard --repo owner/name         # 规划接入
 ch onboard --repo owner/name --apply
 ```
 
-从 consumer checkout 运行。门禁自己的仓库是部署实例，会拒绝 onboarding。
-onboarding 会 scaffold `root/`、审计占位符并跑就绪检查；创建两个 GitHub App
-（adjudicator 与 merger）和离线 root ceremony 仍是显式的人工步骤。见
+在 consumer 仓库的 checkout 中运行。门禁自己的仓库是部署实例，会拒绝接入。
+接入流程会生成 `root/` 脚手架、审计占位符并跑就绪检查；创建两个 GitHub App
+（adjudicator 与 merger）和离线 root 仪式仍是显式的人工步骤。见
 [接入指南](docs/operations/start/pilot.md)与
 [GitHub App 配置](docs/operations/start/github-app-setup.md)。
 
@@ -139,7 +143,7 @@ ch why <change> --policy policies/change-harness.policy.json
 | **钥匙不外借** | Agent 不持有 root、证据、许可或合并密钥；adjudicator 不能合并，merger 不能签发 verdict。 |
 | **批准的是树，不是提交** | 许可绑定 base、head、结果树、证据、策略和有效期。 |
 | **可重建已记录的裁决** | 签名证据 + 签名哈希链账本；在引用材料保留期内，几个月后仍可复验。 |
-| **人掌握关键控制权** | 离线 root、C0 路径、撤销、冻结、预算由部署 owner 掌控。 |
+| **人掌握关键控制权** | 离线 root、C0 路径、撤销、冻结、预算由部署所有者掌控。 |
 | **不被锁定** | 组合你已有的 Agent、CI 和签名工具；跨代码托管平台使用同一套准入模型。 |
 
 ### 不是又一个 CI
@@ -157,6 +161,8 @@ Change Harness 不是 Agent 框架，不是测试运行器，也不替换你的�
 | 可回放的裁决记录 | 否 | 部分 | 部分 | 否 | **是** |
 | 与作者无关的准入 | 是 | 是 | 是 | 部分 | **是** |
 | 人持有的 root / C0 | 否 | 否 | 否 | 否 | **是** |
+
+对比表反映 2026-12 的原生/默认能力；配置和附加组件可能改变结果。
 
 这些是底座，不是竞品。继续用你的 rulesets、merge queue、merge trains、
 submit requirements、provenance 和策略引擎；Change Harness 把它们收束成
@@ -184,17 +190,18 @@ GitHub、GitLab、Gerrit 上同一次准入决策：
 | **Merger** | 合并已消费的许可 | 签发 verdict |
 | **Root** | 设定策略、密钥、撤销、冻结、预算 | 逐变更评审 |
 
-### 风险等级
+### 风险等级与 C0
 
 | 等级 | 典型范围 | 准入 |
 | --- | --- | --- |
 | **R0** | 文档、测试、带 provenance 的依赖更新 | 确定性自动合并 |
 | **R1** | 小的非保护代码 | 1 个注册 reviewer + 验证证据 |
 | **R2** | 普通代码、契约、schema、部署配置 | 2 个独立 reviewer |
-| **R3** | 安全、认证、发布、基础设施 | 2 个独立 reviewer + root 签名的长期授权（standing grant） |
+| **R3** | 安全、认证、发布、基础设施 | 2 个独立 reviewer + root 签名的常设授权（standing grant） |
 | **C0** | `root/**`、`spec/**`、`.github/workflows/**`、受 pin 约束的输入 | root 审批；永不自动合并 |
 
-风险等级由门禁根据真实 diff 和策略计算，变更不能自己选。
+风险等级由门禁根据真实 diff 和策略计算，变更不能自己选。C0 是宪法级集合，
+不是风险等级；放在这里是因为它走同一套准入路径。
 
 ### root 与 C0
 
@@ -203,8 +210,8 @@ root、`spec/**`、`.github/workflows/**` 和受 pin 约束的门禁输入属于
 root 能授权。门禁代码、策略材料和构建输入都是 pin 的：改其中一个会改动
 `root/gates.lock` 中锁定的摘要，而它是 C0，所以整次变更因组合而成为 C0。
 
-在合规部署中，root、adjudicator、merger、证据和许可密钥都在 Agent 环境之外。
-密钥丢失是部署事故；恢复、轮换、撤销属于 root ceremony。
+在符合规范的部署中，root、adjudicator、merger、证据和许可密钥都在 Agent 环境之外。
+密钥丢失是部署事故；恢复、轮换、撤销属于 root 仪式。
 
 ### 威胁边界
 
@@ -220,15 +227,19 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 **预发布 · 目标态。** Change Harness 在私有仓库中开发，目标态端到端验证通过
 后才开放。这是刻意的：我们不请你运行一个我们自己还没跑过的门禁。
 
-当前实现状态和开放发现见[项目状态](docs/program-status.md)。
+当前实现状态和开放发现见[项目状态](docs/program-status.md)；发布门槛见
+[发布门槛](docs/operations/launch-gates.md)。
 
 | 维度 | 目标态 |
 | --- | --- |
 | **Forge** | GitHub、GitLab、Gerrit——首日 |
 | **自主等级** | R0–R3，含评审 quorum；C0 root 审批 |
 | **部署** | 自托管与托管——首日 |
-| **界面** | CLI、API、远程控制台 |
+| **接口** | CLI、API、远程控制台 |
 | **控制** | 每部署一个 root；C0 宪法；签名证据与账本 |
+
+“首日”指发布范围，不是当前可用性；当前 gate 状态见
+[发布门槛](docs/operations/launch-gates.md)。
 
 ### 平台支持
 
@@ -244,7 +255,8 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 ## 文档
 
 - [文档索引](docs/README.md)
-- [项目状态与发布门槛](docs/program-status.md)
+- [项目状态](docs/program-status.md)
+- [发布门槛](docs/operations/launch-gates.md)
 - [RFC 0001：Change Harness](docs/rfc/0001-change-harness.md)
 - [C0、内嵌 root 与可信门禁](docs/design/authority/c0-and-root.md)
 - [角色与职责分离](docs/design/admission/role-contract.md)
@@ -258,7 +270,7 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 ## 技术栈
 
 Change Harness 是 [Agentic Harness Stack](https://github.com/Agentic-Harness-Stack)
-的一员：用同一套信任模型，管住 Agent 需要被管住的三个表面。Agent 提议，
+的一员：用同一套信任模型，管住 Agent 需要被管住的三类对象。Agent 提议，
 确定性门禁裁决，人持有 root，回执证明发生过什么。
 
 | 项目 | 管什么 |

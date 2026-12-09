@@ -1,11 +1,66 @@
 # Install Change Harness
 
-Status: current install path (2026-11-25). Scope: install the `change-harness`
-package and its `ch` command in a local checkout or on an ECS runner without
-setting `PYTHONPATH`.
+Status: native packages plus developer install (2026-12-09). Scope: install
+the `ch` command from a native artifact for end users, or from Python for
+developers and CI.
 
-Change Harness requires **Python 3.12 or newer**. `pip` refuses the package on
-3.11 and older.
+## Native install (no Python, pip, or Docker)
+
+The native artifacts are the end-user install path. They bundle their own
+Python runtime, so the host does not need Python, pip, or Docker. The native
+build and package layout are documented in
+[deploy/native/README.md](../../../deploy/native/README.md).
+
+### Windows portable x64
+
+1. Download `change-harness-<ver>-windows-x64.zip` and its `.sha256` file from
+   the GitHub release.
+2. Verify the checksum (`Get-FileHash -Algorithm SHA256 <zip>`), then expand
+   the ZIP. No administrator rights are required.
+3. Run `ch.exe` from the expanded folder:
+
+```powershell
+.\change-harness-<ver>-windows-x64\ch.exe --version
+.\change-harness-<ver>-windows-x64\ch.exe server --check
+.\change-harness-<ver>-windows-x64\ch.exe server
+```
+
+State and configuration live under `%LOCALAPPDATA%\change-harness`; nothing is
+written beside `ch.exe`. `CHANGE_HARNESS_STATE`, `CHANGE_HARNESS_CONFIG`, and
+`CHANGE_HARNESS_STORE` override the defaults.
+
+### Linux deb/rpm x86_64
+
+Install the package for the distribution family:
+
+```bash
+# Debian / Ubuntu
+sudo dpkg -i change-harness_<ver>_amd64.deb
+# Fedora / RHEL family
+sudo rpm -i change-harness-<ver>-1.x86_64.rpm
+```
+
+The package places the runtime under `/usr/lib/change-harness`, a symlink at
+`/usr/bin/ch`, an optional environment file under
+`/etc/change-harness/control-plane.env`, state under `/var/lib/change-harness`,
+and the hardened unit at `/lib/systemd/system/change-harness.service`:
+
+```bash
+ch --version
+ch server --check
+sudo systemctl enable --now change-harness
+curl -fsS http://127.0.0.1:8765/healthz
+```
+
+The server binds loopback by default. Put TLS and authentication in front of it
+for any non-loopback deployment. Upgrades keep `/var/lib/change-harness`;
+uninstalling the package leaves that state in place.
+
+## Developer install (Python 3.12+)
+
+The Python distribution is for development, CI, and the internal build. Change
+Harness requires **Python 3.12 or newer**; `pip` refuses the package on 3.11 and
+older. Do not use the Python install as the end-user delivery path.
 
 The test suite is standard-library `unittest`, but it is not dependency-free:
 `tests/test_gh_aw_attest.py` imports PyNaCl behind `skipUnless(HAVE_NACL)`, so
@@ -22,7 +77,7 @@ alone leaves `import nacl` failing and the suite at `OK (skipped=26)`;
 `pip install -e ".[test]"` makes `import nacl` succeed. The runtime package
 still declares no dependencies - the signer stays optional.
 
-## Local install
+## Local developer install
 
 From the repository root:
 
@@ -64,7 +119,7 @@ The `test` extra pins PyNaCl, PyYAML, ruff, and mypy: without them
 The `dev` extra is intentionally empty; install additional developer tooling
 separately if you want it.
 
-## ECS install
+## ECS developer install
 
 A Python 3.12 interpreter must exist in the task image. Many Linux images still
 ship Python 3.10 or 3.11 as `python3`, which is below the package minimum.

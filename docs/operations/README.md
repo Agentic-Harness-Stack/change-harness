@@ -1,6 +1,6 @@
 # Operations Runbooks
 
-Status: active index (2026-11-23). Scope: operational entry point for this repository.
+Status: active index (2026-12-09). Scope: operational entry point for this repository.
 This index links existing documents. It does not replace design contracts, release
 notes, or the active findings registry.
 
@@ -31,7 +31,7 @@ Skip the runbook table below until step 4.
 
 | # | Step | Read |
 |---|---|---|
-| 0 | Install the package and confirm `ch` runs | [install.md](start/install.md) |
+| 0 | Install a native artifact (or the developer package) and confirm `ch` runs | [install.md](start/install.md) |
 | 1 | Scaffold the consumer wiring (`ch bootstrap`) | [bootstrap.md](start/bootstrap.md) |
 | 2 | Create the two GitHub Apps and record their IDs | [github-app-setup.md](start/github-app-setup.md) |
 | 3 | Create your deployment's root and fill the placeholders | [consumer-root.md](start/consumer-root.md) |
@@ -66,13 +66,17 @@ command needs `ch`. Step 4 last, because it checks the output of 1–3.
 | Final sandbox | [Final sandbox](pilots/final-sandbox.md); `tools/final_sandbox.py` | Combines the base-ref and GitLab matrices; requires R3/C0/negative cases and digest parity. Evidence only, not live or merge authority. | Run before the first PPTForge R3 PR. |
 | Final E2E | [Final E2E](final-e2e.md); `tools/final_state_e2e.py` | Fake-port end-to-end base-ref → reviewers → publisher → verdict → ruleset → PPTForge readiness. Not live evidence. | Run before the first PPTForge R3 PR. |
 | Required-check audit | [Required-check audit](gate/required-check-audit.md); `tools/required_check_audit.py` | Offline audit of ruleset required checks, app binding, bypass actors and enforcement for #672. It does not write rulesets. | Audit the live ruleset before enforcement. |
+| Control-plane Remote UI | [Control-plane Remote UI](control-plane-remote-ui.md); [compose](../../deploy/control-plane/compose.yaml); [env example](../../deploy/control-plane/control-plane.env.example) | Single-tenant, read-only pages over SQLite with GitHub OAuth login, durable OAuth state/session logout revocation, and a `__Host-` cookie boundary. HTTPS, one instance per tenant; no multi-tenant authorization or HA. | Run the live OAuth/TLS drill in the runbook; no managed service or multi-tenant claim. |
+| Control-plane backup/upgrade | [Backup, upgrade, rollback](control-plane-upgrade.md) | SQLite backup via the backup API, image-digest rollback, schema v1→v2 support, and a drill checklist. The service store is a read model; the ledger remains the authority. | Execute and record the drill on a clean host before a production upgrade. |
 | Private GitLab | [Private GitLab](providers/gitlab-self-hosted.md); [GitLab adapter template](../../adapters/gitlab/gitlab-ci.yml) | Self-hosted bot/token, MR webhook, commit status/MWPS; no GitHub App; token in protected variables. | Validate sandbox MR positive/C0/timeout; no live claim until private runner and rules are configured. |
 | Reviewer onboarding/runner | [Reviewer onboarding and runner](r1/reviewer-runner.md); [reviewer templates](../../adapters/reviewers); `ch reviewer add/status` | User-owned 3 reviewer seats, cosign keys, protected GitHub/GitLab reviewer workflows and model tokens; change-harness only enrolls, verifies attestations and displays status. | Build/validate reviewer runner examples and collect a 2-of-3 sandbox attestation; no managed reviewer pool. |
 | Permit and ledger semantics | [Permit and ledger semantics](gate/permit-and-ledger.md) | What each permit audit field means, how the ledger assigns sequence numbers (a permit's `ledger_seq` is advisory; `CONSUMED.seq`/`MERGED.consumed_seq` are the trail), and where the tree is compared. | — |
 | Secret and environment policy | [SECURITY.md](../../SECURITY.md); [Trusted verifier](../design/verification/trusted-verifier.md); [Production secrets for R0](../design/history/production-secrets.md) (historical pre-R0 checklist) | PR jobs are keyless; App/evidence/permit keys live in the protected `admission` environment, and matching repository-scoped copies are removed. `production-secrets.md` records the historical R0 checklist, not a new policy. | External signer and secret scanning/rotation automation. Tracked as D-08 in the [active findings registry](../reviews/README.md). |
 | Branch hygiene | [Branch hygiene](../design/history/branch-hygiene.md) | Manual rules. `delete_branch_on_merge` is enabled, but there is no CI enforcement or stale-branch reclamation job. | Automated stale-branch detection and same-session cleanup verification. |
-| Release | [Change Harness v0.1 release notes](../releases/v0.1.md) | Manual preview notes. No release workflow, tagging automation, or auto-deploy exists in this repository. | Evidence-bound tagged release pipeline. |
-| Known gaps | [Known gaps](known-gaps.md) | Open: two self-hosted runners serve every job, so one hanging checkout stalls the queue; the external `zeren-adjudicator` deployment remains undocumented, although this repo's `verdict.yml` now installs cosign (the `ecs-runner.md` naming contradiction is recorded as resolved); the install floor is Python 3.12 (`pyproject.toml`), source floor 3.11+ (`datetime.UTC` imports), and only `ubuntu-latest` and the self-hosted runners happening to be new enough keeps it running. Each entry names the run or measurement that showed it. | Close them and replace the entry with what changed and what proved it. |
+| Release | [Change Harness v0.1 release notes](../releases/v0.1.md); [release workflow](../../.github/workflows/release.yml); [native build](../../.github/workflows/native-build.yml) | A `v*` tag builds the core and service wheels/sdists plus the Windows portable ZIP and Linux deb/rpm from one frozen one-folder payload, verifies version parity and clean install smokes, and publishes a GitHub release with checksums, a native SBOM, and cosign signatures. The same tag pushes the image to GHCR by digest and signs the image evidence. PyPI upload is opt-in via `vars.PYPI_PUBLISH` and uses trusted publishing with PEP 740 attestations; there is no long-lived token and no auto-deploy. A follow-up job verifies the published core through `uvx`. | An image secret scan, the first tagged evidence record, and an upgrade/rollback drill. |
+| Platform smoke | [Platform smoke workflow](../../.github/workflows/platform-smoke.yml) | CI installs the core wheel and runs `ch version`, `ch --help`, the UI asset check, and the runtime/UI/CLI server tests on Ubuntu, Windows, and macOS with Python 3.12. | Python 3.11 support remains a decision; more platform-specific tests can be added as failures are fixed. |
+| Deployment profiles | [Deploy assets](../../deploy/README.md); [native packages](../../deploy/native/README.md) | Matrix of Windows portable, Linux package, local console, GitHub Action, self-hosted runner, control-plane, and offline profiles. The control-plane image and native artifacts are built in CI; the recorded release digests remain the acceptance gate. | Clean-host verification and recorded artifact digests for every profile. |
+| Known gaps | [Known gaps](known-gaps.md) | Open: two self-hosted runners serve every job, so one hanging checkout stalls the queue; `ecs-runner.md` names `trusted_evidence.py` as forbidden on the ECS runner while `evidence.yml` runs the differently-named `ci_evidence.py` there, which reads as a contradiction; the process publishing `change-harness/verdict` has no `cosign`; the package needs Python 3.11+ (50 `datetime.UTC` imports) and only `ubuntu-latest` and the self-hosted runners happening to be new enough keeps it running. Each entry names the run or measurement that showed it. | Close them and replace the entry with what changed and what proved it. |
 | Incident and freeze | [C0 and root: Freeze and incident](../design/authority/c0-and-root.md#freeze-and-incident); [SECURITY.md reporting](../../SECURITY.md) | Emergency stop is manual: root bypass, App suspension, and key rotation. The signed freeze file / gate flag is design intent only. | Implemented signed freeze on a protected ref, gate-level pause, and automatic degrade; not present. |
 | gh-aw agent execution (Proposed) | [gh-aw integration](../design/hosts/gh-aw-integration.md); [ADR 0008](../adr/0008-gh-aw-agent-execution-adoption.md); [adoption runbook](pilots/gh-aw-adoption.md) | Phase 0 advisory only: keyless reviewer artifact + advisory check. No signing, quorum, permit, merge, or R1 authority. | main-controlled signer, pinned gh-aw release/SBOM, compile/lock conformance, static no-write scanner, negative tests, ADR/root approval. |
 | gh-aw ECS runner (Proposed) | [gh-aw ECS guidance](pilots/gh-aw-ecs.md) | Phase 0 advisory topology notes only: EC2 Docker or ARC DinD; Fargate unsupported; Cloud Hypervisor not self-hosted; runner holds no keys. No deployed ECS runner and no AWS/GitHub verification. | main-controlled signer stays hosted; ECS topology approval, live firewall verification, and runner-image probes remain manual and unproven. |
@@ -83,7 +87,7 @@ command needs `ch`. Step 4 last, because it checks the output of 1–3.
 
 The repository does not currently provide:
 
-- release, deploy, or rollback automation;
+- automatic deploy, rollback, or upgrade execution (tagged release artifacts are built and signed, but deployment remains manual);
 - a scheduled ruleset/App drift job or automatic freeze;
 - automatic secret rotation or a protected-environment secret broker;
 - alerting, on-call, or cost/budget circuit breaking;
@@ -126,6 +130,7 @@ live automation.
 - [Required-check audit](gate/required-check-audit.md)
 - [Merge-group exact-tree check](gate/merge-group.md)
 - [ECS self-hosted runner](gate/ecs-runner.md)
+- [Launch gates](launch-gates.md)
 
 ### R1, target, and final-state runbooks
 

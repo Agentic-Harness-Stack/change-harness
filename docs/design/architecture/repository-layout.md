@@ -62,7 +62,7 @@ repository (ADR 0041/0043).
 |---|---|---|---|---|---|
 | `.github/` | CI workflows, issue/PR templates, `CODEOWNERS`, dependabot config. | YAML | C0 for `.github/workflows/**`; R2 for metadata | Yes — every workflow via `gate_workflows_digest` | `python3 scripts/check_workflow_boundaries.py --root . --environment admission` |
 | `adapters/` | Host-specific templates (GitHub base-ref reusable workflow, PPTForge caller, usage notes); templates are not active workflows. | YAML / Markdown | C0; host adapter owner | Yes — all adapter files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest tests.test_github_adapters` |
-| `deploy/` | Deployment assets: systemd runner unit + README today; target `deploy/control-plane` Dockerfile (helm chart target) for the service runtime. | Config / Markdown; Docker/Helm target | C0 by default | No | Manual review; no CI job |
+| `deploy/` | Deployment assets: systemd units, offline bundle, control-plane image/compose, and the native PyInstaller/deb/rpm build (`deploy/native/`). | Config / Markdown / Docker / native packaging | C0 by default | No (the packaging workflows are pinned as workflows) | `native-build.yml`; `container-smoke.yml`; manual review |
 | `docs/` | Design contracts, ADRs, RFCs, reviews, reports, operations notes, plan, and repository-local images. | Markdown / JSON / PNG | R0 by default; R3 for `docs/design/**`, `docs/reviews/**`, `docs/plan.json`, `docs/roadmap.md`, `docs/status.md`; R2 for `docs/rfc/**` | No | `tests.test_docs_layout` (zero broken links, no duplicate dirs) |
 | `establishments/` | One reviewed record per deployment whose root key existed, signed a policy seal once, and is gone (ADR 0033). A record is a *credential*, never a claim the admitted pull request can write. | JSON / Markdown | C0; root principal | Yes — digests are pinned in `AUDITED_ESTABLISHMENT_REFS` | `scripts/check_establishment_record.py` (adoption review) |
 | `examples/` | Example consumer configs and manifests; documentation only, never authority. | JSON / YAML / Markdown | R0 for Markdown | No | No CI entrypoint; consumed by hand |
@@ -103,7 +103,11 @@ the only `workflow_run` workflow and is triggered by a completed
 
 | Workflow | Trigger | Required check | Role |
 |---|---|---|---|
-| `ci.yml` | `pull_request`, `push(main)` | `test`, `test-311`, `ledger-integrity` (main protection ruleset) | Full Python suite, required-check alias `test-311` on runner 3.12, lint/type quality job, Node gate tests, ledger chain, clean-env package install, ceremony dry run, trust policy check |
+| `ci.yml` | `pull_request`, `push(main)` | `test`, `test-311`, `ledger-integrity` (main protection ruleset) | Full Python suite in `test`; `test-311` compatibility subset; hosted quality/node-gate/review-security/test-311/ledger-integrity; ledger chain; clean-env package install; ceremony dry run; trust policy check |
+| `container-smoke.yml` | `pull_request`, `push(main)` | No | Builds the one-product image, runs CLI/server smoke, and checks the non-root/no-secret image contract |
+| `platform-smoke.yml` | `pull_request`, `push(main)` | No | Cross-platform wheel smoke: installs the core wheel, checks CLI/UI assets, and runs runtime/UI/server tests on Ubuntu, Windows, and macOS |
+| `native-build.yml` | `pull_request`, `push(main)`, `workflow_dispatch` | No | Builds the Windows portable ZIP and Linux deb/rpm, then smokes the frozen executable without system Python on Windows and in clean Ubuntu/Fedora containers |
+| `release.yml` | `push(tags v*)` | No | Builds and publishes wheels, container image, Windows ZIP, and Linux deb/rpm from one tag; attaches checksums, SBOM, and signatures |
 | `evidence.yml` | `pull_request` | No | Builds the raw evidence artifact consumed by `verdict.yml` |
 | `policy-shadow.yml` | `pull_request` | No | Advisory policy shadow / parity comparison |
 | `verdict.yml` | `workflow_run` (`evidence` completed) | Publishes `change-harness/verdict` | Privileged adjudication: `inspect` -> `test` -> `verify` -> `merge`; publishes the check via `gate/github/check_run.mjs` |

@@ -36,7 +36,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DOC = REPO_ROOT / "docs" / "design" / "verification-profile.md"
+DOC = REPO_ROOT / "docs" / "design" / "verification" / "verification-profile.md"
 
 
 def _text() -> str:

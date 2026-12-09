@@ -2,6 +2,7 @@
 
 Canonical current status: [`program-status.md`](program-status.md). `status.md` is H1 history and must not override current enforcement.
 
+- [Historical H1 status](status.md)
 - [Glossary](glossary.md)
 - [Roadmap](roadmap.md)
 - [Plan](plan.json)
@@ -12,7 +13,8 @@ Canonical current status: [`program-status.md`](program-status.md). `status.md` 
 - [Operational runbooks](operations/README.md)
 - [Reports and historical snapshots](reports/README.md)
 - [Release notes](releases)
-- [Shadow reports](reports/shadow)
+- [Shadow reports](reports/shadow/)
+- [Repository assets](assets/README.md)
 
 ## Directory contract
 
