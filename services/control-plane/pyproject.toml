@@ -29,7 +29,10 @@ classifiers = [
 ]
 # The pure adapters use only the standard library and change-harness.  Server
 # and forge-SDK packages stay optional so the unit tests run without them.
-dependencies = ["change-harness>=0.1.0.dev0"]
+dependencies = ["change-harness==0.1.0.dev0"]
+
+[project.scripts]
+change-harness-control-plane = "control_plane.__main__:main"
 
 [project.optional-dependencies]
 server = [

@@ -8,8 +8,8 @@ same virtual environment. Both packages share one product version and one
 image manifest.
 
 This is a packaging target only. It does not grant the control plane authority.
-The image starts `ch server` on `0.0.0.0:8765` by default; run `ch <command>`
-to use the CLI instead.
+The image starts the standalone `change-harness-control-plane` entrypoint on
+`0.0.0.0:8765` by default; run `ch <command>` to use the CLI instead.
 
 ## Build
 
@@ -40,8 +40,8 @@ dependency from local source.
 
 ## Run the CLI
 
-The image's default command is the control plane. Run a CLI command by
-overriding it:
+The image's default command is the standalone control-plane entrypoint. Run a
+CLI command by overriding it:
 
 ```bash
 docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
@@ -66,9 +66,9 @@ import FastAPI or uvicorn, so it also works as a CLI-only check.
 
 ## Run the server
 
-The image starts `ch server --host 0.0.0.0` (port `8765`) by default. The
-service requires its bindings from the environment and fails closed when they
-are missing. A GitHub-only deployment needs only the GitHub secret and expected
+The image starts `change-harness-control-plane` (host `0.0.0.0`, port `8765`)
+by default. The service requires its bindings from the environment and fails
+closed when they are missing. A GitHub-only deployment needs only the GitHub secret and expected
 repository; `CHANGE_HARNESS_PROVIDERS=github` makes that selection explicit:
 
 ```bash

@@ -175,7 +175,17 @@ class DockerfileTests(unittest.TestCase):
         self.assertIn("COPY docs ./docs", self.text)
         self.assertIn("chown -R root:root /opt/change-harness/docs", self.text)
         self.assertIn("chmod -R a-w /opt/change-harness/docs", self.text)
-        self.assertIn('CMD ["ch", "server", "--host", "0.0.0.0"]', self.text)
+        self.assertIn('CMD ["change-harness-control-plane"]', self.text)
+
+    def test_service_has_a_standalone_entrypoint(self) -> None:
+        service = tomllib.loads(read(SERVICE_PYPROJECT))
+        self.assertEqual(
+            service["project"]["scripts"]["change-harness-control-plane"],
+            "control_plane.__main__:main",
+        )
+        self.assertTrue(
+            (REPO / "services/control-plane/control_plane/__main__.py").is_file()
+        )
 
 
 class MakefileTests(unittest.TestCase):

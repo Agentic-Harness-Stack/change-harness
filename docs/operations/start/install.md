@@ -355,8 +355,8 @@ docker build -f deploy/control-plane/Dockerfile \
 ```
 
 Override the tag with `make control-plane-image CONTROL_PLANE_IMAGE=<tag>`.
-The image starts `ch server` on `0.0.0.0:8765` by default; run a CLI command by
-overriding the command:
+The image starts the standalone `change-harness-control-plane` entrypoint on
+`0.0.0.0:8765` by default; run a CLI command by overriding the command:
 
 ```bash
 docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help

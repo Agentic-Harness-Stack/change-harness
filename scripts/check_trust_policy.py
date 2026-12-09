@@ -134,6 +134,7 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/control_plane/hosts/gerrit.py",
     "services/control-plane/control_plane/hosts/__init__.py",
     "services/control-plane/control_plane/__init__.py",
+    "services/control-plane/control_plane/__main__.py",
     "adapters/github/pptforge-caller.yml",
     "adapters/github/base-ref.yml",
     "adapters/gitlab/gitlab-ci.yml",
