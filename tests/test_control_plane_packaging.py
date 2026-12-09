@@ -21,6 +21,7 @@ INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
 OPERATIONS_INDEX = REPO / "docs" / "operations" / "README.md"
 CONTAINER_WORKFLOW = REPO / ".github" / "workflows" / "container-smoke.yml"
 RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
+PLATFORM_WORKFLOW = REPO / ".github" / "workflows" / "platform-smoke.yml"
 COMPOSE_FILE = REPO / "deploy" / "control-plane" / "compose.yaml"
 ENV_EXAMPLE = REPO / "deploy" / "control-plane" / "control-plane.env.example"
 OFFLINE_README = REPO / "deploy" / "offline" / "README.md"
@@ -414,6 +415,32 @@ class DeployAssetsTests(unittest.TestCase):
             self.assertIn(needle, unit)
         self.assertIn("../systemd/change-harness-control-plane.service", read(DEPLOY_README))
         self.assertIn("systemd", read(DEPLOY_INDEX).lower())
+
+
+class PlatformWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = read(PLATFORM_WORKFLOW)
+
+    def test_covers_linux_windows_and_macos(self) -> None:
+        for runner in ("ubuntu-latest", "windows-latest", "macos-latest"):
+            self.assertIn(runner, self.text)
+        self.assertIn('python: ["3.12"]', self.text)
+
+    def test_installs_the_wheel_and_smokes_cli_and_ui(self) -> None:
+        for needle in (
+            "python -m pip install .",
+            "ch version",
+            "change_harness.ui.server",
+            "test_runtime.py",
+            "test_ui_server.py",
+            "test_cli_server.py",
+        ):
+            self.assertIn(needle, self.text)
+
+    def test_is_gate_pinned(self) -> None:
+        gate = read(REPO / "scripts" / "check_trust_policy.py")
+        self.assertIn(".github/workflows/platform-smoke.yml", gate)
 
 
 if __name__ == "__main__":
