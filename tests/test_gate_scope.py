@@ -68,7 +68,7 @@ class ToolsGateScopeTests(unittest.TestCase):
         allowlist: tuple[str, ...] | None = None,
     ) -> list[str]:
         if allowlist is None:
-            allowlist = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST
+            allowlist = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST + self.module.GATE_UNPINNED_DEV
         return self.module.extra_gate_files(
             self.root,
             self.module.GATE_SCRIPT_PATTERNS,
@@ -145,7 +145,7 @@ class ToolsGateScopeTests(unittest.TestCase):
         tracked = self.module._tracked_files(REPO, TOOL_PATTERNS)
         self.assertIsNotNone(tracked)
         assert tracked is not None
-        listed = set(self.module.GATE_SCRIPT_FILES) | set(self.module.GATE_R2_ALLOWLIST)
+        listed = set(self.module.GATE_SCRIPT_FILES) | set(self.module.GATE_R2_ALLOWLIST) | set(self.module.GATE_UNPINNED_DEV)
         self.assertTrue(tracked, "no tracked tools/*.py files were found")
         for relative in sorted(tracked):
             with self.subTest(relative=relative):
@@ -156,7 +156,7 @@ class ToolsGateScopeTests(unittest.TestCase):
             self.module.extra_gate_files(
                 REPO,
                 self.module.GATE_SCRIPT_PATTERNS,
-                self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST,
+                self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST + self.module.GATE_UNPINNED_DEV,
             ),
             [],
         )

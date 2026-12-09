@@ -17,7 +17,10 @@ The policy file, not this README, lists the tiers. The enforcement-core modules
 (`admission`, `attestation`, `merge_queue`, `permit`, `policy`, `receipt`,
 `registry`, `signature`, `verify`) are R2 in this repository's self-policy but
 pinned in `GATE_SCRIPT_FILES`; a change moves `root/gates.lock` (C0). The
-trusted CLI/evidence closure is pinned the same way. `tests/test_policy.py`
+trusted CLI/evidence closure is pinned the same way. Non-closure `scripts/` and
+`tools/` utilities are listed in `GATE_UNPINNED_DEV`; a new executable is not
+accepted by a broad `r2` glob and must be classified into one of the three
+explicit sets. `tests/test_policy.py`
 walks the tree, and a new module falls to `default_risk: C0` until it is
 classified.
 

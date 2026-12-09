@@ -60,62 +60,33 @@ GATE_SCRIPT_FILES = (
     # so it carries admission authority and belongs in the pinned set.
     "src/change_harness/pin.py",
     "src/change_harness/root_establishment.py",
-    "scripts/attach_oidc.py",
     "scripts/agent_attest.py",
-    "scripts/agent_key_check.py",
-    "scripts/bootstrap.py",
     # ADR 0013 §5: builds the C0 root-approval document. It reads git and the
     # trust anchors, so it is gate-adjacent and belongs in the pinned set.
     "scripts/build_root_approval.py",
     "scripts/check_plan.py",
-    "scripts/check_ledger.py",
     "scripts/ceremony_dryrun.py",
     "scripts/check_admission_inputs.py",
-    "scripts/check_establishment_record.py",
-    "scripts/root_activation_evidence.py",
     "scripts/check_workflow_boundaries.py",
     "scripts/check_trust_policy.py",
     "scripts/check_lightweight_trust.py",
-    "scripts/consumer_init.py",
     "scripts/ci_evidence.py",
     # The one place that answers "where did --target put the executables". Both
     # the evidence and verdict runs build the child PATH from it; edited on one
     # side only, the same test skips in one and runs in the other.
     "scripts/deps_scripts.py",
-    "scripts/diff_paths.py",
-    "scripts/doctor.py",
-    "scripts/fake_reviewer.py",
     "scripts/run_admission_tests.py",
-    "scripts/admission_test_runner.py",
     "scripts/inspect_artifact.py",
-    "scripts/init_consumer_root.py",
-    "scripts/install_ecs_runner.py",
-    "scripts/ledger_record.py",
     "scripts/permit_issue.py",
-    "scripts/permit_sign.py",
-    "scripts/permit_verify.py",
-    "scripts/pilot_preflight.py",
-    "scripts/policy_parity.py",
     "scripts/policy_report.py",
-    "scripts/policy_verify_report.py",
-    "scripts/publish_check.py",
-    "scripts/r1_doctor.py",
     "scripts/run_profile.py",
-    "scripts/shadow.py",
-    "scripts/shadow_compare.py",
-    "scripts/shadow_github.py",
     "scripts/trusted_evidence.py",
     "scripts/verification_report.py",
     "scripts/trusted_tests.py",
     "scripts/merge_group_check.py",
     "scripts/merge_tree_check.py",
-    "scripts/ceremony/root_decrypt_key.mjs",
     "scripts/root_registry.py",
-    "scripts/reconcile_ledger.py",
-    "scripts/root_sign_registry.py",
     "scripts/subject_evidence.py",
-    "scripts/ci/prepare_test_deps.sh",
-    "scripts/ceremony/root_keygen.mjs",
     "gate/github/check_run.mjs",
     "gate/github/merge_pr.mjs",
     "gate/github/package.json",
@@ -139,7 +110,6 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/merge_queue.py",
     "src/change_harness/permit.py",
     "src/change_harness/policy.py",
-    "tools/base_ref_sandbox.py",
     "services/control-plane/control_plane/tenants.py",
     "services/control-plane/control_plane/service.py",
     "services/control-plane/control_plane/credentials.py",
@@ -164,10 +134,6 @@ GATE_SCRIPT_FILES = (
     "adapters/gitlab/gitlab-ci.yml",
     "adapters/gitlab/README.md",
     "src/change_harness/root_custody.py",
-    "tools/public_action.py",
-    "tools/pptforge_pilot.py",
-    "tools/public_release.py",
-    "tools/build_action_bundle.py",
     # Every Python tool under tools/ is pinned. The change policy files no
     # tools path at R2 and keeps default_risk at C0, so a tool that runs inside
     # a workflow (or produces an artifact the gate consumes) is gate-relevant
@@ -177,29 +143,14 @@ GATE_SCRIPT_FILES = (
     # either listed here or classified non-C0 by the policy.
     "tools/check_docs_integrity.py",
     "tools/check_encoding.py",
-    "tools/check_trust_policy.py",
-    "tools/ctrf_report.py",
-    "tools/evidence_statement.py",
-    "tools/gate_digest.py",
-    "tools/gh_aw/attest.py",
-    "tools/gh_aw/check_workflow.py",
     "tools/integration_readiness.py",
     "tools/live_pins.py",
-    "tools/merge_pr.py",
     "tools/opa_bundle.py",
     "tools/opa_shadow.py",
-    "tools/oss_landscape.py",
-    "tools/preflight.py",
-    "tools/r1/agent_keygen.py",
-    "tools/r1/node_keys.py",
-    "tools/r1/r1_e2e.py",
-    "tools/r1/sign_registry.py",
     "tools/retry_cmd.py",
     "tools/supply_chain_audit.py",
     "tools/upstream_watch.py",
     "upstream/upstream_check.py",
-    "tools/verify_sigstore_bundle.py",
-    "tools/worktree_audit.py",
     "src/change_harness/roles.py",
     "src/change_harness/runtime.py",
     "src/change_harness/signature.py",
@@ -219,6 +170,11 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
     "profiles/change-harness.json",
+    "scripts/reconcile_ledger.py",
+    "scripts/check_ledger.py",
+    "scripts/ci/prepare_test_deps.sh",
+    "tools/check_trust_policy.py",
+    "tools/gate_digest.py",
     "src/change_harness/reviewer_onboarding.py",
     "adapters/reviewers/gitlab-reviewer.yml",
     "adapters/reviewers/github-reviewer.yml",
@@ -263,6 +219,57 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/ui/api.py",
     "src/change_harness/ui/server.py",
     "src/change_harness/ui/workspace.py",
+)
+
+# Explicitly unpinned development/operations utilities. They are tracked
+# scripts/tools that no admission entrypoint imports or invokes. The set is
+# explicit so a newly added script still fails `gate-scripts-extra` until a
+# reviewer decides whether it is gate surface or a dev utility.
+GATE_UNPINNED_DEV = (
+    "scripts/admission_test_runner.py",
+    "scripts/agent_key_check.py",
+    "scripts/attach_oidc.py",
+    "scripts/bootstrap.py",
+    "scripts/ceremony/root_decrypt_key.mjs",
+    "scripts/ceremony/root_keygen.mjs",
+    "scripts/check_establishment_record.py",
+    "scripts/consumer_init.py",
+    "scripts/diff_paths.py",
+    "scripts/doctor.py",
+    "scripts/fake_reviewer.py",
+    "scripts/init_consumer_root.py",
+    "scripts/install_ecs_runner.py",
+    "scripts/ledger_record.py",
+    "scripts/permit_sign.py",
+    "scripts/permit_verify.py",
+    "scripts/pilot_preflight.py",
+    "scripts/policy_parity.py",
+    "scripts/policy_verify_report.py",
+    "scripts/publish_check.py",
+    "scripts/r1_doctor.py",
+    "scripts/root_activation_evidence.py",
+    "scripts/root_sign_registry.py",
+    "scripts/shadow.py",
+    "scripts/shadow_compare.py",
+    "scripts/shadow_github.py",
+    "tools/base_ref_sandbox.py",
+    "tools/build_action_bundle.py",
+    "tools/ctrf_report.py",
+    "tools/evidence_statement.py",
+    "tools/gh_aw/attest.py",
+    "tools/gh_aw/check_workflow.py",
+    "tools/merge_pr.py",
+    "tools/oss_landscape.py",
+    "tools/pptforge_pilot.py",
+    "tools/preflight.py",
+    "tools/public_action.py",
+    "tools/public_release.py",
+    "tools/r1/agent_keygen.py",
+    "tools/r1/node_keys.py",
+    "tools/r1/r1_e2e.py",
+    "tools/r1/sign_registry.py",
+    "tools/verify_sigstore_bundle.py",
+    "tools/worktree_audit.py",
 )
 
 GATE_WORKFLOW_FILES = (
@@ -726,7 +733,7 @@ def main() -> int:
         scripts_extra = extra_gate_files(
             repo,
             GATE_SCRIPT_PATTERNS,
-            GATE_SCRIPT_FILES + GATE_R2_ALLOWLIST,
+            GATE_SCRIPT_FILES + GATE_R2_ALLOWLIST + GATE_UNPINNED_DEV,
         )
         workflows_extra = extra_gate_files(repo, GATE_WORKFLOW_PATTERNS, GATE_WORKFLOW_FILES)
     else:
@@ -735,7 +742,11 @@ def main() -> int:
         scripts_extra = []
         workflows_extra = []
     r2_allowlist_c0 = (
-        sorted(path for path in GATE_R2_ALLOWLIST if policy_is_c0(path, change_policy))
+        sorted(
+            path
+            for path in GATE_R2_ALLOWLIST + GATE_UNPINNED_DEV
+            if policy_is_c0(path, change_policy)
+        )
         if change_policy is not None
         else []
     )
