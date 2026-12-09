@@ -4,41 +4,39 @@
 > authority, ADR 0041-0044 are the final-state target, and historical design
 > pages are marked or linked as such. Do not read a target page as live.
 
-- [A1 evidence](a1-evidence.md)
-- [Trusted verifier](trusted-verifier.md)
-- [Role contract](role-contract.md)
-- [Verification profiles](verification-profile.md)
-- [Runtime contract](runtime-contract.md)
-- [Keyless signing mode](keyless-signing-mode.md)
-- [Persistent merge ledger](ledger.md)
-- [Permit signing and consumption](permit-signing.md)
-- [Merger identity](merger-identity.md)
-- [Mechanism token](mechanism-token.md)
-- [Transparency modes](transparency-modes.md)
-- [Factory, product, and consumer modes](factory-product-consumer.md)
-- [Host adapters and control plane](host-adapters.md) — v0.1 skeleton; the
-  hosted service remains target.
-- [New-project bootstrap](new-project-bootstrap.md)
-- [Local console (`ch ui`)](local-ui.md)
-- [Author-principal aliases in admission inputs](author-principal-mapping.md)
-- [Root key ceremony](root-ceremony.md) — offline root procedure; unused by the
-  reference repository while it has no active root.
+- **Current**: the v0.1 decision or behavior this repository implements; code
+  and live control still win over prose.
+- **Target**: accepted/planned design that is not live (ADR 0041-0044).
+- **Historical**: a record of an earlier design; not current guidance.
+- **Gap**: no complete design/runbook exists yet.
 
-## Target designs
+The current v0.1 authority is ADR 0040. The final-state target is ADR 0041-0044
+and is **not live**. Start with the [design coverage matrix](coverage-matrix.md)
+before treating any target page as a current contract.
 
-Target pages are not evidence that the capability is live.
+## Domain indexes
 
-- [C0 standing grants and reviewer quorum](c0-standing-grants.md)
-- [R1 live admission](r1-live-admission.md)
-- [Hosted control-plane service contract and security](final-control-plane-service.md)
-- [gh-aw integration](gh-aw-integration.md)
-- [Adoption experience: from demo to enforced R0](adoption-experience.md)
-- [Provisioning and onboarding](provisioning-and-onboarding.md)
-- [Upstream adoption](upstream-adoption.md)
-- [OSS integration backlog](oss-integration-backlog.md)
-- [Directory structure and migration plan](directory-structure.md)
-- [Source and test layout specification](source-layout.md)
+- [Authority](authority/README.md) — C0, root, gate authority.
+- [Architecture](architecture/README.md) — layout, runtime, product modes.
+- [Admission](admission/README.md) — roles, identity, quorum, R1.
+- [Verification](verification/README.md) — verifier, profiles, evidence modes.
+- [Permits and ledger](permits/README.md) — permit, ledger, merger, token.
+- [Hosts](hosts/README.md) — GitHub/GitLab/gh-aw adapters.
+- [Control plane](control-plane/README.md) — hosted service and Remote UI target.
+- [Adoption](adoption/README.md) — bootstrap, local UI, onboarding.
+- [Research](research/README.md) — prior art and external references.
+- [History](history/README.md) — retired and historical designs.
 
-Historical reviews and smoke reports generally belong in `docs/reviews/` or
-`docs/shadow/`. [R0 smoke](r0-smoke.md) is retained here as a historical
-exception because it records the pre-split verdict smoke.
+## Coverage and gaps
+
+The [coverage matrix](coverage-matrix.md) maps each domain to its ADR, design
+contract, runbook, implementation evidence, and current/target/gap status. It is a
+governance map, not an enforcement claim.
+
+## Related indexes
+
+- [ADRs](../adr/README.md)
+- [Operational runbooks](../operations/README.md)
+- [Active review findings](../reviews/README.md)
+- [Reports and snapshots](../reports/README.md)
+- [Third-party integration registry](../../integrations/README.md)

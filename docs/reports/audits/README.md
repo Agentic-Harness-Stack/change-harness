@@ -1,0 +1,8 @@
+# Date-stamped Audits
+
+Status: historical evidence; not current-state claims.
+
+- [2026-11-24 environment secret migration](2026-11-24-environment-migration.md)
+- [2026-11-28 fresh-user run](2026-11-28-fresh-user-run.md)
+- [2026-11-30 consumer pipeline run](2026-11-30-consumer-pipeline-run.md)
+- [2026-12-08 overnight readiness](2026-12-08-overnight-readiness.md)

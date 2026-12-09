@@ -13,8 +13,8 @@
   "conformance": "spec/conformance/open-code-review",
   "examples": "examples/open-code-review",
   "docs": [
-    "docs/design/r1-live-admission.md",
-    "docs/design/oss-integration-backlog.md"
+    "docs/design/admission/r1-live-admission.md",
+    "docs/design/research/oss-integration-backlog.md"
   ],
   "status": "phase-0",
   "notes": "Advisory external CLI reviewer. JSON/SARIF is parsed by the existing CommandReviewerAdapter/parse_reviewer_output; no OCR-specific parser is added. The tool can never merge, approve, or become authority. A reviewer seat counts toward quorum only after a mode A/C content signature is supplied."

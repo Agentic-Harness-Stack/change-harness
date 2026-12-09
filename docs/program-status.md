@@ -56,7 +56,7 @@ Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 - Hidden tests run from a main-controlled copy in an isolated subprocess and report through JSON; a replaced `unittest` method fails the gate.
 - Permits carry deployment-derived app id, installation id, epoch, gate digest, and a validated revocation-list digest; a non-R0 permit missing any of them is refused.
 - `ch why` and `ch observe` explain decisions read-only; explanations never authorize a merge.
-- Adoption is runnable in one repository: `docs/operations/pilot.md` plus `scripts/pilot_preflight.py`, which refuses a self-hosting tree and lists every missing prerequisite.
+- Adoption is runnable in one repository: `docs/operations/start/pilot.md` plus `scripts/pilot_preflight.py`, which refuses a self-hosting tree and lists every missing prerequisite.
 - Root ownership is per deployment (ADR 0007): templates, scaffold, and doctor checks keep this repository's own root from being inherited.
 - Upstream pins are machine-validated in CI; six emitted artifacts have JSON Schema contracts.
 
@@ -99,4 +99,4 @@ evidence.
 - Gate self-check: `check_trust_policy.py --root-dir .` reports `ok: true`.
 - No L5 claim; the ceiling is still R0-only containment with executable R1+ primitives.
 
-Prior-art execution: in-toto Statement, DSSE envelope with PAE verification, identity port, merge-queue primitive, OPA parity corpus, and machine-validated upstream pins are implemented; SPIFFE/TUF remain design decisions in ADR 0003 and `docs/design/prior-art.md`.
+Prior-art execution: in-toto Statement, DSSE envelope with PAE verification, identity port, merge-queue primitive, OPA parity corpus, and machine-validated upstream pins are implemented; SPIFFE/TUF remain design decisions in ADR 0003 and `docs/design/research/prior-art.md`.

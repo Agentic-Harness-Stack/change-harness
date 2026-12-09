@@ -36,7 +36,7 @@ and `What the implementing PR must contain` item 4:
 
 > `profiles/change-harness.json`: `"externally_satisfied": ["static","docs"]`
 
-So 0024 already chose **Option B** and already put `static` in the delegated set. The ticket's premise — "D2 says `static` must not be declared external *because compileall in the same job produced it*" — describes a version of D2 that is not on disk. The likely source of the confusion is that `verdict.yml:288` and `docs/design/verification-profile.md` "R1 tests-only boundary" both contain the phrase *"Static and docs remain separate CI/R0 checks"*, which reads like "produced elsewhere" while omitting the word *required*.
+So 0024 already chose **Option B** and already put `static` in the delegated set. The ticket's premise — "D2 says `static` must not be declared external *because compileall in the same job produced it*" — describes a version of D2 that is not on disk. The likely source of the confusion is that `verdict.yml:288` and `docs/design/verification/verification-profile.md` "R1 tests-only boundary" both contain the phrase *"Static and docs remain separate CI/R0 checks"*, which reads like "produced elsewhere" while omitting the word *required*.
 
 **Therefore the disagreement is not A-vs-B.** It is a single, narrower question, stated in Fact 1.
 
@@ -269,7 +269,7 @@ Historical argument (at 92aba10, before `externally_satisfied` existed in the sc
 7. `tests/test_trusted_evidence.py`: D8.3 invariant; plus 0024's tests (four-risk matrix, `tests` never delegatable, digest changes).
 8. `tests/test_profile_*.py` (**new, required by D8.6**): P1–P6 from the D8.6 table. **At 92aba10** the `nothing would be verified` guard had zero tests; **at 413b09e** `tests/test_verification_externally_satisfied.py` covers the shipped behaviour (see D8.6 note). P1/P2 as mutation guards against the carve-out were not needed, since no carve-out shipped.
 9. `src/change_harness/verification.py`: the D8.6 carve-out (R0 excluded from the "required set fully external" refusal). **Without it, item 4's profile does not load.**
-10. `docs/design/verification-profile.md`: the pointer table replaces the prose "separate CI/R0 checks" sentence that caused the misreading in Fact 0.
+10. `docs/design/verification/verification-profile.md`: the pointer table replaces the prose "separate CI/R0 checks" sentence that caused the misreading in Fact 0.
 11. **`docs/adr/0025-verdict-bootstrap-path.md`** before #553 is retried.
 
 ## Honest open items after this revision

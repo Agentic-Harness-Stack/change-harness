@@ -255,7 +255,7 @@ product's install layout.**
 
 **D — drop the test entirely (the "delete the test" route).**
 Deleting `test_installed_launcher_help_exits_zero` loses the only assertion that
-the *installed* entry point works on Windows, which `docs/operations/install.md`
+the *installed* entry point works on Windows, which `docs/operations/start/install.md`
 treats as the smoke test. Coverage is not a reason to keep a test that cannot
 run, but it is a reason to keep the behavior it argues for — so the equivalent
 assertion is moved to the `package` job in `ci.yml` (which already builds a

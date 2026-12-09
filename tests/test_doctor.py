@@ -822,12 +822,12 @@ class RootDeploymentChecksTests(unittest.TestCase):
             "schema": "change-harness/self-hosted-root/v0.1",
             "kind": "self-hosting",
             "decision": "docs/adr/0007-root-is-per-deployment.md",
-            "onboarding": "docs/operations/consumer-root.md",
+            "onboarding": "docs/operations/start/consumer-root.md",
         }
         payload.update(overrides)
         self.write("root/self-hosted.json", json.dumps(payload))
         self.write("docs/adr/0007-root-is-per-deployment.md", "x\n")
-        self.write("docs/operations/consumer-root.md", "x\n")
+        self.write("docs/operations/start/consumer-root.md", "x\n")
 
     def test_unmarked_tree_is_a_consumer_deployment(self) -> None:
         status, reason = self.module.check_root_instance(self.root)
@@ -1012,7 +1012,7 @@ class RootDeploymentChecksTests(unittest.TestCase):
 
         This is the #480 review blocker, pinned: `init_consumer_root.py` writes
         seat-registry/standing-grants into root/ with markers in them, and
-        `docs/operations/consumer-root.md` lists them as consumer-supplied. A
+        `docs/operations/start/consumer-root.md` lists them as consumer-supplied. A
         file that is scaffolded but not audited is a tree that reports PASS
         while still holding the scaffold.
         """

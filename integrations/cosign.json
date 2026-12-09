@@ -13,9 +13,9 @@
   "conformance": "tests/test_signature_characterization.py",
   "examples": null,
   "docs": [
-    "docs/design/a1-evidence.md",
-    "docs/design/keyless-signing-mode.md",
-    "docs/design/signature-choice.md"
+    "docs/design/history/a1-evidence.md",
+    "docs/design/verification/keyless-signing-mode.md",
+    "docs/design/history/signature-choice.md"
   ],
   "status": "active",
   "notes": "Evidence/permit/report signing and keyless reviewer bundles. The production pin records the v3.1.6 tag commit and digest; cosign is not an authority, it only signs and verifies."

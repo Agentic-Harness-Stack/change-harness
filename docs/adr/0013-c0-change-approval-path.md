@@ -591,7 +591,7 @@ this ADR.
 - `scripts/permit_issue.py:64` — the C0 permit dead end behind the workflow skip
 - `src/change_harness/grants.py:39` (`authorize_c0`), `src/change_harness/admission.py:26` (`_ROOT_RISKS`)
 - `.github/workflows/verdict.yml:306, :402` (and `:135, :195, :283`) — the C0 skips
-- `docs/design/c0-and-root.md` — the original root-approval design
+- `docs/design/authority/c0-and-root.md` — the original root-approval design
 - `docs/adr/0002-agent-native-authority.md` — C0-scoped vs C0-critical
 - `docs/adr/0004-c0-minimization.md`, `0007-root-is-per-deployment.md`
 - PR #365 — `ch root sign` / `ch root verify`

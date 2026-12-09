@@ -117,8 +117,8 @@ ch onboard --repo owner/name --apply
 从 consumer checkout 运行。门禁自己的仓库是部署实例，会拒绝 onboarding。
 onboarding 会 scaffold `root/`、审计占位符并跑就绪检查；创建两个 GitHub App
 （adjudicator 与 merger）和离线 root ceremony 仍是显式的人工步骤。见
-[接入指南](docs/operations/pilot.md)与
-[GitHub App 配置](docs/operations/github-app-setup.md)。
+[接入指南](docs/operations/start/pilot.md)与
+[GitHub App 配置](docs/operations/start/github-app-setup.md)。
 
 GitLab 和 Gerrit 通过各自的平台适配器走同一流程；许可、账本和 root 模型完全
 一致。
@@ -212,8 +212,8 @@ Change Harness 设计用于阻止 Agent 自审批、PR 自造证据、检查名�
 批准 head 与落地树漂移、许可重放。它不防恶意的代码托管平台管理员、被攻破的
 root key，或被攻陷的特权 runner。这些是明确的信任边界，不是沉默假设。见
 [RFC](docs/rfc/0001-change-harness.md)、
-[C0 与 root](docs/design/c0-and-root.md)与
-[许可与账本语义](docs/operations/permit-and-ledger.md)。
+[C0 与 root](docs/design/authority/c0-and-root.md)与
+[许可与账本语义](docs/operations/gate/permit-and-ledger.md)。
 
 ## 现状
 
@@ -246,10 +246,10 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 - [文档索引](docs/README.md)
 - [项目状态与发布门槛](docs/program-status.md)
 - [RFC 0001：Change Harness](docs/rfc/0001-change-harness.md)
-- [C0、内嵌 root 与可信门禁](docs/design/c0-and-root.md)
-- [角色与职责分离](docs/design/role-contract.md)
-- [许可与账本语义](docs/operations/permit-and-ledger.md)
-- [既有实践与标准采纳](docs/design/prior-art.md)
+- [C0、内嵌 root 与可信门禁](docs/design/authority/c0-and-root.md)
+- [角色与职责分离](docs/design/admission/role-contract.md)
+- [许可与账本语义](docs/operations/gate/permit-and-ledger.md)
+- [既有实践与标准采纳](docs/design/research/prior-art.md)
 - [评审发现](docs/reviews/README.md)
 - [已知缺口](docs/operations/known-gaps.md)
 - [术语表](docs/glossary.md)

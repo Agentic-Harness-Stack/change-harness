@@ -10,7 +10,7 @@
       "status": "done",
       "depends_on": [],
       "exit": ["RFC published", "schemas parse", "review findings recorded"],
-      "evidence": ["docs/rfc/0001-change-harness.md", "docs/reviews/0001-findings.md", "spec/v0.1", "PR #3"]
+      "evidence": ["docs/rfc/0001-change-harness.md", "docs/reviews/archive/0001-findings.md", "spec/v0.1", "PR #3"]
     },
     {
       "id": "T0",
@@ -22,7 +22,7 @@
         "root/trustees.yaml",
         "root/trustees.public.pem",
         "root/gates.lock",
-        "docs/design/root-ceremony.md"
+        "docs/operations/root/root-ceremony.md"
       ]
     },
     {
@@ -83,8 +83,8 @@
       "depends_on": ["L1", "T0"],
       "exit": ["historical baseline", "live open-PR report", "no required check", "no writes"],
       "evidence": [
-        "docs/shadow/2026-11-22-baseline.md",
-        "docs/shadow/2026-11-22-live.md"
+        "docs/reports/shadow/2026-11-22-baseline.md",
+        "docs/reports/shadow/2026-11-22-live.md"
       ]
     },
     {
@@ -122,8 +122,8 @@
       "depends_on": ["G1", "L1", "T0"],
       "exit": ["cosign verification", "success only for PASS+consumed", "tamper and wrong-key rejection"],
       "evidence": [
-        "docs/design/signature-choice.md",
-        "docs/design/a1-evidence.md",
+        "docs/design/history/signature-choice.md",
+        "docs/design/history/a1-evidence.md",
         "src/change_harness/signature.py",
         "ch verify --signature-bundle end-to-end success"
       ]
@@ -139,7 +139,7 @@
         "scripts/permit_issue.py",
         "scripts/permit_sign.py",
         "scripts/permit_verify.py",
-        "docs/design/permit-signing.md",
+        "docs/design/permits/permit-signing.md",
         "separate evidence/permit keys; trusted key digests; consume verifies before ledger",
         "local e2e success; forged permit refused"
       ]
@@ -152,7 +152,7 @@
       "depends_on": ["G2b"],
       "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
       "evidence": [
-        "docs/design/production-secrets.md",
+        "docs/design/history/production-secrets.md",
         "root/trust-policy.json",
         "root/trust-policy.bundle",
         "scripts/ceremony/root_sign_policy.ps1",
@@ -160,7 +160,7 @@
         "scripts/ci_evidence.py",
         ".github/workflows/verdict.yml",
         "35 tests",
-        "docs/design/r0-smoke.md",
+        "docs/design/history/r0-smoke.md",
         "App-owned success check 137230962266",
         "App-owned C0 failure check 137231579417",
         "PR #41 required trusted auto-merge",
@@ -175,7 +175,7 @@
       "status": "done",
       "depends_on": ["C0", "T0"],
       "exit": ["adjudicator has no contents write", "merger cannot create verdict", "permit consumption bound to merge"],
-      "evidence": ["root/apps.yaml", "gate/github/merge_pr.mjs", "docs/design/merger-identity.md", "auto-merge smoke PR #33", "merge e9a9eec", "PR #49 signed report + auto-merge"]
+      "evidence": ["root/apps.yaml", "gate/github/merge_pr.mjs", "docs/design/permits/merger-identity.md", "auto-merge smoke PR #33", "merge e9a9eec", "PR #49 signed report + auto-merge"]
     },
     {
       "id": "H1",
@@ -183,7 +183,7 @@
       "status": "active",
       "depends_on": ["REL"],
       "exit": ["persistent ledger", "merge_group re-gating", "RootApproval automation", "independent test evidence", "pilot rollout"],
-      "evidence": ["v0.1.0-preview.2 tag", "2026-11-22-trusted-verifier-p0.md (removed from HEAD; see docs/reports/README.md)", "docs/design/ledger.md", "docs/design/c0-standing-grants.md", "src/change_harness/grants.py", "scripts/ceremony/root_sign_grants.ps1"]
+      "evidence": ["v0.1.0-preview.2 tag", "2026-11-22-trusted-verifier-p0.md (removed from HEAD; see docs/reports/README.md)", "docs/design/permits/ledger.md", "docs/design/admission/c0-standing-grants.md", "src/change_harness/grants.py", "scripts/ceremony/root_sign_grants.ps1"]
     },
     {
       "id": "REL",
@@ -199,7 +199,7 @@
       "status": "planned",
       "depends_on": ["REL"],
       "exit": ["gate-critical components are pinned or explicitly design-only", "all workflow actions are SHA-pinned and images digest-pinned", "actionlint/zizmor/gitleaks and upstream-watch are wired"],
-      "evidence": ["docs/reviews/0002-open-source-integration-review.md", "docs/design/oss-integration-backlog.md", "tools/oss_candidates.json", "tools/integration_readiness.py"]
+      "evidence": ["docs/reviews/archive/0002-open-source-integration-review.md", "docs/design/research/oss-integration-backlog.md", "tools/oss_candidates.json", "tools/integration_readiness.py"]
     },
     {
       "id": "U1",
@@ -207,7 +207,7 @@
       "status": "planned",
       "depends_on": ["U0"],
       "exit": ["opa eval matches the local classifier on the parity corpus", "signed OPA bundle and rollback path exist", "the local classifier is shadow only"],
-      "evidence": ["policies/parity/cases.json", "docs/design/oss-integration-backlog.md"]
+      "evidence": ["policies/parity/cases.json", "docs/design/research/oss-integration-backlog.md"]
     },
     {
       "id": "U2",
@@ -215,7 +215,7 @@
       "status": "planned",
       "depends_on": ["U0"],
       "exit": ["Syft CycloneDX SBOM is retained", "OSV/Grype gate only new critical/high findings", "signed OpenVEX carries accepted-risk evidence"],
-      "evidence": ["docs/reviews/0002-open-source-integration-review.md", "docs/design/oss-integration-backlog.md"]
+      "evidence": ["docs/reviews/archive/0002-open-source-integration-review.md", "docs/design/research/oss-integration-backlog.md"]
     },
     {
       "id": "U3",
@@ -223,7 +223,7 @@
       "status": "planned",
       "depends_on": ["U0"],
       "exit": ["EvidenceBundle maps to in-toto Statement v1 and SLSA provenance", "keyless and evidence paths share Sigstore bundle semantics", "online Rekor inclusion and offline timestamp modes are explicit"],
-      "evidence": ["docs/design/prior-art.md", "docs/design/oss-integration-backlog.md"]
+      "evidence": ["docs/design/research/prior-art.md", "docs/design/research/oss-integration-backlog.md"]
     },
     {
       "id": "U4",
@@ -231,7 +231,7 @@
       "status": "planned",
       "depends_on": ["U3"],
       "exit": ["merge_group re-runs required checks on the candidate tree", "stale head, reorder and failed batch are refused or rebuilt", "landed tree equals the tested candidate tree"],
-      "evidence": ["docs/reviews/0002-open-source-integration-review.md", "docs/design/oss-integration-backlog.md"]
+      "evidence": ["docs/reviews/archive/0002-open-source-integration-review.md", "docs/design/research/oss-integration-backlog.md"]
     },
     {
       "id": "U5",
@@ -239,7 +239,7 @@
       "status": "planned",
       "depends_on": ["U0"],
       "exit": ["Open Code Review/PR-Agent/SARIF findings are parsed as advisory evidence", "gh-aw has a production pin, weekly watch and keyless canary", "no reviewer connector can merge, approve or become authority"],
-      "evidence": ["docs/design/r1-live-admission.md", "docs/design/gh-aw-integration.md", "docs/design/oss-integration-backlog.md", "integrations/open-code-review.json", "examples/open-code-review", "spec/conformance/open-code-review"]
+      "evidence": ["docs/design/admission/r1-live-admission.md", "docs/design/hosts/gh-aw-integration.md", "docs/design/research/oss-integration-backlog.md", "integrations/open-code-review.json", "examples/open-code-review", "spec/conformance/open-code-review"]
     },
     {
       "id": "U6",
@@ -247,7 +247,7 @@
       "status": "planned",
       "depends_on": ["U0", "U5"],
       "exit": ["deterministic SAST, LLM review and optional human seats produce head/tree-bound evidence", "quorum is risk-based and requires independent signed reviewers", "no reviewer can merge, approve or become authority"],
-      "evidence": ["docs/design/r1-live-admission.md", "docs/design/oss-integration-backlog.md", "spec/conformance/open-code-review", "tests/test_open_code_review_connector.py"]
+      "evidence": ["docs/design/admission/r1-live-admission.md", "docs/design/research/oss-integration-backlog.md", "spec/conformance/open-code-review", "tests/test_open_code_review_connector.py"]
     }
   ]
 }

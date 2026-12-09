@@ -3,7 +3,7 @@
 Why this exists (#562)
 ----------------------
 Merging #561 rewrote the ``externally_satisfied`` block of
-``docs/design/verification-profile.md``.  Before the merge the block said, in
+``docs/design/verification/verification-profile.md``.  Before the merge the block said, in
 plain words, *why* ``docs`` is declared external:
 
     Here ``docs`` is declared because ``verdict.yml`` never runs

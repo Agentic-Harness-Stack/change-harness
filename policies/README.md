@@ -30,7 +30,7 @@ an adopter-oriented template and does not rate `src/change_harness/**` (ADR
 0014). See ADR 0024.
 
 Which name an overlay should `extends`, and how a lowering value is held at the
-floor, is documented for adopters in `../docs/operations/consumer-root.md`
+floor, is documented for adopters in `../docs/operations/start/consumer-root.md`
 ("The risk-policy overlay"). The empty-`risk_policy` fallback in the reusable
 workflows now fall back to `universal.policy.json`; see #573.
 

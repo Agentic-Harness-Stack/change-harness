@@ -13,7 +13,7 @@
   "conformance": "tests/test_workflow_security_steps.py",
   "examples": null,
   "docs": [
-    "docs/design/oss-integration-backlog.md",
+    "docs/design/research/oss-integration-backlog.md",
     "tools/README.md"
   ],
   "status": "phase-0",
