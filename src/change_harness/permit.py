@@ -25,25 +25,7 @@ def _non_negative_int(value: int, name: str) -> int:
     return value
 
 
-def build_permit(
-    bundle: dict[str, Any],
-    *,
-    now: datetime | None = None,
-    ttl_seconds: int = 600,
-    max_ttl_seconds: int = 600,
-    merge_group_ref: str | None = None,
-    app_id: int | None = None,
-    installation_id: int | None = None,
-    check_run_id: int = 0,
-    authority_set_hash: str | None = None,
-    verification_digest: str | None = None,
-    artifact_digest: str | None = None,
-    epoch: int | None = None,
-    revocation_digest: str | None = None,
-    ledger_seq: int | None = None,
-    gate_digest: str | None = None,
-    audit_required: bool = False,
-) -> dict[str, Any]:
+def _validate_ttl(ttl_seconds: int, max_ttl_seconds: int) -> None:
     if not isinstance(ttl_seconds, int) or isinstance(ttl_seconds, bool):
         raise ValueError("ttl_seconds must be an int")
     if not isinstance(max_ttl_seconds, int) or isinstance(max_ttl_seconds, bool) or max_ttl_seconds < 1:
@@ -52,12 +34,17 @@ def build_permit(
         raise ValueError(
             f"ttl_seconds must be in [1, {max_ttl_seconds}], got {ttl_seconds}"
         )
-    current = now or datetime.now(UTC)
-    subject = bundle["subject"]
-    policy = bundle["policy"]
-    change_id = str(bundle["change_id"])
-    risk_class = str(policy.get("risk_class", "")).strip().upper()
-    expires = current + timedelta(seconds=ttl_seconds)
+
+
+def _audit_identity(
+    *,
+    audit_required: bool,
+    risk_class: str,
+    app_id: int | None,
+    installation_id: int | None,
+    gate_digest: str | None,
+    epoch: int | None,
+) -> tuple[int, int]:
     if audit_required and risk_class != "R0":
         missing = [
             name
@@ -79,60 +66,33 @@ def build_permit(
         if installation_id is None
         else _non_negative_int(installation_id, "installation_id")
     )
+    return effective_app_id, effective_installation_id
 
-    bundle_verification = bundle.get("verification") or {}
-    if not isinstance(bundle_verification, dict):
-        raise ValueError("bundle verification must be an object")
 
-    bundle_admission = bundle.get("admission")
-    if bundle_admission is not None and not isinstance(bundle_admission, dict):
-        raise ValueError("bundle admission must be an object")
+def _admission_authority_hash(bundle_admission: dict[str, Any] | None) -> str:
+    if bundle_admission is None:
+        return ""
+    admission_authority = bundle_admission.get("authority_set_hash", "")
+    if not isinstance(admission_authority, str):
+        raise ValueError("bundle admission authority_set_hash must be a string")
+    if admission_authority:
+        return _sha256(admission_authority, "bundle admission authority_set_hash")
+    return ""
 
-    bundle_quorum = bundle.get("admission_quorum")
-    if bundle_quorum is not None and not isinstance(bundle_quorum, dict):
-        raise ValueError("bundle admission_quorum must be an object")
 
-    admission_authority_set_hash = ""
-    if bundle_admission is not None:
-        admission_authority = bundle_admission.get("authority_set_hash", "")
-        if not isinstance(admission_authority, str):
-            raise ValueError("bundle admission authority_set_hash must be a string")
-        if admission_authority:
-            # A non-empty admission authority is the only admission-derived
-            # authority the permit may carry; validate it before reuse.
-            admission_authority_set_hash = _sha256(
-                admission_authority, "bundle admission authority_set_hash"
-            )
+def _matching_digest(
+    name: str, provided: str | None, bundled: Any
+) -> str:
+    if provided is not None:
+        if bundled is not None and bundled != provided:
+            raise ValueError(f"{name} does not match bundle verification {name}")
+        return provided
+    return bundled if bundled is not None else ""
 
-    if verification_digest is not None:
-        bundle_verification_digest = bundle_verification.get("report_digest")
-        if (
-            bundle_verification_digest is not None
-            and bundle_verification_digest != verification_digest
-        ):
-            raise ValueError(
-                "verification_digest does not match bundle verification report_digest"
-            )
-        effective_verification_digest = verification_digest
-    else:
-        effective_verification_digest = bundle_verification.get("report_digest", "")
 
-    if artifact_digest is not None:
-        bundle_artifact_digest = bundle_verification.get("artifact_digest")
-        if bundle_artifact_digest is not None and bundle_artifact_digest != artifact_digest:
-            raise ValueError(
-                "artifact_digest does not match bundle verification artifact_digest"
-            )
-        effective_artifact_digest = artifact_digest
-    else:
-        effective_artifact_digest = bundle_verification.get("artifact_digest", "")
-
-    if risk_class != "R0":
-        if effective_verification_digest:
-            _sha256(effective_verification_digest, "verification_digest")
-        if effective_artifact_digest:
-            _sha256(effective_artifact_digest, "artifact_digest")
-
+def _effective_authority(
+    admission_authority_set_hash: str, authority_set_hash: str | None
+) -> str:
     if admission_authority_set_hash:
         if authority_set_hash is not None:
             provided_authority = _sha256(authority_set_hash, "authority_set_hash")
@@ -141,49 +101,45 @@ def build_permit(
                     "authority_set_hash does not match bundle admission "
                     "authority_set_hash"
                 )
-        effective_authority_set_hash = admission_authority_set_hash
-    elif authority_set_hash is not None:
-        effective_authority_set_hash = _sha256(authority_set_hash, "authority_set_hash")
-    else:
-        # R0 shadow admission carries no authority; keep the legacy placeholder
-        # but never treat it as admission-derived authority.
-        effective_authority_set_hash = digest(
-            {"seats": ["author", "reviewer", "verifier"]}
-        )
+        return admission_authority_set_hash
+    if authority_set_hash is not None:
+        return _sha256(authority_set_hash, "authority_set_hash")
+    return _LEGACY_AUTHORITY_SET_HASH
 
-    if epoch is not None:
-        effective_epoch = _non_negative_int(epoch, "epoch")
-    else:
-        effective_epoch = 1
 
-    if ledger_seq is not None:
-        effective_ledger_seq = _non_negative_int(ledger_seq, "ledger_seq")
-    else:
-        effective_ledger_seq = 1
+def _effective_non_negative(value: int | None, name: str, default: int = 1) -> int:
+    return _non_negative_int(value, name) if value is not None else default
 
-    effective_revocation_digest = (
-        revocation_digest if revocation_digest is not None else digest({"revoked": []})
-    )
-    effective_gate_digest = (
-        gate_digest
-        if gate_digest is not None
-        else digest({"gate": "change-harness", "version": "0.1.0.dev0"})
-    )
 
-    # Which root authorized this change, if any. Copied from the verified
-    # root-approval document, never from the bundle's own say-so: a bundle can
-    # claim any key id, and only the approval document is signature-checked
-    # against the trustees record (root_approval.py:495).
-    #
-    # None is a statement in its own right - "no root was involved" - and is
-    # different from "this permit predates the field". A permit that needs a
-    # root and carries None must be refused downstream; that decision does not
-    # belong here, where nothing is known about what the change touches.
-    effective_root_key_id = bundle.get("root_key_id")
-    if effective_root_key_id is not None and not isinstance(effective_root_key_id, str):
+def _root_key_id(bundle: dict[str, Any]) -> str | None:
+    value = bundle.get("root_key_id")
+    if value is not None and not isinstance(value, str):
         raise ValueError("root_key_id must be a string or None")
+    return value
 
-    permit = {
+
+def _permit_document(
+    *,
+    bundle: dict[str, Any],
+    policy: dict[str, Any],
+    subject: dict[str, Any],
+    change_id: str,
+    current: datetime,
+    expires: datetime,
+    merge_group_ref: str | None,
+    effective_authority_set_hash: str,
+    effective_root_key_id: str | None,
+    effective_epoch: int,
+    effective_revocation_digest: str,
+    effective_ledger_seq: int,
+    effective_gate_digest: str,
+    effective_app_id: int,
+    effective_installation_id: int,
+    check_run_id: int,
+    effective_verification_digest: str,
+    effective_artifact_digest: str,
+) -> dict[str, Any]:
+    return {
         "schema": "change-harness/merge-permit/v0.1",
         "permit_id": str(uuid.uuid4()),
         "phase": "consumption",
@@ -217,12 +173,59 @@ def build_permit(
         "test_set_digest": bundle.get("test_set_digest", ""),
         "signatures": [],
     }
+
+
+
+def _bundle_sections(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]:
+    verification = bundle.get("verification") or {}
+    if not isinstance(verification, dict):
+        raise ValueError("bundle verification must be an object")
+    admission = bundle.get("admission")
+    if admission is not None and not isinstance(admission, dict):
+        raise ValueError("bundle admission must be an object")
+    quorum = bundle.get("admission_quorum")
+    if quorum is not None and not isinstance(quorum, dict):
+        raise ValueError("bundle admission_quorum must be an object")
+    return verification, admission, quorum
+
+
+def _effective_digests(
+    *,
+    risk_class: str,
+    bundle_verification: dict[str, Any],
+    verification_digest: str | None,
+    artifact_digest: str | None,
+) -> tuple[str, str]:
+    effective_verification_digest = _matching_digest(
+        "verification_digest",
+        verification_digest,
+        bundle_verification.get("report_digest"),
+    )
+    effective_artifact_digest = _matching_digest(
+        "artifact_digest",
+        artifact_digest,
+        bundle_verification.get("artifact_digest"),
+    )
+    if risk_class != "R0":
+        if effective_verification_digest:
+            _sha256(effective_verification_digest, "verification_digest")
+        if effective_artifact_digest:
+            _sha256(effective_artifact_digest, "artifact_digest")
+    return effective_verification_digest, effective_artifact_digest
+
+
+def _attach_admission(
+    permit: dict[str, Any],
+    *,
+    bundle_admission: dict[str, Any] | None,
+    bundle_quorum: dict[str, Any] | None,
+    risk_class: str,
+    admission_authority_set_hash: str,
+) -> None:
     if bundle_admission is not None:
         permit["admission_digest"] = digest(bundle_admission)
         admission_ok = bundle_admission.get("ok") is True
         if risk_class != "R0":
-            # A shadow admission never carries quorum authority or a passed
-            # verification, so it can never be recorded as gate success.
             gate_authority = bool(
                 admission_authority_set_hash
                 and admission_authority_set_hash != _LEGACY_AUTHORITY_SET_HASH
@@ -232,4 +235,135 @@ def build_permit(
         permit["admission_ok"] = admission_ok
     if bundle_quorum is not None:
         permit["admission_quorum_digest"] = digest(bundle_quorum)
+
+
+def _effective_values(
+    *,
+    admission_authority_set_hash: str,
+    authority_set_hash: str | None,
+    epoch: int | None,
+    ledger_seq: int | None,
+    revocation_digest: str | None,
+    gate_digest: str | None,
+) -> tuple[str, int, int, str, str]:
+    effective_authority_set_hash = _effective_authority(
+        admission_authority_set_hash, authority_set_hash
+    )
+    effective_epoch = _effective_non_negative(epoch, "epoch")
+    effective_ledger_seq = _effective_non_negative(ledger_seq, "ledger_seq")
+    effective_revocation_digest = (
+        revocation_digest if revocation_digest is not None else digest({"revoked": []})
+    )
+    effective_gate_digest = (
+        gate_digest
+        if gate_digest is not None
+        else digest({"gate": "change-harness", "version": "0.1.0.dev0"})
+    )
+    return (
+        effective_authority_set_hash,
+        effective_epoch,
+        effective_ledger_seq,
+        effective_revocation_digest,
+        effective_gate_digest,
+    )
+
+
+
+def _ttl_context(
+    now: datetime | None, ttl_seconds: int, max_ttl_seconds: int
+) -> tuple[datetime, datetime]:
+    _validate_ttl(ttl_seconds, max_ttl_seconds)
+    current = now or datetime.now(UTC)
+    return current, current + timedelta(seconds=ttl_seconds)
+
+
+def _bundle_context(
+    bundle: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], str, str]:
+    policy = bundle["policy"]
+    return (
+        bundle["subject"],
+        policy,
+        str(bundle["change_id"]),
+        str(policy.get("risk_class", "")).strip().upper(),
+    )
+
+def build_permit(
+    bundle: dict[str, Any],
+    *,
+    now: datetime | None = None,
+    ttl_seconds: int = 600,
+    max_ttl_seconds: int = 600,
+    merge_group_ref: str | None = None,
+    app_id: int | None = None,
+    installation_id: int | None = None,
+    check_run_id: int = 0,
+    authority_set_hash: str | None = None,
+    verification_digest: str | None = None,
+    artifact_digest: str | None = None,
+    epoch: int | None = None,
+    revocation_digest: str | None = None,
+    ledger_seq: int | None = None,
+    gate_digest: str | None = None,
+    audit_required: bool = False,
+) -> dict[str, Any]:
+    current, expires = _ttl_context(now, ttl_seconds, max_ttl_seconds)
+    subject, policy, change_id, risk_class = _bundle_context(bundle)
+    effective_app_id, effective_installation_id = _audit_identity(
+        audit_required=audit_required,
+        risk_class=risk_class,
+        app_id=app_id,
+        installation_id=installation_id,
+        gate_digest=gate_digest,
+        epoch=epoch,
+    )
+    bundle_verification, bundle_admission, bundle_quorum = _bundle_sections(bundle)
+    admission_authority_set_hash = _admission_authority_hash(bundle_admission)
+    effective_verification_digest, effective_artifact_digest = _effective_digests(
+        risk_class=risk_class,
+        bundle_verification=bundle_verification,
+        verification_digest=verification_digest,
+        artifact_digest=artifact_digest,
+    )
+    (
+        effective_authority_set_hash,
+        effective_epoch,
+        effective_ledger_seq,
+        effective_revocation_digest,
+        effective_gate_digest,
+    ) = _effective_values(
+        admission_authority_set_hash=admission_authority_set_hash,
+        authority_set_hash=authority_set_hash,
+        epoch=epoch,
+        ledger_seq=ledger_seq,
+        revocation_digest=revocation_digest,
+        gate_digest=gate_digest,
+    )
+    permit = _permit_document(
+        bundle=bundle,
+        policy=policy,
+        subject=subject,
+        change_id=change_id,
+        current=current,
+        expires=expires,
+        merge_group_ref=merge_group_ref,
+        effective_authority_set_hash=effective_authority_set_hash,
+        effective_root_key_id=_root_key_id(bundle),
+        effective_epoch=effective_epoch,
+        effective_revocation_digest=effective_revocation_digest,
+        effective_ledger_seq=effective_ledger_seq,
+        effective_gate_digest=effective_gate_digest,
+        effective_app_id=effective_app_id,
+        effective_installation_id=effective_installation_id,
+        check_run_id=check_run_id,
+        effective_verification_digest=effective_verification_digest,
+        effective_artifact_digest=effective_artifact_digest,
+    )
+    _attach_admission(
+        permit,
+        bundle_admission=bundle_admission,
+        bundle_quorum=bundle_quorum,
+        risk_class=risk_class,
+        admission_authority_set_hash=admission_authority_set_hash,
+    )
     return permit
