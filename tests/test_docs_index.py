@@ -12,7 +12,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 DOCS = REPO / "docs"
-ROOTS = ("design", "operations", "reports", "reviews")
+ROOTS = ("design", "operations", "reports", "reviews", "rfc", "releases")
 
 
 def _direct_pages(directory: Path) -> list[str]:
