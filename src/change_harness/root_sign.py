@@ -4,7 +4,7 @@ Design constraints, taken from the repository's own decisions:
 
 * ADR 0007: the root of trust belongs to each deployment, so these commands take
   explicit paths and never infer a repository root.
-* ADR 0012 / ``docs/design/signature-choice.md``: the signature stack is
+* ADR 0012 / ``docs/design/history/signature-choice.md``: the signature stack is
   cosign over the canonical bytes of the document. This module performs no
   cryptography itself; signing and verification are injected ports, exactly like
   :mod:`change_harness.registry`. The private key is handled by cosign on the

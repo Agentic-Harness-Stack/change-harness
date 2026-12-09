@@ -9,7 +9,7 @@ available:
 
 This module answers both through one classification, because they are the same
 question - *who may install a root without a root's signature* - asked with
-different anchors. The design is `docs/design/root-establishment.md`; the
+different anchors. The design is `docs/design/history/root-establishment.md`; the
 decision is ADR 0028.
 
 Three properties carry the whole thing, and each one was added only after a

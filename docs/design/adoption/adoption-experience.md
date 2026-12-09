@@ -12,7 +12,7 @@
 
 - 先克隆仓库，创建 Python 3.12 虚拟环境，`pip install .`；包不在 PyPI，
   根 `Dockerfile` 的未构建 proposal 已移除；唯一产品镜像是
-  [deploy/control-plane/Dockerfile](../../deploy/control-plane/Dockerfile)。
+  [deploy/control-plane/Dockerfile](../../../deploy/control-plane/Dockerfile)。
 - `ch observe` 能在任意仓库上只读地重算风险，但它输出的是风险摘要，不是
   “许可 → 消费 → 合并 → 回执”的完整故事（`src/change_harness/audit.py`）。
 - 想看见回执与拒绝，要读 `examples/offline-receipt/`，装 cosign，再手工拼
@@ -64,10 +64,10 @@
 
 | 摩擦 | 证据 | 用户感受 |
 |---|---|---|
-| 包不在 PyPI，必须先有源码 checkout | [README](../../README.md) 第 81–91 行；[pyproject.toml](../../pyproject.toml) 第 7 行版本仍是 `0.1.0.dev0` | 想试之前先做环境工程 |
-| 要求 Python 3.12+ | [install.md](../operations/install.md) 第 7–9 行；`pyproject.toml` 第 10 行 | 老系统/常见发行版直接卡住 |
-| root Dockerfile 曾是未构建 proposal | 已移除；唯一产品镜像是 [deploy/control-plane/Dockerfile](../../deploy/control-plane/Dockerfile) | 不能把容器当作可信安装路径，除非 CI 真实构建 |
-| 没有 release/deploy/rollback 自动化 | [operations/README.md](../operations/README.md) 第 57–64 行 | 没有可复现的试用版本 |
+| 包不在 PyPI，必须先有源码 checkout | [README](../../../README.md) 第 81–91 行；[pyproject.toml](../../../pyproject.toml) 第 7 行版本仍是 `0.1.0.dev0` | 想试之前先做环境工程 |
+| 要求 Python 3.12+ | [install.md](../../operations/start/install.md) 第 7–9 行；`pyproject.toml` 第 10 行 | 老系统/常见发行版直接卡住 |
+| root Dockerfile 曾是未构建 proposal | 已移除；唯一产品镜像是 [deploy/control-plane/Dockerfile](../../../deploy/control-plane/Dockerfile) | 不能把容器当作可信安装路径，除非 CI 真实构建 |
+| 没有 release/deploy/rollback 自动化 | [operations/README.md](../../operations/README.md) 第 57–64 行 | 没有可复现的试用版本 |
 | 没有 `uvx`/`pipx`/devcontainer/Codespaces 路径 | 仓库内无 `.devcontainer/`；无 publish workflow | 每个用户自己发明安装方式 |
 
 ### 1.2 试用
@@ -107,7 +107,7 @@
 | 7 个入口：README → install → bootstrap → github-app-setup → consumer-root → doctor → pilot | [operations/README.md](../../operations/README.md) 第 20–34 行 | 不知道该读哪一篇 |
 | required check 名字不一致：代码是 `change-harness/verdict`，部分文档写 `<adjudicator-slug>/verdict` | `gate/github/check_run.mjs:7`、`src/change_harness/github_settings.py` 的 `REQUIRED_CHECK` 对比 [consumer-root.md](../../operations/start/consumer-root.md) 第 319–327 行 | 配置了错误的 required check |
 | 北向目标没有对应命令 | [provisioning-and-onboarding.md](provisioning-and-onboarding.md) 第 173–184 行 | 设计读起来对，做起来无路 |
-| 声明与观测有差距 | root Dockerfile 已移除；deploy image 仍需真实构建证据；release 未自动化；[known-gaps.md](../operations/known-gaps.md) | 项目自己的可信度被削弱 |
+| 声明与观测有差距 | root Dockerfile 已移除；deploy image 仍需真实构建证据；release 未自动化；[known-gaps.md](../../operations/known-gaps.md) | 项目自己的可信度被削弱 |
 
 ### 1.6 四个断点
 

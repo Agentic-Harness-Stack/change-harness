@@ -23,10 +23,12 @@ approval. Active findings remain only in
 
 ## Layout contract
 
-Point-in-time reports land here as `YYYY-MM-DD-<slug>.md`; short canary and
-smoke-drill notes live under [`smoke/`](smoke/README.md). Neither location is
-an active findings registry. The active registry stays at
-[docs/reviews/README.md](../reviews/README.md) and is not a report.
+Point-in-time reports land under [`audits/`](audits/README.md) as
+`YYYY-MM-DD-<slug>.md`; short canary and smoke-drill notes live under
+[`smoke/`](smoke/README.md); read-only shadow observations live under
+[`shadow/`](shadow/README.md). None is an active findings registry. The active
+registry stays at [docs/reviews/README.md](../reviews/README.md) and is not a
+report.
 
 ## Report indexes
 
@@ -68,7 +70,7 @@ rather than broken links. Open/closed status is governed only by
 
 ## Date-stamped reports at HEAD
 
-These are point-in-time records, not current-state claims. At HEAD there are four
+These are point-in-time records, not current-state claims. At HEAD there are five
 date-stamped reports, seven smoke notes, and six retired review snapshots listed
 by name above.
 
@@ -76,7 +78,7 @@ by name above.
 - [2026-11-28 fresh-user run](audits/2026-11-28-fresh-user-run.md)
 - [2026-11-30 consumer pipeline run](audits/2026-11-30-consumer-pipeline-run.md)
 - [2026-12-08 overnight readiness](audits/2026-12-08-overnight-readiness.md)
-- [2026-12-09 offline bundle drill](2026-12-09-offline-bundle-drill.md)
+- [2026-12-09 offline bundle drill](audits/2026-12-09-offline-bundle-drill.md)
 
 ## Boundaries
 

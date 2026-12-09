@@ -6,7 +6,7 @@ cosign-compatible agent keys, build and root-sign a
 verify the quorum verdict. Production root signing remains offline and manual;
 this runbook does not create or move the production root key.
 
-The tooling lives in [`tools/r1/`](../../../tools/r1) rather than `scripts/` on
+The tooling lives in [`tools/r1/`](../../../tools/r1/) rather than `scripts/` on
 purpose: `scripts/**` and `root/**` are C0 gate paths, so adding a script there
 requires a `GATE_SCRIPT_FILES` update and a root-owned `root/gates.lock`
 regeneration. These tools need neither. Do not copy them into `scripts/` without

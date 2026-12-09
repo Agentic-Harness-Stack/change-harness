@@ -11,7 +11,7 @@ skeleton.
   `open`/`update` webhooks, build the `change-harness/verdict` commit-status
   request with `target_url`. The private GitLab template and operations guide
   are [templates/hosts/gitlab](../../templates/hosts/gitlab/README.md) and
-  [docs/operations/gitlab-self-hosted.md](../../docs/operations/gitlab-self-hosted.md).
+  [docs/operations/providers/gitlab-self-hosted.md](../../docs/operations/providers/gitlab-self-hosted.md).
 - `control_plane.hosts.gerrit` - parse `patchset-created` stream-event or hook
   data, build a `Verified` review-label request. Authenticity is the caller's
   responsibility (see below).

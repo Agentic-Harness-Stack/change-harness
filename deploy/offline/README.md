@@ -50,7 +50,7 @@ bundle does not provide.
 
 ## Drill record
 
-See [2026-12-09 offline bundle drill](../../docs/reports/2026-12-09-offline-bundle-drill.md).
+See [2026-12-09 offline bundle drill](../../docs/reports/audits/2026-12-09-offline-bundle-drill.md).
 
 ## Notes
 

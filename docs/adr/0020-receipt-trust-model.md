@@ -6,7 +6,7 @@
   this repository may be landed without per-change root signature.
 - **Baseline:** measured against `main` at `e385a54`, synced 2026-11-30.
 - **Related:** ADR 0002 (agent-native authority), ADR 0013 (C0 approval path),
-  `spec/admission/schemas/merge-permit.schema.json`, `docs/design/permit-signing.md`.
+  `spec/admission/schemas/merge-permit.schema.json`, `docs/design/permits/permit-signing.md`.
 
 ## The problem
 

@@ -59,6 +59,6 @@ written into this template, a repository file, an artifact, or a log line.
   GitLab external status check the authority; treat this template's status as
   advisory evidence, not as the verdict.
 
-See [private GitLab operations](../../../docs/operations/gitlab-self-hosted.md)
+See [private GitLab operations](../../../docs/operations/providers/gitlab-self-hosted.md)
 for the bot, token, webhook, protected runner, protected variables, and
 MWPS/merge train setup.

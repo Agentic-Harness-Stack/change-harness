@@ -368,10 +368,11 @@ docker run --rm -p 8765:8765 \
 ```
 
 The image runs as non-root UID 10001, copies no secret or private key, and keeps
-its bundled docs read-only. Pass credentials at run time only. The image has
-not been built in this checkout; see
+its bundled docs read-only. Pass credentials at run time only.
+`.github/workflows/container-smoke.yml` builds and probes the image on PRs and
+main; the digest, SBOM, vulnerability scan, and signature remain open. See
 [deploy/control-plane/README.md](../../../deploy/control-plane/README.md) for the
-remaining build, smoke-test, SBOM, and scan steps.
+remaining steps.
 
 ## Start the control plane with `ch server`
 

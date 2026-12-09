@@ -3,7 +3,7 @@
 Status: **target, not exercised against a live GitLab.** The adapter surface,
 the base-ref CI template, and the unit tests exist at this HEAD. No live
 webhook, runner, MWPS, or merge-train path has been run. The template in
-[`templates/hosts/gitlab/gitlab-ci.yml`](../../templates/hosts/gitlab/gitlab-ci.yml) is not
+[`templates/hosts/gitlab/gitlab-ci.yml`](../../../templates/hosts/gitlab/gitlab-ci.yml) is not
 active GitLab CI configuration.
 
 Private GitLab uses a self-hosted change-harness bot and a user-owned token.
@@ -102,7 +102,7 @@ requests. Do not use `CI_JOB_TOKEN` as a substitute for the bot API token.
 
 ## 5. Base-ref tests
 
-Copy [`templates/hosts/gitlab/gitlab-ci.yml`](../../templates/hosts/gitlab/gitlab-ci.yml)
+Copy [`templates/hosts/gitlab/gitlab-ci.yml`](../../../templates/hosts/gitlab/gitlab-ci.yml)
 from the protected base branch into the consumer's `.gitlab-ci.yml`, or include
 it from a harness-owned project pinned to a full 40-character commit SHA. The
 template is a template, not an active pipeline, and it is not the verdict
@@ -260,6 +260,6 @@ Limits and live blockers:
 - C0 root approval, MWPS, merge trains, and break-glass handling remain live
   operator procedures.
 
-See [host adapters](../design/host-adapters.md),
-[GitLab base-ref template](../../templates/hosts/gitlab/README.md), and
-[control plane status](../../services/control-plane/README.md).
+See [host adapters](../../design/hosts/host-adapters.md),
+[GitLab base-ref template](../../../templates/hosts/gitlab/README.md), and
+[control plane status](../../../services/control-plane/README.md).

@@ -204,9 +204,9 @@ def build_meta(context: UiContext | None = None) -> dict[str, Any]:
         },
         "docs": {
             "readme": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/README.md",
-            "install": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/install.md",
+            "install": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/install.md",
             "consumer_root": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/consumer-root.md",
-            "github_app_setup": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/github-app-setup.md",
+            "github_app_setup": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/github-app-setup.md",
         },
     }
 
@@ -1229,7 +1229,7 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
             "安装两个 App",
             "adjudicator 不写内容，merger 不写裁决；需要两次安装。",
             "apps",
-            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/github-app-setup.md",
+            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/github-app-setup.md",
             local_present=apps_count >= 2,
         ),
         check_task(
@@ -1237,7 +1237,7 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
             "创建 admission 环境与密钥",
             "环境限制 main，且管理员不能绕过；密钥值只在终端处理。",
             "environment",
-            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/bootstrap.md",
+            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/bootstrap.md",
             local_present=setup_ready,
         ),
     ]
@@ -1246,7 +1246,7 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
         identity_tasks[0]["action"] = {
             "kind": "docs",
             "label": "打开 App 设置文档",
-            "docs": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/github-app-setup.md",
+            "docs": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/github-app-setup.md",
         }
 
     root_tasks = [
@@ -1272,14 +1272,14 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
             "正 canary 合并",
             "docs-only PR 必须由 merger 合并并写入 ledger。",
             "canary_positive",
-            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/pilot.md",
+            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/pilot.md",
         ),
         check_task(
             "canary_negative",
             "反 canary 拒绝",
             "C0 路径必须被拒绝；只有正例不算验证。",
             "canary_negative",
-            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/pilot.md",
+            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/pilot.md",
         ),
         _phase_task(
             "refresh",

@@ -1,18 +1,18 @@
 # Launch gates
 
-This page turns the target-state [README](../../README.md) into an executable
+This page turns the target-state [README](../../../README.md) into an executable
 launch checklist. A README claim is not a promise until its gate is verified.
 
 Last updated: 2026-12-09.
 
 Status values: `verified` · `partial` · `in progress` · `open` · `blocked`.
 Owner is a role, not a person. Current implementation narrative stays in
-[program status](../program-status.md); this page owns the launch decision.
+[program status](../../program-status.md); this page owns the launch decision.
 
 ## How to use
 
-- Every material target-state claim in [README](../../README.md) and
-  [README.zh-CN](../../README.zh-CN.md) maps to a gate below; known coverage
+- Every material target-state claim in [README](../../../README.md) and
+  [README.zh-CN](../../../README.zh-CN.md) maps to a gate below; known coverage
   gaps are listed at the end.
 - `open`, `partial`, or `in progress` means the repository does not open yet.
 - At launch, every **P0** gate must be `verified`. Every **P1** gate must be
