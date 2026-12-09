@@ -1,7 +1,8 @@
 # ADR 0022: CI on main is required; infrastructure must not masquerade as a verdict
 
-Status: accepted (2026-11-30); settings not applied (#672) per ADR 0040 (2026-12-09). The settings change proposed here was **not applied** -
-see "Status of the change" below.
+Status: accepted (2026-11-30); settings not applied (#672 was closed without
+applying the control) per ADR 0040 (2026-12-09). The settings change proposed
+here was **not applied** - see "Status of the change" below.
 
 ## Context
 
@@ -44,13 +45,15 @@ No billing failure or queue makes them wrong.
 
 ## Status of the change
 
-The ruleset on `main` still requires `test`, `test-311`, `ledger-integrity`, strict
-up-to-date branches, and a pull request. Timestamps: **the settings were never changed.**
+The ruleset on `main` requires `test`, `test-311`, `ledger-integrity`, and a
+pull request. A 2026-12-09 audit measured
+`strict_required_status_checks_policy=false`, so strict up-to-date branches are
+a target, not a live requirement. Timestamps: **the settings were never changed.**
 Five PATCH attempts returned 404 because the credential in use lacks `admin:org`, and
 GitHub reports a missing write scope as "Not Found" rather than "Forbidden".
 
-So the rules described as "dropped" in the first draft of this document are in force.
-That draft was wrong, and this one records the correction rather than deleting it: a
+So the required checks described as "dropped" in the first draft of this document
+are in force. The strict-up-to-date claim was not: the audit above corrects it. A
 document that describes a state the repository is not in is the exact failure this
 project exists to catch.
 

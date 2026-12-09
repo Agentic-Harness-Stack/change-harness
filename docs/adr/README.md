@@ -46,7 +46,7 @@ license-gated overlay in the same build system.
 | [0018](0018-authorized-test-removals.md) | A test removal is a C0 decision with evidence, not a silent gate failure | Deferred | none | Deferred by ADR 0040; no authorized_removed_ids implementation. |
 | [0019](0019-new-module-gate-registration.md) | Registering a new `src/change_harness/*.py` module in the gate lists | Superseded | none | Superseded by ADR 0036/0040; the static allowlist is authoritative. |
 | [0020](0020-receipt-trust-model.md) | A receipt names the signature it relies on, and never carries one | Accepted | shipped | Accepted by ADR 0040; shipped receipt schema/code. |
-| [0022](0022-do-not-gate-the-ruler.md) | CI on main is required; infrastructure must not masquerade as a verdict | Accepted | none | Accepted; settings change not applied; #672 is the recurrence (ADR 0040). |
+| [0022](0022-do-not-gate-the-ruler.md) | CI on main is required; infrastructure must not masquerade as a verdict | Accepted | none | Accepted; settings change not applied; #672 was closed without applying the control (ADR 0040). |
 | [0023](0023-live-root-placeholder-scope.md) | `ch doctor` rejects unfilled scaffold placeholders across every live root file | Accepted | shipped | Live-root placeholder scope. |
 | [0024](0024-verdict-phase-supply-is-explicit.md) | A phase the gate cannot run must be declared externally satisfied; the verdict never executes it | Accepted | partial | ADR 0040: 0024-rev-1 is its amendment; alias/renumber to 0026; D8.3/D8.4 open. |
 | [0024-rev-1](0024-rev-1-static-supply.md) | `static` is not "already produced by the same job"; the verdict never ran it | Accepted | partial | Amendment to 0024; ADR 0040 requires alias/renumber (0026 free); D8.3/D8.4 open. |
