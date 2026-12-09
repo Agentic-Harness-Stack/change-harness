@@ -42,6 +42,10 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
           .venv/bin/python -m pip install --quiet -e .
+          # Editable installs leave build metadata in the source tree. On a
+          # persistent self-hosted workspace, that top-level directory makes
+          # test_root_policy_tier_characterization treat the tree as dirty.
+          rm -rf change_harness.egg-info src/change_harness.egg-info
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Schema tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
@@ -72,6 +76,10 @@ jobs:
           python3 -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
           .venv/bin/python -m pip install --quiet -e .
+          # Editable installs leave build metadata in the source tree. On a
+          # persistent self-hosted workspace, that top-level directory makes
+          # test_root_policy_tier_characterization treat the tree as dirty.
+          rm -rf change_harness.egg-info src/change_harness.egg-info
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Python version (the one the later steps use)
         run: python3 -c "import sys; print(sys.version)"
