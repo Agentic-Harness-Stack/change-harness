@@ -164,6 +164,12 @@ class GateImportClosureTests(unittest.TestCase):
             (REPO / ".github/workflows/verdict.yml").read_text(encoding="utf-8"),
         )
 
+    def test_unpinned_dev_utilities_are_outside_the_closure(self) -> None:
+        gate = _gate_module()
+        closure = {str(path.relative_to(REPO)) for path in _closure()}
+        for path in gate.GATE_UNPINNED_DEV:
+            self.assertNotIn(path, closure)
+
     def test_every_closure_module_is_pinned(self) -> None:
         pins = set(_gate_module().GATE_SCRIPT_FILES)
         # GATE_SCRIPT_FILES is posix-relative; str(Path.relative_to()) uses the

@@ -418,6 +418,18 @@ class DirectoryDigestTests(unittest.TestCase):
             set(),
         )
 
+    def test_unpinned_dev_entries_are_tracked_scripts_or_tools(self) -> None:
+        pins = set(self.module.GATE_SCRIPT_FILES)
+        allow = set(self.module.GATE_R2_ALLOWLIST)
+        for relative in self.module.GATE_UNPINNED_DEV:
+            with self.subTest(relative=relative):
+                self.assertTrue(
+                    relative.startswith(("scripts/", "tools/")), relative
+                )
+                self.assertTrue((REPO / relative).is_file(), relative)
+                self.assertNotIn(relative, pins)
+                self.assertNotIn(relative, allow)
+
     def test_r2_allowlist_entries_are_tracked_source_not_scripts(self) -> None:
         for relative in self.module.GATE_R2_ALLOWLIST:
             with self.subTest(relative=relative):

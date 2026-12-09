@@ -57,9 +57,11 @@ files, but their edits are still root-approved through the lock:
 - `Makefile`, `pyproject.toml`, lockfiles, `.gitattributes`, and the workflows.
 
 A new executable file is not accepted because a broad `r2` glob matches it. It
-must be added to `GATE_SCRIPT_FILES` or to the explicit
-`GATE_R2_ALLOWLIST`; otherwise `gate-scripts-extra` fails. A new unlisted path
-still falls to `default_risk: C0`.
+must be added to `GATE_SCRIPT_FILES`, to the explicit R2 allowlist, or to
+`GATE_UNPINNED_DEV` (tracked scripts/tools with no admission closure reach);
+the latter is still an explicit review decision, not a glob. Otherwise
+`gate-scripts-extra` fails, and a new unlisted path still falls to
+`default_risk: C0`.
 
 ### 3. Truth documents are R3, not C0
 
