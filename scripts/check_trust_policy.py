@@ -128,6 +128,7 @@ GATE_SCRIPT_FILES = (
     "gate/admission-tests/test_invariants.py",
     "gate/admission-tests/test_r1_guards.py",
     "src/change_harness/verification/admission.py",
+    "src/change_harness/canonical.py",
     "src/change_harness/evidence/artifact.py",
     "src/change_harness/verification/attestation.py",
     "src/change_harness/evidence/dsse.py",
@@ -250,7 +251,6 @@ GATE_SCRIPT_FILES = (
 GATE_R2_ALLOWLIST = (
     "src/change_harness/__main__.py",
     "src/change_harness/admission.py",
-    "src/change_harness/canonical.py",
     "src/change_harness/adoption.py",
     "src/change_harness/artifact.py",
     "src/change_harness/attestation.py",
