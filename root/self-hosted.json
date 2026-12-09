@@ -8,5 +8,5 @@
     "root/*.example.json"
   ],
   "decision": "docs/adr/0007-root-is-per-deployment.md",
-  "onboarding": "docs/operations/consumer-root.md"
+  "onboarding": "docs/operations/start/consumer-root.md"
 }

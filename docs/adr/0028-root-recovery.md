@@ -5,7 +5,7 @@ Date: 2026-12-04
 
 ## Context
 
-Change Harness ships a solo 1-of-1 root. `docs/design/root-ceremony.md` is
+Change Harness ships a solo 1-of-1 root. `docs/operations/root/root-ceremony.md` is
 explicit about the consequence:
 
 ```text
@@ -18,7 +18,7 @@ explicit about the consequence:
 The second and fourth lines together define a state from which a deployment
 cannot escape:
 
-1. Every change under `root/**` is C0 (`docs/design/c0-and-root.md`).
+1. Every change under `root/**` is C0 (`docs/design/authority/c0-and-root.md`).
 2. C0 requires a root approval (ADR 0013), and a root approval must be signed
    by the root key.
 3. Rotation is a C0 change.
@@ -116,7 +116,7 @@ retired, so a recovery cannot silently discard a root that was working.
 ### Why ownership is enough
 
 The threat C0 defends against is an agent changing the rules that govern it
-(`docs/design/c0-and-root.md`: "If an agent can change C0, it can authorize
+(`docs/design/authority/c0-and-root.md`: "If an agent can change C0, it can authorize
 itself"). A recovery pull request is authored by the repository's owner, who
 already holds the ability to change every protection setting, delete the
 branch, and edit `root/**` through the host's own admin bypass. Requiring a
@@ -412,6 +412,6 @@ make it a custodian of every deployment's key material.
 - [ADR 0007: The root of trust belongs to each deployment](0007-root-is-per-deployment.md)
 - [ADR 0013: The C0 approval path](0013-c0-change-approval-path.md)
 - [ADR 0029: Installing a first root on a deployment that never held one](0029-genesis-for-a-deployment-that-never-had-a-root.md)
-- [C0, embedded root, and trusted gate](../design/c0-and-root.md)
-- [Root key ceremony (T0)](../design/root-ceremony.md)
-- [Consumer root onboarding](../operations/consumer-root.md)
+- [C0, embedded root, and trusted gate](../design/authority/c0-and-root.md)
+- [Root key ceremony (T0)](../operations/root/root-ceremony.md)
+- [Consumer root onboarding](../operations/start/consumer-root.md)

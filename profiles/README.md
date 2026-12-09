@@ -20,5 +20,5 @@ external environment (database, broker, certificates, optional adapter) and are
 therefore excluded from the trusted-tests gate and covered by a dedicated job.
 Each entry must name a test that exists; the gate fails closed on an unknown
 entry and on a core set that would become empty. See
-[`docs/design/verification-profile.md`](../docs/design/verification-profile.md#tests-that-need-an-external-environment)
+[`docs/design/verification/verification-profile.md`](../docs/design/verification/verification-profile.md#tests-that-need-an-external-environment)
 for when to use it and what it costs.

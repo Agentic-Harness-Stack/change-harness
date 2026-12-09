@@ -14,7 +14,7 @@
   "examples": null,
   "docs": [
     "tools/README.md",
-    "docs/design/oss-integration-backlog.md"
+    "docs/design/research/oss-integration-backlog.md"
   ],
   "status": "active",
   "notes": "CI secret scan; review evidence only."

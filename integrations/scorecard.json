@@ -13,8 +13,8 @@
   "conformance": "tests/test_scorecard_workflow.py",
   "examples": null,
   "docs": [
-    "docs/design/oss-integration-backlog.md",
-    "docs/design/prior-art.md"
+    "docs/design/research/oss-integration-backlog.md",
+    "docs/design/research/prior-art.md"
   ],
   "status": "phase-0",
   "notes": "Private-repo posture report only; publish_results is false and the SARIF is an artifact. It never decides admission."

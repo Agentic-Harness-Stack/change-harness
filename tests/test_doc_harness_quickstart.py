@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "adopters" / "doc-harness" / "change-harness.yaml"
 OWNERSHIP = ROOT / "examples" / "adopters" / "doc-harness" / "ownership.example.json"
 PROFILE = ROOT / "profiles" / "doc-harness.json"
-QUICKSTART = ROOT / "docs" / "operations" / "doc-harness-quickstart.md"
-CONSUMER_ROOT = ROOT / "docs" / "operations" / "consumer-root.md"
+QUICKSTART = ROOT / "docs" / "operations" / "start" / "doc-harness-quickstart.md"
+CONSUMER_ROOT = ROOT / "docs" / "operations" / "start" / "consumer-root.md"
 
 R0_PHASES = {"static", "docs", "lint", "link", "build"}
 FULL_PHASES = R0_PHASES | {"tests"}
@@ -176,7 +176,7 @@ class DocHarnessQuickstartTests(unittest.TestCase):
         self.assertIn('"errors": [', self.text)
         self.assertIn("blocked: risk R1 exceeds autonomy ceiling R0", self.text)
         self.assertIn(
-            "../design/verification-profile.md#a-complete-consumer-example-with-real-output",
+            "../../design/verification/verification-profile.md#a-complete-consumer-example-with-real-output",
             self.text,
         )
 

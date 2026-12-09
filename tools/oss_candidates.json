@@ -1,7 +1,7 @@
 {
   "schema": "change-harness/oss-candidates/v0.1",
   "updated_at": "2026-12-07",
-  "notes": "Design-level candidate registry. It is not the authoritative upstream pin registry (upstream/pins.yaml) and it never grants authority. Generated from the 2026-12-07 review in docs/reviews/0002-open-source-integration-review.md.",
+  "notes": "Design-level candidate registry. It is not the authoritative upstream pin registry (upstream/pins.yaml) and it never grants authority. Generated from the 2026-12-07 review in docs/reviews/archive/0002-open-source-integration-review.md.",
   "license_policy": {
     "allow": [
       "Apache-2.0",

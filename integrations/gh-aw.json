@@ -14,9 +14,9 @@
   "examples": "examples/gh-aw",
   "docs": [
     "docs/adr/0008-gh-aw-agent-execution-adoption.md",
-    "docs/design/gh-aw-integration.md",
-    "docs/operations/gh-aw-adoption.md",
-    "docs/operations/gh-aw-ecs.md"
+    "docs/design/hosts/gh-aw-integration.md",
+    "docs/operations/pilots/gh-aw-adoption.md",
+    "docs/operations/pilots/gh-aw-ecs.md"
   ],
   "status": "phase-0",
   "notes": "Execution substrate only. gh-aw approvals, merge-pull-request, check-runs, and detection outputs are evidence inputs, never admission authority. A production upstream pin is still pending."

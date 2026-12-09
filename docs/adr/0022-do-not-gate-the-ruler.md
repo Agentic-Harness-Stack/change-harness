@@ -28,7 +28,7 @@ Required checks stay on. A red check on main remains a stop.
 What changes is the *source of noise*, not the gate:
 
 1. **A checkout failure is transport, not a verdict.** The job re-runs; the change is
-   not modified. Recorded in `docs/operations/ecs-runner.md`.
+   not modified. Recorded in `docs/operations/gate/ecs-runner.md`.
 2. **A check that judges a different tree than the one under review must not block
    the change.** `ledger-integrity` now runs the PR's checker as authoritative and
    main's as comparison (#472), and both exit codes are printed.

@@ -96,7 +96,7 @@ class DocsLayoutTests(unittest.TestCase):
     def test_historical_findings_live_in_reviews(self) -> None:
         # The historical RFC 0001 review and the active registry must share one
         # directory, with README.md remaining the only active registry.
-        self.assertTrue((DOCS / "reviews" / "0001-findings.md").is_file())
+        self.assertTrue((DOCS / "reviews" / "archive" / "0001-findings.md").is_file())
         self.assertTrue((DOCS / "reviews" / "README.md").is_file())
 
     def test_canary_and_smoke_notes_live_under_reports(self) -> None:

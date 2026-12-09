@@ -2109,7 +2109,7 @@ def _next_commands(
             f"repository as its target: python {HARNESS_REPO_ROOT / ROOT_SCAFFOLD_SCRIPT} --out .{scaffold_mode_flag} "
             f"(run that command from the change-harness repository, not from here; "
             f"templates: {ROOT_TEMPLATE_DIR / '*.example.*'}, "
-            "docs: docs/operations/consumer-root.md). "
+            "docs: docs/operations/start/consumer-root.md). "
             f"{root_layout} "
             "This scaffold copies placeholders only: no key, trust policy, or signed artifact is produced."
         )

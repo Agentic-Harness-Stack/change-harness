@@ -1,6 +1,6 @@
 # Contributing
 
-Change Harness is in v0.1 public preview. Start with [README.md](README.md) and [docs/operations/install.md](docs/operations/install.md); read `docs/rfc/0001-change-harness.md` and `docs/reviews/0001-findings.md` before proposing changes.
+Change Harness is in v0.1 public preview. Start with [README.md](README.md) and [docs/operations/start/install.md](docs/operations/start/install.md); read `docs/rfc/0001-change-harness.md` and `docs/reviews/archive/0001-findings.md` before proposing changes.
 
 ## Rules
 

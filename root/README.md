@@ -8,7 +8,7 @@ and must not be copied into another project: the private key behind `trusted-*.p
 and `trust-policy.bundle` is not yours, `gates.lock` pins this repository's files, and
 `apps.yaml` names Apps installed on `Agentic-Harness-Stack` repositories. Each
 consuming project runs its own ceremony — see [ADR 0007](../docs/adr/0007-root-is-per-deployment.md)
-and [Consumer root onboarding](../docs/operations/consumer-root.md).
+and [Consumer root onboarding](../docs/operations/start/consumer-root.md).
 
 Only `*.example.*` files are shippable templates, and
 `scripts/init_consumer_root.py --out <your-repo>` copies just those.
@@ -27,4 +27,4 @@ Only `*.example.*` files are shippable templates, and
 - `gates.lock`: pinned gate/schema/public-key digests.
 - `trusted-evidence.pub` / `trusted-permit.pub`: verifier keys.
 - `standing-grants.example.json`: example C0-scoped grant, not a live root artifact.
-- `lightweight-policy.example.json`: template for the lightweight GitHub-hosted layout; a consumer's root-signed `lightweight-policy.json` replaces the split `trust-policy.json` + `gates.lock` — see [Lightweight enforce](../docs/design/lightweight-enforce.md).
+- `lightweight-policy.example.json`: template for the lightweight GitHub-hosted layout; a consumer's root-signed `lightweight-policy.json` replaces the split `trust-policy.json` + `gates.lock` — see [Lightweight enforce](../docs/design/history/lightweight-enforce.md).

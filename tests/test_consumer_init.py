@@ -1239,7 +1239,7 @@ class BootstrapRootPointerTests(unittest.TestCase):
         # scripts/ directory, so the step must say where it is run from.
         self.assertIn("from a change-harness checkout", steps)
         self.assertIn(str(consumer_init.ROOT_TEMPLATE_DIR), steps)
-        self.assertIn("docs/operations/consumer-root.md", steps)
+        self.assertIn("docs/operations/start/consumer-root.md", steps)
 
     def test_next_commands_never_contain_a_consumer_missing_script(self) -> None:
         """Every next_commands entry must run in a tree bootstrap just wrote.

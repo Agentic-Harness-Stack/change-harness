@@ -85,7 +85,7 @@ attendance.
 **Target state.** End users install the Windows portable ZIP or the Linux
 deb/rpm from a release; neither needs Python, pip, or Docker. Developers and CI
 can still use `pipx install change-harness` (Python 3.12+). Install details and
-the artifact matrix are in [install.md](docs/operations/install.md).
+the artifact matrix are in [install.md](docs/operations/start/install.md).
 GitHub.com is the reference deployment; GitLab and Gerrit are supported from
 day one. Current implementation status is tracked in
 [program status](docs/program-status.md).
@@ -134,8 +134,8 @@ Run onboarding from the consumer checkout. The gate's own repository is a
 deployment instance and refuses onboarding. Onboarding scaffolds `root/`, audits
 placeholders, and runs readiness; creating the two GitHub Apps (adjudicator and
 merger) and the offline root ceremony remain explicit operator steps. See
-[the pilot guide](docs/operations/pilot.md) and
-[GitHub App setup](docs/operations/github-app-setup.md).
+[the pilot guide](docs/operations/start/pilot.md) and
+[GitHub App setup](docs/operations/start/github-app-setup.md).
 
 GitLab and Gerrit use the same flow through their native adapters; the permit,
 ledger, and root model are identical.
@@ -238,8 +238,8 @@ check-name spoofing, approve-head/land-tree drift, and permit replay. It does no
 protect against a malicious forge administrator, a compromised root key, or a
 compromised privileged runner. Those are explicit trust boundaries, not silent
 assumptions. See the [RFC](docs/rfc/0001-change-harness.md),
-[C0 and root](docs/design/c0-and-root.md), and
-[permit and ledger semantics](docs/operations/permit-and-ledger.md).
+[C0 and root](docs/design/authority/c0-and-root.md), and
+[permit and ledger semantics](docs/operations/gate/permit-and-ledger.md).
 
 ## Status
 
@@ -279,10 +279,10 @@ tracked in [launch gates](docs/operations/launch-gates.md).
 - [Project status](docs/program-status.md)
 - [Launch gates](docs/operations/launch-gates.md)
 - [RFC 0001: Change Harness](docs/rfc/0001-change-harness.md)
-- [C0, embedded root, and trusted gate](docs/design/c0-and-root.md)
-- [Roles and separation of duties](docs/design/role-contract.md)
-- [Permit and ledger semantics](docs/operations/permit-and-ledger.md)
-- [Prior art and standards adoption](docs/design/prior-art.md)
+- [C0, embedded root, and trusted gate](docs/design/authority/c0-and-root.md)
+- [Roles and separation of duties](docs/design/admission/role-contract.md)
+- [Permit and ledger semantics](docs/operations/gate/permit-and-ledger.md)
+- [Prior art and standards adoption](docs/design/research/prior-art.md)
 - [Review findings](docs/reviews/README.md)
 - [Known gaps](docs/operations/known-gaps.md)
 - [Glossary](docs/glossary.md)

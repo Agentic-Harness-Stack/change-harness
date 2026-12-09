@@ -19,7 +19,7 @@ scan found no key exporting that public key. ADR 0028:260 names this state
 ADR 0028:206 then names the way out — "**re-establish the root**" — and records
 the earlier period as unprovable rather than clean. It does not say what
 approval that operation takes. Every change under `root/**` is C0
-(`docs/design/c0-and-root.md`), C0 requires a root approval (ADR 0013), and the
+(`docs/design/authority/c0-and-root.md`), C0 requires a root approval (ADR 0013), and the
 only key that could sign one does not exist. So the sentence "re-establish the
 root" describes an operation the same ADR's rules forbid.
 
@@ -225,7 +225,7 @@ signed). Collapsing it into either makes the other's evidence rules wrong for
 it.
 
 **(c) A standing grant.** Rejected, and not for the reason it usually is. A
-standing grant is root-signed (`docs/design/c0-standing-grants.md:9`,
+standing grant is root-signed (`docs/design/admission/c0-standing-grants.md:9`,
 `:11-20`), so for a keyless deployment it is unreachable. More importantly, even
 if a repository had such a grant from an earlier root, admitting an
 unreferenced root swap through it would let the grant outlive its signer —
@@ -363,9 +363,9 @@ be appended, never removed or edited. The classifier enforces both directions:
 
 - a change that removes or rewrites an existing entry is `tampering`. The
  guard is new work, not an existing mechanism: the reading of both sides of
- the diff that ADR 0028:200-205 and `docs/design/root-establishment.md:16-20`
+ the diff that ADR 0028:200-205 and `docs/design/history/root-establishment.md:16-20`
  argue for is what makes a removal visible at all, and
- `docs/design/root-lifecycle.md:285` claims a deletion test at
+ `docs/design/history/root-lifecycle.md:285` claims a deletion test at
  `root_establishment.py:341-352`. The line number has drifted - those
  lines are `classify`'s docstring - but the guard does exist:
  `tests/test_root_establishment.py:625`
@@ -378,7 +378,7 @@ be appended, never removed or edited. The classifier enforces both directions:
 - a deployment with a non-empty `root-surrenders.json` in its **base** tree
  cannot take `ROOT_NEVER_HELD` again. This is the same "genesis is over once
  the pin exists" property ADR 0028:245 asserts for genesis and
- `docs/design/root-establishment.md:295` states for genesis ("It does not
+ `docs/design/history/root-establishment.md:295` states for genesis ("It does not
  make genesis repeatable"), made explicit for this path.
 
 **2. The classification is a function of base history, which only moves
@@ -565,8 +565,8 @@ pins match" is not read as "nobody touched the verifier".
 - [ADR 0007: The root of trust belongs to each deployment](0007-root-is-per-deployment.md)
 - [ADR 0013: The C0 approval path](0013-c0-change-approval-path.md)
 - [ADR 0028: A deployment whose root key is unavailable can recover its root](0028-root-recovery.md)
-- [C0, embedded root, and trusted gate](../design/c0-and-root.md)
-- [Design: how a root becomes trusted](../design/root-establishment.md)
-- [Design: root identity lifecycle state machine](../design/root-lifecycle.md)
-- [Design: retirement of a root without its key](../design/retirement-without-key.md)
-- [C0 standing grants and reviewer quorum](../design/c0-standing-grants.md)
+- [C0, embedded root, and trusted gate](../design/authority/c0-and-root.md)
+- [Design: how a root becomes trusted](../design/history/root-establishment.md)
+- [Design: root identity lifecycle state machine](../design/history/root-lifecycle.md)
+- [Design: retirement of a root without its key](../design/history/retirement-without-key.md)
+- [C0 standing grants and reviewer quorum](../design/admission/c0-standing-grants.md)

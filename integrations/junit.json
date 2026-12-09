@@ -13,8 +13,8 @@
   "conformance": "tests/test_junit.py",
   "examples": null,
   "docs": [
-    "docs/design/runtime-contract.md",
-    "docs/design/verification-profile.md"
+    "docs/design/architecture/runtime-contract.md",
+    "docs/design/verification/verification-profile.md"
   ],
   "status": "active",
   "notes": "JUnit XML is the test-evidence baseline. The upstream project is a format reference; no runtime dependency is vendored."

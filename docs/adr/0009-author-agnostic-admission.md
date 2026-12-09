@@ -45,7 +45,7 @@ Reviewer independence does not need the author. It needs reviewers who can form 
 
 ## References
 
-- `docs/design/role-contract.md`
+- `docs/design/admission/role-contract.md`
 - `docs/adr/0002-agent-native-authority.md`
 - `docs/adr/0005-human-minimal-operating-policy.md`
 - `docs/rfc/0001-change-harness.md`

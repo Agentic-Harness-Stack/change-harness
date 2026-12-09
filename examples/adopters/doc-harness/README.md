@@ -2,7 +2,7 @@
 
 Status: example only. Not a gate contract and not a supported install path.
 For the executable path, use the
-[doc-harness quickstart](../../../docs/operations/doc-harness-quickstart.md).
+[doc-harness quickstart](../../../docs/operations/start/doc-harness-quickstart.md).
 
 This directory shows the smallest Change Harness configuration a documentation
 project can start from. It deliberately contains no gate policy. Change Harness
@@ -73,7 +73,7 @@ Change Harness gate policy, not to a doc-harness overlay.
 
 The five commands and the `root: reference` (same-deployment pilot) versus
 `root: own` (production) choice are in the
-[quickstart](../../../docs/operations/doc-harness-quickstart.md).
+[quickstart](../../../docs/operations/start/doc-harness-quickstart.md).
 
 ## Why doc-harness does not own gate rules
 
@@ -96,7 +96,7 @@ when the deployment's cadence explicitly requires them. They are absent from the
 shipped `verify` and `merge` cadences. If a project needs a benchmark in its
 merge cadence, use an ECS self-hosted runner: it is untrusted compute, must stay
 non-root, ephemeral, keyless, and must never run privileged merge or verify jobs.
-See [`docs/operations/ecs-runner.md`](../../../docs/operations/ecs-runner.md).
+See [`docs/operations/gate/ecs-runner.md`](../../../docs/operations/gate/ecs-runner.md).
 
 ## Validation
 

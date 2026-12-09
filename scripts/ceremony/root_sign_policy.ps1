@@ -31,7 +31,7 @@ function ConvertFrom-SecureStringPlain([Security.SecureString]$Value) {
 
 if (-not (Test-Path -LiteralPath $RootKey)) { throw "Root key not found: $RootKey (pass -RootKey)" }
 if (-not (Test-Path -LiteralPath $Policy)) {
-    throw "Trust policy not found: $Policy (create it from root/trust-policy.example.json, see docs/operations/consumer-root.md step 6)"
+    throw "Trust policy not found: $Policy (create it from root/trust-policy.example.json, see docs/operations/start/consumer-root.md step 6)"
 }
 if (-not (Test-Path -LiteralPath $RootPub)) { throw "Trustee public key not found: $RootPub (pass -RootPub)" }
 if (-not (Get-Command $Cosign -ErrorAction SilentlyContinue)) {

@@ -14,8 +14,8 @@
   "examples": null,
   "docs": [
     "policies/parity/README.md",
-    "docs/design/oss-integration-backlog.md",
-    "docs/design/prior-art.md"
+    "docs/design/research/oss-integration-backlog.md",
+    "docs/design/research/prior-art.md"
   ],
   "status": "phase-0",
   "notes": "Shadow parity only. The Python classifier remains the admission authority; OPA is not in the trusted decision path yet."

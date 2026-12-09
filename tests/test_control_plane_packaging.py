@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parents[1]
 DOCKERFILE = REPO / "deploy" / "control-plane" / "Dockerfile"
 DEPLOY_INDEX = REPO / "deploy" / "README.md"
 DEPLOY_README = REPO / "deploy" / "control-plane" / "README.md"
-INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
+INSTALL_DOC = REPO / "docs" / "operations" / "start" / "install.md"
 OPERATIONS_INDEX = REPO / "docs" / "operations" / "README.md"
 CONTAINER_WORKFLOW = REPO / ".github" / "workflows" / "container-smoke.yml"
 RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
@@ -221,7 +221,7 @@ class DocumentationTests(unittest.TestCase):
         # Appended after the existing structure, not inserted into it.
         self.assertGreater(text.index(heading), text.index("## Troubleshooting"))
 
-        link = "../../deploy/control-plane/README.md"
+        link = "../../../deploy/control-plane/README.md"
         self.assertIn(link, text)
         self.assertTrue((INSTALL_DOC.parent / link).resolve().is_file())
         self.assertIn("make control-plane-image", text)
@@ -241,7 +241,7 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("container-smoke.yml", text)
         self.assertIn("/healthz", text)
 
-        link = "../../docs/operations/install.md"
+        link = "../../docs/operations/start/install.md"
         self.assertIn(link, text)
         self.assertTrue((DEPLOY_README.parent / link).resolve().is_file())
 

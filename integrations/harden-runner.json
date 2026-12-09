@@ -14,7 +14,7 @@
   "examples": null,
   "docs": [
     "tools/README.md",
-    "docs/design/oss-integration-backlog.md"
+    "docs/design/research/oss-integration-backlog.md"
   ],
   "status": "retired",
   "notes": "Deferred/retired: the org Actions allowlist caused ci startup_failure for step-security/harden-runner. The pin/manifest are retained as preparation, but the action is not wired in CI."

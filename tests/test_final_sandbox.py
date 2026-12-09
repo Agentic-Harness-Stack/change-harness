@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parents[1]
 FINAL_TOOL = REPO / "tools" / "final_sandbox.py"
 BASE_TOOL = REPO / "tools" / "base_ref_sandbox.py"
 GITLAB_TOOL = REPO / "tools" / "gitlab_sandbox.py"
-DOC = REPO / "docs" / "operations" / "final-sandbox.md"
+DOC = REPO / "docs" / "operations" / "pilots" / "final-sandbox.md"
 SECRET_MARKERS = (
     "-----BEGIN",
     "PRIVATE KEY",

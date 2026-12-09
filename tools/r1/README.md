@@ -3,7 +3,7 @@
 **R1 is a risk class**: tests-only changes may be admitted with one registered
 reviewer plus hidden/verification evidence. It is not "release 1" or "round 1".
 The full narrative is in
-[`docs/operations/r1-root-agent.md`](../../docs/operations/r1-root-agent.md).
+[`docs/operations/r1/r1-root-agent.md`](../../docs/operations/r1/r1-root-agent.md).
 
 These tools build and prove the R1 root path without production keys:
 

@@ -113,10 +113,10 @@ PYTHONPATH=src .venv/bin/python -m unittest tests.test_final_state_e2e -q
 
 ## Relationship to the other local evidence
 
-The [final sandbox](final-sandbox.md) combines already-built base-ref and
-GitLab reports. The [base-ref sandbox](base-ref-sandbox.md) defines the local
-overlay behavior used by this harness. The [private GitLab runbook](gitlab-self-hosted.md)
-and the [PPTForge pilot](pptforge-pilot.md) define the live paths this harness
+The [final sandbox](pilots/final-sandbox.md) combines already-built base-ref and
+GitLab reports. The [base-ref sandbox](pilots/base-ref-sandbox.md) defines the local
+overlay behavior used by this harness. The [private GitLab runbook](providers/gitlab-self-hosted.md)
+and the [PPTForge pilot](pilots/pptforge-pilot.md) define the live paths this harness
 does not replace.
 
 Keep the passing report with the activation evidence, but do not treat it as a

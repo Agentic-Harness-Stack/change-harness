@@ -1,6 +1,6 @@
 """Machine-check the polyglot repository layout contract (issue #323).
 
-`docs/design/repository-layout.md` declares one contract row per top-level
+`docs/design/architecture/repository-layout.md` declares one contract row per top-level
 directory and an index row per CI workflow. Without a guard, both tables drift
 the moment a directory or workflow is added. These tests make the document a
 live contract instead of prose:
@@ -32,7 +32,7 @@ import unittest.mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-LAYOUT = REPO / "docs" / "design" / "repository-layout.md"
+LAYOUT = REPO / "docs" / "design" / "architecture" / "repository-layout.md"
 WORKFLOWS = REPO / ".github" / "workflows"
 NODE_GATE = REPO / "gate" / "github"
 
