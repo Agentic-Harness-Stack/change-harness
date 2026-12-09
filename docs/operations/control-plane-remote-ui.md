@@ -77,6 +77,15 @@ ch server --host 0.0.0.0 --port 8765
 OAuth or store paths. A missing OAuth/tenant/store setting fails closed at
 startup with a fixed message and does not echo values or paths.
 
+## Forge and tenancy scope
+
+The Remote UI login and tenant binding are GitHub-only today. GitLab and Gerrit
+deployments still use the CLI, webhook routes, and status publication, but have
+no UI login. One deployment is one tenant binding; there is no multi-tenant
+authorization, cross-tenant admin view, or per-forge login adapter. Adding a
+second forge means adding its OAuth/login adapter and tenant tests before
+claiming UI support.
+
 ## Single-instance boundary
 
 The SQLite store is a single-writer read model. OAuth state and sessions are
