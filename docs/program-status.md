@@ -3,7 +3,7 @@
 > Final-state target: ADR 0041-0044. Current implementation remains the v0.1
 > R0-only preview; percentages are not a live-enforcement claim.
 
-Last updated against `d2e2785` with `2944` tests.
+Last updated against `0c58bbb` with `4434` tests.
 
 ## North star
 
@@ -64,10 +64,32 @@ Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 6. Layer/packaging/README restructure (D-12); custody outside this account (D-13).
 7. Adopt profiles in zeren/doc-harness with their own roots and run a real R0 merge.
 
+## Closed by decision
+
+These were reviewed on 2026-12-09 and are intentionally not tracked as open
+issues; the decision is recorded here so closing them does not erase the
+evidence.
+
+- **#317 — scripts/ packaging.** Real structural debt, but ADR 0039 keeps
+  `scripts/` and `tools/` flat for v0.1. The original size headline is now
+  inverted; revisit after v0.1 if packaging causes concrete pain.
+- **#321 — line-count hotspot program.** The `<80 lines / CC<15` acceptance
+  was a self-imposed heuristic, not a repository rule, CI gate, or ADR. Use
+  characterization, import-SCC, closure and pin guardrails instead; do
+  behaviour-preserving splits only when touching a function for a real change.
+- **#659 — live R1 canary.** Tracked externally as D-02: it needs an operator,
+  a root-signed registry and per-agent keys; ADR 0037 records that this
+  reference repository has no root private key.
+- **#665 — org brand home.** An organization-level branding task, not a
+  change-harness gate or code dependency.
+- **#324 / #1 — trackers.** The cleanup tracker and v0.1 roadmap are superseded
+  by this document and `docs/roadmap.md`; concrete remaining work belongs in
+  bounded issues.
+
 ## Evidence
 
-- Main: `d2e2785` plus this change.
-- Tests: 2944 (`python -m unittest discover -s tests`), on Python 3.12 and 3.11 in CI; CI also installs the package, checks the ledger chain with git anchors, and rehearses the R1 ceremony with the pinned cosign.
+- Main: `0c58bbb`.
+- Tests: 4434 (`python -m unittest discover -s tests`), on Python 3.12 and 3.11 in CI; CI also installs the package, checks the ledger chain with git anchors, and rehearses the R1 ceremony with the pinned cosign.
 - Gate self-check: `check_trust_policy.py --root-dir .` reports `ok: true`.
 - No L5 claim; the ceiling is still R0-only containment with executable R1+ primitives.
 
