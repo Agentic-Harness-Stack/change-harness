@@ -662,7 +662,7 @@ class GitLabWebhookTests(unittest.TestCase):
 class GitLabAdapterTemplateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        templates = ROOT / "adapters" / "gitlab"
+        templates = ROOT / "templates" / "hosts" / "gitlab"
         cls.template = (templates / "gitlab-ci.yml").read_text(
             encoding="utf-8"
         )

@@ -10,8 +10,8 @@ skeleton.
 - `control_plane.hosts.gitlab` - verify `X-Gitlab-Token`, parse `merge_request`
   `open`/`update` webhooks, build the `change-harness/verdict` commit-status
   request with `target_url`. The private GitLab template and operations guide
-  are [adapters/gitlab](../../adapters/gitlab/README.md) and
-  [docs/operations/providers/gitlab-self-hosted.md](../../docs/operations/providers/gitlab-self-hosted.md).
+  are [templates/hosts/gitlab](../../templates/hosts/gitlab/README.md) and
+  [docs/operations/gitlab-self-hosted.md](../../docs/operations/gitlab-self-hosted.md).
 - `control_plane.hosts.gerrit` - parse `patchset-created` stream-event or hook
   data, build a `Verified` review-label request. Authenticity is the caller's
   responsibility (see below).
@@ -224,7 +224,7 @@ The package still stops before a live control plane:
 - No live GitHub/GitLab/Gerrit round-trip tests. The JWT/token exchange, check
   creation/update, commit status, and Gerrit review paths are exercised with
   injected signers, transports, and host clients only.
-- No live private GitLab deployment. The `adapters/gitlab` CI template is not
+- No live private GitLab deployment. The `templates/hosts/gitlab` CI template is not
   active configuration, MWPS/merge train is not exercised, base-owned MR CI
   configuration is not enforceably pinned by the template alone, and GitLab
   does not document the `action_required` commit-status state used for an

@@ -40,7 +40,7 @@ VALID_FROM = "2099-01-01T00:00:00Z"
 VALID_UNTIL = "2100-01-01T00:00:00Z"
 SCOPES = [
     {
-        "paths": ["docs/design/**", "adapters/**"],
+        "paths": ["docs/design/**", "templates/hosts/**"],
         "risk": "R1",
         "required_seats": SEATS[:2],
     }

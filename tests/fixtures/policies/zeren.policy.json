@@ -54,7 +54,7 @@
     "docs/09-appendix/**"
   ],
   "r1": [
-    "zeren/adapters/**",
+    "zeren/templates/hosts/**",
     "zeren/api/**",
     "examples/**",
     "tests/**"

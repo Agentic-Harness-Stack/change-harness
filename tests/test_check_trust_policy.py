@@ -485,7 +485,7 @@ class RecursiveGateDiscoveryTests(unittest.TestCase):
             "src/change_harness/domain/model.py",
             "src/change_harness/ports/api.py",
             "src/change_harness/application/use_case.py",
-            "src/change_harness/adapters/github.py",
+            "src/change_harness/templates/hosts/github.py",
             "src/change_harness/cli/main.py",
             "gate/github/check.mjs",
             "gate/github/package.json",

@@ -13,8 +13,8 @@ Scope: the GitHub path for PPTForge, with the repository's existing
 wired through the caller, and the `change-harness/verdict` check as the merge
 authority. `render-preview` stays advisory and is never a required check. The
 hidden suite stays disabled. The trust model is in
-[Host Adapters and Control Plane](../../design/hosts/host-adapters.md) and
-[`adapters/github/README.md`](../../../adapters/github/README.md).
+[Host Adapters and Control Plane](../design/host-adapters.md) and
+[`templates/hosts/github/README.md`](../../templates/hosts/github/README.md).
 
 ## Preconditions
 
@@ -56,8 +56,8 @@ substitute a trial or advisory rollout.
   the base-ref workflow, the caller, or an agent context.
 
 The example inputs are
-[`examples/pptforge/change-harness.yaml`](../../../examples/pptforge/change-harness.yaml)
-and [`examples/pptforge/profiles/r3.json`](../../../examples/pptforge/profiles/r3.json).
+[`examples/pptforge/change-harness.yaml`](../../examples/pptforge/change-harness.yaml)
+and [`examples/pptforge/profiles/r3.json`](../../examples/pptforge/profiles/r3.json).
 They are copyable final-state templates, not live configuration. They show the
 R3 enforce policy, the base-ref provider, the preserved quality matrix,
 `render-preview` as advisory, and `hidden_suite: disabled`. The profile is a
@@ -72,7 +72,7 @@ that would be a different, unsupported policy.
 
 ### 1. Publish the harness workflow commit
 
-- [ ] Copy `adapters/github/base-ref.yml` to the harness repository's
+- [ ] Copy `templates/hosts/github/base-ref.yml` to the harness repository's
       `.github/workflows/base-ref.yml` in a separate reviewed change. This is a
       workflow change: it alters the workflow digest and needs the corresponding
       root-owned pin update in the same change.
@@ -82,7 +82,7 @@ that would be a different, unsupported policy.
 
 ### 2. Pin the PPTForge caller
 
-- [ ] Copy `adapters/github/pptforge-caller.yml` to PPTForge's
+- [ ] Copy `templates/hosts/github/pptforge-caller.yml` to PPTForge's
       `.github/workflows/base-ref.yml`.
 - [ ] Replace the forty-zero placeholder with the audited full harness commit
       SHA. Do not use `@main`, a tag, or a short SHA.
@@ -284,7 +284,7 @@ local only.
 This page documents the plan only. Still required before any live claim:
 
 - the harness-owned `.github/workflows/base-ref.yml` does not exist at this
-  HEAD; the file in `adapters/github/` is a template;
+  HEAD; the file in `templates/hosts/github/` is a template;
 - the PPTForge caller still carries the placeholder SHA and is not in PPTForge;
 - the per-deployment adjudicator and merger Apps are not installed or
   authorized for PPTForge;
@@ -301,7 +301,7 @@ Until those steps are complete and evidenced, the pilot is **not live**.
 
 ## Kit generator (dry run)
 
-[`tools/pptforge_kit.py`](../../../tools/pptforge_kit.py) generates the unsigned
+[`tools/pptforge_kit.py`](../../tools/pptforge_kit.py) generates the unsigned
 PPTForge final-state candidate root kit from deployment inputs. It is a
 `ch`-independent CLI: it does not require the installed `ch` entry point, makes
 no network call, reads no private key, signs nothing, and never claims the root
@@ -382,7 +382,7 @@ callback and webhook endpoints are not known in the kit. Webhook delivery is
 inactive. Replace the placeholders only in the human registration flow and
 record the resulting App IDs and installation IDs in the activation plan; never
 put a secret or private key in the manifest, this repository, or an agent
-context. See [Creating the adjudicator and merger GitHub Apps](../start/github-app-setup.md)
+context. See [Creating the adjudicator and merger GitHub Apps](github-app-setup.md)
 and the [manifest parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
 
 The generator fails closed unless all three reviewer specs are present and
@@ -392,7 +392,7 @@ protected-path grants, `hidden-tests` verification, placeholders such as
 `REPLACE_WITH_`, secret-looking values, private-key material, credential-bearing
 or wildcard App manifests, and any adjudicator/merger permission overlap that
 would let one identity both decide and merge. The tests are in
-[`tests/test_pptforge_kit.py`](../../../tests/test_pptforge_kit.py).
+[`tests/test_pptforge_kit.py`](../../tests/test_pptforge_kit.py).
 
 Writing candidates does not activate anything. The deployment still needs the
 reviewed root, the installed per-deployment adjudicator and merger Apps, the
@@ -404,7 +404,7 @@ generator itself edits no pin or policy file.
 
 ## Config activation (dry run)
 
-[`tools/pptforge_activate.py`](../../../tools/pptforge_activate.py) builds on the
+[`tools/pptforge_activate.py`](../../tools/pptforge_activate.py) builds on the
 kit generator and produces the consumer configuration pair for the same kit
 plan. It validates the derived `change-harness.yaml` and `profiles/r3.json`
 with the existing `change_harness.consumer_config` and
@@ -580,4 +580,4 @@ Writing the candidates is not activation. Promote them only through a reviewed
 change that renames them to `change-harness.yaml` and `profiles/r3.json`, then
 complete the remaining root, App, ruleset, and first live R3 steps above. The
 tests are in
-[`tests/test_pptforge_activate.py`](../../../tests/test_pptforge_activate.py).
+[`tests/test_pptforge_activate.py`](../../tests/test_pptforge_activate.py).

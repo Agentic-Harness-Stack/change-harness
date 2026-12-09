@@ -311,7 +311,7 @@ class StandingGrantSchemaTests(unittest.TestCase):
             "grant_id": "test",
             "valid_from": "2026-11-23T00:00:00Z",
             "valid_until": "2027-02-28T00:00:00Z",
-            "scopes": [{"paths": ["docs/design/**", "adapters/**"]}],
+            "scopes": [{"paths": ["docs/design/**", "templates/hosts/**"]}],
             "forbidden_paths": ["root/**", ".github/**", "scripts/**"],
             "signature": "detached",
             "required_seats": ["qianwen", "workbuddy"],

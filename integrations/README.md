@@ -6,7 +6,7 @@ docs are visible from one place. Manifests never grant admission authority.
 
 | Surface | Home |
 |---|---|
-| Our adapter to the external project | `src/change_harness/` now; `src/change_harness/adapters/<name>/` after ADR 0001 extraction |
+| Our adapter to the external project | `src/change_harness/` now; `src/change_harness/hosts/<name>/` after ADR 0001 extraction |
 | Upstream pin, license, provenance | `upstream/pins.yaml` |
 | Contract and conformance fixtures | `spec/integrations/<name>/` |
 | Developer/operator helpers | `tools/<name>/` (never gate code) |

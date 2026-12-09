@@ -164,8 +164,8 @@ Cost and token ownership stay explicit:
 
 Templates are provided as starting points, not active workflows:
 
-- `adapters/reviewers/github-reviewer.yml`
-- `adapters/reviewers/gitlab-reviewer.yml`
+- `templates/hosts/reviewers/github-reviewer.yml`
+- `templates/hosts/reviewers/gitlab-reviewer.yml`
 
 Copy one into the consumer repository's CI configuration, replace the
 placeholders, and keep the key/password in a protected environment. The

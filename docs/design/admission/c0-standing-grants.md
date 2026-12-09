@@ -20,7 +20,7 @@ issued_by: root-2026-01
 valid_from: 2026-11-23
 valid_until: 2027-02-28
 scopes:
-  - paths: ["adapters/**", "docs/design/**"]
+  - paths: ["templates/hosts/**", "docs/design/**"]
     risk: C0-scoped
     required_seats:
       - qianwen

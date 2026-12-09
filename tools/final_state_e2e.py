@@ -1051,7 +1051,7 @@ def _fake_grant() -> dict[str, Any]:
         "valid_until": GRANT_VALID_UNTIL,
         "scopes": [
             {
-                "paths": ["docs/**", "adapters/**"],
+                "paths": ["docs/**", "templates/hosts/**"],
                 "risk": "R1",
                 "required_seats": list(SEATS[:2]),
             }

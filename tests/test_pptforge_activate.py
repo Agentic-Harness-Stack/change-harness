@@ -88,7 +88,7 @@ def make_grant() -> dict[str, Any]:
         "valid_until": VALID_UNTIL,
         "scopes": [
             {
-                "paths": ["docs/**", "adapters/**"],
+                "paths": ["docs/**", "templates/hosts/**"],
                 "risk": "R1",
                 "required_seats": list(SEATS[:2]),
             }

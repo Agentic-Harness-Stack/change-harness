@@ -49,7 +49,7 @@ def grant_kwargs(**overrides: Any) -> dict[str, Any]:
         "grant_id": "example-docs-adapters",
         "scopes": [
             {
-                "paths": ["docs/design/**", "adapters/**"],
+                "paths": ["docs/design/**", "templates/hosts/**"],
                 "risk": "R1",
                 "required_seats": SEATS[:2],
             }
@@ -345,7 +345,7 @@ class StandingGrantCandidateTests(unittest.TestCase):
         self.assertNotIn("signature", document)
         self.assertNotIn("issued_by", document)
         self.assertEqual(document["required_seats"], SEATS)
-        self.assertEqual(document["scopes"][0]["paths"], ["docs/design/**", "adapters/**"])
+        self.assertEqual(document["scopes"][0]["paths"], ["docs/design/**", "templates/hosts/**"])
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "standing-grants.json"

@@ -19,7 +19,7 @@ services/control-plane
   webhook verification / host adapters / status payloads / auth+tenant+credentials / future remote UI
   hosts/github.py, hosts/gitlab.py, hosts/gerrit.py
 
-adapters/
+templates/hosts/
   host-specific templates (GitHub base-ref reusable workflow/caller)
 ```
 
@@ -51,8 +51,8 @@ default execution path is host CI, not a duplicate control-plane test run:
    before publishing the verdict. The control plane never creates a green
    verdict from an injected decision (ADR 0042/0043/0044).
 
-The template for this is `adapters/github/base-ref.yml`; the PPTForge caller is
-`adapters/github/pptforge-caller.yml`. Both are templates until copied to an
+The template for this is `templates/hosts/github/base-ref.yml`; the PPTForge caller is
+`templates/hosts/github/pptforge-caller.yml`. Both are templates until copied to an
 active workflow and pinned to an audited SHA.
 
 ## Remote UI and local root helper

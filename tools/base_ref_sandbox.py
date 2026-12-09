@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Offline base-ref sandbox harness for a local base/head fixture.
 
-The harness reproduces the trust shape of ``adapters/github/base-ref.yml`` on
+The harness reproduces the trust shape of ``templates/hosts/github/base-ref.yml`` on
 local directories or local commit SHAs: it copies the head tree into a temporary
 workspace, overlays the trusted base-owned tests and test configuration, runs
 the trusted test command there, and records digests plus an evidence-bound

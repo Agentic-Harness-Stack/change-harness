@@ -35,7 +35,7 @@ At `origin/main` around `6ad3e74`, the tracked tree has 18 contract rows plus
 the `.regal` tool config:
 
 ```text
-.github/  adapters/  deploy/  docs/  establishments/  examples/  gate/
+.github/  templates/hosts/  deploy/  docs/  establishments/  examples/  gate/
 integrations/  policies/  profiles/  root/  scripts/  services/  spec/
 src/  tests/  tools/  upstream/
 ```
@@ -57,13 +57,13 @@ Relevant facts:
   credentials, tenant, service, and audit modules exist, but there is no
   multi-tenant routing, persistence, remote UI, HA, or host mutation from the
   routes, and no dedicated CI/Docker build.
-- At this snapshot, `services/control-plane` 18 files, `adapters/github` 3
+- At this snapshot, `services/control-plane` 18 files, `templates/hosts/github` 3
   files, and `tools/` 28 Python files were pinned in `GATE_SCRIPT_FILES` (about
   154 entries). Since #696 the current split is different: `GATE_SCRIPT_FILES`
   has 113 entries, 11 `tools/` files are pinned, and 18 `tools/` files are in
   `GATE_UNPINNED_DEV`. Moving a pinned entry still changes `root/gates.lock`
   and is C0 by composition (ADR 0036).
-- `adapters/github/base-ref.yml` and `pptforge-caller.yml` are pinned consumer
+- `templates/hosts/github/base-ref.yml` and `pptforge-caller.yml` are pinned consumer
   templates; they are not active workflows.
 - `tests/` has no `__init__.py`; `unittest discover -s tests` will run zero
   tests from new subdirectories unless one is added. 182 sites compute
@@ -100,7 +100,7 @@ Relevant facts:
 4. **Top-level count is a result, not a KPI.** The service is now a real
    skeleton; deleting it is a product decision, not directory cleanup. Do not
    move pinned files merely to reduce the count.
-5. **`adapters/`, `tools/`, and `scripts/` stay for v0.1.** They are pinned
+5. **`templates/hosts/`, `tools/`, and `scripts/` stay for v0.1.** They are pinned
    consumer/gate surfaces; their moves are v0.2 work with path/package
    preconditions. `tools/` is not dev-only today: nine tools are invoked by
    workflows.
@@ -119,7 +119,7 @@ This is the destination once the phases land; it is not a forced top-level
 count:
 
 ```text
-.github/  adapters/  deploy/{control-plane,systemd}/  docs/  establishments/
+.github/  templates/hosts/  deploy/{control-plane,systemd}/  docs/  establishments/
 examples/  gate/  integrations/  policies/  profiles/  root/  scripts/
 services/control-plane/  spec/  src/  tests/  tools/  upstream/
 ```
@@ -135,7 +135,7 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
   target for that package. One `ch`/server image may contain both the CLI and
   the server, but they run as separate processes. One
   version/release/SBOM/manifest/chart covers core + service.
-- `adapters/` stays pinned consumer templates or moves to
+- `templates/hosts/` stays pinned consumer templates or moves to
   `gate/github/templates/` with pins; it does not move to unpinned `examples/`.
 - `tools/` is either removed or explicitly the pinned dev/gate tree; production
   gate code lives in `gate/` or `src/`.
@@ -160,7 +160,7 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
   dev/gate-adjacent tree with nine workflow-invoked tools. The Pinned column is
   right; the role text for `tools/` should say new production gate code belongs
   in `gate/`/`src/`, not that the current tree contains none.
-- Keep `adapters/` top-level for v0.1; it is pinned and consumer-facing.
+- Keep `templates/hosts/` top-level for v0.1; it is pinned and consumer-facing.
 - Do not move `root/`, `spec/`, `gate/`, `policies/`, `profiles/`, or the docs
   truth files.
 
@@ -283,7 +283,7 @@ plane as a **three-layer boundary**, not "library vs service":
   second service repository.
 - The gate never imports any of it.
 
-Other corrections retained from the review: `services/`, `adapters/`, and
+Other corrections retained from the review: `services/`, `templates/hosts/`, and
 `tools/` are already pinned; test subdirectories discover zero tests without
 `__init__.py`; installed `parents[2]`/`data-files`/`_scripts_dir` paths break
 silently; a docs-only target is self-certifying, so a real target must be C0

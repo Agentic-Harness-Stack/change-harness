@@ -127,7 +127,7 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/src/control_plane/app.py",
     "services/control-plane/pyproject.toml",
     "services/control-plane/README.md",
-    "adapters/github/README.md",
+    "templates/hosts/github/README.md",
     "services/control-plane/src/control_plane/hosts/webhook.py",
     "services/control-plane/src/control_plane/hosts/gitlab.py",
     "services/control-plane/src/control_plane/hosts/github.py",
@@ -135,10 +135,10 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/src/control_plane/hosts/__init__.py",
     "services/control-plane/src/control_plane/__init__.py",
     "services/control-plane/src/control_plane/__main__.py",
-    "adapters/github/pptforge-caller.yml",
-    "adapters/github/base-ref.yml",
-    "adapters/gitlab/gitlab-ci.yml",
-    "adapters/gitlab/README.md",
+    "templates/hosts/github/pptforge-caller.yml",
+    "templates/hosts/github/base-ref.yml",
+    "templates/hosts/gitlab/gitlab-ci.yml",
+    "templates/hosts/gitlab/README.md",
     "src/change_harness/root_custody.py",
     "src/change_harness/publisher.py",
     "src/change_harness/trust_policy.py",
@@ -185,8 +185,8 @@ GATE_SCRIPT_FILES = (
     "tools/check_trust_policy.py",
     "tools/gate_digest.py",
     "src/change_harness/reviewer_onboarding.py",
-    "adapters/reviewers/gitlab-reviewer.yml",
-    "adapters/reviewers/github-reviewer.yml",
+    "templates/hosts/reviewers/gitlab-reviewer.yml",
+    "templates/hosts/reviewers/github-reviewer.yml",
 )
 
 # Ordinary product modules under `src/change_harness/` that are tracked source
@@ -380,7 +380,7 @@ GATE_SCRIPT_PATTERNS = (
     "gate/*",
     "gate/**/*",
     "services/**/*",
-    "adapters/**/*",
+    "templates/**/*",
     # Policy material is a pin set, not a broad R2 tier. A new policy file must
     # be pinned in GATE_SCRIPT_FILES or explicitly allowlisted; otherwise it
     # would change the classifier without moving root/gates.lock.
