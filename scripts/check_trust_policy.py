@@ -134,6 +134,7 @@ GATE_SCRIPT_FILES = (
     "adapters/gitlab/gitlab-ci.yml",
     "adapters/gitlab/README.md",
     "src/change_harness/root_custody.py",
+    "src/change_harness/publisher.py",
     # Every Python tool under tools/ is pinned. The change policy files no
     # tools path at R2 and keeps default_risk at C0, so a tool that runs inside
     # a workflow (or produces an artifact the gate consumes) is gate-relevant
@@ -214,6 +215,8 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/github_settings.py",
     "src/change_harness/r3_seats.py",
     "src/change_harness/review_policy.py",
+    "tools/required_check_audit.py",
+    "tools/final_sandbox.py",
     "tools/pptforge_kit.py",
     "tools/gitlab_sandbox.py",
     "src/change_harness/verify_profile.py",
