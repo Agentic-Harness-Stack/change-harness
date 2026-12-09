@@ -481,5 +481,208 @@ class PersistenceTests(AdapterTestCase):
         self.assertNotIn(CLIENT_SECRET, message)
 
 
+class SessionRotationTests(AdapterTestCase):
+    def make_flow(self, *, session_ttl_seconds: int = 120) -> auth.GitHubOAuth:
+        return auth.GitHubOAuth(
+            auth.GitHubOAuthConfig(
+                client_id=CLIENT_ID,
+                redirect_uri=REDIRECT_URI,
+                state_secret=STATE_SECRET,
+                session_secret=SESSION_SECRET,
+                session_ttl_seconds=session_ttl_seconds,
+            ),
+            clock=lambda: NOW,
+        )
+
+    def test_sqlite_store_satisfies_the_session_and_state_protocols(self) -> None:
+        adapter = self.adapter()
+
+        self.assertIsInstance(self.store, auth.OAuthStateBackend)
+        self.assertIsInstance(self.store, auth.SessionBackend)
+        self.assertIsInstance(self.store, store_module.SessionStoreBackend)
+        self.assertIsInstance(self.store, store_module.OAuthStateStoreBackend)
+        self.assertIsInstance(adapter.session_store, auth.SQLiteSessionStore)
+
+    def test_rotation_revokes_the_old_token_and_replay_fails(self) -> None:
+        adapter = self.adapter()
+        original = adapter.issue_session(
+            OPERATOR, TENANT, repo_id=REPO, now=NOW
+        )
+
+        rotated = adapter.rotate_session(original, now=NOW)
+
+        self.assertNotEqual(rotated, original)
+        with self.assertRaises(auth.SessionRevokedError):
+            adapter.verify_session(original, now=NOW)
+        with self.assertRaises(auth.SessionRevokedError):
+            adapter.verify_session(original, now=NOW)
+        session = adapter.verify_session(
+            rotated, now=NOW, required_repo=REPO
+        )
+        self.assertEqual(session.operator_id, OPERATOR)
+        self.assertEqual(session.tenant_id, TENANT)
+
+        reopened = self.reopen()
+        restarted = self.adapter(FakeTransport(), store=reopened)
+        with self.assertRaises(auth.SessionRevokedError):
+            restarted.verify_session(original, now=NOW)
+        self.assertEqual(
+            restarted.verify_session(rotated, now=NOW).operator_id,
+            OPERATOR,
+        )
+
+    def test_idle_expiry_is_shorter_than_the_absolute_ttl(self) -> None:
+        adapter = self.adapter(
+            session_ttl_seconds=300, session_idle_ttl_seconds=30
+        )
+        idle_token = adapter.issue_session(
+            OPERATOR, TENANT, repo_id=REPO, now=NOW
+        )
+        active_token = adapter.issue_session(
+            OPERATOR, TENANT, repo_id=REPO, now=NOW
+        )
+
+        adapter.verify_session(active_token, now=NOW + 29)
+        adapter.verify_session(active_token, now=NOW + 50)
+        with self.assertRaises(auth.SessionExpiredError):
+            adapter.verify_session(active_token, now=NOW + 300)
+        with self.assertRaises(auth.SessionExpiredError):
+            adapter.verify_session(idle_token, now=NOW + 30)
+
+    def test_absolute_expiry_is_enforced(self) -> None:
+        adapter = self.adapter(
+            session_ttl_seconds=40, session_idle_ttl_seconds=30
+        )
+        token = adapter.issue_session(OPERATOR, TENANT, repo_id=REPO, now=NOW)
+
+        with self.assertRaises(auth.SessionExpiredError):
+            adapter.verify_session(token, now=NOW + 40)
+
+    def test_revoke_all_sessions_is_durable_and_tenant_scoped(self) -> None:
+        adapter = self.adapter()
+        first = adapter.issue_session(OPERATOR, TENANT, now=NOW)
+        second = adapter.issue_session(OPERATOR, TENANT, now=NOW)
+        other_operator = adapter.issue_session(OTHER_OPERATOR, TENANT, now=NOW)
+        other_tenant = adapter.issue_session(OPERATOR, OTHER_TENANT, now=NOW)
+
+        count = adapter.revoke_all_sessions(
+            tenant_id=TENANT, operator_id=OPERATOR, now=NOW
+        )
+
+        self.assertEqual(count, 2)
+        for token in (first, second):
+            with self.assertRaises(auth.SessionRevokedError):
+                adapter.verify_session(token, now=NOW)
+        adapter.verify_session(other_operator, now=NOW)
+        adapter.verify_session(other_tenant, now=NOW)
+        self.assertEqual(
+            adapter.revoke_all_sessions(
+                tenant_id=TENANT, operator_id=OPERATOR, now=NOW
+            ),
+            0,
+        )
+
+        reopened = self.reopen()
+        restarted = self.adapter(FakeTransport(), store=reopened)
+        with self.assertRaises(auth.SessionRevokedError):
+            restarted.verify_session(first, now=NOW)
+        fresh = restarted.issue_session(OPERATOR, TENANT, now=NOW)
+        self.assertEqual(
+            restarted.verify_session(fresh, now=NOW).operator_id, OPERATOR
+        )
+
+    def test_revoke_all_without_a_store_uses_a_generation_claim(self) -> None:
+        flow = self.make_flow()
+        first = flow.issue_session(OPERATOR, TENANT, now=NOW)
+        other = flow.issue_session(OTHER_OPERATOR, TENANT, now=NOW)
+
+        self.assertEqual(
+            flow.revoke_all_sessions(
+                tenant_id=TENANT, operator_id=OPERATOR, now=NOW
+            ),
+            1,
+        )
+
+        with self.assertRaises(auth.SessionRevokedError):
+            flow.verify_session(first, now=NOW)
+        flow.verify_session(other, now=NOW)
+        fresh = flow.issue_session(OPERATOR, TENANT, now=NOW)
+        self.assertEqual(
+            flow.verify_session(fresh, now=NOW).operator_id, OPERATOR
+        )
+
+    def test_store_rotation_and_revoke_all_fail_closed(self) -> None:
+        class BrokenSessionStore:
+            def save_session(self, *args: object, **kwargs: object) -> object:
+                raise RuntimeError("/private/store.sqlite failed")
+
+            def get_session_record(
+                self, *args: object, **kwargs: object
+            ) -> object:
+                raise RuntimeError("/private/store.sqlite failed")
+
+            def revoke_session(
+                self, *args: object, **kwargs: object
+            ) -> bool:
+                raise RuntimeError("/private/store.sqlite failed")
+
+            def revoke_all_sessions(
+                self, *args: object, **kwargs: object
+            ) -> int:
+                raise RuntimeError("/private/store.sqlite failed")
+
+        signer = auth.SessionSigner(SESSION_SECRET, ttl_seconds=120)
+        token = signer.issue(OPERATOR, TENANT, now=NOW)
+        adapter = oauth.GitHubOAuthAdapter(
+            settings(),
+            transport=FakeTransport(),
+            session_store=BrokenSessionStore(),
+            clock=lambda: NOW,
+        )
+
+        with self.assertRaises(auth.SessionStoreError) as caught:
+            adapter.verify_session(token, now=NOW)
+        message = str(caught.exception)
+        self.assertNotIn("/private/store.sqlite", message)
+        self.assertNotIn(token, message)
+
+        with self.assertRaises(auth.SessionStoreError) as caught:
+            adapter.revoke_all_sessions(
+                tenant_id=TENANT, operator_id=OPERATOR, now=NOW
+            )
+        self.assertNotIn("/private/store.sqlite", str(caught.exception))
+
+    def test_stored_tenant_and_repo_claims_must_match_the_token(self) -> None:
+        adapter = self.adapter()
+        signer = auth.SessionSigner(SESSION_SECRET, ttl_seconds=120)
+        tenant_token = signer.issue(
+            OPERATOR, TENANT, repo_id=REPO, now=NOW
+        )
+        adapter.session_store.save(
+            tenant_token,
+            OTHER_TENANT,
+            OPERATOR,
+            ttl_seconds=120,
+            repo_id=REPO,
+            now=NOW,
+        )
+        with self.assertRaises(auth.SessionMismatchError):
+            adapter.verify_session(tenant_token, now=NOW)
+
+        repo_token = signer.issue(
+            OPERATOR, TENANT, repo_id=REPO, now=NOW
+        )
+        adapter.session_store.save(
+            repo_token,
+            TENANT,
+            OPERATOR,
+            ttl_seconds=120,
+            repo_id=OTHER_REPO,
+            now=NOW,
+        )
+        with self.assertRaises(auth.SessionMismatchError):
+            adapter.verify_session(repo_token, now=NOW)
+
+
 if __name__ == "__main__":
     unittest.main()

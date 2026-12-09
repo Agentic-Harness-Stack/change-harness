@@ -129,9 +129,13 @@ _SECRET_KEY_MARKERS = (
 )
 _NO_STORE = "no-store"
 _CSP = (
-    "default-src 'none'; style-src 'self'; img-src 'self'; "
+    "default-src 'none'; script-src 'none'; style-src 'self'; "
+    "img-src 'self'; connect-src 'none'; font-src 'none'; "
+    "object-src 'none'; media-src 'none'; frame-src 'none'; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
+_UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+_CLEAR_SITE_DATA = '"cache", "cookies", "storage"'
 _GENERIC_ERROR = "the request could not be completed"
 _UNKNOWN = "unknown"
 _PATH_RE = re.compile(r"[A-Za-z]:[\\/]")
@@ -251,6 +255,56 @@ def _secret_text(value: object) -> str:
         except UnicodeDecodeError:
             return ""
     return ""
+
+
+def _origin_value(value: object) -> str | None:
+    """Normalize an Origin/Referer value to ``scheme://host[:port]``.
+
+    Malformed values, ``null`` origins, non-http(s) schemes, and userinfo are
+    rejected.  Paths are ignored so a Referer can be compared by origin.
+    """
+
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in {"http", "https"} or not parts.hostname:
+        return None
+    if parts.username or parts.password or parts.fragment:
+        return None
+    host = parts.hostname.casefold()
+    if ":" in host:
+        host = f"[{host}]"
+    default_port = 443 if parts.scheme == "https" else 80
+    if port is not None and port != default_port:
+        host = f"{host}:{port}"
+    return f"{parts.scheme.casefold()}://{host}"
+
+
+def _normalize_origins(values: object) -> tuple[str, ...]:
+    if values is None:
+        return ()
+    if isinstance(values, str):
+        candidates: Sequence[object] = (values,)
+    elif isinstance(values, Sequence):
+        candidates = values
+    else:
+        raise WebUIConfigurationError(
+            "allowed_origins must be a sequence of absolute origins"
+        )
+    origins: list[str] = []
+    for candidate in candidates:
+        origin = _origin_value(candidate)
+        if origin is None:
+            raise WebUIConfigurationError(
+                "allowed_origins must contain absolute http(s) origins"
+            )
+        if origin not in origins:
+            origins.append(origin)
+    return tuple(origins)
 
 
 def _identity_mapping(identity: object) -> Mapping[object, object] | None:
@@ -639,6 +693,7 @@ class RemoteUI:
         store: Any = None,
         store_provider: Any = None,
         post_login_path: str = POST_LOGIN_PATH,
+        allowed_origins: Sequence[str] | None = None,
     ) -> None:
         if not isinstance(oauth, (GitHubOAuth, GitHubOAuthAdapter)):
             raise WebUIConfigurationError(
@@ -730,6 +785,8 @@ class RemoteUI:
         self.store = store
         self.store_provider = store_provider
         self.post_login_path = post_login_path
+        self.allowed_origins = _normalize_origins(allowed_origins)
+        self._configured_origin = _origin_value(config.redirect_uri)
         self._csrf_key = hmac.new(
             _secret_bytes(secret, "session secret"),
             CSRF_PURPOSE,
@@ -753,6 +810,49 @@ class RemoteUI:
             tenant_id=self.tenant.tenant_id,
             repository=self.tenant.target,
         )
+
+    def _origin_allowed(self, origin: str, request: Any) -> bool:
+        if origin in self.allowed_origins:
+            return True
+        if self._configured_origin is not None and origin == self._configured_origin:
+            return True
+        for candidate in (
+            getattr(request, "base_url", None),
+            getattr(request, "url", None),
+        ):
+            if candidate is not None and _origin_value(str(candidate)) == origin:
+                return True
+        return False
+
+    def check_origin(
+        self, request: Any, *, required: bool | None = None
+    ) -> bool:
+        """Validate Origin/Referer for a state-changing UI request.
+
+        ``Origin`` wins when present, otherwise ``Referer`` is used.  Unsafe
+        HTTP methods require one of them; a missing value fails closed.  Safe
+        methods accept a request with neither unless ``Sec-Fetch-Site``
+        explicitly says ``cross-site`` (browser-enforced login CSRF hint).
+        """
+
+        method = str(getattr(request, "method", "GET")).upper()
+        must_match = method in _UNSAFE_METHODS if required is None else required
+        headers = request.headers
+        origin_header = headers.get("origin")
+        if origin_header is None:
+            referer = headers.get("referer")
+            if referer is None:
+                if must_match:
+                    return False
+                return headers.get("sec-fetch-site") != "cross-site"
+            origin = _origin_value(referer)
+        else:
+            origin = _origin_value(origin_header)
+        if origin is None:
+            return False
+        return self._origin_allowed(origin, request)
+
+    origin_allowed = check_origin
 
     def verify_callback(
         self,
@@ -834,13 +934,20 @@ class RemoteUI:
             raise UIExchangeError("OAuth code exchange failed") from None
 
     def complete_login(
-        self, callback: Callback, identity: object
+        self,
+        callback: Callback,
+        identity: object,
+        *,
+        previous_session_token: object = None,
+        previous_session: object = None,
     ) -> LoginResult:
         """Bind the exchanged identity to the tenant, issue a session, audit.
 
         ``callback`` has already passed state validation; ``identity`` must
         carry an operator id and, when it carries tenant/provider/repository
-        claims, they must equal the configured single-tenant binding.
+        claims, they must equal the configured single-tenant binding.  A
+        pre-existing browser session is revoked after the replacement is
+        issued, so a stolen pre-login cookie cannot be replayed.
         """
 
         operator = _identity_text(identity, _OPERATOR_KEYS, "operator id")
@@ -853,6 +960,10 @@ class RemoteUI:
             repo_id=self.tenant.target,
         )
         self._audit_login(operator)
+        if previous_session_token is None:
+            previous_session_token = previous_session
+        if previous_session_token is not None:
+            self._revoke_previous_session(previous_session_token)
         return LoginResult(
             session_token=session_token,
             operator_id=operator,
@@ -860,6 +971,26 @@ class RemoteUI:
             target=self.tenant.target,
             csrf_token=self.csrf_token(session_token),
         )
+
+    def _revoke_previous_session(self, session_token: object) -> None:
+        if not isinstance(session_token, str) or not session_token:
+            return
+        try:
+            self.authenticate(session_token)
+        except SessionMismatchError:
+            return
+        except SessionError:
+            return
+        except StoreError:
+            raise SessionStoreError("session store is unavailable") from None
+        try:
+            self.oauth.revoke_session(
+                session_token, tenant_id=self.tenant.tenant_id
+            )
+        except SessionError:
+            raise
+        except Exception:
+            raise SessionStoreError("session store is unavailable") from None
 
     def _authorize_identity(self, identity: object, operator: str) -> None:
         tenant = _identity_text(identity, _TENANT_KEYS, "tenant id")
@@ -1005,6 +1136,60 @@ class RemoteUI:
         )
         self._audit_logout(session)
         return session
+
+    def logout_all(
+        self,
+        session_token: object,
+        csrf_token: object,
+        *,
+        tenant_wide: bool = False,
+    ) -> int:
+        """Verify CSRF and revoke all sessions for the operator or tenant.
+
+        ``tenant_wide`` also revokes sessions of other operators in the bound
+        tenant.  The returned count is the number of newly revoked durable
+        records; an in-memory store reports one generation invalidation.
+        """
+
+        session = self.authenticate(session_token)
+        self.authorize_session(session)
+        if not self.verify_csrf(session_token, csrf_token):
+            raise UICSRFError("CSRF token is invalid")
+        try:
+            count = self.oauth.revoke_all_sessions(
+                tenant_id=self.tenant.tenant_id,
+                operator_id=None if tenant_wide else session.operator_id,
+            )
+        except SessionError:
+            raise
+        except Exception:
+            raise SessionStoreError("session store is unavailable") from None
+        self._audit_logout(session)
+        return int(count)
+
+    revoke_all_sessions = logout_all
+
+    def rotate_session(
+        self,
+        session_token: object,
+        *,
+        required_tenant: str | None = None,
+        required_repo: str | None = None,
+    ) -> tuple[Session, str]:
+        """Rotate a live session and return its verified replacement."""
+
+        replacement = self.oauth.rotate_session(
+            session_token,
+            required_tenant=(
+                self.tenant.tenant_id
+                if required_tenant is None
+                else required_tenant
+            ),
+            required_repo=required_repo,
+        )
+        return self.authenticate(replacement), replacement
+
+    rotate = rotate_session
 
     def default_config(self) -> dict[str, object]:
         """Non-secret single-tenant metadata safe to render in the UI."""
@@ -1180,7 +1365,14 @@ class RemoteUI:
             )
 
         @router.get("/ui/login/start")
-        async def ui_login_start() -> Any:
+        async def ui_login_start(request: Request) -> Any:
+            if not ui.check_origin(request, required=False):
+                return _html_error(
+                    403,
+                    "Request rejected",
+                    "The request origin is not allowed.",
+                    code="origin_rejected",
+                )
             try:
                 start = ui.begin_login()
                 _validate_authorize_url(start.authorize_url)
@@ -1201,6 +1393,16 @@ class RemoteUI:
 
         @router.get("/ui/callback")
         async def ui_callback(request: Request) -> Any:
+            if request.headers.get("origin") is not None and not ui.check_origin(
+                request
+            ):
+                return _html_error(
+                    403,
+                    "Request rejected",
+                    "The request origin is not allowed.",
+                    code="origin_rejected",
+                    clear_state=True,
+                )
             try:
                 if request.query_params.get("error") is not None:
                     return _html_error(
@@ -1213,11 +1415,16 @@ class RemoteUI:
                 code = request.query_params.get("code")
                 state = request.query_params.get("state")
                 state_cookie = request.cookies.get(STATE_COOKIE_NAME)
+                previous_session = request.cookies.get(SESSION_COOKIE_NAME)
                 callback = ui.verify_callback(
                     code, state, state_cookie=state_cookie
                 )
                 identity = await ui.exchange(callback)
-                result = ui.complete_login(callback, identity)
+                result = ui.complete_login(
+                    callback,
+                    identity,
+                    previous_session_token=previous_session,
+                )
             except StateExpiredError:
                 return _html_error(
                     400,
@@ -1590,6 +1797,9 @@ class RemoteUI:
 
         @router.post("/ui/logout")
         async def ui_logout(request: Request) -> Any:
+            rejected = _origin_rejection(ui, request)
+            if rejected is not None:
+                return rejected
             token = request.cookies.get(SESSION_COOKIE_NAME)
             csrf = await _csrf_from_request(request)
             try:
@@ -1615,6 +1825,13 @@ class RemoteUI:
                     "A valid session is required to sign out.",
                     code="unauthenticated",
                 )
+            except StoreError:
+                return _html_error(
+                    503,
+                    "Unavailable",
+                    "The control-plane store is unavailable.",
+                    code="store_unavailable",
+                )
             except Exception:
                 return _html_error(
                     500,
@@ -1622,10 +1839,53 @@ class RemoteUI:
                     "The request could not be completed.",
                     code="internal_error",
                 )
-            response = _redirect(LOGIN_PATH)
-            _clear_session_cookie(response)
-            _clear_state_cookie(response)
-            return response
+            return _logout_response()
+
+        @router.post("/ui/logout/all")
+        async def ui_logout_all(request: Request) -> Any:
+            rejected = _origin_rejection(ui, request)
+            if rejected is not None:
+                return rejected
+            token = request.cookies.get(SESSION_COOKIE_NAME)
+            csrf = await _csrf_from_request(request)
+            try:
+                ui.logout_all(token, csrf)
+            except UICSRFError:
+                return _html_error(
+                    403,
+                    "Sign-out rejected",
+                    "The CSRF token is invalid.",
+                    code="csrf_invalid",
+                )
+            except SessionMismatchError:
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
+                )
+            except SessionError:
+                return _html_error(
+                    401,
+                    "Sign in required",
+                    "A valid session is required to sign out.",
+                    code="unauthenticated",
+                )
+            except StoreError:
+                return _html_error(
+                    503,
+                    "Unavailable",
+                    "The control-plane store is unavailable.",
+                    code="store_unavailable",
+                )
+            except Exception:
+                return _html_error(
+                    500,
+                    "Unavailable",
+                    "The request could not be completed.",
+                    code="internal_error",
+                )
+            return _logout_response()
 
         return router
 
@@ -1643,6 +1903,25 @@ def build_router(ui: RemoteUI) -> Any:
 
 
 create_ui_router = build_router
+
+
+def _origin_rejection(ui: RemoteUI, request: Request) -> Any | None:
+    if ui.check_origin(request):
+        return None
+    return _html_error(
+        403,
+        "Request rejected",
+        "The request origin is not allowed.",
+        code="origin_rejected",
+    )
+
+
+def _logout_response() -> Any:
+    response = _redirect(LOGIN_PATH)
+    _clear_session_cookie(response)
+    _clear_state_cookie(response)
+    response.headers["Clear-Site-Data"] = _CLEAR_SITE_DATA
+    return response
 
 
 async def _csrf_from_request(request: Request) -> object:
@@ -1745,8 +2024,19 @@ def _security_headers(response: Any) -> None:
     response.headers.setdefault("Pragma", "no-cache")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("X-XSS-Protection", "0")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("Content-Security-Policy", _CSP)
+    response.headers.setdefault(
+        "Strict-Transport-Security",
+        "max-age=31536000; includeSubDomains",
+    )
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+    )
 
 
 def _html_page(

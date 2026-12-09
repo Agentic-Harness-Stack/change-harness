@@ -33,6 +33,7 @@ from .auth import (
     API_BASE_ENV,
     CLIENT_ID_ENV,
     CLIENT_SECRET_ENV,
+    DEFAULT_SESSION_IDLE_TTL_SECONDS,
     EXPECTED_OPERATOR_ENV,
     EXPECTED_ORG_ENV,
     EXPECTED_REPO_ENV,
@@ -42,6 +43,7 @@ from .auth import (
     PKCE_CHALLENGE_METHOD,
     REDIRECT_URI_ENV,
     SCOPE_ENV,
+    SESSION_IDLE_TTL_ENV,
     SESSION_SECRET_ENV,
     STATE_SECRET_ENV,
     TOKEN_ENDPOINT_ENV,
@@ -227,6 +229,7 @@ class OAuthSettings:
     tenant_id: str | None = None
     state_ttl_seconds: int = 600
     session_ttl_seconds: int = 3_600
+    session_idle_ttl_seconds: int = DEFAULT_SESSION_IDLE_TTL_SECONDS
     pkce: bool = True
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     user_agent: str = DEFAULT_USER_AGENT
@@ -248,6 +251,9 @@ class OAuthSettings:
         _optional_text(self.tenant_id, "tenant_id")
         _positive_int(self.state_ttl_seconds, "state_ttl_seconds")
         _positive_int(self.session_ttl_seconds, "session_ttl_seconds")
+        _positive_int(
+            self.session_idle_ttl_seconds, "session_idle_ttl_seconds"
+        )
         _boolean(self.pkce, "pkce")
         _positive_float(self.timeout_seconds, "timeout_seconds")
         _text(self.user_agent, "GitHub user agent")
@@ -278,6 +284,7 @@ class OAuthSettings:
             user_agent=self.user_agent,
             state_ttl_seconds=self.state_ttl_seconds,
             session_ttl_seconds=self.session_ttl_seconds,
+            session_idle_ttl_seconds=self.session_idle_ttl_seconds,
         )
 
     @classmethod
@@ -306,6 +313,16 @@ class OAuthSettings:
             "expected_repo": _lookup(env, EXPECTED_REPO_ENV),
             "expected_operator": _lookup(env, EXPECTED_OPERATOR_ENV),
         }
+        configured_idle = _lookup(env, SESSION_IDLE_TTL_ENV)
+        if configured_idle is not None:
+            try:
+                values["session_idle_ttl_seconds"] = int(
+                    configured_idle.strip()
+                )
+            except ValueError:
+                raise ConfigurationError(
+                    "session_idle_ttl_seconds must be a positive integer"
+                ) from None
         values.update(overrides)
         return cls(**values)  # type: ignore[arg-type]
 
@@ -530,6 +547,7 @@ class GitHubOAuthAdapter:
         client_secret: str | bytes | None = None,
         state_secret: str | bytes | None = None,
         session_secret: str | bytes | None = None,
+        session_idle_ttl_seconds: int | None = None,
         scope: str | None = None,
         authorize_endpoint: str | None = None,
         token_endpoint: str | None = None,
@@ -547,6 +565,7 @@ class GitHubOAuthAdapter:
             "client_secret": client_secret,
             "state_secret": state_secret,
             "session_secret": session_secret,
+            "session_idle_ttl_seconds": session_idle_ttl_seconds,
             "scope": scope,
             "authorize_endpoint": authorize_endpoint,
             "token_endpoint": token_endpoint,
@@ -575,6 +594,7 @@ class GitHubOAuthAdapter:
                 expected_operator=config.expected_operator,
                 state_ttl_seconds=config.state_ttl_seconds,
                 session_ttl_seconds=config.session_ttl_seconds,
+                session_idle_ttl_seconds=config.session_idle_ttl_seconds,
                 pkce=config.pkce,
                 timeout_seconds=config.timeout_seconds,
                 user_agent=config.user_agent,
@@ -628,6 +648,7 @@ class GitHubOAuthAdapter:
                     ("user_agent", DEFAULT_USER_AGENT),
                     ("state_ttl_seconds", 600),
                     ("session_ttl_seconds", 3_600),
+                    ("session_idle_ttl_seconds", DEFAULT_SESSION_IDLE_TTL_SECONDS),
                 ):
                     candidate = overrides.get(name)
                     if candidate is None:
@@ -1289,6 +1310,47 @@ class GitHubOAuthAdapter:
         tenant_id: str | None = None,
     ) -> bool:
         return self.revoke_session(token, now=now, tenant_id=tenant_id)
+
+    def rotate_session(
+        self,
+        token: object,
+        *,
+        now: object | None = None,
+        required_tenant: str | None = None,
+        required_operator: str | None = None,
+        required_repo: str | None = None,
+        required_repository: str | None = None,
+        ttl_seconds: int | None = None,
+        csrf_token: object | None = None,
+    ) -> str:
+        return self._flow.rotate_session(
+            token,
+            now=now,
+            required_tenant=required_tenant,
+            required_operator=required_operator,
+            required_repo=required_repo,
+            required_repository=required_repository,
+            ttl_seconds=ttl_seconds,
+            csrf_token=csrf_token,
+        )
+
+    rotate = rotate_session
+    issue_rotated_session = rotate_session
+
+    def revoke_all_sessions(
+        self,
+        *,
+        tenant_id: str | None = None,
+        operator_id: str | None = None,
+        now: object | None = None,
+    ) -> int:
+        return self._flow.revoke_all_sessions(
+            tenant_id=tenant_id,
+            operator_id=operator_id,
+            now=now,
+        )
+
+    logout_all = revoke_all_sessions
 
 
 def _form_document(body: bytes) -> Mapping[str, str]:

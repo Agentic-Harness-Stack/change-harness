@@ -32,6 +32,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Protocol, runtime_checkable
 from urllib.parse import urlencode, urlsplit
 
 GITHUB_AUTHORIZE_ENDPOINT = "https://github.com/login/oauth/authorize"
@@ -114,6 +115,28 @@ PKCE_ENV = (
     "CHANGE_HARNESS_GITHUB_OAUTH_PKCE",
     "CONTROL_PLANE_GITHUB_OAUTH_PKCE",
     "GITHUB_OAUTH_PKCE",
+)
+STATE_TTL_ENV = (
+    "CHANGE_HARNESS_GITHUB_OAUTH_STATE_TTL_SECONDS",
+    "CONTROL_PLANE_GITHUB_OAUTH_STATE_TTL_SECONDS",
+    "CHANGE_HARNESS_GITHUB_OAUTH_STATE_TTL",
+    "CONTROL_PLANE_GITHUB_OAUTH_STATE_TTL",
+)
+SESSION_TTL_ENV = (
+    "CHANGE_HARNESS_SESSION_TTL_SECONDS",
+    "CONTROL_PLANE_SESSION_TTL_SECONDS",
+    "CHANGE_HARNESS_SESSION_TTL",
+    "CONTROL_PLANE_SESSION_TTL",
+    "CHANGE_HARNESS_GITHUB_OAUTH_SESSION_TTL_SECONDS",
+    "CHANGE_HARNESS_GITHUB_OAUTH_SESSION_TTL",
+)
+SESSION_IDLE_TTL_ENV = (
+    "CHANGE_HARNESS_SESSION_IDLE_TTL_SECONDS",
+    "CONTROL_PLANE_SESSION_IDLE_TTL_SECONDS",
+    "CHANGE_HARNESS_SESSION_IDLE_TTL",
+    "CONTROL_PLANE_SESSION_IDLE_TTL",
+    "CHANGE_HARNESS_GITHUB_OAUTH_SESSION_IDLE_TTL_SECONDS",
+    "CHANGE_HARNESS_GITHUB_OAUTH_SESSION_IDLE_TTL",
 )
 
 _B64_RE = re.compile(r"[A-Za-z0-9_-]+")
@@ -225,6 +248,33 @@ def _require_positive_int(value: object, label: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ConfigurationError(f"{label} must be a positive integer")
     return value
+
+
+def _require_generation(value: object, label: str, error: type[AuthError]) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise error(f"{label} is invalid")
+    return value
+
+
+def _env_positive_int(
+    environ: Mapping[str, str],
+    names: tuple[str, ...],
+    label: str,
+) -> int | None:
+    for name in names:
+        value = environ.get(name)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        try:
+            number = int(value.strip())
+        except ValueError:
+            raise ConfigurationError(
+                f"{label} must be a positive integer"
+            ) from None
+        if number <= 0:
+            raise ConfigurationError(f"{label} must be a positive integer")
+        return number
+    return None
 
 
 def _secret_bytes(value: object, label: str) -> bytes:
@@ -461,6 +511,15 @@ class GitHubOAuthConfig:
         session_idle_ttl_seconds: int = DEFAULT_SESSION_IDLE_TTL_SECONDS,
     ) -> GitHubOAuthConfig:
         env = os.environ if environ is None else environ
+        configured_state_ttl = _env_positive_int(
+            env, STATE_TTL_ENV, "state_ttl_seconds"
+        )
+        configured_session_ttl = _env_positive_int(
+            env, SESSION_TTL_ENV, "session_ttl_seconds"
+        )
+        configured_idle_ttl = _env_positive_int(
+            env, SESSION_IDLE_TTL_ENV, "session_idle_ttl_seconds"
+        )
         return cls(
             client_id=_lookup(env, CLIENT_ID_ENV) or "",
             redirect_uri=_lookup(env, REDIRECT_URI_ENV) or "",
@@ -484,9 +543,21 @@ class GitHubOAuthConfig:
                 if _lookup(env, PKCE_ENV) is None
                 else _optional_bool(_lookup(env, PKCE_ENV), "pkce")
             ),
-            state_ttl_seconds=state_ttl_seconds,
-            session_ttl_seconds=session_ttl_seconds,
-            session_idle_ttl_seconds=session_idle_ttl_seconds,
+            state_ttl_seconds=(
+                configured_state_ttl
+                if configured_state_ttl is not None
+                else state_ttl_seconds
+            ),
+            session_ttl_seconds=(
+                configured_session_ttl
+                if configured_session_ttl is not None
+                else session_ttl_seconds
+            ),
+            session_idle_ttl_seconds=(
+                configured_idle_ttl
+                if configured_idle_ttl is not None
+                else session_idle_ttl_seconds
+            ),
         )
 
 
@@ -510,6 +581,110 @@ class _StateRecord:
     expires_at: int
     used: bool = False
     payload: dict[str, object] = field(default_factory=dict)
+
+
+@runtime_checkable
+class OAuthStateBackend(Protocol):
+    """Raw storage interface for durable single-use OAuth state.
+
+    SQLite (:class:`control_plane.store.Store`) implements this today.  A
+    future shared store (for example Postgres or Redis) implements the same
+    four methods and can be passed to :class:`SQLiteOAuthStateStore` without
+    changing the auth or UI layers.  Implementations must persist only a hash
+    of the state value, consume atomically, and fail closed on errors.
+    """
+
+    def save_oauth_state(
+        self,
+        state: object,
+        *,
+        tenant_id: str | None = None,
+        provider: str | None = None,
+        ttl_seconds: int = 600,
+        created_at: object | None = None,
+        payload: Mapping[str, object] | None = None,
+    ) -> object: ...
+
+    def get_oauth_state(
+        self,
+        state: object,
+        *,
+        tenant_id: str | None = None,
+    ) -> Mapping[str, object] | None: ...
+
+    def consume_oauth_state(
+        self,
+        state: object,
+        *,
+        tenant_id: str | None = None,
+        now: object | None = None,
+    ) -> Mapping[str, object] | None: ...
+
+    def delete_oauth_state(
+        self,
+        state: object,
+        *,
+        tenant_id: str | None = None,
+    ) -> bool: ...
+
+
+@runtime_checkable
+class SessionBackend(Protocol):
+    """Raw storage interface for durable session records.
+
+    The token itself is an HMAC claim set; this backend stores only a hash of
+    it plus tenant/operator/repository claims, idle and absolute expiry, a
+    revocation timestamp, and an optional CSRF hash.  A future shared store
+    implements the same methods.  ``revoke_all_sessions`` is required for the
+    revoke-all API; callers fail closed when it is unavailable.
+    """
+
+    def save_session(
+        self,
+        session_token: object,
+        tenant_id: str,
+        *,
+        operator_id: str | None = None,
+        repo_id: str | None = None,
+        idle_ttl_seconds: int = 1_800,
+        absolute_ttl_seconds: int = 28_800,
+        csrf_token: object | None = None,
+        issued_at: object | None = None,
+    ) -> Mapping[str, object]: ...
+
+    def get_session_record(
+        self,
+        session_token: object,
+        *,
+        tenant_id: str | None = None,
+    ) -> Mapping[str, object] | None: ...
+
+    def revoke_session(
+        self,
+        session_token: object,
+        *,
+        tenant_id: str | None = None,
+        now: object | None = None,
+    ) -> bool: ...
+
+    def revoke_all_sessions(
+        self,
+        *,
+        tenant_id: str | None = None,
+        operator_id: str | None = None,
+        now: object | None = None,
+    ) -> int: ...
+
+
+OAuthStateStoreBackend = OAuthStateBackend
+OAuthStateStoreBackendProtocol = OAuthStateBackend
+StateStoreBackend = OAuthStateBackend
+StateBackend = OAuthStateBackend
+OAuthStateStoreProtocol = OAuthStateBackend
+SessionStoreBackend = SessionBackend
+SessionStoreBackendProtocol = SessionBackend
+SessionBackendProtocol = SessionBackend
+SessionStoreProtocol = SessionBackend
 
 
 class CSRFStateStore:
@@ -694,6 +869,7 @@ class Session:
     issued_at: int = 0
     version: int = SESSION_TOKEN_VERSION
     repo_id: str | None = None
+    generation: int = 0
 
     @property
     def exp(self) -> int:
@@ -731,6 +907,7 @@ class Session:
             "iat": self.issued_at,
             "nonce": self.nonce,
             "repo_id": self.repo_id,
+            "gen": self.generation,
         }
 
     def as_dict(self) -> dict[str, object]:
@@ -793,6 +970,7 @@ class SessionSigner:
         ttl: int | None = None,
         now: object | None = None,
         nonce: str | None = None,
+        generation: int = 0,
     ) -> str:
         if ttl_seconds is None and ttl is not None:
             ttl_seconds = ttl
@@ -825,6 +1003,9 @@ class SessionSigner:
             if nonce is not None
             else self._nonce()
         )
+        generation_value = _require_generation(
+            generation, "session generation", SessionInvalidError
+        )
         payload = {
             "v": SESSION_TOKEN_VERSION,
             "operator_id": operator_value,
@@ -833,6 +1014,7 @@ class SessionSigner:
             "iat": current,
             "nonce": nonce_value,
             "repo_id": repo_value,
+            "gen": generation_value,
         }
         payload_b64 = _b64encode(_canonical_bytes(payload))
         signature = _session_signature(self._key, payload_b64)
@@ -853,6 +1035,7 @@ class SessionSigner:
         ttl: int | None = None,
         now: object | None = None,
         nonce: str | None = None,
+        generation: int = 0,
     ) -> str:
         return self.issue(
             operator_id,
@@ -867,6 +1050,7 @@ class SessionSigner:
             ttl=ttl,
             now=now,
             nonce=nonce,
+            generation=generation,
         )
 
     def verify(
@@ -903,6 +1087,7 @@ class SessionSigner:
         issued_at = payload.get("iat", 0)
         nonce = payload.get("nonce")
         repo_value = payload.get("repo_id")
+        generation = payload.get("gen", 0)
         if (
             not isinstance(operator_value, str)
             or not operator_value
@@ -914,6 +1099,9 @@ class SessionSigner:
             or not isinstance(issued_at, int)
             or not isinstance(nonce, str)
             or not nonce
+            or isinstance(generation, bool)
+            or not isinstance(generation, int)
+            or generation < 0
             or (
                 repo_value is not None
                 and (not isinstance(repo_value, str) or not repo_value)
@@ -950,6 +1138,7 @@ class SessionSigner:
             nonce=nonce,
             issued_at=issued_at,
             repo_id=repo_value,
+            generation=generation,
         )
 
     def verify_session(
@@ -991,11 +1180,17 @@ class SQLiteOAuthStateStore:
         provider: str = "github",
         clock: Callable[[], object] | None = None,
     ) -> None:
-        for name in ("save_oauth_state", "consume_oauth_state"):
+        for name in (
+            "save_oauth_state",
+            "get_oauth_state",
+            "consume_oauth_state",
+            "delete_oauth_state",
+        ):
             if not callable(getattr(store, name, None)):
                 raise ConfigurationError(
-                    "state store must provide save_oauth_state() and "
-                    "consume_oauth_state()"
+                    "state store must provide save_oauth_state(), "
+                    "get_oauth_state(), consume_oauth_state(), and "
+                    "delete_oauth_state()"
                 )
         self._store = store
         self._tenant_id = tenant_id
@@ -1099,6 +1294,12 @@ class SQLiteOAuthStateStore:
     def clear(self) -> None:
         """Durable state is removed by expiry/pruning, never by a process."""
 
+    @property
+    def backend(self) -> object:
+        """The underlying state backend (SQLite now, shared store later)."""
+
+        return self._store
+
 
 DurableOAuthStateStore = SQLiteOAuthStateStore
 SQLiteStateStore = SQLiteOAuthStateStore
@@ -1116,12 +1317,20 @@ class SQLiteSessionStore:
         clock: Callable[[], object] | None = None,
         idle_ttl_seconds: int = DEFAULT_SESSION_IDLE_TTL_SECONDS,
     ) -> None:
-        for name in ("save_session", "get_session", "revoke_session"):
-            if not callable(getattr(store, name, None)):
-                raise ConfigurationError(
-                    "session store must provide save_session(), "
-                    "get_session(), and revoke_session()"
-                )
+        if not callable(getattr(store, "save_session", None)) or not callable(
+            getattr(store, "revoke_session", None)
+        ):
+            raise ConfigurationError(
+                "session store must provide save_session() and "
+                "revoke_session()"
+            )
+        if not callable(getattr(store, "get_session_record", None)) and not callable(
+            getattr(store, "get_session", None)
+        ):
+            raise ConfigurationError(
+                "session store must provide get_session_record() or "
+                "get_session()"
+            )
         self._store = store
         self._clock = clock
         self._idle_ttl_seconds = _require_positive_int(
@@ -1155,8 +1364,29 @@ class SQLiteSessionStore:
             raise SessionStoreError("session could not be recorded") from None
 
     def inspect(
-        self, session_token: object, *, tenant_id: str | None = None
+        self,
+        session_token: object,
+        *,
+        tenant_id: str | None = None,
+        now: object | None = None,
+        touch: bool = False,
     ) -> object | None:
+        current = _as_epoch(now, self._clock)
+        if touch and callable(getattr(self._store, "get_session", None)):
+            try:
+                live = self._store.get_session(
+                    session_token,
+                    tenant_id=tenant_id,
+                    now=current,
+                    touch_idle=True,
+                    idle_ttl_seconds=self._idle_ttl_seconds,
+                )
+            except TypeError:
+                live = None
+            except Exception:
+                raise SessionStoreError("session store is unavailable") from None
+            if live is not None:
+                return live
         try:
             if callable(getattr(self._store, "get_session_record", None)):
                 return self._store.get_session_record(
@@ -1185,6 +1415,39 @@ class SQLiteSessionStore:
         except Exception:
             raise SessionStoreError("session store is unavailable") from None
 
+    def revoke_all(
+        self,
+        *,
+        tenant_id: str | None = None,
+        operator_id: str | None = None,
+        now: object | None = None,
+    ) -> int:
+        current = _as_epoch(now, self._clock)
+        revoke_all = getattr(self._store, "revoke_all_sessions", None)
+        if not callable(revoke_all):
+            raise SessionStoreError(
+                "session store does not support revoke-all"
+            )
+        try:
+            count = revoke_all(
+                tenant_id=tenant_id,
+                operator_id=operator_id,
+                now=current,
+            )
+        except SessionError:
+            raise
+        except Exception:
+            raise SessionStoreError("session store is unavailable") from None
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise SessionStoreError("session store is unavailable")
+        return count
+
+    @property
+    def backend(self) -> object:
+        """The underlying session backend (SQLite now, shared store later)."""
+
+        return self._store
+
 
 DurableSessionStore = SQLiteSessionStore
 SQLiteSessionStateStore = SQLiteSessionStore
@@ -1197,6 +1460,7 @@ SQLiteSessionStore.get_session = SQLiteSessionStore.inspect
 SQLiteSessionStore.get = SQLiteSessionStore.inspect
 SQLiteSessionStore.verify = SQLiteSessionStore.inspect
 SQLiteSessionStore.revoke_session = SQLiteSessionStore.revoke
+SQLiteSessionStore.revoke_all_sessions = SQLiteSessionStore.revoke_all
 
 
 def _record_value(record: object, key: str) -> object | None:
@@ -1338,6 +1602,8 @@ class GitHubOAuth:
             random_bytes=random_bytes,
         )
         self._revoked: set[str] = set()
+        self._generation_floor = 0
+        self._generations: dict[tuple[str, str | None], int] = {}
 
     @property
     def session_signer(self) -> SessionSigner:
@@ -1389,6 +1655,27 @@ class GitHubOAuth:
     def _token_hash(token: object) -> str:
         text = token if isinstance(token, str) else repr(token)
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+    def _generation_for(self, tenant_id: str, operator_id: str) -> int:
+        return max(
+            self._generation_floor,
+            self._generations.get((tenant_id, None), 0),
+            self._generations.get((tenant_id, operator_id), 0),
+        )
+
+    def _bump_generation(
+        self, tenant_id: str | None, operator_id: str | None
+    ) -> None:
+        if tenant_id is None and operator_id is None:
+            self._generation_floor += 1
+            return
+        if tenant_id is None:
+            raise ConfigurationError(
+                "an operator-wide revoke requires a tenant"
+            )
+        self._generations[(tenant_id, operator_id)] = (
+            self._generations.get((tenant_id, operator_id), 0) + 1
+        )
 
     def _state(
         self,
@@ -1618,6 +1905,11 @@ class GitHubOAuth:
             ),
             self._repository,
         )
+        generation = (
+            0
+            if self.session_store is not None
+            else self._generation_for(tenant_value, operator_value)
+        )
         token = self._session_signer.issue(
             operator_value,
             tenant_value,
@@ -1626,6 +1918,7 @@ class GitHubOAuth:
             ttl=ttl,
             now=now,
             nonce=nonce,
+            generation=generation,
         )
         if self.session_store is not None:
             effective_ttl = (
@@ -1704,15 +1997,21 @@ class GitHubOAuth:
         )
         if isinstance(token, str) and self._token_hash(token) in self._revoked:
             raise SessionRevokedError("session has been revoked")
+        if self.session_store is None and session.generation < self._generation_for(
+            session.tenant_id, session.operator_id
+        ):
+            raise SessionRevokedError("session has been revoked")
         if self.session_store is not None:
             current = _as_epoch(now, self._clock)
             inspect = getattr(self.session_store, "inspect", None)
             try:
-                record = (
-                    inspect(token)
-                    if callable(inspect)
-                    else self.session_store.get_session(token)
-                )
+                if callable(inspect):
+                    try:
+                        record = inspect(token, now=current, touch=True)
+                    except TypeError:
+                        record = inspect(token)
+                else:
+                    record = self.session_store.get_session(token)
             except SessionError:
                 raise
             except Exception:
@@ -1723,6 +2022,8 @@ class GitHubOAuth:
                 raise SessionRevokedError("session has been revoked")
             for label in ("idle_expires_at", "absolute_expires_at"):
                 raw = _record_value(record, label)
+                if raw is None:
+                    raise SessionStoreError("session store is unavailable")
                 try:
                     expires_at = _as_epoch(raw)
                 except OAuthError:
@@ -1730,23 +2031,25 @@ class GitHubOAuth:
                 if current >= expires_at:
                     raise SessionExpiredError("session has expired")
             stored_tenant = _record_value(record, "tenant_id")
-            if stored_tenant is not None and stored_tenant != session.tenant_id:
+            if (
+                not isinstance(stored_tenant, str)
+                or stored_tenant != session.tenant_id
+            ):
                 raise SessionMismatchError(
                     "session token is not valid for the stored tenant"
                 )
             stored_operator = _record_value(record, "operator_id")
             if (
-                stored_operator is not None
-                and stored_operator != session.operator_id
+                not isinstance(stored_operator, str)
+                or stored_operator != session.operator_id
             ):
                 raise SessionMismatchError(
                     "session token is not valid for the stored operator"
                 )
             stored_repo = _record_value(record, "repo_id")
-            if (
-                stored_repo is not None
-                and session.repo_id is not None
-                and str(stored_repo).casefold()
+            if stored_repo is not None and (
+                session.repo_id is None
+                or str(stored_repo).casefold()
                 != str(session.repo_id).casefold()
             ):
                 raise SessionMismatchError(
@@ -1777,6 +2080,110 @@ class GitHubOAuth:
             raise
         except Exception:
             raise SessionStoreError("session store is unavailable") from None
+
+    def rotate_session(
+        self,
+        token: object,
+        *,
+        now: object | None = None,
+        required_tenant: str | None = None,
+        required_operator: str | None = None,
+        required_repo: str | None = None,
+        required_repository: str | None = None,
+        ttl_seconds: int | None = None,
+        csrf_token: object | None = None,
+    ) -> str:
+        """Issue a replacement session and revoke the old one.
+
+        The old token is rejected after this returns, which makes a replayed
+        pre-rotation cookie fail closed.  A store failure while revoking the
+        old token also revokes the replacement best-effort and raises
+        :class:`SessionStoreError`; no replacement token is returned.
+        """
+
+        session = self.verify_session(
+            token,
+            now=now,
+            required_tenant=required_tenant,
+            required_operator=required_operator,
+            required_repo=required_repo,
+            required_repository=required_repository,
+        )
+        replacement = self.issue_session(
+            session.operator_id,
+            session.tenant_id,
+            repo_id=session.repo_id,
+            ttl_seconds=ttl_seconds,
+            now=now,
+            csrf_token=csrf_token,
+        )
+        try:
+            revoked = self.revoke_session(
+                token, now=now, tenant_id=session.tenant_id
+            )
+        except SessionError:
+            try:
+                self.revoke_session(
+                    replacement, now=now, tenant_id=session.tenant_id
+                )
+            except SessionError:
+                pass
+            raise
+        if not revoked:
+            try:
+                self.revoke_session(
+                    replacement, now=now, tenant_id=session.tenant_id
+                )
+            except SessionError:
+                pass
+            raise SessionStoreError("session could not be rotated")
+        return replacement
+
+    rotate = rotate_session
+    issue_rotated_session = rotate_session
+
+    def revoke_all_sessions(
+        self,
+        *,
+        tenant_id: str | None = None,
+        operator_id: str | None = None,
+        now: object | None = None,
+    ) -> int:
+        """Revoke every matching session for the tenant/operator.
+
+        With a durable session store the revocation is persisted and survives
+        restart.  Without one, a per-tenant/per-operator generation claim
+        invalidates previously issued stateless tokens in this process and
+        newly issued tokens remain valid.
+        """
+
+        target = tenant_id if tenant_id is not None else self._tenant_id
+        self._bump_generation(target, operator_id)
+        if self.session_store is None:
+            return 1
+        revoke_all = getattr(self.session_store, "revoke_all", None)
+        try:
+            if callable(revoke_all):
+                count = revoke_all(
+                    tenant_id=target,
+                    operator_id=operator_id,
+                    now=now,
+                )
+            else:
+                count = self.session_store.revoke_all_sessions(
+                    tenant_id=target,
+                    operator_id=operator_id,
+                    now=now,
+                )
+        except SessionError:
+            raise
+        except Exception:
+            raise SessionStoreError("session store is unavailable") from None
+        if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+            raise SessionStoreError("session store is unavailable")
+        return count
+
+    logout_all = revoke_all_sessions
 
     def revoke(
         self,
@@ -1978,17 +2385,25 @@ __all__ = [
     "OAuthConfig",
     "OAuthConfigurationError",
     "OAuthError",
+    "OAuthStateBackend",
     "OAuthStateStore",
+    "OAuthStateStoreBackend",
+    "OAuthStateStoreProtocol",
     "PKCE_CHALLENGE_METHOD",
     "PKCE_VERIFIER_BYTES",
     "PKCEPair",
     "ReplayStateError",
     "RevokedSessionError",
     "SESSION_TOKEN_VERSION",
+    "SESSION_IDLE_TTL_ENV",
+    "SESSION_TTL_ENV",
     "STATE_TOKEN_VERSION",
+    "STATE_TTL_ENV",
     "SQLiteOAuthStateStore",
     "SQLiteSessionStore",
     "Session",
+    "SessionBackend",
+    "SessionBackendProtocol",
     "SessionClaims",
     "SessionError",
     "SessionExpiredError",
@@ -1997,13 +2412,17 @@ __all__ = [
     "SessionMismatchError",
     "SessionRevokedError",
     "SessionSigner",
+    "SessionStoreBackend",
     "SessionStoreError",
+    "SessionStoreProtocol",
     "SessionToken",
+    "StateBackend",
     "StateError",
     "StateExpiredError",
     "StateMismatchError",
     "StateReplayError",
     "StateStore",
+    "StateStoreBackend",
     "begin_login",
     "create_pkce",
     "issue_session",

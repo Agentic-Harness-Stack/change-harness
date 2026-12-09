@@ -50,6 +50,7 @@ STATE_SECRET = "remote-ui-state-secret-canary"
 SESSION_SECRET = "remote-ui-session-secret-canary"
 CLIENT_SECRET = "remote-ui-client-secret-canary"
 OPERATOR = "octocat"
+OTHER_OPERATOR = "hubot"
 TENANT = "tenant-one"
 OTHER_TENANT = "tenant-two"
 REPO = "owner/repo"
@@ -57,6 +58,8 @@ OTHER_REPO = "owner/other"
 PROJECT = "team/project"
 CODE = "authorization-code-canary"
 NOW = 1_700_000_000
+SAME_ORIGIN = "https://testserver"
+CROSS_ORIGIN = "https://evil.example.test"
 DIGEST = "sha256:" + "a" * 64
 OTHER_DIGEST = "sha256:" + "b" * 64
 PRIVATE_PATH = "/home/remote-ui/private/evidence.json"
@@ -939,22 +942,45 @@ class SessionRouteTests(unittest.TestCase):
         dashboard = client.get("/ui/")
         csrf = form_csrf(dashboard.text)
 
-        self.assertEqual(client.post("/ui/logout").status_code, 403)
-        missing = client.post("/ui/logout")
+        missing_origin = client.post("/ui/logout")
+        self.assertEqual(missing_origin.status_code, 403)
+        self.assertIn("Reference: origin_rejected", missing_origin.text)
+
+        cross_origin = client.post(
+            "/ui/logout", headers={"Origin": CROSS_ORIGIN}
+        )
+        self.assertEqual(cross_origin.status_code, 403)
+        self.assertIn("Reference: origin_rejected", cross_origin.text)
+
+        cross_referer = client.post(
+            "/ui/logout", headers={"Referer": CROSS_ORIGIN + "/ui/"}
+        )
+        self.assertEqual(cross_referer.status_code, 403)
+        self.assertIn("Reference: origin_rejected", cross_referer.text)
+
+        missing = client.post(
+            "/ui/logout", headers={"Origin": SAME_ORIGIN}
+        )
+        self.assertEqual(missing.status_code, 403)
         self.assertIn("Reference: csrf_invalid", missing.text)
         wrong = client.post(
-            "/ui/logout", headers={web.CSRF_HEADER_NAME: "wrong"}
+            "/ui/logout",
+            headers={"Origin": SAME_ORIGIN, web.CSRF_HEADER_NAME: "wrong"},
         )
         self.assertEqual(wrong.status_code, 403)
         self.assertIn("Reference: csrf_invalid", wrong.text)
 
         logout = client.post(
             "/ui/logout",
-            headers={web.CSRF_HEADER_NAME: csrf},
+            headers={
+                "Origin": SAME_ORIGIN,
+                web.CSRF_HEADER_NAME: csrf,
+            },
             follow_redirects=False,
         )
         self.assertEqual(logout.status_code, 303)
         self.assertEqual(logout.headers["location"], web.LOGIN_PATH)
+        self.assertIn("cookies", logout.headers["clear-site-data"])
         cleared = [
             header
             for header in set_cookies(logout)
@@ -973,7 +999,10 @@ class SessionRouteTests(unittest.TestCase):
         response = client.post(
             "/ui/logout",
             data={"csrf_token": csrf},
-            headers=cookie_header(web.SESSION_COOKIE_NAME, token),
+            headers={
+                **cookie_header(web.SESSION_COOKIE_NAME, token),
+                "Origin": SAME_ORIGIN,
+            },
             follow_redirects=False,
         )
 
@@ -1104,6 +1133,242 @@ class SessionRouteTests(unittest.TestCase):
             self.assertNotIn(secret, response.text)
         self.assertIn(
             "style-src 'self'", response.headers["content-security-policy"]
+        )
+
+
+@unittest.skipUnless(TestClient is not None, TEST_CLIENT_REASON)
+class OriginAndRevocationRouteTests(unittest.TestCase):
+    def test_origin_and_referer_are_enforced_for_state_changes(self) -> None:
+        ui = make_ui()
+        client = make_client(ui)
+
+        def session() -> tuple[str, str]:
+            token = ui.oauth.issue_session(OPERATOR, TENANT)
+            return token, ui.csrf_token(token)
+
+        token, csrf = session()
+        cookies = cookie_header(web.SESSION_COOKIE_NAME, token)
+        missing = client.post("/ui/logout", headers=cookies)
+        self.assertEqual(missing.status_code, 403)
+        self.assertIn("Reference: origin_rejected", missing.text)
+
+        cross = client.post(
+            "/ui/logout",
+            headers={**cookies, "Origin": CROSS_ORIGIN},
+        )
+        self.assertEqual(cross.status_code, 403)
+        self.assertIn("Reference: origin_rejected", cross.text)
+
+        referer = client.post(
+            "/ui/logout",
+            headers={**cookies, "Referer": CROSS_ORIGIN + "/ui/"},
+        )
+        self.assertEqual(referer.status_code, 403)
+        self.assertIn("Reference: origin_rejected", referer.text)
+
+        same_referer = client.post(
+            "/ui/logout",
+            headers={
+                **cookies,
+                "Referer": SAME_ORIGIN + "/ui/",
+                web.CSRF_HEADER_NAME: csrf,
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(same_referer.status_code, 303)
+
+        token, csrf = session()
+        configured = client.post(
+            "/ui/logout",
+            headers={
+                **cookie_header(web.SESSION_COOKIE_NAME, token),
+                "Origin": "https://control-plane.example.test",
+                web.CSRF_HEADER_NAME: csrf,
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(configured.status_code, 303)
+
+    def test_missing_csrf_is_rejected_from_an_allowed_origin(self) -> None:
+        ui = make_ui()
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+
+        response = client.post(
+            "/ui/logout",
+            headers={
+                **cookie_header(web.SESSION_COOKIE_NAME, token),
+                "Origin": SAME_ORIGIN,
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Reference: csrf_invalid", response.text)
+        ui.oauth.verify_session(token, now=NOW)
+
+    def test_callback_rejects_a_cross_origin_fetch(self) -> None:
+        client = make_client(make_ui())
+        start = client.get("/ui/login/start", follow_redirects=False)
+        state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+        state_cookie = cookie_named(start, web.STATE_COOKIE_NAME) or ""
+
+        response = client.get(
+            "/ui/callback",
+            params={"code": CODE, "state": state},
+            headers={
+                "Cookie": f"{web.STATE_COOKIE_NAME}={state_cookie}",
+                "Origin": CROSS_ORIGIN,
+            },
+            follow_redirects=False,
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Reference: origin_rejected", response.text)
+
+    def test_logout_store_failure_is_a_generic_503(self) -> None:
+        store = make_store(self)
+        ui = make_ui(store=store)
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        csrf = ui.csrf_token(token)
+        path = store.path
+        store.close()
+
+        response = client.post(
+            "/ui/logout",
+            headers={
+                **cookie_header(web.SESSION_COOKIE_NAME, token),
+                "Origin": SAME_ORIGIN,
+                web.CSRF_HEADER_NAME: csrf,
+            },
+            follow_redirects=False,
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Reference: store_unavailable", response.text)
+        self.assertNotIn(path, response.text)
+        self.assertNotIn(token, response.text)
+
+    def test_ui_rotation_rejects_a_replayed_token(self) -> None:
+        ui = make_ui()
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+
+        session, replacement = ui.rotate_session(token)
+
+        self.assertEqual(session.operator_id, OPERATOR)
+        self.assertNotEqual(replacement, token)
+        self.assertEqual(ui.authenticate(replacement).operator_id, OPERATOR)
+        with self.assertRaises(auth.SessionRevokedError):
+            ui.authenticate(token)
+
+    def test_login_start_rejects_a_cross_origin_request(self) -> None:
+        client = make_client(make_ui())
+
+        rejected = client.get(
+            "/ui/login/start",
+            headers={"Origin": CROSS_ORIGIN},
+            follow_redirects=False,
+        )
+        allowed = client.get(
+            "/ui/login/start",
+            headers={"Origin": SAME_ORIGIN},
+            follow_redirects=False,
+        )
+
+        self.assertEqual(rejected.status_code, 403)
+        self.assertIn("Reference: origin_rejected", rejected.text)
+        self.assertEqual(allowed.status_code, 303)
+
+    def test_login_rotates_the_previous_session_cookie(self) -> None:
+        ui = make_ui()
+        client = make_client(ui)
+        previous = ui.oauth.issue_session(OPERATOR, TENANT)
+        start = client.get("/ui/login/start", follow_redirects=False)
+        state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+        state_cookie = cookie_named(start, web.STATE_COOKIE_NAME) or ""
+
+        response = client.get(
+            "/ui/callback",
+            params={"code": CODE, "state": state},
+            headers={
+                "Cookie": (
+                    f"{web.SESSION_COOKIE_NAME}={previous}; "
+                    f"{web.STATE_COOKIE_NAME}={state_cookie}"
+                )
+            },
+            follow_redirects=False,
+        )
+
+        self.assertEqual(response.status_code, 303)
+        replacement = cookie_named(response, web.SESSION_COOKIE_NAME) or ""
+        self.assertTrue(replacement)
+        self.assertNotEqual(replacement, previous)
+        with self.assertRaises(auth.SessionRevokedError):
+            ui.oauth.verify_session(previous, now=NOW)
+        self.assertEqual(
+            ui.oauth.verify_session(replacement, now=NOW).operator_id,
+            OPERATOR,
+        )
+
+    def test_logout_all_revokes_every_operator_session(self) -> None:
+        store = make_store(self)
+        ui = make_ui(store=store)
+        client = make_client(ui)
+        first = ui.oauth.issue_session(OPERATOR, TENANT)
+        second = ui.oauth.issue_session(OPERATOR, TENANT)
+        other = ui.oauth.issue_session(OTHER_OPERATOR, TENANT)
+        csrf = ui.csrf_token(first)
+
+        response = client.post(
+            "/ui/logout/all",
+            headers={
+                **cookie_header(web.SESSION_COOKIE_NAME, first),
+                "Origin": SAME_ORIGIN,
+                web.CSRF_HEADER_NAME: csrf,
+            },
+            follow_redirects=False,
+        )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], web.LOGIN_PATH)
+        self.assertIn("cookies", response.headers["clear-site-data"])
+        for token in (first, second):
+            with self.assertRaises(auth.SessionRevokedError):
+                ui.oauth.verify_session(token, now=NOW)
+        self.assertEqual(
+            ui.oauth.verify_session(other, now=NOW).operator_id,
+            OTHER_OPERATOR,
+        )
+
+    def test_security_headers_cover_csp_transport_and_isolation(self) -> None:
+        client = make_client(make_ui())
+
+        response = client.get("/ui/login")
+
+        self.assertIn(
+            "script-src 'none'", response.headers["content-security-policy"]
+        )
+        self.assertIn(
+            "object-src 'none'", response.headers["content-security-policy"]
+        )
+        self.assertIn(
+            "frame-ancestors 'none'",
+            response.headers["content-security-policy"],
+        )
+        self.assertEqual(
+            response.headers["cross-origin-opener-policy"], "same-origin"
+        )
+        self.assertEqual(
+            response.headers["cross-origin-resource-policy"], "same-origin"
+        )
+        self.assertIn(
+            "max-age=", response.headers["strict-transport-security"]
+        )
+        self.assertEqual(
+            response.headers["x-content-type-options"], "nosniff"
+        )
+        self.assertIn(
+            "camera=()", response.headers["permissions-policy"]
         )
 
 
@@ -1438,7 +1703,11 @@ class LiveOAuthWiringTests(unittest.TestCase):
 
         logout = restarted_client.post(
             "/ui/logout",
-            headers={**headers, web.CSRF_HEADER_NAME: csrf},
+            headers={
+                **headers,
+                "Origin": SAME_ORIGIN,
+                web.CSRF_HEADER_NAME: csrf,
+            },
             follow_redirects=False,
         )
 

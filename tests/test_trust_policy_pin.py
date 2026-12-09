@@ -22,7 +22,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from change_harness.trust_policy import canonical_trust_policy_bytes
+from change_harness.trust_policy import (
+    TrustPolicyRotation,
+    canonical_trust_policy_bytes,
+)
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "trust_policy_pin.py"
@@ -94,6 +97,37 @@ def policy_document(*, keys: object = None, **overrides: object) -> dict[str, ob
     return document
 
 
+NEXT_PUBLIC_KEY = "next-public-key"
+NEXT_KEY_ID = "next-gate-key"
+NEXT_ISSUED_AT = "2026-06-01T00:00:00Z"
+NEXT_VALID_UNTIL = "2031-01-01T00:00:00Z"
+
+
+def next_anchor_key(**overrides: object) -> dict[str, object]:
+    key: dict[str, object] = {
+        "key_id": NEXT_KEY_ID,
+        "public_key": NEXT_PUBLIC_KEY,
+        "epoch": 3,
+        "issued_at": NEXT_ISSUED_AT,
+        "valid_until": NEXT_VALID_UNTIL,
+    }
+    key.update(overrides)
+    return key
+
+
+def next_policy_document(**overrides: object) -> dict[str, object]:
+    document: dict[str, object] = {
+        "epoch": 3,
+        "epoch_floor": 3,
+        "issued_at": NEXT_ISSUED_AT,
+        "expires_at": NEXT_VALID_UNTIL,
+        "keys": [next_anchor_key()],
+        "revoked_key_ids": [ANCHOR_KEY_ID],
+    }
+    document.update(overrides)
+    return policy_document(**document)
+
+
 def canonical_policy_digest(document: object) -> str:
     body = canonical_trust_policy_bytes(document)
     return "sha256:" + hashlib.sha256(body).hexdigest()
@@ -141,6 +175,22 @@ class PinTestCase(unittest.TestCase):
         }
         fields.update(overrides)
         return tool.build_pin(path, **fields)  # type: ignore[arg-type]
+
+    def build_rotation(self, current: Path, following: Path, **overrides: object):
+        fields: dict[str, object] = {
+            "root_public_key": ROOT_PUBLIC_KEY,
+            "root_fingerprint": ROOT_FINGERPRINT,
+            "repo": REPO_NAME,
+            "tenant": TENANT,
+            "rotation": None,
+            "now": NOW,
+            "expected_current_epoch": 2,
+            "expected_next_epoch": 3,
+        }
+        fields.update(overrides)
+        return tool.build_rotation_pin(
+            current, following, **fields  # type: ignore[arg-type]
+        )
 
     def rehash(self, pin):
         return replace(pin, digest=tool.canonical_pin_digest(pin))
@@ -569,6 +619,296 @@ class VerifyPinTests(PinTestCase):
         self.assertIn("signature", str(caught.exception))
 
 
+class RotationPinTests(PinTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.current_policy = self.write_policy()
+        self.next_policy = self.write_policy(
+            next_policy_document(), name="next-trust-policy.json"
+        )
+        self.pin = self.build_rotation(self.current_policy, self.next_policy)
+
+    def verify(self, pin=None, current=None, following=None, **overrides: object):
+        fields: dict[str, object] = {
+            "now": NOW,
+            "repo": REPO_NAME,
+            "tenant": TENANT,
+        }
+        fields.update(overrides)
+        return tool.verify_rotation_pin(
+            self.pin if pin is None else pin,
+            self.current_policy if current is None else current,
+            self.next_policy if following is None else following,
+            **fields,  # type: ignore[arg-type]
+        )
+
+    def test_build_rotation_pin_is_deterministic_and_binds_both_digests(
+        self,
+    ) -> None:
+        before = snapshot(self.root)
+
+        second = self.build_rotation(self.current_policy, self.next_policy)
+
+        self.assertEqual(self.pin.to_dict(), second.to_dict())
+        self.assertEqual(self.pin.digest, second.digest)
+        self.assertEqual(
+            self.pin.digest, tool.canonical_rotation_pin_digest(self.pin)
+        )
+        self.assertRegex(self.pin.digest, PIN_DIGEST_RE)
+        self.assertEqual(self.pin.schema, tool.ROTATION_PIN_SCHEMA)
+        self.assertEqual(
+            self.pin.current_policy_digest,
+            canonical_policy_digest(policy_document()),
+        )
+        self.assertEqual(
+            self.pin.next_policy_digest,
+            canonical_policy_digest(next_policy_document()),
+        )
+        self.assertEqual(self.pin.current_epoch, 2)
+        self.assertEqual(self.pin.next_epoch, 3)
+        self.assertEqual(self.pin.added_key_ids, (NEXT_KEY_ID,))
+        self.assertEqual(self.pin.revoked_key_ids, (ANCHOR_KEY_ID,))
+        self.assertEqual(self.pin.current_source_digest, raw_digest(
+            self.current_policy.read_bytes()
+        ))
+        self.assertEqual(self.pin.next_source_digest, raw_digest(
+            self.next_policy.read_bytes()
+        ))
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_rotation_pin_is_stable_across_policy_signature_and_formatting(
+        self,
+    ) -> None:
+        unsigned_current = policy_document()
+        unsigned_current.pop("root_signature")
+        current_path = self.write_policy(unsigned_current, name="unsigned-current.json")
+
+        pin = self.build_rotation(current_path, self.next_policy)
+
+        self.assertEqual(pin.current_policy_digest, self.pin.current_policy_digest)
+        self.assertNotEqual(
+            pin.current_source_digest, self.pin.current_source_digest
+        )
+
+    def test_verify_rotation_pin_structural_preview(self) -> None:
+        result = self.verify()
+
+        self.assertTrue(result.ok)
+        self.assertTrue(result.to_dict()["rotation"])
+        self.assertEqual(result.pin_digest, self.pin.digest)
+        self.assertEqual(
+            result.current_policy_digest, self.pin.current_policy_digest
+        )
+        self.assertEqual(result.next_policy_digest, self.pin.next_policy_digest)
+        self.assertEqual(result.rotation_digest, self.pin.rotation_digest)
+        self.assertEqual(result.current_epoch, 2)
+        self.assertEqual(result.next_epoch, 3)
+        self.assertEqual(result.added_key_ids, (NEXT_KEY_ID,))
+        self.assertEqual(result.revoked_key_ids, (ANCHOR_KEY_ID,))
+        self.assertFalse(result.signature_verified)
+
+    def test_verify_rotation_pin_with_injected_root_verifier(self) -> None:
+        result = self.verify(verifier=root_verifier)
+
+        self.assertTrue(result.ok)
+        self.assertTrue(result.signature_verified)
+        self.assertEqual(result.next_epoch, 3)
+
+    def test_rotation_pin_requires_both_policy_digests(self) -> None:
+        data = self.pin.to_dict()
+        for name in (
+            "current_policy_digest",
+            "next_policy_digest",
+            "rotation_digest",
+        ):
+            missing = dict(data)
+            missing.pop(name)
+            with self.assertRaises(tool.TrustPolicyPinError) as caught:
+                tool.TrustPolicyRotationPin.from_mapping(missing)
+            self.assertIn(name, str(caught.exception))
+
+    def test_rotation_pin_rejects_policy_digest_mismatch(self) -> None:
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(
+                self.current_policy,
+                self.next_policy,
+                next_policy_digest="sha256:" + "0" * 64,
+            )
+        self.assertIn("next policy digest", str(caught.exception))
+
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(
+                self.current_policy,
+                self.next_policy,
+                current_policy_digest="sha256:" + "0" * 64,
+            )
+        self.assertIn("current policy digest", str(caught.exception))
+
+        bad = replace(
+            self.pin, next_policy_digest="sha256:" + "0" * 64
+        )
+        bad = replace(bad, digest=tool.canonical_rotation_pin_digest(bad))
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.verify(pin=bad)
+        self.assertIn("next policy digest", str(caught.exception))
+
+    def test_rotation_pin_rejects_epoch_rollback(self) -> None:
+        rollback = next_policy_document(
+            epoch=2,
+            epoch_floor=2,
+            keys=[
+                anchor_key(
+                    epoch=2,
+                    issued_at=NEXT_ISSUED_AT,
+                    valid_until=NEXT_VALID_UNTIL,
+                )
+            ],
+            revoked_key_ids=[],
+        )
+        path = self.write_policy(rollback, name="rollback.json")
+
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(
+                self.current_policy, path, expected_next_epoch=None
+            )
+        self.assertIn("next epoch must be greater", str(caught.exception))
+
+    def test_rotation_pin_rejects_reused_and_revoked_keys(self) -> None:
+        reused = next_policy_document(
+            keys=[
+                anchor_key(
+                    epoch=3,
+                    issued_at=NEXT_ISSUED_AT,
+                    valid_until=NEXT_VALID_UNTIL,
+                )
+            ],
+            revoked_key_ids=[],
+        )
+        reused_path = self.write_policy(reused, name="reused.json")
+
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(self.current_policy, reused_path)
+        self.assertIn("reuses a carried key", str(caught.exception))
+
+        revoked = next_policy_document(
+            revoked_key_ids=[ANCHOR_KEY_ID, NEXT_KEY_ID]
+        )
+        revoked_path = self.write_policy(revoked, name="revoked-next.json")
+
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(self.current_policy, revoked_path)
+        self.assertIn("revoked", str(caught.exception))
+
+    def test_rotation_pin_rejects_missing_overlap_and_expiry(self) -> None:
+        no_overlap = next_policy_document(
+            issued_at="2030-06-01T00:00:00Z"
+        )
+        overlap_path = self.write_policy(no_overlap, name="no-overlap.json")
+
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(self.current_policy, overlap_path)
+        self.assertIn("does not overlap", str(caught.exception))
+
+        expired = TrustPolicyRotation.build(
+            current_epoch=2,
+            next_epoch=3,
+            added_keys=[
+                next_anchor_key(
+                    issued_at="2025-01-01T00:00:00Z",
+                    valid_until="2026-01-01T00:00:00Z",
+                )
+            ],
+            revoked_key_ids=[ANCHOR_KEY_ID],
+            issued_at="2025-01-01T00:00:00Z",
+            expires_at="2026-01-01T00:00:00Z",
+            repo=REPO_NAME,
+            tenant=TENANT,
+        )
+
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(
+                self.current_policy, self.next_policy, rotation=expired
+            )
+        self.assertIn("expired", str(caught.exception))
+
+        no_extension = next_policy_document(
+            expires_at="2030-01-01T00:00:00Z",
+            keys=[
+                next_anchor_key(valid_until="2030-01-01T00:00:00Z")
+            ],
+        )
+        extension_path = self.write_policy(no_extension, name="no-extension.json")
+
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(self.current_policy, extension_path)
+        self.assertIn("does not extend", str(caught.exception))
+
+    def test_rotation_pin_rejects_private_secret_path_and_root_claims(
+        self,
+    ) -> None:
+        token = "ghp_" + "a" * 30
+        secret = next_policy_document(deploy_token=token)
+        secret_path = self.write_policy(secret, name="secret-next.json")
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(self.current_policy, secret_path)
+        self.assertIn("secret", str(caught.exception))
+        self.assertNotIn(token, str(caught.exception))
+
+        private_key = (
+            "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"
+        )
+        private = next_policy_document(
+            keys=[next_anchor_key(public_key=private_key)]
+        )
+        private_path = self.write_policy(private, name="private-next.json")
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(self.current_policy, private_path)
+        self.assertNotIn("BEGIN PRIVATE KEY", str(caught.exception))
+
+        path_document = next_policy_document(
+            source_path="/home/owner/policy.json"
+        )
+        path_path = self.write_policy(path_document, name="path-next.json")
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(self.current_policy, path_path)
+        self.assertIn("absolute path", str(caught.exception))
+
+        rotation_document = TrustPolicyRotation.build(
+            current_epoch=2,
+            next_epoch=3,
+            added_keys=[next_anchor_key()],
+            revoked_key_ids=[ANCHOR_KEY_ID],
+            issued_at=NEXT_ISSUED_AT,
+            expires_at=NEXT_VALID_UNTIL,
+            repo=REPO_NAME,
+            tenant=TENANT,
+        ).to_document()
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.build_rotation(
+                self.current_policy,
+                self.next_policy,
+                rotation={
+                    **rotation_document,
+                    "root_public_key": ROOT_PUBLIC_KEY,
+                },
+            )
+        self.assertIn("root key material", str(caught.exception))
+
+    def test_rotation_pin_digest_mismatch_fails(self) -> None:
+        stale = replace(self.pin, next_epoch=4)
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.verify(pin=stale)
+        self.assertIn("pin digest", str(caught.exception))
+
+        mismatch = replace(self.pin, rotation_digest="sha256:" + "1" * 64)
+        mismatch = replace(
+            mismatch, digest=tool.canonical_rotation_pin_digest(mismatch)
+        )
+        with self.assertRaises(tool.TrustPolicyPinError) as caught:
+            self.verify(pin=mismatch)
+        self.assertIn("rotation digest", str(caught.exception))
+
+
 class CliTests(PinTestCase):
     def run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ)
@@ -600,6 +940,56 @@ class CliTests(PinTestCase):
             if value:
                 args.append(value)
         return args
+
+    def test_cli_rotation_preview_is_json_and_read_only(self) -> None:
+        current = self.write_policy()
+        following = self.write_policy(
+            next_policy_document(), name="next-trust-policy.json"
+        )
+        before = snapshot(self.root)
+
+        completed = self.run_cli(
+            *self.cli_args(
+                current, **{"--next-policy": str(following)}
+            )
+        )
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        data = json.loads(completed.stdout)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["preview"])
+        self.assertFalse(data["writes"])
+        self.assertTrue(data["rotation"])
+        self.assertEqual(data["current_epoch"], 2)
+        self.assertEqual(data["next_epoch"], 3)
+        self.assertRegex(data["current_policy_digest"], PIN_DIGEST_RE)
+        self.assertRegex(data["next_policy_digest"], PIN_DIGEST_RE)
+        self.assertRegex(data["rotation_digest"], PIN_DIGEST_RE)
+        self.assertNotIn(str(current), completed.stdout)
+        self.assertNotIn(str(following), completed.stdout)
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_cli_rotation_next_digest_mismatch_fails_closed(self) -> None:
+        current = self.write_policy()
+        following = self.write_policy(
+            next_policy_document(), name="next-trust-policy.json"
+        )
+
+        completed = self.run_cli(
+            *self.cli_args(
+                current,
+                **{
+                    "--next-policy": str(following),
+                    "--next-expected-epoch": "4",
+                },
+            )
+        )
+
+        self.assertNotEqual(completed.returncode, 0)
+        data = json.loads(completed.stdout)
+        self.assertFalse(data["ok"])
+        self.assertFalse(data["writes"])
+        self.assertTrue(data["errors"])
 
     def test_cli_preview_is_json_and_read_only(self) -> None:
         path = self.write_policy()

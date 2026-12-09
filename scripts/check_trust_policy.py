@@ -282,6 +282,7 @@ GATE_UNPINNED_DEV = (
     "tools/pptforge_activate.py",
     "tools/ruleset_plan.py",
     "tools/ruleset_apply.py",
+    "tools/final_state_e2e.py",
     "tools/github_ruleset_adapter.py",
     "tools/trust_policy_pin.py",
     "tools/ruleset_diff.py",

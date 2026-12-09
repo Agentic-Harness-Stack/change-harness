@@ -39,6 +39,17 @@ from pathlib import Path
 from typing import Any
 
 from . import audit as audit_module
+from .auth import OAuthStateBackend, SessionBackend
+
+OAuthStateStoreBackend = OAuthStateBackend
+OAuthStateStoreBackendProtocol = OAuthStateBackend
+OAuthStateStoreProtocol = OAuthStateBackend
+StateStoreBackend = OAuthStateBackend
+StateBackend = OAuthStateBackend
+SessionStoreBackend = SessionBackend
+SessionStoreBackendProtocol = SessionBackend
+SessionStoreProtocol = SessionBackend
+SessionBackendProtocol = SessionBackend
 
 SCHEMA_VERSION = 2
 SCHEMA_NAME = "change-harness/control-plane-store/v0.1"
@@ -2397,6 +2408,44 @@ class Store:
                 f"UPDATE sessions SET revoked_at = ? WHERE {clause}", parameters
             )
             return cursor.rowcount > 0
+
+    def revoke_all_sessions(
+        self,
+        *,
+        tenant_id: str | None = None,
+        operator_id: str | None = None,
+        now: object | None = None,
+    ) -> int:
+        """Revoke every live session matching the tenant/operator filter.
+
+        Returns the number of newly revoked rows.  Rows already revoked are
+        left untouched, so a repeated call is idempotent and returns zero.
+        """
+
+        tenant = None if tenant_id is None else _validate_tenant(tenant_id)
+        operator = (
+            None
+            if operator_id is None
+            else _validate_text(operator_id, "operator_id", max_length=256)
+        )
+        moment = _timestamp(now) if now is not None else _now(self._clock)
+        clauses = ["revoked_at IS NULL"]
+        parameters: list[object] = [moment]
+        if tenant is not None:
+            clauses.append("tenant_id = ?")
+            parameters.append(tenant)
+        if operator is not None:
+            clauses.append("operator_id = ?")
+            parameters.append(operator)
+        with self._transaction(write=True) as connection:
+            cursor = connection.execute(
+                "UPDATE sessions SET revoked_at = ? WHERE "
+                + " AND ".join(clauses),
+                parameters,
+            )
+            return max(int(cursor.rowcount), 0)
+
+    revoke_sessions = revoke_all_sessions
 
     # ------------------------------------------------------------------
     # Deterministic export

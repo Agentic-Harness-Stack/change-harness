@@ -40,6 +40,17 @@ A trust policy is a JSON object with a supported ``schema``, an ``epoch`` and
 one or more publisher ``keys``. Each key carries ``key_id``, an inline public
 key, ``epoch``, validity window, and optional ``repo``/``tenant`` bindings.
 
+A rotation batch (:class:`TrustPolicyRotation`) is a deterministic, unsigned
+document that moves a policy from ``current_epoch`` to ``next_epoch``, names the
+added publisher keys, lists revoked key ids, and carries the batch expiry and
+repository/tenant scope. :meth:`TrustPolicyRotation.validate` checks it against
+root-verified current/next policies: the epoch must advance, key ids and public
+keys must not be reused, removed keys must be revoked, the next policy must
+carry every announced key and revocation, both validity windows must overlap
+and extend, and exactly one key may be active. The canonical signed payload is
+stable compact JSON with signature fields removed. A rotation never asserts a
+root key and never carries private key, path, or secret material.
+
 The root signature lives either in the document under one of
 ``root_signature``/``signature_envelope``/``signature`` or in a sidecar
 envelope returned by the loader. The repository's
@@ -80,6 +91,7 @@ TRUST_POLICY_SCHEMA = "change-harness/publisher-trust-policy/v0.1"
 TRUST_POLICY_SCHEMAS = frozenset(
     {TRUST_POLICY_SCHEMA, "change-harness/trust-policy/v0.1"}
 )
+TRUST_POLICY_ROTATION_SCHEMA = "change-harness/trust-policy-rotation/v0.1"
 ROOT_SIGNATURE_SCHEMA = "change-harness/root-signature/v0.1"
 _ROOT_SIGNATURE_SCHEMAS = frozenset(
     {
@@ -396,6 +408,10 @@ def _coerce_now(value: object) -> datetime | None:
             return None
         return value.astimezone(UTC)
     return _parse_timestamp(value)
+
+
+def _isoformat_utc(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def canonical_trust_policy_bytes(document: object) -> bytes:
@@ -1010,6 +1026,988 @@ class TrustPolicy:
                 raise TrustPolicyError(reasons[0] or "trust anchor is unusable")
             raise TrustPolicyError("trust policy has no active keys")
         return active[0]
+
+
+@dataclass(frozen=True)
+class TrustPolicyRotationState:
+    """A root-verified policy pair member used to validate a rotation batch.
+
+    This is the policy-side view a rotation is checked against. It can be built
+    from a verified :class:`TrustPolicy` or supplied directly by a caller that
+    already verified the document; it never verifies a signature itself and it
+    carries no root key, path, or private material.
+    """
+
+    epoch: int
+    epoch_floor: int
+    keys: tuple[TrustPolicyKey, ...]
+    revoked_key_ids: frozenset[str]
+    repo: str
+    tenant: str
+    issued_at: datetime | None = None
+    expires_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        if not _is_int(self.epoch) or self.epoch < 0:
+            raise TrustPolicyError("trust policy rotation state epoch is malformed")
+        if not _is_int(self.epoch_floor) or self.epoch_floor < 0:
+            raise TrustPolicyError(
+                "trust policy rotation state epoch floor is malformed"
+            )
+        keys = self.keys
+        if not isinstance(keys, tuple):
+            try:
+                keys = tuple(keys)
+            except TypeError:
+                raise TrustPolicyError(
+                    "trust policy rotation state keys are malformed"
+                ) from None
+        if not all(isinstance(key, TrustPolicyKey) for key in keys):
+            raise TrustPolicyError("trust policy rotation state keys are malformed")
+        seen_ids: set[str] = set()
+        seen_public_keys: set[str] = set()
+        for key in keys:
+            if key.key_id in seen_ids:
+                raise TrustPolicyError(
+                    "trust policy rotation state has duplicate key ids"
+                )
+            if key.public_key in seen_public_keys:
+                raise TrustPolicyError(
+                    "trust policy rotation state has duplicate public keys"
+                )
+            seen_ids.add(key.key_id)
+            seen_public_keys.add(key.public_key)
+
+        revoked = self.revoked_key_ids
+        if not isinstance(revoked, frozenset):
+            if isinstance(revoked, (str, bytes)):
+                raise TrustPolicyError(
+                    "trust policy rotation state revocation list is malformed"
+                )
+            try:
+                revoked = frozenset(revoked)
+            except TypeError:
+                raise TrustPolicyError(
+                    "trust policy rotation state revocation list is malformed"
+                ) from None
+        if not all(
+            isinstance(value, str) and _KEY_ID_RE.fullmatch(value)
+            for value in revoked
+        ):
+            raise TrustPolicyError(
+                "trust policy rotation state revocation list is malformed"
+            )
+        if self.repo and not _is_repo(self.repo):
+            raise TrustPolicyError("trust policy rotation state repo is malformed")
+        if self.tenant and not _is_id(self.tenant):
+            raise TrustPolicyError("trust policy rotation state tenant is malformed")
+
+        issued_at = _rotation_time(
+            self.issued_at, "trust policy rotation state issued_at", required=False
+        )
+        expires_at = _rotation_time(
+            self.expires_at, "trust policy rotation state expires_at", required=False
+        )
+        if issued_at is not None and expires_at is not None:
+            if expires_at <= issued_at:
+                raise TrustPolicyError(
+                    "trust policy rotation state validity window is inverted"
+                )
+
+        object.__setattr__(self, "keys", tuple(sorted(keys, key=_rotation_key_sort)))
+        object.__setattr__(self, "revoked_key_ids", revoked)
+        object.__setattr__(self, "issued_at", issued_at)
+        object.__setattr__(self, "expires_at", expires_at)
+
+    @classmethod
+    def from_policy(cls, policy: TrustPolicy) -> TrustPolicyRotationState:
+        """Build the state from an already root-verified trust policy."""
+
+        if not isinstance(policy, TrustPolicy):
+            raise TrustPolicyError("trust policy rotation state source is malformed")
+        if not policy.signature_verified:
+            raise TrustPolicyError(
+                "trust policy rotation state source is not root-verified"
+            )
+        return cls(
+            epoch=policy.epoch,
+            epoch_floor=policy.epoch_floor,
+            keys=policy.keys,
+            revoked_key_ids=policy.revoked_key_ids,
+            repo=policy.repo,
+            tenant=policy.tenant,
+            issued_at=policy.issued_at,
+            expires_at=policy.expires_at,
+        )
+
+
+@dataclass(frozen=True)
+class TrustPolicyRotation:
+    """A deterministic, unsigned publisher trust-policy rotation batch.
+
+    A rotation moves a trust policy from ``current_epoch`` to ``next_epoch``,
+    announces the publisher keys added at the next epoch, revokes key ids, and
+    carries the repository/tenant scope and batch expiry. It is not a policy and
+    is not trusted on its own: :meth:`validate` checks it against the current
+    and next root-verified policies, and the root owns signing/distribution.
+
+    The canonical signed payload is the compact, key-sorted JSON of
+    :meth:`to_document` (:func:`canonical_trust_policy_rotation_bytes`), so it
+    is stable across key ordering, JSON formatting, and an attached signature
+    field. A rotation never carries a root key, private key, absolute path, or
+    secret value.
+    """
+
+    current_epoch: int
+    next_epoch: int
+    added_keys: tuple[TrustPolicyKey, ...]
+    revoked_key_ids: frozenset[str]
+    expires_at: datetime
+    repo: str
+    tenant: str
+    issued_at: datetime | None = None
+    schema: str = TRUST_POLICY_ROTATION_SCHEMA
+
+    def __post_init__(self) -> None:
+        if self.schema != TRUST_POLICY_ROTATION_SCHEMA:
+            raise TrustPolicyError("trust policy rotation schema is not supported")
+        if not _is_int(self.current_epoch) or self.current_epoch < 0:
+            raise TrustPolicyError(
+                "trust policy rotation current epoch is malformed"
+            )
+        if not _is_int(self.next_epoch) or self.next_epoch < 0:
+            raise TrustPolicyError("trust policy rotation next epoch is malformed")
+        if self.next_epoch <= self.current_epoch:
+            raise TrustPolicyError(
+                "trust policy rotation next epoch must be greater than the current epoch"
+            )
+        keys = self.added_keys
+        if not isinstance(keys, tuple):
+            try:
+                keys = tuple(keys)
+            except TypeError:
+                raise TrustPolicyError(
+                    "trust policy rotation added keys are malformed"
+                ) from None
+        if not all(isinstance(key, TrustPolicyKey) for key in keys):
+            raise TrustPolicyError("trust policy rotation added keys are malformed")
+        seen_ids: set[str] = set()
+        seen_public_keys: set[str] = set()
+        for key in keys:
+            if key.key_id in seen_ids:
+                raise TrustPolicyError(
+                    "trust policy rotation has duplicate added key ids"
+                )
+            if key.public_key in seen_public_keys:
+                raise TrustPolicyError(
+                    "trust policy rotation has duplicate added public keys"
+                )
+            if key.epoch != self.next_epoch:
+                raise TrustPolicyError(
+                    "trust policy rotation added key epoch must equal the next epoch"
+                )
+            if key.revoked:
+                raise TrustPolicyError(
+                    "trust policy rotation cannot add a revoked key"
+                )
+            if key.repo and key.repo != self.repo:
+                raise TrustPolicyError(
+                    "trust policy rotation added key repo does not match the rotation"
+                )
+            if key.tenant and key.tenant != self.tenant:
+                raise TrustPolicyError(
+                    "trust policy rotation added key tenant does not match the rotation"
+                )
+            if key.issued_at is not None and key.issued_at >= key.expires_at:
+                raise TrustPolicyError(
+                    "trust policy rotation added key validity window is inverted"
+                )
+            seen_ids.add(key.key_id)
+            seen_public_keys.add(key.public_key)
+
+        revoked = self.revoked_key_ids
+        if not isinstance(revoked, frozenset):
+            if isinstance(revoked, (str, bytes)):
+                raise TrustPolicyError(
+                    "trust policy rotation revocation list is malformed"
+                )
+            try:
+                revoked = frozenset(revoked)
+            except TypeError:
+                raise TrustPolicyError(
+                    "trust policy rotation revocation list is malformed"
+                ) from None
+        if not all(
+            isinstance(value, str) and _KEY_ID_RE.fullmatch(value)
+            for value in revoked
+        ):
+            raise TrustPolicyError(
+                "trust policy rotation revocation list is malformed"
+            )
+        if any(key.key_id in revoked for key in keys):
+            raise TrustPolicyError(
+                "trust policy rotation revokes an added key"
+            )
+
+        expires_at = _rotation_time(
+            self.expires_at, "trust policy rotation expires_at", required=True
+        )
+        issued_at = _rotation_time(
+            self.issued_at, "trust policy rotation issued_at", required=False
+        )
+        assert expires_at is not None
+        if issued_at is not None and expires_at <= issued_at:
+            raise TrustPolicyError(
+                "trust policy rotation validity window is inverted"
+            )
+        if not _is_repo(self.repo):
+            raise TrustPolicyError("trust policy rotation repo is malformed")
+        if not _is_id(self.tenant):
+            raise TrustPolicyError("trust policy rotation tenant is malformed")
+
+        ordered = tuple(sorted(keys, key=_rotation_key_sort))
+        for index, left in enumerate(ordered):
+            for right in ordered[index + 1 :]:
+                if _rotation_keys_overlap(left, right, issued_at):
+                    raise TrustPolicyError(
+                        "trust policy rotation added keys are ambiguous"
+                    )
+
+        object.__setattr__(self, "added_keys", ordered)
+        object.__setattr__(self, "revoked_key_ids", revoked)
+        object.__setattr__(self, "issued_at", issued_at)
+        object.__setattr__(self, "expires_at", expires_at)
+
+    @classmethod
+    def build(
+        cls,
+        *,
+        current_epoch: int,
+        next_epoch: int,
+        expires_at: datetime | str,
+        repo: str,
+        tenant: str,
+        added_keys: Iterable[TrustPolicyKey | Mapping[str, object]] = (),
+        revoked_key_ids: Iterable[str | Mapping[str, object]] = (),
+        issued_at: datetime | str | None = None,
+    ) -> TrustPolicyRotation:
+        """Build a deterministic rotation batch without signing anything."""
+
+        expires = _rotation_time(
+            expires_at, "trust policy rotation expires_at", required=True
+        )
+        issued = _rotation_time(
+            issued_at, "trust policy rotation issued_at", required=False
+        )
+        assert expires is not None
+        keys = _rotation_added_keys(
+            added_keys,
+            next_epoch=next_epoch,
+            repo=repo,
+            tenant=tenant,
+            default_expires_at=expires,
+        )
+        revoked = _rotation_revoked_ids(revoked_key_ids)
+        return cls(
+            current_epoch=current_epoch,
+            next_epoch=next_epoch,
+            added_keys=keys,
+            revoked_key_ids=revoked,
+            issued_at=issued,
+            expires_at=expires,
+            repo=repo,
+            tenant=tenant,
+        )
+
+    @classmethod
+    def from_document(cls, document: object) -> TrustPolicyRotation:
+        """Parse a rotation document, refusing root/private/secret/path claims."""
+
+        if isinstance(document, cls):
+            return document
+        if not isinstance(document, Mapping):
+            raise TrustPolicyError("trust policy rotation must be a JSON object")
+        unsafe = _rotation_unsafe_errors(document, "trust policy rotation")
+        if unsafe:
+            raise TrustPolicyError(unsafe[0])
+        if document.get("schema") != TRUST_POLICY_ROTATION_SCHEMA:
+            raise TrustPolicyError("trust policy rotation schema is not supported")
+        current_epoch = document.get("current_epoch", document.get("currentEpoch"))
+        next_epoch = document.get("next_epoch", document.get("nextEpoch"))
+        if not _is_int(current_epoch) or current_epoch < 0:  # type: ignore[operator]
+            raise TrustPolicyError(
+                "trust policy rotation current epoch is malformed"
+            )
+        if not _is_int(next_epoch) or next_epoch < 0:  # type: ignore[operator]
+            raise TrustPolicyError("trust policy rotation next epoch is malformed")
+        raw_added = document.get(
+            "added_keys", document.get("addedKeys", document.get("keys", ()))
+        )
+        raw_revoked = document.get(
+            "revoked_key_ids",
+            document.get("revoked_keys", document.get("revoked", ())),
+        )
+        raw_expires = document.get("expires_at", document.get("expiresAt"))
+        if raw_expires is None:
+            raise TrustPolicyError("trust policy rotation expires_at is missing")
+        raw_issued = document.get("issued_at", document.get("issuedAt"))
+        repo = document.get("repo", document.get("repository", ""))
+        tenant = document.get("tenant", document.get("tenant_id", ""))
+        if not isinstance(repo, str) or not repo.strip():
+            raise TrustPolicyError("trust policy rotation repo is malformed")
+        if not isinstance(tenant, str) or not tenant.strip():
+            raise TrustPolicyError("trust policy rotation tenant is malformed")
+        if raw_added is None:
+            raw_added = ()
+        if not isinstance(raw_added, Iterable) or isinstance(
+            raw_added, (str, bytes, Mapping)
+        ):
+            raise TrustPolicyError("trust policy rotation added keys are malformed")
+        if raw_revoked is None:
+            raw_revoked = ()
+        if not isinstance(raw_revoked, Iterable) or isinstance(
+            raw_revoked, (str, bytes)
+        ):
+            raise TrustPolicyError(
+                "trust policy rotation revocation list is malformed"
+            )
+        return cls.build(
+            current_epoch=current_epoch,  # type: ignore[arg-type]
+            next_epoch=next_epoch,  # type: ignore[arg-type]
+            added_keys=raw_added,
+            revoked_key_ids=raw_revoked,
+            issued_at=raw_issued,
+            expires_at=raw_expires,
+            repo=repo,
+            tenant=tenant,
+        )
+
+    def to_document(self) -> dict[str, object]:
+        """Return the canonical rotation document (public data only)."""
+
+        added: list[dict[str, object]] = []
+        for key in self.added_keys:
+            entry: dict[str, object] = {
+                "key_id": key.key_id,
+                "public_key": key.public_key,
+                "epoch": key.epoch,
+                "expires_at": _isoformat_utc(key.expires_at),
+            }
+            if key.issued_at is not None:
+                entry["issued_at"] = _isoformat_utc(key.issued_at)
+            if key.repo:
+                entry["repo"] = key.repo
+            if key.tenant:
+                entry["tenant"] = key.tenant
+            added.append(entry)
+        document: dict[str, object] = {
+            "schema": self.schema,
+            "current_epoch": self.current_epoch,
+            "next_epoch": self.next_epoch,
+            "added_keys": added,
+            "revoked_key_ids": sorted(self.revoked_key_ids),
+            "expires_at": _isoformat_utc(self.expires_at),
+            "repo": self.repo,
+            "tenant": self.tenant,
+        }
+        if self.issued_at is not None:
+            document["issued_at"] = _isoformat_utc(self.issued_at)
+        return document
+
+    def canonical_payload(self) -> bytes:
+        """Return the deterministic bytes a root signer signs."""
+
+        return canonical_trust_policy_rotation_bytes(self)
+
+    def digest(self) -> str:
+        """Return ``sha256:<hex>`` over the canonical signed payload."""
+
+        return trust_policy_rotation_digest(self)
+
+    def validate(
+        self,
+        *,
+        current: TrustPolicy | TrustPolicyRotationState | None = None,
+        next_policy: TrustPolicy | TrustPolicyRotationState | None = None,
+        now: datetime | str | None = None,
+    ) -> None:
+        """Validate monotonicity, key uniqueness, overlap, and revocations.
+
+        ``current``/``next_policy`` must be root-verified :class:`TrustPolicy`
+        objects (or states built from them). The check fails closed on an epoch
+        rollback, reused or ambiguous key material, a removal without
+        revocation, a rotation/next policy that does not overlap or extend the
+        current policy, an expired batch or key, and any non-public key value.
+        """
+
+        current_state = _rotation_state(current) if current is not None else None
+        next_state = (
+            _rotation_state(next_policy) if next_policy is not None else None
+        )
+        current_time = _coerce_now(now)
+        if current_time is None:
+            raise TrustPolicyError("evaluation time is malformed")
+        if self.expires_at <= current_time:
+            raise TrustPolicyError("trust policy rotation is expired")
+        effective = self.issued_at or current_time
+        if effective >= self.expires_at:
+            raise TrustPolicyError(
+                "trust policy rotation validity window is inverted"
+            )
+
+        current_keys = (
+            {key.key_id: key for key in current_state.keys}
+            if current_state is not None
+            else {}
+        )
+        current_public_keys = (
+            {key.public_key for key in current_state.keys}
+            if current_state is not None
+            else set()
+        )
+        added_ids = {key.key_id for key in self.added_keys}
+        evaluation_time = max(effective, current_time)
+
+        for key in self.added_keys:
+            if _anchor_public_key(key.public_key) != key.public_key:
+                raise TrustPolicyError(
+                    "trust policy rotation added key is not public material"
+                )
+            if key.key_id in self.revoked_key_ids:
+                raise TrustPolicyError("trust policy rotation revokes an added key")
+            if key.key_id in current_keys:
+                raise TrustPolicyError(
+                    "trust policy rotation reuses a current key id"
+                )
+            if key.public_key in current_public_keys:
+                raise TrustPolicyError(
+                    "trust policy rotation reuses current key material"
+                )
+            if key.expires_at <= evaluation_time:
+                raise TrustPolicyError(
+                    "trust policy rotation added key is expired"
+                )
+
+        if current_state is not None:
+            if current_state.epoch != self.current_epoch:
+                raise TrustPolicyError(
+                    "trust policy rotation current epoch does not match the current policy"
+                )
+            if current_state.repo and current_state.repo != self.repo:
+                raise TrustPolicyError(
+                    "trust policy rotation repo does not match the current policy"
+                )
+            if current_state.tenant and current_state.tenant != self.tenant:
+                raise TrustPolicyError(
+                    "trust policy rotation tenant does not match the current policy"
+                )
+            for key in current_state.keys:
+                if _anchor_public_key(key.public_key) != key.public_key:
+                    raise TrustPolicyError(
+                        "trust policy rotation current policy has non-public key material"
+                    )
+            active_current = [
+                key
+                for key in current_state.keys
+                if _key_reason(
+                    key,
+                    current_state.epoch,
+                    current_state.epoch_floor,
+                    evaluation_time,
+                    self.repo,
+                    self.tenant,
+                )
+                is None
+            ]
+            if len(active_current) > 1:
+                raise TrustPolicyError(
+                    "trust policy rotation current policy has multiple active keys; "
+                    "selection is ambiguous"
+                )
+            for revoked_id in self.revoked_key_ids:
+                if revoked_id not in current_keys:
+                    raise TrustPolicyError(
+                        "trust policy rotation revokes an unknown key"
+                    )
+
+        if next_state is not None:
+            if next_state.epoch != self.next_epoch:
+                raise TrustPolicyError(
+                    "trust policy rotation next epoch does not match the next policy"
+                )
+            if next_state.epoch_floor > next_state.epoch:
+                raise TrustPolicyError(
+                    "trust policy rotation next policy epoch floor is above its epoch"
+                )
+            if (
+                current_state is not None
+                and next_state.epoch_floor < current_state.epoch_floor
+            ):
+                raise TrustPolicyError(
+                    "trust policy rotation lowers the epoch floor"
+                )
+            if next_state.repo and next_state.repo != self.repo:
+                raise TrustPolicyError(
+                    "trust policy rotation repo does not match the next policy"
+                )
+            if next_state.tenant and next_state.tenant != self.tenant:
+                raise TrustPolicyError(
+                    "trust policy rotation tenant does not match the next policy"
+                )
+            next_keys = {key.key_id: key for key in next_state.keys}
+            if current_state is not None:
+                for key in current_state.keys:
+                    if (
+                        key.key_id not in next_keys
+                        and key.key_id not in self.revoked_key_ids
+                    ):
+                        raise TrustPolicyError(
+                            "trust policy rotation does not revoke a removed key"
+                        )
+                dropped = (
+                    current_state.revoked_key_ids - next_state.revoked_key_ids
+                )
+                if dropped:
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy drops a revoked key"
+                    )
+            missing = self.revoked_key_ids - next_state.revoked_key_ids
+            if missing:
+                raise TrustPolicyError(
+                    "trust policy rotation next policy does not revoke a rotation-revoked key"
+                )
+            known_ids = set(current_keys) | added_ids
+            for key in next_state.keys:
+                if _anchor_public_key(key.public_key) != key.public_key:
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy has non-public key material"
+                    )
+                if key.key_id not in known_ids:
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy has an unannounced key"
+                    )
+                if key.key_id in self.revoked_key_ids and not key.revoked:
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy reuses a revoked key"
+                    )
+                if (
+                    key.key_id in current_keys
+                    and current_keys[key.key_id].public_key != key.public_key
+                ):
+                    raise TrustPolicyError(
+                        "trust policy rotation changes a carried key"
+                    )
+                if key.key_id in current_keys and (
+                    key.epoch != current_keys[key.key_id].epoch
+                ):
+                    raise TrustPolicyError(
+                        "trust policy rotation reuses a carried key at a new epoch"
+                    )
+            for added in self.added_keys:
+                candidate = next_keys.get(added.key_id)
+                if candidate is None:
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy is missing an added key"
+                    )
+                if candidate.public_key != added.public_key:
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy changes added key material"
+                    )
+                if candidate.epoch != added.epoch:
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy added key epoch is malformed"
+                    )
+                if candidate.expires_at < added.expires_at:
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy shortens an added key"
+                    )
+                if candidate.revoked:
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy revokes an added key"
+                    )
+
+            if next_state.expires_at is None:
+                raise TrustPolicyError(
+                    "trust policy rotation next policy requires a bounded expiry"
+                )
+            if (
+                next_state.issued_at is not None
+                and next_state.issued_at >= next_state.expires_at
+            ):
+                raise TrustPolicyError(
+                    "trust policy rotation next policy validity window is inverted"
+                )
+            if self.expires_at > next_state.expires_at:
+                raise TrustPolicyError(
+                    "trust policy rotation outlives the next policy"
+                )
+            if (
+                next_state.issued_at is not None
+                and self.expires_at <= next_state.issued_at
+            ):
+                raise TrustPolicyError(
+                    "trust policy rotation expires before the next policy is valid"
+                )
+            for key in self.added_keys:
+                if key.expires_at > next_state.expires_at:
+                    raise TrustPolicyError(
+                        "trust policy rotation added key outlives the next policy"
+                    )
+            evaluation = effective
+            if next_state.issued_at is not None:
+                evaluation = max(evaluation, next_state.issued_at)
+            active = [
+                key
+                for key in next_state.keys
+                if _key_reason(
+                    key,
+                    next_state.epoch,
+                    next_state.epoch_floor,
+                    evaluation,
+                    self.repo,
+                    self.tenant,
+                )
+                is None
+            ]
+            if len(active) > 1:
+                raise TrustPolicyError(
+                    "trust policy rotation next policy has multiple active keys; "
+                    "selection is ambiguous"
+                )
+            if not active:
+                raise TrustPolicyError(
+                    "trust policy rotation next policy has no active key"
+                )
+
+        if current_state is not None:
+            if (
+                current_state.issued_at is not None
+                and effective < current_state.issued_at
+            ):
+                raise TrustPolicyError(
+                    "trust policy rotation window does not overlap the current policy"
+                )
+            if current_state.expires_at is not None:
+                if effective >= current_state.expires_at:
+                    raise TrustPolicyError(
+                        "trust policy rotation window does not overlap the current policy"
+                    )
+                if self.expires_at < current_state.expires_at:
+                    raise TrustPolicyError(
+                        "trust policy rotation expires before the current policy"
+                    )
+                if next_state is not None and next_state.issued_at is not None:
+                    if next_state.issued_at >= current_state.expires_at:
+                        raise TrustPolicyError(
+                            "trust policy rotation next policy does not overlap the current policy"
+                        )
+                if (
+                    next_state is not None
+                    and next_state.expires_at is not None
+                    and next_state.expires_at <= current_state.expires_at
+                ):
+                    raise TrustPolicyError(
+                        "trust policy rotation next policy does not extend the current policy"
+                    )
+
+
+def _rotation_key_sort(key: TrustPolicyKey) -> tuple[str, str]:
+    return key.key_id, key.public_key
+
+
+def _rotation_time(
+    value: object, label: str, *, required: bool
+) -> datetime | None:
+    if value is None:
+        if required:
+            raise TrustPolicyError(f"{label} is missing")
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise TrustPolicyError(f"{label} is malformed")
+        return value.astimezone(UTC)
+    parsed = _parse_timestamp(value)
+    if parsed is None:
+        raise TrustPolicyError(f"{label} is malformed")
+    return parsed
+
+
+def _rotation_keys_overlap(
+    left: TrustPolicyKey,
+    right: TrustPolicyKey,
+    fallback_start: datetime | None,
+) -> bool:
+    if left.repo and right.repo and left.repo != right.repo:
+        return False
+    if left.tenant and right.tenant and left.tenant != right.tenant:
+        return False
+    floor = datetime.min.replace(tzinfo=UTC)
+    left_start = left.issued_at or fallback_start or floor
+    right_start = right.issued_at or fallback_start or floor
+    return max(left_start, right_start) < min(left.expires_at, right.expires_at)
+
+
+def _rotation_added_keys(
+    raw: object,
+    *,
+    next_epoch: int,
+    repo: str,
+    tenant: str,
+    default_expires_at: datetime,
+) -> tuple[TrustPolicyKey, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, Mapping):
+        entries: list[object] = [raw]
+    elif isinstance(raw, (str, bytes, bytearray)):
+        raise TrustPolicyError("trust policy rotation added keys are malformed")
+    else:
+        try:
+            entries = list(raw)  # type: ignore[call-overload]
+        except TypeError:
+            raise TrustPolicyError(
+                "trust policy rotation added keys are malformed"
+            ) from None
+
+    keys: list[TrustPolicyKey] = []
+    for entry in entries:
+        if isinstance(entry, TrustPolicyKey):
+            key = entry
+        elif isinstance(entry, Mapping):
+            public_key = _anchor_public_key(_trust_field(entry, "public_key"))
+            if public_key is None:
+                raise TrustPolicyError(
+                    "trust policy rotation added key public key is malformed"
+                )
+            raw_key_id = _trust_field(entry, "key_id")
+            if raw_key_id is _UNSET:
+                key_id = _derived_key_id(public_key)
+            elif isinstance(raw_key_id, str) and _KEY_ID_RE.fullmatch(raw_key_id):
+                key_id = raw_key_id
+            else:
+                raise TrustPolicyError(
+                    "trust policy rotation added key key_id is malformed"
+                )
+            if not key_id:
+                raise TrustPolicyError(
+                    "trust policy rotation added key key_id is missing"
+                )
+            raw_epoch = _trust_field(entry, "epoch")
+            epoch = next_epoch if raw_epoch is _UNSET else raw_epoch
+            if not _is_int(epoch) or epoch != next_epoch:  # type: ignore[operator]
+                raise TrustPolicyError(
+                    "trust policy rotation added key epoch must equal the next epoch"
+                )
+            raw_issued = _trust_field(entry, "issued_at")
+            issued_at = (
+                None
+                if raw_issued is _UNSET or raw_issued is None
+                else _rotation_time(
+                    raw_issued,
+                    "trust policy rotation added key issued_at",
+                    required=False,
+                )
+            )
+            raw_expires = _trust_field(entry, "expires_at")
+            expires_at = (
+                default_expires_at
+                if raw_expires is _UNSET or raw_expires is None
+                else _rotation_time(
+                    raw_expires,
+                    "trust policy rotation added key expires_at",
+                    required=True,
+                )
+            )
+            assert expires_at is not None
+            raw_revoked = _trust_field(entry, "revoked")
+            if raw_revoked is _UNSET or raw_revoked is False:
+                revoked = False
+            elif raw_revoked is True:
+                raise TrustPolicyError(
+                    "trust policy rotation cannot add a revoked key"
+                )
+            else:
+                raise TrustPolicyError(
+                    "trust policy rotation added key revoked flag is malformed"
+                )
+            raw_repo = _trust_field(entry, "repo")
+            key_repo = repo if raw_repo is _UNSET or raw_repo is None else raw_repo
+            if not isinstance(key_repo, str) or not _is_repo(key_repo):
+                raise TrustPolicyError(
+                    "trust policy rotation added key repo is malformed"
+                )
+            raw_tenant = _trust_field(entry, "tenant")
+            key_tenant = (
+                tenant if raw_tenant is _UNSET or raw_tenant is None else raw_tenant
+            )
+            if not isinstance(key_tenant, str) or not _is_id(key_tenant):
+                raise TrustPolicyError(
+                    "trust policy rotation added key tenant is malformed"
+                )
+            key = TrustPolicyKey(
+                public_key=public_key,
+                key_id=key_id,
+                epoch=epoch,  # type: ignore[arg-type]
+                issued_at=issued_at,
+                expires_at=expires_at,
+                revoked=revoked,
+                repo=key_repo,
+                tenant=key_tenant,
+            )
+        else:
+            raise TrustPolicyError(
+                "trust policy rotation added key entry is malformed"
+            )
+        if key.epoch != next_epoch:
+            raise TrustPolicyError(
+                "trust policy rotation added key epoch must equal the next epoch"
+            )
+        if key.revoked:
+            raise TrustPolicyError(
+                "trust policy rotation cannot add a revoked key"
+            )
+        if _anchor_public_key(key.public_key) != key.public_key:
+            raise TrustPolicyError(
+                "trust policy rotation added key is not public material"
+            )
+        keys.append(key)
+    return tuple(keys)
+
+
+def _rotation_revoked_ids(raw: object) -> frozenset[str]:
+    if raw is None:
+        return frozenset()
+    if isinstance(raw, Mapping):
+        entries: list[object] = list(raw)
+    elif isinstance(raw, (str, bytes, bytearray)):
+        raise TrustPolicyError("trust policy rotation revocation list is malformed")
+    else:
+        try:
+            entries = list(raw)  # type: ignore[call-overload]
+        except TypeError:
+            raise TrustPolicyError(
+                "trust policy rotation revocation list is malformed"
+            ) from None
+    revoked: set[str] = set()
+    for entry in entries:
+        if isinstance(entry, str):
+            key_id = entry
+        elif isinstance(entry, Mapping):
+            candidate = entry.get("key_id", entry.get("keyid"))
+            if not isinstance(candidate, str):
+                raise TrustPolicyError(
+                    "trust policy rotation revocation entry is malformed"
+                )
+            key_id = candidate
+        else:
+            raise TrustPolicyError(
+                "trust policy rotation revocation entry is malformed"
+            )
+        if not _KEY_ID_RE.fullmatch(key_id):
+            raise TrustPolicyError(
+                "trust policy rotation revocation entry is malformed"
+            )
+        revoked.add(key_id)
+    return frozenset(revoked)
+
+
+def _rotation_unsafe_errors(value: object, label: str) -> list[str]:
+    errors = set(_unsafe_errors(value, label))
+    if isinstance(value, Mapping):
+        for name in _ROOT_KEY_FIELDS + _ROOT_KEY_ID_FIELDS:
+            if name in value:
+                errors.add(f"{label} must not assert root key material")
+        root = value.get("root")
+        if isinstance(root, Mapping) and any(
+            name in root
+            for name in (
+                "public_key",
+                "key",
+                "key_id",
+                "keyid",
+                "signature",
+                "value",
+            )
+        ):
+            errors.add(f"{label} must not assert root key material")
+    return sorted(errors)
+
+
+def canonical_trust_policy_rotation_bytes(document: object) -> bytes:
+    """Return the deterministic bytes a root signer signs for a rotation.
+
+    The body is compact, key-sorted, non-ASCII-escaped JSON. Root-signature
+    fields are removed first (including a signed ``root`` mapping), so an
+    attached signature never changes the payload, and the same batch always
+    yields the same bytes.
+    """
+
+    if isinstance(document, TrustPolicyRotation):
+        document = document.to_document()
+    if not isinstance(document, Mapping):
+        raise TrustPolicyError("trust policy rotation must be a JSON object")
+    body = {
+        key: value for key, value in document.items() if key not in _SIGNATURE_FIELDS
+    }
+    if _root_mapping_has_signature(body.get("root")):
+        body.pop("root", None)
+    return json.dumps(
+        body,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+
+
+def trust_policy_rotation_digest(document: object) -> str:
+    """Return ``sha256:<hex>`` over the canonical rotation payload."""
+
+    return "sha256:" + hashlib.sha256(
+        canonical_trust_policy_rotation_bytes(document)
+    ).hexdigest()
+
+
+def _rotation_state(
+    policy: TrustPolicy | TrustPolicyRotationState,
+) -> TrustPolicyRotationState:
+    if isinstance(policy, TrustPolicyRotationState):
+        return policy
+    if isinstance(policy, TrustPolicy):
+        return TrustPolicyRotationState.from_policy(policy)
+    raise TrustPolicyError("trust policy rotation policy state is malformed")
+
+
+def load_trust_policy_rotation(document: object) -> TrustPolicyRotation:
+    """Parse a rotation document or return an existing rotation batch."""
+
+    if isinstance(document, TrustPolicyRotation):
+        return document
+    if isinstance(document, (str, bytes, bytearray)):
+        try:
+            document = json.loads(
+                bytes(document).decode("utf-8-sig")
+                if isinstance(document, (bytes, bytearray))
+                else document
+            )
+        except (UnicodeDecodeError, ValueError):
+            raise TrustPolicyError(
+                "trust policy rotation is not valid JSON"
+            ) from None
+    return TrustPolicyRotation.from_document(document)
+
+
+def validate_trust_policy_rotation(
+    rotation: object,
+    *,
+    current: TrustPolicy | TrustPolicyRotationState | None = None,
+    next_policy: TrustPolicy | TrustPolicyRotationState | None = None,
+    now: datetime | str | None = None,
+) -> TrustPolicyRotation:
+    """Load and validate a rotation batch, returning it for chaining."""
+
+    parsed = load_trust_policy_rotation(rotation)
+    parsed.validate(current=current, next_policy=next_policy, now=now)
+    return parsed
 
 
 def _scope_value(
@@ -1821,6 +2819,7 @@ def load_trust_policy(
 
 __all__ = [
     "ROOT_SIGNATURE_SCHEMA",
+    "TRUST_POLICY_ROTATION_SCHEMA",
     "TRUST_POLICY_SCHEMA",
     "TRUST_POLICY_SCHEMAS",
     "RootSignature",
@@ -1831,9 +2830,15 @@ __all__ = [
     "TrustPolicyLoader",
     "TrustPolicyLocation",
     "TrustPolicyLocator",
+    "TrustPolicyRotation",
+    "TrustPolicyRotationState",
     "TrustPolicySource",
     "TrustPolicyVerifier",
     "canonical_trust_policy_bytes",
+    "canonical_trust_policy_rotation_bytes",
     "coerce_trust_policy_source",
     "load_trust_policy",
+    "load_trust_policy_rotation",
+    "trust_policy_rotation_digest",
+    "validate_trust_policy_rotation",
 ]

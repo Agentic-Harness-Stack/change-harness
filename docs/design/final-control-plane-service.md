@@ -17,6 +17,13 @@ UI builds that adapter by default through `build_remote_ui()`/`create_app()`
 (using a durable store when supplied), binds the GitHub user to the single
 tenant/repository/operator, and revokes the durable session on logout; an
 injected exchange hook remains available for the previous network-free path.
+State-changing UI routes require an allowed Origin/Referer plus the
+session-derived CSRF token, login rotates the browser session and revokes the
+previous one, revoke-all and idle/absolute expiry are enforced, and backend
+protocols describe the session/state surface a future shared store must
+implement (SQLite is still the only implementation). Origin checks also accept
+the configured OAuth redirect origin, so a TLS-terminating ingress does not
+have to rewrite request URLs.
 No live credentials or sockets are used by the tests. The production
 service, versioned API, deployment, live OAuth traffic, HA, and acceptance gates
 remain unimplemented. The
@@ -779,6 +786,27 @@ decide policy, merge, hold private keys, or perform network I/O.
   in the root-owned allowlist/deployment record, rotating it, and publishing a
   revoked policy are separate root/operator actions, and the HSM/root ceremony
   stays external (§1.3, §5.3, §6.3 G2/G4/G5/G11).
+- **Rotation/revocation batch (preview only):** `TrustPolicyRotation`
+  (with `TrustPolicyRotationState`) in `src/change_harness/trust_policy.py`
+  builds a deterministic, unsigned batch from the current/next epoch, added
+  publisher keys, revoked key ids, batch expiry, and repository/tenant scope.
+  Its canonical signed payload is compact key-sorted JSON with signature
+  fields removed (`canonical_trust_policy_rotation_bytes`), so key order,
+  JSON formatting, and an attached signature do not change the bytes.
+  `validate`/`validate_trust_policy_rotation` fail closed on an epoch
+  rollback, a current/next policy epoch mismatch or reused key material,
+  multiple active or overlapping added keys, a removal without revocation, a
+  dropped or missing revocation, an unannounced next-policy key, a
+  non-overlapping or non-extending policy window, an expired batch or key, and
+  any root-key assertion, private key, secret, or absolute-path value.
+  `tools/trust_policy_pin.py` adds `build_rotation_pin`/`verify_rotation_pin`
+  and a `--next-policy` CLI preview: the rotation pin carries the canonical
+  **current and next** policy digests (both required), the rotation digest,
+  both raw source digests, root key/fingerprint, epoch transition, expiry, and
+  added/revoked key ids. `verify_rotation_pin` requires both policy digests,
+  binds policy content by digest in structural mode, and can delegate both
+  root signatures to `change_harness.trust_policy`; it never signs, writes, or
+  uses the network.
 - **Fail closed:** a missing or bad root signature, an unsigned or tampered
   DSSE/sidecar envelope, unsupported/malformed schema, expired or not-yet-valid
   policy or key, an epoch below the policy floor, caller minimum, or expected
@@ -809,15 +837,18 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
   `TrustPolicySource` pins from a root-owned allowlist or signed deployment
   record. `TrustPolicySource` proves that a loader result matches caller-chosen
   pins; it does not discover, refresh, or authorize those pins. No live policy
-  store, pin distribution/rotation, or root key ceremony is implemented here;
-  those remain obligations under §1.2 and §6.3 (G4/G5/G11).
-  `tools/trust_policy_pin.py` only prepares and checks a candidate pin; the
-  root-owned allowlist update, rotation approval, and revocation publication
-  remain external.
-- Revocation is enforced only from the root-signed policy document the caller
-  supplies. There is no live revocation feed, revocation freshness proof, or
-  emergency key-compromise propagation path in this module; an operator must
-  still publish and reload revoked policies.
+  store, root-signed rotation-batch/next-policy distribution, pin
+  distribution/rotation, or root key ceremony is implemented here; those
+  remain obligations under §1.2 and §6.3 (G4/G5/G11).
+  `tools/trust_policy_pin.py` only prepares and checks candidate policy and
+  rotation pins; root-signing the rotation payload, distributing both policy
+  documents and the pin, the root-owned allowlist update, rotation approval,
+  and revocation publication remain external.
+- Revocation is enforced only from the root-signed policy/rotation documents
+  the caller supplies. There is no live revocation feed, revocation freshness
+  proof, or emergency key-compromise propagation path in this module; an
+  operator must still root-sign, publish, distribute, and reload revoked
+  policies and rotation batches.
 - There is no HSM/KMS signer boundary, key ceremony, rotation drill, or
   hardware-backed signing in this module; production App and gate signing
   remain external signer responsibilities (§1.3, §5.3). Root and publisher
@@ -861,6 +892,23 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
   `SessionSigner`; the `__Host-ch_session` cookie is `Secure`, `HttpOnly`,
   `SameSite=Lax`, `Path=/`. Logout requires a session-derived CSRF token from
   the header, JSON body, or HTML form.
+- Hardening status (2026-12-09): `POST /ui/logout` and `POST /ui/logout/all`
+  require an allowed `Origin` (or `Referer`) in addition to the CSRF token;
+  a missing or cross-site value returns a fixed `origin_rejected` page. The
+  configured OAuth redirect origin and optional
+  `CHANGE_HARNESS_REMOTE_UI_TRUSTED_ORIGINS` entries are trusted for a
+  TLS-terminating ingress. UI responses add HSTS, COOP/CORP, a restrictive
+  Permissions-Policy, and a `default-src 'none'` CSP with no script/connect
+  sources. A successful callback issues a replacement session and revokes the
+  previous browser session, so a replayed pre-login cookie is rejected.
+  Sessions enforce idle and absolute expiry, tenant/operator/repository
+  binding, and server-side revocation; `revoke_all_sessions` persists a
+  tenant/operator-wide revocation (or bumps an in-process generation for the
+  stateless path). `control_plane.auth` defines `OAuthStateBackend` and
+  `SessionBackend` protocols (re-exported by `control_plane.store`) so a
+  shared store can replace SQLite without changing the auth/UI API; SQLite
+  remains the only implementation, and store/transport failures render fixed
+  errors without tokens, secrets, or paths.
 - Session, tenant, CSRF, and read-only checks still apply to every page.
   Dynamic values are HTML-escaped; known OAuth/session secrets, session
   tokens, authorization codes, and absolute filesystem paths are redacted or
@@ -893,9 +941,10 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
   attached SQLite store, sessions survive a reopen, and `POST /ui/logout`
   revokes the session durably so the old cookie is rejected with `401` on the
   next request. Tests inject a fake transport/store and open no socket. Still
-  not implemented or live: GitHub App install/bind routes, GitLab OAuth/PKCE, a
-  shared/HA session store, Origin/Referer enforcement, the versioned `/v1` API,
-  multi-node HA, production deployment, live OAuth traffic, and the §6.3
-  acceptance gates. This status is local page-layer, persistence, and
-  adapter-wiring evidence only, not a claim that Remote UI traffic or live OAuth
-  is supported.
+  not implemented or live: GitHub App install/bind routes, GitLab OAuth/PKCE,
+  a shared/HA session/state store implementation (protocols and SQLite only),
+  a Postgres backend, live-ingress/proxy origin and header validation, the
+  versioned `/v1` API, multi-node HA, production deployment, live OAuth
+  traffic, and the §6.3 acceptance gates. This status is local page-layer,
+  persistence, and adapter-wiring evidence only, not a claim that Remote UI
+  traffic or live OAuth is supported.
