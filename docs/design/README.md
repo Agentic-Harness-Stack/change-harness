@@ -27,6 +27,7 @@
 - [Source and test layout specification](source-layout.md)
 - [Factory, product, and consumer modes](factory-product-consumer.md)
 - [Host adapters and control plane](host-adapters.md)
+- [Hosted control-plane service contract and security](final-control-plane-service.md)
 - [Third-party integration registry](../../integrations/README.md)
 
 Historical reviews and smoke reports belong in `docs/reviews/` or `docs/shadow/`, not here.

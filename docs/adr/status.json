@@ -445,7 +445,7 @@
       "title": "Managed App key custody and merge authority",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Target Managed App: app-global private key in HSM/KMS signer, installation tokens per installation, adjudicator/merger split, publisher/merger permit verification; no service-held keys.",
+      "note": "Target Managed App: app-global signing key held in HSM/KMS; installation-scoped credentials; adjudicator/merger split, publisher/merger permit verification; no service-held keys.",
       "scope": "target",
       "amends": [
         "0007",

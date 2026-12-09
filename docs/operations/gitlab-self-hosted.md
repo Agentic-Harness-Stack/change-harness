@@ -134,8 +134,8 @@ POST {gitlab_api_base}/projects/{url-encoded project path or id}/statuses/{head_
 
 with header `PRIVATE-TOKEN: <token>` (never in the URL or body), a JSON body,
 and a bounded timeout. The body carries `name`, `state`, `sha`, `description`,
-and `target_url`. `pass` maps to `success`, `fail` to `failed`, and `unknown`
-to `action_required`; `unknown` never becomes `success`.
+and `target_url`. `pass` maps to `success`; `fail` and `unknown` both map to
+`failed`; `unknown` never becomes `success`.
 
 Retries are limited to HTTP 429 and 5xx responses with bounded exponential
 backoff. 4xx responses fail immediately. A timeout is not retried. Errors and
@@ -143,8 +143,10 @@ backoff. 4xx responses fail immediately. A timeout is not retried. Errors and
 client does not merge, approve, or queue.
 
 GitLab's commit status API accepts `pending`, `running`, `success`, `failed`,
-`canceled`, and `skipped`; it does not document `action_required`. See the live
-gaps below before enabling an unknown verdict against a production instance.
+`canceled`, and `skipped`. The adapter emits only `success` or `failed`, both
+documented states. The local sandbox additionally forces a C0 decision to
+`failed` even when its command passed, because a local pass cannot replace the
+required root approval.
 
 ## 7. MWPS and merge train
 
@@ -186,10 +188,9 @@ These are not implemented or not proven at this HEAD:
 
 - No live private GitLab project, runner, webhook delivery, MWPS, or merge
   train has been exercised. All tests use fake transports and fixtures.
-- `action_required` is the adapter's unknown-verdict state but is not a
-  documented GitLab commit status state. A live GitLab may reject that write;
-  a production publisher must map it to `pending`/`failed` or use an external
-  status check until GitLab supports it.
+- The adapter maps `unknown` to `failed` and never emits `action_required`.
+  A live GitLab commit-status write, including its 2xx/4xx and retry behavior,
+  has not been exercised against a real instance.
 - GitLab merge request pipelines read configuration from the source branch.
   Base-owned CI configuration cannot be enforced by the template alone; use a
   required bot status or a GitLab external status check (tier-dependent).
@@ -203,6 +204,61 @@ These are not implemented or not proven at this HEAD:
   pass an absolute URL or set its own target URL.
 - Token and runner rotation, secret-manager integration, runner isolation, and
   audit retention remain operator procedures.
+
+## 10. Local GitLab sandbox and evidence matrix
+
+`tools/gitlab_sandbox.py` is a local, no-network simulation. It is evidence
+about the adapter and the base-ref trust shape, not a live GitLab record and
+not merge authority. It imports the existing
+`services/control-plane/control_plane/hosts/gitlab.py` adapter for webhook and
+commit-status semantics, and imports `tools/base_ref_sandbox.py` for the
+protected base-ref CI overlay instead of duplicating that logic.
+
+Run the matrix without a live GitLab:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m unittest tests.test_gitlab_sandbox -q
+PYTHONPATH=src .venv/bin/python tools/gitlab_sandbox.py \
+  --matrix --json --require-pass
+```
+
+The matrix covers:
+
+| Case | Expected evidence |
+|---|---|
+| Positive webhook | `open` and `update` merge requests parse to `HostEvent`; token and event headers are checked |
+| Positive protected CI | Base-owned `tests/` and configuration overlay the head; the trusted command passes |
+| C0 | A pass verdict with risk C0 still produces a blocking `failed` status |
+| Failing head | A head source change violates the base test and produces `failed` |
+| Test deletion | Removing the head `tests/` directory does not remove the base test; the test and output digests stay at the baseline |
+| Test tamper | Rewriting the head test does not replace the base test; the test and output digests stay at the baseline |
+| Timeout | A hanging command is killed, has no exit code, and maps to unknown/blocking |
+| Replay/duplicate | A prior report for the same inputs and output is refused as duplicate evidence |
+| Token failure | Missing, wrong, and empty tokens are rejected before payload parsing |
+| Malformed project/SHA | Project mismatch, invalid project paths, short or non-hex SHAs, null SHAs, and a mismatched `last_commit.id` are rejected |
+| Symlink/absolute overlay | A symlink in the head tree and an absolute overlay path are refused before the command runs |
+| Protected variables | The model requires protected scope for every variable and protected plus masked for credentials; values are never read |
+
+The report is deterministic JSON with no absolute temporary paths, no
+timestamps, no durations, and no secret values. It carries per-case digests
+plus a `matrix` digest, `protected_variables` digest, and `result_digest`.
+`--require-pass` exits `1` unless every required case matched and `0` when the
+matrix is complete; exit `2` means the input could not be inspected safely.
+Temporary directories are removed before the tool returns, and the harness
+itself makes no network calls.
+
+Limits and live blockers:
+
+- The webhook token and 40-character SHAs are local fixtures, not credentials
+  or real commits; no live GitLab webhook is delivered.
+- The local overlay reproduces the base-ref trust shape but does not prove the
+  live protected runner, protected variable scoping, or that GitLab ran the
+  template from the protected base branch.
+- No live commit status is published. `unknown` and C0 are blocking locally,
+  but a real required status or external status check still has to be
+  configured and verified on the target GitLab tier.
+- C0 root approval, MWPS, merge trains, and break-glass handling remain live
+  operator procedures.
 
 See [host adapters](../design/host-adapters.md),
 [GitLab base-ref template](../../adapters/gitlab/README.md), and

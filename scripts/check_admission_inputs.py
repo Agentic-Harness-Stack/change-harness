@@ -47,6 +47,8 @@ DEFAULT_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 REASON_AUTHOR_EXCLUDED = "AUTHOR_EXCLUDED"
 REASON_TTL_EXCEEDED = "TTL_EXCEEDED"
 
+_GITHUB_PRINCIPAL_PREFIX = "github:"
+
 _DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 _TREE_PATTERN = re.compile(r"[0-9a-fA-F]{40}")
 _SECRET_PATTERN = re.compile(
@@ -98,6 +100,39 @@ def _require_public_text(value: object, name: str) -> str:
     if _SECRET_PATTERN.search(value):
         raise InputError(f"{name} must not contain secret material")
     return value
+
+
+def _normalize_author_principal(value: str) -> str:
+    """Lowercase only the login of a ``github:`` principal; leave others exact."""
+
+    if value.startswith(_GITHUB_PRINCIPAL_PREFIX):
+        login = value[len(_GITHUB_PRINCIPAL_PREFIX) :]
+        return _GITHUB_PRINCIPAL_PREFIX + login.lower()
+    return value
+
+
+def _author_principals(authors: Sequence[str] | None) -> tuple[str, ...]:
+    if authors is None:
+        return ()
+    if isinstance(authors, str):
+        authors = (authors,)
+    normalized: set[str] = set()
+    for value in authors:
+        if not isinstance(value, str):
+            raise InputError("--author must be a string principal")
+        text = _require_public_text(value, "--author")
+        if text == _GITHUB_PRINCIPAL_PREFIX:
+            raise InputError("--author must name a login after 'github:'")
+        normalized.add(_normalize_author_principal(text))
+    return tuple(sorted(normalized))
+
+
+def _matched_author(principal: str, authors: Sequence[str]) -> str | None:
+    candidate = _normalize_author_principal(principal)
+    for author in authors:
+        if candidate == author:
+            return author
+    return None
 
 
 def _require_digest(value: object, name: str) -> str:
@@ -368,15 +403,14 @@ def evaluate(
     now: datetime | None = None,
     review_policy: _review_policy.ReviewPolicy | Mapping[str, object] | None = None,
     risk: str | None = None,
-    author: str | None = None,
+    authors: Sequence[str] | None = None,
     tree_sha: str | None = None,
     policy_digest: str | None = None,
     evidence_bundle_digest: str | None = None,
     grant_id: str | None = None,
     max_attestation_ttl_seconds: int | None = None,
 ) -> dict[str, object]:
-    if author is not None:
-        author = _require_public_text(author, "--author")
+    author_principals = _author_principals(authors)
     if tree_sha is not None:
         tree_sha = _require_tree(tree_sha)
     if policy_digest is not None:
@@ -451,13 +485,14 @@ def evaluate(
     exclusion_rejections: list[Rejection] = []
     for item in input_attestations:
         excluded = False
-        if author is not None and item.principal == author:
+        matched_author = _matched_author(item.principal, author_principals)
+        if matched_author is not None:
             author_excluded.append(item.attestation_id)
             exclusion_rejections.append(
                 Rejection(
                     item.attestation_id,
                     REASON_AUTHOR_EXCLUDED,
-                    "principal is the change author",
+                    f"principal matches author principal {matched_author}",
                 )
             )
             excluded = True
@@ -546,10 +581,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--risk", default=None, choices=("R0", "R1", "R2", "R3", "C0"))
     parser.add_argument(
         "--author",
+        dest="authors",
+        action="append",
         default=None,
+        metavar="PRINCIPAL",
         help=(
-            "change author principal; attestations whose principal equals this "
-            "value never count toward quorum and are reported in author_excluded"
+            "change author principal (repeatable); attestations whose principal "
+            "matches any supplied principal never count toward quorum and are "
+            "reported in author_excluded. The login of a github:<login> "
+            "principal matches case-insensitively; every other principal "
+            "matches exactly"
         ),
     )
     parser.add_argument(
@@ -640,7 +681,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else None
             ),
             risk=args.risk,
-            author=args.author,
+            authors=args.authors,
             tree_sha=args.tree_sha,
             policy_digest=args.policy_digest,
             evidence_bundle_digest=args.evidence_bundle_digest,

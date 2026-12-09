@@ -120,8 +120,8 @@ class AdmissionInputsTests(unittest.TestCase):
         payload = [item.__dict__ for item in items]
         self.attestations_path.write_text(json.dumps(payload), encoding="utf-8")
 
-    def run_cli(self, *extra: str) -> int:
-        args = [
+    def cli_args(self, *extra: str, required_seats: int = 1) -> list[str]:
+        return [
             "--seat-registry",
             str(self.registry_path),
             "--attestations",
@@ -135,16 +135,29 @@ class AdmissionInputsTests(unittest.TestCase):
             "--head",
             HEAD,
             "--required-seats",
-            "1",
+            str(required_seats),
             "--public-key",
             str(self.root / "root.pem"),
             *extra,
         ]
+
+    def run_cli(self, *extra: str, required_seats: int = 1) -> int:
         with (
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
-            return self.module.main(args)
+            return self.module.main(self.cli_args(*extra, required_seats=required_seats))
+
+    def run_cli_json(self, *extra: str, required_seats: int = 1) -> tuple[int, dict]:
+        stdout = io.StringIO()
+        with (
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            status = self.module.main(
+                self.cli_args(*extra, required_seats=required_seats)
+            )
+        return status, json.loads(stdout.getvalue())
 
     def evaluate(
         self,
@@ -281,7 +294,7 @@ class AdmissionInputsTests(unittest.TestCase):
     def test_author_is_excluded_and_quorum_fails(self) -> None:
         self.write_registry(binding(principal="author"))
         self.write_attestations(attestation(principal="author", key_id="key-author"))
-        result = self.evaluate(author="author")
+        result = self.evaluate(authors=["author"])
         self.assertFalse(result["ok"], result)
         self.assertEqual(result["accepted_principals"], [])
         self.assertEqual(result["author_excluded"], ["att-alpha"])
@@ -296,7 +309,7 @@ class AdmissionInputsTests(unittest.TestCase):
         self.write_attestations(
             attestation(principal="github:octocat", key_id="key-octocat")
         )
-        result = self.evaluate(author="github:octocat")
+        result = self.evaluate(authors=["github:octocat"])
         self.assertFalse(result["ok"], result)
         self.assertEqual(result["accepted_principals"], [])
         self.assertEqual(result["author_excluded"], ["att-alpha"])
@@ -304,6 +317,151 @@ class AdmissionInputsTests(unittest.TestCase):
             "AUTHOR_EXCLUDED",
             [item["code"] for item in result["rejections"]],
         )
+
+    def test_github_author_alias_normalizes_only_the_login(self) -> None:
+        self.write_registry(binding(principal="github:OctoCat"))
+        self.write_attestations(
+            attestation(principal="github:OctoCat", key_id="key-octocat")
+        )
+        result = self.evaluate(authors=["github:oCTOcat"])
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["accepted_principals"], [])
+        self.assertEqual(result["author_excluded"], ["att-alpha"])
+        details = [
+            item["detail"]
+            for item in result["rejections"]
+            if item["code"] == "AUTHOR_EXCLUDED"
+        ]
+        self.assertEqual(details, ["principal matches author principal github:octocat"])
+
+    def test_agent_author_alias_matches_exactly(self) -> None:
+        self.write_registry(binding(principal="agent:alpha"))
+        self.write_attestations(attestation(principal="agent:alpha"))
+        result = self.evaluate(authors=["agent:alpha"])
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["accepted_principals"], [])
+        self.assertEqual(result["author_excluded"], ["att-alpha"])
+
+    def test_non_github_author_alias_is_case_sensitive(self) -> None:
+        self.write_registry(binding(principal="agent:alpha"))
+        self.write_attestations(attestation(principal="agent:alpha"))
+        result = self.evaluate(authors=["agent:Alpha"])
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["accepted_principals"], ["agent:alpha"])
+        self.assertEqual(result["author_excluded"], [])
+
+    def test_repeated_authors_exclude_every_matching_principal(self) -> None:
+        self.write_registry(
+            binding(principal="agent:alpha"),
+            binding(
+                seat="adversarial_reviewer",
+                principal="agent:beta",
+                vendor="vendor-b",
+                model_family="model-b",
+                framework="framework-b",
+                context="ctx-b",
+            ),
+            binding(
+                seat="contracts_reviewer",
+                principal="agent:gamma",
+                vendor="vendor-c",
+                model_family="model-c",
+                framework="framework-c",
+                context="ctx-c",
+            ),
+            binding(
+                seat="observer",
+                principal="agent:delta",
+                vendor="vendor-d",
+                model_family="model-d",
+                framework="framework-d",
+                context="ctx-d",
+            ),
+        )
+        self.write_attestations(
+            attestation(principal="agent:alpha"),
+            attestation(
+                attestation_id="att-beta",
+                seat="adversarial_reviewer",
+                principal="agent:beta",
+                vendor="vendor-b",
+                model_family="model-b",
+                framework="framework-b",
+                context="ctx-b",
+                key_id="key-beta",
+            ),
+            attestation(
+                attestation_id="att-gamma",
+                seat="contracts_reviewer",
+                principal="agent:gamma",
+                vendor="vendor-c",
+                model_family="model-c",
+                framework="framework-c",
+                context="ctx-c",
+                key_id="key-gamma",
+            ),
+            attestation(
+                attestation_id="att-delta",
+                seat="observer",
+                principal="agent:delta",
+                vendor="vendor-d",
+                model_family="model-d",
+                framework="framework-d",
+                context="ctx-d",
+                key_id="key-delta",
+            ),
+        )
+        result = self.evaluate(
+            required_seats=2, authors=["agent:alpha", "agent:beta"]
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(
+            result["accepted_principals"], ["agent:delta", "agent:gamma"]
+        )
+        self.assertEqual(result["author_excluded"], ["att-alpha", "att-beta"])
+        details = [
+            item["detail"]
+            for item in result["rejections"]
+            if item["code"] == "AUTHOR_EXCLUDED"
+        ]
+        self.assertEqual(
+            details,
+            [
+                "principal matches author principal agent:alpha",
+                "principal matches author principal agent:beta",
+            ],
+        )
+
+    def test_author_with_only_one_other_reviewer_fails(self) -> None:
+        self.write_registry(
+            binding(principal="author"),
+            binding(
+                seat="adversarial_reviewer",
+                principal="agent:beta",
+                vendor="vendor-b",
+                model_family="model-b",
+                framework="framework-b",
+                context="ctx-b",
+            ),
+        )
+        self.write_attestations(
+            attestation(principal="author", key_id="key-author"),
+            attestation(
+                attestation_id="att-beta",
+                seat="adversarial_reviewer",
+                principal="agent:beta",
+                vendor="vendor-b",
+                model_family="model-b",
+                framework="framework-b",
+                context="ctx-b",
+                key_id="key-beta",
+            ),
+        )
+        result = self.evaluate(required_seats=2, authors=["author"])
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["accepted_principals"], ["agent:beta"])
+        self.assertEqual(result["author_excluded"], ["att-alpha"])
+        self.assertEqual(result["missing_seats"], 1)
 
     def test_author_is_not_counted_with_two_other_reviewers(self) -> None:
         self.write_registry(
@@ -348,7 +506,7 @@ class AdmissionInputsTests(unittest.TestCase):
                 key_id="key-gamma",
             ),
         )
-        result = self.evaluate(required_seats=2, author="author")
+        result = self.evaluate(required_seats=2, authors=["author"])
         self.assertTrue(result["ok"], result)
         self.assertEqual(
             result["accepted_principals"], ["agent:beta", "agent:gamma"]
@@ -510,6 +668,91 @@ class AdmissionInputsTests(unittest.TestCase):
         )
         self.assertEqual(exit_code, 2)
 
+    def test_repeated_author_flags_exclude_every_principal(self) -> None:
+        self.write_registry(
+            binding(principal="agent:alpha"),
+            binding(
+                seat="adversarial_reviewer",
+                principal="agent:beta",
+                vendor="vendor-b",
+                model_family="model-b",
+                framework="framework-b",
+                context="ctx-b",
+            ),
+            binding(
+                seat="contracts_reviewer",
+                principal="agent:gamma",
+                vendor="vendor-c",
+                model_family="model-c",
+                framework="framework-c",
+                context="ctx-c",
+            ),
+            binding(
+                seat="observer",
+                principal="agent:delta",
+                vendor="vendor-d",
+                model_family="model-d",
+                framework="framework-d",
+                context="ctx-d",
+            ),
+        )
+        self.write_attestations(
+            attestation(principal="agent:alpha"),
+            attestation(
+                attestation_id="att-beta",
+                seat="adversarial_reviewer",
+                principal="agent:beta",
+                vendor="vendor-b",
+                model_family="model-b",
+                framework="framework-b",
+                context="ctx-b",
+                key_id="key-beta",
+            ),
+            attestation(
+                attestation_id="att-gamma",
+                seat="contracts_reviewer",
+                principal="agent:gamma",
+                vendor="vendor-c",
+                model_family="model-c",
+                framework="framework-c",
+                context="ctx-c",
+                key_id="key-gamma",
+            ),
+            attestation(
+                attestation_id="att-delta",
+                seat="observer",
+                principal="agent:delta",
+                vendor="vendor-d",
+                model_family="model-d",
+                framework="framework-d",
+                context="ctx-d",
+                key_id="key-delta",
+            ),
+        )
+        with patch.object(self.module, "cosign_verifier", lambda *args, **kwargs: accept):
+            status, verdict = self.run_cli_json(
+                "--author",
+                "agent:alpha",
+                "--author",
+                "agent:beta",
+                "--now",
+                NOW.isoformat(),
+                required_seats=2,
+            )
+        self.assertEqual(status, 0)
+        self.assertTrue(verdict["ok"], verdict)
+        self.assertEqual(verdict["author_excluded"], ["att-alpha", "att-beta"])
+        self.assertEqual(
+            verdict["accepted_principals"], ["agent:delta", "agent:gamma"]
+        )
+
+    def test_missing_author_flag_value_exits_2(self) -> None:
+        self.write_registry(binding())
+        self.write_attestations(attestation())
+        with self.assertRaises(SystemExit) as caught:
+            self.run_cli("--author")
+        self.assertEqual(caught.exception.code, 2)
+
     def test_malformed_hardening_flags_exit_2(self) -> None:
         self.write_registry(binding())
         self.write_attestations(attestation())
@@ -521,11 +764,16 @@ class AdmissionInputsTests(unittest.TestCase):
             ("--policy-digest", "sha256:not-hex"),
             ("--evidence-digest", "md5:" + "a" * 64),
             ("--author", ""),
+            ("--author", "   "),
+            ("--author", "github:"),
+            ("--author", "agent:alpha\x00"),
+            ("--author", "agent:alpha\nagent:beta"),
             ("--grant-id", ""),
             (
                 "--author",
                 "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----",
             ),
+            ("--author", "ghp_" + "a" * 36),
             ("--grant-id", "ghp_" + "a" * 36),
         ]
         for flag, value in cases:

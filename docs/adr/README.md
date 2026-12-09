@@ -60,7 +60,7 @@ ADR 0040/0037/0038 remain **current/transitional** until cutover.
 | [0041](0041-final-state-managed-control-plane.md) | Final-state hosted control plane, Managed App, Remote UI, and private GitLab | Accepted | none | Owner direction for the final-state target; amends 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service must be a separate repository with security review. |
 | [0042](0042-final-state-authority-and-rollout.md) | Final-state authority, target/current reconciliation, and rollout | Accepted | none | Target authority: final-state target vs current v0.1; offline root; first live PPTForge R3 under final policy; R0/R1/R2 later canaries; owner accepts R3-first risk; root/pin gates. |
 | [0043](0043-hosted-service-contract-and-security.md) | Hosted control-plane service contract, tenancy, Remote UI, and private GitLab | Accepted | none | Target separate hosted service: multi-tenant contract, OAuth/session/CSRF/RBAC, Remote UI reader/drafter, publisher permit verification, private GitLab custody, persistence/HA/security review. |
-| [0044](0044-managed-app-key-custody-and-merge-authority.md) | Managed App key custody and merge authority | Accepted | none | Target Managed App: app-global private key in HSM/KMS signer, installation tokens per installation, adjudicator/merger split, publisher/merger permit verification; no service-held keys. |
+| [0044](0044-managed-app-key-custody-and-merge-authority.md) | Managed App key custody and merge authority | Accepted | none | Target Managed App: app-global signing key held in HSM/KMS; installation-scoped credentials; adjudicator/merger split, publisher/merger permit verification; no service-held keys. |
 
 ## Gaps and aliases
 

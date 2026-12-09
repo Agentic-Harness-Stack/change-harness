@@ -298,3 +298,79 @@ This page documents the plan only. Still required before any live claim:
 - break-glass ownership and the rollback steps have not been rehearsed.
 
 Until those steps are complete and evidenced, the pilot is **not live**.
+
+## Kit generator (dry run)
+
+[`tools/pptforge_kit.py`](../../tools/pptforge_kit.py) generates the unsigned
+PPTForge final-state candidate root kit from deployment inputs. It is a
+`ch`-independent CLI: it does not require the installed `ch` entry point, makes
+no network call, reads no private key, signs nothing, and never claims the root
+or R3 is live. Root review, installation, and offline signing remain separate.
+
+The kit has exactly five candidate documents:
+
+- `root/authority.candidate.json` (`change-harness/authority/v0.1`, R3 ceiling
+  and C0 root requirement);
+- `root/review-policy.candidate.json` (R3 2-of-3, C0 3-of-3 with root);
+- `root/seat-registry.candidate.json` (three distinct reviewer seats);
+- `root/standing-grants.candidate.json` (protected paths excluded);
+- `root/verification.candidate.json` (`provider: base-ref`,
+  `hidden_suite: disabled`).
+
+Dry run is the default. The plain and JSON forms describe the exact candidate
+bytes and combined SHA-256 digest without touching the filesystem. Deployment
+inputs may be one plan document or separate files:
+
+```bash
+python tools/pptforge_kit.py \
+  --repo acme/pptforge \
+  --plan kit-plan.json \
+  --json
+```
+
+```bash
+python tools/pptforge_kit.py \
+  --repo acme/pptforge \
+  --reviewers reviewers.json \
+  --grant grant.json \
+  --verification verification.json \
+  --plan \
+  --json
+```
+
+The plan document carries `repo`, `reviewers`, `grant`, and optionally
+`verification`, `root_principal`, and `author_principal`. The separate files
+carry the same reviewer list and grant/verification objects. Set
+`root_principal` and `author_principal` (or use `--root-principal` and
+`--author-principal`) to the deployment's own identities; without them the
+candidate carries role principals only.
+
+`--write` is the only mode that writes. It writes only the five
+`root/*.candidate.json` names; live `root/authority.yaml`,
+`root/review-policy.json`, `root/seat-registry.json`,
+`root/standing-grants.json`, and `root/verification.json` are never replaced.
+Existing non-empty candidate files are refused unless `--force` is also given.
+Each write is atomic with rollback, so a failure cannot leave a partial kit:
+
+```bash
+python tools/pptforge_kit.py \
+  --repo acme/pptforge \
+  --plan kit-plan.json \
+  --root /path/to/pptforge \
+  --write
+```
+
+The generator fails closed unless all three reviewer specs are present and
+their seats, principals, key ids, vendors, model families, frameworks, and
+contexts are distinct. It also rejects weakened review rules, expired or
+protected-path grants, `hidden-tests` verification, placeholders such as
+`REPLACE_WITH_`, secret-looking values, and private-key material. The tests are
+in [`tests/test_pptforge_kit.py`](../../tests/test_pptforge_kit.py).
+
+Writing candidates does not activate anything. The deployment still needs the
+reviewed root, the installed per-deployment adjudicator and merger Apps, the
+three user-owned reviewer keys, root signing, required checks, and the first
+live R3 evidence described above. Because the generator lives under `tools/`,
+the reviewed change that lands it must also classify it in the gate script set
+(pinned or explicit dev utility) through the normal root-owned pin path; the
+generator itself edits no pin or policy file.
