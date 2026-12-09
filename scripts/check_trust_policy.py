@@ -220,6 +220,14 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
     "profiles/change-harness.json",
+    "src/change_harness/github_settings.py",
+    "src/change_harness/r3_seats.py",
+    "src/change_harness/review_policy.py",
+    "src/change_harness/verify_profile.py",
+    "src/change_harness/ui/__init__.py",
+    "src/change_harness/ui/api.py",
+    "src/change_harness/ui/server.py",
+    "src/change_harness/ui/workspace.py",
 )
 
 # Ordinary product modules under `src/change_harness/` that are tracked source
@@ -234,7 +242,6 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/forge.py",
     "src/change_harness/gh_aw.py",
     "src/change_harness/github_forge.py",
-    "src/change_harness/github_settings.py",
     "src/change_harness/gitlab_forge.py",
     "src/change_harness/onboard.py",
     "src/change_harness/host_contract.py",
@@ -242,10 +249,6 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/reviewer_config.py",
     "src/change_harness/reviewers.py",
     "src/change_harness/root_policy.py",
-    "src/change_harness/ui/__init__.py",
-    "src/change_harness/ui/api.py",
-    "src/change_harness/ui/server.py",
-    "src/change_harness/ui/workspace.py",
     "src/change_harness/grants.py",
     "src/change_harness/hidden_evidence.py",
     "src/change_harness/hidden_tests.py",
@@ -254,9 +257,6 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/junit.py",
     "src/change_harness/protection.py",
     "src/change_harness/r3_provision.py",
-    "src/change_harness/r3_seats.py",
-    "src/change_harness/review_policy.py",
-    "src/change_harness/verify_profile.py",
 )
 
 GATE_WORKFLOW_FILES = (
