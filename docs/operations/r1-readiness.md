@@ -15,7 +15,7 @@
 - Environment secrets canary: passed (PR #181); repo fallback deleted; doctor PASS.
 - Expected/actual test IDs: wired, but actual IDs still come from the tested process; hidden oracle remains required.
 - Admission authority -> permit: wired.
-- R1 profile: defined; autonomy ceiling is still R0.
+- R1 profile: defined. The reference repository's current authority is R0; the shipped profiles carry target ceilings (`profiles/change-harness.json` R3, `profiles/doc-harness.json` R1), not live-enforcement claims.
 - R1 live gate: blocked.
 - doc-harness trial: **blocked until R1 is live**; R0 shadow is engineering smoke, not a trial.
 
