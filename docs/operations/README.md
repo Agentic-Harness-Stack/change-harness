@@ -64,6 +64,7 @@ command needs `ch`. Step 4 last, because it checks the output of 1–3.
 | PPTForge pilot activation | [PPTForge pilot activation](pilots/pptforge-pilot.md); [base-ref template](../../adapters/github/base-ref.yml); [PPTForge caller](../../adapters/github/pptforge-caller.yml) | Activation checklist only. The final profile is the target, not enforced live; the first live PR is R3 (ADR 0042 revision), with R0/R1/R2 as later risk classes/canaries. Templates are not active until copied and pinned. | Run the sandbox matrix twice; no live claim until the first enforced R3 PR, C0 evidence, and rollback drill pass. |
 | Base-ref sandbox | [Base-ref sandbox](pilots/base-ref-sandbox.md); `tools/base_ref_sandbox.py` | Local evidence rehearsal for base/head overlay, test tamper/deletion, timeout, replay, digests. Not OS-isolated and not merge authority. | Run before PPTForge activation; collect the negative matrix. |
 | Final sandbox | [Final sandbox](pilots/final-sandbox.md); `tools/final_sandbox.py` | Combines the base-ref and GitLab matrices; requires R3/C0/negative cases and digest parity. Evidence only, not live or merge authority. | Run before the first PPTForge R3 PR. |
+| Final E2E | [Final E2E](final-e2e.md); `tools/final_state_e2e.py` | Fake-port end-to-end base-ref → reviewers → publisher → verdict → ruleset → PPTForge readiness. Not live evidence. | Run before the first PPTForge R3 PR. |
 | Required-check audit | [Required-check audit](gate/required-check-audit.md); `tools/required_check_audit.py` | Offline audit of ruleset required checks, app binding, bypass actors and enforcement for #672. It does not write rulesets. | Audit the live ruleset before enforcement. |
 | Private GitLab | [Private GitLab](providers/gitlab-self-hosted.md); [GitLab adapter template](../../adapters/gitlab/gitlab-ci.yml) | Self-hosted bot/token, MR webhook, commit status/MWPS; no GitHub App; token in protected variables. | Validate sandbox MR positive/C0/timeout; no live claim until private runner and rules are configured. |
 | Reviewer onboarding/runner | [Reviewer onboarding and runner](r1/reviewer-runner.md); [reviewer templates](../../adapters/reviewers); `ch reviewer add/status` | User-owned 3 reviewer seats, cosign keys, protected GitHub/GitLab reviewer workflows and model tokens; change-harness only enrolls, verifies attestations and displays status. | Build/validate reviewer runner examples and collect a 2-of-3 sandbox attestation; no managed reviewer pool. |
@@ -139,6 +140,11 @@ live automation.
 - [gh-aw adoption](pilots/gh-aw-adoption.md)
 - [gh-aw ECS guidance](pilots/gh-aw-ecs.md)
 - [Root seat registry candidate](root/root-registry.md)
+
+### Control plane and final state
+
+- [Control-plane and Remote UI](control-plane-remote-ui.md)
+- [Control-plane upgrade](control-plane-upgrade.md)
 
 ### Point-in-time and historical records
 
