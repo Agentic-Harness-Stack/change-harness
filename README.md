@@ -80,15 +80,18 @@ attendance.
 
 ## Quickstart
 
-**Target state.** Requires Python 3.12+. The CLI has no runtime dependencies.
+**Target state.** End users install the Windows portable ZIP or the Linux
+deb/rpm from a release; neither needs Python, pip, or Docker. Developers and CI
+can still use `pipx install change-harness` (Python 3.12+). Install details and
+the artifact matrix are in [install.md](docs/operations/install.md).
 GitHub.com is the reference deployment; GitLab and Gerrit are supported from
-day one. This is the launch path; current implementation status is tracked in
+day one. Current implementation status is tracked in
 [program status](docs/program-status.md).
 
 **See it work in 60 seconds — no credentials, no GitHub App:**
 
 ```bash
-pipx install change-harness
+pipx install change-harness   # developers only; native users run `ch` directly
 ch demo
 ```
 

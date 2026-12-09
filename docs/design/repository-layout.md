@@ -57,7 +57,7 @@ fall back to `default_risk: C0`.
 |---|---|---|---|---|---|
 | `.github/` | CI workflows, issue/PR templates, `CODEOWNERS`, dependabot config. | YAML | C0 for `.github/workflows/**`; R2 for metadata | Yes — every workflow via `gate_workflows_digest` | `python3 scripts/check_workflow_boundaries.py --root . --environment admission` |
 | `adapters/` | Host-specific templates (GitHub base-ref reusable workflow, PPTForge caller, usage notes); templates are not active workflows. | YAML / Markdown | C0; host adapter owner | Yes — all adapter files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest tests.test_github_adapters` |
-| `deploy/` | Deployment assets: systemd runner unit + README today; target `deploy/control-plane` Dockerfile (helm chart target) for the service runtime. | Config / Markdown; Docker/Helm target | C0 by default | No | Manual review; no CI job |
+| `deploy/` | Deployment assets: systemd units, offline bundle, control-plane image/compose, and the native PyInstaller/deb/rpm build (`deploy/native/`). | Config / Markdown / Docker / native packaging | C0 by default | No (the packaging workflows are pinned as workflows) | `native-build.yml`; `container-smoke.yml`; manual review |
 | `docs/` | Design contracts, ADRs, RFCs, reviews, reports, operations notes, plan, and repository-local images. | Markdown / JSON / PNG | R0 by default; R3 for `docs/design/**`, `docs/reviews/**`, `docs/plan.json`, `docs/roadmap.md`, `docs/status.md`; R2 for `docs/rfc/**` | No | `tests.test_docs_layout` (zero broken links, no duplicate dirs) |
 | `establishments/` | One reviewed record per deployment whose root key existed, signed a policy seal once, and is gone (ADR 0033). A record is a *credential*, never a claim the admitted pull request can write. | JSON / Markdown | C0; root principal | Yes — digests are pinned in `AUDITED_ESTABLISHMENT_REFS` | `scripts/check_establishment_record.py` (adoption review) |
 | `examples/` | Example consumer configs and manifests; documentation only, never authority. | JSON / YAML / Markdown | R0 for Markdown | No | No CI entrypoint; consumed by hand |
@@ -109,7 +109,9 @@ the only `workflow_run` workflow and is triggered by a completed
 | `scorecard.yml` | `schedule`, `push(main)`, `workflow_dispatch` | No | Weekly private-repo Scorecard SARIF artifact; `publish_results: false` |
 | `upstream-watch.yml` | `schedule`, `workflow_dispatch` | No | Weekly pinned-upstream release/advisory report; no writes |
 | `container-smoke.yml` | `pull_request`, `push(main)` | No | Builds the one-product image, runs CLI/server smoke, and checks non-root/no-secret image contract |
-| `release.yml` | `push(tags v*)` | No | Builds and publishes the one-product release artifacts from a tag |
+| `platform-smoke.yml` | `pull_request`, `push(main)` | No | Installs the core wheel on Ubuntu, Windows, and macOS and runs the CLI, UI-asset, runtime, UI-server, and CLI-server smokes |
+| `native-build.yml` | `pull_request`, `push(main)`, `workflow_dispatch` | No | Builds the Windows portable ZIP and Linux deb/rpm, then smokes the frozen executable with no system Python on Windows and in clean Ubuntu/Fedora containers |
+| `release.yml` | `push(tags v*)` | No | Builds and publishes the wheels, container image, Windows ZIP, and Linux deb/rpm from one tag; attaches checksums, SBOM, and signatures |
 
 The `main protection` ruleset additionally requires linear history and strict
 up-to-date branches; `ledger protection` guards the ledger branch. Adding a

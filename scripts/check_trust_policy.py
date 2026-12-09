@@ -110,6 +110,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/merge_queue.py",
     "src/change_harness/permit.py",
     "src/change_harness/policy.py",
+    "src/change_harness/resources.py",
     "services/control-plane/control_plane/tenants.py",
     "services/control-plane/control_plane/service.py",
     "services/control-plane/control_plane/credentials.py",
@@ -146,6 +147,7 @@ GATE_SCRIPT_FILES = (
     # GATE_SCRIPT_PATTERNS are broad enough to catch non-Python scripts and
     # extensionless executables, so a new tracked tool fails closed until it is
     # either listed here or classified non-C0 by the policy.
+    "tools/build_native.py",
     "tools/check_docs_integrity.py",
     "tools/check_encoding.py",
     "tools/integration_readiness.py",
@@ -192,6 +194,7 @@ GATE_SCRIPT_FILES = (
 # `gate-r2-allowlist-safe` check rejects an entry here if the policy later
 # promotes it to C0.
 GATE_R2_ALLOWLIST = (
+    "src/change_harness/__main__.py",
     "src/change_harness/adoption.py",
     "src/change_harness/consumer_config.py",
     "src/change_harness/forge.py",
@@ -299,6 +302,7 @@ GATE_WORKFLOW_FILES = (
     ".github/workflows/ci.yml",
     ".github/workflows/container-smoke.yml",
     ".github/workflows/evidence.yml",
+    ".github/workflows/native-build.yml",
     ".github/workflows/platform-smoke.yml",
     ".github/workflows/policy-shadow.yml",
     ".github/workflows/release.yml",

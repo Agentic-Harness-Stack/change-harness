@@ -27,6 +27,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from . import resources
 from .verify import digest
 
 RISK_ORDER = ("r3", "r2", "r1", "r0")
@@ -37,7 +38,22 @@ RANK_TO_RISK = {rank: risk for risk, rank in RISK_RANK.items()}
 POLICY_SCHEMA = "change-harness/policy/v0.1"
 OVERLAY_SCHEMA = "change-harness/policy-overlay/v0.1"
 SUPPORTED_SCHEMAS = {POLICY_SCHEMA, OVERLAY_SCHEMA}
-BUILTIN_POLICY_DIR = Path(__file__).resolve().parents[2] / "policies"
+
+
+def _builtin_policy_dir() -> Path:
+    """Resolve the shipped policy directory in checkout, install, or freeze."""
+
+    found, _tried = resources.locate_dir(
+        "policies", module_file=__file__, marker="default.policy.json"
+    )
+    if found is not None:
+        return found
+    # Preserve the previous failure mode when no payload is present: callers
+    # then report the missing policy by name instead of a resolver error.
+    return resources.module_root(__file__) / "policies"
+
+
+BUILTIN_POLICY_DIR = _builtin_policy_dir()
 
 _ADDITIVE_LIST_FIELDS = {
     "c0",

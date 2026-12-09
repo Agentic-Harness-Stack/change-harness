@@ -1,0 +1,51 @@
+# nfpm configuration for the native Linux packages.
+#
+# tools/build_native.py exports CH_VERSION, CH_PAYLOAD, CH_UNIT, CH_LICENSE,
+# CH_README, and CH_SCRIPTS before invoking `nfpm package`; the values are
+# expanded here so the same config builds both the deb and the rpm.
+#
+# The payload is the PyInstaller one-folder tree. No Python interpreter is
+# declared as a dependency: the bundle carries its own runtime.
+name: change-harness
+arch: amd64
+platform: linux
+version: ${CH_VERSION}
+release: "1"
+section: utils
+priority: optional
+maintainer: Change Harness maintainers <maintainers@example.invalid>
+vendor: Change Harness
+homepage: https://github.com/Agentic-Harness-Stack/change-harness
+license: Apache-2.0
+description: |
+  Change Harness CLI and local control plane.
+  `ch` is the single entry point; `ch server` starts the loopback control
+  plane. The package bundles its own Python runtime and requires no system
+  Python or pip.
+contents:
+  - src: ${CH_PAYLOAD}
+    dst: /usr/lib/change-harness
+    type: tree
+  - src: /usr/lib/change-harness/ch
+    dst: /usr/bin/ch
+    type: symlink
+  - src: ${CH_UNIT}
+    dst: /lib/systemd/system/change-harness.service
+  - src: ${CH_LICENSE}
+    dst: /usr/share/doc/change-harness/LICENSE
+  - src: ${CH_README}
+    dst: /usr/share/doc/change-harness/README.md
+  - dst: /etc/change-harness
+    type: dir
+    file_info:
+      mode: 0755
+  # Ownership is applied by postinstall.sh after the service user exists, so
+  # building the package does not depend on the build host's account database.
+  - dst: /var/lib/change-harness
+    type: dir
+    file_info:
+      mode: 0750
+scripts:
+  postinstall: ${CH_SCRIPTS}/postinstall.sh
+  preremove: ${CH_SCRIPTS}/preremove.sh
+  postremove: ${CH_SCRIPTS}/postremove.sh

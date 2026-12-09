@@ -13,18 +13,18 @@ import re
 import shutil
 import stat
 import sys
-import sysconfig
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
 
 from . import __version__
 from . import repo_root
+from . import resources
 from .audit import AuditError, error_document, explain_decision, observe_repo
 from .ledger import LocalLedger
 from .policy import PolicyError
@@ -109,34 +109,22 @@ VERIFY_PROFILE_EXAMPLE = (
 
 
 def _scripts_dir(name: str) -> Path:
-    """Locate ``scripts/`` in either the checkout or the installed layout.
+    """Locate ``scripts/`` in a checkout, an install, or a frozen bundle.
 
-    Kept in lock-step with ``onboard._scripts_dir``: the checkout keeps the
-    scripts at ``parents[2]/scripts``, an install ships them under
-    ``<sysconfig data>/share/change-harness/scripts`` (``[tool.setuptools.data-
-    files]``). ``parents[2]`` alone points at ``<prefix>/Lib`` once installed, so
-    the installed case is looked up explicitly. The error names every path that
-    was tried.
+    Kept in lock-step with ``onboard._scripts_dir``: all three layouts are
+    answered by :mod:`change_harness.resources`, so a packaged ``ch`` finds the
+    scripts it execs without a source checkout. ``CHANGE_HARNESS_SCRIPTS``
+    remains an explicit override for an embedding host. The error names every
+    path that was tried.
     """
-    tried: list[Path] = []
-    override = os.environ.get("CHANGE_HARNESS_SCRIPTS")
-    if override:
-        tried.append(Path(override))
-        if (Path(override) / f"{name}.py").is_file():
-            return Path(override)
-    checkout = Path(__file__).resolve().parents[2] / "scripts"
-    tried.append(checkout)
-    if (checkout / f"{name}.py").is_file():
-        return checkout
-    try:
-        data_prefix: Path | None = Path(sysconfig.get_path("data"))
-    except (KeyError, TypeError):
-        data_prefix = None
-    if data_prefix is not None:
-        installed = data_prefix / "share" / "change-harness" / "scripts"
-        tried.append(installed)
-        if (installed / f"{name}.py").is_file():
-            return installed
+    found, tried = resources.locate_dir(
+        "scripts",
+        module_file=__file__,
+        marker=f"{name}.py",
+        override=os.environ.get(resources.SCRIPTS_ENV),
+    )
+    if found is not None:
+        return found
     raise FileNotFoundError(
         f"cannot find {name}.py; run from a change-harness source checkout "
         "or set CHANGE_HARNESS_SCRIPTS; looked in "
@@ -609,6 +597,39 @@ def _run_server_check() -> int:
     return 0
 
 
+_NATIVE_STORE_ENV = (
+    "CHANGE_HARNESS_STORE",
+    "CHANGE_HARNESS_STORE_PATH",
+    "CONTROL_PLANE_STORE",
+)
+
+
+def _apply_native_store_default(
+    environ: MutableMapping[str, str] | None = None,
+) -> str | None:
+    """Give a frozen bundle its per-user SQLite store when none is configured.
+
+    A pip install keeps today's explicit-only behavior; a native package must
+    not write beside the executable and should not require the operator to set
+    a path just to open the Remote UI. The directory is created lazily here,
+    only for the server path (never for ``--check``), and an explicit store
+    variable always wins.
+    """
+
+    env = os.environ if environ is None else environ
+    if not resources.is_frozen():
+        return None
+    if any((env.get(name) or "").strip() for name in _NATIVE_STORE_ENV):
+        return None
+    path = resources.default_store_path(env)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    env["CHANGE_HARNESS_STORE"] = str(path)
+    return str(path)
+
+
 def _run_server(args: argparse.Namespace) -> int:
     """Start the optional control-plane app with uvicorn.
 
@@ -619,6 +640,7 @@ def _run_server(args: argparse.Namespace) -> int:
 
     if getattr(args, "check", False):
         return _run_server_check()
+    _apply_native_store_default()
     try:
         app_module = importlib.import_module("control_plane.app")
     except ImportError:
