@@ -47,3 +47,4 @@ ADR status is authoritative only when the implementation and truth documents agr
 - [ADR 0035: This repository carries no consumer's name](0035-this-repository-carries-no-consumers-name.md) (Proposed)
 - [ADR 0036: The minimal C0 trust base and pin-coupled changes](0036-minimal-c0-trust-base.md) (Accepted)
 - [ADR 0037: No-root bootstrap for the reference repository](0037-no-root-reference-bootstrap.md) (Accepted)
+- [ADR 0038: The control plane is a host-adapter library, not a gate dependency](0038-control-plane-boundary.md) (Proposed)

@@ -2,6 +2,13 @@
 
 Status: foundation implemented; server/UI/forge writes are staged.
 
+> See [ADR 0038](../adr/0038-control-plane-boundary.md) and
+> [directory-structure.md](directory-structure.md): the host adapters are a
+> pure library boundary; the FastAPI skeleton in `services/control-plane` is an
+> experimental, optional service and not a gate dependency. The
+> `services/control-plane` path below is the current source until the v0.2
+> library/service split; server/UI parts remain future.
+
 ## Boundary
 
 ```text

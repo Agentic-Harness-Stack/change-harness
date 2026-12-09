@@ -7,6 +7,11 @@ tables below, so a new top-level directory or a new workflow cannot land
 without a contract row. Structural gate invariants (admission-test location,
 C0 classification) live separately in `tests/test_repository_layout.py`.
 
+The staged target and migration are in
+[directory-structure.md](directory-structure.md); the control-plane boundary is
+recorded in [ADR 0038](../adr/0038-control-plane-boundary.md). Until those are
+accepted and implemented, the table below remains the current contract.
+
 ## Runtime map
 
 Three runtimes coexist by design; each directory declares its own in the
@@ -48,11 +53,11 @@ fall back to `default_risk: C0`.
 | `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | R2; pinned live profile | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
 | `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal, never PR-editable | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
 | `scripts/` | Pinned CI, gate and root entrypoints; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Yes — trusted `.py` and `.mjs` entrypoints are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts are not | `python3 -P -m unittest discover -s tests` |
-| `services/` | Host-neutral control-plane service: webhook verification, host adapters, server skeleton, future auth/tenant/remote UI. | Python / Docker / Markdown | C0; control-plane owner | Yes — all service files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest tests.test_control_plane_app tests.test_control_plane_hosts tests.test_control_plane_clients` |
+| `services/` | Experimental single-tenant control-plane service skeleton: host adapters, webhook dispatch, optional FastAPI app, injected status clients; not a gate dependency; future auth/tenant/remote UI. | Python / Docker / Markdown | C0; control-plane owner | Yes — all service files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest tests.test_control_plane_app tests.test_control_plane_hosts tests.test_control_plane_clients` |
 | `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
 | `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: trusted/evidence closure is R2 and pinned; ordinary modules are R2 | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | `tests/` | PR-editable unit, contract, integration and workflow tests. Never the hidden oracle. | Python | R1; PR authors | No | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
-| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight, docs-integrity ratchet). Production gate code must not live here. | Python / Markdown | R2; pinned | Yes — every tracked tool is in `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json`; `python3 tools/check_docs_integrity.py --root .` |
+| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight, docs-integrity ratchet); nine are invoked by workflows. New production gate code belongs in `gate/` or `src/`. | Python / Markdown | R2; pinned | Yes — every tracked tool is in `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json`; `python3 tools/check_docs_integrity.py --root .` |
 | `upstream/` | Upstream pin, registry and conformance checker. | Python / JSON / YAML | R2 | No | `python3 upstream/upstream_check.py` |
 
 Top-level files are not directories but still carry authority:

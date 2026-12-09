@@ -23,6 +23,7 @@
 - [gh-aw integration](gh-aw-integration.md)
 - [New-project bootstrap](new-project-bootstrap.md)
 - [Repository layout boundaries](repository-layout.md)
+- [Directory structure and migration plan](directory-structure.md)
 - [Factory, product, and consumer modes](factory-product-consumer.md)
 - [Host adapters and control plane](host-adapters.md)
 - [Third-party integration registry](../../integrations/README.md)
