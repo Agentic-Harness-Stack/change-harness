@@ -34,6 +34,13 @@ _FAILED_TEST_ID = "unittest.loader._FailedTest."
 # the loader tried to import (``test_foo`` for a flat tree).
 _ERROR_MODULE_RE = re.compile(r"^Failed to import test module: (\S+)", re.MULTILINE)
 
+# A genuine "dependency is not installed" failure is reported as
+# ModuleNotFoundError at the end of the entry; the NameError form that an ImportError
+# wrapper adds must not be able to excuse a broken import.
+_MISSING_MODULE_RE = re.compile(
+    r"(?:ModuleNotFoundError|ImportError): No module named '([\w.]+)'"
+)
+
 
 def discover(
     start_dir: str = "tests", pattern: str = PATTERN
@@ -79,10 +86,20 @@ def failed_test_ids(ids: list[str]) -> set[str]:
     }
 
 
-def failed_import_modules(loader: unittest.TestLoader) -> set[str]:
-    """Modules named by ``loader.errors`` after discovery."""
+def failed_imports(loader: unittest.TestLoader) -> dict[str, set[str]]:
+    """Map each module that failed to import to the modules it could not find.
 
-    modules: set[str] = set()
+    The set is empty when the failure is not a missing module (a syntax error or
+    a bad name inside a package that *is* installed), so a caller can tell
+    "the optional dependency is absent" from "the code is broken".
+    """
+
+    failures: dict[str, set[str]] = {}
     for error in loader.errors:
-        modules.update(_ERROR_MODULE_RE.findall(error))
-    return modules
+        modules = _ERROR_MODULE_RE.findall(error)
+        if not modules:
+            continue
+        missing = set(_MISSING_MODULE_RE.findall(error))
+        for module in modules:
+            failures.setdefault(module, set()).update(missing)
+    return failures

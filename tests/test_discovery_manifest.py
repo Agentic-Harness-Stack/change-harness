@@ -24,12 +24,11 @@ from change_harness.test_manifest import build_manifest
 from discovery import (
     PATTERN,
     discover,
-    failed_import_modules,
+    failed_imports,
     failed_test_ids,
     is_placeholder_id,
     test_ids,
 )
-
 TESTS_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_ROOT.parent
 MANIFEST = TESTS_ROOT / "discovery-manifest.json"
@@ -105,7 +104,8 @@ class DiscoveryManifestTests(unittest.TestCase):
     def test_discovery_matches_source_manifest(self) -> None:
         loader, suite = discover(str(TESTS_ROOT), PATTERN)
         actual = test_ids(suite)
-        failed_modules = failed_import_modules(loader)
+        failures = failed_imports(loader)
+        failed_modules = set(failures)
         pseudo_modules = failed_test_ids(actual)
 
         # A dependency-gated module may fail to import; every other failure is a
@@ -118,9 +118,17 @@ class DiscoveryManifestTests(unittest.TestCase):
             "unittest discovery produced import failures that loader.errors "
             "does not name, or vice versa",
         )
-        unexpected_failures = failed_modules - set(self.optional)
+        # Declaring a module optional only excuses *that* dependency being
+        # absent. An import error inside an installed package (a renamed symbol,
+        # a syntax error) is a real regression and must still fail.
+        unexplained = {
+            module
+            for module, missing in failures.items()
+            if module not in self.optional
+            or self.optional[module] not in missing
+        }
         self.assertEqual(
-            unexpected_failures,
+            unexplained,
             set(),
             "test modules failed to import during discovery; fix the import or "
             "declare the optional dependency in discovery-manifest.json",
@@ -141,6 +149,20 @@ class DiscoveryManifestTests(unittest.TestCase):
             "unittest discovery and the source manifest disagree; a tier "
             "directory may be missing __init__.py, or a moved test must be "
             "updated in discovery-manifest.json",
+        )
+        # The set comparison above uses one tree for both sides, so a test that
+        # disappears from *both* the AST and discovery looks consistent. The
+        # manifest floors are the only thing that sees an inside-file loss, and
+        # they only exist to catch a bulk deletion; a single renamed method is
+        # exactly the kind of loss an author makes by accident, so the lost id
+        # must be named here.
+        lost = self.expected_ids - set(discovered)
+        self.assertEqual(
+            lost,
+            set(),
+            "test methods declared in the source tree are not collected by "
+            "unittest; a method may have been renamed (or merged) so discovery "
+            "no longer sees it",
         )
         self.assertGreaterEqual(
             len(discovered),
