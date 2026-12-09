@@ -24,7 +24,7 @@ Accepted by owner delegation on 2026-11-23 as the default operating policy. **AD
 
 ### Root and grants
 
-- Default root custody is managed: auto-detect the OS keychain (macOS Keychain/Windows DPAPI/Linux libsecret); TPM is optional. A same-user keychain is a convenience seal, not a boundary against the local agent. If no separate principal/VM/external signer exists, the user explicitly chooses the risk-labeled same-user keychain, high-assurance offline/HSM, or defer; there is no silent downgrade.
+- Legacy proposal, amended by ADR 0040/0042: root custody is managed by auto-detecting the OS keychain (macOS Keychain/Windows DPAPI/Linux libsecret); TPM is optional. ADR 0010 is Withdrawn; a same-user keychain is a convenience seal, not a boundary, and production roots use offline/HSM or an external signer. If no separate principal/VM/external signer exists, the user explicitly chooses high-assurance custody or defers; there is no silent downgrade.
 - Start 1-of-1; 2-of-3 threshold is an upgrade. Root appears only for onboarding, registry/trust-policy signing, revocation/freeze, and C0-critical; it is not in the per-PR CI path.
 - C0-critical: root per change (root, trust policy, signing keys, gate/verifier, agent permissions, required checks).
 - C0-scoped/R3: root-signed standing grant + independent reviewer quorum.

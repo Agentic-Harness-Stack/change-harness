@@ -1,8 +1,8 @@
 # Production Secrets for R0 (Historical)
 
-> Historical pre-R0 checklist. R0 is now enabled; see `docs/design/trusted-verifier.md`.
+> Historical pre-R0 checklist. R0 is **not** a live required check today; the live ruleset requires only `test`, `test-311`, and `ledger-integrity`. This page records the pre-R0 credential checklist, not current enforcement.
 
-R0 is the first required check. It must not be enabled until the gate can use production credentials without exposing them to agents.
+R0 was planned as the first required check. It must not be enabled until the gate can use production credentials without exposing them to agents.
 
 ## Required repository secrets
 
