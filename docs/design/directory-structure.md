@@ -36,20 +36,22 @@ src/  tests/  tools/  upstream/
 
 Relevant facts:
 
-- `src/` has 56 top-level modules plus `ui/`; `tests/` has 230 top-level test
+- `src/` has 56 top-level modules plus `ui/`; `tests/` has 238 top-level test
   files (245 tracked test paths including `fixtures/`); `scripts/` has 56 files
-  in `ceremony/`, `ci/`, and the root; `tools/` has 32 files. ADR 0001's
+  in `ceremony/`, `ci/`, and the root; `tools/` has 33 files. ADR 0001's
   five-layer target and `tests/{unit,contract,integration,workflows,...}` are
   not implemented.
-- `services/control-plane` now has 13 files: pure host adapters, webhook
+- `services/control-plane` now has 18 files: pure host adapters, webhook
   dispatch/settings, injectable outbound clients, and a **FastAPI skeleton**
   with `GET /healthz` and three webhook receivers. FastAPI is optional; the
   app module imports without it and `create_app` fails closed. It is a separate
   `change-harness-control-plane` package with an optional `server` extra and a
-  Dockerfile, and it depends on `change-harness`. It is single-tenant and
-  experimental: no auth, tenancy, persistence, remote UI, or host mutation from
-  the routes, and no dedicated CI/Docker build.
-- `services/control-plane` 13 files, `adapters/github` 3 files, and `tools/`
+  Dockerfile, and it depends on `change-harness`. It is a single-tenant
+  experimental service: one deployment is one tenant binding; auth,
+  credentials, tenant, service, and audit modules exist, but there is no
+  multi-tenant routing, persistence, remote UI, HA, or host mutation from the
+  routes, and no dedicated CI/Docker build.
+- `services/control-plane` 18 files, `adapters/github` 3 files, and `tools/`
   28 Python files are **already pinned** in `GATE_SCRIPT_FILES`; the pin list
   is about 154 entries. Moving any of them changes `root/gates.lock` and is a
   C0 change by composition (ADR 0036).
@@ -111,8 +113,8 @@ spec/  src/  tests/  tools/  upstream/
 - `src/change_harness/hosts/` is the pure host-adapter library (v0.2); it has
   no FastAPI or network dependency and is not in the admission import closure.
 - `services/control-plane/` remains the experimental service skeleton:
-  FastAPI optional, single-tenant, no auth/tenancy/UI/persistence, no gate
-  dependency. It imports the host library; the library never imports it.
+  FastAPI optional, single-tenant auth/tenant/credentials skeleton; no
+  multi-tenant routing, persistence, remote UI, or gate dependency. It imports the host library; the library never imports it.
 - `adapters/` stays pinned consumer templates or moves to
   `gate/github/templates/` with pins; it does not move to unpinned `examples/`.
 - `tools/` is either removed or explicitly the pinned dev/gate tree; production

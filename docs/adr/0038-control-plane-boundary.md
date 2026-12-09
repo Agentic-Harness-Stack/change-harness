@@ -7,19 +7,21 @@
 
 ## Context
 
-`services/control-plane` is now a 13-file experimental service package:
+`services/control-plane` is now an 18-file experimental service package:
 
 - pure host adapters for GitHub, GitLab, Gerrit, and webhook verification;
 - a pure webhook dispatch/settings layer;
 - injectable outbound clients for check-run/commit-status/label publication;
 - a single-tenant FastAPI skeleton with `GET /healthz` and three webhook
-  receivers.
+  receivers;
+- auth, credentials, tenant-binding, service-orchestration, and audit modules.
 
 FastAPI is optional: `control_plane.app` imports without it, and `create_app`
 raises `FastAPIUnavailableError` when the `server` extra is absent. The package
 has its own `pyproject.toml`, a Dockerfile, and a dependency on
-`change-harness`. It has no auth, tenancy, persistence, remote UI, or host
-mutation from the routes, and no dedicated CI/Docker build. All 13 files are
+`change-harness`. It has single-tenant auth/tenant/credentials and no
+multi-tenant routing, persistence, remote UI, HA, or host mutation from the
+routes, and no dedicated CI/Docker build. All 18 files are
 already pinned in `GATE_SCRIPT_FILES`; moving them changes `root/gates.lock`
 and is a C0 change by composition (ADR 0036).
 
@@ -88,8 +90,9 @@ be treated as an experimental service boundary, not folded into the gate.
   pinned; deleting it is a product decision, not directory cleanup. If the
   service is not on the roadmap, delete it explicitly in a later ADR.
 - **Move the full control plane to a separate repository now.** Premature: the
-  service is single-tenant and experimental, with no auth/tenancy/UI; a
-  separate repository is a later step for a real multi-tenant service.
+  service is single-tenant and experimental, with auth/tenant/credentials but
+  no multi-tenant routing/UI; a separate repository is a later step for a real
+  multi-tenant service.
 
 ## Revisit triggers
 

@@ -16,7 +16,7 @@ ch core (host-neutral)
   policy / verify / evidence / r3 / root contract
 
 services/control-plane
-  webhook verification / host adapters / status payloads / future auth+UI
+  webhook verification / host adapters / status payloads / auth+tenant+credentials / future remote UI
   hosts/github.py, hosts/gitlab.py, hosts/gerrit.py
 
 adapters/
