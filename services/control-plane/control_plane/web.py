@@ -59,10 +59,19 @@ from .auth import (
     SessionError,
     SessionInvalidError,
     SessionMismatchError,
+    SessionStoreError,
     StateError,
     StateExpiredError,
     StateMismatchError,
     StateReplayError,
+)
+from .oauth import (
+    GitHubOAuthAdapter,
+    OAuthAdapterError,
+    OAuthBindingError,
+    OAuthExchangeError,
+    OAuthIdentityError,
+    OAuthTransportError,
 )
 from .store import StoreError, StoreMismatchError, StoreViewProvider
 from .tenants import (
@@ -618,7 +627,7 @@ class RemoteUI:
 
     def __init__(
         self,
-        oauth: GitHubOAuth,
+        oauth: GitHubOAuth | GitHubOAuthAdapter,
         tenant: TenantBinding,
         *,
         audit: Any = None,
@@ -631,9 +640,9 @@ class RemoteUI:
         store_provider: Any = None,
         post_login_path: str = POST_LOGIN_PATH,
     ) -> None:
-        if not isinstance(oauth, GitHubOAuth):
+        if not isinstance(oauth, (GitHubOAuth, GitHubOAuthAdapter)):
             raise WebUIConfigurationError(
-                "oauth must be a GitHubOAuth instance"
+                "oauth must be a GitHubOAuth or GitHubOAuthAdapter instance"
             )
         if not isinstance(tenant, TenantBinding):
             raise WebUIConfigurationError(
@@ -661,6 +670,20 @@ class RemoteUI:
             config_reader = store_provider.config
             evidence_reader = store_provider.evidence
             audit_reader = store_provider.audit
+        if store is not None:
+            attach_oauth_store = getattr(oauth, "attach_store", None)
+            if not callable(attach_oauth_store):
+                raise WebUIConfigurationError(
+                    "oauth does not support durable state"
+                )
+            try:
+                attach_oauth_store(
+                    store,
+                    tenant_id=tenant.tenant_id,
+                    repository=tenant.target,
+                )
+            except Exception:
+                raise WebUIConfigurationError("store is invalid") from None
         if audit is not None and not callable(getattr(audit, "append", None)):
             raise WebUIConfigurationError("audit must provide append()")
         if data_provider is not None and not callable(data_provider):
@@ -725,7 +748,11 @@ class RemoteUI:
     def begin_login(self, *, now: object | None = None) -> LoginStart:
         """Issue a single-use OAuth state and build the authorize URL."""
 
-        return self.oauth.begin_login(now=now)
+        return self.oauth.begin_login(
+            now=now,
+            tenant_id=self.tenant.tenant_id,
+            repository=self.tenant.target,
+        )
 
     def verify_callback(
         self,
@@ -747,18 +774,62 @@ class RemoteUI:
             matches = False
         if not matches:
             raise StateMismatchError("OAuth state cookie does not match")
-        return self.oauth.verify_callback(code, state, now=now)
+        return self.oauth.verify_callback(
+            code,
+            state,
+            now=now,
+            required_tenant=self.tenant.tenant_id,
+        )
 
     async def exchange(self, callback: Callback) -> object:
-        """Run the injected, network-free-by-default code exchange."""
+        """Run the injected or live-adapter code exchange.
 
-        if self.exchange_code is None:
+        An injected ``exchange_code`` keeps the historical network-free test
+        hook.  With a live :class:`GitHubOAuthAdapter` and no injected
+        exchange, the adapter performs the token/user/org/repo exchange
+        through its configured transport.  Every failure becomes a fixed UI
+        error and never includes a token, code, state, or path.
+        """
+
+        if self.exchange_code is not None:
+            try:
+                value = self.exchange_code(callback.code)
+                return await _resolve(value)
+            except WebUIError:
+                raise
+            except Exception:
+                raise UIExchangeError("OAuth code exchange failed") from None
+        exchange_identity = getattr(self.oauth, "exchange_identity", None)
+        if not callable(exchange_identity):
             raise UIExchangeError("OAuth code exchange is not configured")
+        configured_repo = getattr(self.oauth.config, "expected_repo", None)
+        if (
+            isinstance(configured_repo, str)
+            and configured_repo
+            and configured_repo.casefold() != self.tenant.target.casefold()
+        ):
+            raise TenantAuthorizationError(
+                "OAuth identity does not match the single-tenant binding"
+            )
         try:
-            value = self.exchange_code(callback.code)
+            value = exchange_identity(
+                callback.code,
+                getattr(callback, "code_verifier", None) or None,
+                repository=self.tenant.target,
+            )
             return await _resolve(value)
-        except WebUIError:
+        except TenantAuthorizationError:
             raise
+        except OAuthBindingError:
+            raise TenantAuthorizationError(
+                "OAuth identity does not match the single-tenant binding"
+            ) from None
+        except OAuthIdentityError:
+            raise UIIdentityError("OAuth identity is invalid") from None
+        except (OAuthExchangeError, OAuthTransportError):
+            raise UIExchangeError("OAuth code exchange failed") from None
+        except OAuthAdapterError:
+            raise UIExchangeError("OAuth code exchange failed") from None
         except Exception:
             raise UIExchangeError("OAuth code exchange failed") from None
 
@@ -777,7 +848,9 @@ class RemoteUI:
             raise UIIdentityError("OAuth identity has no operator id")
         self._authorize_identity(identity, operator)
         session_token = self.oauth.issue_session(
-            operator, self.tenant.tenant_id
+            operator,
+            self.tenant.tenant_id,
+            repo_id=self.tenant.target,
         )
         self._audit_login(operator)
         return LoginResult(
@@ -882,7 +955,14 @@ class RemoteUI:
     def authenticate(self, session_token: object) -> Session:
         if session_token is None:
             raise SessionInvalidError("session cookie is missing")
-        return self.oauth.verify_session(session_token)
+        try:
+            return self.oauth.verify_session(
+                session_token,
+                required_tenant=self.tenant.tenant_id,
+                required_operator=self.tenant.operator_id,
+            )
+        except SessionStoreError:
+            raise StoreError("session store is unavailable") from None
 
     session_from_cookie = authenticate
 
@@ -913,12 +993,16 @@ class RemoteUI:
         return True
 
     def logout(self, session_token: object, csrf_token: object) -> Session:
-        """Verify CSRF for a state-changing logout and return the session."""
+        """Verify CSRF, revoke the session durably, and return the session."""
 
         session = self.authenticate(session_token)
         self.authorize_session(session)
         if not self.verify_csrf(session_token, csrf_token):
             raise UICSRFError("CSRF token is invalid")
+        self.oauth.revoke_session(
+            session_token,
+            tenant_id=self.tenant.tenant_id,
+        )
         self._audit_logout(session)
         return session
 
@@ -1030,13 +1114,26 @@ class RemoteUI:
         return await _resolve(self.audit_reader(session))
 
     def attach_store(self, store: Any) -> None:
-        """Bind a store so later page reads come only from it."""
+        """Bind a store for page reads, OAuth state, and session revocation."""
 
         try:
             provider = StoreViewProvider(
                 store, self.tenant.tenant_id, self.tenant.target
             )
         except StoreError:
+            raise WebUIConfigurationError("store is invalid") from None
+        attach_oauth_store = getattr(self.oauth, "attach_store", None)
+        if not callable(attach_oauth_store):
+            raise WebUIConfigurationError(
+                "oauth does not support durable state"
+            )
+        try:
+            attach_oauth_store(
+                store,
+                tenant_id=self.tenant.tenant_id,
+                repository=self.tenant.target,
+            )
+        except Exception:
             raise WebUIConfigurationError("store is invalid") from None
         self.store = store
         self.store_provider = provider
@@ -1072,7 +1169,7 @@ class RemoteUI:
                     ui.authorize_session(
                         session, request.query_params.get("tenant")
                     )
-                except SessionError:
+                except (SessionError, StoreError):
                     pass
                 else:
                     return _redirect(ui.post_login_path)

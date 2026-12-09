@@ -286,10 +286,11 @@ If you only want to see what the tool does before changing a repository, run
 ## One-image build: core CLI plus control plane
 
 `deploy/control-plane/Dockerfile` builds a single image that contains the `ch`
-CLI from the root package and the optional `control_plane` service. The root
-package includes the service package and its `server` extra, so one install
-carries one version and one image manifest. Build it from the repository root
-with an explicit tag:
+CLI from the core wheel and the optional `control_plane` service from the
+separate `change-harness-control-plane` distribution. The image installs both
+packages into one virtual environment; the core wheel stays CLI-only. Both
+packages share one version and one image manifest. Build it from the repository
+root with an explicit tag:
 
 ```bash
 make control-plane-image
@@ -312,22 +313,23 @@ docker run --rm -p 8765:8765 \
 ```
 
 The image runs as non-root UID 10001, copies no secret or private key, and keeps
-its bundled docs read-only. Pass credentials at run time only. The image has
-not been built in this checkout; see
+its bundled docs read-only. Pass credentials at run time only.
+`.github/workflows/container-smoke.yml` builds and probes the image on PRs and
+main; the digest, SBOM, vulnerability scan, and signature remain open. See
 [deploy/control-plane/README.md](../../deploy/control-plane/README.md) for the
-remaining build, smoke-test, SBOM, and scan steps.
+remaining steps.
 
 ## Start the control plane with `ch server`
 
-When the root package is installed with its `server` extra, the same `ch`
-entry point can start the control plane. The server dependencies are optional
-and are imported only when this command runs; every other `ch` command works
-without them.
+When the core package and the separate `change-harness-control-plane` service
+are installed, the same `ch` entry point can start the control plane. The
+service dependencies are optional and are imported only when this command runs;
+every other `ch` command works without them.
 
 ```bash
-python -m pip install "change-harness[server]"
+python -m pip install change-harness "change-harness-control-plane[server]"
 # from a source checkout:
-python -m pip install -e ".[server]"
+python -m pip install -e . -e "services/control-plane[server]"
 
 ch server                        # http://127.0.0.1:8765
 ch server --host 0.0.0.0         # same port, non-loopback
@@ -352,6 +354,6 @@ them at startup. It fails closed when they are missing and never prints secret
 values or filesystem paths. If `control_plane`, FastAPI, or uvicorn is missing,
 `ch server` exits 2 with an install hint instead of starting.
 
-The `server` extra is declared by the root package; it includes the
-`control_plane` package from `services/control-plane` and the optional FastAPI/
-uvicorn dependencies.
+The `server` extra is declared by `change-harness-control-plane`; the core
+wheel stays CLI-only and does not contain `control_plane`. The service
+distribution depends on the core package and tracks its version.

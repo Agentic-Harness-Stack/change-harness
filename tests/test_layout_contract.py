@@ -207,6 +207,8 @@ class LayoutContractTests(unittest.TestCase):
             "policy-shadow.yml": "pull_request",
             "scorecard.yml": "schedule",
             "upstream-watch.yml": "schedule",
+        "container-smoke.yml": "pull_request",
+        "release.yml": "push",
             "verdict.yml": "workflow_run",
         }
         self.assertEqual(set(expected), {p.name for p in WORKFLOWS.glob("*.yml")})

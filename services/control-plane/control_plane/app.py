@@ -23,6 +23,7 @@ from typing import Any
 
 from .audit import AuditLog
 from .auth import GitHubOAuth, GitHubOAuthConfig
+from .oauth import GitHubOAuthAdapter
 from .service import ControlPlaneService
 from .settings import ConfigurationError, Settings
 from .store import Store
@@ -100,30 +101,79 @@ def remote_ui_enabled(
     return False
 
 
+def _oauth_transport(
+    transport: object = None,
+    exchange_transport: object = None,
+    oauth_transport: object = None,
+) -> object | None:
+    for candidate in (transport, exchange_transport, oauth_transport):
+        if candidate is not None:
+            return candidate
+    return None
+
+
 def build_remote_ui(
     environ: Mapping[str, str] | None = None,
     *,
     exchange_code: Callable[[str], object] | None = None,
+    transport: object = None,
+    exchange_transport: object = None,
+    oauth_transport: object = None,
     data_provider: object = None,
     audit: Any = None,
     store: Store | None = None,
+    clock: Callable[[], object] | None = None,
+    random_bytes: Callable[[int], bytes] | None = None,
 ) -> RemoteUI:
     """Build the environment-configured single-tenant Remote UI.
 
     The OAuth client id/redirect URI/state secret and the tenant binding come
     from the same environment names that :mod:`control_plane.auth` and
-    :mod:`control_plane.tenants` already use.  No network exchange is installed
-    here; a deployment that wants a live callback supplies ``exchange_code``
-    (directly or through :func:`create_app`).  An optional ``store`` makes the
-    pages read tenant-scoped configuration, evidence, and audit data from the
-    SQLite store.  Errors are fixed messages and never include a secret or a
-    path.
+    :mod:`control_plane.tenants` already use.  By default the UI uses
+    :class:`control_plane.oauth.GitHubOAuthAdapter` (with a durable ``store``
+    when supplied, otherwise an in-memory state store); tests inject a fake
+    ``transport`` and store so no socket is opened.  A deployment that keeps
+    the previous hook supplies ``exchange_code`` instead.  An optional ``store``
+    also makes the pages read tenant-scoped configuration, evidence, and audit
+    data from SQLite.  Errors are fixed messages and never include a secret or
+    a path.
     """
 
     env = os.environ if environ is None else environ
+    selected_transport = _oauth_transport(
+        transport, exchange_transport, oauth_transport
+    )
+    use_adapter = selected_transport is not None or exchange_code is None
     try:
-        oauth = GitHubOAuth(GitHubOAuthConfig.from_env(env))
+        config = GitHubOAuthConfig.from_env(env)
         tenant = TenantBinding.from_env(env)
+        if use_adapter:
+            adapter_options: dict[str, object] = {
+                "tenant_id": tenant.tenant_id,
+                "repository": tenant.target,
+                "clock": clock,
+                "random_bytes": random_bytes,
+            }
+            if selected_transport is not None:
+                adapter_options["transport"] = selected_transport
+            if config.expected_repo is None:
+                adapter_options["expected_repo"] = tenant.target
+            if config.expected_operator is None and tenant.operator_id:
+                adapter_options["expected_operator"] = tenant.operator_id
+            oauth: GitHubOAuth | GitHubOAuthAdapter = GitHubOAuthAdapter(
+                config,
+                store=store,
+                **adapter_options,  # type: ignore[arg-type]
+            )
+        else:
+            oauth = GitHubOAuth(
+                config,
+                store=store,
+                tenant_id=tenant.tenant_id,
+                repository=tenant.target,
+                clock=clock,
+                random_bytes=random_bytes,
+            )
     except Exception:
         raise ConfigurationError(
             "Remote UI is enabled but its OAuth/tenant configuration is "
@@ -176,6 +226,13 @@ def create_app(
     service: ControlPlaneService | None = None,
     ui: RemoteUI | Callable[[], Any] | None = None,
     store: Store | None = None,
+    *,
+    exchange_code: Callable[[str], object] | None = None,
+    transport: object = None,
+    exchange_transport: object = None,
+    oauth_transport: object = None,
+    clock: Callable[[], object] | None = None,
+    random_bytes: Callable[[int], bytes] | None = None,
 ) -> Any:
     """Build the FastAPI application with explicit, validated settings.
 
@@ -187,10 +244,16 @@ def create_app(
     or a zero-argument router factory adds the optional ``/ui`` page layer.
 
     ``store`` is optional.  Supplying it attaches a tenant/repository-scoped
-    read provider to the Remote UI (or builds an environment-configured UI
-    around it), so dashboard/config/evidence/audit pages read only from that
-    SQLite store.  An application built without ``store`` keeps the previous
-    in-memory/empty UI behavior.
+    read provider and the durable OAuth/session stores to the Remote UI (or
+    builds an environment-configured UI around it), so dashboard/config/
+    evidence/audit pages read only from that SQLite store and logged-out
+    sessions stay revoked across a restart.  The environment-built UI uses the
+    GitHub OAuth adapter by default; a live ``transport`` (or
+    ``exchange_transport``/``oauth_transport`` alias) is used without opening a
+    socket until a callback arrives, and tests inject a fake transport.  An
+    injected ``exchange_code`` keeps the previous network-free hook.  An
+    application with no UI and no store keeps its previous health/webhook
+    surface.
     """
 
     if not FASTAPI_AVAILABLE:
@@ -221,7 +284,15 @@ def create_app(
     if isinstance(ui, RemoteUI) and store is not None:
         ui.attach_store(store)
     if ui is None and (store is not None or remote_ui_enabled()):
-        ui = build_remote_ui(store=store)
+        ui = build_remote_ui(
+            store=store,
+            exchange_code=exchange_code,
+            transport=transport,
+            exchange_transport=exchange_transport,
+            oauth_transport=oauth_transport,
+            clock=clock,
+            random_bytes=random_bytes,
+        )
 
     app = FastAPI(
         title="Change Harness control plane",

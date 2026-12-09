@@ -213,6 +213,45 @@ class AuthorizationTests(AdapterTestCase):
                 CODE, start, now=NOW, required_tenant=OTHER_TENANT
             )
 
+    def test_complete_login_rejects_a_state_from_another_tenant(self) -> None:
+        fake = FakeTransport()
+        adapter = oauth.GitHubOAuthAdapter(
+            settings(),
+            transport=fake,
+            store=self.store,
+            tenant_id=TENANT,
+            clock=lambda: NOW,
+        )
+        start = adapter.begin_login(now=NOW, tenant_id=OTHER_TENANT)
+
+        with self.assertRaises(auth.StateMismatchError):
+            adapter.complete_login(CODE, start, tenant_id=TENANT, now=NOW)
+
+        self.assertEqual(fake.calls, [])
+
+    def test_attach_store_makes_state_and_sessions_durable(self) -> None:
+        adapter = oauth.GitHubOAuthAdapter(
+            settings(), transport=FakeTransport(), clock=lambda: NOW
+        )
+        adapter.attach_store(
+            self.store, tenant_id=TENANT, repository=REPO
+        )
+        start = adapter.begin_login(now=NOW)
+        self.assertEqual(
+            adapter.verify_callback(CODE, start, now=NOW).code_verifier,
+            start.code_verifier,
+        )
+        token = adapter.issue_session(OPERATOR, TENANT, repo_id=REPO, now=NOW)
+
+        reopened = self.reopen()
+        restarted = self.adapter(FakeTransport(), store=reopened)
+
+        with self.assertRaises(auth.StateReplayError):
+            restarted.verify_callback(CODE, start, now=NOW)
+        session = restarted.verify_session(token, now=NOW, required_repo=REPO)
+        self.assertEqual(session.operator_id, OPERATOR)
+        self.assertEqual(session.tenant_id, TENANT)
+
 
 class CallbackExchangeTests(AdapterTestCase):
     def test_callback_exchanges_code_fetches_user_and_checks_bindings(self) -> None:

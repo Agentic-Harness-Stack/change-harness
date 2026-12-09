@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import os
 import re
 import sys
@@ -20,6 +21,7 @@ for entry in (str(SERVICES), str(ROOT / "src")):
 app_module = importlib.import_module("control_plane.app")
 audit_module = importlib.import_module("control_plane.audit")
 auth = importlib.import_module("control_plane.auth")
+oauth_module = importlib.import_module("control_plane.oauth")
 settings_module = importlib.import_module("control_plane.settings")
 store_module = importlib.import_module("control_plane.store")
 tenants_module = importlib.import_module("control_plane.tenants")
@@ -105,6 +107,61 @@ class FakeExchange:
         if self.error is not None:
             raise self.error
         return self.identity
+
+
+class FakeOAuthTransport:
+    """Deterministic live-style transport; no test opens a socket."""
+
+    def __init__(self, *responses: object) -> None:
+        self.responses = list(responses)
+        self.calls: list[dict[str, object]] = []
+
+    def queue(self, *responses: object) -> None:
+        self.responses.extend(responses)
+
+    def request(
+        self,
+        method: str,
+        url: str,
+        headers: dict[str, str],
+        body: bytes | None,
+        timeout: float,
+    ) -> object:
+        self.calls.append(
+            {
+                "method": method,
+                "url": url,
+                "headers": dict(headers),
+                "body": body,
+                "timeout": timeout,
+            }
+        )
+        if not self.responses:
+            raise AssertionError("unexpected OAuth HTTP request")
+        return self.responses.pop(0)
+
+
+def oauth_response(status: int, body: object = b"") -> object:
+    if isinstance(body, str):
+        body = body.encode("utf-8")
+    return oauth_module.Response(status=status, body=body)  # type: ignore[arg-type]
+
+
+def token_response() -> object:
+    return oauth_response(
+        200,
+        '{"access_token":"github-access-token-canary",'
+        '"token_type":"bearer","scope":"read:user"}',
+    )
+
+
+def user_response(login: str = OPERATOR, **claims: object) -> object:
+    document = {"login": login, "id": 7, **claims}
+    return oauth_response(200, json.dumps(document))
+
+
+def repo_response(name: str = REPO) -> object:
+    return oauth_response(200, '{"full_name":"%s"}' % name)
 
 
 class FailingAudit:
@@ -1294,6 +1351,181 @@ class StoreBackedPageTests(unittest.TestCase):
             provider.evidence(
                 {"tenant_id": TENANT, "repo": OTHER_REPO}
             )
+
+
+@unittest.skipUnless(TestClient is not None, TEST_CLIENT_REASON)
+class LiveOAuthWiringTests(unittest.TestCase):
+    def make_app(
+        self,
+        store: object,
+        transport: object,
+        *,
+        clock: object = None,
+    ) -> object:
+        environment = {
+            **_BOOTSTRAP_ENV,
+            "CHANGE_HARNESS_GITHUB_OAUTH_CLIENT_SECRET": CLIENT_SECRET,
+            "CHANGE_HARNESS_REMOTE_UI": "0",
+        }
+        with patch.dict(os.environ, environment, clear=False):
+            return app_module.create_app(
+                make_settings(),
+                store=store,
+                transport=transport,
+                clock=(lambda: NOW) if clock is None else clock,  # type: ignore[arg-type]
+            )
+
+    def start(self, client: object) -> tuple[str, str]:
+        response = client.get(  # type: ignore[attr-defined]
+            "/ui/login/start", follow_redirects=False
+        )
+        self.assertEqual(response.status_code, 303)
+        state = parse_qs(urlsplit(response.headers["location"]).query)["state"][0]
+        state_cookie = cookie_named(response, web.STATE_COOKIE_NAME)
+        self.assertIsNotNone(state_cookie)
+        return state, state_cookie or ""
+
+    def callback(self, client: object, state: str, state_cookie: str) -> object:
+        return client.get(  # type: ignore[attr-defined]
+            "/ui/callback",
+            params={"code": CODE, "state": state},
+            headers=cookie_header(web.STATE_COOKIE_NAME, state_cookie),
+            follow_redirects=False,
+        )
+
+    def test_live_exchange_persists_session_and_logout_revokes_it(self) -> None:
+        store = make_store(self)
+        fake = FakeOAuthTransport(
+            token_response(), user_response(), repo_response()
+        )
+        app = self.make_app(store, fake)
+        ui = app.state.ui
+        self.assertIsInstance(ui.oauth, oauth_module.GitHubOAuthAdapter)
+        client = TestClient(app, base_url="https://testserver")
+        state, state_cookie = self.start(client)
+
+        login = self.callback(client, state, state_cookie)
+
+        self.assertEqual(login.status_code, 303)
+        token = cookie_named(login, web.SESSION_COOKIE_NAME) or ""
+        self.assertTrue(token)
+        self.assertEqual(
+            [call["method"] for call in fake.calls], ["POST", "GET", "GET"]
+        )
+        self.assertEqual(fake.calls[0]["url"], auth.GITHUB_TOKEN_ENDPOINT)
+        self.assertIn(b"code_verifier=", fake.calls[0]["body"])
+        self.assertEqual(fake.calls[1]["url"], auth.GITHUB_API_BASE + "/user")
+        self.assertIn(REPO, fake.calls[2]["url"])
+        self.assertNotIn(str(store.path), login.text)
+        dashboard = client.get(
+            "/ui/", headers=cookie_header(web.SESSION_COOKIE_NAME, token)
+        )
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn(OPERATOR, dashboard.text)
+        self.assertNotIn(token, dashboard.text)
+
+        path = store.path
+        root = store.root
+        store.close()
+        reopened = Store(path, root=root, clock=lambda: NOW)
+        self.addCleanup(reopened.close)
+        restarted = self.make_app(reopened, FakeOAuthTransport())
+        restarted_client = TestClient(restarted, base_url="https://testserver")
+        headers = cookie_header(web.SESSION_COOKIE_NAME, token)
+        persisted = restarted_client.get("/ui/", headers=headers)
+        self.assertEqual(persisted.status_code, 200)
+        csrf = form_csrf(persisted.text)
+
+        logout = restarted_client.post(
+            "/ui/logout",
+            headers={**headers, web.CSRF_HEADER_NAME: csrf},
+            follow_redirects=False,
+        )
+
+        self.assertEqual(logout.status_code, 303)
+        record = reopened.get_session_record(token)
+        self.assertIsNotNone(record)
+        self.assertIsNotNone(record.revoked_at)
+        revoked = restarted_client.get("/ui/", headers=headers)
+        self.assertEqual(revoked.status_code, 401)
+        self.assertIn("Reference: unauthenticated", revoked.text)
+        self.assertNotIn(token, revoked.text)
+
+    def test_live_state_expiry_and_replay_fail_closed_without_exchange(self) -> None:
+        now = [NOW]
+        store = make_store(self)
+        fake = FakeOAuthTransport(
+            token_response(), user_response(), repo_response()
+        )
+        app = self.make_app(store, fake, clock=lambda: now[0])
+        client = TestClient(app, base_url="https://testserver")
+        state, state_cookie = self.start(client)
+        now[0] = NOW + 601
+
+        expired = self.callback(client, state, state_cookie)
+
+        self.assertEqual(expired.status_code, 400)
+        self.assertIn("Reference: state_expired", expired.text)
+        self.assertEqual(fake.calls, [])
+
+        state, state_cookie = self.start(client)
+        first = self.callback(client, state, state_cookie)
+        replay = self.callback(client, state, state_cookie)
+
+        self.assertEqual(first.status_code, 303)
+        self.assertEqual(replay.status_code, 400)
+        self.assertIn("Reference: state_replayed", replay.text)
+        self.assertEqual(len(fake.calls), 3)
+        self.assertNotIn(state, replay.text)
+
+    def test_live_transport_failure_is_generic_and_sets_no_session(self) -> None:
+        store = make_store(self)
+        app = self.make_app(store, FakeOAuthTransport())
+        client = TestClient(app, base_url="https://testserver")
+        state, state_cookie = self.start(client)
+
+        response = self.callback(client, state, state_cookie)
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("Reference: exchange_failed", response.text)
+        self.assertIsNone(cookie_named(response, web.SESSION_COOKIE_NAME))
+        for marker in (CODE, state, CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
+            self.assertNotIn(marker, response.text)
+
+    def test_live_identity_repo_mismatch_is_forbidden(self) -> None:
+        store = make_store(self)
+        fake = FakeOAuthTransport(
+            token_response(),
+            user_response(repositories=[OTHER_REPO]),
+        )
+        app = self.make_app(store, fake)
+        client = TestClient(app, base_url="https://testserver")
+        state, state_cookie = self.start(client)
+
+        response = self.callback(client, state, state_cookie)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Reference: tenant_denied", response.text)
+        self.assertIsNone(cookie_named(response, web.SESSION_COOKIE_NAME))
+        self.assertNotIn(OTHER_REPO, response.text)
+
+    def test_injected_exchange_keeps_the_previous_ui_path(self) -> None:
+        store = make_store(self)
+        exchange = FakeExchange()
+        with patch.dict(os.environ, _BOOTSTRAP_ENV, clear=False):
+            ui = app_module.build_remote_ui(
+                {**_BOOTSTRAP_ENV, "CHANGE_HARNESS_REMOTE_UI": "0"},
+                exchange_code=exchange,
+                store=store,
+            )
+
+        self.assertIsInstance(ui.oauth, auth.GitHubOAuth)
+        self.assertIs(ui.exchange_code, exchange)
+        client = make_client(ui)
+        state, state_cookie = self.start(client)
+        callback = auth.Callback(CODE, state, NOW)
+        result = ui.complete_login(callback, exchange.identity)
+        self.assertTrue(result.session_token)
 
 
 @unittest.skipUnless(TestClient is not None, TEST_CLIENT_REASON)

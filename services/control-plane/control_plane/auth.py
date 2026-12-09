@@ -180,6 +180,10 @@ class SessionMismatchError(SessionError):
     """The session token is valid but not for the requested tenant/operator."""
 
 
+class SessionStoreError(SessionError):
+    """The durable session store is unavailable; the request fails closed."""
+
+
 # Compatibility aliases used by callers that prefer the short names.
 InvalidStateError = StateMismatchError
 ExpiredStateError = StateExpiredError
@@ -1148,7 +1152,7 @@ class SQLiteSessionStore:
                 issued_at=current,
             )
         except Exception:
-            raise SessionError("session could not be recorded") from None
+            raise SessionStoreError("session could not be recorded") from None
 
     def inspect(
         self, session_token: object, *, tenant_id: str | None = None
@@ -1162,7 +1166,7 @@ class SQLiteSessionStore:
                 session_token, tenant_id=tenant_id
             )
         except Exception:
-            raise SessionError("session store is unavailable") from None
+            raise SessionStoreError("session store is unavailable") from None
 
     def revoke(
         self,
@@ -1179,7 +1183,7 @@ class SQLiteSessionStore:
                 )
             )
         except Exception:
-            raise SessionError("session store is unavailable") from None
+            raise SessionStoreError("session store is unavailable") from None
 
 
 DurableSessionStore = SQLiteSessionStore
@@ -1338,6 +1342,48 @@ class GitHubOAuth:
     @property
     def session_signer(self) -> SessionSigner:
         return self._session_signer
+
+    def attach_store(
+        self,
+        store: object,
+        *,
+        tenant_id: str | None = None,
+        repository: str | None = None,
+        clock: Callable[[], object] | None = None,
+    ) -> None:
+        """Bind durable state and session records to an existing store.
+
+        This replaces only the state/session backends; the signing keys and
+        configured TTLs stay unchanged.  A store failure is reported with a
+        fixed message and never includes a path or token.
+        """
+
+        effective_clock = self._clock if clock is None else clock
+        target_tenant = tenant_id if tenant_id is not None else self._tenant_id
+        try:
+            state_store = SQLiteOAuthStateStore(
+                store, tenant_id=target_tenant, clock=effective_clock
+            )
+            session_store = SQLiteSessionStore(
+                store,
+                clock=effective_clock,
+                idle_ttl_seconds=self.config.session_idle_ttl_seconds,
+            )
+        except ConfigurationError:
+            raise
+        except Exception:
+            raise ConfigurationError(
+                "OAuth/session store is unavailable"
+            ) from None
+        if tenant_id is not None:
+            self._tenant_id = tenant_id
+        if repository is not None:
+            self._repository = repository
+        self.state_store = state_store
+        self.session_store = session_store
+
+    bind_store = attach_store
+    use_store = attach_store
 
     @staticmethod
     def _token_hash(token: object) -> str:
@@ -1635,7 +1681,7 @@ class GitHubOAuth:
             except SessionError:
                 raise
             except Exception:
-                raise SessionError("session could not be recorded") from None
+                raise SessionStoreError("session could not be recorded") from None
         return token
 
     def verify_session(
@@ -1670,7 +1716,7 @@ class GitHubOAuth:
             except SessionError:
                 raise
             except Exception:
-                raise SessionError("session store is unavailable") from None
+                raise SessionStoreError("session store is unavailable") from None
             if record is None:
                 raise SessionInvalidError("session is not active")
             if _record_value(record, "revoked_at") is not None:
@@ -1680,7 +1726,7 @@ class GitHubOAuth:
                 try:
                     expires_at = _as_epoch(raw)
                 except OAuthError:
-                    raise SessionError("session store is unavailable") from None
+                    raise SessionStoreError("session store is unavailable") from None
                 if current >= expires_at:
                     raise SessionExpiredError("session has expired")
             stored_tenant = _record_value(record, "tenant_id")
@@ -1730,7 +1776,7 @@ class GitHubOAuth:
         except SessionError:
             raise
         except Exception:
-            raise SessionError("session store is unavailable") from None
+            raise SessionStoreError("session store is unavailable") from None
 
     def revoke(
         self,
@@ -1951,6 +1997,7 @@ __all__ = [
     "SessionMismatchError",
     "SessionRevokedError",
     "SessionSigner",
+    "SessionStoreError",
     "SessionToken",
     "StateError",
     "StateExpiredError",

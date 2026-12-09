@@ -644,7 +644,7 @@ class GitHubOAuthAdapter:
         self._tenant_id = tenant_id or getattr(settings, "tenant_id", None)
         self._repository = repository or config.expected_repo
         self._expected_org = config.expected_org
-        self._expected_repo = config.expected_repo
+        self._expected_repo = config.expected_repo or repository
         self._expected_operator = config.expected_operator
         self._timeout = config.timeout_seconds
         self._user_agent = config.user_agent
@@ -688,6 +688,34 @@ class GitHubOAuthAdapter:
     @property
     def session_signer(self) -> object:
         return self._flow.session_signer
+
+    def attach_store(
+        self,
+        store: object,
+        *,
+        tenant_id: str | None = None,
+        repository: str | None = None,
+        clock: Callable[[], object] | None = None,
+    ) -> None:
+        """Bind durable OAuth state and session records to an existing store."""
+
+        self._flow.attach_store(
+            store,
+            tenant_id=tenant_id,
+            repository=repository,
+            clock=clock,
+        )
+        if tenant_id is not None:
+            self._tenant_id = tenant_id
+        if repository is not None:
+            self._repository = repository
+            if self._expected_repo is None:
+                self._expected_repo = repository
+        self.state_store = self._flow.state_store
+        self.session_store = self._flow.session_store
+
+    bind_store = attach_store
+    use_store = attach_store
 
     @property
     def transport(self) -> object:
@@ -1064,20 +1092,29 @@ class GitHubOAuthAdapter:
         self,
         code: object,
         code_verifier: object | None = None,
+        *,
+        repository: str | None = None,
     ) -> OAuthIdentity:
         token = self.exchange_code(code, code_verifier)
         user = self.fetch_user(token)
         organizations = user.organizations
         if self._expected_org is not None and not organizations:
             organizations = self.fetch_organizations(token)
+        bound_repository = _repository(
+            repository or self._expected_repo or self._repository,
+            "expected_repo",
+        )
         user = self.verify_identity(
-            user, access_token=token, organizations=organizations
+            user,
+            access_token=token,
+            organizations=organizations,
+            repository=bound_repository,
         )
         return OAuthIdentity(
             user=user,
             access_token=token,
             organizations=organizations,
-            repository=self._expected_repo,
+            repository=bound_repository,
         )
 
     def complete_login(
@@ -1091,8 +1128,12 @@ class GitHubOAuthAdapter:
         repository: str | None = None,
         user: GitHubUser | None = None,
     ) -> OAuthLoginResult:
+        tenant = tenant_id or self._tenant_id or required_tenant
         callback = self.verify_callback(
-            code, state, now=now, required_tenant=required_tenant
+            code,
+            state,
+            now=now,
+            required_tenant=tenant if tenant is not None else required_tenant,
         )
         token = self.exchange_code(callback.code, callback.code_verifier or None)
         identity_user = user if user is not None else self.fetch_user(token)
@@ -1113,15 +1154,15 @@ class GitHubOAuthAdapter:
             organizations=organizations,
             repository=repository,
         )
-        tenant = tenant_id or self._tenant_id or required_tenant
         if tenant is None:
             raise OAuthBindingError("a tenant binding is required for a session")
         repo = _repository(
             repository
+            or self._expected_repo
             or (
                 identity_user.repositories[0]
                 if identity_user.repositories
-                else self._expected_repo
+                else None
             ),
             "repository",
         )

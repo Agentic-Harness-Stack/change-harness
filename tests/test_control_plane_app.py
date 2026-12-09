@@ -30,7 +30,7 @@ except Exception as exc:
     TestClient = None  # type: ignore[assignment,misc]
     TEST_CLIENT_REASON = (
         f"FastAPI TestClient unavailable ({exc}); install "
-        "services/control-plane[server]"
+        "change-harness-control-plane[server]"
     )
 else:
     TEST_CLIENT_REASON = "FastAPI TestClient available"
