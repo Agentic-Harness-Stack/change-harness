@@ -20,6 +20,7 @@ the loader saw in *this* tree.
 
 from __future__ import annotations
 
+import importlib.util
 import re
 import unittest
 
@@ -34,9 +35,11 @@ _FAILED_TEST_ID = "unittest.loader._FailedTest."
 # the loader tried to import (``test_foo`` for a flat tree).
 _ERROR_MODULE_RE = re.compile(r"^Failed to import test module: (\S+)", re.MULTILINE)
 
-# A genuine "dependency is not installed" failure is reported as
-# ModuleNotFoundError at the end of the entry; the NameError form that an ImportError
-# wrapper adds must not be able to excuse a broken import.
+# A genuine "dependency is not installed" failure is what ``unittest`` writes
+# when the import statement cannot find the module. The text alone can be
+# forged (a module may raise its own ``ImportError`` naming a package), so the
+# name it reports is only a hint; ``failed_imports`` keeps it and the guard
+# requires the dependency to be genuinely absent as well.
 _MISSING_MODULE_RE = re.compile(
     r"(?:ModuleNotFoundError|ImportError): No module named '([\w.]+)'"
 )
@@ -103,3 +106,16 @@ def failed_imports(loader: unittest.TestLoader) -> dict[str, set[str]]:
         for module in modules:
             failures.setdefault(module, set()).update(missing)
     return failures
+
+
+def dep_is_absent(name: str) -> bool:
+    """True when ``name`` (or its top-level package) is not importable here.
+
+    The import error text can be written by the module itself, so a declaration
+    is only allowed to excuse a failure when the named package is really gone.
+    """
+
+    try:
+        return importlib.util.find_spec(name.split(".")[0]) is None
+    except (ImportError, ValueError, AttributeError):
+        return True
