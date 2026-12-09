@@ -14,7 +14,8 @@
     "src/change_harness/signature.py",
     "src/change_harness/receipt.py",
     "src/change_harness/attestation.py",
-    "src/change_harness/policy.py",
+    "src/change_harness/policy/__init__.py",
+    "src/change_harness/policy/policy.py",
     "src/change_harness/registry.py",
     "src/change_harness/merge_queue.py",
     "src/change_harness/review/merge_queue.py"

@@ -117,7 +117,7 @@ own attester.
 ### 4. The same merge adds the record's digest to `AUDITED_ESTABLISHMENT_REFS`
 
 One PR, one commit: the literal in
-`src/change_harness/establishment_records.py` changes in the same merge whose file
+`src/change_harness/root/establishment_records.py` changes in the same merge whose file
 it names, so `main` and the literal cannot disagree (R4). The parity test
 `tests/test_establishment_record_parity.py` requires that this literal equals the
 one `check_lightweight_trust` imports. A record that merges without its digest
@@ -164,4 +164,4 @@ risk in step 2.
 * [ADR 0034: The pin that reaches the establishment path](../../adr/0034-the-pin-that-reaches-the-establishment-path.md)
 * [ADR 0028: Root recovery](../../adr/0028-root-recovery.md), [ADR 0029: Genesis](../../adr/0029-genesis-for-a-deployment-that-never-had-a-root.md)
 * `scripts/check_establishment_record.py` — the adoption-side checker (R1–R6)
-* `src/change_harness/establishment_records.py` — `AUDITED_ESTABLISHMENT_REFS`, the record schema
+* `src/change_harness/root/establishment_records.py` — `AUDITED_ESTABLISHMENT_REFS`, the record schema

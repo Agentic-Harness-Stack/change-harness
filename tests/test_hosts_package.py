@@ -101,6 +101,7 @@ FORBIDDEN = (
     "change_harness.root_establishment",
     "change_harness.root_policy",
     "change_harness.root_sign",
+    "change_harness.root",
     "change_harness.signature",
     "change_harness.verification",
     "change_harness.verification_report",

@@ -36,12 +36,12 @@ from typing import Any, Mapping
 
 from .. import (
     consumer_config,
-    grants,
     hidden_evidence,
     hidden_tests,
     protection,
     registry,
 )
+from ..root import grants
 from . import review_policy
 
 SCHEMA = "change-harness/r3-readiness/v0.1"

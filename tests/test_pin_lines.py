@@ -27,8 +27,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness import pin_lines
-from change_harness.pin import PINNED_WORKFLOWS, apply_record
+from change_harness.root import pin_lines
+from change_harness.root.pin import PINNED_WORKFLOWS, apply_record
 
 FROM = "4e1536cb0d0875b5a6c50c3033e0bb836817bd68"
 TO = "260fe9effa16346061df520c8f0eff14bcfc5a04"

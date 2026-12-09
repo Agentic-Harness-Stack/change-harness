@@ -1,7 +1,7 @@
 # Policies
 
 `policies/*.policy.json` are path-to-risk policy inputs consumed by
-`src/change_harness/policy.py`. They are configuration, not a policy decision.
+`src/change_harness/policy/policy.py`. They are configuration, not a policy decision.
 This directory is R2, but the policy JSON, parity corpus, and rego files are
 pinned in `GATE_SCRIPT_FILES`; changing one moves `root/gates.lock`, which is
 C0, so it is a pin-coupled C0 change, not ordinary cleanup.

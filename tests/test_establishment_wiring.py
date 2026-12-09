@@ -27,7 +27,7 @@ SRC = REPO_ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from change_harness import root_establishment as re_est  # noqa: E402
+from change_harness.root import root_establishment as re_est  # noqa: E402
 from change_harness import verify  # noqa: E402
 
 _PEM = (

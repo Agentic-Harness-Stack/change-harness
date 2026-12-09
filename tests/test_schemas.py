@@ -298,7 +298,7 @@ class AttestationSchemaTests(unittest.TestCase):
 
 class StandingGrantSchemaTests(unittest.TestCase):
     def test_root_example_grant_validates_and_loads(self) -> None:
-        from change_harness.grants import load_grants
+        from change_harness.root.grants import load_grants
 
         path = REPO_ROOT / "root" / "standing-grants.example.json"
         document = json.loads(path.read_text(encoding="utf-8-sig"))

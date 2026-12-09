@@ -76,6 +76,16 @@ root `__init__`):
 | `cli` | `cli`, `onboard`, `adoption`, `repo_root`, `audit`, `report` |
 | `ui` | existing `ui/{__init__,api,server,workspace}.py` + assets |
 
+Implementation note (2026-12-09): the `hosts`, `evidence`, `review`,
+`policy`, and `root` slices have landed as packages. `policy` contains
+`identity`, `policy`, and `roles`; `root` contains `root_sign`,
+`root_establishment`, `establishment_records`, `grants`, `pin`, and
+`pin_lines`. Historical flat module paths remain re-exporting compatibility
+shims. `root_custody`, `root_policy`, `root_approval`, and
+`root_approval_upload` were intentionally not moved: custody and verification
+keep their existing modules until their decomposition ADR. The table above
+remains the candidate direction, not a claim that every row is complete.
+
 Dependency direction (a package may import only packages to its left):
 
 ```text

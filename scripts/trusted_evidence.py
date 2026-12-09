@@ -18,7 +18,7 @@ from pathlib import Path
 from change_harness.admission import AdmissionRequest, admit_with_policy
 from change_harness.attestation import Attestation, QuorumPolicy, SeatRegistry
 from change_harness.registry import SeatRegistryError, load_seat_registry
-from change_harness.roles import Reviewer
+from change_harness.policy.roles import Reviewer
 from change_harness.evidence.test_manifest import (
     TestManifest,
     manifest_digest,

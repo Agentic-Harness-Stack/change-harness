@@ -18,7 +18,7 @@ from change_harness.attestation import (
     SeatBinding,
     SeatRegistry,
 )
-from change_harness.roles import Reviewer
+from change_harness.policy.roles import Reviewer
 from change_harness.verification import Phase, VerificationProfile
 from change_harness.verify import digest
 

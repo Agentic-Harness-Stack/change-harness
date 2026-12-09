@@ -59,28 +59,28 @@ AUDITED_REUSE_REFS = frozenset(
 
 # ADR 0033 §1 / §"relationship to ADR 0030": the reviewed establishment-record
 # digests. This is the *single source*: the literal lives in
-# ``src/change_harness/establishment_records.py`` (the module the verifier can
-# import) and is re-exported here by import, never copied. A copy would let the
-# gate and the verifier disagree about which records were reviewed, which is
-# exactly the drift the parity test
+# ``src/change_harness/root/establishment_records.py`` (the module the verifier
+# can import) and is re-exported here by import, never copied. A copy would let
+# the gate and the verifier disagree about which records were reviewed, which
+# is exactly the drift the parity test
 # (``tests/test_establishment_record_parity.py``) exists to prevent.
 _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness.establishment_records import (  # noqa: E402
+from change_harness.root.establishment_records import (  # noqa: E402
     AUDITED_ESTABLISHMENT_REFS,
     RECORD_ROOT as ESTABLISHMENT_RECORD_ROOT,
 )
 
 # ADR 0034 §2: the reviewed pin-line record digests. Same single-source rule as
-# the establishment set above: the literal lives in ``src/change_harness/
+# the establishment set above: the literal lives in ``src/change_harness/root/
 # pin_lines.py`` and is re-exported here by import, never copied.
 # ``tests/test_pin_line_parity.py`` asserts the object identity. The shape
 # checks and the refusal for a ``pin_line`` pointer that names an unaudited
 # record live in ``pin_lines`` and are applied in ``evaluate_policy`` below.
-from change_harness import pin_lines as pin_lines_mod  # noqa: E402
-from change_harness.pin_lines import (  # noqa: E402
+from change_harness.root import pin_lines as pin_lines_mod  # noqa: E402
+from change_harness.root.pin_lines import (  # noqa: E402
     AUDITED_PIN_LINES,
     PIN_LINE_ROOT as PIN_LINE_RECORD_ROOT,
 )

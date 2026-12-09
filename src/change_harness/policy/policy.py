@@ -27,8 +27,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from . import resources
-from .canonical import digest
+from .. import resources
+from ..canonical import digest
 
 RISK_ORDER = ("r3", "r2", "r1", "r0")
 RISK_LABELS = {"r3": "R3", "r2": "R2", "r1": "R1", "r0": "R0"}
@@ -40,17 +40,30 @@ OVERLAY_SCHEMA = "change-harness/policy-overlay/v0.1"
 SUPPORTED_SCHEMAS = {POLICY_SCHEMA, OVERLAY_SCHEMA}
 
 
+def _resource_anchor() -> Path:
+    """A path at the historical flat-module depth for data-root resolution.
+
+    ``resources.module_root`` assumes a top-level module under
+    ``src/change_harness``. This module is one directory deeper in the
+    ``policy`` package, so pass a synthetic historical path to keep checkout,
+    installed-share, and frozen lookup semantics unchanged.
+    """
+
+    return Path(__file__).resolve().parents[1] / "policy.py"
+
+
 def _builtin_policy_dir() -> Path:
     """Resolve the shipped policy directory in checkout, install, or freeze."""
 
+    anchor = _resource_anchor()
     found, _tried = resources.locate_dir(
-        "policies", module_file=__file__, marker="default.policy.json"
+        "policies", module_file=anchor, marker="default.policy.json"
     )
     if found is not None:
         return found
     # Preserve the previous failure mode when no payload is present: callers
     # then report the missing policy by name instead of a resolver error.
-    return resources.module_root(__file__) / "policies"
+    return resources.module_root(anchor) / "policies"
 
 
 BUILTIN_POLICY_DIR = _builtin_policy_dir()

@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import root_sign
+from .root import root_sign
 from .root_approval import (
     DOCUMENT_NAME,
     PR_BINDING_NAME,

@@ -21,7 +21,7 @@ if str(SRC) not in sys.path:
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from change_harness import root_establishment as re_est  # noqa: E402
+from change_harness.root import root_establishment as re_est  # noqa: E402
 from helpers import FP_OLD, _KEYS, _OTHER_FP, _OTHER_PEM, _REAL_FP  # noqa: E402
 from helpers import Tree  # noqa: E402
 

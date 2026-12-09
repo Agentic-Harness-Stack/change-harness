@@ -30,11 +30,12 @@ regeneration. Neither reflects the actual authority of the module.
 
 1. **C0 names gate authority, not directory membership.** A module is C0 when it
    can change how a change is classified, admitted, verified, signed, or
-   recorded: `verify.py`, `permit.py`, `signature.py`, `policy.py`,
+   recorded: `verify.py`, `permit.py`, `signature.py`, `policy/policy.py`,
    `admission.py`, `attestation.py`, `runtime.py`, `verification.py`,
-   `roles.py`, `grants.py`, `artifact.py`, `ledger.py`, `verify_profile.py`,
-   `intoto.py`, `dsse.py`, `identity.py`, `registry.py`, `test_manifest.py`,
-   `junit.py`, `merge_queue.py`, `keyless.py`.
+   `policy/roles.py`, `root/grants.py`, `evidence/artifact.py`, `ledger.py`,
+   `verify_profile.py`, `evidence/intoto.py`, `evidence/dsse.py`,
+   `policy/identity.py`, `registry.py`, `evidence/test_manifest.py`,
+   `evidence/junit.py`, `review/merge_queue.py`, `keyless.py`.
 2. **Help rendering and command dispatch are not gate authority.** `cli.py` and
    every module reachable only from it — a command that signs, verifies, or
    reports but is not imported by a gate path — classify as R2. A command that

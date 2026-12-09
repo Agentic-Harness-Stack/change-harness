@@ -724,7 +724,7 @@ class BundleNameAgreementTests(unittest.TestCase):
 
     def test_sign_and_upload_agree_on_the_sidecar_name(self) -> None:
         from change_harness import root_approval_upload as upload_module
-        from change_harness.root_sign import default_bundle_path
+        from change_harness.root.root_sign import default_bundle_path
 
         document = Path(upload_module.DOCUMENT_NAME)
         self.assertEqual(

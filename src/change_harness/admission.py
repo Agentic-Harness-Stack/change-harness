@@ -16,7 +16,7 @@ from .attestation import (
     verify_quorum,
 )
 from .policy import classify
-from .roles import Reviewer, RolePlan, route_change
+from .policy.roles import Reviewer, RolePlan, route_change
 from .verification import RISKS, VerificationProfile
 from .verify import digest
 

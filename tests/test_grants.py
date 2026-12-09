@@ -4,7 +4,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness.grants import authorize_c0, load_grants, verify_grant
+from change_harness.root.grants import authorize_c0, load_grants, verify_grant
 
 NOW = datetime(2026, 11, 23, tzinfo=UTC)
 

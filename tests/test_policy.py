@@ -18,7 +18,7 @@ ENFORCEMENT_MODULES = (
     "attestation.py",
     "review/merge_queue.py",
     "permit.py",
-    "policy.py",
+    "policy/policy.py",
     "receipt.py",
     "registry.py",
     "signature.py",

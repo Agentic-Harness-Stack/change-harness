@@ -15,7 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import change_harness.verify as verify_module
-from change_harness import grants as grants_module
+from change_harness.root import grants as grants_module
 from change_harness.verify import C0_APPROVAL_ERROR, verify_documents
 
 #: ``verify_documents`` may record a delegation on the permit; the callable
@@ -390,6 +390,7 @@ class HardProtectedPathTests(unittest.TestCase):
         "policies/change-harness.policy.json",
         "src/change_harness/verify.py",
         "src/change_harness/grants.py",
+        "src/change_harness/root/grants.py",
         "src/change_harness/r3_seats.py",
         "src/change_harness/review/r3_seats.py",
         "src/change_harness/hidden_tests.py",

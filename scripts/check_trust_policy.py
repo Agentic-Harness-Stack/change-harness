@@ -50,16 +50,23 @@ GATE_SCRIPT_FILES = (
     # ADR 0033: the establishment records and their audited set decide whether
     # a root may be installed from an external record. Same authority as
     # root_establishment.py, so it is pinned for the same reason.
-    "src/change_harness/establishment_records.py",
+    "src/change_harness/root/establishment_records.py",
     # ADR 0034: the pin-line records and their audited set decide whether a
     # pin move was reviewed; the same audited-set authority as the record
     # sets above, so it is pinned for the same reason.
-    "src/change_harness/pin_lines.py",
+    "src/change_harness/root/pin_lines.py",
     # ADR 0034: `ch pin apply` performs the one principal action a rootless
     # deployment has. It refuses any move the reviewed pin line does not name,
     # so it carries admission authority and belongs in the pinned set.
-    "src/change_harness/pin.py",
-    "src/change_harness/root_establishment.py",
+    "src/change_harness/root/pin.py",
+    "src/change_harness/root/root_establishment.py",
+    "src/change_harness/root/root_sign.py",
+    # The root package initializer is the import surface the verifier uses for
+    # every root primitive; pin it with the modules it re-exports.
+    "src/change_harness/root/__init__.py",
+    # Standing grants are the second legitimate C0 path; pin the canonical
+    # module so editing the grant evaluator moves the lock (C0 by composition).
+    "src/change_harness/root/grants.py",
     "scripts/agent_attest.py",
     # ADR 0013 §5: builds the C0 root-approval document. It reads git and the
     # trust anchors, so it is gate-adjacent and belongs in the pinned set.
@@ -128,7 +135,8 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/ledger.py",
     "src/change_harness/review/merge_queue.py",
     "src/change_harness/permit.py",
-    "src/change_harness/policy.py",
+    "src/change_harness/policy/__init__.py",
+    "src/change_harness/policy/policy.py",
     "src/change_harness/resources.py",
     "services/control-plane/src/control_plane/api/__init__.py",
     "services/control-plane/src/control_plane/api/app.py",
@@ -203,11 +211,10 @@ GATE_SCRIPT_FILES = (
     "tools/supply_chain_audit.py",
     "tools/upstream_watch.py",
     "upstream/upstream_check.py",
-    "src/change_harness/roles.py",
+    "src/change_harness/policy/roles.py",
     "src/change_harness/runtime.py",
     "src/change_harness/signature.py",
     "src/change_harness/registry.py",
-    "src/change_harness/root_sign.py",
     # ADR 0013 §5: the C0 approval evaluator, called from verify.py's C0 branch.
     "src/change_harness/root_approval.py",
     # The upload half of the C0 approval path (#382). It mints the artifact
@@ -244,6 +251,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/artifact.py",
     "src/change_harness/consumer_config.py",
     "src/change_harness/dsse.py",
+    "src/change_harness/establishment_records.py",
     "src/change_harness/evidence/__init__.py",
     "src/change_harness/evidence/intoto.py",
     "src/change_harness/evidence/junit.py",
@@ -277,8 +285,14 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/identity.py",
     "src/change_harness/intoto.py",
     "src/change_harness/junit.py",
+    "src/change_harness/pin.py",
+    "src/change_harness/pin_lines.py",
+    "src/change_harness/policy/identity.py",
     "src/change_harness/protection.py",
     "src/change_harness/r3_provision.py",
+    "src/change_harness/roles.py",
+    "src/change_harness/root_establishment.py",
+    "src/change_harness/root_sign.py",
     "src/change_harness/audit.py",
     "src/change_harness/cli.py",
     "src/change_harness/repo_root.py",

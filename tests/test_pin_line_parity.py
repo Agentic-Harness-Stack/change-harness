@@ -1,7 +1,7 @@
 """ADR 0034: ``AUDITED_PIN_LINES`` has exactly one source, and it is safe.
 
 Mirrors ``tests/test_establishment_record_parity.py``. The set is a literal in
-``src/change_harness/pin_lines.py`` because both the CLI (``ch pin apply``) and
+``src/change_harness/root/pin_lines.py`` because both the CLI (``ch pin apply``) and
 the gate (``scripts/check_lightweight_trust.py``) read it;
 ``check_lightweight_trust`` re-exports the same object rather than copying it. If
 the two ever became separate literals, a record could be reviewed for the tool
@@ -27,7 +27,7 @@ for extra in (str(SRC), str(SCRIPTS)):
     if extra not in sys.path:
         sys.path.insert(0, extra)
 
-from change_harness import pin_lines  # noqa: E402
+from change_harness.root import pin_lines  # noqa: E402
 import check_lightweight_trust  # noqa: E402
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")

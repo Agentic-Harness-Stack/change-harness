@@ -22,7 +22,7 @@ from change_harness.attestation import (
 )
 from change_harness.permit import build_permit
 from change_harness.report import build_report, conclusion_for
-from change_harness.roles import Reviewer
+from change_harness.policy.roles import Reviewer
 from change_harness.verification import (
     Phase,
     PhaseResult,

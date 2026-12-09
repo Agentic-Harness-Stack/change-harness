@@ -4,7 +4,7 @@ import unittest
 from dataclasses import FrozenInstanceError
 from types import MappingProxyType
 
-from change_harness.identity import (
+from change_harness.policy.identity import (
     IdentityPort,
     Principal,
     StaticIdentityPort,

@@ -32,5 +32,10 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
+<<<<<<< HEAD
   gate_scripts_digest: sha256:f56c1134b35d7ec44381d9382375db7823f581bec14de8aad02f6aa8455bf355
   gate_workflows_digest: sha256:df2d5d58e76fb7d0949cbbe34d18266be888f99da69744fb2b7c2008f58cc104
+=======
+  gate_scripts_digest: sha256:1897c168aeb8b90e6c95121981af3b03c45677c0d513a92428649fb5668d46ba
+  gate_workflows_digest: sha256:6f6c1ed2200a339c4c54a38f300718ce343b80f603b1b162644d28351d1e10a7
+>>>>>>> 651593c... refactor(core): move policy and root modules into domain packages

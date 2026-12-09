@@ -1,7 +1,7 @@
 # OPA shadow parity
 
 `policy.rego` is a **shadow** implementation of the path classification in
-`src/change_harness/policy.py`. It is not the admission authority.
+`src/change_harness/policy/policy.py`. It is not the admission authority.
 
 - `cases.json` is the pinned observable corpus.
 - `tools/opa_shadow.py --opa <path>` runs every case through `opa eval` and

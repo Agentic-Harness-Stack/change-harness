@@ -377,7 +377,7 @@ def _root_approval_inputs(
 
     # A C0 permit carries the anchor comparison itself; if we cannot see the
     # live anchor, the C0 branch must report that rather than pass.
-    from . import root_sign
+    from .root import root_sign
 
     verifier = None
     cosign_ready = shutil.which(args.cosign) is not None or Path(args.cosign).exists()

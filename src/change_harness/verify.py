@@ -30,6 +30,7 @@ _NON_DELEGABLE_PREFIXES = (
     "gate/",
     "src/change_harness/verify.py",
     "src/change_harness/grants.py",
+    "src/change_harness/root/grants.py",
     "src/change_harness/r3_seats.py",
     "src/change_harness/review/r3_seats.py",
     "src/change_harness/hidden_tests.py",
@@ -67,7 +68,7 @@ _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]
 C0_APPROVAL_ERROR = "C0 change requires root approval"
 
 if TYPE_CHECKING:  # pragma: no cover - type-checking only
-    from . import root_establishment
+    from .root import root_establishment
 
 
 
@@ -490,7 +491,7 @@ def _establishment_verdict(
     """
 
 
-    from . import root_establishment
+    from .root import root_establishment
 
     if base_tree is None or head_tree is None or not owner or not changed:
         return root_establishment.Verdict(root_establishment.NOT_ESTABLISHMENT, "")
@@ -575,7 +576,7 @@ def _root_evidence_for(
     """
 
     from . import ledger as ledger_module
-    from . import root_establishment
+    from .root import root_establishment
 
     if ledger_text is None:
         return root_establishment.RootEvidence.absent(
@@ -613,7 +614,7 @@ def _declared_attested_kind(head_tree: Path) -> bool:
     reads.
     """
 
-    from . import root_establishment
+    from .root import root_establishment
 
     return _declared_kind_is(head_tree,
                               root_establishment.ROOT_ESTABLISHMENT_ATTESTED_KIND)
@@ -639,7 +640,7 @@ def _declares_never_held(head_tree: Path) -> bool:
     the walk is what decides.
     """
 
-    from . import root_establishment
+    from .root import root_establishment
 
     declaration = head_tree / "root" / "recovery.json"
     if not declaration.is_file():
@@ -738,7 +739,7 @@ def _walk_never_held(base: Path, base_fp: str) -> _WalkOutcome:
         ``.lock``) are not artifacts and are not treated as signatures.
     """
 
-    from . import root_sign
+    from .root import root_sign
 
     identity = {
         "root/trustees.yaml",
@@ -885,7 +886,7 @@ def _never_held_admission(
     with a caveat.
     """
 
-    from . import root_establishment
+    from .root import root_establishment
 
     verdict = root_establishment.never_held_verdict(
         base, head, changed, owner, authority,
@@ -1002,7 +1003,7 @@ def _root_signature_artifacts(base: Path) -> list[tuple[str, bytes, str]]:
       verified over the **policy** bytes - a bundle that verifies over the policy
       proves the pinned key signed that policy, which is exactly the "key was
       used" fact G3 refuses on. The bundle is read with
-      :func:`change_harness.root_establishment._bundle_signature`.
+      :func:`change_harness.root.root_establishment._bundle_signature`.
     * A root-signature envelope (``root/recovery.sig`` and any other ``.sig``)
       is verified over its ``document`` (``root/root/recovery.json`` for
       ``recovery.sig``; the declaration a generic ``.sig`` names for others).
@@ -1018,7 +1019,7 @@ def _root_signature_artifacts(base: Path) -> list[tuple[str, bytes, str]]:
     decides which branch reads it.
     """
 
-    from . import root_establishment, root_sign
+    from .root import root_establishment, root_sign
 
     out: list[tuple[str, bytes, str]] = []
     for relative in _root_signature_named_files(base):
@@ -1060,7 +1061,7 @@ def _document_a_sig_names(base: Path, path: Path) -> Path | None:
     fallback is used when nothing better is found.
     """
 
-    from . import root_establishment
+    from .root import root_establishment
 
     named = root_establishment._read_json(path)
     is_bundle = path.name.endswith(".bundle")
@@ -1165,7 +1166,7 @@ def _default_outgoing_verifier(
     the safe answer when trust cannot be anchored.
     """
 
-    from . import root_establishment
+    from .root import root_establishment
 
     if root_cosign_verifier is None:
         return None
@@ -1223,7 +1224,7 @@ def _default_incoming_verifier(
     the binding cannot be shown.
     """
 
-    from . import root_establishment
+    from .root import root_establishment
 
     if root_cosign_verifier is None:
         return None
@@ -1775,7 +1776,7 @@ def _c0_delegation_errors(
     when a grant legitimately admits the change.
     """
 
-    from . import grants as grants_module
+    from .root import grants as grants_module
 
     delegation = base_policy.get("c0_delegation") if isinstance(base_policy, dict) else None
     if not isinstance(delegation, dict):
@@ -2061,7 +2062,7 @@ def _base_sealed_artifact(
     measured" - a refusal, not a pass.
     """
 
-    from . import root_establishment
+    from .root import root_establishment
 
     fingerprint, policy, sealed = root_establishment.anchor_of(base)
     if not fingerprint or policy is None or not sealed:
@@ -2126,9 +2127,9 @@ def _ledger_after_adoption_errors(
     Returns ``(errors, events_beyond)``.
     """
 
-    from . import establishment_records as records_mod
+    from .root import establishment_records as records_mod
     from . import ledger as ledger_module
-    from . import root_establishment
+    from .root import root_establishment
 
     if not ledger_text:
         return (["R5: the deployment has no ledger to falsify the claim; a record "
@@ -2252,8 +2253,8 @@ def _attested_admission(
     the only code that can admit this kind.
     """
 
-    from . import establishment_records as records_mod
-    from . import root_establishment
+    from .root import establishment_records as records_mod
+    from .root import root_establishment
 
     def refuse(kind: str, reason: str, **kwargs: Any) -> "root_establishment.Verdict":
         return root_establishment.EstablishmentVerdict(

@@ -1445,7 +1445,7 @@ def _root_approval_inputs(
 
     # A C0 permit carries the anchor comparison itself; if we cannot see the
     # live anchor, the C0 branch must report that rather than pass.
-    from . import root_sign
+    from .root import root_sign
 
     verifier = None
     cosign_ready = shutil.which(args.cosign) is not None or Path(args.cosign).exists()
@@ -2513,8 +2513,8 @@ def _add_pin_parsers(sub: argparse._SubParsersAction) -> None:
 
 
 def _run_pin(args: argparse.Namespace) -> int:
-    from . import pin as pin_mod
-    from . import pin_lines
+    from .root import pin as pin_mod
+    from .root import pin_lines
     import json as _json
 
     record: object = None
@@ -2611,7 +2611,7 @@ def _canonical_document_bytes(data: bytes) -> bytes:
     they call this one function.
     """
 
-    from . import root_sign
+    from .root import root_sign
 
     try:
         parsed = json.loads(data.decode("utf-8-sig"))
@@ -2739,7 +2739,7 @@ def _resolve_public_key(value: str) -> str:
 def _load_signature_file(path: str | Path) -> tuple[str, dict[str, Any] | None]:
     """Return ``(base64 signature, envelope-or-None)`` from a file or literal."""
 
-    from . import root_sign
+    from .root import root_sign
 
     candidate = Path(path)
     try:
@@ -2808,7 +2808,8 @@ def _run_root_keygen(args: argparse.Namespace) -> int:
 
 
 def _run_root_sign_doc(args: argparse.Namespace) -> int:
-    from . import root_custody, root_sign
+    from . import root_custody
+    from .root import root_sign
 
     try:
         # ADR 0006: a root signature is a ceremony, not a service call. The
@@ -2859,7 +2860,8 @@ def _run_root_sign_doc(args: argparse.Namespace) -> int:
 
 
 def _run_root_verify_doc(args: argparse.Namespace) -> int:
-    from . import root_custody, root_sign
+    from . import root_custody
+    from .root import root_sign
 
     try:
         public_key = _resolve_public_key(args.public_key)
@@ -2924,7 +2926,7 @@ def _run_root_verify_doc(args: argparse.Namespace) -> int:
 
 
 def _run_root(args: argparse.Namespace) -> int:
-    from . import root_sign
+    from .root import root_sign
 
     if args.root_command == "keygen":
         return _run_root_keygen(args)
@@ -3249,7 +3251,7 @@ def _run_root_upload(args: argparse.Namespace) -> int:
 
 
 def _verify_root(args: argparse.Namespace):
-    from . import root_sign
+    from .root import root_sign
 
     bundle = args.bundle or root_sign.default_bundle_path(args.document)
     verifier = None

@@ -252,7 +252,10 @@ def _sanitize_known_file(
         text = _R3_SOURCE_CHECK_RE.sub("", text)
     elif relative == "src/change_harness/local_ui/assets/app.js":
         text = _APP_JS_TOKEN_MESSAGE_RE.sub("", text)
-    elif relative == "src/change_harness/pin.py":
+    elif relative in (
+        "src/change_harness/pin.py",
+        "src/change_harness/root/pin.py",
+    ):
         text = text.replace(
             'r"(?P<repo>Agentic-Harness-Stack/change-harness)/"',
             'r"(?P<repo>' + re.escape(distribution_repo) + ')/"',

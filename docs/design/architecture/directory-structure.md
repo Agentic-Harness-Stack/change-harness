@@ -76,8 +76,9 @@ Relevant facts:
   templates; they are not active workflows.
 - `tests/` has no `__init__.py`; `unittest discover -s tests` will run zero
   tests from new subdirectories unless one is added. 182 sites compute
-  `parents[1]`; `cli.py`, `onboard.py`, `policy.py`, and `root_policy.py` compute
-  `parents[2]` to reach the repository. `pyproject.toml` `data-files` and
+  `parents[1]`; `cli.py`, `onboard.py`, `root_policy.py`, and the moved
+  `policy/policy.py` (through a resource anchor) reach the repository with
+  `parents[2]`-style math. `pyproject.toml` `data-files` and
   `_scripts_dir()` ship/read flat script paths, so a script move can pass
   checkout tests and break the installed CLI.
 - The layout target in ADR prose or a docs table is R0/R3; a PR can change the
@@ -139,6 +140,11 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
 - `src/change_harness/hosts/` is the pure host-adapter library (hosts slice
   landed); it has no FastAPI or network dependency and is not in the admission
   import closure.
+- Domain slices landed so far: `hosts/`, `evidence/`, `review/`, `policy/`
+  (classifier, identity, roles), and `root/` (root signing, establishment
+  records, grants, pin lines). Historical flat module paths remain
+  re-exporting compatibility shims. Verification, custody, and CLI modules
+  stay flat until their own decomposition ADR.
 - `services/control-plane/` is the server package target: FastAPI optional,
   single-tenant auth/tenant/credentials skeleton today; auth, tenancy, remote
   UI, and persistence grow here. It imports the core; the core never imports it.

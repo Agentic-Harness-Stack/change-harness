@@ -411,7 +411,7 @@ class RootApprovalModuleTests(unittest.TestCase):
     def test_verify_result_for_a_missing_cosign_is_still_unavailable(self) -> None:
         """`ch root verify` path: FileNotFoundError becomes an explained unavailable."""
 
-        from change_harness import root_sign
+        from change_harness.root import root_sign
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

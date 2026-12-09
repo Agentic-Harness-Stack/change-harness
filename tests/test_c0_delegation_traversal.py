@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import unittest
 
-from change_harness import grants as grants_module
+from change_harness.root import grants as grants_module
 
 BASE_GRANT: dict[str, object] = {
     "schema": "change-harness/standing-grant/v0.1",

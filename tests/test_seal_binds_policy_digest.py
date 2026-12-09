@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from change_harness import root_establishment as re_est  # noqa: E402
+from change_harness.root import root_establishment as re_est  # noqa: E402
 from helpers import (  # noqa: E402
     FP_OLD,
     _KEYS,

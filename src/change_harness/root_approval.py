@@ -31,7 +31,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import root_sign
+from .root import root_sign
 from .policy import PolicyError, load_policy
 from .canonical import digest
 
@@ -353,7 +353,7 @@ def envelope_errors(
 ) -> list[str]:
     """Check the sidecar binds the exact payload the root signature covers.
 
-    Reuses :func:`change_harness.root_sign.parse_bundle`, which rejects unknown
+    Reuses :func:`change_harness.root.root_sign.parse_bundle`, which rejects unknown
     fields and private-key material, so a bundle is only ever the frozen
     ``change-harness/root-signature/v0.1`` shape. The fingerprint is compared
     against :func:`approval_signing_bytes`, not the whole file: the sidecar

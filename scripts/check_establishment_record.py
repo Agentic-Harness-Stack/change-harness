@@ -40,8 +40,8 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness import establishment_records as records_mod  # noqa: E402
-from change_harness import root_establishment  # noqa: E402
+from change_harness.root import establishment_records as records_mod  # noqa: E402
+from change_harness.root import root_establishment  # noqa: E402
 
 _RECORD_SCHEMA = records_mod.RECORD_SCHEMA
 

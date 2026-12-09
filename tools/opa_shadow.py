@@ -2,7 +2,7 @@
 """Run the OPA shadow policy against the pinned parity corpus.
 
 This is a read-only parity check. It never becomes the admission authority.
-The Python classifier in ``src/change_harness/policy.py`` remains the gate until
+The Python classifier in ``src/change_harness/policy/policy.py`` remains the gate until
 the OPA bundle is signed, pinned, and deliberately switched.
 
 Examples::

@@ -821,7 +821,7 @@ GitHub adapter 实现它；测试用 fake HTTP server；离线用 `NullOnboardin
 | `scripts/bootstrap.py` | secret 上传的封印/校验逻辑；包一层 |
 | `scripts/pilot_preflight.py` | 本地验收检查 |
 | `scripts/doctor.py` | 本地/远程就绪检查 |
-| `src/change_harness/root_sign.py` | root 签名/验证 |
+| `src/change_harness/root/root_sign.py` | root 签名/验证 |
 | `examples/offline-receipt/make_demo.py` | Tier 0 的生成器，移入 `demo.py` |
 | `src/change_harness/verify.py` / `permit.py` / `ledger.py` | Tier 0 的真实裁决链 |
 

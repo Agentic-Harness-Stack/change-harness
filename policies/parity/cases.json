@@ -402,14 +402,14 @@
       "id": "r2-src-policy",
       "description": "The enforcement core is C0 under this repository's policy: these modules compute the verdict, so an R3 tier (which this repository never signs) would leave them effectively unguarded. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/policy.py"
+        "src/change_harness/policy/policy.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/policy.py"
+          "src/change_harness/policy/policy.py"
         ]
       }
     },
@@ -417,14 +417,14 @@
       "id": "r2-windows-src",
       "description": "Windows-separated source paths normalize and remain C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        ".\\src\\change_harness\\policy.py"
+        ".\\src\\change_harness\\policy\\policy.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/policy.py"
+          "src/change_harness/policy/policy.py"
         ]
       }
     },
@@ -508,14 +508,14 @@
       "description": "The strictest C0 path wins over an R0 docs path and only C0 matches are reported. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "docs/guide/intro.md",
-        "src/change_harness/policy.py"
+        "src/change_harness/policy/policy.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/policy.py"
+          "src/change_harness/policy/policy.py"
         ]
       }
     },
