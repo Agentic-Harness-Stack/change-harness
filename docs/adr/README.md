@@ -14,8 +14,7 @@ plane. See its entry for the status sweep.
 + private GitLab), but v0.1 ADR 0040 remains current until ADR 0041's
 implementation/security gates pass.
 
-Open proposal not in this tree: ADR 0039 is Proposed in PR #692; ADR 0038 is
-now in this tree as Experimental. Add 0039 when it lands.
+ADR 0038 is Experimental; ADR 0039 is Proposed with only Slice 0 normative.
 
 | ADR | Title | Status | Implementation | Notes |
 | --- | --- | --- | --- | --- |
@@ -53,6 +52,7 @@ now in this tree as Experimental. Add 0039 when it lands.
 | [0036](0036-minimal-c0-trust-base.md) | The minimal C0 trust base and pin-coupled changes | Accepted | shipped | Accepted; amended by ADR 0040 for the default-C0 backstop and explicit non-C0 classifications. |
 | [0037](0037-no-root-reference-bootstrap.md) | No-root bootstrap for the reference repository | Accepted | shipped | Accepted time-boxed exception per ADR 0040; #672 remains open. |
 | [0038](0038-control-plane-boundary.md) | The control plane is an optional service boundary, not a gate dependency | Experimental | partial | Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending. Amended by ADR 0041 for the final-state separate hosted service. |
+| [0039](0039-source-and-test-layout.md) | Break the verification cycle before any package move | Proposed | partial | Slice 0 only (canonical extraction + SCC/import test + test/package prerequisites); the 56-module/238-test map is a non-normative candidate. Code: PR #694. |
 | [0040](0040-v0-1-authority-decisions.md) | v0.1 authority decisions — minimal C0, no-root preview, current layout, experimental control plane | Accepted | partial | Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; implementation pending #672/Slice 0. Amended by ADR 0041 for the final-state target. |
 | [0041](0041-final-state-managed-control-plane.md) | Final-state hosted control plane, Managed App, Remote UI, and private GitLab | Accepted | none | Owner direction for the final-state target; amends 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service must be a separate repository with security review. |
 

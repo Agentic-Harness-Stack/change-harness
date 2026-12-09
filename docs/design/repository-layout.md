@@ -9,8 +9,10 @@ C0 classification) live separately in `tests/test_repository_layout.py`.
 
 The staged target and migration are in
 [directory-structure.md](directory-structure.md); the control-plane boundary is
-recorded in [ADR 0038](../adr/0038-control-plane-boundary.md). Until those are
-accepted and implemented, the table below remains the current contract.
+recorded in [ADR 0038](../adr/0038-control-plane-boundary.md); the module-level
+mapping and cycle-breaking plan are in [source-layout.md](source-layout.md) and
+[ADR 0039](../adr/0039-source-and-test-layout.md). Until those are accepted and
+implemented, the table below remains the current contract.
 
 ## Runtime map
 

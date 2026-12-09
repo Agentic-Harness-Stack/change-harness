@@ -24,6 +24,7 @@
 - [New-project bootstrap](new-project-bootstrap.md)
 - [Repository layout boundaries](repository-layout.md)
 - [Directory structure and migration plan](directory-structure.md)
+- [Source and test layout specification](source-layout.md)
 - [Factory, product, and consumer modes](factory-product-consumer.md)
 - [Host adapters and control plane](host-adapters.md)
 - [Third-party integration registry](../../integrations/README.md)
