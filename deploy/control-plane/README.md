@@ -49,15 +49,21 @@ docker run --rm change-harness-control-plane:0.1.0.dev0 ch version
 
 `uvicorn` is installed by the `server` extra and is on the image `PATH`. The
 service requires its bindings from the environment and fails closed when they
-are missing:
+are missing. A GitHub-only deployment needs only the GitHub secret and expected
+repository; `CHANGE_HARNESS_PROVIDERS=github` makes that selection explicit:
 
 ```bash
 docker run --rm -p 8000:8000 \
+  -e CHANGE_HARNESS_PROVIDERS=github \
   -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
   -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
   change-harness-control-plane:0.1.0.dev0 \
   uvicorn control_plane.app:create_app --factory --host 0.0.0.0 --port 8000
 ```
+
+Without `CHANGE_HARNESS_PROVIDERS`, GitHub and GitLab are enabled from their
+inbound webhook credentials. Gerrit has no inbound secret, so it must be named
+explicitly in the provider list.
 
 Pass secret values by reference (environment file, secret manager, or mounted
 file) rather than baking them into a derived image. The `HEALTHCHECK` probes

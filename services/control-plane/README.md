@@ -70,11 +70,18 @@ cryptography entirely.
 ## Run the skeleton
 
 The single-tenant server reads its required bindings from the environment. A
-missing secret, token, or expected repository/project fails at startup; there
-is no wildcard target.
+missing credential for an enabled provider fails at startup; there is no
+wildcard target.
+
+The enabled providers come from `CHANGE_HARNESS_PROVIDERS` (a comma-separated
+subset of `github,gitlab,gerrit`). When it is unset, GitHub is enabled by its
+webhook secret and GitLab by its webhook token. Gerrit has no inbound secret,
+so it must be named explicitly. The server registers only the enabled
+providers' webhook routes; an unenabled route is a plain `404`.
 
 | Variable | Required | Meaning |
 |---|---|---|
+| `CHANGE_HARNESS_PROVIDERS` | no | providers to serve, e.g. `github` or `github,gitlab`; default infers GitHub/GitLab from inbound credentials |
 | `CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET` | GitHub | Raw-body HMAC secret |
 | `CHANGE_HARNESS_GITLAB_WEBHOOK_TOKEN` | GitLab | `X-Gitlab-Token` value |
 | `CHANGE_HARNESS_EXPECTED_REPO` | GitHub | `owner/repo` binding |

@@ -1,6 +1,7 @@
 """FastAPI server skeleton for the single-tenant control plane.
 
-The skeleton exposes ``GET /healthz`` and the three webhook receivers.  An
+The skeleton exposes ``GET /healthz`` and the webhook receivers for the
+providers the deployment enables.  An
 optional Remote UI page layer from :mod:`control_plane.web` is registered only
 when :func:`create_app` receives a ``ui`` object or router factory, or when the
 deployment explicitly enables it with ``CHANGE_HARNESS_REMOTE_UI`` (and the
@@ -239,7 +240,7 @@ def create_app(
     async def healthz() -> dict[str, str]:
         return dict(_HEALTH_STATUS)
 
-    for provider in WEBHOOK_PROVIDERS:
+    for provider in config.enabled_providers():
         app.add_api_route(
             f"/webhooks/{provider}",
             _webhook_handler(provider, config, service),
