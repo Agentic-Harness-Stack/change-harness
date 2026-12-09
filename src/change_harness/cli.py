@@ -493,7 +493,7 @@ def _run_onboard(args: argparse.Namespace) -> int:
 
 def _run_ui(args: argparse.Namespace) -> int:
     """Start the read-only local console; it never writes or reads a token."""
-    from .ui import serve
+    from .local_ui import serve
 
     try:
         root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
