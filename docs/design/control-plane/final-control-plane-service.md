@@ -4,7 +4,7 @@ Status: **Target specification** (2026-12-09; single-tenant SQLite persistence,
 read-only Remote UI app wiring, and the live GitHub OAuth exchange/session
 revocation layer implemented). Refines ADR 0041, ADR 0042, ADR 0043, and
 ADR 0044. Implementation: persistence plus tenant-scoped read-only Remote UI
-pages. `services/control-plane/control_plane/store.py` implements schema v2 of
+pages. `services/control-plane/src/control_plane/store.py` implements schema v2 of
 the single-tenant SQLite `Store` (tenant/repo bindings, config snapshots,
 evidence index, hash-chained audit, retention, deterministic export, and
 hashed-only OAuth/session state with an optional repository claim) and a
@@ -46,15 +46,15 @@ production-ready as-is.
 
 | Current artifact | Boundary today | Target disposition |
 |---|---|---|
-| `services/control-plane/control_plane/app.py:73-124` | FastAPI factory exposes only `GET /healthz` and three unauthenticated webhook routes; optional FastAPI extra; one settings object | Replace with the authenticated, versioned API in §2 in the service package; do not grow this factory into the multi-tenant service |
-| `services/control-plane/control_plane/service.py:40-158` | `ControlPlaneService` verifies, calls an injected `gate`, and publishes exactly one status; it never merges or approves | Keep the "publish only" rule; **remove** trust in an injected `Decision`; publish only from verified gate-signed artifacts |
-| `services/control-plane/control_plane/credentials.py:221-317,320-487` | `GitHubAppCredentials` holds an App PEM and signs App JWTs in-process; `InstallationTokenProvider` mints/caches installation tokens | Move App-key signing to the HSM/KMS signer; the service receives only short-lived installation tokens, never a private key |
-| `services/control-plane/control_plane/tenants.py:238-352` | `TenantBinding` is exactly one tenant, provider, target, and optional operator; wildcard and multi-target bindings are rejected | Keep exact-match authorization as a primitive; replace the one-binding assumption with a tenant registry in the multi-tenant phase (§3.3) |
-| `services/control-plane/control_plane/auth.py:350-407,525-687` | OAuth state is a single-use in-memory store; sessions are stateless HMAC tokens with operator, tenant, expiry, and nonce claims | Add a shared single-use state store and server-side session revocation; keep HMAC claims as one layer, not the whole session model |
-| `services/control-plane/control_plane/audit.py:34,409-541` | Append-only, hash-chained JSONL with fsync and a file lock; schema rejects raw bodies, headers, and secrets by name | Keep the event schema and tamper-evidence idea; store in the service DB/object store with replication and export, not a local file |
-| `services/control-plane/control_plane/settings.py:210-518` | One environment-backed `Settings` validates all exposed providers; secrets are optional until publishing | Move tenant secrets to a secret manager; config rows contain references, never secret values |
-| `services/control-plane/control_plane/webhooks.py:157` and `hosts/` | Pure verification/parsing/payload building for GitHub, GitLab, and Gerrit; fail-closed errors | Keep as the pure host-adapter/parity library; webhook routing and persistence belong to the service |
-| `services/control-plane/control_plane/clients.py:174` | `HostClient` publishes check-runs, commit statuses, or labels through an injected transport; no merge method | Keep "no merge/approval/queue/repository-settings method"; the merger is a separate identity |
+| `services/control-plane/src/control_plane/app.py:73-124` | FastAPI factory exposes only `GET /healthz` and three unauthenticated webhook routes; optional FastAPI extra; one settings object | Replace with the authenticated, versioned API in §2 in the service package; do not grow this factory into the multi-tenant service |
+| `services/control-plane/src/control_plane/service.py:40-158` | `ControlPlaneService` verifies, calls an injected `gate`, and publishes exactly one status; it never merges or approves | Keep the "publish only" rule; **remove** trust in an injected `Decision`; publish only from verified gate-signed artifacts |
+| `services/control-plane/src/control_plane/credentials.py:221-317,320-487` | `GitHubAppCredentials` holds an App PEM and signs App JWTs in-process; `InstallationTokenProvider` mints/caches installation tokens | Move App-key signing to the HSM/KMS signer; the service receives only short-lived installation tokens, never a private key |
+| `services/control-plane/src/control_plane/tenants.py:238-352` | `TenantBinding` is exactly one tenant, provider, target, and optional operator; wildcard and multi-target bindings are rejected | Keep exact-match authorization as a primitive; replace the one-binding assumption with a tenant registry in the multi-tenant phase (§3.3) |
+| `services/control-plane/src/control_plane/auth.py:350-407,525-687` | OAuth state is a single-use in-memory store; sessions are stateless HMAC tokens with operator, tenant, expiry, and nonce claims | Add a shared single-use state store and server-side session revocation; keep HMAC claims as one layer, not the whole session model |
+| `services/control-plane/src/control_plane/audit.py:34,409-541` | Append-only, hash-chained JSONL with fsync and a file lock; schema rejects raw bodies, headers, and secrets by name | Keep the event schema and tamper-evidence idea; store in the service DB/object store with replication and export, not a local file |
+| `services/control-plane/src/control_plane/settings.py:210-518` | One environment-backed `Settings` validates all exposed providers; secrets are optional until publishing | Move tenant secrets to a secret manager; config rows contain references, never secret values |
+| `services/control-plane/src/control_plane/webhooks.py:157` and `hosts/` | Pure verification/parsing/payload building for GitHub, GitLab, and Gerrit; fail-closed errors | Keep as the pure host-adapter/parity library; webhook routing and persistence belong to the service |
+| `services/control-plane/src/control_plane/clients.py:174` | `HostClient` publishes check-runs, commit statuses, or labels through an injected transport; no merge method | Keep "no merge/approval/queue/repository-settings method"; the merger is a separate identity |
 | `src/change_harness/host_contract.py:150,178` | `HostEvent` binds provider/repo/base/head/actor/labels/raw digest; `Decision` carries verdict/risk/reasons/evidence digests | Do not treat either as authority; the permit/evidence verification result is authority |
 | `root/apps.yaml` | Records adjudicator App 5871655 (`checks:write`, `contents:read`) and merger App 5875157 (`contents:write`, `checks:read`, no check creation) | Keep the split; move key custody to HSM/KMS and make both Apps per-deployment or Managed-App-qualified per ADR 0044 |
 
@@ -866,8 +866,8 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
 ## 9. Remote UI implementation status (2026-12-09)
 
 - The optional, single-tenant Remote UI is now an HTML page layer in
-  `services/control-plane/control_plane/web.py` with one inline stylesheet and
-  escaped fragments in `services/control-plane/control_plane/web_assets.py`:
+  `services/control-plane/src/control_plane/web.py` with one inline stylesheet and
+  escaped fragments in `services/control-plane/src/control_plane/web_assets.py`:
   `GET /ui/login` (landing), `GET /ui/login/start` (OAuth state redirect),
   `GET /ui/callback` (success redirect or fixed HTML error page),
   `GET /ui/` (dashboard), `GET /ui/config`, `GET /ui/evidence`,

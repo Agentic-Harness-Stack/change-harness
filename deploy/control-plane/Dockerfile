@@ -42,7 +42,7 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY services/control-plane/pyproject.toml ./services/control-plane/pyproject.toml
 COPY services/control-plane/README.md ./services/control-plane/README.md
-COPY services/control-plane/control_plane ./services/control-plane/control_plane
+COPY services/control-plane/src/control_plane ./services/control-plane/src/control_plane
 
 # The root package ships these paths as data files, and setuptools fails when a
 # declared data-file is absent. They also give the installed CLI its reference

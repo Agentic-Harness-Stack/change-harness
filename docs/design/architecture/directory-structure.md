@@ -200,7 +200,7 @@ Before any v0.2 move:
 After a root key and #672:
 
 1. **Control-plane split.** Move the pure host adapters from
-   `services/control-plane/control_plane/hosts/` into
+   `services/control-plane/src/control_plane/hosts/` into
    `src/change_harness/hosts/` (or merge them with `host_contract`), leave the
    FastAPI app/webhooks/settings/clients in `services/control-plane/`, and make
    the service import the main library. Add import-boundary tests and pins. The

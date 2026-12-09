@@ -210,7 +210,7 @@ These are not implemented or not proven at this HEAD:
 `tools/gitlab_sandbox.py` is a local, no-network simulation. It is evidence
 about the adapter and the base-ref trust shape, not a live GitLab record and
 not merge authority. It imports the existing
-`services/control-plane/control_plane/hosts/gitlab.py` adapter for webhook and
+`services/control-plane/src/control_plane/hosts/gitlab.py` adapter for webhook and
 commit-status semantics, and imports `tools/base_ref_sandbox.py` for the
 protected base-ref CI overlay instead of duplicating that logic.
 

@@ -76,7 +76,7 @@ class DockerfileTests(unittest.TestCase):
             self.text,
         )
         self.assertIn(
-            "COPY services/control-plane/control_plane ./services/control-plane/control_plane",
+            "COPY services/control-plane/src/control_plane ./services/control-plane/src/control_plane",
             self.text,
         )
         # The root context is required; a services-only context would not have
@@ -184,7 +184,7 @@ class DockerfileTests(unittest.TestCase):
             "control_plane.__main__:main",
         )
         self.assertTrue(
-            (REPO / "services/control-plane/control_plane/__main__.py").is_file()
+            (REPO / "services/control-plane/src/control_plane/__main__.py").is_file()
         )
 
 

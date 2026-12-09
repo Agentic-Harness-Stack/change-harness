@@ -45,5 +45,5 @@ server = [
 ]
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = ["src"]
 include = ["control_plane*"]
