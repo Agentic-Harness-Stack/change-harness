@@ -193,7 +193,7 @@
       "title": "CI on main is required; infrastructure must not masquerade as a verdict",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Accepted; settings change not applied; #672 is the recurrence (ADR 0040)."
+      "note": "Accepted; settings change not applied; #672 was closed without applying the control (ADR 0040)."
     },
     {
       "file": "0023-live-root-placeholder-scope.md",
