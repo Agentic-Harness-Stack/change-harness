@@ -70,11 +70,18 @@ cryptography entirely.
 ## Run the skeleton
 
 The single-tenant server reads its required bindings from the environment. A
-missing secret, token, or expected repository/project fails at startup; there
-is no wildcard target.
+missing credential for an enabled provider fails at startup; there is no
+wildcard target.
+
+The enabled providers come from `CHANGE_HARNESS_PROVIDERS` (a comma-separated
+subset of `github,gitlab,gerrit`). When it is unset, GitHub is enabled by its
+webhook secret and GitLab by its webhook token. Gerrit has no inbound secret,
+so it must be named explicitly. The server registers only the enabled
+providers' webhook routes; an unenabled route is a plain `404`.
 
 | Variable | Required | Meaning |
 |---|---|---|
+| `CHANGE_HARNESS_PROVIDERS` | no | providers to serve, e.g. `github` or `github,gitlab`; default infers GitHub/GitLab from inbound credentials |
 | `CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET` | GitHub | Raw-body HMAC secret |
 | `CHANGE_HARNESS_GITLAB_WEBHOOK_TOKEN` | GitLab | `X-Gitlab-Token` value |
 | `CHANGE_HARNESS_EXPECTED_REPO` | GitHub | `owner/repo` binding |
@@ -206,9 +213,13 @@ on their signature/token before parsing.
 
 The package still stops before a live control plane:
 
-- No authentication, authorization, tenant isolation, remote UI, delivery
-  deduplication, durable state, or retry/backoff orchestration at the HTTP
-  layer. The app factory is unauthenticated and single-tenant.
+- The webhook routes are unauthenticated at the HTTP layer and rely on provider
+  signatures (Gerrit is shape-only). The optional Remote UI adds GitHub OAuth
+  login, signed session cookies, CSRF checks, and single-tenant read-only
+  pages, but it is not a production service: there is no multi-tenant
+  authorization, delivery deduplication, or retry/backoff orchestration, and
+  the default app factory installs no live OAuth exchange. The SQLite `Store`
+  exists but is not wired as durable service persistence.
 - No secret manager or encrypted credential storage. Settings read an env
   value, inline PEM, env-var reference, or PEM file; rotating keys and tokens
   is an operator action outside this package.
@@ -220,9 +231,6 @@ The package still stops before a live control plane:
   configuration is not enforceably pinned by the template alone, and GitLab
   does not document the `action_required` commit-status state used for an
   unknown verdict.
-- No authentication, authorization, tenant isolation, remote UI, delivery
-  deduplication, durable state, or orchestration of retries across deliveries.
-  The app factory is unauthenticated and single-tenant.
 - No merge, approval, queue, or repository-settings mutation.
 - No GitHub merge-queue state machine beyond minimal `merge_group` parsing.
 

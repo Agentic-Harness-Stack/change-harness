@@ -40,7 +40,7 @@ from typing import Any
 
 from . import audit as audit_module
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA_NAME = "change-harness/control-plane-store/v0.1"
 EXPORT_SCHEMA = "change-harness/control-plane-store-export/v0.1"
 APPLICATION_ID = 0x43485053  # "CHPS"
@@ -195,6 +195,7 @@ _REQUIRED_TABLES: dict[str, frozenset[str]] = {
             "session_hash",
             "tenant_id",
             "operator_id",
+            "repo_id",
             "issued_at",
             "idle_expires_at",
             "absolute_expires_at",
@@ -314,6 +315,7 @@ _CREATE_SCHEMA = (
         session_hash TEXT PRIMARY KEY NOT NULL,
         tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id) ON DELETE CASCADE,
         operator_id TEXT,
+        repo_id TEXT,
         issued_at TEXT NOT NULL,
         idle_expires_at TEXT NOT NULL,
         absolute_expires_at TEXT NOT NULL,
@@ -858,6 +860,24 @@ class Store:
                         raise StoreSchemaError(
                             "store schema is newer than this runtime"
                         )
+                    stored_version = version
+                    if version == 1 and SCHEMA_VERSION >= 2:
+                        columns = {
+                            str(row[1])
+                            for row in connection.execute(
+                                "PRAGMA table_info(sessions)"
+                            )
+                        }
+                        if "repo_id" not in columns:
+                            connection.execute(
+                                "ALTER TABLE sessions ADD COLUMN repo_id TEXT"
+                            )
+                        connection.execute(
+                            "UPDATE schema_meta SET value = ? "
+                            "WHERE key = 'schema_version'",
+                            (str(SCHEMA_VERSION),),
+                        )
+                        version = SCHEMA_VERSION
                     if version != SCHEMA_VERSION:
                         raise StoreSchemaError(
                             "store schema version is unsupported"
@@ -868,7 +888,7 @@ class Store:
                         )
                     if int(
                         connection.execute("PRAGMA user_version").fetchone()[0]
-                    ) not in (0, SCHEMA_VERSION):
+                    ) not in (0, SCHEMA_VERSION, stored_version):
                         raise StoreSchemaError("store schema header is inconsistent")
                     _check_table_columns(connection)
                 check = connection.execute("PRAGMA quick_check").fetchone()
@@ -2094,6 +2114,7 @@ class Store:
         tenant_id: str | None = None,
         provider: str | None = None,
         ttl_seconds: int = 600,
+        expires_at: object | None = None,
         created_at: object | None = None,
         payload: Mapping[str, object] | None = None,
     ) -> str:
@@ -2107,10 +2128,15 @@ class Store:
         ):
             raise StoreValidationError("ttl_seconds is invalid")
         moment = _timestamp(created_at) if created_at is not None else _now(self._clock)
-        expires = _timestamp(
-            datetime.fromisoformat(moment.replace("Z", "+00:00"))
-            + timedelta(seconds=ttl_seconds)
-        )
+        if expires_at is not None:
+            expires = _timestamp(expires_at)
+            if expires <= moment:
+                raise StoreValidationError("oauth state expires_at must be in the future")
+        else:
+            expires = _timestamp(
+                datetime.fromisoformat(moment.replace("Z", "+00:00"))
+                + timedelta(seconds=ttl_seconds)
+            )
         payload_text = _canonical_json({} if payload is None else dict(payload), "payload")
         with self._transaction(write=True) as connection:
             if tenant is not None:
@@ -2125,6 +2151,53 @@ class Store:
             except sqlite3.IntegrityError:
                 raise StoreConflictError("oauth state is already recorded") from None
         return state_hash
+
+    def get_oauth_state(
+        self,
+        state: object,
+        *,
+        tenant_id: str | None = None,
+    ) -> Record | None:
+        """Return the stored state record including consumed/expired rows."""
+
+        state_hash = _hash_token(state, "oauth state")
+        tenant = None if tenant_id is None else _validate_tenant(tenant_id)
+        clause = "state_hash = ?"
+        parameters: list[object] = [state_hash]
+        if tenant is not None:
+            clause += " AND tenant_id = ?"
+            parameters.append(tenant)
+        with self._lock:
+            connection = self._connection_or_raise()
+            row = connection.execute(
+                f"SELECT * FROM oauth_states WHERE {clause}", parameters
+            ).fetchone()
+        if row is None:
+            return None
+        record = Record(dict(row))
+        record["payload"] = _load_json(record.pop("payload_json"), "payload")
+        return record
+
+    load_oauth_state = get_oauth_state
+
+    def delete_oauth_state(
+        self,
+        state: object,
+        *,
+        tenant_id: str | None = None,
+    ) -> bool:
+        state_hash = _hash_token(state, "oauth state")
+        tenant = None if tenant_id is None else _validate_tenant(tenant_id)
+        clause = "state_hash = ?"
+        parameters: list[object] = [state_hash]
+        if tenant is not None:
+            clause += " AND tenant_id = ?"
+            parameters.append(tenant)
+        with self._transaction(write=True) as connection:
+            cursor = connection.execute(
+                f"DELETE FROM oauth_states WHERE {clause}", parameters
+            )
+            return cursor.rowcount > 0
 
     def consume_oauth_state(
         self,
@@ -2147,7 +2220,7 @@ class Store:
             ).fetchone()
             if row is None:
                 return None
-            if str(row["expires_at"]) < moment:
+            if str(row["expires_at"]) <= moment:
                 connection.execute(
                     "DELETE FROM oauth_states WHERE state_hash = ?", (state_hash,)
                 )
@@ -2170,6 +2243,7 @@ class Store:
         tenant_id: str,
         *,
         operator_id: str | None = None,
+        repo_id: str | None = None,
         idle_ttl_seconds: int = 1_800,
         absolute_ttl_seconds: int = 28_800,
         csrf_token: object | None = None,
@@ -2179,6 +2253,8 @@ class Store:
         session_hash = _hash_token(session_token, "session token")
         if operator_id is not None:
             operator_id = _validate_text(operator_id, "operator_id", max_length=256)
+        if repo_id is not None:
+            repo_id = _validate_target(repo_id, "repo_id")
         for label, value in (
             ("idle_ttl_seconds", idle_ttl_seconds),
             ("absolute_ttl_seconds", absolute_ttl_seconds),
@@ -2197,13 +2273,14 @@ class Store:
             try:
                 connection.execute(
                     "INSERT INTO sessions "
-                    "(session_hash, tenant_id, operator_id, issued_at, "
+                    "(session_hash, tenant_id, operator_id, repo_id, issued_at, "
                     "idle_expires_at, absolute_expires_at, csrf_hash, revoked_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, NULL)",
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
                     (
                         session_hash,
                         tenant,
                         operator_id,
+                        repo_id,
                         moment,
                         idle,
                         absolute,
@@ -2217,6 +2294,30 @@ class Store:
             ).fetchone()
         assert row is not None
         return Record(dict(row))
+
+    def get_session_record(
+        self,
+        session_token: object,
+        *,
+        tenant_id: str | None = None,
+    ) -> Record | None:
+        """Return the session row even when expired or revoked."""
+
+        session_hash = _hash_token(session_token, "session token")
+        tenant = None if tenant_id is None else _validate_tenant(tenant_id)
+        clause = "session_hash = ?"
+        parameters: list[object] = [session_hash]
+        if tenant is not None:
+            clause += " AND tenant_id = ?"
+            parameters.append(tenant)
+        with self._lock:
+            connection = self._connection_or_raise()
+            row = connection.execute(
+                f"SELECT * FROM sessions WHERE {clause}", parameters
+            ).fetchone()
+        return None if row is None else Record(dict(row))
+
+    inspect_session = get_session_record
 
     def get_session(
         self,
@@ -2272,8 +2373,8 @@ class Store:
         if row is None or row["revoked_at"] is not None:
             return False
         return not (
-            str(row["idle_expires_at"]) < moment
-            or str(row["absolute_expires_at"]) < moment
+            str(row["idle_expires_at"]) <= moment
+            or str(row["absolute_expires_at"]) <= moment
         )
 
     def revoke_session(

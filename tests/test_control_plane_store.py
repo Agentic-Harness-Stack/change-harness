@@ -648,6 +648,163 @@ class SecretHandlingTests(StoreTestCase):
             self.assertNotIn(canary.encode("utf-8"), contents)
 
 
+class OAuthStateAndSessionTests(StoreTestCase):
+    def test_oauth_state_keeps_replay_visible_and_supports_exact_expiry(self) -> None:
+        state = "raw-oauth-state-value"
+        self.store.save_oauth_state(
+            state,
+            tenant_id=TENANT,
+            provider="github",
+            created_at=NOW,
+            expires_at=NOW + 60,
+            payload={"code_challenge": "challenge-value"},
+        )
+        stored = self.store.get_oauth_state(state)
+        self.assertIsNotNone(stored)
+        assert stored is not None
+        self.assertIsNone(stored.consumed_at)
+        self.assertEqual(stored.payload["code_challenge"], "challenge-value")
+
+        consumed = self.store.consume_oauth_state(state, now=NOW)
+        self.assertIsNotNone(consumed)
+        replay = self.store.get_oauth_state(state)
+        self.assertIsNotNone(replay)
+        assert replay is not None
+        self.assertIsNotNone(replay.consumed_at)
+        self.assertIsNone(self.store.consume_oauth_state(state, now=NOW))
+        self.assertTrue(self.store.delete_oauth_state(state))
+        self.assertIsNone(self.store.get_oauth_state(state))
+
+    def test_oauth_state_is_tenant_scoped_and_expiry_fails_closed(self) -> None:
+        state = "raw-oauth-state-expiry"
+        self.store.save_oauth_state(
+            state,
+            tenant_id=TENANT,
+            provider="github",
+            created_at=NOW,
+            expires_at=NOW + 10,
+        )
+        self.assertIsNone(
+            self.store.get_oauth_state(state, tenant_id=OTHER_TENANT)
+        )
+        self.assertIsNone(self.store.consume_oauth_state(state, now=NOW + 10))
+        self.assertIsNone(self.store.get_oauth_state(state))
+
+    def test_session_revoke_and_expiry_survive_store_restart(self) -> None:
+        revoked_token = "session-token-revoked"
+        expired_token = "session-token-expired"
+        self.store.save_session(
+            revoked_token,
+            TENANT,
+            operator_id="alice",
+            repo_id=REPO,
+            issued_at=NOW,
+            idle_ttl_seconds=60,
+            absolute_ttl_seconds=120,
+        )
+        stored = self.store.get_session(revoked_token, now=NOW)
+        self.assertIsNotNone(stored)
+        assert stored is not None
+        self.assertEqual(stored.repo_id, REPO)
+        self.assertTrue(
+            self.store.revoke_session(revoked_token, now=NOW)
+        )
+        self.assertIsNone(self.store.get_session(revoked_token, now=NOW))
+        self.assertFalse(self.store.revoke_session(revoked_token, now=NOW))
+        record = self.store.get_session_record(revoked_token)
+        self.assertIsNotNone(record)
+        assert record is not None
+        self.assertIsNotNone(record.revoked_at)
+
+        self.store.save_session(
+            expired_token,
+            TENANT,
+            operator_id="alice",
+            issued_at=NOW,
+            idle_ttl_seconds=60,
+            absolute_ttl_seconds=120,
+        )
+        reopened = self.reopen()
+        self.assertIsNone(reopened.get_session(revoked_token, now=NOW))
+        self.assertIsNone(reopened.get_session(expired_token, now=NOW + 121))
+        self.assertIsNotNone(reopened.get_session_record(expired_token))
+        self.assertTrue(
+            reopened.revoke_session(revoked_token, now=NOW) is False
+        )
+
+    def test_schema_v1_session_table_migrates_repo_claim(self) -> None:
+        self.store.close()
+        with sqlite3.connect(self.path) as connection:
+            connection.execute("DROP INDEX IF EXISTS sessions_tenant_idx")
+            connection.execute("ALTER TABLE sessions RENAME TO sessions_v2")
+            connection.execute(
+                "CREATE TABLE sessions ("
+                "session_hash TEXT PRIMARY KEY NOT NULL, "
+                "tenant_id TEXT NOT NULL REFERENCES tenants(tenant_id) "
+                "ON DELETE CASCADE, "
+                "operator_id TEXT, "
+                "issued_at TEXT NOT NULL, "
+                "idle_expires_at TEXT NOT NULL, "
+                "absolute_expires_at TEXT NOT NULL, "
+                "csrf_hash TEXT, "
+                "revoked_at TEXT)"
+            )
+            connection.execute("DROP TABLE sessions_v2")
+            connection.execute(
+                "CREATE INDEX sessions_tenant_idx "
+                "ON sessions(tenant_id, absolute_expires_at)"
+            )
+            connection.execute(
+                "UPDATE schema_meta SET value = '1' WHERE key = 'schema_version'"
+            )
+            connection.execute("PRAGMA user_version = 1")
+        reopened = Store(self.path, root=self.root, clock=lambda: NOW)
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.schema_version, store_module.SCHEMA_VERSION)
+        with sqlite3.connect(self.path) as connection:
+            columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(sessions)")
+            }
+        self.assertIn("repo_id", columns)
+        reopened.save_session(
+            "session-token-after-migration",
+            TENANT,
+            operator_id="alice",
+            repo_id=REPO,
+            issued_at=NOW,
+        )
+        record = reopened.get_session(
+            "session-token-after-migration", now=NOW
+        )
+        self.assertIsNotNone(record)
+        assert record is not None
+        self.assertEqual(record.repo_id, REPO)
+
+    def test_session_token_and_csrf_are_stored_only_as_hashes(self) -> None:
+        token = "raw-session-token-value"
+        csrf = "raw-csrf-token-value"
+        self.store.save_session(
+            token,
+            TENANT,
+            operator_id="alice",
+            issued_at=NOW,
+            csrf_token=csrf,
+        )
+        record = self.store.get_session(token, now=NOW)
+        self.assertIsNotNone(record)
+        assert record is not None
+        self.assertNotEqual(record.session_hash, token)
+        self.assertNotEqual(record.csrf_hash, csrf)
+        self.assertTrue(record.session_hash.startswith("sha256:"))
+        with sqlite3.connect(self.path) as connection:
+            row = connection.execute(
+                "SELECT session_hash, csrf_hash FROM sessions"
+            ).fetchone()
+        self.assertNotIn(token, row)
+        self.assertNotIn(csrf, row)
+
+
 class ExportAndConcurrencyTests(StoreTestCase):
     def test_export_is_deterministic_and_tenant_scoped(self) -> None:
         self.store.bind_repo(TENANT, "github", REPO)

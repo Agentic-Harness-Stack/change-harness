@@ -11,8 +11,8 @@
 #
 # The image installs the root package with the `server` extra into a single
 # virtual environment. The server package is included from services/control-plane
-# by the root package discovery. The default command is the CLI; the server
-# starts only when `uvicorn control_plane.app:create_app` is run.
+# by the root package discovery. The default command starts `ch server` on
+# 0.0.0.0:8765; CLI commands remain available by overriding the command.
 # No key material or secret is copied into the image; mount credentials at
 # run time instead.
 
@@ -72,13 +72,13 @@ RUN useradd --create-home --uid 10001 controlplane \
 
 USER controlplane
 
-EXPOSE 8000
+EXPOSE 8765
 
-# Verifies the optional server, when one is running. A CLI-only invocation exits
-# before this probe matters; start the server on port 8000 to use it.
+# The image runs `ch server` by default, so the probe is meaningful for a
+# running control plane. A CLI-only invocation exits before this probe matters.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=2)"]
 
 # No ENTRYPOINT: `ch` and the server command share the image. The default is the
-# CLI, so a container that does not ask for the server never starts it.
-CMD ["ch", "--version"]
+# service; run `ch <command>` to use the CLI in the same image.
+CMD ["ch", "server", "--host", "0.0.0.0"]

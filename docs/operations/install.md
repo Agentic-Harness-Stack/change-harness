@@ -77,7 +77,7 @@ sudo apt-get update
 sudo apt-get install -y python3.12 python3.12-venv
 python3.12 -m venv /opt/change-harness/venv
 /opt/change-harness/venv/bin/python -m pip install --upgrade pip
-/opt/change-harness/venv/bin/python -m pip install -e /opt/change-harness/src
+/opt/change-harness/venv/bin/python -m pip install -e /opt/change-harness
 /opt/change-harness/venv/bin/ch --help
 /opt/change-harness/venv/bin/ch version
 ```
@@ -299,15 +299,16 @@ docker build -f deploy/control-plane/Dockerfile \
 ```
 
 Override the tag with `make control-plane-image CONTROL_PLANE_IMAGE=<tag>`.
-The default command is `ch --version`; the server does not start unless asked:
+The image starts `ch server` on `0.0.0.0:8765` by default; run a CLI command by
+overriding the command:
 
 ```bash
 docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
-docker run --rm -p 8000:8000 \
+docker run --rm -p 8765:8765 \
+  -e CHANGE_HARNESS_PROVIDERS=github \
   -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
   -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
-  change-harness-control-plane:0.1.0.dev0 \
-  uvicorn control_plane.app:create_app --factory --host 0.0.0.0 --port 8000
+  change-harness-control-plane:0.1.0.dev0
 ```
 
 The image runs as non-root UID 10001, copies no secret or private key, and keeps
@@ -329,15 +330,21 @@ python -m pip install "change-harness[server]"
 python -m pip install -e ".[server]"
 
 ch server                        # http://127.0.0.1:8765
-ch server --host 0.0.0.0 --port 8000
+ch server --host 0.0.0.0         # same port, non-loopback
+ch server --check                # validate configuration, do not start
 ch server --reload               # development only
 ```
 
-`--host` defaults to `127.0.0.1` and `--port` defaults to `8765`. The control
-plane skeleton has no authentication of its own, so keep the default loopback
-bind or put a non-loopback bind behind an authenticated ingress. `--reload`
-restarts on source changes and is a development convenience only; do not use
-it in a deployed service.
+`ch server --check` reads the same environment, validates the enabled providers
+and bindings, prints a JSON summary, and exits 0 or 2 without binding a socket
+or importing FastAPI/uvicorn. Use it in CI or a deployment preflight.
+
+`--host` defaults to `127.0.0.1` and `--port` defaults to `8765`. The webhook
+routes are unauthenticated at the HTTP layer and rely on provider signatures;
+the optional Remote UI adds GitHub OAuth. There is no multi-tenant
+authorization, so keep the default loopback bind or put a non-loopback bind
+behind an authenticated ingress. `--reload` restarts on source changes and is a
+development convenience only; do not use it in a deployed service.
 
 The server reads its required webhook secrets and repository/project bindings
 from the documented `CHANGE_HARNESS_*` environment variables and validates

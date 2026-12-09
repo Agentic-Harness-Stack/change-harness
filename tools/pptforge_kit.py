@@ -11,9 +11,10 @@ access, signs nothing, and never claims that the root or R3 is live. Root
 review, App installation, and offline signing remain separate operations.
 
 ``build_kit`` is pure data construction. ``preview_kit`` describes the exact
-bytes that would be written and touches no filesystem. ``write_kit`` is opt-in
-(``confirm=True``) and writes only ``root/*.candidate.json`` files below the
-caller root; live ``root/*.json``/``root/*.yaml`` names are never replaced.
+bytes that would be written, reports the remaining external root-signing and
+App-installation readiness actions, and touches no filesystem. ``write_kit`` is
+opt-in (``confirm=True``) and writes only ``root/*.candidate.json`` files below
+the caller root; live ``root/*.json``/``root/*.yaml`` names are never replaced.
 Existing non-empty candidate files require ``force=True``. The write is atomic
 with rollback, so a failure cannot leave a partial kit.
 
@@ -67,6 +68,7 @@ KIT_SCHEMA = "change-harness/pptforge-final-state-kit/v0.1"
 PLAN_SCHEMA = "change-harness/pptforge-final-state-kit-plan/v0.1"
 WRITE_SCHEMA = "change-harness/pptforge-final-state-kit-write/v0.1"
 AUTHORITY_SCHEMA = "change-harness/authority/v0.1"
+READINESS_SCHEMA = "change-harness/pptforge-final-state-kit-readiness/v0.1"
 
 AUTHORITY_FILE = "root/authority.candidate.json"
 
@@ -1007,6 +1009,122 @@ def validate_kit(kit: object) -> None:
     _reject_unsafe_strings(kit)
 
 
+def _readiness_report(kit: Mapping[str, Any]) -> dict[str, Any]:
+    bindings = kit["seat_registry"]["bindings"]
+    root_principals = kit["authority"]["seats"]["root"]["principals"]
+    root_principal = root_principals[0]
+    reviewer_keys = [binding["key_id"] for binding in bindings]
+    checks = [
+        {
+            "id": "reviewer-seats",
+            "status": "pass",
+            "detail": "exactly three reviewer seats are bound",
+        },
+        {
+            "id": "reviewer-keys",
+            "status": "pass",
+            "detail": (
+                "three distinct reviewer public key ids are present: "
+                + ", ".join(reviewer_keys)
+            ),
+        },
+        {
+            "id": "root-principal",
+            "status": (
+                "pass"
+                if root_principal != _DEFAULT_ROOT_PRINCIPAL
+                else "pending"
+            ),
+            "detail": (
+                f"root principal is {root_principal}"
+                if root_principal != _DEFAULT_ROOT_PRINCIPAL
+                else "root principal is still the default placeholder"
+            ),
+        },
+        {
+            "id": "registry-signature",
+            "status": "pending",
+            "detail": (
+                "the seat registry candidate is unsigned; offline root "
+                "signing and the C0/root path are external actions"
+            ),
+        },
+        {
+            "id": "app-registration",
+            "status": "pending",
+            "detail": (
+                "the adjudicator and merger App manifests are registration "
+                "candidates; App ids and installation ids are still external"
+            ),
+        },
+        {
+            "id": "activation-readiness",
+            "status": "pending",
+            "detail": (
+                "tools/pptforge_activate.py must refuse activation until the "
+                "signed registry, three reviewer keys, distinct App and "
+                "installation ids, required checks, auto-merge, and "
+                "break-glass are provided"
+            ),
+        },
+    ]
+    actions = [
+        {
+            "id": "root-sign-registry",
+            "action": (
+                "Root reviews the roster and public keys, then signs the "
+                "seat registry candidate offline and publishes it through "
+                "the C0/root path."
+            ),
+            "evidence": (
+                "Signed registry digest, signature key id, and cosign "
+                "verification output against the root public key."
+            ),
+        },
+        {
+            "id": "install-apps",
+            "action": (
+                "Create and install the adjudicator and merger Apps, then "
+                "record both App ids and installation ids for the activation "
+                "plan."
+            ),
+            "evidence": (
+                "App settings pages, installation URLs with ids, and "
+                "permission tables for both Apps."
+            ),
+        },
+        {
+            "id": "promote-candidates",
+            "action": (
+                "Review and promote the signed registry and candidate "
+                "documents; do not rename a candidate into a live path "
+                "without the root and ruleset evidence."
+            ),
+            "evidence": (
+                "The reviewed C0/root change, signed artifacts, and the "
+                "activation readiness report."
+            ),
+        },
+    ]
+    checklist = [
+        f"[ ] {item['id']}: {item['action']} Evidence: {item['evidence']}"
+        for item in actions
+    ]
+    return {
+        "schema": READINESS_SCHEMA,
+        "repo": kit["repo"],
+        "status": (
+            "ready-for-signing"
+            if root_principal != _DEFAULT_ROOT_PRINCIPAL
+            else "pending-root"
+        ),
+        "live_writes": False,
+        "checks": checks,
+        "external_actions": actions,
+        "checklist": checklist,
+    }
+
+
 def _json_text(document: object) -> str:
     return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
 
@@ -1015,6 +1133,15 @@ def _kit_value(kit: Mapping[str, Any], key: str) -> Any:
     if key.startswith("app_manifests."):
         return kit["app_manifests"][key.split(".", 1)[1]]
     return kit[key]
+
+
+def build_readiness(kit: object) -> dict[str, Any]:
+    """Return the pending external root-signing and App-installation readiness."""
+
+    validate_kit(kit)
+    if not isinstance(kit, Mapping):
+        _fail("kit must be an object")
+    return copy.deepcopy(_readiness_report(kit))
 
 
 def _rendered_files(kit: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -1080,6 +1207,7 @@ def preview_kit(root: object, kit: object) -> dict[str, Any]:
         "sha256": digest_hex,
         "unsigned": True,
         "private_keys": False,
+        "readiness": _readiness_report(kit),
     }
 
 
@@ -1271,6 +1399,7 @@ def write_kit(
         "sha256": digest_hex,
         "unsigned": True,
         "private_keys": False,
+        "readiness": _readiness_report(kit),
     }
 
 
@@ -1480,9 +1609,11 @@ __all__ = [
     "PLAN_SCHEMA",
     "PPTForgeKitError",
     "KitError",
+    "READINESS_SCHEMA",
     "WRITE_SCHEMA",
     "build_app_manifests",
     "build_kit",
+    "build_readiness",
     "main",
     "plan",
     "preview",

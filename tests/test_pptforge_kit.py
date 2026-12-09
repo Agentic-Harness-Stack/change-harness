@@ -540,6 +540,49 @@ class AppManifestTests(KitTestCase):
 
 
 class PreviewTests(KitTestCase):
+    def test_preview_reports_pending_external_readiness(self) -> None:
+        kit = self.make_kit(root_principal="human:owner")
+        plan = self.module.preview_kit(self.root, kit)
+        readiness = plan["readiness"]
+        self.assertEqual(readiness["schema"], self.module.READINESS_SCHEMA)
+        self.assertEqual(readiness["repo"], "acme/pptforge")
+        self.assertEqual(readiness["status"], "ready-for-signing")
+        self.assertFalse(readiness["live_writes"])
+        checks = {item["id"]: item["status"] for item in readiness["checks"]}
+        self.assertEqual(checks["reviewer-seats"], "pass")
+        self.assertEqual(checks["reviewer-keys"], "pass")
+        self.assertEqual(checks["root-principal"], "pass")
+        self.assertEqual(checks["registry-signature"], "pending")
+        self.assertEqual(checks["app-registration"], "pending")
+        self.assertEqual(checks["activation-readiness"], "pending")
+        self.assertEqual(
+            [item["id"] for item in readiness["external_actions"]],
+            ["root-sign-registry", "install-apps", "promote-candidates"],
+        )
+        for action in readiness["external_actions"]:
+            self.assertTrue(action["action"])
+            self.assertTrue(action["evidence"])
+        self.assertEqual(
+            plan["readiness"]["checklist"],
+            [
+                f"[ ] {item['id']}: {item['action']} Evidence: "
+                f"{item['evidence']}"
+                for item in readiness["external_actions"]
+            ],
+        )
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assert_kit_safe(json.dumps(readiness, sort_keys=True))
+
+        pending = self.module.preview_kit(self.root, self.make_kit())
+        pending_checks = {
+            item["id"]: item["status"] for item in pending["readiness"]["checks"]
+        }
+        self.assertEqual(pending["readiness"]["status"], "pending-root")
+        self.assertEqual(pending_checks["root-principal"], "pending")
+
+        again = self.module.preview_kit(self.root, kit)
+        self.assertEqual(again["readiness"], readiness)
+
     def test_dry_run_writes_nothing_and_uses_candidate_names(self) -> None:
         plan = self.module.preview_kit(self.root, self.make_kit())
 

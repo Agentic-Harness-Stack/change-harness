@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import unittest
@@ -16,7 +17,10 @@ from change_harness.publisher import (
     select_trust_anchor,
     verify_publisher_input,
 )
-from change_harness.trust_policy import canonical_trust_policy_bytes
+from change_harness.trust_policy import (
+    TrustPolicySource,
+    canonical_trust_policy_bytes,
+)
 from change_harness.verify import digest
 
 # `python -m unittest tests.test_<name>` loads this module as part of the
@@ -754,6 +758,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
             trust_policy_verifier=(
                 root_verifier if policy_verifier is None else policy_verifier
             ),
+            trust_policy_root_public_key=ROOT_PUBLIC_KEY,
             tenant=tenant,
             **scope(self.bundle),
         )
@@ -767,6 +772,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
             key_id=ANCHOR_KEY_ID,
             now=VALID_AT,
             verifier=root_verifier,
+            root_public_key=ROOT_PUBLIC_KEY,
         )
 
         self.assertEqual(anchor.public_key, ANCHOR_PUBLIC_KEY)
@@ -999,7 +1005,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(result.status, "blocking")
         self.assertIn(
-            "trust anchor repo does not match the event", result.reasons
+            "trust policy repo does not match the event", result.reasons
         )
 
     def test_wrong_tenant_scope_is_blocking(self) -> None:
@@ -1012,7 +1018,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(result.status, "blocking")
         self.assertIn(
-            "trust anchor tenant does not match the event", result.reasons
+            "trust policy tenant does not match the event", result.reasons
         )
 
     def test_matching_tenant_scope_succeeds(self) -> None:
@@ -1105,6 +1111,44 @@ class PublisherTrustAnchorTests(unittest.TestCase):
         self.assertIn("trust policy contains an absolute path", result.reasons)
         self.assertNotIn(path, result.to_json())
 
+    def test_embedded_root_key_without_a_pin_is_blocking(self) -> None:
+        result = verify_publisher_input(
+            self.bundle,
+            self.permit,
+            self.detached(),
+            now=VALID_AT,
+            verifier=RecordingVerifier(
+                payload=self.payload,
+                signature="c2ln",
+                public_key=ANCHOR_PUBLIC_KEY,
+            ),
+            trust_policy=trust_policy(),
+            trust_policy_verifier=root_verifier,
+            **scope(self.bundle),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertTrue(
+            any(
+                "trust policy root key is not pinned" in reason
+                for reason in result.reasons
+            ),
+            result.reasons,
+        )
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_select_trust_anchor_requires_a_pinned_root_key(self) -> None:
+        with self.assertRaises(TrustAnchorError) as caught:
+            select_trust_anchor(
+                trust_policy(),
+                key_id=ANCHOR_KEY_ID,
+                now=VALID_AT,
+                verifier=root_verifier,
+            )
+
+        self.assertIn("trust policy root key is not pinned", str(caught.exception))
+
     def test_trust_anchor_failure_reason_is_a_trust_anchor_error(self) -> None:
         with self.assertRaises(TrustAnchorError):
             select_trust_anchor(
@@ -1112,6 +1156,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
                 key_id=ANCHOR_KEY_ID,
                 now=VALID_AT,
                 verifier=root_verifier,
+                root_public_key=ROOT_PUBLIC_KEY,
             )
 
 
@@ -1139,6 +1184,7 @@ class PublisherTrustAnchorCryptographicTests(unittest.TestCase):
             now=VALID_AT,
             trust_policy=policy,
             trust_policy_verifier=root_verifier,
+            trust_policy_root_public_key=ROOT_PUBLIC_KEY,
             **scope(bundle),
         )
 
@@ -1189,6 +1235,295 @@ class PublisherTrustAnchorCryptographicTests(unittest.TestCase):
         self.assertEqual(result.status, "success")
         self.assertEqual(result.signature_verification, "verified")
         self.assertTrue(result.cryptographic_trust)
+
+
+class PublisherPinnedTrustPolicySourceTests(unittest.TestCase):
+    """Publisher success from an immutable trust-policy source locator."""
+
+    def setUp(self) -> None:
+        self.bundle = make_bundle()
+        self.permit = build_permit(self.bundle, now=BUILT_AT)
+        self.payload = gate_payload(self.bundle, self.permit)
+
+    def source(self, policy: object, **overrides: object) -> TrustPolicySource:
+        fields: dict[str, object] = {
+            "reference": "policy-store://publisher",
+            "path": "root/trust-policy.json",
+            "repo": self.bundle["repo"],
+            "digest": "sha256:"
+            + hashlib.sha256(canonical_trust_policy_bytes(policy)).hexdigest(),
+            "root_public_key": ROOT_PUBLIC_KEY,
+            "key_id": ANCHOR_KEY_ID,
+            "epoch": 1,
+        }
+        fields.update(overrides)
+        return TrustPolicySource(**fields)
+
+    def loader(self, policy: object, *, path: str = "root/trust-policy.json"):
+        def load(_reference: object) -> tuple[object, object, dict[str, object]]:
+            return policy, None, {"path": path, "repo": self.bundle["repo"]}
+
+        return load
+
+    def verify(
+        self,
+        evidence: object,
+        *,
+        policy: object,
+        source: TrustPolicySource,
+        loader: object = None,
+        verifier: object = None,
+        tenant: object = None,
+        now: datetime | str | None = None,
+    ) -> PublisherResult:
+        if verifier is None:
+            verifier = RecordingVerifier(
+                payload=self.payload,
+                signature="c2ln",
+                public_key=ANCHOR_PUBLIC_KEY,
+            )
+        return verify_publisher_input(
+            self.bundle,
+            self.permit,
+            evidence,
+            now=VALID_AT if now is None else now,
+            verifier=verifier,
+            trust_policy=policy,
+            trust_policy_source=source,
+            trust_policy_loader=self.loader(policy) if loader is None else loader,
+            trust_policy_verifier=root_verifier,
+            tenant=tenant,
+            **scope(self.bundle),
+        )
+
+    def test_valid_pinned_source_reports_verified(self) -> None:
+        policy = trust_policy()
+        evidence = make_detached(self.bundle)
+
+        result = self.verify(evidence, policy=policy, source=self.source(policy))
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.signature_verification, "verified")
+        self.assertTrue(result.cryptographic_trust)
+
+    def test_mapping_source_as_trust_policy_is_enforced(self) -> None:
+        policy = trust_policy()
+        source = self.source(policy)
+        mapping = {
+            "reference": source.reference,
+            "path": source.path,
+            "repo": source.repo,
+            "digest": source.digest,
+            "root_public_key": source.root_public_key,
+            "key_id": source.key_id,
+            "epoch": source.epoch,
+        }
+
+        result = verify_publisher_input(
+            self.bundle,
+            self.permit,
+            make_detached(self.bundle),
+            now=VALID_AT,
+            verifier=RecordingVerifier(
+                payload=self.payload,
+                signature="c2ln",
+                public_key=ANCHOR_PUBLIC_KEY,
+            ),
+            trust_policy=mapping,
+            trust_policy_loader=self.loader(policy),
+            trust_policy_verifier=root_verifier,
+            **scope(self.bundle),
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.signature_verification, "verified")
+
+    def test_source_alone_resolves_through_the_loader(self) -> None:
+        policy = trust_policy()
+        source = self.source(policy)
+
+        result = verify_publisher_input(
+            self.bundle,
+            self.permit,
+            make_detached(self.bundle),
+            now=VALID_AT,
+            verifier=RecordingVerifier(
+                payload=self.payload,
+                signature="c2ln",
+                public_key=ANCHOR_PUBLIC_KEY,
+            ),
+            trust_policy_source=source,
+            trust_policy_loader=self.loader(policy),
+            trust_policy_verifier=root_verifier,
+            **scope(self.bundle),
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.signature_verification, "verified")
+        self.assertTrue(result.cryptographic_trust)
+
+    def test_unsigned_policy_source_is_blocking(self) -> None:
+        policy = trust_policy()
+        policy.pop("root_signature")
+
+        result = self.verify(
+            make_detached(self.bundle), policy=policy, source=self.source(policy)
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn("trust policy root signature is missing", result.reasons)
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_source_digest_mismatch_is_blocking(self) -> None:
+        policy = trust_policy()
+        source = self.source(policy, digest="sha256:" + "0" * 64)
+
+        result = self.verify(make_detached(self.bundle), policy=policy, source=source)
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust policy source digest does not match the policy document",
+            result.reasons,
+        )
+
+    def test_source_path_mismatch_is_blocking(self) -> None:
+        policy = trust_policy()
+
+        result = self.verify(
+            make_detached(self.bundle),
+            policy=policy,
+            source=self.source(policy),
+            loader=self.loader(policy, path="root/other-policy.json"),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust policy source path does not match the pinned locator",
+            result.reasons,
+        )
+
+    def test_source_repo_mismatch_is_blocking(self) -> None:
+        policy = trust_policy()
+        source = self.source(policy, repo="other/repo")
+
+        def loader(_reference: object) -> tuple[object, object, dict[str, object]]:
+            return policy, None, {"path": source.path, "repo": "other/repo"}
+
+        result = self.verify(
+            make_detached(self.bundle),
+            policy=policy,
+            source=source,
+            loader=loader,
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust policy source repo does not match the event", result.reasons
+        )
+
+    def test_source_requires_the_gate_key_id(self) -> None:
+        policy = trust_policy()
+        evidence = make_detached(self.bundle)
+        evidence.pop("key_id")
+
+        result = self.verify(evidence, policy=policy, source=self.source(policy))
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "gate signature key id is required for a pinned trust policy",
+            result.reasons,
+        )
+
+    def test_bad_gate_signature_under_source_is_blocking(self) -> None:
+        policy = trust_policy()
+        verifier = RecordingVerifier(
+            payload=self.payload,
+            signature="expected-signature",
+            public_key=ANCHOR_PUBLIC_KEY,
+        )
+
+        result = self.verify(
+            make_detached(self.bundle, signature="wrong-signature"),
+            policy=policy,
+            source=self.source(policy),
+            verifier=verifier,
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn("gate signature verification failed", result.reasons)
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_binding_mismatch_is_not_reported_as_verified(self) -> None:
+        policy = trust_policy()
+        evidence = make_detached(
+            self.bundle, evidence_bundle_digest="sha256:" + "f" * 64
+        )
+
+        result = self.verify(evidence, policy=policy, source=self.source(policy))
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "action_required")
+        self.assertIn(
+            "publisher evidence does not match the evidence bundle", result.reasons
+        )
+        self.assertEqual(result.signature_verification, "failed")
+        self.assertFalse(result.cryptographic_trust)
+
+    @unittest.skipUnless(
+        root_custody.HAVE_NACL, "PyNaCl is an optional signer dependency"
+    )
+    def test_pinned_source_and_gate_use_local_fallback(self) -> None:
+        gate_key = root_custody.generate_root_key()
+        root_key = root_custody.generate_root_key()
+        policy: dict[str, object] = {
+            "schema": "change-harness/publisher-trust-policy/v0.1",
+            "epoch": 1,
+            "epoch_floor": 1,
+            "valid_until": ANCHOR_VALID_UNTIL,
+            "keys": [
+                anchor_key(
+                    key_id=gate_key.key_id,
+                    public_key=gate_key.public_key_b64,
+                )
+            ],
+        }
+        policy["root_signature"] = {
+            "key_id": root_key.key_id,
+            "public_key": root_key.public_key_b64,
+            "signature": root_custody.sign_payload(
+                root_key, canonical_trust_policy_bytes(policy)
+            ),
+        }
+        source = self.source(
+            policy,
+            root_public_key=root_key.public_key_b64,
+            key_id=gate_key.key_id,
+        )
+        evidence = signed_detached(self.bundle, self.payload, gate_key)
+
+        result = verify_publisher_input(
+            self.bundle,
+            self.permit,
+            evidence,
+            now=VALID_AT,
+            trust_policy=policy,
+            trust_policy_source=source,
+            trust_policy_loader=self.loader(policy),
+            **scope(self.bundle),
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.signature_verification, "verified")
+        self.assertTrue(result.cryptographic_trust)
+
 
 
 if __name__ == "__main__":

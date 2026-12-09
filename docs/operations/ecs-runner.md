@@ -94,7 +94,8 @@ configuration, the ordered steps, the rendered systemd unit, and the generated
 registration script:
 
 ```bash
-python3 scripts/install_ecs_runner.py --dry-run --repo "$REPO"
+python3 scripts/install_ecs_runner.py --dry-run --repo "$REPO" \
+  --runner-sha256 "$RUNNER_SHA256"
 ```
 
 Optional flags:
@@ -102,7 +103,7 @@ Optional flags:
 ```text
 --token-env RUNNER_REGISTRATION_TOKEN   env var holding the token
 --runner-version 2.327.1                 pinned actions/runner release
---runner-sha256 <sha256>                 expected archive digest (recommended)
+--runner-sha256 <sha256>                 required archive digest
 --labels self-hosted,linux,x64,doc-harness,heavy
 --runner-user gh-runner                  dedicated non-root account
 --runner-dir /opt/actions-runner         install and work directory parent

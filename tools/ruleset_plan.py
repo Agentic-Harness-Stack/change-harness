@@ -28,6 +28,8 @@ Examples::
 from __future__ import annotations
 
 import argparse
+import copy
+import hashlib
 import importlib.util
 import json
 import sys
@@ -186,6 +188,115 @@ def _branch_ref(branch: str) -> str:
     if value.startswith("refs/") or value.startswith("~"):
         return value
     return f"refs/heads/{value}"
+
+
+def writable_ruleset(document: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the writable GitHub ruleset update body for ``document``.
+
+    Read-only export fields such as ``id``, ``source``, timestamps, and links
+    are dropped, while the rules and conditions are preserved verbatim. Missing
+    optional fields get the same deterministic defaults this planner uses, so
+    the result can be hashed and compared across runs. The document is copied;
+    neither the input nor any nested value is mutated.
+    """
+
+    if not isinstance(document, Mapping):
+        raise PlanError("ruleset must be a JSON object", "MALFORMED_RULESET")
+
+    name = _text(document.get("name", DEFAULT_RULESET_NAME), "name")
+    target = _text(document.get("target", "branch"), "target")
+    enforcement = _text(document.get("enforcement", "active"), "enforcement")
+
+    conditions = document.get("conditions")
+    if conditions is None:
+        conditions = {"ref_name": {"include": [DEFAULT_BRANCH], "exclude": []}}
+    if not isinstance(conditions, Mapping):
+        raise PlanError("conditions must be an object", "INVALID_CONDITIONS")
+    rendered_conditions = copy.deepcopy(dict(conditions))
+    ref_name = conditions.get("ref_name")
+    if ref_name is None:
+        ref_name = {}
+    if not isinstance(ref_name, Mapping):
+        raise PlanError(
+            "conditions.ref_name must be an object", "INVALID_CONDITIONS"
+        )
+    include = ref_name.get("include", [DEFAULT_BRANCH])
+    exclude = ref_name.get("exclude", [])
+    if not isinstance(include, list) or not all(
+        isinstance(value, str) for value in include
+    ):
+        raise PlanError(
+            "conditions.ref_name.include must be a list of strings",
+            "INVALID_CONDITIONS",
+        )
+    if not isinstance(exclude, list) or not all(
+        isinstance(value, str) for value in exclude
+    ):
+        raise PlanError(
+            "conditions.ref_name.exclude must be a list of strings",
+            "INVALID_CONDITIONS",
+        )
+    rendered_conditions["ref_name"] = {
+        "include": list(include),
+        "exclude": list(exclude),
+    }
+
+    rules = document.get("rules")
+    if not isinstance(rules, list):
+        raise PlanError("ruleset is missing its rules list", "INVALID_RULES")
+    rendered_rules: list[dict[str, Any]] = []
+    for index, rule in enumerate(rules):
+        if not isinstance(rule, Mapping):
+            raise PlanError(f"rules[{index}] must be an object", "INVALID_RULES")
+        rule_type = rule.get("type")
+        if not isinstance(rule_type, str) or not rule_type.strip():
+            raise PlanError(
+                f"rules[{index}] must carry a non-empty type", "INVALID_RULES"
+            )
+        parameters = rule.get("parameters")
+        if parameters is not None and not isinstance(parameters, Mapping):
+            raise PlanError(
+                f"rules[{index}].parameters must be an object", "INVALID_RULES"
+            )
+        rendered_rules.append(copy.deepcopy(dict(rule)))
+
+    bypass_actors = document.get("bypass_actors", [])
+    if bypass_actors is None:
+        bypass_actors = []
+    if not isinstance(bypass_actors, list):
+        raise PlanError("bypass_actors must be a list", "INVALID_BYPASS_ACTORS")
+    rendered_actors: list[dict[str, Any]] = []
+    for index, actor in enumerate(bypass_actors):
+        if not isinstance(actor, Mapping):
+            raise PlanError(
+                f"bypass_actors[{index}] must be an object", "INVALID_BYPASS_ACTORS"
+            )
+        rendered_actors.append(copy.deepcopy(dict(actor)))
+
+    return {
+        "name": name,
+        "target": target,
+        "enforcement": enforcement,
+        "conditions": rendered_conditions,
+        "bypass_actors": rendered_actors,
+        "rules": rendered_rules,
+    }
+
+
+def canonical_json(value: Any) -> bytes:
+    """Return the stable compact JSON encoding used for ruleset digests."""
+
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    ).encode("utf-8")
+
+
+def ruleset_digest(document: Mapping[str, Any]) -> str:
+    """Return ``sha256:<hex>`` over the writable ruleset body."""
+
+    return "sha256:" + hashlib.sha256(
+        canonical_json(writable_ruleset(document))
+    ).hexdigest()
 
 
 def _status_rule(

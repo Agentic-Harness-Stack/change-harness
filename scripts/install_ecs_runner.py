@@ -224,6 +224,11 @@ def build_config(args: argparse.Namespace) -> RunnerConfig:
     runner_user = validate_runner_user(args.runner_user)
     token_env = validate_token_env(args.token_env)
     runner_sha256 = validate_sha256(getattr(args, "runner_sha256", None))
+    if runner_sha256 is None:
+        raise ValueError(
+            "--runner-sha256 is required; pin the archive digest from the "
+            "actions/runner release checksum"
+        )
     runner_name = (getattr(args, "runner_name", "") or "").strip()
     if runner_name and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", runner_name):
         raise ValueError("--runner-name must be 1-64 characters of [A-Za-z0-9._-]")
@@ -300,11 +305,7 @@ def install_steps(config: RunnerConfig) -> list[str]:
     steps = [
         f"create system user {config.runner_user!r} with a nologin shell",
         f"create {config.runner_dir} and {config.work_dir} owned by {config.runner_user}",
-        (
-            f"download {config.download_url} and verify its sha256"
-            if config.runner_sha256
-            else f"download {config.download_url} (no --runner-sha256 pin)"
-        ),
+        f"download {config.download_url} and verify its sha256",
         f"extract the runner archive into {config.runner_dir}",
         f"render {config.config_script_path} (token read from ${config.token_env} at runtime)",
         f"register with labels {','.join(config.labels)}"
@@ -317,8 +318,6 @@ def install_steps(config: RunnerConfig) -> list[str]:
 def render_plan(config: RunnerConfig, *, token_present: bool) -> dict:
     template = config.unit_template.read_text(encoding="utf-8")
     warnings: list[str] = []
-    if not config.runner_sha256:
-        warnings.append("runner archive is not pinned; pass --runner-sha256 from the release checksum")
     if not token_present:
         warnings.append(
             f"registration token not present in ${config.token_env}; a real install would fail closed"
@@ -377,7 +376,7 @@ def require_root(euid: int | None = None) -> None:
 
 def verify_archive(path: Path, expected_sha256: str | None) -> None:
     if not expected_sha256:
-        return
+        raise InstallError("runner archive digest is required")
     digest = hashlib.sha256()
     try:
         with Path(path).open("rb") as handle:
@@ -413,6 +412,8 @@ def install(
     euid: int | None = None,
 ) -> dict:
     """Perform the install. Validation happens before any command or network call."""
+    if not config.runner_sha256:
+        raise InstallError("runner archive digest is required")
     token = require_token(token)
     require_root(euid)
     command = run or default_run
@@ -518,7 +519,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--runner-sha256",
         default=None,
-        help="expected sha256 of the runner archive; strongly recommended",
+        help="required sha256 of the runner archive",
     )
     parser.add_argument(
         "--labels",

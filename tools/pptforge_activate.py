@@ -2,13 +2,23 @@
 """Dry-run PPTForge consumer-config activation planner.
 
 The planner sits on top of :mod:`tools.pptforge_kit`: it accepts the same kit
-plan (or an already built kit) and derives the final-state consumer
-``change-harness.yaml`` and ``profiles/r3.json`` candidates. It validates both
-documents with the existing :mod:`change_harness.consumer_config` and
-:mod:`change_harness.verification` loaders, requires the R3 enforce policy, the
-preserved ``quality (3.11/3.12/3.13)`` matrix, a base-ref check,
+plan (or a plan that wraps an already built kit) and derives the final-state
+consumer ``change-harness.yaml`` and ``profiles/r3.json`` candidates. It
+validates both documents with the existing
+:mod:`change_harness.consumer_config` and :mod:`change_harness.verification`
+loaders, requires the R3 enforce policy, the preserved
+``quality (3.11/3.12/3.13)`` matrix, a base-ref check,
 ``change-harness/verdict``, an advisory-only ``render-preview``, and a base-ref
 verification provider with the hidden suite disabled.
+
+Activation readiness is mandatory: the plan must carry an explicit root
+principal, a root-signed seat-registry candidate with a consistent signature
+envelope, three reviewer principals with distinct public key ids, and distinct
+adjudicator/merger App and installation ids. Missing, placeholder, or
+ambiguous values are refused. The activation document reports every readiness
+check and renders a human checklist of the remaining external root, App, and
+live actions with the evidence to attach. No live config, root document, key,
+workflow, or policy is ever written.
 
 ``build_activation`` is pure data construction. ``preview_activation`` describes
 the exact candidate bytes and touches no filesystem path under the caller root.
@@ -23,6 +33,8 @@ performed and nothing is signed or activated.
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
 import copy
 import hashlib
 import importlib.util
@@ -41,6 +53,7 @@ if str(_SOURCE) not in sys.path:
     sys.path.insert(0, str(_SOURCE))
 
 from change_harness import consumer_config, verification  # noqa: E402
+from change_harness import registry as seat_registry  # noqa: E402
 from change_harness.r3_provision import (  # noqa: E402
     build_verification_provider,
     validate_verification_provider,
@@ -51,6 +64,7 @@ PLAN_SCHEMA = "change-harness/pptforge-activation-plan/v0.1"
 PREVIEW_SCHEMA = "change-harness/pptforge-activation-preview/v0.1"
 WRITE_SCHEMA = "change-harness/pptforge-activation-write/v0.1"
 ROOT_PLAN_SCHEMA = "change-harness/pptforge-root-activation-plan/v0.1"
+READINESS_SCHEMA = "change-harness/pptforge-activation-readiness/v0.1"
 
 APP_ROLES = ("adjudicator", "merger")
 _CHECKLIST_IDS = (
@@ -78,6 +92,80 @@ VERDICT_CHECK = "change-harness/verdict"
 ADVISORY_CHECK = "render-preview"
 REQUIRED_CHECKS = (*QUALITY_CHECKS, BASE_REF_CHECK, VERDICT_CHECK)
 BASE_REF_WORKFLOW = ".github/workflows/base-ref.yml"
+DEFAULT_ROOT_PRINCIPAL = "human:root"
+
+READINESS_CHECK_IDS = (
+    "root-principal",
+    "root-signed-registry",
+    "reviewer-seats",
+    "reviewer-keys",
+    "app-identities",
+    "app-installations",
+    "required-check-names",
+    "quality-matrix",
+    "base-ref",
+    "verdict",
+    "r3-first",
+    "c0-root-only",
+    "auto-merge",
+    "merge-queue",
+    "break-glass",
+)
+
+EXTERNAL_ACTION_IDS = (
+    "root-registry-signing",
+    "root-verification",
+    "reviewer-keys",
+    "app-registration",
+    "required-checks",
+    "auto-merge",
+    "c0-root-approval",
+    "break-glass",
+    "first-live-r3",
+)
+
+_EXTERNAL_ACTION_FIELDS = frozenset({"id", "action", "evidence"})
+_REGISTRY_BINDING_FIELDS = (
+    "seat",
+    "principal",
+    "vendor",
+    "model_family",
+    "framework",
+    "context",
+    "key_id",
+)
+_REGISTRY_REQUIRED_FIELDS = frozenset(
+    {"schema", "version", "epoch", "bindings", "signature"}
+)
+_REGISTRY_FIELDS = _REGISTRY_REQUIRED_FIELDS | frozenset({"description"})
+_REGISTRY_SIGNATURE_FIELDS = frozenset(
+    {"key_id", "payload", "digest", "value"}
+)
+_PLACEHOLDER_TOKENS = (
+    "replace_with",
+    "replace-with",
+    "replace_me",
+    "replace-me",
+    "changeme",
+    "change-me",
+    "placeholder",
+    "your_",
+    "your-",
+    "todo",
+    "tbd",
+)
+_PLACEHOLDER_EXACT = frozenset(
+    {
+        "",
+        "example",
+        "none",
+        "null",
+        "nil",
+        "unset",
+        "unknown",
+        "pending",
+    }
+)
 
 _PLAN_FIELDS = frozenset(
     {
@@ -100,6 +188,11 @@ _PLAN_FIELDS = frozenset(
         "root",
         "kit",
         "apps",
+        "registry",
+        "seat_registry",
+        "root_registry",
+        "signed_registry",
+        "root_key_id",
     }
 )
 _ACTIVATION_FIELDS = frozenset(
@@ -120,6 +213,8 @@ _ACTIVATION_FIELDS = frozenset(
         "apps",
         "activation_plan",
         "checks",
+        "readiness",
+        "checklist",
     }
 )
 _APP_FIELDS = frozenset(
@@ -132,6 +227,18 @@ _APP_FIELDS = frozenset(
     }
 )
 _APP_ID_FIELDS = frozenset({"app_id", "installation_id"})
+_ACTIVATION_CHECK_FIELDS = frozenset(
+    {
+        "mode",
+        "autonomy",
+        "r3_first",
+        "quality_matrix",
+        "verification_provider",
+        "hidden_suite",
+        "render_preview",
+        "verdict",
+    }
+)
 _ROOT_PLAN_FIELDS = frozenset({"principal", "actions"})
 _REVIEWER_PLAN_FIELDS = frozenset({"seat", "principal", "key_id", "actions"})
 _APP_PLAN_FIELDS = frozenset(
@@ -164,6 +271,7 @@ _ACTIVATION_PLAN_FIELDS = frozenset(
         "auto_merge",
         "break_glass",
         "checklist",
+        "readiness",
     }
 )
 _PROFILE_FIELDS = frozenset(
@@ -297,6 +405,27 @@ ActivationError = PPTForgeActivationError
 
 def _fail(message: str) -> NoReturn:
     raise PPTForgeActivationError(message)
+
+
+def _placeholder_text(value: object, name: str) -> str:
+    if not isinstance(value, str):
+        _fail(f"{name} must be a string")
+    if not value or value != value.strip():
+        _fail(f"{name} must be a non-empty string without surrounding whitespace")
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+        _fail(f"{name} must not contain control characters")
+    lowered = value.lower()
+    if lowered in _PLACEHOLDER_EXACT:
+        _fail(f"{name} must not be a placeholder or default value")
+    for token in _PLACEHOLDER_TOKENS:
+        if token in lowered:
+            _fail(f"{name} must not contain the placeholder {token!r}")
+    if "<" in value or ">" in value:
+        _fail(f"{name} must not contain an angle-bracket placeholder")
+    if "REPLACE_WITH" in value.upper():
+        _fail(f"{name} must not contain a REPLACE_WITH placeholder")
+    _reject_unsafe_strings(value, name)
+    return value
 
 
 def _call(function: Any, *args: object, **kwargs: object) -> Any:
@@ -563,6 +692,8 @@ def _render_preview_check(name: str) -> bool:
 
 def _validate_required_checks(checks: object) -> list[str]:
     names = _check_list(checks, "required_checks")
+    for name in names:
+        _placeholder_text(name, "required_checks entry")
     checked = set(names)
     missing_quality = [name for name in QUALITY_CHECKS if name not in checked]
     if missing_quality:
@@ -628,12 +759,15 @@ def _app_id_value(value: object, name: str) -> int | None:
             _fail(f"{name} must be a positive integer or null")
         return value
     if isinstance(value, str):
-        text = value.strip()
-        if not text.isdigit():
+        if value != value.strip():
+            _fail(f"{name} must not have surrounding whitespace")
+        if not value.isdigit():
             _fail(f"{name} must be a positive integer or null")
-        number = int(text)
+        number = int(value)
         if number <= 0:
             _fail(f"{name} must be a positive integer or null")
+        if value != str(number):
+            _fail(f"{name} must not use leading zeros or non-canonical digits")
         return number
     _fail(f"{name} must be a positive integer or null")
 
@@ -654,18 +788,36 @@ def _app_id_entry(value: object, name: str) -> dict[str, int | None]:
 def _check_distinct_app_ids(
     identifiers: Mapping[str, Mapping[str, int | None]],
 ) -> None:
-    for field in ("app_id", "installation_id"):
-        seen: dict[int, str] = {}
-        for role in APP_ROLES:
+    seen_all: dict[int, str] = {}
+    for role in APP_ROLES:
+        for field in ("app_id", "installation_id"):
             value = identifiers[role][field]
             if value is None:
                 continue
-            if value in seen:
+            label = f"apps.{role}.{field}"
+            if value in seen_all:
                 _fail(
-                    f"apps.{role}.{field} must not share an identifier with "
-                    f"the {seen[value]} App"
+                    f"{label} must not share an identifier with "
+                    f"{seen_all[value]}"
                 )
-            seen[value] = role
+            seen_all[value] = label
+
+
+def _complete_app_ids(
+    identifiers: Mapping[str, Mapping[str, int | None]],
+) -> None:
+    missing = [
+        f"apps.{role}.{field}"
+        for role in APP_ROLES
+        for field in ("app_id", "installation_id")
+        if identifiers[role][field] is None
+    ]
+    if missing:
+        _fail(
+            "activation readiness requires installed App IDs; missing: "
+            + ", ".join(missing)
+        )
+    _check_distinct_app_ids(identifiers)
 
 
 def _app_identifiers(value: object) -> dict[str, dict[str, int | None]]:
@@ -696,6 +848,201 @@ def _app_manifests(
             return copy.deepcopy(dict(manifests))
     kit_module = _load_kit_module()
     return _call(kit_module.build_app_manifests, repo)
+
+
+_REGISTRY_PLAN_FIELDS = (
+    "registry",
+    "seat_registry",
+    "root_registry",
+    "signed_registry",
+)
+
+
+def _plan_registry_input(plan: Mapping[str, Any]) -> object:
+    values = [
+        (name, plan[name])
+        for name in _REGISTRY_PLAN_FIELDS
+        if plan.get(name) is not None
+    ]
+    if not values:
+        _fail(
+            "activation readiness requires a root-signed seat registry "
+            "candidate in plan.registry"
+        )
+    if len(values) != 1:
+        names = ", ".join(name for name, _value in values)
+        _fail(f"plan must set exactly one signed registry field, not {names}")
+    return values[0][1]
+
+
+def _registry_binding(raw: object, index: int) -> dict[str, str]:
+    if not isinstance(raw, Mapping):
+        _fail(f"plan.registry bindings[{index}] must be an object")
+    unknown = sorted(set(raw) - set(_REGISTRY_BINDING_FIELDS))
+    if unknown:
+        _fail(
+            f"plan.registry bindings[{index}] has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    missing = [
+        field for field in _REGISTRY_BINDING_FIELDS if field not in raw
+    ]
+    if missing:
+        _fail(
+            f"plan.registry bindings[{index}] is missing fields: "
+            + ", ".join(missing)
+        )
+    return {
+        field: _placeholder_text(
+            raw[field], f"plan.registry bindings[{index}].{field}"
+        )
+        for field in _REGISTRY_BINDING_FIELDS
+    }
+
+
+def _signed_registry_document(
+    value: object, expected_root_key_id: object = None
+) -> dict[str, Any]:
+    if value is None:
+        _fail(
+            "activation readiness requires a root-signed seat registry "
+            "candidate in plan.registry"
+        )
+    document = _mapping_value(value, "plan.registry")
+    unknown = sorted(set(document) - _REGISTRY_FIELDS)
+    if unknown:
+        _fail(
+            "plan.registry has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    missing = sorted(_REGISTRY_REQUIRED_FIELDS - set(document))
+    if missing:
+        _fail(
+            "plan.registry is missing fields: " + ", ".join(missing)
+        )
+    if document.get("schema") != seat_registry.SEAT_REGISTRY_SCHEMA:
+        _fail(
+            "plan.registry schema must be "
+            f"{seat_registry.SEAT_REGISTRY_SCHEMA}"
+        )
+    version = document.get("version")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        _fail("plan.registry.version must be an integer >= 1")
+    epoch = document.get("epoch")
+    if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 0:
+        _fail("plan.registry.epoch must be an integer >= 0")
+    if "description" in document:
+        _placeholder_text(document["description"], "plan.registry.description")
+
+    raw_bindings = document.get("bindings")
+    if isinstance(raw_bindings, (str, bytes, bytearray)) or not isinstance(
+        raw_bindings, Sequence
+    ):
+        _fail("plan.registry.bindings must be a sequence")
+    if len(raw_bindings) != 3:
+        _fail(
+            "plan.registry must bind exactly three reviewer seats; got "
+            f"{len(raw_bindings)}"
+        )
+    bindings = [
+        _registry_binding(raw, index)
+        for index, raw in enumerate(raw_bindings)
+    ]
+    for field in ("seat", "principal", "key_id"):
+        values = [binding[field] for binding in bindings]
+        if len(set(values)) != len(values):
+            _fail(f"plan.registry reviewer {field} values must be distinct")
+    for field in ("vendor", "model_family", "framework", "context"):
+        values = [binding[field] for binding in bindings]
+        if len(set(values)) != len(values):
+            _fail(f"plan.registry reviewer {field} values must be distinct")
+
+    signature = document.get("signature")
+    if not isinstance(signature, Mapping):
+        _fail("plan.registry must carry a root signature envelope")
+    unknown = sorted(set(signature) - _REGISTRY_SIGNATURE_FIELDS)
+    if unknown:
+        _fail(
+            "plan.registry.signature has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    missing = sorted(_REGISTRY_SIGNATURE_FIELDS - set(signature))
+    if missing:
+        _fail(
+            "plan.registry.signature is missing fields: "
+            + ", ".join(missing)
+        )
+    signature_key_id = _placeholder_text(
+        signature.get("key_id"), "plan.registry.signature.key_id"
+    )
+    signature_value = signature.get("value")
+    if not isinstance(signature_value, str) or not signature_value:
+        _fail("plan.registry.signature.value must be a non-empty string")
+    if signature_value != signature_value.strip():
+        _fail(
+            "plan.registry.signature.value must not have surrounding "
+            "whitespace"
+        )
+    upper_signature = signature_value.upper()
+    if "PRIVATE" in upper_signature or "BEGIN " in upper_signature:
+        _fail(
+            "plan.registry.signature.value must not contain private key "
+            "material"
+        )
+    lowered_signature = signature_value.lower()
+    if (
+        lowered_signature in _PLACEHOLDER_EXACT
+        or "replace_with" in lowered_signature
+        or "placeholder" in lowered_signature
+    ):
+        _fail("plan.registry.signature.value must not be a placeholder")
+    payload_text = signature.get("payload")
+    if not isinstance(payload_text, str) or not payload_text:
+        _fail("plan.registry.signature.payload must be a non-empty string")
+    digest = signature.get("digest")
+    if not isinstance(digest, str) or not digest:
+        _fail("plan.registry.signature.digest must be a non-empty string")
+    try:
+        payload = base64.b64decode(payload_text, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise PPTForgeActivationError(
+            "plan.registry.signature.payload must be valid base64"
+        ) from exc
+    canonical = _call(seat_registry.canonical_registry_bytes, document)
+    if payload != canonical:
+        _fail(
+            "plan.registry.signature.payload must cover the exact signed "
+            "registry bytes"
+        )
+    expected_digest = _call(seat_registry.registry_digest, document)
+    if digest != expected_digest:
+        _fail(
+            "plan.registry.signature.digest must cover the exact signed "
+            "registry bytes"
+        )
+    if expected_root_key_id is not None:
+        expected = _placeholder_text(
+            expected_root_key_id, "plan.root_key_id"
+        )
+        if expected != signature_key_id:
+            _fail(
+                "plan.root_key_id must match plan.registry.signature.key_id"
+            )
+    reviewer_key_ids = {binding["key_id"] for binding in bindings}
+    if signature_key_id in reviewer_key_ids:
+        _fail(
+            "the root registry signing key must be distinct from every "
+            "reviewer key"
+        )
+    return {
+        "document": document,
+        "bindings": bindings,
+        "signature_key_id": signature_key_id,
+        "signature_value": signature_value,
+        "digest": expected_digest,
+        "version": version,
+        "epoch": epoch,
+    }
 
 
 def _apps_document(
@@ -747,35 +1094,73 @@ def _config_reviewer_plan(config: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def _plan_reviewers(
-    kit: Mapping[str, Any] | None, config: Mapping[str, Any]
+    kit: Mapping[str, Any] | None,
+    config: Mapping[str, Any],
+    registry_bindings: Sequence[Mapping[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     if kit is None:
-        return _config_reviewer_plan(config)
-    registry = kit.get("seat_registry")
-    if not isinstance(registry, Mapping):
-        _fail("kit seat_registry must be an object")
-    bindings = registry.get("bindings")
-    if isinstance(bindings, (str, bytes, bytearray)) or not isinstance(
-        bindings, Sequence
-    ):
-        _fail("kit seat_registry bindings must be a sequence")
-    reviewers: list[dict[str, Any]] = []
-    for binding in bindings:
-        if not isinstance(binding, Mapping):
-            _fail("kit seat binding must be an object")
-        reviewers.append(
-            {
-                "seat": binding.get("seat"),
-                "principal": binding.get("principal"),
-                "key_id": binding.get("key_id"),
-            }
-        )
-    return sorted(reviewers, key=lambda item: str(item["seat"]))
+        reviewers = _config_reviewer_plan(config)
+    else:
+        registry = kit.get("seat_registry")
+        if not isinstance(registry, Mapping):
+            _fail("kit seat_registry must be an object")
+        bindings = registry.get("bindings")
+        if isinstance(bindings, (str, bytes, bytearray)) or not isinstance(
+            bindings, Sequence
+        ):
+            _fail("kit seat_registry bindings must be a sequence")
+        reviewers = []
+        for binding in bindings:
+            if not isinstance(binding, Mapping):
+                _fail("kit seat binding must be an object")
+            reviewers.append(
+                {
+                    "seat": binding.get("seat"),
+                    "principal": binding.get("principal"),
+                    "key_id": binding.get("key_id"),
+                }
+            )
+        reviewers = sorted(reviewers, key=lambda item: str(item["seat"]))
+
+    if registry_bindings is not None:
+        signed = {binding["seat"]: binding for binding in registry_bindings}
+        merged: list[dict[str, Any]] = []
+        for reviewer in reviewers:
+            seat = reviewer.get("seat")
+            if not isinstance(seat, str) or seat not in signed:
+                _fail(
+                    "signed registry seats must match the configured "
+                    "reviewers"
+                )
+            binding = signed[seat]
+            principal = reviewer.get("principal")
+            if principal is not None and principal != binding["principal"]:
+                _fail(
+                    f"reviewer {seat} principal must match the root-signed "
+                    "registry"
+                )
+            key_id = reviewer.get("key_id")
+            if key_id is not None and key_id != binding["key_id"]:
+                _fail(
+                    f"reviewer {seat} key_id must match the root-signed "
+                    "registry"
+                )
+            merged.append(
+                {
+                    "seat": seat,
+                    "principal": binding["principal"],
+                    "key_id": binding["key_id"],
+                }
+            )
+        reviewers = sorted(merged, key=lambda item: str(item["seat"]))
+    return reviewers
 
 
 def _root_principal(
     kit: Mapping[str, Any] | None, plan: Mapping[str, Any]
 ) -> str:
+    plan_root = plan.get("root_principal")
+    kit_root: str | None = None
     if kit is not None:
         authority = kit.get("authority")
         if not isinstance(authority, Mapping):
@@ -794,11 +1179,26 @@ def _root_principal(
             or not isinstance(principals[0], str)
         ):
             _fail("kit authority must name exactly one root principal")
-        return principals[0]
-    raw = plan.get("root_principal")
-    if isinstance(raw, str) and raw.strip():
-        return raw
-    return "human:root"
+        kit_root = _placeholder_text(
+            principals[0], "kit authority root principal"
+        )
+    if plan_root is not None:
+        plan_root = _placeholder_text(plan_root, "root_principal")
+    if kit_root is not None and plan_root is not None:
+        if kit_root != plan_root:
+            _fail("root_principal must match the kit authority root principal")
+    value = plan_root if plan_root is not None else kit_root
+    if value is None:
+        _fail(
+            "root_principal is required; activation readiness needs the "
+            "deployment root"
+        )
+    if value == DEFAULT_ROOT_PRINCIPAL:
+        _fail(
+            "root_principal must name the deployment root, not the default "
+            "human:root placeholder"
+        )
+    return value
 
 
 def _merge_method(config: Mapping[str, Any]) -> str:
@@ -810,6 +1210,316 @@ def _merge_method(config: Mapping[str, Any]) -> str:
     return "SQUASH"
 
 
+def _validate_root_readiness(
+    kit: Mapping[str, Any] | None,
+    root_principal: str,
+    reviewers: Sequence[Mapping[str, Any]],
+    registry: Mapping[str, Any],
+) -> None:
+    reviewer_principals = {
+        reviewer["principal"] for reviewer in reviewers
+    }
+    reviewer_keys = {reviewer["key_id"] for reviewer in reviewers}
+    if root_principal in reviewer_principals:
+        _fail("the root principal must be distinct from every reviewer")
+    if registry["signature_key_id"] in reviewer_keys:
+        _fail("the root registry signing key must be distinct from reviewer keys")
+    if kit is None:
+        return
+    authority = kit.get("authority")
+    if not isinstance(authority, Mapping):
+        _fail("kit authority must be an object")
+    risk = authority.get("risk")
+    if not isinstance(risk, Mapping):
+        _fail("kit authority risk must be an object")
+    classes = risk.get("classes")
+    if not isinstance(classes, Mapping):
+        _fail("kit authority risk.classes must be an object")
+    c0 = classes.get("C0")
+    if not isinstance(c0, Mapping):
+        _fail("kit authority must define C0")
+    if c0.get("auto_merge") is not False:
+        _fail("C0 must never auto-merge")
+    if c0.get("requires_root") is not True:
+        _fail("C0 must require the root principal")
+    seats = authority.get("seats")
+    if not isinstance(seats, Mapping):
+        _fail("kit authority seats must be an object")
+    root = seats.get("root")
+    if not isinstance(root, Mapping):
+        _fail("kit authority must name the root seat")
+    if root.get("principals") != [root_principal]:
+        _fail("kit authority root must name only the activation root principal")
+
+    kit_registry = kit.get("seat_registry")
+    if not isinstance(kit_registry, Mapping):
+        _fail("kit seat_registry must be an object")
+    raw_bindings = kit_registry.get("bindings")
+    if isinstance(raw_bindings, (str, bytes, bytearray)) or not isinstance(
+        raw_bindings, Sequence
+    ):
+        _fail("kit seat_registry bindings must be a sequence")
+    kit_bindings: dict[str, Mapping[str, Any]] = {}
+    for binding in raw_bindings:
+        if not isinstance(binding, Mapping):
+            _fail("kit seat binding must be an object")
+        seat = binding.get("seat")
+        if not isinstance(seat, str):
+            _fail("kit seat binding must name a seat")
+        kit_bindings[seat] = binding
+    signed = {binding["seat"]: binding for binding in registry["bindings"]}
+    if set(kit_bindings) != set(signed):
+        _fail("signed registry seats must match the kit seat registry")
+    for seat, binding in signed.items():
+        kit_binding = kit_bindings[seat]
+        for field in ("principal", "key_id"):
+            if kit_binding.get(field) != binding[field]:
+                _fail(
+                    f"signed registry {seat} {field} must match the kit "
+                    "seat registry"
+                )
+
+
+def _external_actions(
+    repo: str,
+    root_principal: str,
+    reviewers: Sequence[Mapping[str, Any]],
+    apps: Mapping[str, Any],
+    checks: Sequence[str],
+    registry: Mapping[str, Any],
+) -> list[dict[str, str]]:
+    reviewer_details = ", ".join(
+        f"{reviewer['seat']}={reviewer['principal']} ({reviewer['key_id']})"
+        for reviewer in reviewers
+    )
+    adjudicator = apps["adjudicator"]
+    merger = apps["merger"]
+    root_key_id = registry["signature_key_id"]
+    actions = [
+        {
+            "id": "root-registry-signing",
+            "action": (
+                f"Offline root signs the {repo} seat registry candidate with "
+                f"root key {root_key_id} and publishes root/seat-registry.json "
+                "plus its bundle through the C0/root path."
+            ),
+            "evidence": (
+                f"Signed registry digest {registry['digest']}, signature key "
+                f"id {root_key_id}, cosign verify-blob output against the root "
+                "public key, and the C0/root approval record."
+            ),
+        },
+        {
+            "id": "root-verification",
+            "action": (
+                f"Root reviews and installs root/verification.json for {repo} "
+                "with provider base-ref, command python -m pytest, workflow "
+                f"{BASE_REF_WORKFLOW}, and hidden_suite disabled."
+            ),
+            "evidence": (
+                "The signed root/verification.json digest, provider document, "
+                "and the C0/root approval record."
+            ),
+        },
+        {
+            "id": "reviewer-keys",
+            "action": (
+                "Each reviewer owner generates and keeps its own signing key "
+                "material offline, publishes only the public key, and proves "
+                "the pair: "
+                f"{reviewer_details}."
+            ),
+            "evidence": (
+                "One agent_key_check.py ok result and public key id per seat, "
+                "with no secret material or password in any artifact."
+            ),
+        },
+        {
+            "id": "app-registration",
+            "action": (
+                "Create and install two separate GitHub Apps: adjudicator App "
+                f"{adjudicator['app_id']} installation "
+                f"{adjudicator['installation_id']} with checks: write and no "
+                "contents: write, and merger App "
+                f"{merger['app_id']} installation "
+                f"{merger['installation_id']} with contents: write and no "
+                "checks: write."
+            ),
+            "evidence": (
+                "App settings pages, installation URLs with the recorded "
+                "installation ids, permission tables, and the distinct App ids."
+            ),
+        },
+        {
+            "id": "required-checks",
+            "action": (
+                "Apply the repository ruleset with exactly these required "
+                "checks: " + ", ".join(checks) + "."
+            ),
+            "evidence": (
+                "The ruleset export or API response showing each required "
+                "check name, the verdict check bound to the adjudicator App, "
+                "and render-preview still advisory."
+            ),
+        },
+        {
+            "id": "auto-merge",
+            "action": (
+                "Enable repository auto-merge and the merge queue; only the "
+                f"merger App {merger['app_id']} may merge, starting with the "
+                f"first live R3 pull request in {repo}."
+            ),
+            "evidence": (
+                "Repository settings export, the first R3 merge-queue run, "
+                "and the ledger CONSUMED then MERGED sequence."
+            ),
+        },
+        {
+            "id": "c0-root-approval",
+            "action": (
+                f"Wire C0 root approval for {repo}; the root principal "
+                f"{root_principal} is the only approver and C0 never "
+                "auto-merges."
+            ),
+            "evidence": (
+                "A C0 counterexample pull request rejected with a root/C0 "
+                "reason, no permit consumption, and no merge."
+            ),
+        },
+        {
+            "id": "break-glass",
+            "action": (
+                "Rehearse root-only break-glass and rollback; do not add an "
+                "App bypass actor or disable a required check silently."
+            ),
+            "evidence": (
+                "The rehearsal record with reason, expiry, affected pull "
+                "request, approver, and the restored required-check set."
+            ),
+        },
+        {
+            "id": "first-live-r3",
+            "action": (
+                f"Open the first live R3 pull request in {repo} and verify the "
+                "quality matrix, base-ref, verdict, auto-merge, and ledger."
+            ),
+            "evidence": (
+                "Workflow run ids and conclusions, check-run identities, the "
+                "base-ref-result artifact, and the ledger tree binding."
+            ),
+        },
+    ]
+    return actions
+
+
+def _checklist_lines(actions: Sequence[Mapping[str, str]]) -> list[str]:
+    return [
+        f"[ ] {item['id']}: {item['action']} Evidence: {item['evidence']}"
+        for item in actions
+    ]
+
+
+def _readiness_document(
+    repo: str,
+    root_principal: str,
+    registry: Mapping[str, Any],
+    reviewers: Sequence[Mapping[str, Any]],
+    apps: Mapping[str, Any],
+    checks: Sequence[str],
+    activity: Sequence[str],
+    actions: Sequence[Mapping[str, str]],
+) -> dict[str, Any]:
+    reviewer_entries = [
+        {
+            "seat": reviewer["seat"],
+            "principal": reviewer["principal"],
+            "key_id": reviewer["key_id"],
+        }
+        for reviewer in reviewers
+    ]
+    details = {
+        "root-principal": (
+            f"root principal {root_principal} is explicit and distinct from "
+            "every reviewer"
+        ),
+        "root-signed-registry": (
+            "registry carries a root signature envelope over the exact "
+            f"canonical bytes ({registry['digest']})"
+        ),
+        "reviewer-seats": "exactly three distinct reviewer seats are bound",
+        "reviewer-keys": (
+            "all three reviewer principals carry distinct public key ids"
+        ),
+        "app-identities": (
+            "adjudicator and merger App ids are present and distinct"
+        ),
+        "app-installations": (
+            "adjudicator and merger installation ids are present and distinct"
+        ),
+        "required-check-names": (
+            "required check names are unique and carry no placeholder"
+        ),
+        "quality-matrix": (
+            "the 3.11/3.12/3.13 quality matrix is preserved"
+        ),
+        "base-ref": "a base-ref required check is present",
+        "verdict": f"{VERDICT_CHECK} is required",
+        "r3-first": "R3 is the first live path and auto-merge is R3-first",
+        "c0-root-only": "C0 requires the root principal and never auto-merges",
+        "auto-merge": "repository auto-merge is enabled",
+        "merge-queue": "the merge queue is enabled",
+        "break-glass": "break-glass is root-only with no App bypass",
+    }
+    return {
+        "schema": READINESS_SCHEMA,
+        "repo": repo,
+        "status": "ready",
+        "ready": True,
+        "live_writes": False,
+        "root": {
+            "principal": root_principal,
+            "registry_signed": True,
+            "registry_digest": registry["digest"],
+            "signature_key_id": registry["signature_key_id"],
+            "signature_check": "envelope-consistent",
+            "cryptographic_verification": "external-root-step",
+            "c0_root_only": True,
+        },
+        "reviewers": reviewer_entries,
+        "apps": {
+            "adjudicator": {
+                "app_id": apps["adjudicator"]["app_id"],
+                "installation_id": apps["adjudicator"]["installation_id"],
+            },
+            "merger": {
+                "app_id": apps["merger"]["app_id"],
+                "installation_id": apps["merger"]["installation_id"],
+            },
+        },
+        "required_checks": list(checks),
+        "quality_matrix": list(QUALITY_CHECKS),
+        "base_ref": BASE_REF_CHECK,
+        "verdict": VERDICT_CHECK,
+        "r3_first": True,
+        "auto_merge": {
+            "enabled": True,
+            "merge_queue": True,
+            "merger_app": "merger",
+        },
+        "checks": [
+            {
+                "id": check_id,
+                "status": "pass",
+                "detail": details[check_id],
+            }
+            for check_id in READINESS_CHECK_IDS
+        ],
+        "blockers": [],
+        "activity": list(activity),
+        "external_actions": [dict(item) for item in actions],
+    }
+
+
 def _activation_plan_document(
     repo: str,
     root_principal: str,
@@ -817,6 +1527,7 @@ def _activation_plan_document(
     apps: Mapping[str, Any],
     checks: Sequence[str],
     merge_method: str,
+    readiness: Mapping[str, Any],
 ) -> dict[str, Any]:
     reviewer_entries = []
     for reviewer in reviewers:
@@ -930,6 +1641,7 @@ def _activation_plan_document(
             "requires_rehearsal": True,
         },
         "checklist": checklist,
+        "readiness": copy.deepcopy(dict(readiness)),
     }
 
 
@@ -1177,6 +1889,9 @@ def build_activation(plan: object) -> dict[str, Any]:
             "or carry a config object"
         )
     repo = _resolve_repo(document, kit, config_input)
+    registry = _signed_registry_document(
+        _plan_registry_input(document), document.get("root_key_id")
+    )
     verification_document = _verification_document(
         kit["verification"] if kit is not None else document.get("verification")
     )
@@ -1193,10 +1908,40 @@ def build_activation(plan: object) -> dict[str, Any]:
         "live_config_path",
     )
     identifiers = _app_identifiers(document.get("apps"))
+    _complete_app_ids(identifiers)
     app_manifests = _app_manifests(kit, repo)
     apps = _apps_document(app_manifests, identifiers)
-    planners = _plan_reviewers(kit, config)
+    planners = _plan_reviewers(kit, config, registry["bindings"])
+    if len(planners) != 3:
+        _fail("activation readiness requires exactly three reviewer seats")
+    for reviewer in planners:
+        for field in ("seat", "principal", "key_id"):
+            _placeholder_text(reviewer.get(field), f"reviewer {field}")
     root_principal = _root_principal(kit, document)
+    _validate_root_readiness(kit, root_principal, planners, registry)
+    actions = _external_actions(
+        repo,
+        root_principal,
+        planners,
+        apps,
+        checks,
+        registry,
+    )
+    readiness = _readiness_document(
+        repo,
+        root_principal,
+        registry,
+        planners,
+        apps,
+        checks,
+        [
+            "root registry signature envelope is structurally consistent",
+            "reviewer principals and public key ids are distinct",
+            "adjudicator and merger identities are installed and distinct",
+            "required checks, R3-first, C0 root-only, and break-glass are set",
+        ],
+        actions,
+    )
     activation_plan = _activation_plan_document(
         repo,
         root_principal,
@@ -1204,6 +1949,7 @@ def build_activation(plan: object) -> dict[str, Any]:
         apps,
         checks,
         _merge_method(config),
+        readiness,
     )
     activation: dict[str, Any] = {
         "schema": ACTIVATION_SCHEMA,
@@ -1237,9 +1983,18 @@ def build_activation(plan: object) -> dict[str, Any]:
             "render_preview": "advisory",
             "verdict": VERDICT_CHECK,
         },
+        "readiness": readiness,
+        "checklist": _checklist_lines(actions),
     }
     validate_activation(activation)
     return activation
+
+
+def build_readiness(plan: object) -> dict[str, Any]:
+    """Build activation and return only its deterministic readiness report."""
+
+    activation = build_activation(plan)
+    return copy.deepcopy(dict(activation["readiness"]))
 
 
 def _validate_apps_document(value: object) -> None:
@@ -1275,7 +2030,7 @@ def _validate_apps_document(value: object) -> None:
             f"activation.apps.{role}",
         )
         manifests[role] = entry.get("manifest")
-    _check_distinct_app_ids(identifiers)
+    _complete_app_ids(identifiers)
     _call(kit_module.validate_app_manifests, manifests)
 
 
@@ -1316,11 +2071,17 @@ def _validate_activation_plan_reviewers(
             _fail(
                 f"activation_plan.reviewers[{index}].principal must be a string"
             )
-        if key_id is not None and (not isinstance(key_id, str) or not key_id):
+        _placeholder_text(
+            principal, f"activation_plan.reviewers[{index}].principal"
+        )
+        if not isinstance(key_id, str) or not key_id:
             _fail(
-                f"activation_plan.reviewers[{index}].key_id must be a string "
-                "or null"
+                f"activation_plan.reviewers[{index}].key_id must name the "
+                "reviewer public key"
             )
+        _placeholder_text(
+            key_id, f"activation_plan.reviewers[{index}].key_id"
+        )
         actions = entry["actions"]
         if isinstance(actions, (str, bytes, bytearray)) or not isinstance(
             actions, Sequence
@@ -1396,6 +2157,7 @@ def _validate_activation_plan_document(
     principal = root.get("principal")
     if not isinstance(principal, str) or not principal:
         _fail("activation_plan.root.principal must be a non-empty string")
+    _placeholder_text(principal, "activation_plan.root.principal")
     actions = root.get("actions")
     if isinstance(actions, (str, bytes, bytearray)) or not isinstance(
         actions, Sequence
@@ -1558,6 +2320,274 @@ def _validate_activation_plan_document(
     _reject_unsafe_strings(value, "activation_plan")
 
 
+def _validate_activation_checks(
+    value: object, checks: Sequence[str], config: Mapping[str, Any]
+) -> None:
+    if not isinstance(value, Mapping):
+        _fail("activation.checks must be an object")
+    if set(value) != _ACTIVATION_CHECK_FIELDS:
+        _fail(
+            "activation.checks must carry mode, autonomy, r3_first, "
+            "quality_matrix, verification_provider, hidden_suite, "
+            "render_preview, and verdict"
+        )
+    if value.get("mode") != "enforce":
+        _fail("activation.checks.mode must be enforce")
+    if value.get("autonomy") != "R3":
+        _fail("activation.checks.autonomy must be R3")
+    if value.get("r3_first") is not True:
+        _fail("activation.checks.r3_first must be true")
+    if list(value.get("quality_matrix", [])) != list(QUALITY_CHECKS):
+        _fail("activation.checks must preserve the quality matrix")
+    if value.get("verification_provider") != "base-ref":
+        _fail("activation.checks.verification_provider must be base-ref")
+    if value.get("hidden_suite") != "disabled":
+        _fail("activation.checks.hidden_suite must be disabled")
+    if value.get("render_preview") != "advisory":
+        _fail("activation.checks.render_preview must stay advisory")
+    if value.get("verdict") != VERDICT_CHECK:
+        _fail("activation.checks.verdict must be change-harness/verdict")
+    merge_queue = config.get("merge_queue")
+    if not isinstance(merge_queue, Mapping) or merge_queue.get("enabled") is not True:
+        _fail("activation readiness requires the merge queue")
+    _reject_unsafe_strings(value, "activation.checks")
+
+
+def _validate_readiness_document(
+    value: object,
+    activation: Mapping[str, Any],
+    checks: Sequence[str],
+) -> None:
+    if not isinstance(value, Mapping):
+        _fail("activation.readiness must be an object")
+    if value.get("schema") != READINESS_SCHEMA:
+        _fail(f"activation.readiness schema must be {READINESS_SCHEMA}")
+    if value.get("status") != "ready":
+        _fail("activation.readiness status must be 'ready'")
+    if value.get("ready") is not True:
+        _fail("activation.readiness must declare ready true")
+    if value.get("live_writes") is not False:
+        _fail("activation.readiness must declare live_writes false")
+    if value.get("repo") != activation.get("repo"):
+        _fail("activation.readiness repo must match the activation repo")
+
+    root = value.get("root")
+    if not isinstance(root, Mapping):
+        _fail("activation.readiness.root must be an object")
+    principal = root.get("principal")
+    if not isinstance(principal, str) or not principal:
+        _fail("activation.readiness.root.principal must be a string")
+    _placeholder_text(principal, "activation.readiness.root.principal")
+    activation_plan = activation.get("activation_plan")
+    if isinstance(activation_plan, Mapping):
+        plan_root = activation_plan.get("root")
+        if isinstance(plan_root, Mapping) and plan_root.get("principal") != principal:
+            _fail("activation.readiness root must match activation_plan.root")
+    if root.get("registry_signed") is not True:
+        _fail("activation.readiness.root must declare a signed registry")
+    if root.get("c0_root_only") is not True:
+        _fail("activation.readiness.root must declare C0 root-only")
+    if root.get("signature_key_id") in {
+        entry.get("key_id")
+        for entry in value.get("reviewers", [])
+        if isinstance(entry, Mapping)
+    }:
+        _fail(
+            "activation.readiness root signing key must be distinct from "
+            "reviewer keys"
+        )
+    digest = root.get("registry_digest")
+    if not isinstance(digest, str) or not re.fullmatch(
+        r"sha256:[0-9a-f]{64}", digest
+    ):
+        _fail(
+            "activation.readiness.root.registry_digest must be sha256:<64 hex>"
+        )
+
+    reviewers = value.get("reviewers")
+    if isinstance(reviewers, (str, bytes, bytearray)) or not isinstance(
+        reviewers, Sequence
+    ) or len(reviewers) != 3:
+        _fail("activation.readiness.reviewers must name exactly three seats")
+    seats: list[str] = []
+    principals: list[str] = []
+    key_ids: list[str] = []
+    for index, entry in enumerate(reviewers):
+        if not isinstance(entry, Mapping) or set(entry) != {
+            "seat",
+            "principal",
+            "key_id",
+        }:
+            _fail(
+                f"activation.readiness.reviewers[{index}] must carry seat, "
+                "principal, and key_id"
+            )
+        seat = _placeholder_text(
+            entry["seat"], f"activation.readiness.reviewers[{index}].seat"
+        )
+        reviewer_principal = _placeholder_text(
+            entry["principal"],
+            f"activation.readiness.reviewers[{index}].principal",
+        )
+        key_id = _placeholder_text(
+            entry["key_id"],
+            f"activation.readiness.reviewers[{index}].key_id",
+        )
+        seats.append(seat)
+        principals.append(reviewer_principal)
+        key_ids.append(key_id)
+    reviewer_entries = [
+        {
+            "seat": seats[index],
+            "principal": principals[index],
+            "key_id": key_ids[index],
+        }
+        for index in range(len(seats))
+    ]
+    for values, label in (
+        (seats, "seat"),
+        (principals, "principal"),
+        (key_ids, "key_id"),
+    ):
+        if len(set(values)) != len(values):
+            _fail(f"activation.readiness reviewer {label} values must be distinct")
+    if principal in principals:
+        _fail("activation.readiness root principal must not be a reviewer")
+    if isinstance(activation_plan, Mapping):
+        plan_reviewers = activation_plan.get("reviewers")
+        if isinstance(plan_reviewers, Sequence):
+            plan_entries = [
+                {
+                    "seat": entry.get("seat"),
+                    "principal": entry.get("principal"),
+                    "key_id": entry.get("key_id"),
+                }
+                for entry in plan_reviewers
+                if isinstance(entry, Mapping)
+            ]
+            if plan_entries != reviewer_entries:
+                _fail(
+                    "activation.readiness reviewers must match "
+                    "activation_plan.reviewers"
+                )
+
+    apps = value.get("apps")
+    if not isinstance(apps, Mapping) or set(apps) != set(APP_ROLES):
+        _fail("activation.readiness.apps must name adjudicator and merger")
+    identifiers: dict[str, dict[str, int | None]] = {}
+    for role in APP_ROLES:
+        entry = apps[role]
+        if not isinstance(entry, Mapping) or set(entry) != {
+            "app_id",
+            "installation_id",
+        }:
+            _fail(
+                f"activation.readiness.apps.{role} must carry app_id and "
+                "installation_id"
+            )
+        identifiers[role] = _app_id_entry(entry, f"activation.readiness.apps.{role}")
+    _complete_app_ids(identifiers)
+    activation_apps = activation.get("apps")
+    if isinstance(activation_apps, Mapping):
+        for role in APP_ROLES:
+            entry = activation_apps.get(role)
+            if not isinstance(entry, Mapping) or (
+                entry.get("app_id") != identifiers[role]["app_id"]
+                or entry.get("installation_id")
+                != identifiers[role]["installation_id"]
+            ):
+                _fail(
+                    "activation.readiness apps must match activation.apps"
+                )
+
+    if list(value.get("required_checks", [])) != list(checks):
+        _fail("activation.readiness required checks must match the activation")
+    if list(value.get("quality_matrix", [])) != list(QUALITY_CHECKS):
+        _fail("activation.readiness must preserve the quality matrix")
+    if value.get("base_ref") != BASE_REF_CHECK:
+        _fail("activation.readiness.base_ref must be base-ref")
+    if value.get("verdict") != VERDICT_CHECK:
+        _fail("activation.readiness.verdict must be change-harness/verdict")
+    if value.get("r3_first") is not True:
+        _fail("activation.readiness must declare R3-first")
+    auto_merge = value.get("auto_merge")
+    if not isinstance(auto_merge, Mapping):
+        _fail("activation.readiness.auto_merge must be an object")
+    if auto_merge.get("enabled") is not True:
+        _fail("activation.readiness.auto_merge must be enabled")
+    if auto_merge.get("merge_queue") is not True:
+        _fail("activation.readiness merge queue must be enabled")
+    if auto_merge.get("merger_app") != "merger":
+        _fail("activation.readiness auto-merge must use the merger App")
+
+    checks_value = value.get("checks")
+    if isinstance(checks_value, (str, bytes, bytearray)) or not isinstance(
+        checks_value, Sequence
+    ):
+        _fail("activation.readiness.checks must be a sequence")
+    check_ids = []
+    for index, entry in enumerate(checks_value):
+        if not isinstance(entry, Mapping):
+            _fail(f"activation.readiness.checks[{index}] must be an object")
+        if set(entry) != {"id", "status", "detail"}:
+            _fail(
+                f"activation.readiness.checks[{index}] must carry id, status, "
+                "and detail"
+            )
+        if entry.get("status") != "pass":
+            _fail("activation.readiness checks must all pass")
+        if not isinstance(entry.get("detail"), str) or not entry["detail"]:
+            _fail("activation.readiness check details must be strings")
+        check_ids.append(str(entry.get("id")))
+    if tuple(check_ids) != READINESS_CHECK_IDS:
+        _fail("activation.readiness must report every readiness check in order")
+    if value.get("blockers") != []:
+        _fail("activation.readiness must not carry blockers when ready")
+    activity = value.get("activity")
+    if isinstance(activity, (str, bytes, bytearray)) or not isinstance(
+        activity, Sequence
+    ) or not activity:
+        _fail("activation.readiness.activity must be a non-empty sequence")
+
+    actions = value.get("external_actions")
+    if isinstance(actions, (str, bytes, bytearray)) or not isinstance(
+        actions, Sequence
+    ):
+        _fail("activation.readiness.external_actions must be a sequence")
+    action_ids: list[str] = []
+    for index, entry in enumerate(actions):
+        if not isinstance(entry, Mapping):
+            _fail(
+                f"activation.readiness.external_actions[{index}] must be an "
+                "object"
+            )
+        if set(entry) != _EXTERNAL_ACTION_FIELDS:
+            _fail(
+                "activation.readiness external actions must carry id, action, "
+                "and evidence"
+            )
+        for field in ("id", "action", "evidence"):
+            _placeholder_text(
+                entry[field],
+                f"activation.readiness.external_actions[{index}].{field}",
+            )
+        action_ids.append(str(entry["id"]))
+    if tuple(action_ids) != EXTERNAL_ACTION_IDS:
+        _fail(
+            "activation.readiness must list the exact remaining external "
+            "actions in order"
+        )
+    _reject_unsafe_strings(value, "activation.readiness")
+
+
+def _validate_checklist(value: object, actions: Sequence[Mapping[str, str]]) -> None:
+    lines = _text_list(value, "activation.checklist")
+    expected = _checklist_lines(actions)
+    if lines != expected:
+        _fail("activation.checklist must match the readiness external actions")
+    _reject_unsafe_strings(lines, "activation.checklist")
+
+
 def validate_activation(activation: object) -> None:
     """Validate a PPTForge activation candidate; return ``None``."""
 
@@ -1618,8 +2648,17 @@ def validate_activation(activation: object) -> None:
     _validate_apps_document(apps)
     if not isinstance(config, Mapping):
         _fail("activation config must be an object")
+    _validate_activation_checks(activation["checks"], checks, config)
     _validate_activation_plan_document(
         activation["activation_plan"], apps, checks, config, repo
+    )
+    _validate_readiness_document(activation["readiness"], activation, checks)
+    readiness = activation["readiness"]
+    plan_readiness = activation["activation_plan"].get("readiness")
+    if plan_readiness != readiness:
+        _fail("activation_plan.readiness must match activation.readiness")
+    _validate_checklist(
+        activation["checklist"], readiness["external_actions"]
     )
     _reject_unsafe_strings(activation)
 
@@ -1983,6 +3022,29 @@ write = write_activation
 plan = preview_activation
 
 
+def human_checklist(activation: object) -> str:
+    """Render the exact remaining external actions and evidence as text."""
+
+    validate_activation(activation)
+    if not isinstance(activation, Mapping):
+        _fail("activation must be an object")
+    readiness = activation["readiness"]
+    lines = [
+        "PPTForge activation readiness checklist",
+        f"repo: {activation['repo']}",
+        "status: ready for the external root, App, and live steps below",
+        f"root registry signing key: {readiness['root']['signature_key_id']}",
+        f"root registry digest: {readiness['root']['registry_digest']}",
+        "external actions:",
+    ]
+    lines.extend(activation["checklist"])
+    return "\n".join(lines)
+
+
+render_checklist = human_checklist
+checklist = human_checklist
+
+
 def _human_preview(document: Mapping[str, Any]) -> str:
     lines = [
         "PPTForge activation candidate (dry run; nothing written)",
@@ -1994,6 +3056,8 @@ def _human_preview(document: Mapping[str, Any]) -> str:
             f"  {item['path']}  {item['digest']}  {item['bytes']} bytes"
         )
     lines.append(f"activation digest: {document.get('digest')}")
+    lines.append("readiness: ready; no live, root, key, workflow, or policy write")
+    lines.append("pass --checklist for the remaining external actions and evidence")
     lines.append("pass --write to write these consumer candidate files")
     return "\n".join(lines)
 
@@ -2044,13 +3108,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="replace existing non-empty candidate files (requires --write)",
     )
+    parser.add_argument(
+        "--checklist",
+        action="store_true",
+        help="print the human readiness checklist and exit without writing",
+    )
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args(argv)
     if args.force and not args.write:
         parser.error("--force requires --write")
+    if args.checklist and args.write:
+        parser.error("--checklist cannot be combined with --write")
 
     try:
         activation = build_activation(args.plan)
+        if args.checklist:
+            print(human_checklist(activation))
+            return 0
         if args.write:
             document = write_activation(
                 args.root, activation, confirm=True, force=args.force
@@ -2084,6 +3158,7 @@ __all__ = [
     "BASE_REF_CHECK",
     "BASE_REF_WORKFLOW",
     "CONFIG_FILE",
+    "EXTERNAL_ACTION_IDS",
     "LIVE_CONFIG_FILE",
     "LIVE_PROFILE_FILE",
     "PLAN_SCHEMA",
@@ -2091,15 +3166,21 @@ __all__ = [
     "PREVIEW_SCHEMA",
     "PROFILE_FILE",
     "QUALITY_CHECKS",
+    "READINESS_CHECK_IDS",
+    "READINESS_SCHEMA",
     "REQUIRED_CHECKS",
     "ROOT_PLAN_SCHEMA",
     "VERDICT_CHECK",
     "WRITE_SCHEMA",
     "build_activation",
+    "build_readiness",
+    "checklist",
+    "human_checklist",
     "main",
     "plan",
     "preview",
     "preview_activation",
+    "render_checklist",
     "validate_activation",
     "write",
     "write_activation",
