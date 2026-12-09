@@ -625,6 +625,7 @@ jobs:
               --pr "$PR_NUMBER" \
               --base "$SUBJECT_BASE" \
               --head "$SUBJECT_HEAD" \
+              --max-attestation-ttl-seconds 86400 \
               --required-seats "$REQUIRED_SEATS" \
               --public-key "$SEAT_REGISTRY_PUBLIC_KEY" \
               --agent-keys-dir "$ATTESTATION_KEYS_DIR" \
