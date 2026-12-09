@@ -3,7 +3,7 @@
 This tool copies placeholder templates only. It never generates, reads, or
 writes private key material, never creates a trust policy, and never produces a
 signed artifact. Those are root operations performed by the consumer's offline
-principal, as described in ``docs/operations/consumer-root.md``.
+principal, as described in ``docs/operations/start/consumer-root.md``.
 
 Two layouts are supported:
 

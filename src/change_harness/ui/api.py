@@ -205,7 +205,7 @@ def build_meta(context: UiContext | None = None) -> dict[str, Any]:
         "docs": {
             "readme": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/README.md",
             "install": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/install.md",
-            "consumer_root": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/consumer-root.md",
+            "consumer_root": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/consumer-root.md",
             "github_app_setup": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/github-app-setup.md",
         },
     }
@@ -1255,7 +1255,7 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
             "完成 root 签名与验证",
             "root 私钥只在离线 ceremony 中使用；UI 只读验证结果。",
             "root",
-            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/consumer-root.md",
+            docs="https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/start/consumer-root.md",
             local_present=policy_exists,
         ),
     ]
