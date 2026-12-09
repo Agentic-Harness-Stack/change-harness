@@ -28,9 +28,10 @@ contract table.
 The mixed runtime is intentional and bounded: Node owns the GitHub merge gate,
 PowerShell owns the offline key ceremony, Python owns everything else.
 `scripts/` is still a flat mix of `.py` / `.ps1` / `.mjs`; isolating the
-non-Python ceremony scripts into `scripts/ceremony/` is a later phase, because
-two of the `.mjs` files are inside `GATE_SCRIPT_FILES` and moving any pinned
-file needs a root `root/gates.lock` regeneration.
+non-Python ceremony scripts into `scripts/ceremony/` is a later phase. Most
+ceremony and adopter utilities are now explicitly unpinned in
+`GATE_UNPINNED_DEV`; moving a pinned entry still needs a `root/gates.lock`
+regeneration.
 
 ## Top-level directory contract
 
@@ -54,12 +55,12 @@ fall back to `default_risk: C0`.
 | `policies/` | Risk classification policy and trust inputs consumed by the gate. | JSON / Markdown | R2; pinned | Yes — policy JSON, parity corpus, and rego are in `GATE_SCRIPT_FILES` | `scripts/policy_parity.py` |
 | `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | R2; pinned live profile | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
 | `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal, never PR-editable | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
-| `scripts/` | Pinned CI, gate and root entrypoints; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Yes — trusted `.py` and `.mjs` entrypoints are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts are not | `python3 -P -m unittest discover -s tests` |
+| `scripts/` | Pinned CI, gate and root entrypoints, plus explicit dev/ops utilities; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission closure and gate entrypoints are in `GATE_SCRIPT_FILES`; dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
 | `services/` | Experimental single-tenant control-plane service: host adapters, webhook dispatch, optional FastAPI app, auth/credentials/tenant/service/audit modules, injected status clients; not a gate dependency; future multi-tenant remote UI. | Python / Docker / Markdown | C0; control-plane owner | Yes — all service files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_control_plane_*.py'` |
 | `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
 | `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: trusted/evidence closure is R2 and pinned; ordinary modules are R2 | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | `tests/` | PR-editable unit, contract, integration and workflow tests. Never the hidden oracle. | Python | R1; PR authors | No | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
-| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight, docs-integrity ratchet); nine are invoked by workflows. New production gate code belongs in `gate/` or `src/`. | Python / Markdown | R2; pinned | Yes — every tracked tool is in `GATE_SCRIPT_FILES` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json`; `python3 tools/check_docs_integrity.py --root .` |
+| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight, docs-integrity ratchet); workflow-invoked tools are pinned; the rest are explicit dev utilities. New production gate code belongs in `gate/` or `src/`. | Python / Markdown | R2; mixed pinned/dev | Partly — workflow-invoked tools are in `GATE_SCRIPT_FILES`; other tools are listed in `GATE_UNPINNED_DEV` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json`; `python3 tools/check_docs_integrity.py --root .` |
 | `upstream/` | Upstream pin, registry and conformance checker. | Python / JSON / YAML | R2 | No | `python3 upstream/upstream_check.py` |
 
 Top-level files are not directories but still carry authority:
