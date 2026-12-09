@@ -7,9 +7,11 @@
 
 **让 Agent 写出的变更落地，但不把钥匙交给 Agent。**
 
-Change Harness 是面向平台、DevEx 和安全团队的 GitHub App + CLI，可自托管或
-托管：证据在 PR 之外验证，一次性许可绑定将要落地的精确代码树，并留下可复验
-的回执。策略裁决，独立身份合并，root 留在人手里。
+Change Harness 是面向 Agent 变更的控制平面，执行点是合并门禁：证据在变更
+之外验证，一次性许可绑定将要落地的精确代码树，可复验的回执记录为什么。
+策略裁决，独立身份合并，root 留在人手里。
+
+它以各平台原生集成和 CLI 交付，支持 GitHub、GitLab、Gerrit，可自托管或托管。
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
@@ -70,8 +72,8 @@ flowchart LR
 
 ## 快速开始
 
-**目标态。** 需要 Python 3.12+，CLI 无运行时依赖。GitHub.com 是参考平台；
-GitLab 和 Gerrit 使用同一套准入模型。这是发布路径；当前实现状态见
+**目标态。** 需要 Python 3.12+，CLI 无运行时依赖。GitHub.com 是参考部署；
+GitLab 和 Gerrit 首日支持。这是发布路径；当前实现状态见
 [项目状态](docs/program-status.md)。
 
 **60 秒看它工作——无需凭证、无需 GitHub App：**
@@ -118,6 +120,9 @@ onboarding 会 scaffold `root/`、审计占位符并跑就绪检查；创建两�
 [接入指南](docs/operations/pilot.md)与
 [GitHub App 配置](docs/operations/github-app-setup.md)。
 
+GitLab 和 Gerrit 通过各自的平台适配器走同一流程；许可、账本和 root 模型完全
+一致。
+
 **解释一次策略裁决：**
 
 ```bash
@@ -153,8 +158,9 @@ Change Harness 不是 Agent 框架，不是测试运行器，也不替换你的�
 | 与作者无关的准入 | 是 | 是 | 是 | 部分 | **是** |
 | 人持有的 root / C0 | 否 | 否 | 否 | 否 | **是** |
 
-这些是底座，不是竞品。继续用你的 rulesets、merge queue、provenance 和策略
-引擎；Change Harness 把它们收束成一次准入决策：
+这些是底座，不是竞品。继续用你的 rulesets、merge queue、merge trains、
+submit requirements、provenance 和策略引擎；Change Harness 把它们收束成
+GitHub、GitLab、Gerrit 上同一次准入决策：
 
 > Rulesets 检查的是“某个 check 过了没有”。Change Harness 证明的是“将要落地
 > 的那棵树上，究竟测了什么、谁授权、为什么”。两者一起用。
@@ -218,11 +224,19 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 
 | 维度 | 目标态 |
 | --- | --- |
-| **Forge** | GitHub、GitLab、Gerrit |
+| **Forge** | GitHub、GitLab、Gerrit——首日 |
 | **自主等级** | R0–R3，含评审 quorum；C0 root 审批 |
-| **部署** | 自托管与托管 |
+| **部署** | 自托管与托管——首日 |
 | **界面** | CLI、API、远程控制台 |
 | **控制** | 每部署一个 root；C0 宪法；签名证据与账本 |
+
+### 平台支持
+
+| 平台 | 原生接入 |
+| --- | --- |
+| GitHub | App-owned required check + merger App |
+| GitLab | project integration + external status check（视版本可用） |
+| Gerrit | Checks API / submit requirement（能力探测） |
 
 > **最终态很简单：** Agent 全速前进，门禁保持确定性，root 留在人手里，
 > 每一次变更都能解释清楚。

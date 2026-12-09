@@ -7,10 +7,14 @@
 
 **Let agent-authored changes land. Don't hand agents the keys.**
 
-Change Harness is a GitHub App + CLI for platform, DevEx, and security teams —
-self-hosted or managed. It verifies evidence outside the PR, issues a single-use
-permit for the exact tree that will land, and records a replayable receipt.
-Policy decides. A separate identity merges. The root stays human.
+Change Harness is a change control plane for agent-written changes. Its
+enforcement point is the merge gate: evidence is verified outside the change,
+a single-use permit is bound to the exact tree that will land, and a replayable
+receipt records why. Policy decides. A separate identity merges. The root stays
+human.
+
+It ships as native forge integrations and a CLI for GitHub, GitLab, and
+Gerrit — self-hosted or managed.
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
@@ -77,8 +81,8 @@ attendance.
 ## Quickstart
 
 **Target state.** Requires Python 3.12+. The CLI has no runtime dependencies.
-GitHub.com is the reference forge; GitLab and Gerrit use the same admission
-model. This is the launch path; current implementation status is tracked in
+GitHub.com is the reference deployment; GitLab and Gerrit are supported from
+day one. This is the launch path; current implementation status is tracked in
 [program status](docs/program-status.md).
 
 **See it work in 60 seconds — no credentials, no GitHub App:**
@@ -128,6 +132,9 @@ merger) and the offline root ceremony remain explicit operator steps. See
 [the pilot guide](docs/operations/pilot.md) and
 [GitHub App setup](docs/operations/github-app-setup.md).
 
+GitLab and Gerrit use the same flow through their native adapters; the permit,
+ledger, and root model are identical.
+
 **Explain a policy decision:**
 
 ```bash
@@ -163,9 +170,9 @@ your forge. It is the **authorization and evidence layer** between them.
 | Author-agnostic admission | Yes | Yes | Yes | Partial | **Yes** |
 | Human-held root / C0 | No | No | No | No | **Yes** |
 
-These are substrate, not competitors. Use your rulesets, merge queue,
-provenance, and policy engine. Change Harness binds them into one admission
-decision:
+These are substrate, not competitors. Use your rulesets, merge queue, merge
+trains, submit requirements, provenance, and policy engine. Change Harness binds
+them into one admission decision across GitHub, GitLab, and Gerrit:
 
 > Rulesets check whether a check passed. Change Harness proves what was tested
 > on the exact tree that lands, who authorized it, and why. Use both.
@@ -236,11 +243,19 @@ Current implementation status and open findings are tracked in
 
 | Dimension | Target state |
 | --- | --- |
-| **Forge** | GitHub, GitLab, Gerrit |
+| **Forge** | GitHub, GitLab, Gerrit — day one |
 | **Autonomy** | R0–R3 with reviewer quorum; C0 root approval |
-| **Deployment** | Self-hosted and managed |
+| **Deployment** | Self-hosted and managed — day one |
 | **Interfaces** | CLI, API, remote console |
 | **Control** | Root per deployment; C0 constitution; signed evidence and ledger |
+
+### Forge support
+
+| Forge | Native surface |
+| --- | --- |
+| GitHub | App-owned required check + merger App |
+| GitLab | project integration + external status check (where available) |
+| Gerrit | Checks API / submit requirement (capability-probed) |
 
 > **The destination is simple:** agents move fast, the gate stays deterministic,
 > the root stays human, and every change can explain itself.
