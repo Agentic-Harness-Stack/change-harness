@@ -55,7 +55,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from change_harness.root import root_establishment as re_est  # noqa: E402
-from change_harness import verify as verify_mod  # noqa: E402
+from change_harness.verification import verify as verify_mod  # noqa: E402
 
 from helpers import (  # noqa: E402
     FP_OLD,
@@ -1047,7 +1047,7 @@ class ForgedEvidenceTests(unittest.TestCase):
 
     def test_no_entry_point_takes_history(self) -> None:
         import inspect
-        from change_harness import verify as verify_mod
+        from change_harness.verification import verify as verify_mod
 
         for fn in (re_est.classify, re_est.classify_for_actor,
                    re_est.never_held_verdict, verify_mod._never_held_admission):

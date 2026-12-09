@@ -8,7 +8,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from change_harness import cli, hidden_evidence, protection, registry
+from change_harness import cli, protection
+from change_harness.verification import hidden_evidence
+from change_harness.custody import registry
 from change_harness.review import r3, r3_seats
 
 CONFIG = '''\

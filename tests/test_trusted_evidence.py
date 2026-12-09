@@ -31,7 +31,7 @@ from helpers import (  # noqa: E402
 
 import permit_issue
 import trusted_evidence
-from change_harness.attestation import (
+from change_harness.verification.attestation import (
     APPROVE,
     Attestation,
     QuorumPolicy,
@@ -40,7 +40,7 @@ from change_harness.attestation import (
 )
 from change_harness.policy import load_policy
 from change_harness.evidence.test_manifest import manifest_digest
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 from trusted_evidence import (
     ADMISSION_SCHEMA,
     DEFAULT_ADMISSION_PROFILE,

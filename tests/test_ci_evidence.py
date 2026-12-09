@@ -14,7 +14,7 @@ SRC = REPO_ROOT / "src"
 
 sys.path.insert(0, str(SRC))
 
-from change_harness.verify import verify_documents  # noqa: E402
+from change_harness.verification.verify import verify_documents  # noqa: E402
 
 MINIMAL_POLICY = {
     "schema": "change-harness/policy/v0.1",

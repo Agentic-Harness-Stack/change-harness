@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from change_harness.policy import classify, load_policy
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 # One implementation of the summary parser. The gate and the evidence builder
 # used to carry byte-identical copies of ``parse_tests``; the copies drifted

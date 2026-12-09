@@ -6,8 +6,8 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness.permit import build_permit
-from change_harness.verify import digest
+from change_harness.verification.permit import build_permit
+from change_harness.verification.verify import digest
 # `python -m unittest tests.test_<name>` loads this module as part of the
 # `tests` package, where `tests/` is not on sys.path. This bounded
 # bootstrap lets the shared `helpers` module resolve in BOTH discovery

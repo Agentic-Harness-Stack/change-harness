@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "root_registry.py"
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from change_harness.registry import load_seat_registry  # noqa: E402
+from change_harness.custody.registry import load_seat_registry  # noqa: E402
 from root_registry import (  # noqa: E402
     BINDING_FIELDS,
     DEFAULT_EPOCH,

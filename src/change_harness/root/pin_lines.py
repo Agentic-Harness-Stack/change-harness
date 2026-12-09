@@ -35,7 +35,7 @@ This module holds the parts that read no git and no network:
 
 The git-reading parts (is ``from`` what is currently pinned, was the move
 actually applied) are the caller's, for the same reason ADR 0033's R1/R5 live
-in :mod:`change_harness.verify`: a module that cannot read history cannot be
+in :mod:`change_harness.verification.verify`: a module that cannot read history cannot be
 talked into admitting from it.
 
 **AUDITED_PIN_LINES is the single source.** Like

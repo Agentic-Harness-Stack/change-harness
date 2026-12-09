@@ -7,7 +7,7 @@ Design constraints, taken from the repository's own decisions:
 * ADR 0012 / ``docs/design/history/signature-choice.md``: the signature stack is
   cosign over the canonical bytes of the document. This module performs no
   cryptography itself; signing and verification are injected ports, exactly like
-  :mod:`change_harness.registry`. The private key is handled by cosign on the
+  :mod:`change_harness.custody.registry`. The private key is handled by cosign on the
   offline machine and is never read, copied, or logged here.
 * The verdict is three-valued and never ambiguous: ``ok`` means the signature
   verified *and* the signed bytes still match the file on disk, ``mismatch``

@@ -5,7 +5,7 @@
 > | Path | Implementation | Where the record lives | Single-use across runners? |
 > |---|---|---|---|
 > | **Merge gate** (`gate/github/merge_pr.mjs`) | Append to `ledger/events.jsonl` on a `ledger` branch via the Contents API, with `sha` compare-and-swap and a 5-attempt retry | GitHub branch — **shared by every runner** | **Yes** — a `CONSUMED` event for a `permit_id` causes `refuse("permit was already consumed")` |
-> | **Manual CLI** (`src/change_harness/ledger.py` → `LocalLedger`) | Local files under a `root` directory you choose | Local filesystem — **one host only** | **No** — another host or temp directory has no visibility |
+> | **Manual CLI** (`src/change_harness/verification/ledger.py` → `LocalLedger`) | Local files under a `root` directory you choose | Local filesystem — **one host only** | **No** — another host or temp directory has no visibility |
 >
 > If you admit changes through the merge gate, the permit replay defence holds.
 > If you admit changes by running the CLI on your own machine — or across

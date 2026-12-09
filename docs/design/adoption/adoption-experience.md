@@ -221,7 +221,7 @@ Tier 0 只演示裁决链，不产生任何真实授权。
 ### 4.3 场景脚本
 
 1. 在临时目录 `git init`，写一个最小 Python 项目、一个 R0 docs 文件、一个
-   C0 路径（例如 `src/change_harness/permit.py` 的同名占位文件）、一个
+   C0 路径（例如 `src/change_harness/verification/permit.py` 的同名占位文件）、一个
    verification profile、一个 policy overlay。
 2. 提交 base。
 3. 场景 A：修改 docs 文件；运行 profile；生成 evidence；issue permit；
@@ -238,7 +238,7 @@ Change Harness demo (local, no network)
 ────────────────────────────────────────────────────────────────────
 [1/4] docs/guide.md              R0   verify PASS   permit issued
                                        consumed once   merge (local)   receipt PASS
-[2/4] src/change_harness/permit.py C0 REFUSED: root approval required
+[2/4] src/change_harness/verification/permit.py C0 REFUSED: root approval required
 [3/4] tampered evidence bundle        FAIL: digest mismatch + signature failure
 [4/4] permit replay                  REFUSED: already consumed
 ────────────────────────────────────────────────────────────────────
@@ -823,7 +823,7 @@ GitHub adapter 实现它；测试用 fake HTTP server；离线用 `NullOnboardin
 | `scripts/doctor.py` | 本地/远程就绪检查 |
 | `src/change_harness/root/root_sign.py` | root 签名/验证 |
 | `examples/offline-receipt/make_demo.py` | Tier 0 的生成器，移入 `demo.py` |
-| `src/change_harness/verify.py` / `permit.py` / `ledger.py` | Tier 0 的真实裁决链 |
+| `src/change_harness/verification/verify.py` / `permit.py` / `ledger.py` | Tier 0 的真实裁决链 |
 
 ### 8.4 退出码与错误
 

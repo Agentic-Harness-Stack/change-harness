@@ -48,9 +48,9 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from change_harness.root import establishment_records as records_mod  # noqa: E402
-from change_harness import ledger as ledger_mod  # noqa: E402
+from change_harness.verification import ledger as ledger_mod  # noqa: E402
 from change_harness.root import root_establishment as re_est  # noqa: E402
-from change_harness import verify as verify_mod  # noqa: E402
+from change_harness.verification import verify as verify_mod  # noqa: E402
 
 from helpers import (  # noqa: E402
     _KEYS,

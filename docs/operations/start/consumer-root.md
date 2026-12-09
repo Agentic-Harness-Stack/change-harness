@@ -406,7 +406,7 @@ Copy the reported `gate_scripts`, `gate_workflows`, `verifier_digest`, and schem
 digests into `root/gates.lock`, together with your evidence and permit public key
 digests. It fails until every value matches; that failure is the check working.
 
-`verifier_digest` pins `src/change_harness/verify.py` in the tree the gate runs from.
+`verifier_digest` pins `src/change_harness/verification/verify.py` in the tree the gate runs from.
 On the lightweight path the gate runs from the reusable workflow's `.change-harness/`
 checkout, not from your repository, so this pin is the harness's, not yours: take it
 from the pinned reusable workflow rather than computing it against your own tree.
@@ -519,7 +519,7 @@ from *your* checkout so their digests can be bound into every permit.
 - [ ] `python3 scripts/check_trust_policy.py --root-dir . ...` exits 0. On a
   **self-hosted** deployment (a tree carrying `root/self-hosted.json`) that includes
   the code pins: `GATE_SCRIPT_FILES`, `spec/admission/schemas/*` and
-  `src/change_harness/verify.py` are resolved under `--root-dir`. On an ordinary
+  `src/change_harness/verification/verify.py` are resolved under `--root-dir`. On an ordinary
   consumer tree the output carries `"code_pins_checked": false` and only the identity
   checks run (see step 7) - read it as "my keys and fingerprint agree", not as
   "gate code verified" (one more reason to read

@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from change_harness.signature import CosignVerifier, public_key_digest
+from change_harness.verification.signature import CosignVerifier, public_key_digest
 
 
 def main() -> int:

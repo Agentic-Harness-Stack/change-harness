@@ -14,7 +14,7 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
 
 import ledger_record  # noqa: E402
-from change_harness.ledger import check_ledger_text  # noqa: E402
+from change_harness.verification.ledger import check_ledger_text  # noqa: E402
 
 MERGE = "1" * 40
 TREE = "2" * 40

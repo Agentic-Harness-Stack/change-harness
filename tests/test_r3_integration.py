@@ -10,7 +10,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from change_harness import hidden_evidence, hidden_tests, protection, registry
+from change_harness import protection
+from change_harness.verification import hidden_evidence, hidden_tests
+from change_harness.custody import registry
 from change_harness.review import r3, r3_seats
 
 SEATS = ["primary_reviewer", "adversarial_reviewer", "contracts_reviewer"]

@@ -354,7 +354,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
         return f'"{sys.executable}" "{script}"'
 
     def test_runtime_producer_output_validates(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -370,7 +370,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
             )
 
     def test_junit_detail_object_validates(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -391,7 +391,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
             assert_valid("runtime-evidence.schema.json", result)
 
     def test_merge_authorization_flag_is_rejected(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -402,7 +402,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
         assert_invalid("runtime-evidence.schema.json", result)
 
     def test_missing_duration_is_rejected(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -413,7 +413,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
         assert_invalid("runtime-evidence.schema.json", result)
 
     def test_empty_junit_error_is_rejected(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

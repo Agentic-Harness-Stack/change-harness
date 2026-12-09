@@ -7,7 +7,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness.verify import (
+from change_harness.verification.verify import (
     digest,
     load_live_bindings,
     load_live_bindings_lightweight,

@@ -13,8 +13,8 @@ import unittest
 from datetime import UTC, datetime
 from typing import Any
 
-from change_harness.permit import build_permit
-from change_harness.verify import digest, verify_documents
+from change_harness.verification.permit import build_permit
+from change_harness.verification.verify import digest, verify_documents
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 REPO = "Agentic-Harness-Stack/change-harness"

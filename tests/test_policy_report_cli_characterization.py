@@ -37,7 +37,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from change_harness.policy import PolicyError, classify, load_policy
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 _REPO = Path(__file__).resolve().parents[1]
 _FILES_SCRIPT = _REPO / "scripts" / "policy_report.py"

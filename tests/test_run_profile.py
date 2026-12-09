@@ -439,7 +439,7 @@ class VerifyProfilePlaceholderTests(unittest.TestCase):
 
     def test_run_profile_refuses_placeholder_and_names_the_file(self) -> None:
         from change_harness.verification import load_profile
-        from change_harness.verify_profile import run_profile as run_verify_profile
+        from change_harness.verification.verify_profile import run_profile as run_verify_profile
 
         with self.assertRaises(ValueError) as caught:
             run_verify_profile(
@@ -485,7 +485,7 @@ class PlaceholderDetectionContractTests(unittest.TestCase):
     """The marker every generator writes must be the one the guards know."""
 
     def test_generator_prefixes_are_all_guarded(self) -> None:
-        from change_harness import runtime
+        from change_harness.verification import runtime
 
         for prefix in ("REPLACE_WITH_",):
             self.assertTrue(

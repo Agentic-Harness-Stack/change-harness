@@ -12,7 +12,7 @@ from pathlib import Path
 
 from change_harness.cli import main
 from change_harness.policy import load_policy
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 # `python -m unittest tests.test_<name>` loads this module as part of the
 # `tests` package, where `tests/` is not on sys.path. This bounded

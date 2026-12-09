@@ -57,7 +57,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from change_harness.attestation import VERDICTS, Attestation
+from change_harness.verification.attestation import VERDICTS, Attestation
 from change_harness.evidence.dsse import (
     PAYLOAD_TYPE,
     create_envelope,

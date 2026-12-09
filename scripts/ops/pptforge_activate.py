@@ -53,7 +53,7 @@ if str(_SOURCE) not in sys.path:
     sys.path.insert(0, str(_SOURCE))
 
 from change_harness import consumer_config, verification  # noqa: E402
-from change_harness import registry as seat_registry  # noqa: E402
+from change_harness.custody import registry as seat_registry  # noqa: E402
 from change_harness.review.r3_provision import (  # noqa: E402
     build_verification_provider,
     validate_verification_provider,

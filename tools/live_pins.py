@@ -61,12 +61,12 @@ PINS: dict[str, tuple[str, ...]] = {
     "gate_workflows_digest": gate.GATE_WORKFLOW_FILES,
 }
 
-# Single-file digests. `verifier_digest` pins src/change_harness/verify.py, which an
+# Single-file digests. `verifier_digest` pins the canonical verifier, which an
 # ordinary change may well edit - and while this list did not name it, the preflight
 # reported OK on a tree the gate rejected. A preflight blind to a pin it could have
 # computed is worse than one that is merely silent about it.
 FILE_PINS: dict[str, str] = {
-    "verifier_digest": "src/change_harness/verify.py",
+    "verifier_digest": "src/change_harness/verification/verify.py",
 }
 
 # Pins derived from key material. A change to this repository cannot legitimately move

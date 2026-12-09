@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from change_harness.cli import main
-from change_harness.runtime import _clean_env, run_runtime
+from change_harness.verification.runtime import _clean_env, run_runtime
 
 PROVIDER_ENV_NAMES = (
     "GITHUB_ENV",

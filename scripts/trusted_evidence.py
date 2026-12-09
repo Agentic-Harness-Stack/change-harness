@@ -15,9 +15,9 @@ from dataclasses import fields
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness.admission import AdmissionRequest, admit_with_policy
-from change_harness.attestation import Attestation, QuorumPolicy, SeatRegistry
-from change_harness.registry import SeatRegistryError, load_seat_registry
+from change_harness.verification.admission import AdmissionRequest, admit_with_policy
+from change_harness.verification.attestation import Attestation, QuorumPolicy, SeatRegistry
+from change_harness.custody.registry import SeatRegistryError, load_seat_registry
 from change_harness.policy.roles import Reviewer
 from change_harness.evidence.test_manifest import (
     TestManifest,
@@ -27,12 +27,12 @@ from change_harness.evidence.test_manifest import (
 )
 from change_harness.policy import classify, load_policy
 from change_harness.verification import VerificationProfile, load_profile, plan
-from change_harness.verification_report import (
+from change_harness.verification.verification_report import (
     load_report,
     validate_report,
     verify_report_signature,
 )
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 ADMISSION_SCHEMA = "change-harness/admission-shadow/v0.1"
 ADMISSION_INPUTS_SCHEMA = "change-harness/admission-inputs/v0.1"
@@ -1135,7 +1135,7 @@ def verify_signed_registry(
         return [
             "signed seat registry requires " + ", ".join(missing)
         ]
-    from change_harness.signature import CosignVerifier
+    from change_harness.verification.signature import CosignVerifier
 
     result = CosignVerifier(
         Path(str(public_key_path)), cosign, public_key_digest

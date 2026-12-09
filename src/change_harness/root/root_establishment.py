@@ -208,7 +208,7 @@ ROOT_NEVER_HELD_KIND = ROOT_NEVER_HELD
 #: and the post-adoption ledger is a walk. `classify` has none of those, and
 #: `classify_for_actor` has only the owner gate. So this kind is absent from
 #: ADMITTED, and the only code that can admit it is
-#: `change_harness.verify._attested_admission`, which reads all seven.
+#: `change_harness.verification.verify._attested_admission`, which reads all seven.
 ROOT_ESTABLISHMENT_ATTESTED = "root-establishment-attested"
 
 #: The value `root/recovery.json` carries as ``kind`` for this path.
@@ -348,10 +348,10 @@ OWNER_NOT_ESTABLISHED = "not-owner"
 
 
 class _NeverHeldSeal:
-    """Proof that the git walk in :mod:`change_harness.verify` concluded.
+    """Proof that the git walk in :mod:`change_harness.verification.verify` concluded.
 
     There is exactly one way to obtain one: :func:`_issue_never_held_seal`, and
-    it takes ``_WALKED_HISTORY`` - a token only :mod:`change_harness.verify`
+    it takes ``_WALKED_HISTORY`` - a token only :mod:`change_harness.verification.verify`
     holds (it fetches it through :func:`walk_authority_token`). The class has no
     importable name and no constructor field, so code outside this module and
     ``verify`` can neither make one nor pass one.
@@ -419,7 +419,7 @@ def _issue_never_held_seal(token: object, introduction: object) -> _NeverHeldSea
     """The one way to mint a :class:`_NeverHeldSeal`.
 
     ``token`` must be :data:`_WALKED_HISTORY`, and ``introduction`` must be a
-    full commit sha (the value :func:`change_harness.verify._walk_never_held`
+    full commit sha (the value :func:`change_harness.verification.verify._walk_never_held`
     produces when it concludes). Everything else raises ``ValueError`` - the
     refusal is part of the construction, so a caller who guesses wrong has a
     type that cannot be created rather than a method they must be trusted not
@@ -451,7 +451,7 @@ def _never_held_admission(seal: object, **kwargs: Any) -> "EstablishmentVerdict"
     admission flag is set by this function alone - it is never a constructor
     argument.
 
-    Called only by :func:`change_harness.verify._never_held_admission`, which is
+    Called only by :func:`change_harness.verification.verify._never_held_admission`, which is
     the code that ran the walk and holds the needed token. The function is
     public-shaped because a module-private name is not a boundary in Python; the
     boundary is the seal's type, which is not importable.
@@ -554,7 +554,7 @@ def classify_for_actor(
     keyword argument would be an untrusted string its own self-report vouches
     for, so this entry point does not take one: a change that declares
     ``root-never-held`` is named here and never admitted, and the admission is
-    decided by :func:`change_harness.verify._never_held_admission`, the only
+    decided by :func:`change_harness.verification.verify._never_held_admission`, the only
     caller that both walks the history and does the check.
     """
 
@@ -1274,7 +1274,7 @@ def classify(
     record names the base anchor, the incoming seal is verified by the incoming
     key. What this function does **not** do is read git, so it cannot settle
     G1-G3. It names the shape (``ROOT_NEVER_HELD``) and stops; the walk that
-    decides the admission lives in :func:`change_harness.verify.
+    decides the admission lives in :func:`change_harness.verification.verify.
     _establishment_verdict`, which calls this classifier and then judges the
     history it walked. A caller that cannot walk history gets a name, never an
     admission.
@@ -1653,7 +1653,7 @@ def _attested_verdict(
     ``known_use`` pointer is present in the shape R2 compares. R1's
     one-installation bound, R2's digest measurement, R3's record, R4's reviewed
     digest, R5's ledger walk, R6's stray signatures and R7's authority are all
-    decided in :func:`change_harness.verify._attested_admission`.
+    decided in :func:`change_harness.verification.verify._attested_admission`.
 
     Nothing here admits. The returned verdict is named
     ``ROOT_ESTABLISHMENT_ATTESTED`` and is absent from ``ADMITTED`` by
@@ -1711,7 +1711,7 @@ def _never_held_verdict(
     no staged recovery signature, a surrender record naming the base anchor, an
     incoming policy that names the trustees and is sealed by the incoming key.
     It does **not** read history and does not decide G1-G3 - that is
-    :func:`change_harness.verify._establishment_verdict`'s job, and nothing
+    :func:`change_harness.verification.verify._establishment_verdict`'s job, and nothing
     here may be mistaken for it. A change that passes here is *named*
     ``ROOT_NEVER_HELD`` but never admitted; the caller sees the name and the
     fact that it proves nothing on its own.

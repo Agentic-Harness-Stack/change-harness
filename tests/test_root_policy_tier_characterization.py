@@ -23,7 +23,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness import root_policy
+from change_harness.custody import root_policy
 from change_harness.policy import classify
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-from ..attestation import Attestation, QuorumPolicy
+from ..verification.attestation import Attestation, QuorumPolicy
 
 SCHEMA = "change-harness/review-policy/v0.1"
 DIMENSIONS = (

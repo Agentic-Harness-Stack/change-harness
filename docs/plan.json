@@ -39,7 +39,7 @@
       "status": "done",
       "depends_on": ["D0"],
       "exit": ["head/tree/digest bindings checked", "negative tests pass"],
-      "evidence": ["src/change_harness/verify.py", "tests/test_verify.py", "PR #2"]
+      "evidence": ["src/change_harness/verification/verify.py", "tests/test_verify.py", "PR #2"]
     },
     {
       "id": "L0",
@@ -47,7 +47,7 @@
       "status": "done",
       "depends_on": ["D0"],
       "exit": ["atomic consume", "replay rejected", "concurrency test passes"],
-      "evidence": ["src/change_harness/ledger.py", "tests/test_ledger.py", "PR #6"]
+      "evidence": ["src/change_harness/verification/ledger.py", "tests/test_ledger.py", "PR #6"]
     },
     {
       "id": "C0",
@@ -69,7 +69,7 @@
         "tests pass"
       ],
       "evidence": [
-        "src/change_harness/ledger.py",
+        "src/change_harness/verification/ledger.py",
         "src/change_harness/report.py",
         "src/change_harness/cli.py",
         "tests/test_ledger.py",
@@ -124,7 +124,7 @@
       "evidence": [
         "docs/design/history/signature-choice.md",
         "docs/design/history/a1-evidence.md",
-        "src/change_harness/signature.py",
+        "src/change_harness/verification/signature.py",
         "ch verify --signature-bundle end-to-end success"
       ]
     },
@@ -135,7 +135,7 @@
       "depends_on": ["G2", "T0"],
       "exit": ["issue permit", "sign permit", "single-use binding", "negative tests"],
       "evidence": [
-        "src/change_harness/permit.py",
+        "src/change_harness/verification/permit.py",
         "scripts/permit_issue.py",
         "scripts/permit_sign.py",
         "scripts/permit_verify.py",

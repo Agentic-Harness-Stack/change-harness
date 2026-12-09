@@ -69,7 +69,7 @@ class NoRuntimeAssertsTests(unittest.TestCase):
         # also guards the later typing.cast refinement of the same function.
         completed = run_python(
             "from types import SimpleNamespace\n"
-            "from change_harness import admission as a\n"
+            "from change_harness.verification import admission as a\n"
             "req = SimpleNamespace(risk='R1')\n"
             "res, failures = a._run_quorum(\n"
             "    req, None, (), None, None, None, '2026-01-01')\n"

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from change_harness import registry
+from change_harness.custody import registry
 from change_harness.root import grants
 from change_harness.review import review_policy
 from change_harness.review.r3_seats import (

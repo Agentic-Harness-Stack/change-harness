@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from change_harness import consumer_config, registry, verification
+from change_harness import consumer_config, verification
+from change_harness.custody import registry
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "scripts" / "ops" / "pptforge_activate.py"

@@ -31,7 +31,7 @@ for _entry in (str(_HERE), str(_REPO / "src"), str(_REPO / "scripts")):
 
 import node_keys  # noqa: E402
 import root_registry  # noqa: E402
-from change_harness import registry as registry_mod  # noqa: E402
+from change_harness.custody import registry as registry_mod  # noqa: E402
 
 
 class SignRegistryError(RuntimeError):

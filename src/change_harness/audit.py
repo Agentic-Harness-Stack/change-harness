@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .policy import PolicyError, classify, evaluate_git, load_policy
-from .verification import load_profile, plan as plan_verification
-from .verify import digest, verify_documents
+from .verification.verification import load_profile, plan as plan_verification
+from .verification.verify import digest, verify_documents
 
 WHY_SCHEMA = "change-harness/why/v0.1"
 OBSERVE_SCHEMA = "change-harness/observe/v0.1"

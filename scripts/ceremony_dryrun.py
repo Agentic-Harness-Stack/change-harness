@@ -33,8 +33,8 @@ for entry in (str(_HERE), str(_REPO_SRC)):
 
 import check_admission_inputs as inputs  # noqa: E402
 import root_registry  # noqa: E402
-from change_harness import registry as registry_mod  # noqa: E402
-from change_harness.attestation import Attestation  # noqa: E402
+from change_harness.custody import registry as registry_mod  # noqa: E402
+from change_harness.verification.attestation import Attestation  # noqa: E402
 
 REPO = "owner/repo"
 CHANGE = "7"

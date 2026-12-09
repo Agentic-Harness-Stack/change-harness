@@ -7,7 +7,7 @@ still reviews and signs the registry and grant outside this module.
 The builders fail closed: unknown fields, ambiguous duplicates, placeholders,
 secret-looking values, unsafe paths, and malformed timestamps are errors rather
 than warnings.  Successful output remains loadable by the existing readers in
-:mod:`change_harness.review.review_policy`, :mod:`change_harness.registry`, and
+:mod:`change_harness.review.review_policy`, :mod:`change_harness.custody.registry`, and
 :mod:`change_harness.root.grants`.
 """
 

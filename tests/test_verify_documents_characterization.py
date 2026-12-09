@@ -22,7 +22,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness.verify import (
+from change_harness.verification.verify import (
     C0_APPROVAL_ERROR,
     _LEGACY_AUTHORITY_SET_HASH,
     _admission_gate_authority,

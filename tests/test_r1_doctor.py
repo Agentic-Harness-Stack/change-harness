@@ -22,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "r1_doctor.py"
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from change_harness import registry as seat_registry  # noqa: E402
+from change_harness.custody import registry as seat_registry  # noqa: E402
 
 PUBLIC_KEY_A = """-----BEGIN PUBLIC KEY-----
 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESldSi/08p2KiXOvKL98SrXU2Qrwf

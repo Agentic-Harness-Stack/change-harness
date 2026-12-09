@@ -4,13 +4,13 @@ import unittest
 from dataclasses import FrozenInstanceError, replace
 from datetime import UTC, datetime
 
-from change_harness.admission import (
+from change_harness.verification.admission import (
     AdmissionDecision,
     AdmissionRequest,
     admit,
     admit_with_policy,
 )
-from change_harness.attestation import (
+from change_harness.verification.attestation import (
     APPROVE,
     REASON_DUPLICATE_PRINCIPAL,
     Attestation,
@@ -20,7 +20,7 @@ from change_harness.attestation import (
 )
 from change_harness.policy.roles import Reviewer
 from change_harness.verification import Phase, VerificationProfile
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 BASE = "a" * 40
 HEAD = "b" * 40

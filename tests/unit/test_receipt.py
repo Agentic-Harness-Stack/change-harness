@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness import receipt as receipt_module
+from change_harness.verification import receipt as receipt_module
 
 A = "a" * 40
 B = "b" * 40

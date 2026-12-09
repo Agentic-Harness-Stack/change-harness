@@ -110,7 +110,7 @@ constraints:
     require_distinct_vendor: true
     require_distinct_model_family: true
     require_distinct_framework: true
-    # NOTE: the implementing field in src/change_harness/attestation.py is
+    # NOTE: the implementing field in src/change_harness/verification/attestation.py is
     # named `require_distinct_context`. This key was previously spelled with
     # "isolated" instead of "distinct", which no code reads. Names now agree.
     require_distinct_context: true

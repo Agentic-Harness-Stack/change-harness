@@ -34,14 +34,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
-from .. import (
-    consumer_config,
-    hidden_evidence,
-    hidden_tests,
-    protection,
-    registry,
-)
+from .. import consumer_config, protection
+from ..custody import registry
 from ..root import grants
+from ..verification import hidden_evidence, hidden_tests
 from . import review_policy
 
 SCHEMA = "change-harness/r3-readiness/v0.1"

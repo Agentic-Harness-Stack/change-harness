@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from change_harness.policy import PolicyError, classify, load_policy
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_POLICY = REPO_ROOT / "policies" / "change-harness.policy.json"

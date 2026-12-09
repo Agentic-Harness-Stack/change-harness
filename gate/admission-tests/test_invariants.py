@@ -13,7 +13,7 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness.permit import build_permit
+from change_harness.verification.permit import build_permit
 from change_harness.policy import classify, load_policy
 from change_harness.verification import (
     Phase,
@@ -22,7 +22,7 @@ from change_harness.verification import (
     evaluate,
     plan,
 )
-from change_harness.verify import verify_documents
+from change_harness.verification.verify import verify_documents
 
 def _repository_root(start: Path) -> Path:
     for parent in (start, *start.parents):

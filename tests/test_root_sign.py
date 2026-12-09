@@ -17,7 +17,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from change_harness import cli, root_sign
+from change_harness import cli
+from change_harness.root import root_sign
 
 DOCUMENT = {"schema": "change-harness/trust-policy/v0.1", "root": "root:alice"}
 

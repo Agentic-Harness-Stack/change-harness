@@ -2,7 +2,7 @@
 
 `profiles/*.json` map verification cadences and risk classes to named phases
 (commands, timeouts, optional JUnit paths). They are consumed by
-`src/change_harness/verification.py` and `scripts/verification_report.py`; they
+`src/change_harness/verification/verification.py` and `scripts/verification_report.py`; they
 do not classify file paths.
 
 | File | Meaning |

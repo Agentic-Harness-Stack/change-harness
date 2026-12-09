@@ -40,7 +40,7 @@ if str(SRC) not in sys.path:
 
 from change_harness import cli  # noqa: E402
 from change_harness import repo_root  # noqa: E402
-from change_harness import root_policy  # noqa: E402
+from change_harness.custody import root_policy  # noqa: E402
 
 
 def make_module_repo(root: Path) -> Path:

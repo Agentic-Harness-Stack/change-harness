@@ -62,7 +62,7 @@ from .trust_policy import (
     coerce_trust_policy_source,
     load_trust_policy,
 )
-from .verify import canonical_bytes, digest
+from .verification.verify import canonical_bytes, digest
 
 PUBLISHER_SCHEMA = "change-harness/publisher-verification/v0.1"
 PERMIT_SCHEMA = "change-harness/merge-permit/v0.1"

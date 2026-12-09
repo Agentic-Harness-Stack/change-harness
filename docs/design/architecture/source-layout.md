@@ -77,14 +77,17 @@ root `__init__`):
 | `ui` | existing `ui/{__init__,api,server,workspace}.py` + assets |
 
 Implementation note (2026-12-09): the `hosts`, `evidence`, `review`,
-`policy`, and `root` slices have landed as packages. `policy` contains
-`identity`, `policy`, and `roles`; `root` contains `root_sign`,
-`root_establishment`, `establishment_records`, `grants`, `pin`, and
-`pin_lines`. Historical flat module paths remain re-exporting compatibility
-shims. `root_custody`, `root_policy`, `root_approval`, and
-`root_approval_upload` were intentionally not moved: custody and verification
-keep their existing modules until their decomposition ADR. The table above
-remains the candidate direction, not a claim that every row is complete.
+`policy`, `root`, `verification`, and `custody` slices have landed as packages.
+`policy` contains `identity`, `policy`, and `roles`; `root` contains
+`root_sign`, `root_establishment`, `establishment_records`, `grants`, `pin`,
+and `pin_lines`; `verification` contains `verify`, `verification`,
+`verify_profile`, `admission`, `attestation`, `signature`, `receipt`, `ledger`,
+`keyless`, `permit`, `runtime`, `hidden_tests`, `hidden_evidence`,
+`verification_report`, and `root_approval`; `custody` contains
+`root_approval_upload`, `root_policy`, and `registry`. Historical flat module
+paths remain re-exporting compatibility shims. `root_custody` and the CLI
+modules were intentionally not moved. The table above remains the candidate
+direction, not a claim that every row is complete.
 
 Dependency direction (a package may import only packages to its left):
 

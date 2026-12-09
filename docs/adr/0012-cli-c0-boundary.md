@@ -10,7 +10,7 @@
 
 ADR 0004 split ordinary product modules (R2) from gate-critical modules (C0) and
 left `default_risk: C0` as a backstop for anything unrouted. The C0 allowlist in
-that ADR names `verify.py`, `policy.py`, `signature.py` and the rest of the
+that ADR names `verification/verify.py`, `policy.py`, `verification/signature.py` and the rest of the
 decision boundary, and lists `cli.py` as an ordinary product module.
 
 The policy file does not currently describe that split. Its `c0` list contains
@@ -30,12 +30,12 @@ regeneration. Neither reflects the actual authority of the module.
 
 1. **C0 names gate authority, not directory membership.** A module is C0 when it
    can change how a change is classified, admitted, verified, signed, or
-   recorded: `verify.py`, `permit.py`, `signature.py`, `policy/policy.py`,
-   `admission.py`, `attestation.py`, `runtime.py`, `verification.py`,
-   `policy/roles.py`, `root/grants.py`, `evidence/artifact.py`, `ledger.py`,
-   `verify_profile.py`, `evidence/intoto.py`, `evidence/dsse.py`,
-   `policy/identity.py`, `registry.py`, `evidence/test_manifest.py`,
-   `evidence/junit.py`, `review/merge_queue.py`, `keyless.py`.
+   recorded: `verification/verify.py`, `verification/permit.py`, `verification/signature.py`, `policy/policy.py`,
+   `verification/admission.py`, `verification/attestation.py`, `verification/runtime.py`, `verification/verification.py`,
+   `policy/roles.py`, `root/grants.py`, `evidence/artifact.py`, `verification/ledger.py`,
+   `verification/verify_profile.py`, `evidence/intoto.py`, `evidence/dsse.py`,
+   `policy/identity.py`, `custody/registry.py`, `evidence/test_manifest.py`,
+   `evidence/junit.py`, `review/merge_queue.py`, `verification/keyless.py`.
 2. **Help rendering and command dispatch are not gate authority.** `cli.py` and
    every module reachable only from it — a command that signs, verifies, or
    reports but is not imported by a gate path — classify as R2. A command that
@@ -58,7 +58,7 @@ regeneration. Neither reflects the actual authority of the module.
   turning `root/gates.lock` into a file that changes weekly.
 - Gate-critical work still needs a C0 policy edit and a lock update; that
   friction is intended.
-- `registry.py` and `test_manifest.py`, which are R2 in `GATE_R2_ALLOWLIST` but
+- `custody/registry.py` and `test_manifest.py`, which are R2 in `GATE_R2_ALLOWLIST` but
   C0 in the policy, are resolved by §3 in the direction of whichever the root
   owner chooses; §4 forces that choice to be visible in one commit rather than
   two files silently disagreeing.

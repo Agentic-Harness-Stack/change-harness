@@ -249,7 +249,7 @@ class ModuleContractTests(_Base):
         self.assertTrue(issubclass(bra.BuildError, RuntimeError))
 
     def test_root_approval_error_is_imported_not_redefined(self) -> None:
-        from change_harness.root_approval import RootApprovalError
+        from change_harness.verification.root_approval import RootApprovalError
 
         self.assertIs(bra.RootApprovalError, RootApprovalError)
 

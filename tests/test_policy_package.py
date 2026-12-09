@@ -62,6 +62,7 @@ FORBIDDEN = (
     "change_harness.root_approval_upload",
     "change_harness.root_custody",
     "change_harness.root_policy",
+    "change_harness.custody",
 )
 
 

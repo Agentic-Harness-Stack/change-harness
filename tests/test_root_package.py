@@ -94,6 +94,7 @@ FORBIDDEN = (
     "change_harness.root_custody",
     "change_harness.root_policy",
     "change_harness.verification",
+    "change_harness.custody",
     "change_harness.verify",
     "change_harness.verify_profile",
 )

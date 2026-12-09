@@ -58,8 +58,8 @@ _SOURCE = _REPOSITORY / "src"
 if str(_SOURCE) not in sys.path:
     sys.path.insert(0, str(_SOURCE))
 
-from change_harness import registry as seat_registry  # noqa: E402
-from change_harness.attestation import (  # noqa: E402
+from change_harness.custody import registry as seat_registry  # noqa: E402
+from change_harness.verification.attestation import (  # noqa: E402
     Attestation,
     QuorumPolicy,
     SeatRegistry,
@@ -76,7 +76,7 @@ from change_harness.review.reviewers import (  # noqa: E402
     ReviewRequest,
     orchestrate_review,
 )
-from change_harness.verify import digest  # noqa: E402
+from change_harness.verification.verify import digest  # noqa: E402
 
 SCHEMA = "change-harness/final-state-e2e/v0.1"
 PROVIDER = "final-state-e2e"

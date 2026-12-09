@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from change_harness import keyless
-from change_harness.attestation import APPROVE
-from change_harness.keyless import (
+from change_harness.verification import keyless
+from change_harness.verification.attestation import APPROVE
+from change_harness.verification.keyless import (
     KeylessError,
     KeylessSigner,
     KeylessVerifier,

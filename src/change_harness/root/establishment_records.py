@@ -26,7 +26,7 @@ This module holds the plumbing that has no business reading git:
 
 The rules that need the *history* of the base checkout - R1's
 one-installation commit bound and R5's post-adoption ledger walk - live in
-:mod:`change_harness.verify`, because that is the only module that runs git.
+:mod:`change_harness.verification.verify`, because that is the only module that runs git.
 That split is deliberate and is the same one ADR 0029 uses: a module that
 cannot read history cannot be talked into admitting from it.
 

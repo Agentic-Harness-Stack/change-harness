@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime
 
-from change_harness.attestation import (
+from change_harness.verification.attestation import (
     APPROVE,
     REJECT,
     REASON_DUPLICATE_CONTEXT,

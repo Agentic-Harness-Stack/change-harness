@@ -40,6 +40,10 @@ PROTECTED_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"^src/change_harness/verify\.py$"),
     ),
     (
+        "src/change_harness/verification/verify.py",
+        re.compile(r"^src/change_harness/verification/verify\.py$"),
+    ),
+    (
         "src/change_harness/grants.py",
         re.compile(r"^src/change_harness/grants\.py$"),
     ),
@@ -60,6 +64,10 @@ PROTECTED_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"^src/change_harness/hidden_tests\.py$"),
     ),
     (
+        "src/change_harness/verification/hidden_tests.py",
+        re.compile(r"^src/change_harness/verification/hidden_tests\.py$"),
+    ),
+    (
         "src/change_harness/review_policy.py",
         re.compile(r"^src/change_harness/review_policy\.py$"),
     ),
@@ -68,8 +76,8 @@ PROTECTED_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"^src/change_harness/review/review_policy\.py$"),
     ),
     (
-        "tools/build_action_bundle.py",
-        re.compile(r"^tools/build_action_bundle\.py$"),
+        "scripts/ops/build_action_bundle.py",
+        re.compile(r"^scripts/ops/build_action_bundle\.py$"),
     ),
 )
 

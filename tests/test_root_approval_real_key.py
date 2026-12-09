@@ -24,8 +24,9 @@ import unittest
 from datetime import datetime
 from pathlib import Path
 
-from change_harness import root_approval, root_sign
-from change_harness.verify import C0_APPROVAL_ERROR, verify_documents
+from change_harness.root import root_sign
+from change_harness.verification import root_approval
+from change_harness.verification.verify import C0_APPROVAL_ERROR, verify_documents
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -71,7 +72,7 @@ class RealKeyC0ApprovalTests(unittest.TestCase):
         # The fixture carries the changed paths out-of-band; remove them before
         # the bundle digest is computed, and re-pin the permit to that digest.
         changed = bundle.pop("_c0_paths")
-        from change_harness.verify import digest
+        from change_harness.verification.verify import digest
 
         permit["evidence_bundle_digest"] = digest(bundle)
 

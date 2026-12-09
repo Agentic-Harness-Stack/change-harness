@@ -15,7 +15,7 @@ from pathlib import Path
 from change_harness.root import root_establishment as re_est
 from change_harness.root import root_sign
 from change_harness.evidence.test_manifest import TestManifest, manifest_digest
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 # Evidence-fixture constants shared by the trusted-evidence and verification
 # report gate suites (issue #322, phase 2). They used to live in
@@ -433,7 +433,7 @@ def make_c0_case() -> tuple[dict, dict, dict, dict]:
 
     from pathlib import Path as _Path
 
-    from change_harness import root_approval
+    from change_harness.verification import root_approval
     from change_harness.policy import load_policy
 
     repo_root = _Path(__file__).resolve().parents[1]

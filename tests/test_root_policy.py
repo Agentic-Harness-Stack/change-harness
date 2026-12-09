@@ -24,7 +24,7 @@ for _path in (SRC, REPO_ROOT / "scripts"):
         sys.path.insert(0, str(_path))
 
 from change_harness import cli  # noqa: E402
-from change_harness import root_policy  # noqa: E402
+from change_harness.custody import root_policy  # noqa: E402
 from change_harness.policy import classify, load_policy  # noqa: E402
 
 SCHEMA_PATH = REPO_ROOT / "spec" / "admission" / "schemas" / "policy-profile.schema.json"
@@ -198,7 +198,9 @@ class DraftPolicyTests(unittest.TestCase):
             checkout.parent.mkdir(parents=True)
             checkout.write_text("{}\n", encoding="utf-8")
             original = root_policy.__file__
-            root_policy.__file__ = str(root / "src" / "change_harness" / "root_policy.py")
+            root_policy.__file__ = str(
+                root / "src" / "change_harness" / "custody" / "root_policy.py"
+            )
             try:
                 # Compare resolved paths: Windows reports a short (8.3) temp
                 # name for one side and the long name for the other.

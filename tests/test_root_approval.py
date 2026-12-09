@@ -19,9 +19,9 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness import root_approval
+from change_harness.verification import root_approval
 from change_harness.policy import load_policy
-from change_harness.verify import (
+from change_harness.verification.verify import (
     C0_APPROVAL_ERROR,
     digest,
     verify_documents,

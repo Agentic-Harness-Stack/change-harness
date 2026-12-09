@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from change_harness.verification import CEILINGS, PhaseResult, evaluate, load_profile, plan
-from change_harness.verify_profile import run_profile
+from change_harness.verification.verify_profile import run_profile
 
 PROFILE = {
     "schema": "change-harness/verification-profile/v0.1",

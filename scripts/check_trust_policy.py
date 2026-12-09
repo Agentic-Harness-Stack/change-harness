@@ -42,7 +42,7 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/__init__.py",
     "src/change_harness/admission_cli.py",
     "src/change_harness/report.py",
-    "src/change_harness/verification_report.py",
+    "src/change_harness/verification/verification_report.py",
     # ADR 0028: decides whether a root may be installed without a root's
     # signature. It carries admission authority, so it is pinned rather than
     # allowlisted; the policy floors it at C0 and gate-r2-allowlist-safe
@@ -127,14 +127,14 @@ GATE_SCRIPT_FILES = (
     "gate/github/verify_oidc.mjs",
     "gate/admission-tests/test_invariants.py",
     "gate/admission-tests/test_r1_guards.py",
-    "src/change_harness/admission.py",
+    "src/change_harness/verification/admission.py",
     "src/change_harness/evidence/artifact.py",
-    "src/change_harness/attestation.py",
+    "src/change_harness/verification/attestation.py",
     "src/change_harness/evidence/dsse.py",
-    "src/change_harness/keyless.py",
-    "src/change_harness/ledger.py",
+    "src/change_harness/verification/keyless.py",
+    "src/change_harness/verification/ledger.py",
     "src/change_harness/review/merge_queue.py",
-    "src/change_harness/permit.py",
+    "src/change_harness/verification/permit.py",
     "src/change_harness/policy/__init__.py",
     "src/change_harness/policy/policy.py",
     "src/change_harness/resources.py",
@@ -212,22 +212,24 @@ GATE_SCRIPT_FILES = (
     "tools/upstream_watch.py",
     "upstream/upstream_check.py",
     "src/change_harness/policy/roles.py",
-    "src/change_harness/runtime.py",
-    "src/change_harness/signature.py",
-    "src/change_harness/registry.py",
+    "src/change_harness/verification/runtime.py",
+    "src/change_harness/verification/signature.py",
+    "src/change_harness/custody/registry.py",
     # ADR 0013 §5: the C0 approval evaluator, called from verify.py's C0 branch.
-    "src/change_harness/root_approval.py",
+    "src/change_harness/verification/root_approval.py",
     # The upload half of the C0 approval path (#382). It mints the artifact
     # the verifier reads, so it is gate-critical for the same reason
     # root_approval.py is: changing it changes what an approval can carry.
-    "src/change_harness/root_approval_upload.py",
+    "src/change_harness/custody/root_approval_upload.py",
     # The receipt verifier decides whether a landed change's receipt matches the
     # schema, the pins and the recorded tree, so it is gate-critical for the same
     # reason verify.py is: changing it changes what a receipt is allowed to prove.
-    "src/change_harness/receipt.py",
+    "src/change_harness/verification/receipt.py",
     "src/change_harness/evidence/test_manifest.py",
-    "src/change_harness/verification.py",
-    "src/change_harness/verify.py",
+    "src/change_harness/verification/__init__.py",
+    "src/change_harness/verification/verification.py",
+    "src/change_harness/verification/verify.py",
+    "src/change_harness/custody/__init__.py",
     "profiles/change-harness.json",
     "scripts/reconcile_ledger.py",
     "scripts/check_ledger.py",
@@ -247,8 +249,10 @@ GATE_SCRIPT_FILES = (
 # promotes it to C0.
 GATE_R2_ALLOWLIST = (
     "src/change_harness/__main__.py",
+    "src/change_harness/admission.py",
     "src/change_harness/adoption.py",
     "src/change_harness/artifact.py",
+    "src/change_harness/attestation.py",
     "src/change_harness/consumer_config.py",
     "src/change_harness/dsse.py",
     "src/change_harness/establishment_records.py",
@@ -278,21 +282,33 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/r3.py",
     "src/change_harness/reviewer_config.py",
     "src/change_harness/reviewers.py",
+    "src/change_harness/custody/root_policy.py",
     "src/change_harness/root_policy.py",
-    "src/change_harness/grants.py",
+    "src/change_harness/verification/hidden_evidence.py",
     "src/change_harness/hidden_evidence.py",
+    "src/change_harness/verification/hidden_tests.py",
     "src/change_harness/hidden_tests.py",
+    "src/change_harness/grants.py",
     "src/change_harness/identity.py",
     "src/change_harness/intoto.py",
     "src/change_harness/junit.py",
+    "src/change_harness/keyless.py",
+    "src/change_harness/ledger.py",
+    "src/change_harness/permit.py",
     "src/change_harness/pin.py",
     "src/change_harness/pin_lines.py",
+    "src/change_harness/receipt.py",
+    "src/change_harness/registry.py",
+    "src/change_harness/root_approval.py",
+    "src/change_harness/root_approval_upload.py",
+    "src/change_harness/runtime.py",
     "src/change_harness/policy/identity.py",
     "src/change_harness/protection.py",
     "src/change_harness/r3_provision.py",
     "src/change_harness/roles.py",
     "src/change_harness/root_establishment.py",
     "src/change_harness/root_sign.py",
+    "src/change_harness/signature.py",
     "src/change_harness/audit.py",
     "src/change_harness/cli.py",
     "src/change_harness/repo_root.py",
@@ -301,7 +317,10 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/r3_seats.py",
     "src/change_harness/review_policy.py",
     "src/change_harness/test_manifest.py",
+    "src/change_harness/verification_report.py",
+    "src/change_harness/verify.py",
 
+    "src/change_harness/verification/verify_profile.py",
     "src/change_harness/verify_profile.py",
     "src/change_harness/local_ui/__init__.py",
     "src/change_harness/local_ui/api.py",
@@ -730,7 +749,7 @@ def stale_code_pins(repo: Path, gates_text: str) -> list[str]:
     still printed, they are just not allowed to decide the verdict.
     """
     stale = []
-    verifier = repo / "src/change_harness/verify.py"
+    verifier = repo / "src/change_harness/verification/verify.py"
     pairs = [
         ("verifier_digest", verifier),
         ("gate_scripts_digest", None),
@@ -885,7 +904,7 @@ def main() -> int:
         "self-hosted-marker": not marker_gaps,
     }
     if code_pins:
-        verifier_path = repo / "src/change_harness/verify.py"
+        verifier_path = repo / "src/change_harness/verification/verify.py"
         checks["verifier-pin"] = verifier_path.is_file() and gate_digest(
             gates, "verifier_digest"
         ) == file_digest(verifier_path)

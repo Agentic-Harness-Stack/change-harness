@@ -194,7 +194,7 @@ class ParseTestsSummaryTests(unittest.TestCase):
         Measured before the fix: 'unsupported operand type(s) for +: NoneType'.
         """
 
-        from change_harness.verify import verify_documents
+        from change_harness.verification.verify import verify_documents
 
         bundle = {
             "schema": "change-harness/evidence-bundle/v0.1",

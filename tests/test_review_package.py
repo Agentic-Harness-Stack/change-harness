@@ -150,6 +150,7 @@ FORBIDDEN = (
     "change_harness.root_sign",
     "change_harness.root",
     "change_harness.verification",
+    "change_harness.custody",
     "change_harness.verification_report",
     "change_harness.verify",
     "change_harness.verify_profile",

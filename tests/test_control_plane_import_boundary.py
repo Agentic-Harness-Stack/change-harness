@@ -12,9 +12,9 @@ PROBE = """
 import sys
 
 import change_harness
-import change_harness.admission
+import change_harness.verification.admission
 import change_harness.policy
-import change_harness.verify
+import change_harness.verification.verify
 
 forbidden = (
     "control_plane",

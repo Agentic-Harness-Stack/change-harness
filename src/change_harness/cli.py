@@ -26,15 +26,15 @@ from . import __version__
 from . import repo_root
 from . import resources
 from .audit import AuditError, error_document, explain_decision, observe_repo
-from .ledger import LocalLedger
+from .verification.ledger import LocalLedger
 from .policy import PolicyError
 from .report import build_report, write_report
-from .runtime import run_runtime
+from .verification.runtime import run_runtime
 from .review.self_review import check_self_review, load_agent_email_map
-from .signature import CosignVerifier
-from .verification import load_profile, plan as plan_verification
-from .verify_profile import failure_errors, run_profile
-from .verify import (
+from .verification.signature import CosignVerifier
+from .verification.verification import load_profile, plan as plan_verification
+from .verification.verify_profile import failure_errors, run_profile
+from .verification.verify import (
     load_live_bindings,
     load_live_bindings_lightweight,
     verify_documents,
@@ -935,7 +935,7 @@ def _evidence_human(report: Mapping[str, object]) -> str:
 
 
 def _run_r3_evidence(args: argparse.Namespace) -> int:
-    from . import hidden_evidence, hidden_tests
+    from .verification import hidden_evidence, hidden_tests
 
     if args.binding is None or args.results is None:
         return _r3_input_error(
@@ -1394,7 +1394,7 @@ def _root_approval_inputs(
     if str(permit.get("risk_class") or "").strip().upper() != "C0":
         return {}
 
-    from . import root_approval as approval_module
+    from .verification import root_approval as approval_module
 
     lightweight = args.lightweight_policy is not None
     if lightweight:
@@ -2946,7 +2946,7 @@ def _run_root(args: argparse.Namespace) -> int:
             # must be signed over the body with that field removed; other root
             # documents are signed as-is. Detect the schema rather than ask.
             binder = None
-            from . import root_approval as approval_module
+            from .verification import root_approval as approval_module
 
             try:
                 candidate = json.loads(
@@ -3004,7 +3004,7 @@ def _run_root_policy(args: argparse.Namespace) -> int:
     returns non-zero and names the field so the fix is one edit away.
     """
 
-    from . import root_policy as policy_module
+    from .custody import root_policy as policy_module
     from . import repo_root
 
     try:
@@ -3113,7 +3113,7 @@ def _run_root_upload(args: argparse.Namespace) -> int:
 
     import subprocess
 
-    from . import root_approval_upload as upload_module
+    from .custody import root_approval_upload as upload_module
 
     bundle = args.bundle or args.document.with_name(
         upload_module.BUNDLE_NAME
@@ -3267,7 +3267,7 @@ def _verify_root(args: argparse.Namespace):
     # Match the signing side: a root-approval document is verified over the
     # body with its signature field removed.
     signed_payload = None
-    from . import root_approval as approval_module
+    from .verification import root_approval as approval_module
 
     try:
         candidate = json.loads(args.document.read_text(encoding="utf-8-sig"))

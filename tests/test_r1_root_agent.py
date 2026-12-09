@@ -31,7 +31,7 @@ import agent_keygen  # noqa: E402
 import node_keys  # noqa: E402
 import r1_e2e  # noqa: E402
 import sign_registry  # noqa: E402
-from change_harness import registry as registry_mod  # noqa: E402
+from change_harness.custody import registry as registry_mod  # noqa: E402
 
 NODE = shutil.which("node")
 PASSWORD = "test-password-" + "x" * 24

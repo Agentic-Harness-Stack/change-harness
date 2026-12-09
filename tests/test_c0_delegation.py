@@ -14,9 +14,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import change_harness.verify as verify_module
+import change_harness.verification.verify as verify_module
 from change_harness.root import grants as grants_module
-from change_harness.verify import C0_APPROVAL_ERROR, verify_documents
+from change_harness.verification.verify import C0_APPROVAL_ERROR, verify_documents
 
 #: ``verify_documents`` may record a delegation on the permit; the callable
 #: form of the signature port must never be reachable from on-disk policy
@@ -110,7 +110,7 @@ def _bundle() -> dict[str, object]:
 
 
 def _permit(bundle: dict[str, object]) -> dict[str, object]:
-    from change_harness.verify import digest
+    from change_harness.verification.verify import digest
 
     ci_oidc = {
         "verified": True,
@@ -389,11 +389,13 @@ class HardProtectedPathTests(unittest.TestCase):
         "spec/admission/schemas/standing-grant.schema.json",
         "policies/change-harness.policy.json",
         "src/change_harness/verify.py",
+        "src/change_harness/verification/verify.py",
         "src/change_harness/grants.py",
         "src/change_harness/root/grants.py",
         "src/change_harness/r3_seats.py",
         "src/change_harness/review/r3_seats.py",
         "src/change_harness/hidden_tests.py",
+        "src/change_harness/verification/hidden_tests.py",
         "src/change_harness/review_policy.py",
         "src/change_harness/review/review_policy.py",
         "gate/github/merge_pr.mjs",

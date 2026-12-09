@@ -22,7 +22,7 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness.ledger import parse_events  # noqa: E402
+from change_harness.verification.ledger import parse_events  # noqa: E402
 
 Runner = Callable[..., object]
 _SQUASH_SUBJECT = re.compile(r"\(#(?P<pr>\d+)\)$")

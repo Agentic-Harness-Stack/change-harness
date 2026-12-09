@@ -13,7 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "check_trust_policy.py"
 FIXTURE_DIRS = ("root", "spec/admission/schemas")
-VERIFIER = "src/change_harness/verify.py"
+VERIFIER = "src/change_harness/verification/verify.py"
 SELF_HOSTED_MARKER = "root/self-hosted.json"
 
 
@@ -303,9 +303,9 @@ class TrustPolicyGatePinningTests(unittest.TestCase):
         self.assertEqual(before.returncode, 0, before.stderr)
         before_digest = json.loads(before.stdout)["gate_scripts"]
 
-        target = self.root / "src/change_harness/verify.py"
+        target = self.root / "src/change_harness/verification/verify.py"
         target.write_bytes(target.read_bytes() + b"\n# gate change\n")
-        git_add(self.root, "src/change_harness/verify.py")
+        git_add(self.root, "src/change_harness/verification/verify.py")
         self.pin_matches_contents()
         after = self.pinned_digest()
         self.assertNotEqual(after, before_digest)
@@ -453,8 +453,8 @@ class DirectoryDigestTests(unittest.TestCase):
         # still anchors their integrity.
         pinned = set(self.module.GATE_SCRIPT_FILES)
         for relative in (
-            "src/change_harness/verify.py",
-            "src/change_harness/permit.py",
+            "src/change_harness/verification/verify.py",
+            "src/change_harness/verification/permit.py",
             "src/change_harness/evidence/test_manifest.py",
             "scripts/check_plan.py",
         ):
@@ -745,7 +745,7 @@ class CodePinScopeTests(unittest.TestCase):
     def test_self_hosted_tree_missing_verifier_fails_instead_of_crashing(self) -> None:
         copy_repo(self.root)
         (self.root / SELF_HOSTED_MARKER).write_text("{}\n", encoding="utf-8")
-        (self.root / "src/change_harness/verify.py").unlink()
+        (self.root / "src/change_harness/verification/verify.py").unlink()
         result = run_check(self.root)
         self.assertNotIn("Traceback", result.stderr, result.stderr)
         self.assertNotEqual(result.returncode, 0)

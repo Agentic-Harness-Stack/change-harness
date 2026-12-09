@@ -22,7 +22,7 @@ C0-critical remains explicit and includes:
 
 - gate, root, and security paths: `.github/**`, `root/**`, `scripts/**`, `spec/**`, `policies/**`, `profiles/**`, `Makefile`, `pyproject.toml`, `AGENTS.md`, `SECURITY.md`, `.kilo/**`, `kilo.json`, and lockfiles;
 - build/test execution hooks (conftest, pytest plugins, `.pth`, customizers);
-- gate-critical modules under `src/change_harness/`: `verify.py`, `permit.py`, `signature.py`, `policy/policy.py`, `admission.py`, `attestation.py`, `runtime.py`, `verification.py`, `policy/roles.py`, `root/grants.py`, `evidence/artifact.py`, `ledger.py`, `verify_profile.py`, `evidence/intoto.py`, `evidence/dsse.py`, and `policy/identity.py`.
+- gate-critical modules under `src/change_harness/`: `verification/verify.py`, `verification/permit.py`, `verification/signature.py`, `policy/policy.py`, `verification/admission.py`, `verification/attestation.py`, `verification/runtime.py`, `verification/verification.py`, `policy/roles.py`, `root/grants.py`, `evidence/artifact.py`, `verification/ledger.py`, `verification/verify_profile.py`, `evidence/intoto.py`, `evidence/dsse.py`, and `policy/identity.py`.
 
 Ordinary product modules under `src/change_harness/` classify as R2, not C0. Examples include `forge.py`, `github_forge.py`, `gitlab_forge.py`, `cli.py`, `report.py`, and `review/merge_queue.py`, unless they are explicitly promoted after gaining gate authority.
 

@@ -2,7 +2,7 @@
 
 Status: active (2026-12-07). The command is `ch root policy`; this page is its
 runbook. Verified against commit `25c3e1a` of this repository; the CLI flags and
-defaults below are read from `src/change_harness/root_policy.py` at that commit. Background: [ADR 0014](../../adr/0014-consumer-risk-policy-ownership.md)
+defaults below are read from `src/change_harness/custody/root_policy.py` at that commit. Background: [ADR 0014](../../adr/0014-consumer-risk-policy-ownership.md)
 (the consumer owns its classification) and
 [ADR 0023](../../adr/0023-live-root-placeholder-scope.md) decision 3
 (`root/policy.json` is not a scaffold placeholder, and its absence is not a

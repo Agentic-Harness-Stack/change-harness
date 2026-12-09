@@ -30,7 +30,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-import change_harness.signature as sig
+import change_harness.verification.signature as sig
 
 
 class _Base(unittest.TestCase):

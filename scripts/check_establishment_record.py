@@ -234,7 +234,7 @@ def check_record(
 
     # R5's falsifier, read from the caller's ledger.
     if ledger is not None and ledger.is_file():
-        from change_harness import ledger as ledger_mod
+        from change_harness.verification import ledger as ledger_mod
         text = ledger.read_text(encoding="utf-8")
         chain_errors, _legacy = ledger_mod.check_ledger_text(text)
         if chain_errors:

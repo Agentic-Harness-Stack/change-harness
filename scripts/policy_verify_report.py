@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 
 def main() -> int:

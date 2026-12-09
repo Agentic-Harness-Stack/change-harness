@@ -524,7 +524,7 @@ class EstablishmentTestCase(unittest.TestCase):
         this was `recovery`, admitted. It must be `tampering`.
         """
 
-        from change_harness import verify as verify_mod
+        from change_harness.verification import verify as verify_mod
 
         base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
         head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)
