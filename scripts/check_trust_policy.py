@@ -226,10 +226,10 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/review_policy.py",
 
     "src/change_harness/verify_profile.py",
-    "src/change_harness/ui/__init__.py",
-    "src/change_harness/ui/api.py",
-    "src/change_harness/ui/server.py",
-    "src/change_harness/ui/workspace.py",
+    "src/change_harness/local_ui/__init__.py",
+    "src/change_harness/local_ui/api.py",
+    "src/change_harness/local_ui/server.py",
+    "src/change_harness/local_ui/workspace.py",
 )
 
 # Explicitly unpinned development/operations utilities. They are tracked

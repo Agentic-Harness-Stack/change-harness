@@ -38,7 +38,7 @@ jobs:
         run: |
           ch version
           ch --help
-          python -c "from change_harness.ui.server import ASSETS; assert (ASSETS / 'index.html').is_file()"
+          python -c "from change_harness.local_ui.server import ASSETS; assert (ASSETS / 'index.html').is_file()"
 
       - name: Runtime and UI server tests
         run: |

@@ -442,7 +442,7 @@ class PlatformWorkflowTests(unittest.TestCase):
         for needle in (
             "python -m pip install .",
             "ch version",
-            "change_harness.ui.server",
+            "change_harness.local_ui.server",
             "test_runtime.py",
             "test_ui_server.py",
             "test_cli_server.py",

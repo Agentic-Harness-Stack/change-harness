@@ -72,7 +72,7 @@ where = ["src"]
 include = ["change_harness*"]
 
 [tool.setuptools.package-data]
-change_harness = ["py.typed", "ui/assets/*"]
+change_harness = ["py.typed", "local_ui/assets/*"]
 
 # Ship the reference policies, profiles, and schemas with the installed
 # distribution. They remain source-of-truth files in the repository checkout;

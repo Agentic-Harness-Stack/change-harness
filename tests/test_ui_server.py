@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from change_harness import audit, cli
-from change_harness.ui import server as ui_server
+from change_harness.local_ui import server as ui_server
 
 TOKEN = "ui-test-token-value"
 REPO_SLUG = "acme/demo"
@@ -305,7 +305,7 @@ class UiServerTests(unittest.TestCase):
 
     def test_cli_ui_delegates_to_the_local_server(self) -> None:
         with mock.patch(
-            "change_harness.ui.serve",
+            "change_harness.local_ui.serve",
             return_value=0,
         ) as serve:
             code = cli.main(
@@ -338,7 +338,7 @@ class UiServerTests(unittest.TestCase):
 
     def test_section_failures_are_partial_data_not_crashes(self) -> None:
         with mock.patch(
-            "change_harness.ui.api.onboard_module.run",
+            "change_harness.local_ui.api.onboard_module.run",
             side_effect=RuntimeError(f"boom {self.root}/secret"),
         ):
             status, _headers, document = self.json("/api/v1/onboard")
@@ -372,7 +372,7 @@ class UiServerTests(unittest.TestCase):
         )
 
     def test_redacts_the_macos_private_path_alias(self) -> None:
-        from change_harness.ui import api as api_module
+        from change_harness.local_ui import api as api_module
 
         message = f"boom /private{self.root}/secret"
         redacted = api_module._redact(message, self.root)
@@ -395,7 +395,7 @@ class UiServerTests(unittest.TestCase):
     def test_cli_ui_sanitizes_a_directory_placeholder(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ui space ") as tmp:
             root = Path(tmp)
-            with mock.patch("change_harness.ui.serve", return_value=0) as serve:
+            with mock.patch("change_harness.local_ui.serve", return_value=0) as serve:
                 code = cli.main(["ui", "--repo", str(root), "--no-open"])
             self.assertEqual(code, 0)
             serve.assert_called_once()
@@ -579,7 +579,7 @@ class UiServerTests(unittest.TestCase):
         self.assertEqual(status, 404)
 
     def test_corrupt_registry_is_quarantined(self) -> None:
-        from change_harness.ui import workspace as workspace_module
+        from change_harness.local_ui import workspace as workspace_module
 
         path = Path(self.state_tmp.name) / "bad-workspace.json"
         path.write_text("{not json", encoding="utf-8")
@@ -591,7 +591,7 @@ class UiServerTests(unittest.TestCase):
 
     def test_concurrent_registry_writes_do_not_lose_entries(self) -> None:
         from concurrent.futures import ThreadPoolExecutor
-        from change_harness.ui import workspace as workspace_module
+        from change_harness.local_ui import workspace as workspace_module
 
         path = Path(self.state_tmp.name) / "concurrent-workspace.json"
         workspace = workspace_module.Workspace(path)

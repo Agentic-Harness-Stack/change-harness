@@ -198,7 +198,7 @@ _R3_SOURCE_CHECK_RE = re.compile(
     r'"no private harness source reference"\)\)\n'
 )
 
-# ``src/change_harness/ui/assets/app.js``: the matching translation entry.
+# ``src/change_harness/local_ui/assets/app.js``: the matching translation entry.
 _APP_JS_TOKEN_MESSAGE_RE = re.compile(
     r'(?m)^[ \t]*"no MECHANISM_TOKEN reference in workflows":[^\r\n]*(?:\r?\n)?'
 )
@@ -254,7 +254,7 @@ def _sanitize_known_file(
     elif relative == "src/change_harness/r3.py":
         text = _R3_TOKEN_CHECK_RE.sub("", text)
         text = _R3_SOURCE_CHECK_RE.sub("", text)
-    elif relative == "src/change_harness/ui/assets/app.js":
+    elif relative == "src/change_harness/local_ui/assets/app.js":
         text = _APP_JS_TOKEN_MESSAGE_RE.sub("", text)
     elif relative == "src/change_harness/pin.py":
         text = text.replace(

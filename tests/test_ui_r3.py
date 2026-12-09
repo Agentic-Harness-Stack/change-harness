@@ -7,8 +7,8 @@ import threading
 import unittest
 from pathlib import Path
 
-from change_harness.ui import api as ui_api
-from change_harness.ui import server as ui_server
+from change_harness.local_ui import api as ui_api
+from change_harness.local_ui import server as ui_server
 
 TOKEN = "ui-r3-test-token-value"
 REPO_SLUG = "acme/r3-demo"

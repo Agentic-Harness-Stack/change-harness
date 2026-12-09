@@ -83,7 +83,7 @@
     "src/change_harness/self_review.py",
     "src/change_harness/signature.py",
     "src/change_harness/test_manifest.py",
-    "src/change_harness/ui/**",
+    "src/change_harness/local_ui/**",
     "src/change_harness/verification.py",
     "src/change_harness/verification_report.py",
     "src/change_harness/verify.py",
