@@ -15,14 +15,25 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "trusted_tests.py"
 
 
 def run_cli(argv: list[str], *, cwd: Path):
-    """Invoke the CLI as a subprocess so the exit code is the real one."""
+    """Invoke the CLI as a subprocess so the exit code is the real one.
 
+    The subprocess runs in a temporary repository, so a relative PYTHONPATH
+    inherited from the test runner would resolve against that cwd. Pin the
+    checkout's src directory explicitly; otherwise the test only passes when
+    change_harness happens to be installed in the interpreter.
+    """
+
+    env = dict(os.environ)
+    src = SCRIPT.parents[1] / "src"
+    existing = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = str(src) if not existing else os.pathsep.join((str(src), existing))
     return subprocess.run(
         [sys.executable, str(SCRIPT), *argv],
         cwd=cwd,
         capture_output=True,
         text=True,
         timeout=300,
+        env=env,
     )
 
 
