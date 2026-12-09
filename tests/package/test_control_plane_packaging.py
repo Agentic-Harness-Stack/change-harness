@@ -328,6 +328,12 @@ class ContainerWorkflowTests(unittest.TestCase):
         self.assertIn("http://127.0.0.1:8765/healthz", self.text)
         self.assertIn("docker rm -f", self.text)
 
+    def test_checks_the_image_for_private_key_material(self) -> None:
+        self.assertIn("No App, root, or reviewer private keys in the image", self.text)
+        self.assertIn("PRIVATE KEY", self.text)
+        self.assertIn("/opt/change-harness/root", self.text)
+        self.assertIn("/opt/venv/lib/python3.12/site-packages/control_plane", self.text)
+
     def test_is_gate_pinned(self) -> None:
         gate = read(REPO / "scripts" / "check_trust_policy.py")
         self.assertIn(".github/workflows/container-smoke.yml", gate)
@@ -338,11 +344,25 @@ class ServiceWorkflowTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.text = read(CI_WORKFLOW)
 
+    def test_installs_core_and_service_server_for_the_service_suite(self) -> None:
+        self.assertIn('-e . -e "services/control-plane[server]"', self.text)
+        self.assertIn("services/control-plane/tests", self.text)
+        self.assertIn("python3 -m unittest discover", self.text)
+
     def test_runs_the_helm_chart_tests_with_pinned_helm(self) -> None:
-        self.assertIn("tests.test_control_plane_helm", self.text)
+        # The chart test moved with the service suite; this job still installs
+        # Helm so the service discovery run executes it instead of skipping.
+        self.assertIn("services/control-plane/tests", self.text)
         self.assertIn("Install pinned Helm", self.text)
         self.assertIn("helm-v${version}-linux-amd64.tar.gz", self.text)
         self.assertIn("sha256sum -c -", self.text)
+
+    def test_makes_the_service_job_required_for_the_test_check(self) -> None:
+        self.assertIn("needs: service-authority", self.text)
+        self.assertRegex(
+            self.text,
+            r"needs\['service-authority'\]\.result != 'success'",
+        )
 
     def test_is_gate_pinned(self) -> None:
         gate = read(REPO / "scripts" / "check_trust_policy.py")

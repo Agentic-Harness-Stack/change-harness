@@ -57,11 +57,16 @@ no network calls. `create_app` keeps pure dispatch unless a service is installed
 From the repository root:
 
 ```sh
-PYTHONPATH=src:services/control-plane/src .venv/bin/python -m unittest \
-  tests.test_host_contract tests.test_control_plane_hosts \
-  tests.test_control_plane_clients tests.test_control_plane_app \
-  tests.test_control_plane_credentials tests.test_control_plane_service -q
+python -m pip install -e . -e "services/control-plane[server]"
+python -m unittest discover -s services/control-plane/tests \
+  -t services/control-plane/tests -q
 ```
+
+The service tests live in `services/control-plane/tests` and have their own
+discovery/count manifest, so they are not silently dropped from CI. Packaging
+and the core import-boundary test stay in the root `tests/` tree; the core
+host-adapter tests (`tests.test_host_contract`,
+`tests.test_control_plane_hosts`) also stay there.
 
 The service is the separate `change-harness-control-plane` distribution and
 depends on `change-harness`; the core wheel does not contain `control_plane`.

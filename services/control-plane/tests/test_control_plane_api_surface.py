@@ -6,14 +6,14 @@ import importlib
 import sys
 import tomllib
 import unittest
-from pathlib import Path
 
 try:
     import yaml
 except ImportError:
     yaml = None  # type: ignore[assignment]
 
-ROOT = Path(__file__).resolve().parents[1]
+from service_support import REPO_ROOT as ROOT
+
 SERVICE = ROOT / "services" / "control-plane"
 SERVICES = SERVICE / "src"
 for entry in (str(SERVICES), str(ROOT / "src")):

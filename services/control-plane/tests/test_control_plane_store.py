@@ -11,7 +11,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+from service_support import REPO_ROOT as ROOT
+
 SERVICES = ROOT / "services" / "control-plane" / "src"
 for entry in (str(SERVICES), str(ROOT / "src")):
     if entry not in sys.path:

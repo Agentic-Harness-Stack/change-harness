@@ -28,6 +28,35 @@ jobs:
           docker run --rm change-harness-control-plane:test \
             python -c "import control_plane; print(control_plane.__file__)"
 
+      - name: No App, root, or reviewer private keys in the image
+        # The image may carry public trust anchors (for example
+        # root/trustees.public.pem) but no private key material. Fail on a
+        # private-key marker in a key-like file, or under the control-plane
+        # package and bundled root directory.
+        run: |
+          docker run --rm --entrypoint sh change-harness-control-plane:test -c '
+            set -eu
+            key_files=$(find /opt/change-harness /opt/venv -type f \
+              \( -iname "*.pem" -o -iname "*.key" -o -iname "id_rsa*" \
+                 -o -iname "id_ed25519*" -o -iname "*.p12" -o -iname "*.pfx" \
+                 -o -iname "*.jks" -o -iname "*.keystore" \) -print)
+            for file in $key_files; do
+              if grep -q "PRIVATE KEY" "$file"; then
+                echo "private key material in image: $file" >&2
+                exit 1
+              fi
+            done
+            if grep -rIl --exclude="*.pyc" \
+              -e "BEGIN RSA PRIVATE KEY" -e "BEGIN PRIVATE KEY" \
+              /opt/change-harness/root \
+              /opt/change-harness/services/control-plane \
+              /opt/venv/lib/python3.12/site-packages/control_plane; then
+              echo "private key marker under a control-plane or root path" >&2
+              exit 1
+            fi
+            echo "no App, root, or reviewer private keys found"
+          '
+
       - name: Missing bindings fail closed
         run: |
           if docker run --rm change-harness-control-plane:test ch server --check; then

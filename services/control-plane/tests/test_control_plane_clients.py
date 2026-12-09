@@ -7,10 +7,10 @@ import json
 import sys
 import unittest
 import urllib.error
-from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
+from service_support import REPO_ROOT as ROOT
+
 SERVICES = ROOT / "services" / "control-plane" / "src"
 for entry in (str(SERVICES), str(ROOT / "src")):
     if entry not in sys.path:

@@ -26,7 +26,8 @@ try:
 except ImportError:
     yaml = None  # type: ignore[assignment]
 
-REPO = Path(__file__).resolve().parents[1]
+from service_support import REPO_ROOT as REPO
+
 DEPLOY = REPO / "deploy" / "control-plane"
 CHART = DEPLOY / "helm" / "change-harness"
 SERVICE_SRC = REPO / "services" / "control-plane" / "src"

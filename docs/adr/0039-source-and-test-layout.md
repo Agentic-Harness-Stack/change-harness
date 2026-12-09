@@ -1,6 +1,11 @@
 # ADR 0039: Break the verification cycle before any package move
 
 - Status: Proposed, 2026-12-09; only Slice 0 is normative (ADR 0040 Q3); the 56-module map is a candidate.
+- Implementation note (2026-12-09): the hosted `service-authority` job now
+  installs `-e . -e "services/control-plane[server]"`, runs the service
+  discovery/count guard and tests, and gates the required `test` check. The
+  service tests moved to `services/control-plane/tests`; packaging and
+  import-boundary tests stayed in `tests/`.
 - Related: ADR 0001 (target sketch), ADR 0036 (minimal C0), ADR 0037
   (no-root bootstrap), ADR 0038 (control-plane boundary),
   `docs/design/architecture/source-layout.md`, `docs/design/architecture/directory-structure.md`.
@@ -34,8 +39,9 @@ change on a repo with no root key (ADR 0037) and #672 closed without the control
      `policy/ledger/root_approval -> verify` forbidden edges;
    - add the test/package prerequisites: repo-root helper, layer `__init__.py`,
      discovered-count assertion, recursive packaging probe, wheel smoke, and a
-     hosted service CI job. The eight `test_control_plane_*` tests stay in
-     `tests/` until that job is required.
+     hosted service CI job. The `test_control_plane_*` service tests stayed in
+     `tests/` until that job existed; see the implementation note for their
+     current location.
 2. **The package layout beyond Slice 0 is a candidate framework, not a
    normative 56-module map.** `docs/design/architecture/source-layout.md` records the
    candidate packages (`policy`, `evidence`, `root`, `verification`, `custody`,

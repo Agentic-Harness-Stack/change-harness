@@ -183,15 +183,16 @@ front of the loopback bind.
 
 ## Verification status
 
-`tests/package/test_control_plane_packaging.py` checks the Dockerfile statically
-(build context, both installs, non-root user, no key copies, Makefile target,
-and documentation links). `tests/test_control_plane_helm.py` validates the
-chart values, digest pinning, no-secret boundary, migration Job, one-chart
-layout, and the migration entrypoint; it also runs `helm lint` and
-`helm template` when Helm is installed. `.github/workflows/container-smoke.yml`
-builds the image on every PR and main push, runs the CLI and `control_plane`
-import inside it, confirms a missing binding fails closed, and probes
-`GET /healthz`.
+`tests/test_control_plane_packaging.py` stays in the root tree and checks the
+Dockerfile statically (build context, both installs, non-root user, no key
+copies, Makefile target, and documentation links).
+`services/control-plane/tests/test_control_plane_helm.py` validates the chart
+values, digest pinning, no-secret boundary, migration Job, one-chart layout,
+and the migration entrypoint; it also runs `helm lint` and `helm template` when
+Helm is installed. `.github/workflows/container-smoke.yml` builds the image on
+every PR and main push, runs the CLI and `control_plane` import inside it,
+rejects App/root/reviewer private-key material in the image, confirms a missing
+binding fails closed, and probes `GET /healthz`.
 
 `.github/workflows/release.yml` pushes the tagged image to GHCR, records the
 manifest digest, packages the Helm chart with that digest in a release values
