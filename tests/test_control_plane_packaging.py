@@ -17,6 +17,7 @@ REPO = Path(__file__).resolve().parents[1]
 DOCKERFILE = REPO / "deploy" / "control-plane" / "Dockerfile"
 DEPLOY_README = REPO / "deploy" / "control-plane" / "README.md"
 INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
+SERVICES_README = REPO / "services" / "control-plane" / "README.md"
 MAKEFILE = REPO / "Makefile"
 
 
@@ -216,6 +217,20 @@ class DocumentationTests(unittest.TestCase):
         link = "../../docs/operations/install.md"
         self.assertIn(link, text)
         self.assertTrue((DEPLOY_README.parent / link).resolve().is_file())
+
+    def test_ecs_install_uses_the_checkout_root_not_src(self) -> None:
+        text = read(INSTALL_DOC)
+
+        self.assertNotIn("pip install -e /opt/change-harness/src", text)
+        self.assertIn("pip install -e /opt/change-harness\n", text)
+
+    def test_service_readme_does_not_claim_there_is_no_auth_or_remote_ui(self) -> None:
+        text = read(SERVICES_README)
+
+        self.assertNotIn(
+            "No authentication, authorization, tenant isolation, remote UI",
+            text,
+        )
 
 
 if __name__ == "__main__":

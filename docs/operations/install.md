@@ -77,7 +77,7 @@ sudo apt-get update
 sudo apt-get install -y python3.12 python3.12-venv
 python3.12 -m venv /opt/change-harness/venv
 /opt/change-harness/venv/bin/python -m pip install --upgrade pip
-/opt/change-harness/venv/bin/python -m pip install -e /opt/change-harness/src
+/opt/change-harness/venv/bin/python -m pip install -e /opt/change-harness
 /opt/change-harness/venv/bin/ch --help
 /opt/change-harness/venv/bin/ch version
 ```
@@ -334,11 +334,12 @@ ch server --host 0.0.0.0         # same port, non-loopback
 ch server --reload               # development only
 ```
 
-`--host` defaults to `127.0.0.1` and `--port` defaults to `8765`. The control
-plane skeleton has no authentication of its own, so keep the default loopback
-bind or put a non-loopback bind behind an authenticated ingress. `--reload`
-restarts on source changes and is a development convenience only; do not use
-it in a deployed service.
+`--host` defaults to `127.0.0.1` and `--port` defaults to `8765`. The webhook
+routes are unauthenticated at the HTTP layer and rely on provider signatures;
+the optional Remote UI adds GitHub OAuth. There is no multi-tenant
+authorization, so keep the default loopback bind or put a non-loopback bind
+behind an authenticated ingress. `--reload` restarts on source changes and is a
+development convenience only; do not use it in a deployed service.
 
 The server reads its required webhook secrets and repository/project bindings
 from the documented `CHANGE_HARNESS_*` environment variables and validates
