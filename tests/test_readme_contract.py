@@ -37,12 +37,7 @@ ZH_SECTIONS = [
 ]
 
 STALE_PHRASES = [
-    "r0-only preview",
-    "r1–r3 are not yet enabled",
-    "r1-r3 are not yet enabled",
     "today (v0.1 preview)",
-    "no active root key",
-    "reference repository note",
 ]
 
 REQUIRED_EN = [
@@ -159,7 +154,13 @@ class ReadmeContractTest(unittest.TestCase):
         for name, text in (("README.md", self.en), ("README.zh-CN.md", self.zh)):
             self.assertEqual(0, text.count("```") % 2, name)
 
-    def test_no_stale_current_state_claims(self) -> None:
+    def test_target_state_marker_above_fold(self) -> None:
+        en_top = "\n".join(self.en.splitlines()[:25]).lower()
+        zh_top = "\n".join(self.zh.splitlines()[:25])
+        self.assertIn("pre-release · target state", en_top)
+        self.assertIn("预发布 · 目标态", zh_top)
+
+    def test_no_old_today_table(self) -> None:
         lowered = (self.en + "\n" + self.zh).lower()
         present = [phrase for phrase in STALE_PHRASES if phrase in lowered]
         self.assertEqual([], present)
@@ -173,6 +174,16 @@ class ReadmeContractTest(unittest.TestCase):
             self.assertIn(term, zh, term)
         self.assertGreaterEqual(en.count("day one"), 2)
         self.assertGreaterEqual(zh.count("首日"), 2)
+        self.assertIn("launch scope", en)
+        self.assertIn("发布范围", zh)
+
+    def test_audience_and_comparison_scope_present(self) -> None:
+        en = re.sub(r"\s+", " ", self.en.lower())
+        zh = re.sub(r"\s+", " ", self.zh).lower()
+        self.assertIn("platform, devex, and security teams", en)
+        self.assertIn("平台、devex 和安全团队", zh)
+        self.assertIn("native/default capability", en)
+        self.assertIn("原生/默认能力", zh)
 
     def test_core_contract_terms_present(self) -> None:
         en = self.en.lower()
