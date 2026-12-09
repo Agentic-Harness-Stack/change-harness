@@ -64,6 +64,7 @@ from .auth import (
     StateMismatchError,
     StateReplayError,
 )
+from .store import StoreError, StoreMismatchError, StoreViewProvider
 from .tenants import (
     CrossTenantError,
     OperatorMismatchError,
@@ -126,6 +127,7 @@ _GENERIC_ERROR = "the request could not be completed"
 _UNKNOWN = "unknown"
 _PATH_RE = re.compile(r"[A-Za-z]:[\\/]")
 _MAX_EVIDENCE = 50
+_MAX_AUDIT = 50
 _MAX_CONFIG_ROWS = 100
 
 
@@ -181,6 +183,19 @@ class UIEvidence:
     title: str
     href: str | None = None
     status: str = _UNKNOWN
+    digest: str = ""
+
+
+@dataclass(frozen=True)
+class UIAuditEvent:
+    """One read-only audit event shown in the UI."""
+
+    seq: str = ""
+    timestamp: str = ""
+    actor: str = ""
+    action: str = ""
+    target: str = ""
+    result: str = ""
     digest: str = ""
 
 
@@ -467,6 +482,66 @@ def _evidence_items(
     return tuple(items)
 
 
+def _audit_events(
+    value: object,
+    text: Callable[..., str],
+) -> tuple[UIAuditEvent, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, Mapping):
+        candidates: Sequence[object] = (value,)
+    elif isinstance(value, (list, tuple)):
+        candidates = value[:_MAX_AUDIT]
+    else:
+        return ()
+    items: list[UIAuditEvent] = []
+    for candidate in candidates:
+        if not isinstance(candidate, Mapping) and not (
+            hasattr(candidate, "action") or hasattr(candidate, "result")
+        ):
+            continue
+        items.append(
+            UIAuditEvent(
+                seq=text(
+                    _raw_value(candidate, ("seq", "sequence")),
+                    max_length=32,
+                ),
+                timestamp=text(
+                    _raw_value(
+                        candidate, ("timestamp", "time", "created_at")
+                    ),
+                    max_length=80,
+                ),
+                actor=text(
+                    _raw_value(
+                        candidate, ("actor", "operator_id", "operator")
+                    ),
+                    max_length=120,
+                ),
+                action=text(
+                    _raw_value(candidate, ("action", "event")),
+                    max_length=120,
+                ),
+                target=text(
+                    _raw_value(
+                        candidate,
+                        ("target", "repo", "repository", "project"),
+                    ),
+                    max_length=200,
+                ),
+                result=text(
+                    _raw_value(candidate, ("result", "status", "outcome")),
+                    max_length=120,
+                ),
+                digest=text(
+                    _raw_value(candidate, ("digest", "chain_digest")),
+                    max_length=200,
+                ),
+            )
+        )
+    return tuple(items)
+
+
 def _build_snapshot(
     raw: object,
     binding: TenantBinding,
@@ -551,6 +626,9 @@ class RemoteUI:
         data_provider: object = None,
         config_reader: Callable[[Session], object] | None = None,
         evidence_reader: Callable[[Session], object] | None = None,
+        audit_reader: Callable[[Session], object] | None = None,
+        store: Any = None,
+        store_provider: Any = None,
         post_login_path: str = POST_LOGIN_PATH,
     ) -> None:
         if not isinstance(oauth, GitHubOAuth):
@@ -561,6 +639,28 @@ class RemoteUI:
             raise WebUIConfigurationError(
                 "tenant must be a TenantBinding instance"
             )
+        if store is not None and store_provider is not None:
+            raise WebUIConfigurationError(
+                "store and store_provider are mutually exclusive"
+            )
+        if store_provider is None and store is not None:
+            try:
+                store_provider = StoreViewProvider(
+                    store, tenant.tenant_id, tenant.target
+                )
+            except StoreError:
+                raise WebUIConfigurationError("store is invalid") from None
+        if store_provider is not None:
+            for name in ("snapshot", "config", "evidence", "audit"):
+                if not callable(getattr(store_provider, name, None)):
+                    raise WebUIConfigurationError(
+                        "store_provider must provide snapshot(), config(), "
+                        "evidence(), and audit()"
+                    )
+            data_provider = store_provider.snapshot
+            config_reader = store_provider.config
+            evidence_reader = store_provider.evidence
+            audit_reader = store_provider.audit
         if audit is not None and not callable(getattr(audit, "append", None)):
             raise WebUIConfigurationError("audit must provide append()")
         if data_provider is not None and not callable(data_provider):
@@ -574,6 +674,7 @@ class RemoteUI:
             ("exchange_code", exchange_code),
             ("config_reader", config_reader),
             ("evidence_reader", evidence_reader),
+            ("audit_reader", audit_reader),
         ):
             if value is not None and not callable(value):
                 raise WebUIConfigurationError(f"{label} must be callable")
@@ -602,6 +703,9 @@ class RemoteUI:
         self.data_provider = data_provider
         self.config_reader = config_reader
         self.evidence_reader = evidence_reader
+        self.audit_reader = audit_reader
+        self.store = store
+        self.store_provider = store_provider
         self.post_login_path = post_login_path
         self._csrf_key = hmac.new(
             _secret_bytes(secret, "session secret"),
@@ -909,6 +1013,38 @@ class RemoteUI:
             for item in snapshot.evidence
         ]
 
+    async def audit_view(self, session: Session) -> tuple[UIAuditEvent, ...]:
+        """Return sanitized tenant-scoped audit events."""
+
+        self.authorize_session(session)
+        if self.audit_reader is None:
+            return ()
+        return _audit_events(
+            await _resolve(self.audit_reader(session)), self._text
+        )
+
+    async def read_audit(self, session: Session) -> object:
+        self.authorize_session(session)
+        if self.audit_reader is None:
+            return []
+        return await _resolve(self.audit_reader(session))
+
+    def attach_store(self, store: Any) -> None:
+        """Bind a store so later page reads come only from it."""
+
+        try:
+            provider = StoreViewProvider(
+                store, self.tenant.tenant_id, self.tenant.target
+            )
+        except StoreError:
+            raise WebUIConfigurationError("store is invalid") from None
+        self.store = store
+        self.store_provider = provider
+        self.data_provider = provider.snapshot
+        self.config_reader = provider.config
+        self.evidence_reader = provider.evidence
+        self.audit_reader = provider.audit
+
     def router(self) -> Any:
         """Build the optional FastAPI router with ``/ui`` routes."""
 
@@ -1110,6 +1246,20 @@ class RemoteUI:
                     "A valid session is required to view this page.",
                     code="unauthenticated",
                 )
+            except StoreMismatchError:
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
+                )
+            except StoreError:
+                return _html_error(
+                    503,
+                    "Unavailable",
+                    "The control-plane store is unavailable.",
+                    code="store_unavailable",
+                )
             except Exception:
                 return _html_error(
                     500,
@@ -1126,6 +1276,7 @@ class RemoteUI:
                         ("Operator", session.operator_id),
                     )
                 )
+                + _audit_link()
                 + "<h2>Status</h2>"
                 + web_assets.badges(
                     (
@@ -1167,6 +1318,20 @@ class RemoteUI:
                     "A valid session is required to view this page.",
                     code="unauthenticated",
                 )
+            except StoreMismatchError:
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
+                )
+            except StoreError:
+                return _html_error(
+                    503,
+                    "Unavailable",
+                    "The control-plane store is unavailable.",
+                    code="store_unavailable",
+                )
             except Exception:
                 return _html_error(
                     500,
@@ -1183,6 +1348,7 @@ class RemoteUI:
                         ("Operator", session.operator_id),
                     )
                 )
+                + _audit_link()
                 + web_assets.readonly_note()
                 + "<h2>Configuration</h2>"
                 + web_assets.config_table(view.config)
@@ -1214,6 +1380,20 @@ class RemoteUI:
                     "A valid session is required to view this page.",
                     code="unauthenticated",
                 )
+            except StoreMismatchError:
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
+                )
+            except StoreError:
+                return _html_error(
+                    503,
+                    "Unavailable",
+                    "The control-plane store is unavailable.",
+                    code="store_unavailable",
+                )
             except Exception:
                 return _html_error(
                     500,
@@ -1230,6 +1410,7 @@ class RemoteUI:
                         ("Operator", session.operator_id),
                     )
                 )
+                + _audit_link()
                 + "<h2>Verification</h2>"
                 + web_assets.badges(
                     (
@@ -1246,6 +1427,65 @@ class RemoteUI:
             )
             return _html_page(
                 title="Evidence",
+                body=body,
+                nav=True,
+                csrf_token=csrf,
+            )
+
+        @router.get("/ui/audit")
+        async def ui_audit(request: Request) -> Any:
+            try:
+                session, token = _session_for(ui, request)
+                events = await ui.audit_view(session)
+                csrf = ui.csrf_token(token)
+            except SessionMismatchError:
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
+                )
+            except SessionError:
+                return _html_error(
+                    401,
+                    "Sign in required",
+                    "A valid session is required to view this page.",
+                    code="unauthenticated",
+                )
+            except StoreMismatchError:
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
+                )
+            except StoreError:
+                return _html_error(
+                    503,
+                    "Unavailable",
+                    "The control-plane store is unavailable.",
+                    code="store_unavailable",
+                )
+            except Exception:
+                return _html_error(
+                    500,
+                    "Unavailable",
+                    "The request could not be completed.",
+                    code="internal_error",
+                )
+            body = (
+                web_assets.facts(
+                    (
+                        ("Tenant", ui.tenant.tenant_id),
+                        ("Repository", ui.tenant.target),
+                        ("Operator", session.operator_id),
+                    )
+                )
+                + "<h2>Audit events</h2>"
+                + _audit_html(events)
+            )
+            return _html_page(
+                title="Audit",
                 body=body,
                 nav=True,
                 csrf_token=csrf,
@@ -1343,6 +1583,16 @@ def _session_for(ui: RemoteUI, request: Request) -> tuple[Session, str]:
     token = request.cookies.get(SESSION_COOKIE_NAME)
     session = ui.authenticate(token)
     ui.authorize_session(session, request.query_params.get("tenant"))
+    requested_repo = None
+    for name in ("repo", "repository", "project", "target"):
+        value = request.query_params.get(name)
+        if value:
+            requested_repo = value
+            break
+    if requested_repo is not None and requested_repo != ui.tenant.target:
+        raise SessionMismatchError(
+            "session token is not valid for the requested repository"
+        )
     if not isinstance(token, str) or not token:
         raise SessionInvalidError("session cookie is missing")
     return session, token
@@ -1360,6 +1610,37 @@ def _evidence_html(
         ],
         empty_text=empty_text,
     )
+
+
+def _audit_html(events: Sequence[UIAuditEvent]) -> str:
+    blocks: list[str] = []
+    for event in events:
+        rows = [
+            (label, value)
+            for label, value in (
+                ("Sequence", event.seq),
+                ("Time", event.timestamp),
+                ("Actor", event.actor),
+                ("Action", event.action),
+                ("Target", event.target),
+                ("Result", event.result),
+                ("Digest", event.digest),
+            )
+            if value
+        ]
+        if rows:
+            blocks.append(
+                '<div class="panel">'
+                + web_assets.config_table(rows)
+                + "</div>"
+            )
+    if not blocks:
+        return '<p class="empty">No audit events are recorded yet.</p>'
+    return "".join(blocks)
+
+
+def _audit_link() -> str:
+    return '<p><a href="/ui/audit">View audit log</a></p>'
 
 
 def _security_headers(response: Any) -> None:
@@ -1489,6 +1770,7 @@ __all__ = [
     "STATE_COOKIE_NAME",
     "UI",
     "UIAuditError",
+    "UIAuditEvent",
     "UICSRFError",
     "UIEvidence",
     "UIExchangeError",

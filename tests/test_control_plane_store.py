@@ -23,9 +23,11 @@ audit_module = importlib.import_module("control_plane.audit")
 Store = store_module.Store
 StoreConflictError = store_module.StoreConflictError
 StoreCorruptError = store_module.StoreCorruptError
+StoreMismatchError = store_module.StoreMismatchError
 StorePathError = store_module.StorePathError
 StoreSchemaError = store_module.StoreSchemaError
 StoreValidationError = store_module.StoreValidationError
+StoreViewProvider = store_module.StoreViewProvider
 
 NOW = 1_700_000_000
 TENANT = "tenant-acme"
@@ -282,6 +284,122 @@ class EvidenceTests(StoreTestCase):
         for uri in ("/etc/passwd", "../outside", "tenants/../../outside"):
             with self.assertRaises(StorePathError):
                 self.store.save_evidence(TENANT, DIGEST, object_uri=uri)
+
+
+class StoreViewProviderTests(StoreTestCase):
+    def test_config_and_evidence_persist_across_reopen(self) -> None:
+        self.store.bind_repo(TENANT, "github", REPO, default_branch="main")
+        self.store.save_config_snapshot(
+            TENANT,
+            {
+                "check_name": "custom/check",
+                "reviewer_status": "approved",
+                "verification_status": "verified",
+            },
+        )
+        self.store.save_evidence(
+            TENANT,
+            DIGEST,
+            subject={"title": "Gate run", "status": "pass"},
+            provider="github",
+            repo_id=REPO,
+            signer="gate-key-1",
+            object_uri="tenants/acme/evidence/" + DIGEST,
+        )
+        reopened = self.reopen()
+
+        provider = StoreViewProvider(reopened, TENANT, REPO)
+        self.assertEqual(provider.config()["check_name"], "custom/check")
+        snapshot = provider.snapshot()
+        self.assertEqual(snapshot["tenant_id"], TENANT)
+        self.assertEqual(snapshot["repo"], REPO)
+        self.assertEqual(snapshot["reviewer_status"], "approved")
+        self.assertEqual(snapshot["verification_status"], "verified")
+        evidence = provider.evidence()
+        self.assertEqual(len(evidence), 1)
+        self.assertEqual(evidence[0]["title"], "Gate run")
+        self.assertEqual(evidence[0]["status"], "pass")
+        self.assertEqual(evidence[0]["digest"], DIGEST)
+        self.assertNotIn("object_uri", evidence[0])
+        self.assertNotIn("control-plane.sqlite", repr(evidence))
+        self.assertEqual(provider.tenant().tenant_id, TENANT)
+        self.assertEqual(
+            [row.repo_id for row in provider.repositories()], [REPO]
+        )
+
+    def test_provider_is_tenant_and_repo_isolated(self) -> None:
+        self.store.bind_repo(TENANT, "github", REPO)
+        self.store.bind_repo(OTHER_TENANT, "github", OTHER_REPO)
+        self.store.save_config_snapshot(
+            TENANT, {"check_name": "tenant-one"}
+        )
+        self.store.save_config_snapshot(
+            OTHER_TENANT, {"check_name": "tenant-two"}
+        )
+        self.store.save_evidence(
+            TENANT, DIGEST, subject={"title": "one"}, repo_id=REPO
+        )
+        self.store.save_evidence(
+            TENANT, OTHER_DIGEST, subject={"title": "other-repo"},
+            repo_id=OTHER_REPO,
+        )
+        self.store.save_evidence(
+            OTHER_TENANT, DIGEST, subject={"title": "two"}, repo_id=REPO
+        )
+        self.store.append_audit(TENANT, "alice", "view", REPO, "success")
+        self.store.append_audit(
+            OTHER_TENANT, "bob", "view", OTHER_REPO, "success"
+        )
+
+        provider = StoreViewProvider(self.store, TENANT, REPO)
+        self.assertEqual(provider.config()["check_name"], "tenant-one")
+        self.assertEqual(
+            [item["title"] for item in provider.evidence()], ["one"]
+        )
+        self.assertEqual(
+            [event["actor"] for event in provider.audit()], ["alice"]
+        )
+        self.assertEqual(
+            [row.repo_id for row in provider.repositories()], [REPO]
+        )
+
+        other = StoreViewProvider(self.store, OTHER_TENANT)
+        self.assertEqual(other.config()["check_name"], "tenant-two")
+        self.assertEqual(
+            [item["title"] for item in other.evidence()], ["two"]
+        )
+        self.assertEqual(
+            [event["actor"] for event in other.audit()], ["bob"]
+        )
+
+        with self.assertRaises(StoreMismatchError):
+            provider.config({"tenant_id": OTHER_TENANT})
+        with self.assertRaises(StoreMismatchError):
+            provider.evidence(
+                {"tenant_id": TENANT, "repo": OTHER_REPO}
+            )
+        with self.assertRaises(StoreMismatchError):
+            provider.audit({"tenant": OTHER_TENANT})
+
+    def test_provider_rejects_invalid_scope_and_exposes_no_writes(self) -> None:
+        with self.assertRaises(StoreValidationError):
+            StoreViewProvider(self.store, "../escape")
+        with self.assertRaises(StoreValidationError):
+            StoreViewProvider(self.store, TENANT, "../escape")
+        with self.assertRaises(StoreValidationError):
+            StoreViewProvider(
+                self.store, TENANT, REPO, audit_limit=0
+            )
+
+        provider = StoreViewProvider(self.store, TENANT, REPO)
+        for name in (
+            "append_audit",
+            "bind_repo",
+            "bind_tenant",
+            "save_config_snapshot",
+            "save_evidence",
+        ):
+            self.assertFalse(hasattr(provider, name))
 
 
 class AuditTests(StoreTestCase):

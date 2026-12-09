@@ -332,7 +332,7 @@ def validate_ruleset_plan(
         _validate_target(plan, branch)
 
 
-def build_ruleset_plan(
+def _plan_payload(
     *,
     required_checks: Sequence[str],
     required_apps: Mapping[str, Any],
@@ -342,9 +342,7 @@ def build_ruleset_plan(
     name: str = DEFAULT_RULESET_NAME,
     branch: str = DEFAULT_BRANCH,
     bypass_actors: Sequence[Mapping[str, Any]] = (),
-) -> dict[str, Any]:
-    """Build a GitHub ruleset payload and validate it before returning it."""
-
+) -> tuple[dict[str, Any], tuple[str, ...], dict[str, int]]:
     _boolean(remove_bypass_actors, "remove_bypass_actors")
     _boolean(merge_queue, "merge_queue")
     _boolean(strict, "strict")
@@ -389,12 +387,38 @@ def build_ruleset_plan(
         "bypass_actors": retained_actors,
         "rules": rules,
     }
+    return plan, checks, bindings
+
+
+def build_ruleset_plan(
+    *,
+    required_checks: Sequence[str],
+    required_apps: Mapping[str, Any],
+    remove_bypass_actors: bool,
+    merge_queue: bool = True,
+    strict: bool = True,
+    name: str = DEFAULT_RULESET_NAME,
+    branch: str = DEFAULT_BRANCH,
+    bypass_actors: Sequence[Mapping[str, Any]] = (),
+) -> dict[str, Any]:
+    """Build a GitHub ruleset payload and validate it before returning it."""
+
+    plan, checks, bindings = _plan_payload(
+        required_checks=required_checks,
+        required_apps=required_apps,
+        remove_bypass_actors=remove_bypass_actors,
+        merge_queue=merge_queue,
+        strict=strict,
+        name=name,
+        branch=branch,
+        bypass_actors=bypass_actors,
+    )
     validate_ruleset_plan(
         plan,
         expected_checks=checks,
         expected_apps=bindings,
         require_merge_queue=True,
-        branch=ref,
+        branch=_branch_ref(branch),
     )
     return plan
 
@@ -495,6 +519,36 @@ def _plan_input(document: Any) -> dict[str, Any]:
     if any(key in document for key in ("rules", "required_status_checks", "enforcement")):
         return _from_ruleset(document)
     return _from_spec(document)
+
+
+def plan_from_document(document: Any, *, validate: bool = True) -> dict[str, Any]:
+    """Build a plan payload from a plan spec or an exported ruleset snapshot.
+
+    ``validate=False`` is for offline diff review of a deliberately unsafe
+    desired document. It still rejects malformed input but does not fail closed
+    on the #672 requirements, so the diff can report what would be lost.
+    """
+
+    values = _plan_input(document)
+    plan, checks, bindings = _plan_payload(
+        required_checks=values["required_checks"],
+        required_apps=values["required_apps"],
+        remove_bypass_actors=values["remove_bypass_actors"],
+        merge_queue=values["merge_queue"],
+        strict=values["strict"],
+        name=values["name"],
+        branch=values["branch"],
+        bypass_actors=values["bypass_actors"],
+    )
+    if validate:
+        validate_ruleset_plan(
+            plan,
+            expected_checks=checks,
+            expected_apps=bindings,
+            require_merge_queue=True,
+            branch=_branch_ref(values["branch"]),
+        )
+    return plan
 
 
 def _parse_required_app(value: str) -> tuple[str, str]:

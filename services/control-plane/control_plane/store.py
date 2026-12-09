@@ -354,6 +354,10 @@ class StoreConflictError(StoreError, ValueError):
     """A binding or content-addressed record conflicts with stored state."""
 
 
+class StoreMismatchError(StoreError):
+    """A read was requested outside the configured tenant/repository scope."""
+
+
 class StoreSchemaError(StoreError):
     """The database schema is unknown, newer, or missing required parts."""
 
@@ -2413,3 +2417,174 @@ class Store:
             connection = self._connection_or_raise()
             row = connection.execute("SELECT COUNT(*) FROM tenants").fetchone()
         return int(row[0])
+
+
+def _session_claim(session: object, keys: tuple[str, ...]) -> object | None:
+    if isinstance(session, Mapping):
+        for key in keys:
+            if key in session and session[key] is not None:
+                return session[key]
+        return None
+    for key in keys:
+        try:
+            value = getattr(session, key)
+        except AttributeError:
+            continue
+        if value is not None:
+            return value
+    return None
+
+
+class StoreViewProvider:
+    """Read-only tenant/repository-scoped view over a :class:`Store`.
+
+    The provider exposes exactly the reads a Remote UI page needs: tenant and
+    repository bindings, the latest configuration snapshot, evidence metadata,
+    and audit events.  Every read carries the configured ``tenant_id``; when a
+    ``repo_id`` is configured the evidence query is additionally filtered.  It
+    never writes, never exposes the database path or object URIs, and raises
+    :class:`StoreMismatchError` when a caller-supplied session claims another
+    tenant or repository.
+    """
+
+    def __init__(
+        self,
+        store: Store,
+        tenant_id: str,
+        repo_id: str | None = None,
+        *,
+        evidence_limit: int = 50,
+        audit_limit: int = 50,
+    ) -> None:
+        if not isinstance(store, Store):
+            raise StoreValidationError("store is invalid")
+        for label, value in (
+            ("evidence_limit", evidence_limit),
+            ("audit_limit", audit_limit),
+        ):
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise StoreValidationError(f"{label} is invalid")
+        self._store = store
+        self._tenant_id = _validate_tenant(tenant_id)
+        self._repo_id = (
+            None if repo_id is None else _validate_target(repo_id, "repo_id")
+        )
+        self._evidence_limit = evidence_limit
+        self._audit_limit = audit_limit
+
+    @property
+    def tenant_id(self) -> str:
+        return self._tenant_id
+
+    @property
+    def repo_id(self) -> str | None:
+        return self._repo_id
+
+    def _authorize(self, session: object) -> None:
+        if session is None:
+            return
+        tenant = _session_claim(session, ("tenant_id", "tenant"))
+        if tenant is not None and tenant != self._tenant_id:
+            raise StoreMismatchError(
+                "session is not authorized for the configured tenant"
+            )
+        repository = _session_claim(
+            session, ("repo", "repository", "project", "target")
+        )
+        if (
+            repository is not None
+            and self._repo_id is not None
+            and repository != self._repo_id
+        ):
+            raise StoreMismatchError(
+                "session is not authorized for the configured repository"
+            )
+
+    def tenant(self, session: object = None) -> Record | None:
+        self._authorize(session)
+        return self._store.get_tenant(self._tenant_id)
+
+    def repositories(self, session: object = None) -> list[Record]:
+        self._authorize(session)
+        return self._store.list_repos(self._tenant_id)
+
+    def config_snapshot(self, session: object = None) -> Record | None:
+        self._authorize(session)
+        return self._store.get_config_snapshot(self._tenant_id)
+
+    def config(self, session: object = None) -> dict[str, object]:
+        snapshot = self.config_snapshot(session)
+        if snapshot is None:
+            return {}
+        document = snapshot.get("config")
+        if not isinstance(document, Mapping):
+            return {}
+        return {str(key): value for key, value in document.items()}
+
+    def evidence(self, session: object = None) -> list[dict[str, object]]:
+        self._authorize(session)
+        rows = self._store.list_evidence(
+            self._tenant_id,
+            repo_id=self._repo_id,
+            limit=self._evidence_limit,
+        )
+        items: list[dict[str, object]] = []
+        for row in rows:
+            subject = row.get("subject")
+            if not isinstance(subject, Mapping):
+                subject = {}
+            title = (
+                subject.get("title")
+                or subject.get("label")
+                or subject.get("name")
+                or row.get("digest")
+            )
+            status = (
+                subject.get("status")
+                or subject.get("verdict")
+                or subject.get("outcome")
+                or "recorded"
+            )
+            item: dict[str, object] = {
+                "title": title,
+                "status": status,
+                "digest": row.get("digest"),
+            }
+            href = subject.get("href") or subject.get("url")
+            if isinstance(href, str):
+                item["href"] = href
+            items.append(item)
+        return items
+
+    def audit(self, session: object = None) -> list[dict[str, object]]:
+        self._authorize(session)
+        return [
+            event.to_dict()
+            for event in self._store.list_audit(
+                self._tenant_id, limit=self._audit_limit
+            )
+        ]
+
+    def snapshot(self, session: object = None) -> dict[str, object]:
+        self._authorize(session)
+        config = self.config(session)
+        return {
+            "tenant_id": self._tenant_id,
+            "repo": self._repo_id,
+            "reviewer_status": config.get(
+                "reviewer_status", config.get("reviewer", "unknown")
+            ),
+            "grant_status": config.get(
+                "grant_status", config.get("grant", "unknown")
+            ),
+            "verification_status": config.get(
+                "verification_status",
+                config.get("verification", "unknown"),
+            ),
+            "evidence": self.evidence(session),
+            "config": config,
+        }
+
+
+StoreUIProvider = StoreViewProvider
+StoreDataProvider = StoreViewProvider

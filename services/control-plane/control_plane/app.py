@@ -24,6 +24,7 @@ from .audit import AuditLog
 from .auth import GitHubOAuth, GitHubOAuthConfig
 from .service import ControlPlaneService
 from .settings import ConfigurationError, Settings
+from .store import Store
 from .tenants import TenantBinding
 from .web import RemoteUI
 from .webhooks import dispatch_webhook
@@ -104,6 +105,7 @@ def build_remote_ui(
     exchange_code: Callable[[str], object] | None = None,
     data_provider: object = None,
     audit: Any = None,
+    store: Store | None = None,
 ) -> RemoteUI:
     """Build the environment-configured single-tenant Remote UI.
 
@@ -111,8 +113,10 @@ def build_remote_ui(
     from the same environment names that :mod:`control_plane.auth` and
     :mod:`control_plane.tenants` already use.  No network exchange is installed
     here; a deployment that wants a live callback supplies ``exchange_code``
-    (directly or through :func:`create_app`).  Errors are fixed messages and
-    never include a secret or a path.
+    (directly or through :func:`create_app`).  An optional ``store`` makes the
+    pages read tenant-scoped configuration, evidence, and audit data from the
+    SQLite store.  Errors are fixed messages and never include a secret or a
+    path.
     """
 
     env = os.environ if environ is None else environ
@@ -134,6 +138,7 @@ def build_remote_ui(
         audit=audit,
         exchange_code=exchange_code,
         data_provider=data_provider,
+        store=store,
     )
 
 
@@ -169,6 +174,7 @@ def create_app(
     settings: Settings | None = None,
     service: ControlPlaneService | None = None,
     ui: RemoteUI | Callable[[], Any] | None = None,
+    store: Store | None = None,
 ) -> Any:
     """Build the FastAPI application with explicit, validated settings.
 
@@ -178,6 +184,12 @@ def create_app(
     registered unless the deployment sets ``CHANGE_HARNESS_REMOTE_UI`` (or
     ``CONTROL_PLANE_REMOTE_UI``) to a true value; a :class:`RemoteUI` instance
     or a zero-argument router factory adds the optional ``/ui`` page layer.
+
+    ``store`` is optional.  Supplying it attaches a tenant/repository-scoped
+    read provider to the Remote UI (or builds an environment-configured UI
+    around it), so dashboard/config/evidence/audit pages read only from that
+    SQLite store.  An application built without ``store`` keeps the previous
+    in-memory/empty UI behavior.
     """
 
     if not FASTAPI_AVAILABLE:
@@ -198,9 +210,17 @@ def create_app(
         raise ConfigurationError("service must provide handle_webhook()")
     if ui is not None and not isinstance(ui, RemoteUI) and not callable(ui):
         raise ConfigurationError("ui must be a RemoteUI or a router factory")
+    if store is not None and not isinstance(store, Store):
+        raise ConfigurationError("store must be a Store instance")
+    if store is not None and callable(ui) and not isinstance(ui, RemoteUI):
+        raise ConfigurationError(
+            "a router factory cannot be combined with store; pass a RemoteUI"
+        )
     config.validate()
-    if ui is None and remote_ui_enabled():
-        ui = build_remote_ui()
+    if isinstance(ui, RemoteUI) and store is not None:
+        ui.attach_store(store)
+    if ui is None and (store is not None or remote_ui_enabled()):
+        ui = build_remote_ui(store=store)
 
     app = FastAPI(
         title="Change Harness control plane",
@@ -213,6 +233,7 @@ def create_app(
     app.state.settings = config
     app.state.service = service
     app.state.ui = ui
+    app.state.store = store
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

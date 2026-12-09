@@ -25,6 +25,14 @@ exact gate payload before the result can be ``success``:
   :func:`gate_signing_payload`, the canonical document that commits to the
   exact permit digest and evidence digest.
 
+A caller that cannot pin one key can supply a root-signed trust policy instead.
+:func:`select_trust_anchor` loads it through
+:mod:`change_harness.trust_policy`, which requires a root signature over the
+canonical policy bytes and then yields exactly one active, unrevoked,
+unexpired key at or above the policy epoch floor and scoped to the event
+repository/tenant. The policy signature, anchor, gate signature, and
+evidence/permit bindings must all pass before the result reports ``verified``.
+
 This module never handles private keys, never invokes a network, and never
 copies key material or paths into a result.
 """
@@ -42,6 +50,11 @@ from typing import Any, Protocol, runtime_checkable
 
 from . import dsse
 from .dsse import envelope_statement
+from .trust_policy import (
+    TrustPolicy,
+    TrustPolicyError,
+    load_trust_policy,
+)
 from .verify import canonical_bytes, digest
 
 PUBLISHER_SCHEMA = "change-harness/publisher-verification/v0.1"
@@ -49,21 +62,6 @@ PERMIT_SCHEMA = "change-harness/merge-permit/v0.1"
 EVIDENCE_SCHEMA = "change-harness/evidence-bundle/v0.1"
 GATE_SIGNATURE_SCHEMA = "change-harness/publisher-gate-signature/v0.1"
 TRUST_POLICY_SCHEMA = "change-harness/publisher-trust-policy/v0.1"
-
-_TRUST_POLICY_SCHEMAS = frozenset(
-    {TRUST_POLICY_SCHEMA, "change-harness/trust-policy/v0.1"}
-)
-_TRUST_POLICY_SECTIONS = ("publisher", "gate", "signing")
-_TRUST_KEY_FIELDS = {
-    "public_key": ("public_key", "publicKey", "key"),
-    "key_id": ("key_id", "keyid", "keyId"),
-    "epoch": ("epoch",),
-    "valid_from": ("valid_from", "validFrom", "not_before"),
-    "valid_until": ("valid_until", "validUntil", "not_after", "expires_at"),
-    "revoked": ("revoked",),
-    "repo": ("repo", "repository"),
-    "tenant": ("tenant", "tenant_id"),
-}
 
 STATUS_SUCCESS = "success"
 STATUS_ACTION_REQUIRED = "action_required"
@@ -490,7 +488,7 @@ def _call_verifier(
     return False
 
 
-class TrustAnchorError(ValueError):
+class TrustAnchorError(TrustPolicyError):
     """A trusted policy cannot yield exactly one usable publisher anchor."""
 
 
@@ -564,19 +562,6 @@ class TrustAnchor:
             raise ValueError("trust anchor tenant is malformed")
 
 
-@dataclass(frozen=True)
-class _PolicyKey:
-    public_key: str
-    key_id: str
-    epoch: int
-    valid_from: datetime | None
-    valid_until: datetime
-    revoked: bool
-    repo: str
-    tenant: str
-
-
-_UNSET = object()
 _BASE64_KEY_RE = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 
 
@@ -612,229 +597,6 @@ def _anchor_public_key(value: object) -> str | None:
     return text
 
 
-def _trust_field(mapping: Mapping[str, Any], name: str) -> object:
-    for alias in _TRUST_KEY_FIELDS[name]:
-        if alias in mapping:
-            return mapping[alias]
-    return _UNSET
-
-
-def _trust_policy_view(document: Mapping[str, Any]) -> dict[str, Any]:
-    schema = document.get("schema")
-    if schema is not None and schema not in _TRUST_POLICY_SCHEMAS:
-        raise TrustAnchorError("trust policy schema is not supported")
-    for name in _TRUST_POLICY_SECTIONS:
-        section = document.get(name)
-        if isinstance(section, Mapping) and (
-            "keys" in section or _trust_field(section, "public_key") is not _UNSET
-        ):
-            merged = {
-                key: value for key, value in document.items() if key != name
-            }
-            merged.update(section)
-            return merged
-    return dict(document)
-
-
-def _trust_policy_floor(view: Mapping[str, Any]) -> int:
-    value: object = _UNSET
-    for name in ("epoch_floor", "minimum_epoch", "min_epoch", "epochFloor"):
-        if name in view:
-            value = view[name]
-            break
-    revocation = view.get("revocation")
-    if value is _UNSET and isinstance(revocation, Mapping):
-        for name in ("epoch_floor", "minimum_epoch", "min_epoch"):
-            if name in revocation:
-                value = revocation[name]
-                break
-    if value is _UNSET:
-        return 0
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-        raise TrustAnchorError("trust policy epoch floor is malformed")
-    return value
-
-
-def _trust_policy_revoked(view: Mapping[str, Any]) -> frozenset[str]:
-    candidates: list[object] = []
-    for name in ("revoked_key_ids", "revoked_keys", "revoked"):
-        if name in view:
-            candidates.append(view[name])
-    revocation = view.get("revocation")
-    if isinstance(revocation, Mapping):
-        for name in ("revoked_key_ids", "revoked_keys", "revoked"):
-            if name in revocation:
-                candidates.append(revocation[name])
-    revoked: set[str] = set()
-    for candidate in candidates:
-        if isinstance(candidate, Mapping):
-            candidate = list(candidate)
-        if not isinstance(candidate, (list, tuple, set, frozenset)):
-            raise TrustAnchorError("trust policy revocation list is malformed")
-        for entry in candidate:
-            if isinstance(entry, str) and entry.strip():
-                revoked.add(entry)
-            elif isinstance(entry, Mapping):
-                key_id = entry.get("key_id", entry.get("keyid"))
-                if not isinstance(key_id, str) or not key_id.strip():
-                    raise TrustAnchorError(
-                        "trust policy revocation entry is malformed"
-                    )
-                revoked.add(key_id)
-            else:
-                raise TrustAnchorError(
-                    "trust policy revocation entry is malformed"
-                )
-    return frozenset(revoked)
-
-
-def _trust_policy_time(
-    view: Mapping[str, Any], name: str
-) -> datetime | None:
-    if name not in view:
-        return None
-    parsed = _parse_timestamp(view.get(name))
-    if parsed is None:
-        raise TrustAnchorError(f"trust policy {name} is malformed")
-    return parsed
-
-
-def _trust_policy_entries(view: Mapping[str, Any]) -> list[Mapping[str, Any]]:
-    raw = view.get("keys")
-    if raw is None:
-        if _trust_field(view, "public_key") is not _UNSET:
-            return [view]
-        raise TrustAnchorError("trust policy has no publisher keys")
-    if not isinstance(raw, list):
-        raise TrustAnchorError("trust policy keys are malformed")
-    if not raw:
-        raise TrustAnchorError("trust policy has no publisher keys")
-    entries: list[Mapping[str, Any]] = []
-    for entry in raw:
-        if not isinstance(entry, Mapping):
-            raise TrustAnchorError("trust policy key entry is malformed")
-        entries.append(entry)
-    return entries
-
-
-def _derived_key_id(public_key: str) -> str:
-    try:
-        from .root_custody import key_id_for_public_key
-
-        return key_id_for_public_key(public_key)
-    except Exception:
-        return ""
-
-
-def _trust_key_time(value: object, name: str) -> datetime | None:
-    parsed = _parse_timestamp(value)
-    if parsed is None:
-        raise TrustAnchorError(f"{name} is malformed")
-    return parsed
-
-
-def _parse_policy_key(
-    entry: Mapping[str, Any],
-    view: Mapping[str, Any],
-    revoked_ids: frozenset[str],
-    policy_from: datetime | None,
-    policy_until: datetime | None,
-    default_epoch: int,
-) -> _PolicyKey:
-    public_key = _anchor_public_key(_trust_field(entry, "public_key"))
-    if public_key is None:
-        raise TrustAnchorError("trust anchor public key is missing or malformed")
-
-    raw_key_id = _trust_field(entry, "key_id")
-    if raw_key_id is _UNSET:
-        key_id = _derived_key_id(public_key)
-    elif isinstance(raw_key_id, str) and _KEY_ID_RE.fullmatch(raw_key_id):
-        key_id = raw_key_id
-    else:
-        raise TrustAnchorError("trust anchor key_id is malformed")
-    if not key_id:
-        raise TrustAnchorError("trust anchor key_id is missing")
-
-    raw_epoch = _trust_field(entry, "epoch")
-    epoch = default_epoch if raw_epoch is _UNSET else raw_epoch
-    if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0:
-        raise TrustAnchorError("trust anchor epoch is malformed")
-
-    raw_from = _trust_field(entry, "valid_from")
-    valid_from = (
-        policy_from
-        if raw_from is _UNSET or raw_from is None
-        else _trust_key_time(raw_from, "trust anchor valid_from")
-    )
-    raw_until = _trust_field(entry, "valid_until")
-    valid_until = (
-        policy_until
-        if raw_until is _UNSET or raw_until is None
-        else _trust_key_time(raw_until, "trust anchor valid_until")
-    )
-    if valid_until is None:
-        raise TrustAnchorError("trust anchor valid_until is missing")
-    if policy_until is not None and valid_until > policy_until:
-        valid_until = policy_until
-
-    raw_revoked = _trust_field(entry, "revoked")
-    if raw_revoked is _UNSET:
-        revoked = key_id in revoked_ids
-    elif isinstance(raw_revoked, bool):
-        revoked = raw_revoked or key_id in revoked_ids
-    else:
-        raise TrustAnchorError("trust anchor revoked flag is malformed")
-
-    raw_repo = _trust_field(entry, "repo")
-    repo = view.get("repo", "") if raw_repo is _UNSET else raw_repo
-    if repo is None:
-        repo = ""
-    if not isinstance(repo, str) or (repo and not _is_repo(repo)):
-        raise TrustAnchorError("trust anchor repo is malformed")
-
-    raw_tenant = _trust_field(entry, "tenant")
-    tenant = view.get("tenant", "") if raw_tenant is _UNSET else raw_tenant
-    if tenant is None:
-        tenant = ""
-    if not isinstance(tenant, str) or (
-        tenant and not _KEY_ID_RE.fullmatch(tenant)
-    ):
-        raise TrustAnchorError("trust anchor tenant is malformed")
-
-    return _PolicyKey(
-        public_key=public_key,
-        key_id=key_id,
-        epoch=epoch,
-        valid_from=valid_from,
-        valid_until=valid_until,
-        revoked=revoked,
-        repo=repo,
-        tenant=tenant,
-    )
-
-
-def _anchor_inactive_reason(
-    key: _PolicyKey,
-    floor: int,
-    current: datetime,
-    repo: str,
-    tenant: str,
-) -> str | None:
-    if key.revoked:
-        return "trust anchor key is revoked"
-    if key.epoch < floor:
-        return "trust anchor epoch is below the epoch floor"
-    if key.valid_from is not None and current < key.valid_from:
-        return "trust anchor is not yet valid"
-    if current >= key.valid_until:
-        return "trust anchor is expired"
-    if key.repo and key.repo != repo:
-        return "trust anchor repo does not match the event"
-    if key.tenant and key.tenant != tenant:
-        return "trust anchor tenant does not match the event"
-    return None
-
-
 def select_trust_anchor(
     policy: object,
     *,
@@ -843,112 +605,54 @@ def select_trust_anchor(
     tenant: str = "",
     now: datetime | str | None = None,
     loader: TrustPolicyLoader | None = None,
+    verifier: VerifierPort | None = None,
+    root_public_key: object = None,
+    minimum_epoch: int | None = None,
 ) -> TrustAnchor:
-    """Select exactly one active publisher key from a trusted policy.
+    """Select exactly one active publisher key from a root-signed policy.
 
-    ``policy`` is either an already-trusted policy document or an opaque
-    reference resolved by ``loader``. The loader is the root-signature/trust
-    boundary: the publisher assumes its return value is the verified document,
-    and never checks a root signature or reads a path itself. Selection fails
-    closed on a missing/malformed/unsupported policy, zero keys, multiple
-    active keys, an unknown signing key id, revocation, expiry, epoch below the
-    policy floor, or a repository/tenant scope mismatch.
+    ``policy`` is either an already-loaded :class:`TrustPolicy`, a policy
+    document, or an opaque reference resolved by ``loader``. Loading always
+    requires a root signature over the canonical policy document; the
+    ``verifier`` port checks it, falling back to the local public-key-only
+    Ed25519 primitive when a ``root_public_key`` is pinned. Selection fails
+    closed on a missing/invalid root signature, a malformed/unsupported
+    policy, zero keys, duplicate or multiple active keys, an unknown signing
+    key id, revocation, expiry, a stale epoch, or a repository/tenant scope
+    mismatch.
     """
 
     current = _coerce_now(now)
     if current is None:
         raise TrustAnchorError("evaluation time is malformed")
 
-    document = policy
-    if loader is not None:
-        if not callable(loader):
-            raise TrustAnchorError("trust policy loader is malformed")
-        try:
-            document = loader(policy)
-        except Exception:
-            raise TrustAnchorError("trust policy loader failed") from None
-    elif not isinstance(policy, Mapping):
-        raise TrustAnchorError("trust policy is missing or malformed")
-    if not isinstance(document, Mapping):
-        raise TrustAnchorError("trust policy is missing or malformed")
-
-    unsafe = _unsafe_errors(document, "trust policy")
-    if unsafe:
-        raise TrustAnchorError(unsafe[0])
-
-    view = _trust_policy_view(document)
-    floor = _trust_policy_floor(view)
-
-    policy_epoch: int | None = None
-    if "epoch" in view:
-        raw_epoch = view.get("epoch")
-        if (
-            not isinstance(raw_epoch, int)
-            or isinstance(raw_epoch, bool)
-            or raw_epoch < 0
-        ):
-            raise TrustAnchorError("trust policy epoch is malformed")
-        if raw_epoch < floor:
-            raise TrustAnchorError(
-                "trust policy epoch is below the epoch floor"
-            )
-        policy_epoch = raw_epoch
-    default_epoch = policy_epoch if policy_epoch is not None else 0
-
-    revoked_ids = _trust_policy_revoked(view)
-    policy_from = _trust_policy_time(view, "valid_from")
-    policy_until = _trust_policy_time(view, "valid_until")
-    if policy_from is not None and current < policy_from:
-        raise TrustAnchorError("trust anchor is not yet valid")
-    if policy_until is not None and current >= policy_until:
-        raise TrustAnchorError("trust anchor is expired")
-
-    keys = [
-        _parse_policy_key(
-            entry, view, revoked_ids, policy_from, policy_until, default_epoch
+    try:
+        trusted = load_trust_policy(
+            policy,
+            verifier=verifier,
+            root_public_key=root_public_key,
+            loader=loader,
+            now=current,
+            repo=repo,
+            tenant=tenant,
+            minimum_epoch=minimum_epoch,
         )
-        for entry in _trust_policy_entries(view)
-    ]
+        selected = trusted.select(
+            key_id=key_id,
+            repo=repo,
+            tenant=tenant,
+            now=current,
+        )
+    except TrustPolicyError as exc:
+        raise TrustAnchorError(str(exc)) from None
 
-    if key_id:
-        matches = [key for key in keys if key.key_id == key_id]
-        if not matches:
-            raise TrustAnchorError(
-                "gate signature key is not trusted by the trust policy"
-            )
-        if len(matches) > 1:
-            raise TrustAnchorError(
-                "trust policy has multiple active keys; selection is ambiguous"
-            )
-        selected = matches[0]
-        reason = _anchor_inactive_reason(selected, floor, current, repo, tenant)
-        if reason is not None:
-            raise TrustAnchorError(reason)
-    else:
-        reasons = [
-            _anchor_inactive_reason(key, floor, current, repo, tenant)
-            for key in keys
-        ]
-        active = [key for key, reason in zip(keys, reasons) if reason is None]
-        if len(active) > 1:
-            raise TrustAnchorError(
-                "trust policy has multiple active keys; selection is ambiguous"
-            )
-        if not active:
-            if len(keys) == 1:
-                raise TrustAnchorError(reasons[0] or "trust anchor is unusable")
-            raise TrustAnchorError("trust policy has no active keys")
-        selected = active[0]
-
-    if selected.epoch < floor:
-        raise TrustAnchorError("trust anchor epoch is below the epoch floor")
     return TrustAnchor(
         public_key=selected.public_key,
         key_id=selected.key_id,
         epoch=selected.epoch,
-        valid_until=selected.valid_until,
-        epoch_floor=floor,
-        revoked_key_ids=revoked_ids,
+        valid_until=selected.expires_at,
+        epoch_floor=trusted.epoch_floor,
+        revoked_key_ids=trusted.revoked_key_ids,
         repo=selected.repo,
         tenant=selected.tenant,
     )
@@ -1372,9 +1076,14 @@ class PublisherRequest:
     publisher never asks for, accepts, or stores private key material.
 
     ``trust_policy`` (with an optional ``trust_policy_loader``) instead opts
-    into anchor selection: the policy must yield exactly one active key for the
-    signing key id, and that key is used whether or not the caller also supplied
-    ``public_key``. ``tenant`` is the event tenant the anchor is scoped to.
+    into anchor selection: the policy must carry a valid root signature, and
+    its signed keys must yield exactly one active key for the signing key id.
+    ``trust_policy_verifier`` is the root-signature verifier and
+    ``trust_policy_root_public_key`` the caller-pinned root key; without either,
+    a policy carrying a public root key falls back to the local public-key-only
+    Ed25519 primitive. That anchor is used whether or not the caller also
+    supplied ``public_key``. ``tenant`` is the event tenant the anchor is
+    scoped to.
     """
 
     bundle: object
@@ -1394,6 +1103,9 @@ class PublisherRequest:
     public_key: object = None
     trust_policy: object = None
     trust_policy_loader: TrustPolicyLoader | None = None
+    trust_policy_verifier: VerifierPort | None = None
+    trust_policy_root_public_key: object = None
+    trust_policy_minimum_epoch: int | None = None
     tenant: object = None
 
 
@@ -1511,6 +1223,9 @@ def verify_publisher_input(
     public_key: object = None,
     trust_policy: object = None,
     trust_policy_loader: TrustPolicyLoader | None = None,
+    trust_policy_verifier: VerifierPort | None = None,
+    trust_policy_root_public_key: object = None,
+    trust_policy_minimum_epoch: int | None = None,
     tenant: object = None,
 ) -> PublisherResult:
     """Verify that a publisher may report success for the exact change.
@@ -1524,9 +1239,11 @@ def verify_publisher_input(
     verification. A verifier without a public key is blocking; a public key
     without a verifier uses the local Ed25519 custody primitive. Supplying
     ``trust_policy`` (or a ``trust_policy_loader``) selects the key from a
-    root-trusted policy instead: exactly one active, unrevoked, unexpired key
-    at or above the policy epoch floor, scoped to the event repo/tenant, must
-    exist. Without any of these, the structural result is returned with
+    root-signed policy instead: the policy must carry a root signature that
+    ``trust_policy_verifier`` (or a pinned ``trust_policy_root_public_key``)
+    accepts, and its signed keys must yield exactly one active, unrevoked,
+    unexpired key at or above the policy epoch floor, scoped to the event
+    repo/tenant. Without any of these, the structural result is returned with
     ``signature_verification: "unavailable"`` and ``cryptographic_trust:
     false``. This function never decides policy, never merges, never handles a
     private key, and never calls the network.
@@ -1550,6 +1267,9 @@ def verify_publisher_input(
         public_key=public_key,
         trust_policy=trust_policy,
         trust_policy_loader=trust_policy_loader,
+        trust_policy_verifier=trust_policy_verifier,
+        trust_policy_root_public_key=trust_policy_root_public_key,
+        trust_policy_minimum_epoch=trust_policy_minimum_epoch,
         tenant=tenant,
     )
     return verify_publisher_request(request)
@@ -1672,6 +1392,9 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
                         tenant=tenant,
                         now=current,
                         loader=request.trust_policy_loader,
+                        verifier=request.trust_policy_verifier,
+                        root_public_key=request.trust_policy_root_public_key,
+                        minimum_epoch=request.trust_policy_minimum_epoch,
                     )
                 except (TrustAnchorError, ValueError) as exc:
                     blocking.append(str(exc))
@@ -1900,8 +1623,11 @@ __all__ = [
     "SIGNATURE_VERIFIED",
     "TrustAnchor",
     "TrustAnchorError",
+    "TrustPolicy",
+    "TrustPolicyError",
     "TrustPolicyLoader",
     "gate_signing_payload",
+    "load_trust_policy",
     "select_trust_anchor",
     "verify_publisher_input",
     "verify_publisher_request",

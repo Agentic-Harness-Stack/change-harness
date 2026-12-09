@@ -1,0 +1,16 @@
+{
+  "default_events": [],
+  "default_permissions": {
+    "contents": "write",
+    "metadata": "read",
+    "pull_requests": "read"
+  },
+  "hook_attributes": {
+    "active": false,
+    "url": "https://pptforge-merger.invalid/github/app/webhook"
+  },
+  "name": "acme-pptforge-merger",
+  "public": false,
+  "redirect_url": "https://pptforge-merger.invalid/github/app/callback",
+  "url": "https://github.com/acme/pptforge"
+}

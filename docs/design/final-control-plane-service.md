@@ -1,12 +1,14 @@
 # Hosted Control Plane Service Contract and Security Specification
 
 Status: **Target specification** (2026-12-09; single-tenant SQLite persistence
-subset implemented). Refines ADR 0041, ADR 0042, ADR 0043, and ADR 0044.
-Implementation: persistence only. `services/control-plane/control_plane/store.py`
-implements schema v1 of the single-tenant SQLite `Store` (tenant/repo bindings,
-config snapshots, evidence index, hash-chained audit, retention, deterministic
-export, optional hashed OAuth/session state). The production service, API,
-deployment, app wiring, HA, and acceptance gates remain unimplemented. The
+and read-only Remote UI app wiring implemented). Refines ADR 0041, ADR 0042,
+ADR 0043, and ADR 0044. Implementation: persistence plus tenant-scoped read-only
+Remote UI pages. `services/control-plane/control_plane/store.py` implements
+schema v1 of the single-tenant SQLite `Store` (tenant/repo bindings, config
+snapshots, evidence index, hash-chained audit, retention, deterministic export,
+optional hashed OAuth/session state) and a read-only `StoreViewProvider`. The
+production service, versioned API, deployment, live OAuth, revocation, HA, and
+acceptance gates remain unimplemented. The
 production service is a separate package/runtime target in this repository
 (`services/control-plane` plus `deploy/control-plane`); it is **not live**, and
 no production credentials, consumer traffic, Remote UI traffic, or PPTForge R3
@@ -707,57 +709,65 @@ Nothing in this document authorizes a shadow/advisory product phase (ADR 0041
 
 ## 8. Publisher verification trust status (2026-12-09)
 
-The hermetic publisher core (`src/change_harness/publisher.py`) now has an
-opt-in cryptographic verification layer plus trust-anchor selection. It is
-still a verifier only: it does not decide policy, merge, hold private keys, or
-perform network I/O.
+The hermetic publisher core (`src/change_harness/publisher.py`) now loads and
+verifies a root-signed trust policy (`src/change_harness/trust_policy.py`)
+before selecting a publisher anchor. It is still a verifier only: it does not
+decide policy, merge, hold private keys, or perform network I/O.
 
 - **Default (no trust policy, verifier, or public key):** structural checks may
   still report `success`, but the result is `signature_verification:
   "unavailable"` and `cryptographic_trust: false`. This is not cryptographic
   trust.
-- **Trust-anchor selection:** `verify_publisher_input`/`PublisherRequest` accept
-  `trust_policy`, an optional injectable `trust_policy_loader`, and `tenant`.
-  The policy document carries keys (`key_id`, inline `public_key`, `epoch`,
-  `valid_from`/`valid_until`, optional `revoked`, `repo`, `tenant`) plus the
-  policy `epoch`, `epoch_floor`, revocation list, and expiry. The loader is the
-  root-signature trust boundary: it returns the already-trusted document, and
-  the publisher never verifies a root signature or reads a path itself.
-  Selection requires exactly one active key for the signing key id: missing,
-  unknown, duplicate/ambiguous, or multiple active keys, a revoked key, an
-  expired key or policy, an epoch below the policy floor, and a repo/tenant
-  scope mismatch are all blocking. The selected anchor supplies the public key;
-  a caller-supplied public key that disagrees with the anchor is blocking.
-- **Injected verifier or public key:** a nonempty gate signature must verify
-  over the exact signed bytes before success is possible. DSSE envelopes are
-  checked over their exact PAE bytes and must still match the evidence bundle;
-  every other signature shape is checked over
-  `change-harness/publisher-gate-signature/v0.1`, which commits to the exact
-  permit digest and evidence digest. A bad key or signature, tampered payload,
-  missing signature, malformed public key, or malformed verifier is blocking.
+- **Root-signed policy loading:** `TrustPolicy`/`load_trust_policy` accept a
+  policy document or an opaque reference plus an optional injectable
+  `loader`; the loader may return the document or `(document,
+  signature_envelope)` and is the only I/O boundary. A root signature is
+  mandatory. It is checked over the canonical policy bytes with the signature
+  field removed; both `change-harness/root-signature/v0.1` and registry-style
+  `{key_id, payload, digest, value}` envelopes are accepted, and an embedded
+  payload or fingerprint must match those bytes. `verify_publisher_input`
+  exposes the same ports as `trust_policy_verifier` and
+  `trust_policy_root_public_key`.
+- **Policy contents:** the signed document carries the policy `epoch`,
+  `epoch_floor`, `issued_at`/`expires_at`, revocation list, repository/tenant
+  bindings, and one or more publisher `keys` (`key_id`, inline `public_key`,
+  `epoch`, `issued_at`/`expires_at`, optional `revoked`, `repo`, `tenant`).
+  Selection requires exactly one active key for the signing key id.
+- **Fail closed:** a missing or bad root signature, unsupported/malformed
+  schema, expired or not-yet-valid policy or key, an epoch below the policy
+  floor or a caller-supplied minimum, a revoked or unknown signing key,
+  duplicate key ids/material, multiple active keys, a wrong repo/tenant
+  binding, and private, path, or secret values are all blocking.
 - **Verified state:** `signature_verification: "verified"` and
-  `cryptographic_trust: true` are reported only when the anchor (when
-  requested), the signature, and the evidence/permit/event bindings all pass.
-  A signature that verifies over mismatched bindings is downgraded to
-  `"failed"`. Expired and replayed permits remain non-success outcomes.
-- **Public-key-only mode:** a supplied base64 Ed25519 public key uses the local
-  `root_custody.verify_payload` primitive. Private key material, absolute paths,
-  and secret values in a trust policy are refused and never copied into a
-  result, reason, or error.
+  `cryptographic_trust: true` are reported only when the root signature, the
+  selected anchor, the gate signature, and the evidence/permit/event bindings
+  all pass. A signature that verifies over mismatched bindings is downgraded
+  to `"failed"`. Expired and replayed permits remain non-success outcomes.
+- **Public-key-only fallback:** without an injected root verifier, a pinned
+  root public key uses the local `root_custody.verify_payload` Ed25519
+  primitive. The publisher gate signature likewise falls back to that
+  primitive when an anchor supplies the key. Private key material, absolute
+  paths, and secret values are refused and never copied into a result, reason,
+  or error.
 
 Remaining trust-anchor and HSM gaps (not closed by this core):
 
-- The injected loader must obtain and verify the root signature over the policy
-  out of band. This module does not verify a root signature, pin a live policy
-  location, or provide a policy store; those remain service/operator
-  obligations under §1.2 and §6.3 (G4/G5/G11).
+- The service/operator must still supply the root-signature verifier (or pin
+  the root public key) and the policy loader/store, and decide when a policy
+  reference is live. No policy store, live-location pin, or root key ceremony
+  is implemented here; those remain obligations under §1.2 and §6.3
+  (G4/G5/G11).
 - There is no HSM/KMS signer boundary, key ceremony, rotation drill, or
   hardware-backed signing in this module; production App and gate signing
   remain external signer responsibilities (§1.3, §5.3).
 - Sigstore keyless/certificate identity, transparency-log inclusion, and
   host-current-head re-read are not established here; the injected verifier
   contract only proves possession of the selected public key over the exact
-  gate payload.
+  signed bytes.
+- Root-owned pins were not changed in this implementation, so
+  `src/change_harness/trust_policy.py` still needs a root pin/allowlist update
+  before the gate pin check treats it as an accepted module; that is a
+  separate C0/root-owned change.
 
 ## 9. Remote UI implementation status (2026-12-09)
 
@@ -796,10 +806,17 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
   single-tenant, local SQLite schema-v1 store with tenant-scoped queries,
   evidence metadata/digest indexing, a per-tenant hash-chained audit log,
   retention pruning with a chain anchor, deterministic export, and hashed-only
-  optional OAuth/session state; it is not wired into `app.py` or `web.py`.
+  optional OAuth/session state. `StoreViewProvider` exposes tenant/repository,
+  latest-config, evidence-metadata, and audit reads; `RemoteUI(store=...)`,
+  `build_remote_ui(store=...)`, and `create_app(..., store=...)` inject it.
+  `GET /ui/audit` renders the tenant-scoped audit chain. With a store,
+  dashboard/config/evidence/audit read only from it, show empty states, and
+  fail closed with a generic page on a store error; database paths and object
+  URIs are never rendered. Without a store the previous in-memory/empty UI
+  behavior is unchanged.
 - Still not implemented or live: real GitHub OAuth code exchange/user fetch,
   GitHub App install/bind routes, GitLab OAuth/PKCE, a shared/HA session store,
-  server-side session revocation, Origin/Referer enforcement, the versioned
-  `/v1` API, app wiring to the SQLite store, production deployment, and the
-  §6.3 acceptance gates. This status is page-layer plus local persistence
-  evidence only, not a claim that Remote UI traffic is supported.
+  server-side session revocation, live OAuth, Origin/Referer enforcement, the
+  versioned `/v1` API, multi-node HA, production deployment, and the §6.3
+  acceptance gates. This status is page-layer plus local persistence evidence
+  only, not a claim that Remote UI traffic is supported.

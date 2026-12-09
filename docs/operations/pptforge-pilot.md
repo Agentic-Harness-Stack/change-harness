@@ -307,7 +307,7 @@ PPTForge final-state candidate root kit from deployment inputs. It is a
 no network call, reads no private key, signs nothing, and never claims the root
 or R3 is live. Root review, installation, and offline signing remain separate.
 
-The kit has exactly five candidate documents:
+The kit has exactly seven candidate documents:
 
 - `root/authority.candidate.json` (`change-harness/authority/v0.1`, R3 ceiling
   and C0 root requirement);
@@ -315,7 +315,13 @@ The kit has exactly five candidate documents:
 - `root/seat-registry.candidate.json` (three distinct reviewer seats);
 - `root/standing-grants.candidate.json` (protected paths excluded);
 - `root/verification.candidate.json` (`provider: base-ref`,
-  `hidden_suite: disabled`).
+  `hidden_suite: disabled`);
+- `apps/adjudicator.candidate.json` (unsigned GitHub App manifest:
+  `checks: write`, `contents: read`, `pull_requests: read`,
+  `metadata: read`, and the `pull_request` event);
+- `apps/merger.candidate.json` (unsigned GitHub App manifest:
+  `contents: write`, `pull_requests: read`, `metadata: read`, and no
+  `checks: write`).
 
 Dry run is the default. The plain and JSON forms describe the exact candidate
 bytes and combined SHA-256 digest without touching the filesystem. Deployment
@@ -346,9 +352,10 @@ carry the same reviewer list and grant/verification objects. Set
 candidate carries role principals only.
 
 `--write` is the only mode that writes. It writes only the five
-`root/*.candidate.json` names; live `root/authority.yaml`,
-`root/review-policy.json`, `root/seat-registry.json`,
-`root/standing-grants.json`, and `root/verification.json` are never replaced.
+`root/*.candidate.json` names and the two `apps/*.candidate.json` App manifest
+names; live `root/authority.yaml`, `root/review-policy.json`,
+`root/seat-registry.json`, `root/standing-grants.json`,
+`root/verification.json`, and any live `apps/` document are never replaced.
 Existing non-empty candidate files are refused unless `--force` is also given.
 Each write is atomic with rollback, so a failure cannot leave a partial kit:
 
@@ -360,12 +367,32 @@ python tools/pptforge_kit.py \
   --write
 ```
 
+### App manifest candidates
+
+The two App manifests are candidates for the GitHub manifest flow, not
+registrations. They are unsigned, contain no App ID, installation ID, client ID,
+client secret, webhook secret, private key, or token, and use only the
+permissions and events listed above. `metadata: read` is GitHub's mandatory
+permission. The adjudicator cannot write contents and the merger cannot write
+checks; neither manifest uses a wildcard permission or a shared identity.
+
+`redirect_url` and `hook_attributes.url` are explicit reserved-TLD
+placeholders (`https://pptforge-<role>.invalid/...`) because a deployment's
+callback and webhook endpoints are not known in the kit. Webhook delivery is
+inactive. Replace the placeholders only in the human registration flow and
+record the resulting App IDs and installation IDs in the activation plan; never
+put a secret or private key in the manifest, this repository, or an agent
+context. See [Creating the adjudicator and merger GitHub Apps](github-app-setup.md)
+and the [manifest parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
+
 The generator fails closed unless all three reviewer specs are present and
 their seats, principals, key ids, vendors, model families, frameworks, and
 contexts are distinct. It also rejects weakened review rules, expired or
 protected-path grants, `hidden-tests` verification, placeholders such as
-`REPLACE_WITH_`, secret-looking values, and private-key material. The tests are
-in [`tests/test_pptforge_kit.py`](../../tests/test_pptforge_kit.py).
+`REPLACE_WITH_`, secret-looking values, private-key material, credential-bearing
+or wildcard App manifests, and any adjudicator/merger permission overlap that
+would let one identity both decide and merge. The tests are in
+[`tests/test_pptforge_kit.py`](../../tests/test_pptforge_kit.py).
 
 Writing candidates does not activate anything. The deployment still needs the
 reviewed root, the installed per-deployment adjudicator and merger Apps, the
@@ -394,6 +421,28 @@ The tool has exactly two candidate outputs:
   base-ref check, and `change-harness/verdict`);
 - `profiles/r3.candidate.json` (`autonomy_ceiling: R3`, `R3` includes the
   `tests` phase, and the merge cadence can execute the full R3 set).
+
+The activation document also carries the kit's two App manifests plus a
+root/reviewer activation plan. The plan records the root principal, the three
+reviewer seats with their principals and key IDs, the adjudicator and merger
+App/installation ID slots, the required-check set, the auto-merge/merge-queue
+settings, the root-only break-glass rule, and a pending checklist for root,
+reviewers, App installation, required checks, auto-merge, and break-glass. It
+declares `live_writes: false` and is not a live write. Supply known IDs with an
+optional plan `apps` object:
+
+```json
+{
+  "apps": {
+    "adjudicator": {"app_id": 101, "installation_id": 201},
+    "merger": {"app_id": 102, "installation_id": 202}
+  }
+}
+```
+
+IDs stay `null` until a human creates and installs each App. The planner refuses
+shared App or installation IDs and any credential-bearing manifest, so the two
+identities cannot collapse into one credential.
 
 Dry run is the default and prints the exact candidate bytes and combined
 SHA-256 digest without touching the target checkout:

@@ -16,6 +16,7 @@ from change_harness.publisher import (
     select_trust_anchor,
     verify_publisher_input,
 )
+from change_harness.trust_policy import canonical_trust_policy_bytes
 from change_harness.verify import digest
 
 # `python -m unittest tests.test_<name>` loads this module as part of the
@@ -54,6 +55,13 @@ def gate_payload(bundle: dict, permit: dict) -> bytes:
 ANCHOR_PUBLIC_KEY = "anchor-public-key"
 ANCHOR_KEY_ID = "gate-key"
 ANCHOR_VALID_UNTIL = "2030-01-01T00:00:00Z"
+ROOT_PUBLIC_KEY = "root-public-key"
+ROOT_KEY_ID = "root-key"
+ROOT_SIGNATURE = "root-signature"
+
+
+def root_verifier(payload: bytes, signature: str, public_key: str) -> bool:
+    return signature == ROOT_SIGNATURE and public_key == ROOT_PUBLIC_KEY
 
 
 def anchor_key(**overrides: object) -> dict:
@@ -76,6 +84,12 @@ def trust_policy(
         "epoch_floor": 1,
         "valid_until": ANCHOR_VALID_UNTIL,
         "keys": [anchor_key()] if keys is None else keys,
+        "root_signature": {
+            "schema": "change-harness/root-signature/v0.1",
+            "key_id": ROOT_KEY_ID,
+            "public_key": ROOT_PUBLIC_KEY,
+            "signature": ROOT_SIGNATURE,
+        },
     }
     policy.update(overrides)
     return policy
@@ -719,6 +733,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
         tenant: object = None,
         verifier: object = None,
         public_key: object = None,
+        policy_verifier: object = None,
         now: datetime | str | None = None,
     ) -> PublisherResult:
         if verifier is None:
@@ -736,6 +751,9 @@ class PublisherTrustAnchorTests(unittest.TestCase):
             public_key=public_key,
             trust_policy=policy,
             trust_policy_loader=loader,
+            trust_policy_verifier=(
+                root_verifier if policy_verifier is None else policy_verifier
+            ),
             tenant=tenant,
             **scope(self.bundle),
         )
@@ -745,7 +763,10 @@ class PublisherTrustAnchorTests(unittest.TestCase):
 
     def test_select_trust_anchor_returns_the_policy_key(self) -> None:
         anchor = select_trust_anchor(
-            trust_policy(), key_id=ANCHOR_KEY_ID, now=VALID_AT
+            trust_policy(),
+            key_id=ANCHOR_KEY_ID,
+            now=VALID_AT,
+            verifier=root_verifier,
         )
 
         self.assertEqual(anchor.public_key, ANCHOR_PUBLIC_KEY)
@@ -867,7 +888,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
 
         self.assertFalse(result.ok)
         self.assertEqual(result.status, "blocking")
-        self.assertIn("trust anchor is expired", result.reasons)
+        self.assertIn("trust policy is expired", result.reasons)
 
     def test_key_epoch_below_floor_is_blocking(self) -> None:
         result = self.verify(
@@ -903,7 +924,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(result.status, "blocking")
         self.assertIn(
-            "trust policy has multiple active keys; selection is ambiguous",
+            "trust policy has duplicate publisher key ids",
             result.reasons,
         )
 
@@ -1081,9 +1102,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
 
         self.assertFalse(result.ok)
         self.assertEqual(result.status, "blocking")
-        self.assertIn(
-            "trust anchor public key is missing or malformed", result.reasons
-        )
+        self.assertIn("trust policy contains an absolute path", result.reasons)
         self.assertNotIn(path, result.to_json())
 
     def test_trust_anchor_failure_reason_is_a_trust_anchor_error(self) -> None:
@@ -1092,6 +1111,7 @@ class PublisherTrustAnchorTests(unittest.TestCase):
                 trust_policy(revoked_key_ids=[ANCHOR_KEY_ID]),
                 key_id=ANCHOR_KEY_ID,
                 now=VALID_AT,
+                verifier=root_verifier,
             )
 
 
@@ -1118,10 +1138,55 @@ class PublisherTrustAnchorCryptographicTests(unittest.TestCase):
             evidence,
             now=VALID_AT,
             trust_policy=policy,
+            trust_policy_verifier=root_verifier,
             **scope(bundle),
         )
 
         self.assertTrue(result.ok)
+        self.assertEqual(result.signature_verification, "verified")
+        self.assertTrue(result.cryptographic_trust)
+
+    def test_root_policy_and_gate_signature_use_local_primitive_fallback(
+        self,
+    ) -> None:
+        bundle = make_bundle()
+        permit = build_permit(bundle, now=BUILT_AT)
+        gate_key = root_custody.generate_root_key()
+        root_key = root_custody.generate_root_key()
+        payload = gate_payload(bundle, permit)
+        evidence = signed_detached(bundle, payload, gate_key)
+        policy: dict[str, object] = {
+            "schema": "change-harness/publisher-trust-policy/v0.1",
+            "epoch": 1,
+            "epoch_floor": 1,
+            "valid_until": ANCHOR_VALID_UNTIL,
+            "keys": [
+                anchor_key(
+                    key_id=gate_key.key_id,
+                    public_key=gate_key.public_key_b64,
+                )
+            ],
+        }
+        policy["root_signature"] = {
+            "key_id": root_key.key_id,
+            "public_key": root_key.public_key_b64,
+            "signature": root_custody.sign_payload(
+                root_key, canonical_trust_policy_bytes(policy)
+            ),
+        }
+
+        result = verify_publisher_input(
+            bundle,
+            permit,
+            evidence,
+            now=VALID_AT,
+            trust_policy=policy,
+            trust_policy_root_public_key=root_key.public_key_b64,
+            **scope(bundle),
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.status, "success")
         self.assertEqual(result.signature_verification, "verified")
         self.assertTrue(result.cryptographic_trust)
 

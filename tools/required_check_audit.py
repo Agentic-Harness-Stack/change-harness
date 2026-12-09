@@ -86,6 +86,8 @@ class Snapshot:
     duplicate_names: tuple[str, ...]
     bypass_actors: tuple[Mapping[str, Any], ...]
     admin_enforced: bool | None = None
+    strict_policy: bool | None = None
+    merge_queue: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -290,14 +292,25 @@ def _parse_ruleset(document: Mapping[str, Any]) -> Snapshot:
         raise AuditError("ruleset is missing its rules list")
 
     checks: list[RequiredCheck] = []
+    strict_policy: bool | None = None
+    merge_queue: Mapping[str, Any] | None = None
     for rule in rules:
         if not isinstance(rule, Mapping) or not isinstance(rule.get("type"), str):
             raise AuditError("ruleset contains a malformed rule")
+        if rule["type"] == "merge_queue":
+            parameters = rule.get("parameters")
+            if not isinstance(parameters, Mapping):
+                raise AuditError("merge_queue rule has no parameters object")
+            merge_queue = dict(parameters)
+            continue
         if rule["type"] != "required_status_checks":
             continue
         parameters = rule.get("parameters")
         if not isinstance(parameters, Mapping):
             raise AuditError("required_status_checks rule has no parameters object")
+        strict = parameters.get("strict_required_status_checks_policy")
+        if isinstance(strict, bool):
+            strict_policy = strict
         entries = parameters.get("required_status_checks")
         checks.extend(_parse_checks(entries, "required_status_checks"))
 
@@ -307,6 +320,8 @@ def _parse_ruleset(document: Mapping[str, Any]) -> Snapshot:
         checks=tuple(checks),
         duplicate_names=_duplicate_names([check.name for check in checks]),
         bypass_actors=_parse_bypass_actors(document.get("bypass_actors")),
+        strict_policy=strict_policy,
+        merge_queue=merge_queue,
     )
 
 
@@ -314,9 +329,13 @@ def _parse_branch_protection(document: Mapping[str, Any]) -> Snapshot:
     status = document.get("required_status_checks")
     checks: list[RequiredCheck] = []
     duplicates: set[str] = set()
+    strict_policy: bool | None = None
     if status is not None:
         if not isinstance(status, Mapping):
             raise AuditError("required_status_checks must be an object")
+        strict = status.get("strict")
+        if isinstance(strict, bool):
+            strict_policy = strict
         contexts = status.get("contexts", [])
         if not isinstance(contexts, list):
             raise AuditError("required_status_checks contexts must be a list")
@@ -370,6 +389,7 @@ def _parse_branch_protection(document: Mapping[str, Any]) -> Snapshot:
         duplicate_names=tuple(sorted(duplicates)),
         bypass_actors=_parse_bypass_actors(document.get("bypass_actors")),
         admin_enforced=admin_enforced,
+        strict_policy=strict_policy,
     )
 
 

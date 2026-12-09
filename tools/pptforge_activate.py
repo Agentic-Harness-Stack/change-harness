@@ -50,6 +50,17 @@ ACTIVATION_SCHEMA = "change-harness/pptforge-activation/v0.1"
 PLAN_SCHEMA = "change-harness/pptforge-activation-plan/v0.1"
 PREVIEW_SCHEMA = "change-harness/pptforge-activation-preview/v0.1"
 WRITE_SCHEMA = "change-harness/pptforge-activation-write/v0.1"
+ROOT_PLAN_SCHEMA = "change-harness/pptforge-root-activation-plan/v0.1"
+
+APP_ROLES = ("adjudicator", "merger")
+_CHECKLIST_IDS = (
+    "root",
+    "reviewers",
+    "apps",
+    "required-checks",
+    "auto-merge",
+    "break-glass",
+)
 
 LIVE_CONFIG_FILE = "change-harness.yaml"
 LIVE_PROFILE_FILE = "profiles/r3.json"
@@ -88,6 +99,7 @@ _PLAN_FIELDS = frozenset(
         "live_profile_path",
         "root",
         "kit",
+        "apps",
     }
 )
 _ACTIVATION_FIELDS = frozenset(
@@ -96,6 +108,7 @@ _ACTIVATION_FIELDS = frozenset(
         "repo",
         "status",
         "candidate_only",
+        "live_writes",
         "unsigned",
         "private_keys",
         "config",
@@ -104,7 +117,53 @@ _ACTIVATION_FIELDS = frozenset(
         "required_checks",
         "live_paths",
         "candidate_paths",
+        "apps",
+        "activation_plan",
         "checks",
+    }
+)
+_APP_FIELDS = frozenset(
+    {
+        "role",
+        "app_id",
+        "installation_id",
+        "manifest_path",
+        "manifest",
+    }
+)
+_APP_ID_FIELDS = frozenset({"app_id", "installation_id"})
+_ROOT_PLAN_FIELDS = frozenset({"principal", "actions"})
+_REVIEWER_PLAN_FIELDS = frozenset({"seat", "principal", "key_id", "actions"})
+_APP_PLAN_FIELDS = frozenset(
+    {
+        "app_id",
+        "installation_id",
+        "manifest_path",
+        "required_permissions",
+        "events",
+        "capability",
+    }
+)
+_AUTO_MERGE_FIELDS = frozenset(
+    {"enabled", "merge_method", "merger_app", "r3_first"}
+)
+_BREAK_GLASS_FIELDS = frozenset(
+    {"owner", "app_bypass", "requires_record", "requires_rehearsal"}
+)
+_CHECKLIST_FIELDS = frozenset({"id", "status", "detail"})
+_ACTIVATION_PLAN_FIELDS = frozenset(
+    {
+        "schema",
+        "repo",
+        "status",
+        "live_writes",
+        "root",
+        "reviewers",
+        "apps",
+        "required_checks",
+        "auto_merge",
+        "break_glass",
+        "checklist",
     }
 )
 _PROFILE_FIELDS = frozenset(
@@ -559,6 +618,321 @@ def _live_profile_path(
     return resolved
 
 
+def _app_id_value(value: object, name: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        _fail(f"{name} must be a positive integer or null")
+    if isinstance(value, int):
+        if value <= 0:
+            _fail(f"{name} must be a positive integer or null")
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text.isdigit():
+            _fail(f"{name} must be a positive integer or null")
+        number = int(text)
+        if number <= 0:
+            _fail(f"{name} must be a positive integer or null")
+        return number
+    _fail(f"{name} must be a positive integer or null")
+
+
+def _app_id_entry(value: object, name: str) -> dict[str, int | None]:
+    if not isinstance(value, Mapping):
+        _fail(f"{name} must be an object")
+    unknown = sorted(set(value) - _APP_ID_FIELDS)
+    if unknown:
+        _fail(f"{name} has unknown fields: {', '.join(map(str, unknown))}")
+    _reject_unsafe_strings(value, name)
+    return {
+        field: _app_id_value(value.get(field), f"{name}.{field}")
+        for field in ("app_id", "installation_id")
+    }
+
+
+def _check_distinct_app_ids(
+    identifiers: Mapping[str, Mapping[str, int | None]],
+) -> None:
+    for field in ("app_id", "installation_id"):
+        seen: dict[int, str] = {}
+        for role in APP_ROLES:
+            value = identifiers[role][field]
+            if value is None:
+                continue
+            if value in seen:
+                _fail(
+                    f"apps.{role}.{field} must not share an identifier with "
+                    f"the {seen[value]} App"
+                )
+            seen[value] = role
+
+
+def _app_identifiers(value: object) -> dict[str, dict[str, int | None]]:
+    identifiers: dict[str, dict[str, int | None]] = {
+        role: {"app_id": None, "installation_id": None}
+        for role in APP_ROLES
+    }
+    if value is None:
+        return identifiers
+    if not isinstance(value, Mapping):
+        _fail("plan.apps must be an object keyed by App role")
+    unknown = sorted(set(value) - set(APP_ROLES))
+    if unknown:
+        _fail(f"plan.apps has unknown roles: {', '.join(map(str, unknown))}")
+    for role in APP_ROLES:
+        if role in value:
+            identifiers[role] = _app_id_entry(value[role], f"apps.{role}")
+    _check_distinct_app_ids(identifiers)
+    return identifiers
+
+
+def _app_manifests(
+    kit: Mapping[str, Any] | None, repo: str
+) -> dict[str, dict[str, Any]]:
+    if kit is not None:
+        manifests = kit.get("app_manifests")
+        if isinstance(manifests, Mapping):
+            return copy.deepcopy(dict(manifests))
+    kit_module = _load_kit_module()
+    return _call(kit_module.build_app_manifests, repo)
+
+
+def _apps_document(
+    manifests: Mapping[str, Any],
+    identifiers: Mapping[str, Mapping[str, int | None]],
+) -> dict[str, Any]:
+    kit_module = _load_kit_module()
+    apps: dict[str, Any] = {}
+    for role in APP_ROLES:
+        apps[role] = {
+            "role": role,
+            "app_id": identifiers[role]["app_id"],
+            "installation_id": identifiers[role]["installation_id"],
+            "manifest_path": kit_module.APP_MANIFEST_FILES[role],
+            "manifest": copy.deepcopy(manifests[role]),
+        }
+    return apps
+
+
+def _config_reviewer_plan(config: Mapping[str, Any]) -> list[dict[str, Any]]:
+    raw = config.get("reviewers")
+    entries: list[dict[str, Any]] = []
+    if isinstance(raw, Mapping):
+        for seat in sorted(raw, key=str):
+            value = raw[seat]
+            if isinstance(value, Mapping):
+                principal = value.get("principal")
+                key_id = value.get("key_id")
+            else:
+                principal = value
+                key_id = None
+            entries.append(
+                {"seat": str(seat), "principal": principal, "key_id": key_id}
+            )
+    elif isinstance(raw, Sequence) and not isinstance(
+        raw, (str, bytes, bytearray)
+    ):
+        for index, value in enumerate(raw):
+            if not isinstance(value, Mapping):
+                continue
+            entries.append(
+                {
+                    "seat": value.get("seat", f"reviewer_{index}"),
+                    "principal": value.get("principal"),
+                    "key_id": value.get("key_id"),
+                }
+            )
+    return entries
+
+
+def _plan_reviewers(
+    kit: Mapping[str, Any] | None, config: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    if kit is None:
+        return _config_reviewer_plan(config)
+    registry = kit.get("seat_registry")
+    if not isinstance(registry, Mapping):
+        _fail("kit seat_registry must be an object")
+    bindings = registry.get("bindings")
+    if isinstance(bindings, (str, bytes, bytearray)) or not isinstance(
+        bindings, Sequence
+    ):
+        _fail("kit seat_registry bindings must be a sequence")
+    reviewers: list[dict[str, Any]] = []
+    for binding in bindings:
+        if not isinstance(binding, Mapping):
+            _fail("kit seat binding must be an object")
+        reviewers.append(
+            {
+                "seat": binding.get("seat"),
+                "principal": binding.get("principal"),
+                "key_id": binding.get("key_id"),
+            }
+        )
+    return sorted(reviewers, key=lambda item: str(item["seat"]))
+
+
+def _root_principal(
+    kit: Mapping[str, Any] | None, plan: Mapping[str, Any]
+) -> str:
+    if kit is not None:
+        authority = kit.get("authority")
+        if not isinstance(authority, Mapping):
+            _fail("kit authority must be an object")
+        seats = authority.get("seats")
+        if not isinstance(seats, Mapping):
+            _fail("kit authority seats must be an object")
+        root = seats.get("root")
+        if not isinstance(root, Mapping):
+            _fail("kit authority must name the root seat")
+        principals = root.get("principals")
+        if (
+            isinstance(principals, (str, bytes, bytearray))
+            or not isinstance(principals, Sequence)
+            or len(principals) != 1
+            or not isinstance(principals[0], str)
+        ):
+            _fail("kit authority must name exactly one root principal")
+        return principals[0]
+    raw = plan.get("root_principal")
+    if isinstance(raw, str) and raw.strip():
+        return raw
+    return "human:root"
+
+
+def _merge_method(config: Mapping[str, Any]) -> str:
+    merge_queue = config.get("merge_queue")
+    if isinstance(merge_queue, Mapping):
+        value = merge_queue.get("merge_method")
+        if isinstance(value, str) and value:
+            return value
+    return "SQUASH"
+
+
+def _activation_plan_document(
+    repo: str,
+    root_principal: str,
+    reviewers: Sequence[Mapping[str, Any]],
+    apps: Mapping[str, Any],
+    checks: Sequence[str],
+    merge_method: str,
+) -> dict[str, Any]:
+    reviewer_entries = []
+    for reviewer in reviewers:
+        reviewer_entries.append(
+            {
+                "seat": reviewer["seat"],
+                "principal": reviewer["principal"],
+                "key_id": reviewer["key_id"],
+                "actions": [
+                    "hold an independent reviewer key",
+                    "publish an independent attestation",
+                ],
+            }
+        )
+    app_entries: dict[str, Any] = {}
+    capabilities = {
+        "adjudicator": [
+            f"publish {VERDICT_CHECK} and no contents write",
+        ],
+        "merger": [
+            "merge only after a consumed permit and a passing verdict",
+        ],
+    }
+    for role in APP_ROLES:
+        manifest = apps[role]["manifest"]
+        app_entries[role] = {
+            "app_id": apps[role]["app_id"],
+            "installation_id": apps[role]["installation_id"],
+            "manifest_path": apps[role]["manifest_path"],
+            "required_permissions": copy.deepcopy(
+                manifest["default_permissions"]
+            ),
+            "events": list(manifest["default_events"]),
+            "capability": list(capabilities[role]),
+        }
+    checklist = [
+        {
+            "id": "root",
+            "status": "pending",
+            "detail": (
+                "review, install, and sign the per-deployment root offline; "
+                "the root owns C0 approval and break-glass"
+            ),
+        },
+        {
+            "id": "reviewers",
+            "status": "pending",
+            "detail": (
+                "register three independent reviewer seats with their own keys; "
+                "no shared principal, key, vendor, model, framework, or context"
+            ),
+        },
+        {
+            "id": "apps",
+            "status": "pending",
+            "detail": (
+                "create and install the adjudicator and merger Apps separately; "
+                "record both App IDs and installation IDs; never share credentials"
+            ),
+        },
+        {
+            "id": "required-checks",
+            "status": "pending",
+            "detail": (
+                "require the quality matrix, the observed base-ref check, and "
+                f"{VERDICT_CHECK}; keep render-preview advisory"
+            ),
+        },
+        {
+            "id": "auto-merge",
+            "status": "pending",
+            "detail": (
+                "enable repository auto-merge and the merge queue; only the "
+                "merger identity merges, starting with the first live R3 PR"
+            ),
+        },
+        {
+            "id": "break-glass",
+            "status": "pending",
+            "detail": (
+                "rehearse root-only break-glass and rollback; never add an App "
+                "bypass actor and never disable a required check silently"
+            ),
+        },
+    ]
+    return {
+        "schema": ROOT_PLAN_SCHEMA,
+        "repo": repo,
+        "status": "not-live",
+        "live_writes": False,
+        "root": {
+            "principal": root_principal,
+            "actions": [
+                "own the only break-glass bypass",
+                "require root approval for C0 changes",
+            ],
+        },
+        "reviewers": reviewer_entries,
+        "apps": app_entries,
+        "required_checks": list(checks),
+        "auto_merge": {
+            "enabled": True,
+            "merge_method": merge_method,
+            "merger_app": "merger",
+            "r3_first": True,
+        },
+        "break_glass": {
+            "owner": "root",
+            "app_bypass": False,
+            "requires_record": True,
+            "requires_rehearsal": True,
+        },
+        "checklist": checklist,
+    }
+
+
 def _default_reviewers(kit: Mapping[str, Any] | None) -> dict[str, Any]:
     if kit is None:
         return {}
@@ -818,11 +1192,25 @@ def build_activation(plan: object) -> dict[str, Any]:
         document.get("live_config_path", LIVE_CONFIG_FILE),
         "live_config_path",
     )
+    identifiers = _app_identifiers(document.get("apps"))
+    app_manifests = _app_manifests(kit, repo)
+    apps = _apps_document(app_manifests, identifiers)
+    planners = _plan_reviewers(kit, config)
+    root_principal = _root_principal(kit, document)
+    activation_plan = _activation_plan_document(
+        repo,
+        root_principal,
+        planners,
+        apps,
+        checks,
+        _merge_method(config),
+    )
     activation: dict[str, Any] = {
         "schema": ACTIVATION_SCHEMA,
         "repo": repo,
         "status": "unsigned-candidate",
         "candidate_only": True,
+        "live_writes": False,
         "unsigned": True,
         "private_keys": False,
         "config": config,
@@ -837,6 +1225,8 @@ def build_activation(plan: object) -> dict[str, Any]:
             "config": _candidate_path(live_config),
             "profile": _candidate_path(live_profile),
         },
+        "apps": apps,
+        "activation_plan": activation_plan,
         "checks": {
             "mode": "enforce",
             "autonomy": "R3",
@@ -850,6 +1240,322 @@ def build_activation(plan: object) -> dict[str, Any]:
     }
     validate_activation(activation)
     return activation
+
+
+def _validate_apps_document(value: object) -> None:
+    if not isinstance(value, Mapping):
+        _fail("activation.apps must be an object")
+    if set(value) != set(APP_ROLES):
+        _fail("activation.apps must define exactly adjudicator and merger")
+    kit_module = _load_kit_module()
+    identifiers: dict[str, dict[str, int | None]] = {}
+    manifests: dict[str, Any] = {}
+    for role in APP_ROLES:
+        entry = value[role]
+        if not isinstance(entry, Mapping):
+            _fail(f"activation.apps.{role} must be an object")
+        unknown = sorted(set(entry) - _APP_FIELDS)
+        if unknown:
+            _fail(
+                f"activation.apps.{role} has unknown fields: "
+                + ", ".join(map(str, unknown))
+            )
+        if entry.get("role") != role:
+            _fail(f"activation.apps.{role}.role must be {role!r}")
+        expected_path = kit_module.APP_MANIFEST_FILES[role]
+        if entry.get("manifest_path") != expected_path:
+            _fail(
+                f"activation.apps.{role}.manifest_path must be {expected_path}"
+            )
+        identifiers[role] = _app_id_entry(
+            {
+                "app_id": entry.get("app_id"),
+                "installation_id": entry.get("installation_id"),
+            },
+            f"activation.apps.{role}",
+        )
+        manifests[role] = entry.get("manifest")
+    _check_distinct_app_ids(identifiers)
+    _call(kit_module.validate_app_manifests, manifests)
+
+
+def _validate_activation_plan_reviewers(
+    value: object, config: Mapping[str, Any]
+) -> None:
+    if isinstance(value, (str, bytes, bytearray)) or not isinstance(
+        value, Sequence
+    ):
+        _fail("activation_plan.reviewers must be a sequence")
+    if len(value) != 3:
+        _fail("activation_plan.reviewers must name exactly three seats")
+    seats: list[str] = []
+    principals: list[str] = []
+    for index, entry in enumerate(value):
+        if not isinstance(entry, Mapping):
+            _fail(f"activation_plan.reviewers[{index}] must be an object")
+        unknown = sorted(set(entry) - _REVIEWER_PLAN_FIELDS)
+        if unknown:
+            _fail(
+                f"activation_plan.reviewers[{index}] has unknown fields: "
+                + ", ".join(map(str, unknown))
+            )
+        missing = [
+            field for field in _REVIEWER_PLAN_FIELDS if field not in entry
+        ]
+        if missing:
+            _fail(
+                f"activation_plan.reviewers[{index}] is missing fields: "
+                + ", ".join(sorted(missing))
+            )
+        seat = entry["seat"]
+        principal = entry["principal"]
+        key_id = entry["key_id"]
+        if not isinstance(seat, str) or not seat:
+            _fail(f"activation_plan.reviewers[{index}].seat must be a string")
+        if not isinstance(principal, str) or not principal:
+            _fail(
+                f"activation_plan.reviewers[{index}].principal must be a string"
+            )
+        if key_id is not None and (not isinstance(key_id, str) or not key_id):
+            _fail(
+                f"activation_plan.reviewers[{index}].key_id must be a string "
+                "or null"
+            )
+        actions = entry["actions"]
+        if isinstance(actions, (str, bytes, bytearray)) or not isinstance(
+            actions, Sequence
+        ) or not actions:
+            _fail(
+                f"activation_plan.reviewers[{index}].actions must be a "
+                "non-empty sequence"
+            )
+        for action in actions:
+            if not isinstance(action, str) or not action:
+                _fail(
+                    f"activation_plan.reviewers[{index}].actions entries must "
+                    "be non-empty strings"
+                )
+        seats.append(seat)
+        principals.append(principal)
+    if len(set(seats)) != len(seats):
+        _fail("activation_plan.reviewers must use distinct seats")
+    if len(set(principals)) != len(principals):
+        _fail("activation_plan.reviewers must use distinct principals")
+    expected = _config_reviewer_plan(config)
+    actual = {
+        entry["seat"]: entry["principal"] for entry in value
+    }
+    expected_map = {
+        entry["seat"]: entry["principal"]
+        for entry in expected
+        if isinstance(entry["seat"], str)
+    }
+    if actual != expected_map:
+        _fail("activation_plan.reviewers must match the config reviewers")
+
+
+def _validate_activation_plan_document(
+    value: object,
+    apps: Mapping[str, Any],
+    checks: Sequence[str],
+    config: Mapping[str, Any],
+    repo: str,
+) -> None:
+    if not isinstance(value, Mapping):
+        _fail("activation.activation_plan must be an object")
+    unknown = sorted(set(value) - _ACTIVATION_PLAN_FIELDS)
+    if unknown:
+        _fail(
+            "activation.activation_plan has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    missing = sorted(_ACTIVATION_PLAN_FIELDS - set(value))
+    if missing:
+        _fail(
+            "activation.activation_plan is missing fields: "
+            + ", ".join(missing)
+        )
+    if value.get("schema") != ROOT_PLAN_SCHEMA:
+        _fail(f"activation_plan schema must be {ROOT_PLAN_SCHEMA}")
+    if value.get("repo") != repo:
+        _fail("activation_plan repo must match the activation repo")
+    if value.get("status") != "not-live":
+        _fail("activation_plan status must be 'not-live'")
+    if value.get("live_writes") is not False:
+        _fail("activation_plan must declare live_writes false")
+
+    root = value["root"]
+    if not isinstance(root, Mapping):
+        _fail("activation_plan.root must be an object")
+    unknown = sorted(set(root) - _ROOT_PLAN_FIELDS)
+    if unknown:
+        _fail(
+            "activation_plan.root has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    principal = root.get("principal")
+    if not isinstance(principal, str) or not principal:
+        _fail("activation_plan.root.principal must be a non-empty string")
+    actions = root.get("actions")
+    if isinstance(actions, (str, bytes, bytearray)) or not isinstance(
+        actions, Sequence
+    ) or not actions:
+        _fail("activation_plan.root.actions must be a non-empty sequence")
+    for action in actions:
+        if not isinstance(action, str) or not action:
+            _fail("activation_plan.root.actions entries must be strings")
+
+    _validate_activation_plan_reviewers(value["reviewers"], config)
+
+    plan_apps = value["apps"]
+    if not isinstance(plan_apps, Mapping) or set(plan_apps) != set(APP_ROLES):
+        _fail("activation_plan.apps must define adjudicator and merger")
+    for role in APP_ROLES:
+        entry = plan_apps[role]
+        if not isinstance(entry, Mapping):
+            _fail(f"activation_plan.apps.{role} must be an object")
+        unknown = sorted(set(entry) - _APP_PLAN_FIELDS)
+        if unknown:
+            _fail(
+                f"activation_plan.apps.{role} has unknown fields: "
+                + ", ".join(map(str, unknown))
+            )
+        missing = sorted(_APP_PLAN_FIELDS - set(entry))
+        if missing:
+            _fail(
+                f"activation_plan.apps.{role} is missing fields: "
+                + ", ".join(missing)
+            )
+        activation_app = apps[role]
+        if entry["app_id"] != activation_app["app_id"]:
+            _fail(
+                f"activation_plan.apps.{role}.app_id must match "
+                "activation.apps"
+            )
+        if entry["installation_id"] != activation_app["installation_id"]:
+            _fail(
+                f"activation_plan.apps.{role}.installation_id must match "
+                "activation.apps"
+            )
+        if entry["manifest_path"] != activation_app["manifest_path"]:
+            _fail(
+                f"activation_plan.apps.{role}.manifest_path must match "
+                "activation.apps"
+            )
+        manifest = activation_app["manifest"]
+        permissions = entry["required_permissions"]
+        if not isinstance(permissions, Mapping):
+            _fail(
+                f"activation_plan.apps.{role}.required_permissions must be an "
+                "object"
+            )
+        if dict(permissions) != manifest["default_permissions"]:
+            _fail(
+                f"activation_plan.apps.{role}.required_permissions must match "
+                "the App manifest"
+            )
+        events = entry["events"]
+        if isinstance(events, (str, bytes, bytearray)) or not isinstance(
+            events, Sequence
+        ):
+            _fail(
+                f"activation_plan.apps.{role}.events must be a sequence"
+            )
+        if list(events) != list(manifest["default_events"]):
+            _fail(
+                f"activation_plan.apps.{role}.events must match the App "
+                "manifest"
+            )
+        capability = entry["capability"]
+        if isinstance(capability, (str, bytes, bytearray)) or not isinstance(
+            capability, Sequence
+        ) or not capability:
+            _fail(
+                f"activation_plan.apps.{role}.capability must be a non-empty "
+                "sequence"
+            )
+        for item in capability:
+            if not isinstance(item, str) or not item:
+                _fail(
+                    f"activation_plan.apps.{role}.capability entries must be "
+                    "non-empty strings"
+                )
+
+    plan_checks = value["required_checks"]
+    if isinstance(plan_checks, (str, bytes, bytearray)) or not isinstance(
+        plan_checks, Sequence
+    ):
+        _fail("activation_plan.required_checks must be a sequence")
+    if list(plan_checks) != list(checks):
+        _fail("activation_plan.required_checks must match required_checks")
+
+    auto_merge = value["auto_merge"]
+    if not isinstance(auto_merge, Mapping):
+        _fail("activation_plan.auto_merge must be an object")
+    unknown = sorted(set(auto_merge) - _AUTO_MERGE_FIELDS)
+    if unknown:
+        _fail(
+            "activation_plan.auto_merge has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    if auto_merge.get("enabled") is not True:
+        _fail("activation_plan.auto_merge.enabled must be true")
+    if auto_merge.get("merge_method") != _merge_method(config):
+        _fail("activation_plan.auto_merge.merge_method must match the config")
+    if auto_merge.get("merger_app") != "merger":
+        _fail("activation_plan.auto_merge.merger_app must be 'merger'")
+    if auto_merge.get("r3_first") is not True:
+        _fail("activation_plan.auto_merge.r3_first must be true")
+
+    break_glass = value["break_glass"]
+    if not isinstance(break_glass, Mapping):
+        _fail("activation_plan.break_glass must be an object")
+    unknown = sorted(set(break_glass) - _BREAK_GLASS_FIELDS)
+    if unknown:
+        _fail(
+            "activation_plan.break_glass has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    if break_glass.get("owner") != "root":
+        _fail("activation_plan.break_glass.owner must be 'root'")
+    if break_glass.get("app_bypass") is not False:
+        _fail("activation_plan.break_glass.app_bypass must be false")
+    if break_glass.get("requires_record") is not True:
+        _fail("activation_plan.break_glass.requires_record must be true")
+    if break_glass.get("requires_rehearsal") is not True:
+        _fail("activation_plan.break_glass.requires_rehearsal must be true")
+
+    checklist = value["checklist"]
+    if isinstance(checklist, (str, bytes, bytearray)) or not isinstance(
+        checklist, Sequence
+    ):
+        _fail("activation_plan.checklist must be a sequence")
+    ids: list[str] = []
+    for index, item in enumerate(checklist):
+        if not isinstance(item, Mapping):
+            _fail(f"activation_plan.checklist[{index}] must be an object")
+        unknown = sorted(set(item) - _CHECKLIST_FIELDS)
+        if unknown:
+            _fail(
+                f"activation_plan.checklist[{index}] has unknown fields: "
+                + ", ".join(map(str, unknown))
+            )
+        if set(item) != _CHECKLIST_FIELDS:
+            _fail(
+                f"activation_plan.checklist[{index}] must carry id, status, "
+                "and detail"
+            )
+        if item["status"] != "pending":
+            _fail("activation_plan.checklist entries must stay pending")
+        if not isinstance(item["detail"], str) or not item["detail"]:
+            _fail("activation_plan.checklist details must be strings")
+        ids.append(str(item["id"]))
+    if tuple(ids) != _CHECKLIST_IDS:
+        _fail(
+            "activation_plan.checklist must cover root, reviewers, apps, "
+            "required-checks, auto-merge, and break-glass in order"
+        )
+    _reject_unsafe_strings(value, "activation_plan")
 
 
 def validate_activation(activation: object) -> None:
@@ -873,6 +1579,8 @@ def validate_activation(activation: object) -> None:
         _fail("activation must be marked unsigned")
     if activation.get("private_keys") is not False:
         _fail("activation must be marked as containing no private keys")
+    if activation.get("live_writes") is not False:
+        _fail("activation must declare live_writes false")
     repo = _repo_text(activation["repo"], "activation.repo")
     config = activation["config"]
     profile = activation["profile"]
@@ -906,6 +1614,13 @@ def validate_activation(activation: object) -> None:
     config_repo = _config_repo(config)
     if config_repo != repo:
         _fail("activation config repo must match the activation repo")
+    apps = activation["apps"]
+    _validate_apps_document(apps)
+    if not isinstance(config, Mapping):
+        _fail("activation config must be an object")
+    _validate_activation_plan_document(
+        activation["activation_plan"], apps, checks, config, repo
+    )
     _reject_unsafe_strings(activation)
 
 
@@ -1364,6 +2079,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 __all__ = [
     "ACTIVATION_FILES",
     "ACTIVATION_SCHEMA",
+    "APP_ROLES",
     "ActivationError",
     "BASE_REF_CHECK",
     "BASE_REF_WORKFLOW",
@@ -1376,6 +2092,7 @@ __all__ = [
     "PROFILE_FILE",
     "QUALITY_CHECKS",
     "REQUIRED_CHECKS",
+    "ROOT_PLAN_SCHEMA",
     "VERDICT_CHECK",
     "WRITE_SCHEMA",
     "build_activation",

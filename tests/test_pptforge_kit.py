@@ -25,6 +25,12 @@ EXPECTED_FILES = {
     "root/seat-registry.candidate.json",
     "root/standing-grants.candidate.json",
     "root/verification.candidate.json",
+    "apps/adjudicator.candidate.json",
+    "apps/merger.candidate.json",
+}
+APP_FILES = {
+    "apps/adjudicator.candidate.json",
+    "apps/merger.candidate.json",
 }
 LIVE_FILES = {
     "root/authority.yaml": "live authority\n",
@@ -141,6 +147,7 @@ class BuildTests(KitTestCase):
                 "seat_registry",
                 "standing_grant",
                 "verification",
+                "app_manifests",
             },
         )
 
@@ -370,6 +377,168 @@ class BuildTests(KitTestCase):
             self.module.validate_kit(kit)
 
 
+class AppManifestTests(KitTestCase):
+    def test_manifest_shape_and_placeholders(self) -> None:
+        manifests = self.module.build_app_manifests("acme/pptforge")
+        self.assertIsNone(self.module.validate_app_manifests(manifests))
+        self.assertEqual(set(manifests), {"adjudicator", "merger"})
+
+        adjudicator = manifests["adjudicator"]
+        self.assertEqual(adjudicator["name"], "acme-pptforge-adjudicator")
+        self.assertEqual(
+            adjudicator["url"], "https://github.com/acme/pptforge"
+        )
+        self.assertEqual(
+            adjudicator["default_permissions"],
+            {
+                "checks": "write",
+                "contents": "read",
+                "pull_requests": "read",
+                "metadata": "read",
+            },
+        )
+        self.assertEqual(adjudicator["default_events"], ["pull_request"])
+        self.assertNotIn(
+            "write", adjudicator["default_permissions"]["contents"]
+        )
+
+        merger = manifests["merger"]
+        self.assertEqual(merger["name"], "acme-pptforge-merger")
+        self.assertEqual(
+            merger["default_permissions"],
+            {
+                "contents": "write",
+                "pull_requests": "read",
+                "metadata": "read",
+            },
+        )
+        self.assertEqual(merger["default_events"], [])
+        self.assertNotIn("checks", merger["default_permissions"])
+
+        for role, manifest in manifests.items():
+            with self.subTest(role=role):
+                self.assertFalse(manifest["public"])
+                self.assertTrue(
+                    manifest["redirect_url"].startswith(
+                        f"https://pptforge-{role}.invalid/"
+                    )
+                )
+                self.assertTrue(
+                    manifest["hook_attributes"]["url"].startswith(
+                        f"https://pptforge-{role}.invalid/"
+                    )
+                )
+                self.assertIs(manifest["hook_attributes"]["active"], False)
+                text = json.dumps(manifest, sort_keys=True)
+                for field in (
+                    "app_id",
+                    "client_id",
+                    "client_secret",
+                    "installation_id",
+                    "pem",
+                    "private_key",
+                    "token",
+                    "webhook_secret",
+                ):
+                    self.assertNotIn(f'"{field}"', text)
+                self.assertNotIn("*", text)
+                self.assertNotIn("REPLACE_WITH", text.upper())
+
+    def test_kit_carries_the_app_manifest_candidates(self) -> None:
+        kit = self.make_kit()
+        self.assertEqual(
+            kit["app_manifests"],
+            self.module.build_app_manifests("acme/pptforge"),
+        )
+        self.assertIsNone(self.module.validate_kit(kit))
+
+    def test_permission_separation_is_enforced(self) -> None:
+        cases: list[tuple[str, Any]] = []
+
+        contents_write = self.module.build_app_manifests("acme/pptforge")
+        contents_write["adjudicator"]["default_permissions"][
+            "contents"
+        ] = "write"
+        cases.append(("adjudicator contents write", contents_write))
+
+        checks_read = self.module.build_app_manifests("acme/pptforge")
+        checks_read["adjudicator"]["default_permissions"]["checks"] = "read"
+        cases.append(("adjudicator no checks write", checks_read))
+
+        merger_checks = self.module.build_app_manifests("acme/pptforge")
+        merger_checks["merger"]["default_permissions"]["checks"] = "write"
+        cases.append(("merger checks write", merger_checks))
+
+        merger_contents = self.module.build_app_manifests("acme/pptforge")
+        merger_contents["merger"]["default_permissions"]["contents"] = "read"
+        cases.append(("merger no contents write", merger_contents))
+
+        for name, manifests in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(self.module.PPTForgeKitError):
+                    self.module.validate_app_manifests(manifests)
+
+    def test_invalid_permissions_and_wildcards_are_rejected(self) -> None:
+        cases: list[tuple[str, Any]] = []
+        for name, permission, access in (
+            ("extra permission", "actions", "read"),
+            ("admin access", "checks", "admin"),
+            ("wildcard key", "*", "read"),
+            ("wildcard value", "checks", "*"),
+        ):
+            manifests = self.module.build_app_manifests("acme/pptforge")
+            manifests["adjudicator"]["default_permissions"][permission] = access
+            cases.append((name, manifests))
+
+        shared_name = self.module.build_app_manifests("acme/pptforge")
+        shared_name["merger"]["name"] = shared_name["adjudicator"]["name"]
+        cases.append(("shared name", shared_name))
+
+        credentials = self.module.build_app_manifests("acme/pptforge")
+        credentials["adjudicator"]["client_secret"] = "not allowed"
+        cases.append(("credential field", credentials))
+
+        private_key = self.module.build_app_manifests("acme/pptforge")
+        private_key["merger"]["private_key"] = "-----BEGIN PRIVATE KEY-----"
+        cases.append(("private key", private_key))
+
+        for name, manifests in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(self.module.PPTForgeKitError):
+                    self.module.validate_app_manifests(manifests)
+
+    def test_example_manifests_match_the_generator(self) -> None:
+        expected = self.module.build_app_manifests("acme/pptforge")
+        for role in ("adjudicator", "merger"):
+            path = (
+                REPO / "examples" / "pptforge" / "apps"
+                / f"{role}.candidate.json"
+            )
+            with self.subTest(role=role):
+                self.assertTrue(path.is_file())
+                self.assertEqual(
+                    json.loads(path.read_text(encoding="utf-8")),
+                    expected[role],
+                )
+
+    def test_manifest_generation_is_deterministic(self) -> None:
+        first = self.module.build_app_manifests("acme/pptforge")
+        second = self.module.build_app_manifests("acme/pptforge")
+        self.assertEqual(first, second)
+        self.assertEqual(
+            json.dumps(first, sort_keys=True),
+            json.dumps(second, sort_keys=True),
+        )
+
+    def test_tampered_kit_manifest_is_rejected(self) -> None:
+        kit = self.make_kit()
+        kit["app_manifests"]["merger"]["default_permissions"][
+            "checks"
+        ] = "write"
+        with self.assertRaises(self.module.PPTForgeKitError):
+            self.module.validate_kit(kit)
+
+
 class PreviewTests(KitTestCase):
     def test_dry_run_writes_nothing_and_uses_candidate_names(self) -> None:
         plan = self.module.preview_kit(self.root, self.make_kit())
@@ -410,7 +579,7 @@ class WriteTests(KitTestCase):
         self.assertIn("confirm", str(error.exception))
         self.assertEqual(list(self.root.iterdir()), [])
 
-    def test_write_writes_exactly_five_candidates(self) -> None:
+    def test_write_writes_exactly_seven_candidates(self) -> None:
         kit = self.make_kit()
         plan = self.module.preview_kit(self.root, kit)
         result = self.module.write_kit(self.root, kit, confirm=True)

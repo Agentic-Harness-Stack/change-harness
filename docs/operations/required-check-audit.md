@@ -237,3 +237,58 @@ checks, wrong and missing App bindings, retained bypass actors, missing merge
 queue and strict policy, missing pull-request/linear-history rules,
 deterministic output, CLI input forms, and path-free/no-secret output. See
 [`tests/test_ruleset_plan.py`](../../tests/test_ruleset_plan.py).
+
+## Offline ruleset diff (#672)
+
+`tools/ruleset_diff.py` is the review step between the live-snapshot audit and
+the proposed plan. It reads two exported JSON documents and reports what would
+change: required checks, App bindings, bypass actors, merge queue, strict
+policy, and enforcement. It never calls GitHub, never reads a token or private
+key, never writes a ruleset, and never applies the desired document.
+
+```bash
+python3 tools/ruleset_diff.py \
+  --current main-protection.json \
+  --desired main-protection-plan.json \
+  --json
+```
+
+`--current` and `--desired` accept a ruleset detail export or classic
+branch-protection JSON. `--desired` may also be a `ruleset_plan.py` input spec;
+the diff renders it into a candidate ruleset without applying it. `--json`
+emits a deterministic report with sorted keys and no paths, timestamps,
+environment values, or secrets. Exit codes are `0` for a safe diff, `1` for an
+unsafe diff or malformed/missing input, and `2` for command-line usage errors.
+
+The report is safe only when the desired document still passes the audit. The
+`unsafe` list fails closed on:
+
+- `UNSAFE_REMOVE_VERDICT` and `UNSAFE_REMOVE_ROOT_APPROVAL` — a mandatory
+  blocking check would disappear;
+- `UNSAFE_ADD_BYPASS_ACTOR` and `UNSAFE_CHANGE_BYPASS_ACTOR` — a standing
+  bypass would appear or become more permissive;
+- `UNSAFE_STRICT_CHECKS_DISABLED` — strict required status checks would be
+  turned off;
+- `UNSAFE_MERGE_QUEUE_REMOVED` — the merge queue rule would be removed;
+- `UNSAFE_ENFORCEMENT_INACTIVE` — active enforcement would regress;
+- `UNSAFE_APP_BINDING_DRIFT` — the verdict/root-approval App binding would
+  change or disappear.
+
+The report also carries `added_checks`, `removed_checks`, `changed_checks`,
+`apps`, `bypass_actors`, `merge_queue`, `strict_policy`, `enforcement`, and a
+`desired_audit` block. Any diff is evidence for review only; applying the
+desired payload is still a separate C0 change with root approval, followed by a
+fresh export and `tools/required_check_audit.py --expected-app` run.
+
+The tests are:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m unittest tests.test_ruleset_diff -q
+```
+
+They cover a current ruleset that is missing the verdict/root-approval checks,
+a desired plan that passes the audit, removal of the mandatory checks, added
+bypass actors, App binding drift, disabled strict checks, a removed merge
+queue, an enforcement regression, plan-spec desired input, malformed and missing
+input, and deterministic path-free/no-secret output. See
+[`tests/test_ruleset_diff.py`](../../tests/test_ruleset_diff.py).

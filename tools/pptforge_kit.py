@@ -1,12 +1,14 @@
 #!/usr/bin/env python
 """Dry-run PPTForge final-state candidate root-kit generator.
 
-The generator turns validated deployment inputs into five unsigned candidate
-root documents: an authority document, the review policy, the seat registry, the
-standing grant, and the verification provider. It never reads or writes private
-key material, performs no network access, signs nothing, and never claims that
-the root or R3 is live. Root review, installation, and offline signing remain
-separate operations.
+The generator turns validated deployment inputs into seven unsigned candidate
+documents: an authority document, the review policy, the seat registry, the
+standing grant, the verification provider, and the two per-deployment GitHub
+App manifests (adjudicator and merger). The App manifests carry permissions,
+the pull-request event, and placeholder callback/webhook URLs; they contain no
+credentials. It never reads or writes private key material, performs no network
+access, signs nothing, and never claims that the root or R3 is live. Root
+review, App installation, and offline signing remain separate operations.
 
 ``build_kit`` is pure data construction. ``preview_kit`` describes the exact
 bytes that would be written and touches no filesystem. ``write_kit`` is opt-in
@@ -68,12 +70,67 @@ AUTHORITY_SCHEMA = "change-harness/authority/v0.1"
 
 AUTHORITY_FILE = "root/authority.candidate.json"
 
+APP_ROLES = ("adjudicator", "merger")
+APP_MANIFEST_PERMISSIONS: dict[str, dict[str, str]] = {
+    "adjudicator": {
+        "checks": "write",
+        "contents": "read",
+        "pull_requests": "read",
+        "metadata": "read",
+    },
+    "merger": {
+        "contents": "write",
+        "pull_requests": "read",
+        "metadata": "read",
+    },
+}
+APP_MANIFEST_EVENTS: dict[str, tuple[str, ...]] = {
+    "adjudicator": ("pull_request",),
+    "merger": (),
+}
+APP_MANIFEST_FILES: dict[str, str] = {
+    "adjudicator": "apps/adjudicator.candidate.json",
+    "merger": "apps/merger.candidate.json",
+}
+_APP_MANIFEST_FIELDS = frozenset(
+    {
+        "name",
+        "url",
+        "hook_attributes",
+        "redirect_url",
+        "callback_urls",
+        "setup_url",
+        "description",
+        "public",
+        "default_permissions",
+        "default_events",
+        "request_oauth_on_install",
+        "setup_on_update",
+    }
+)
+_APP_HOOK_FIELDS = frozenset({"url", "active"})
+_APP_CREDENTIAL_FIELDS = frozenset(
+    {
+        "app_id",
+        "client_id",
+        "client_secret",
+        "installation_id",
+        "pem",
+        "private_key",
+        "token",
+        "webhook_secret",
+    }
+)
+_APP_PERMISSION_VALUES = frozenset({"read", "write"})
+
 KIT_FILES: tuple[tuple[str, str], ...] = (
     ("authority", AUTHORITY_FILE),
     ("review_policy", REVIEW_POLICY_FILE),
     ("seat_registry", SEAT_REGISTRY_FILE),
     ("standing_grant", STANDING_GRANT_FILE),
     ("verification", VERIFICATION_FILE),
+    ("app_manifests.adjudicator", APP_MANIFEST_FILES["adjudicator"]),
+    ("app_manifests.merger", APP_MANIFEST_FILES["merger"]),
 )
 
 REVIEWER_FIELDS = (
@@ -236,6 +293,189 @@ def _reject_unsafe_strings(value: object, label: str = "kit") -> None:
     if isinstance(value, Sequence):
         for index, item in enumerate(value):
             _reject_unsafe_strings(item, f"{label}[{index}]")
+
+
+def _app_name(repo_name: str, role: str) -> str:
+    return f"{repo_name.replace('/', '-')}-{role}"
+
+
+def _app_placeholder_url(role: str, leaf: str) -> str:
+    return f"https://pptforge-{role}.invalid/github/app/{leaf}"
+
+
+def _https_url(value: object, name: str) -> str:
+    text = _text(value, name)
+    if not text.startswith("https://") or len(text) <= len("https://"):
+        _fail(f"{name} must be an absolute https:// URL")
+    if "*" in text:
+        _fail(f"{name} must not contain a wildcard")
+    return text
+
+
+def build_app_manifests(repo: object) -> dict[str, dict[str, Any]]:
+    """Build deterministic, unsigned, credential-free GitHub App manifests.
+
+    The adjudicator manifest carries ``checks: write``, ``contents: read``, and
+    ``pull_requests: read`` plus the ``pull_request`` event. The merger manifest
+    carries ``contents: write`` and ``pull_requests: read`` and no
+    ``checks: write``. ``metadata: read`` is the mandatory GitHub permission.
+    Callback and webhook URLs are explicit ``.invalid`` placeholders that a
+    human replaces at registration time; no App ID, installation ID, secret,
+    private key, or wildcard permission is embedded.
+    """
+
+    repo_name = _repo_name(repo)
+    manifests: dict[str, dict[str, Any]] = {}
+    for role in APP_ROLES:
+        manifests[role] = {
+            "name": _app_name(repo_name, role),
+            "url": f"https://github.com/{repo_name}",
+            "hook_attributes": {
+                "url": _app_placeholder_url(role, "webhook"),
+                "active": False,
+            },
+            "redirect_url": _app_placeholder_url(role, "callback"),
+            "public": False,
+            "default_permissions": dict(APP_MANIFEST_PERMISSIONS[role]),
+            "default_events": list(APP_MANIFEST_EVENTS[role]),
+        }
+    validate_app_manifests(manifests)
+    return manifests
+
+
+def _validate_app_manifest(value: object, role: str) -> None:
+    if not isinstance(value, Mapping):
+        _fail(f"{role} App manifest must be an object")
+    _reject_unsafe_strings(value, f"{role} App manifest")
+    credentials = sorted(set(value) & _APP_CREDENTIAL_FIELDS)
+    if credentials:
+        _fail(
+            f"{role} App manifest must not embed App credentials: "
+            + ", ".join(credentials)
+        )
+    unknown = sorted(set(value) - _APP_MANIFEST_FIELDS)
+    if unknown:
+        _fail(
+            f"{role} App manifest has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    required = (
+        "name",
+        "url",
+        "hook_attributes",
+        "redirect_url",
+        "public",
+        "default_permissions",
+        "default_events",
+    )
+    missing = [field for field in required if field not in value]
+    if missing:
+        _fail(
+            f"{role} App manifest is missing fields: " + ", ".join(missing)
+        )
+
+    name = _text(value["name"], f"{role} App manifest.name")
+    if not name.endswith("-" + role):
+        _fail(f"{role} App manifest.name must end with -{role}")
+    homepage = _https_url(value["url"], f"{role} App manifest.url")
+    if not homepage.startswith("https://github.com/"):
+        _fail(f"{role} App manifest.url must be the GitHub repository URL")
+    _https_url(value["redirect_url"], f"{role} App manifest.redirect_url")
+
+    hook = value["hook_attributes"]
+    if not isinstance(hook, Mapping):
+        _fail(f"{role} App manifest.hook_attributes must be an object")
+    unknown = sorted(set(hook) - _APP_HOOK_FIELDS)
+    if unknown:
+        _fail(
+            f"{role} App manifest.hook_attributes has unknown fields: "
+            + ", ".join(map(str, unknown))
+        )
+    _https_url(hook.get("url"), f"{role} App manifest.hook_attributes.url")
+    if hook.get("active") is not False:
+        _fail(
+            f"{role} App manifest.hook_attributes.active must be false until "
+            "the deployment owns a webhook receiver"
+        )
+
+    if value["public"] is not False:
+        _fail(f"{role} App manifest must set public false")
+
+    permissions = value["default_permissions"]
+    if not isinstance(permissions, Mapping) or not permissions:
+        _fail(f"{role} App manifest.default_permissions must be an object")
+    for key, access in permissions.items():
+        if not isinstance(key, str) or "*" in key:
+            _fail(f"{role} App manifest permissions must not use wildcards")
+        if not isinstance(access, str) or "*" in access:
+            _fail(f"{role} App manifest permissions must not use wildcards")
+        if access not in _APP_PERMISSION_VALUES:
+            _fail(
+                f"{role} App manifest permission {key!r} must be read or write"
+            )
+    if dict(permissions) != APP_MANIFEST_PERMISSIONS[role]:
+        allowed = ", ".join(
+            f"{key}: {access}"
+            for key, access in APP_MANIFEST_PERMISSIONS[role].items()
+        )
+        _fail(
+            f"{role} App manifest permissions must be exactly {allowed}"
+        )
+
+    events = value["default_events"]
+    if isinstance(events, (str, bytes, bytearray)) or not isinstance(
+        events, Sequence
+    ):
+        _fail(f"{role} App manifest.default_events must be a sequence")
+    normalized: list[str] = []
+    for index, event in enumerate(events):
+        if not isinstance(event, str) or not event:
+            _fail(
+                f"{role} App manifest.default_events[{index}] must be a "
+                "non-empty event name"
+            )
+        if "*" in event:
+            _fail(f"{role} App manifest.default_events must not use wildcards")
+        if event in normalized:
+            _fail(
+                f"{role} App manifest.default_events must not repeat {event!r}"
+            )
+        normalized.append(event)
+    if tuple(normalized) != APP_MANIFEST_EVENTS[role]:
+        expected = ", ".join(APP_MANIFEST_EVENTS[role]) or "none"
+        _fail(f"{role} App manifest.default_events must be: {expected}")
+
+
+def validate_app_manifests(manifests: object) -> None:
+    """Validate App manifest candidates and their identity separation.
+
+    Both roles must be present with exact, least-privilege permission sets:
+    the adjudicator writes checks but not contents, and the merger writes
+    contents but not checks. Credentials, unknown fields, wildcards, and
+    shared App names or identifiers are refused.
+    """
+
+    if not isinstance(manifests, Mapping):
+        _fail("App manifests must be an object keyed by role")
+    if set(manifests) != set(APP_ROLES):
+        _fail("App manifests must define exactly the adjudicator and merger roles")
+    for role in APP_ROLES:
+        _validate_app_manifest(manifests[role], role)
+
+    names = [manifests[role]["name"] for role in APP_ROLES]
+    if len(set(names)) != len(names):
+        _fail("adjudicator and merger App manifests must use distinct names")
+
+    adjudicator = manifests["adjudicator"]["default_permissions"]
+    merger = manifests["merger"]["default_permissions"]
+    if adjudicator.get("checks") != "write":
+        _fail("adjudicator App manifest must write checks")
+    if adjudicator.get("contents") == "write":
+        _fail("adjudicator App manifest must not write contents")
+    if merger.get("contents") != "write":
+        _fail("merger App manifest must write contents")
+    if merger.get("checks") == "write":
+        _fail("merger App manifest must not write checks")
 
 
 def _reviewer_entries(reviewers: object) -> list[tuple[str, Mapping[str, Any]]]:
@@ -496,8 +736,10 @@ def build_kit(
     framework, and context must be distinct across the three seats. ``grant`` is
     either a standing-grant candidate or the inputs used to build one. The
     verification provider is always ``base-ref`` with the hidden suite disabled.
-    ``root_principal`` and ``author_principal`` are optional authority inputs;
-    the grant may carry the same fields. No private key is read or emitted.
+    The kit also carries credential-free adjudicator and merger App manifest
+    candidates with placeholder callback/webhook URLs. ``root_principal`` and
+    ``author_principal`` are optional authority inputs; the grant may carry the
+    same fields. No private key is read or emitted.
     """
 
     repo_name = _repo_name(repo)
@@ -518,6 +760,7 @@ def build_kit(
     authority = _authority_document(
         registry["bindings"], root_principal_value, author_principal_value
     )
+    app_manifests = build_app_manifests(repo_name)
     kit: dict[str, Any] = {
         "schema": KIT_SCHEMA,
         "repo": repo_name,
@@ -529,6 +772,7 @@ def build_kit(
         "seat_registry": registry,
         "standing_grant": standing_grant,
         "verification": verification_document,
+        "app_manifests": app_manifests,
     }
     validate_kit(kit)
     return kit
@@ -546,6 +790,7 @@ _TOP_LEVEL_FIELDS = frozenset(
         "seat_registry",
         "standing_grant",
         "verification",
+        "app_manifests",
     }
 )
 _AUTHORITY_FIELDS = frozenset({"schema", "autonomy", "risk", "seats", "constraints"})
@@ -726,6 +971,7 @@ def validate_kit(kit: object) -> None:
     registry = _mapping(kit["seat_registry"], "kit.seat_registry")
     grant = _mapping(kit["standing_grant"], "kit.standing_grant")
     verification = _mapping(kit["verification"], "kit.verification")
+    app_manifests = kit["app_manifests"]
 
     bindings = registry.get("bindings")
     if isinstance(bindings, (str, bytes, bytearray)) or not isinstance(
@@ -742,6 +988,7 @@ def validate_kit(kit: object) -> None:
         _fail("kit verification provider must be base-ref")
     if verification.get("hidden_suite") != "disabled":
         _fail("kit verification hidden_suite must be disabled")
+    validate_app_manifests(app_manifests)
 
     _call(
         validate_r3_kit,
@@ -764,8 +1011,17 @@ def _json_text(document: object) -> str:
     return json.dumps(document, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
 
 
+def _kit_value(kit: Mapping[str, Any], key: str) -> Any:
+    if key.startswith("app_manifests."):
+        return kit["app_manifests"][key.split(".", 1)[1]]
+    return kit[key]
+
+
 def _rendered_files(kit: Mapping[str, Any]) -> list[tuple[str, str]]:
-    return [(relative, _json_text(kit[key])) for key, relative in KIT_FILES]
+    return [
+        (relative, _json_text(_kit_value(kit, key)))
+        for key, relative in KIT_FILES
+    ]
 
 
 def _sha256_hex(text: str) -> str:
@@ -1213,6 +1469,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 __all__ = [
+    "APP_MANIFEST_EVENTS",
+    "APP_MANIFEST_FILES",
+    "APP_MANIFEST_PERMISSIONS",
+    "APP_ROLES",
     "AUTHORITY_FILE",
     "AUTHORITY_SCHEMA",
     "KIT_FILES",
@@ -1221,11 +1481,13 @@ __all__ = [
     "PPTForgeKitError",
     "KitError",
     "WRITE_SCHEMA",
+    "build_app_manifests",
     "build_kit",
     "main",
     "plan",
     "preview",
     "preview_kit",
+    "validate_app_manifests",
     "validate_kit",
     "write",
     "write_kit",

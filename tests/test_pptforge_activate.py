@@ -177,6 +177,81 @@ class BuildActivationTests(ActivationTestCase):
         )
         self.assertEqual(activation["checks"]["r3_first"], True)
         self.assertEqual(activation["checks"]["render_preview"], "advisory")
+        self.assertFalse(activation["live_writes"])
+
+        apps = activation["apps"]
+        self.assertEqual(set(apps), {"adjudicator", "merger"})
+        self.assertEqual(
+            apps["adjudicator"]["manifest"]["default_permissions"],
+            {
+                "checks": "write",
+                "contents": "read",
+                "pull_requests": "read",
+                "metadata": "read",
+            },
+        )
+        self.assertEqual(
+            apps["merger"]["manifest"]["default_permissions"],
+            {
+                "contents": "write",
+                "pull_requests": "read",
+                "metadata": "read",
+            },
+        )
+        self.assertEqual(
+            apps["adjudicator"]["manifest"]["default_events"],
+            ["pull_request"],
+        )
+        self.assertIsNone(apps["adjudicator"]["app_id"])
+        self.assertIsNone(apps["adjudicator"]["installation_id"])
+        self.assertEqual(
+            apps["adjudicator"]["manifest_path"],
+            "apps/adjudicator.candidate.json",
+        )
+        self.assertEqual(
+            apps["merger"]["manifest_path"], "apps/merger.candidate.json"
+        )
+        self.assertNotIn(
+            "checks", apps["merger"]["manifest"]["default_permissions"]
+        )
+
+        plan = activation["activation_plan"]
+        self.assertEqual(plan["schema"], self.module.ROOT_PLAN_SCHEMA)
+        self.assertEqual(plan["status"], "not-live")
+        self.assertFalse(plan["live_writes"])
+        self.assertEqual(
+            plan["root"]["principal"], "human:owner"
+        )
+        self.assertEqual(
+            [entry["seat"] for entry in plan["reviewers"]], sorted(SEATS)
+        )
+        self.assertEqual(
+            {
+                entry["seat"]: entry["key_id"]
+                for entry in plan["reviewers"]
+            },
+            {seat: f"key-{index}" for index, seat in enumerate(SEATS)},
+        )
+        self.assertEqual(plan["required_checks"], config["required_checks"])
+        self.assertTrue(plan["auto_merge"]["enabled"])
+        self.assertEqual(plan["auto_merge"]["merger_app"], "merger")
+        self.assertTrue(plan["auto_merge"]["r3_first"])
+        self.assertEqual(plan["break_glass"]["owner"], "root")
+        self.assertFalse(plan["break_glass"]["app_bypass"])
+        self.assertEqual(
+            [item["id"] for item in plan["checklist"]],
+            [
+                "root",
+                "reviewers",
+                "apps",
+                "required-checks",
+                "auto-merge",
+                "break-glass",
+            ],
+        )
+        self.assertTrue(
+            all(item["status"] == "pending" for item in plan["checklist"])
+        )
         self.assert_safe(json.dumps(activation, sort_keys=True))
 
     def test_built_kit_document_is_accepted(self) -> None:
@@ -353,6 +428,130 @@ class BuildActivationTests(ActivationTestCase):
             json.dumps(first, sort_keys=True), json.dumps(second, sort_keys=True)
         )
 
+    def test_app_and_installation_ids_are_carried_in_the_plan(self) -> None:
+        plan = copy.deepcopy(self.plan)
+        plan["apps"] = {
+            "adjudicator": {"app_id": 101, "installation_id": 201},
+            "merger": {"app_id": 102, "installation_id": "202"},
+        }
+        activation = self.activation(plan)
+        self.assertEqual(activation["apps"]["adjudicator"]["app_id"], 101)
+        self.assertEqual(
+            activation["apps"]["adjudicator"]["installation_id"], 201
+        )
+        self.assertEqual(activation["apps"]["merger"]["app_id"], 102)
+        self.assertEqual(
+            activation["apps"]["merger"]["installation_id"], 202
+        )
+        self.assertEqual(
+            activation["activation_plan"]["apps"]["adjudicator"]["app_id"],
+            101,
+        )
+        self.assertEqual(
+            activation["activation_plan"]["apps"]["merger"]["installation_id"],
+            202,
+        )
+
+    def test_shared_or_invalid_app_ids_are_rejected(self) -> None:
+        cases = (
+            {
+                "adjudicator": {"app_id": 7, "installation_id": 8},
+                "merger": {"app_id": 7, "installation_id": 9},
+            },
+            {
+                "adjudicator": {"app_id": 7, "installation_id": 8},
+                "merger": {"app_id": 9, "installation_id": 8},
+            },
+            {
+                "adjudicator": {"app_id": 0, "installation_id": 8},
+                "merger": {"app_id": 9, "installation_id": 10},
+            },
+            {
+                "adjudicator": {"app_id": True, "installation_id": 8},
+                "merger": {"app_id": 9, "installation_id": 10},
+            },
+            {
+                "adjudicator": {"app_id": "not-a-number"},
+                "merger": {"app_id": 9, "installation_id": 10},
+            },
+            {
+                "adjudicator": {"app_id": 7, "installation_id": 8},
+                "merger": {"app_id": 9, "installation_id": 10},
+                "other": {"app_id": 11, "installation_id": 12},
+            },
+            {
+                "adjudicator": {
+                    "app_id": 7,
+                    "installation_id": 8,
+                    "client_secret": "not allowed",
+                },
+                "merger": {"app_id": 9, "installation_id": 10},
+            },
+        )
+        for apps in cases:
+            with self.subTest(apps=apps):
+                plan = copy.deepcopy(self.plan)
+                plan["apps"] = apps
+                with self.assertRaises(self.module.PPTForgeActivationError):
+                    self.activation(plan)
+
+    def test_tampered_apps_and_plan_are_rejected(self) -> None:
+        activation = self.activation()
+        cases: list[tuple[str, dict[str, Any]]] = []
+
+        manifest_permission = copy.deepcopy(activation)
+        manifest_permission["apps"]["merger"]["manifest"][
+            "default_permissions"
+        ]["checks"] = "write"
+        cases.append(("manifest permission", manifest_permission))
+
+        shared_ids = copy.deepcopy(activation)
+        shared_ids["apps"]["adjudicator"]["app_id"] = 5
+        shared_ids["apps"]["merger"]["app_id"] = 5
+        shared_ids["apps"]["adjudicator"]["installation_id"] = 11
+        shared_ids["apps"]["merger"]["installation_id"] = 12
+        shared_ids["activation_plan"]["apps"]["adjudicator"]["app_id"] = 5
+        shared_ids["activation_plan"]["apps"]["merger"]["app_id"] = 5
+        shared_ids["activation_plan"]["apps"]["adjudicator"][
+            "installation_id"
+        ] = 11
+        shared_ids["activation_plan"]["apps"]["merger"][
+            "installation_id"
+        ] = 12
+        cases.append(("shared ids", shared_ids))
+
+        live_writes = copy.deepcopy(activation)
+        live_writes["live_writes"] = True
+        cases.append(("live writes", live_writes))
+
+        plan_live = copy.deepcopy(activation)
+        plan_live["activation_plan"]["live_writes"] = True
+        cases.append(("plan live writes", plan_live))
+
+        app_bypass = copy.deepcopy(activation)
+        app_bypass["activation_plan"]["break_glass"]["app_bypass"] = True
+        cases.append(("app bypass", app_bypass))
+
+        missing_checklist = copy.deepcopy(activation)
+        missing_checklist["activation_plan"]["checklist"].pop()
+        cases.append(("missing checklist", missing_checklist))
+
+        wrong_checks = copy.deepcopy(activation)
+        wrong_checks["activation_plan"]["required_checks"].pop()
+        cases.append(("wrong checks", wrong_checks))
+
+        wrong_reviewer = copy.deepcopy(activation)
+        wrong_reviewer["activation_plan"]["reviewers"][0][
+            "principal"
+        ] = "agent:someone-else"
+        cases.append(("wrong reviewer", wrong_reviewer))
+
+        for name, tampered in cases:
+            with self.subTest(case=name):
+                with self.assertRaises(self.module.PPTForgeActivationError):
+                    self.module.preview_activation(self.root, tampered)
+        self.assertEqual(list(self.root.iterdir()), [])
+
 
 class PreviewWriteTests(ActivationTestCase):
     def test_preview_writes_nothing_and_uses_candidate_names(self) -> None:
@@ -429,6 +628,8 @@ class PreviewWriteTests(ActivationTestCase):
             self.assertEqual(actual, preview["writes"][relative])
             self.assertNotIn("PRIVATE KEY", actual.upper())
             self.assertNotIn("REPLACE_WITH", actual.upper())
+        self.assertFalse((self.root / "apps").exists())
+        self.assertFalse(activation["live_writes"])
 
     def test_existing_non_empty_candidate_requires_force(self) -> None:
         target = self.write("change-harness.candidate.yaml", "someone else\n")

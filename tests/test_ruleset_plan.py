@@ -411,6 +411,49 @@ class RulesetPlanTests(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertIn("INVALID_APP_ID", err)
 
+    def test_plan_from_document_spec_matches_build(self) -> None:
+        document = {
+            "required_checks": ["test"],
+            "required_apps": {
+                VERDICT: ADJUDICATOR,
+                ROOT_APPROVAL: ADJUDICATOR,
+            },
+        }
+        plan = self.plan.plan_from_document(document)
+        self.assertEqual(
+            json.dumps(plan, sort_keys=True),
+            json.dumps(self.build(), sort_keys=True),
+        )
+
+    def test_plan_from_document_ruleset_snapshot_is_validated(self) -> None:
+        plan = self.plan.plan_from_document(ruleset_snapshot())
+        self.assertEqual(plan["bypass_actors"], [])
+        self.assertIn("merge_queue", self.rule_types(plan))
+        parameters = plan["rules"][0]["parameters"]
+        self.assertIs(parameters["strict_required_status_checks_policy"], True)
+        self.plan.validate_ruleset_plan(
+            plan,
+            expected_checks=[VERDICT, ROOT_APPROVAL, "test"],
+            expected_apps={VERDICT: ADJUDICATOR, ROOT_APPROVAL: ADJUDICATOR},
+        )
+
+    def test_plan_from_document_can_describe_unsafe_desired_for_diff(self) -> None:
+        document = {
+            "required_checks": ["test"],
+            "merge_queue": False,
+            "strict": False,
+        }
+        with self.assertRaises(self.plan.PlanError) as caught:
+            self.plan.plan_from_document(document)
+        self.assertEqual(caught.exception.code, "STRICT_CHECKS_DISABLED")
+
+        plan = self.plan.plan_from_document(document, validate=False)
+        self.assertNotIn("merge_queue", self.rule_types(plan))
+        status = self.status_entries(plan)
+        self.assertTrue(status)
+        parameters = plan["rules"][0]["parameters"]
+        self.assertIs(parameters["strict_required_status_checks_policy"], False)
+
 
 if __name__ == "__main__":
     unittest.main()

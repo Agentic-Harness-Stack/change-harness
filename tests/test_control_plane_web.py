@@ -21,12 +21,14 @@ app_module = importlib.import_module("control_plane.app")
 audit_module = importlib.import_module("control_plane.audit")
 auth = importlib.import_module("control_plane.auth")
 settings_module = importlib.import_module("control_plane.settings")
+store_module = importlib.import_module("control_plane.store")
 tenants_module = importlib.import_module("control_plane.tenants")
 web = importlib.import_module("control_plane.web")
 web_assets = importlib.import_module("control_plane.web_assets")
 
 Settings = settings_module.Settings
 ConfigurationError = settings_module.ConfigurationError
+Store = store_module.Store
 TenantBinding = tenants_module.TenantBinding
 
 try:
@@ -49,10 +51,12 @@ OPERATOR = "octocat"
 TENANT = "tenant-one"
 OTHER_TENANT = "tenant-two"
 REPO = "owner/repo"
+OTHER_REPO = "owner/other"
 PROJECT = "team/project"
 CODE = "authorization-code-canary"
 NOW = 1_700_000_000
 DIGEST = "sha256:" + "a" * 64
+OTHER_DIGEST = "sha256:" + "b" * 64
 PRIVATE_PATH = "/home/remote-ui/private/evidence.json"
 OTHER_PATH = "/srv/remote-ui/private/config.json"
 EVIDENCE_URL = "https://evidence.example.test/run/1"
@@ -145,6 +149,8 @@ def make_ui(
     data_provider: object = None,
     config_reader: object = None,
     evidence_reader: object = None,
+    audit_reader: object = None,
+    store: object = None,
 ) -> web.RemoteUI:
     binding = (
         TenantBinding(
@@ -164,6 +170,8 @@ def make_ui(
         data_provider=data_provider,
         config_reader=config_reader,  # type: ignore[arg-type]
         evidence_reader=evidence_reader,  # type: ignore[arg-type]
+        audit_reader=audit_reader,  # type: ignore[arg-type]
+        store=store,
     )
 
 
@@ -189,6 +197,19 @@ def sample_provider(session: object) -> dict[str, object]:
 def make_client(ui: web.RemoteUI) -> object:
     app = app_module.create_app(make_settings(), ui=ui)
     return TestClient(app, base_url="https://testserver")
+
+
+def make_store(case: unittest.TestCase) -> object:
+    temp = tempfile.TemporaryDirectory()
+    case.addCleanup(temp.cleanup)
+    root = Path(temp.name)
+    store = Store(
+        root / "state" / "control-plane.sqlite",
+        root=root,
+        clock=lambda: NOW,
+    )
+    case.addCleanup(store.close)
+    return store
 
 
 def cookie_parts(header: str) -> tuple[str, str]:
@@ -1030,6 +1051,252 @@ class SessionRouteTests(unittest.TestCase):
 
 
 @unittest.skipUnless(TestClient is not None, TEST_CLIENT_REASON)
+class StoreBackedPageTests(unittest.TestCase):
+    def session_headers(self, ui: web.RemoteUI) -> tuple[str, dict[str, str]]:
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        return token, cookie_header(web.SESSION_COOKIE_NAME, token)
+
+    def test_pages_read_persisted_store_data_and_audit(self) -> None:
+        store = make_store(self)
+        store.bind_repo(TENANT, "github", REPO, default_branch="main")
+        store.save_config_snapshot(
+            TENANT,
+            {
+                "check_name": "custom/check",
+                "reviewer_status": "approved",
+                "grant_status": "granted",
+                "verification_status": "verified",
+            },
+        )
+        store.save_evidence(
+            TENANT,
+            DIGEST,
+            subject={
+                "title": "Gate run",
+                "status": "pass",
+                "href": EVIDENCE_URL,
+            },
+            provider="github",
+            repo_id=REPO,
+            object_uri="tenants/one/evidence/" + DIGEST,
+        )
+        event = store.append_audit(
+            TENANT, OPERATOR, "login", REPO, "success"
+        )
+        ui = make_ui(store=store)
+        client = make_client(ui)
+        token, headers = self.session_headers(ui)
+
+        dashboard = client.get("/ui/", headers=headers)
+        config = client.get("/ui/config", headers=headers)
+        evidence = client.get("/ui/evidence", headers=headers)
+        audit = client.get("/ui/audit", headers=headers)
+
+        for response in (dashboard, config, evidence, audit):
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(is_html(response))
+            self.assertNotIn(token, response.text)
+            for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
+                self.assertNotIn(secret, response.text)
+        for marker in (TENANT, REPO, OPERATOR, "approved", "granted",
+                       "verified", "Gate run", EVIDENCE_URL, DIGEST):
+            self.assertIn(marker, dashboard.text)
+        self.assertIn("custom/check", config.text)
+        self.assertIn("Gate run", evidence.text)
+        self.assertIn("pass", evidence.text)
+        self.assertIn(DIGEST, evidence.text)
+        self.assertIn("login", audit.text)
+        self.assertIn(OPERATOR, audit.text)
+        self.assertIn("success", audit.text)
+        self.assertIn(event.digest, audit.text)
+        self.assertIn('href="/ui/audit"', dashboard.text)
+        self.assertEqual(dashboard.headers["cache-control"], "no-store")
+
+    def test_store_config_and_evidence_survive_reopen(self) -> None:
+        store = make_store(self)
+        store.save_config_snapshot(TENANT, {"check_name": "persisted"})
+        store.save_evidence(
+            TENANT, DIGEST, subject={"title": "Persisted"}, repo_id=REPO
+        )
+        path = store.path
+        root = store.root
+        store.close()
+        reopened = Store(path, root=root, clock=lambda: NOW)
+        self.addCleanup(reopened.close)
+        ui = make_ui(store=reopened)
+        client = make_client(ui)
+        _, headers = self.session_headers(ui)
+
+        config = client.get("/ui/config", headers=headers)
+        evidence = client.get("/ui/evidence", headers=headers)
+
+        self.assertEqual(config.status_code, 200)
+        self.assertIn("persisted", config.text)
+        self.assertEqual(evidence.status_code, 200)
+        self.assertIn("Persisted", evidence.text)
+        self.assertIn(DIGEST, evidence.text)
+
+    def test_store_pages_are_tenant_and_repo_isolated(self) -> None:
+        store = make_store(self)
+        store.save_config_snapshot(TENANT, {"check_name": "tenant-one"})
+        store.save_config_snapshot(
+            OTHER_TENANT, {"check_name": "tenant-two"}
+        )
+        store.save_evidence(
+            TENANT, DIGEST, subject={"title": "allowed"}, repo_id=REPO
+        )
+        store.save_evidence(
+            TENANT,
+            OTHER_DIGEST,
+            subject={"title": "other-repo"},
+            repo_id=OTHER_REPO,
+        )
+        store.save_evidence(
+            OTHER_TENANT,
+            OTHER_DIGEST,
+            subject={"title": "other-tenant"},
+            repo_id=REPO,
+        )
+        store.append_audit(TENANT, "alice", "view", REPO, "success")
+        store.append_audit(
+            OTHER_TENANT, "bob", "view", OTHER_REPO, "success"
+        )
+        ui = make_ui(store=store)
+        client = make_client(ui)
+        _, headers = self.session_headers(ui)
+
+        dashboard = client.get("/ui/", headers=headers)
+        config = client.get("/ui/config", headers=headers)
+        evidence = client.get("/ui/evidence", headers=headers)
+        audit = client.get("/ui/audit", headers=headers)
+
+        self.assertIn("allowed", evidence.text)
+        self.assertIn("tenant-one", config.text)
+        self.assertIn("alice", audit.text)
+        for response in (dashboard, config, evidence, audit):
+            self.assertEqual(response.status_code, 200)
+            for marker in ("other-tenant", "other-repo", "tenant-two", "bob"):
+                self.assertNotIn(marker, response.text)
+
+        for path in ("/ui/", "/ui/config", "/ui/evidence", "/ui/audit"):
+            tenant_mismatch = client.get(
+                path, params={"tenant": OTHER_TENANT}, headers=headers
+            )
+            repo_mismatch = client.get(
+                path, params={"repo": OTHER_REPO}, headers=headers
+            )
+            self.assertEqual(tenant_mismatch.status_code, 403)
+            self.assertEqual(repo_mismatch.status_code, 403)
+            self.assertIn("Reference: tenant_denied", tenant_mismatch.text)
+            self.assertIn("Reference: tenant_denied", repo_mismatch.text)
+
+        other_token = ui.oauth.issue_session(OPERATOR, OTHER_TENANT)
+        other_session = client.get(
+            "/ui/",
+            headers=cookie_header(
+                web.SESSION_COOKIE_NAME, other_token
+            ),
+        )
+        self.assertEqual(other_session.status_code, 403)
+
+    def test_audit_empty_and_missing_store_fallbacks(self) -> None:
+        ui = make_ui()
+        client = make_client(ui)
+        _, headers = self.session_headers(ui)
+
+        audit = client.get("/ui/audit", headers=headers)
+        dashboard = client.get("/ui/", headers=headers)
+
+        self.assertEqual(audit.status_code, 200)
+        self.assertIn("No audit events are recorded yet.", audit.text)
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn("No evidence is recorded yet.", dashboard.text)
+
+        store = make_store(self)
+        store.save_config_snapshot(TENANT, {"check_name": "custom/check"})
+        store_ui = make_ui(store=store)
+        empty_client = make_client(store_ui)
+        _, empty_headers = self.session_headers(store_ui)
+
+        empty_config = empty_client.get("/ui/config", headers=empty_headers)
+        empty_evidence = empty_client.get(
+            "/ui/evidence", headers=empty_headers
+        )
+        empty_audit = empty_client.get("/ui/audit", headers=empty_headers)
+
+        self.assertIn('custom/check', empty_config.text)
+        self.assertIn(
+            "No evidence is recorded yet.", empty_evidence.text
+        )
+        self.assertIn(
+            "No audit events are recorded yet.", empty_audit.text
+        )
+
+    def test_store_unavailable_and_paths_are_not_rendered(self) -> None:
+        store = make_store(self)
+        store.save_config_snapshot(
+            TENANT,
+            {"note": PRIVATE_PATH, "secret_ref": "kms://acme/github"},
+        )
+        store.save_evidence(
+            TENANT,
+            DIGEST,
+            subject={
+                "title": PRIVATE_PATH,
+                "status": "pass",
+                "href": OTHER_PATH,
+            },
+            provider="github",
+            repo_id=REPO,
+            object_uri="tenants/one/evidence/" + DIGEST,
+        )
+        store.append_audit(TENANT, "alice", "view", PRIVATE_PATH, "success")
+        path = store.path
+        ui = make_ui(store=store)
+        client = make_client(ui)
+        token, headers = self.session_headers(ui)
+
+        responses = [
+            client.get("/ui/", headers=headers),
+            client.get("/ui/config", headers=headers),
+            client.get("/ui/evidence", headers=headers),
+            client.get("/ui/audit", headers=headers),
+        ]
+        for response in responses:
+            rendered = response.text + "\n" + "\n".join(
+                f"{key}: {value}"
+                for key, value in response.headers.items()
+                if key.casefold() != "set-cookie"
+            )
+            for marker in (PRIVATE_PATH, OTHER_PATH, "file:", "/home/",
+                           "/srv/", path, "control-plane.sqlite"):
+                self.assertNotIn(marker, rendered)
+            for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET,
+                           token):
+                self.assertNotIn(secret, rendered)
+        self.assertIn("[redacted]", responses[2].text)
+
+        store.close()
+        for page in ("/ui/", "/ui/config", "/ui/evidence", "/ui/audit"):
+            failed = client.get(page, headers=headers)
+            self.assertEqual(failed.status_code, 503)
+            self.assertIn("Reference: store_unavailable", failed.text)
+            self.assertNotIn(path, failed.text)
+            self.assertNotIn("control-plane.sqlite", failed.text)
+
+    def test_store_provider_rejects_cross_tenant_claims(self) -> None:
+        store = make_store(self)
+        provider = store_module.StoreViewProvider(store, TENANT, REPO)
+
+        with self.assertRaises(store_module.StoreMismatchError):
+            provider.snapshot({"tenant_id": OTHER_TENANT})
+        with self.assertRaises(store_module.StoreMismatchError):
+            provider.evidence(
+                {"tenant_id": TENANT, "repo": OTHER_REPO}
+            )
+
+
+@unittest.skipUnless(TestClient is not None, TEST_CLIENT_REASON)
 class AppRegistrationTests(unittest.TestCase):
     def test_app_without_ui_has_no_remote_ui_routes(self) -> None:
         with without_remote_ui_env():
@@ -1062,6 +1329,7 @@ class AppRegistrationTests(unittest.TestCase):
             "/ui/",
             "/ui/config",
             "/ui/evidence",
+            "/ui/audit",
             "/ui/logout",
         ):
             self.assertIn(path, paths)
@@ -1091,6 +1359,47 @@ class AppRegistrationTests(unittest.TestCase):
         self.assertIn("/ui/login", set(app.openapi()["paths"]))
         with self.assertRaises(ConfigurationError):
             app_module.create_app(make_settings(), ui=object())
+
+    def test_create_app_with_store_builds_store_backed_ui(self) -> None:
+        store = make_store(self)
+        store.save_config_snapshot(TENANT, {"check_name": "custom/check"})
+        with patch.dict(
+            os.environ,
+            {**_BOOTSTRAP_ENV, "CHANGE_HARNESS_REMOTE_UI": "0"},
+            clear=False,
+        ):
+            app = app_module.create_app(make_settings(), store=store)
+
+        self.assertIs(app.state.store, store)
+        self.assertIsInstance(app.state.ui, web.RemoteUI)
+        self.assertIs(app.state.ui.store, store)
+        paths = set(app.openapi()["paths"])
+        self.assertIn("/ui/audit", paths)
+        client = TestClient(app, base_url="https://testserver")
+        token = app.state.ui.oauth.issue_session(OPERATOR, TENANT)
+        response = client.get(
+            "/ui/config",
+            headers=cookie_header(web.SESSION_COOKIE_NAME, token),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("custom/check", response.text)
+        with self.assertRaises(ConfigurationError):
+            app_module.create_app(make_settings(), store=object())
+
+    def test_existing_ui_attaches_store_and_factory_conflicts(self) -> None:
+        store = make_store(self)
+        ui = make_ui()
+
+        app = app_module.create_app(make_settings(), ui=ui, store=store)
+
+        self.assertIs(ui.store, store)
+        self.assertIs(app.state.ui.store, store)
+        with self.assertRaises(ConfigurationError):
+            app_module.create_app(
+                make_settings(),
+                ui=lambda: ui.router(),
+                store=store,
+            )
 
     def test_environment_flag_builds_the_ui(self) -> None:
         with patch.dict(
