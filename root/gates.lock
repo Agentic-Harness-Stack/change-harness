@@ -33,22 +33,22 @@ trust:
 
 pins:
 <<<<<<< HEAD
-  gate_scripts_digest: sha256:ac12ac60b2a33c59260443045438ab0baedb168ee077efc33735ad5b6e601664
+  gate_scripts_digest: sha256:cf0b24de4e700213b3f05912d1c88299e655e177ec2c1f7ada5da7fd5cbb204b
   gate_workflows_digest: sha256:4f8e95d1aae2043b7eacc82c3d27b24c513e98faab6db7e0df19cc2b0cf07298
 =======
 <<<<<<< HEAD
-  gate_scripts_digest: sha256:ac12ac60b2a33c59260443045438ab0baedb168ee077efc33735ad5b6e601664
+  gate_scripts_digest: sha256:cf0b24de4e700213b3f05912d1c88299e655e177ec2c1f7ada5da7fd5cbb204b
   gate_workflows_digest: sha256:4f8e95d1aae2043b7eacc82c3d27b24c513e98faab6db7e0df19cc2b0cf07298
 =======
 <<<<<<< HEAD
-  gate_scripts_digest: sha256:ac12ac60b2a33c59260443045438ab0baedb168ee077efc33735ad5b6e601664
+  gate_scripts_digest: sha256:cf0b24de4e700213b3f05912d1c88299e655e177ec2c1f7ada5da7fd5cbb204b
   gate_workflows_digest: sha256:4f8e95d1aae2043b7eacc82c3d27b24c513e98faab6db7e0df19cc2b0cf07298
 =======
 <<<<<<< HEAD
-  gate_scripts_digest: sha256:ac12ac60b2a33c59260443045438ab0baedb168ee077efc33735ad5b6e601664
+  gate_scripts_digest: sha256:cf0b24de4e700213b3f05912d1c88299e655e177ec2c1f7ada5da7fd5cbb204b
   gate_workflows_digest: sha256:4f8e95d1aae2043b7eacc82c3d27b24c513e98faab6db7e0df19cc2b0cf07298
 =======
-  gate_scripts_digest: sha256:ac12ac60b2a33c59260443045438ab0baedb168ee077efc33735ad5b6e601664
+  gate_scripts_digest: sha256:cf0b24de4e700213b3f05912d1c88299e655e177ec2c1f7ada5da7fd5cbb204b
   gate_workflows_digest: sha256:4f8e95d1aae2043b7eacc82c3d27b24c513e98faab6db7e0df19cc2b0cf07298
 >>>>>>> 03da648... refactor: extract the admission-only CLI from the product CLI
 >>>>>>> dca0b03... refactor: extract the admission-only CLI from the product CLI
