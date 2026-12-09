@@ -122,11 +122,9 @@ secrets is the last migration step, never the first. Use this order:
    be available for this step.
 4. Re-run the doctor and confirm that no repository-level copies remain.
 
-On the current `main`, step 3 is expected to fail the guard until step 2 wires
-the environment: `scripts/check_workflow_boundaries.py` reports privileged jobs
-that still reference `secrets.CHANGE_HARNESS_*` without a job-level
-`environment: admission`. That refusal is the fail-closed behavior working; do
-not bypass it, and do not delete repository secrets by hand to get past it.
+As of the current tooling, the workflow-boundary guard passes when the
+privileged jobs are wired to `environment: admission`. If it fails, fix the job
+wiring; do not bypass the guard or delete repository secrets by hand.
 
 ## Delete-only mode
 

@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Mapping
 
-from .. import consumer_config
+from .. import consumer_config, resources
 
 SCHEMA = "change-harness/workspace/v0.1"
 WORKSPACE_ENV = "CHANGE_HARNESS_WORKSPACE"
@@ -33,13 +33,18 @@ def _now() -> str:
 
 
 def default_workspace_path(environ: Mapping[str, str] | None = None) -> Path:
+    """Per-user workspace registry, outside the checkout and executable.
+
+    ``CHANGE_HARNESS_WORKSPACE`` is the explicit file override; otherwise the
+    registry lives under the platform config directory (XDG on Linux and
+    macOS, ``%LOCALAPPDATA%`` on Windows).
+    """
+
     env = os.environ if environ is None else environ
     explicit = env.get(WORKSPACE_ENV)
     if explicit:
         return Path(explicit).expanduser()
-    xdg = env.get("XDG_CONFIG_HOME")
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".config"
-    return base / "change-harness" / "workspace.json"
+    return resources.config_home(env) / "workspace.json"
 
 
 def _basename(path: str) -> str:

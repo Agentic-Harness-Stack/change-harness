@@ -19,6 +19,13 @@ ADR 0038 is Experimental; ADR 0039 is Proposed with only Slice 0 normative.
 **Scope:** ADR 0041/0042/0043/0044 are the final-state **target**;
 ADR 0040/0037/0038 remain **current/transitional** until cutover.
 
+**Product/repository model:** `change-harness` is one product repository. The
+final product builds one tool/image/chart from `src/change_harness` (core),
+`services/control-plane` (server package), and `deploy/control-plane`
+(Dockerfile/helm): one version/release/SBOM/manifest/chart. A separate Git
+repository for the base service is not the target; commercial/enterprise is a
+license-gated overlay in the same build system.
+
 | ADR | Title | Status | Implementation | Notes |
 | --- | --- | --- | --- | --- |
 | [0001](0001-layout.md) | Target layout and C0 migration | Accepted | partial | Amended by ADR 0040: current flat tree authoritative; no moves; target sketch. |
@@ -39,7 +46,7 @@ ADR 0040/0037/0038 remain **current/transitional** until cutover.
 | [0018](0018-authorized-test-removals.md) | A test removal is a C0 decision with evidence, not a silent gate failure | Deferred | none | Deferred by ADR 0040; no authorized_removed_ids implementation. |
 | [0019](0019-new-module-gate-registration.md) | Registering a new `src/change_harness/*.py` module in the gate lists | Superseded | none | Superseded by ADR 0036/0040; the static allowlist is authoritative. |
 | [0020](0020-receipt-trust-model.md) | A receipt names the signature it relies on, and never carries one | Accepted | shipped | Accepted by ADR 0040; shipped receipt schema/code. |
-| [0022](0022-do-not-gate-the-ruler.md) | CI on main is required; infrastructure must not masquerade as a verdict | Accepted | none | Accepted; settings change not applied; #672 is the recurrence (ADR 0040). |
+| [0022](0022-do-not-gate-the-ruler.md) | CI on main is required; infrastructure must not masquerade as a verdict | Accepted | none | Accepted; settings change not applied; #672 was closed without applying the control (ADR 0040). |
 | [0023](0023-live-root-placeholder-scope.md) | `ch doctor` rejects unfilled scaffold placeholders across every live root file | Accepted | shipped | Live-root placeholder scope. |
 | [0024](0024-verdict-phase-supply-is-explicit.md) | A phase the gate cannot run must be declared externally satisfied; the verdict never executes it | Accepted | partial | ADR 0040: 0024-rev-1 is its amendment; alias/renumber to 0026; D8.3/D8.4 open. |
 | [0024-rev-1](0024-rev-1-static-supply.md) | `static` is not "already produced by the same job"; the verdict never ran it | Accepted | partial | Amendment to 0024; ADR 0040 requires alias/renumber (0026 free); D8.3/D8.4 open. |
@@ -53,14 +60,14 @@ ADR 0040/0037/0038 remain **current/transitional** until cutover.
 | [0034](0034-the-pin-that-reaches-the-establishment-path.md) | The pin move is a principal action, recorded against a reviewed pin line | Deferred | shipped | Deferred/experimental by ADR 0040; shipped #643 but not an accepted v0.1 authority claim; depends on real root custody. |
 | [0035](0035-this-repository-carries-no-consumers-name.md) | This repository carries no consumer's name | Rejected | none | Rejected as written by ADR 0040; root/apps.yaml and establishments/ name Zeren/doc-harness. |
 | [0036](0036-minimal-c0-trust-base.md) | The minimal C0 trust base and pin-coupled changes | Accepted | shipped | Accepted; amended by ADR 0040 for the default-C0 backstop and explicit non-C0 classifications. |
-| [0037](0037-no-root-reference-bootstrap.md) | No-root bootstrap for the reference repository | Accepted | shipped | Accepted time-boxed exception per ADR 0040; #672 remains open. |
-| [0038](0038-control-plane-boundary.md) | The control plane is an optional service boundary, not a gate dependency | Experimental | partial | Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending. Amended by ADR 0041 for the final-state separate hosted service. |
+| [0037](0037-no-root-reference-bootstrap.md) | No-root bootstrap for the reference repository | Accepted | shipped | Accepted time-boxed exception per ADR 0040; #672 was closed without applying the ruleset control. |
+| [0038](0038-control-plane-boundary.md) | The control plane is an optional service boundary, not a gate dependency | Experimental | partial | Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending. Amended by ADR 0041/0043 for the final-state hosted service package/runtime target in this same repository (one version/release/SBOM/manifest/chart). |
 | [0039](0039-source-and-test-layout.md) | Break the verification cycle before any package move | Proposed | partial | Slice 0 only (canonical extraction + SCC/import test + test/package prerequisites); the 56-module/238-test map is a non-normative candidate. Code: PR #694. |
-| [0040](0040-v0-1-authority-decisions.md) | v0.1 authority decisions — minimal C0, no-root preview, current layout, experimental control plane | Accepted | partial | Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; implementation pending #672/Slice 0. Amended by ADR 0041 for the final-state target. |
-| [0041](0041-final-state-managed-control-plane.md) | Final-state hosted control plane, Managed App, Remote UI, and private GitLab | Accepted | none | Owner direction for the final-state target; amends 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service must be a separate repository with security review. |
-| [0042](0042-final-state-authority-and-rollout.md) | Final-state authority, target/current reconciliation, and rollout | Accepted | none | Target authority: final-state target vs current v0.1; offline root; first live PPTForge R3 under final policy; R0/R1/R2 later canaries; owner accepts R3-first risk; root/pin gates. |
-| [0043](0043-hosted-service-contract-and-security.md) | Hosted control-plane service contract, tenancy, Remote UI, and private GitLab | Accepted | none | Target separate hosted service: multi-tenant contract, OAuth/session/CSRF/RBAC, Remote UI reader/drafter, publisher permit verification, private GitLab custody, persistence/HA/security review. |
-| [0044](0044-managed-app-key-custody-and-merge-authority.md) | Managed App key custody and merge authority | Accepted | none | Target Managed App: app-global signing key held in HSM/KMS; installation-scoped credentials; adjudicator/merger split, publisher/merger permit verification; no service-held keys. |
+| [0040](0040-v0-1-authority-decisions.md) | v0.1 authority decisions — minimal C0, no-root preview, current layout, experimental control plane | Accepted | partial | Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; implementation pending Slice 0; #672 closed without the ruleset verdict/root-approval control. Amended by ADR 0041 for the final-state target. |
+| [0041](0041-final-state-managed-control-plane.md) | Final-state hosted control plane, Managed App, Remote UI, and private GitLab | Accepted | none | Owner direction for the final-state target; amends ADR 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service is a separate package/runtime target in this repository (one version/release/SBOM/manifest/chart) with security review; open-source base includes core+service, enterprise is a license overlay in the same build. |
+| [0042](0042-final-state-authority-and-rollout.md) | Final-state authority, target/current reconciliation, and rollout | Accepted | none | Target authority: final-state target vs current v0.1; service package/runtime target stays in this repository (one version/release/SBOM/manifest/chart); offline root; first live PPTForge R3 under final policy; R0/R1/R2 later canaries; owner accepts R3-first risk; root/pin gates. |
+| [0043](0043-hosted-service-contract-and-security.md) | Hosted control-plane service contract, tenancy, Remote UI, and private GitLab | Accepted | none | Target hosted service package/runtime in this repository: one version/release/SBOM/manifest/chart; multi-tenant contract, OAuth/session/CSRF/RBAC, Remote UI reader/drafter, publisher permit verification, private GitLab custody, persistence/HA/security review; no separate Git repository. |
+| [0044](0044-managed-app-key-custody-and-merge-authority.md) | Managed App key custody and merge authority | Accepted | none | Target Managed App: app-global signing key held in HSM/KMS; installation-scoped credentials; adjudicator/merger split, publisher/merger permit verification; no service-held keys; one image may contain CLI+server but neither process holds the key. |
 
 ## Gaps and aliases
 

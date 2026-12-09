@@ -1,5 +1,8 @@
 # A fresh user actually ran it: what worked, what stopped them
 
+> Historical point-in-time record; not current authority. See ADR 0040/0041-0044.
+
+
 Status: measured on `main` at `464cba7` (2026-11-28, Asia/Shanghai).
 Scope: one person who had never used Change Harness, following only
 [`install.md`](../operations/install.md) and

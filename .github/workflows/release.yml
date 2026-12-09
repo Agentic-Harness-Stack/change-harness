@@ -1,0 +1,485 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Verify the tag matches the package version
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          test "v${version}" = "${GITHUB_REF_NAME}"
+
+      - name: Build the core and service distributions
+        run: |
+          python -m pip install --upgrade build
+          python -m build --sdist --wheel --outdir dist .
+          python -m build --sdist --wheel --outdir dist services/control-plane
+
+      - name: Install the built wheels and run the server preflight
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/venv/bin/python" -m pip install \
+            dist/change_harness-*.whl dist/change_harness_control_plane-*.whl
+          "$RUNNER_TEMP/venv/bin/ch" version
+          CHANGE_HARNESS_PROVIDERS=github \
+          CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET=release-smoke-secret \
+          CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+            "$RUNNER_TEMP/venv/bin/ch" server --check
+
+      - name: Write checksums
+        run: sha256sum dist/* > dist/SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-dist
+          path: dist/
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+
+  image:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set the lowercase image name
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/change-harness-control-plane" >> "$GITHUB_ENV"
+
+      - name: Install pinned image evidence tools
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/syft.tar.gz" \
+            https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  $RUNNER_TEMP/syft.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP" syft
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/osv-scanner" \
+            https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/cosign" \
+            https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ github.token }}" | \
+            docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push the image
+        id: image
+        run: |
+          set -euo pipefail
+          docker buildx version
+          docker buildx build --push \
+            --file deploy/control-plane/Dockerfile \
+            --tag "$IMAGE:${GITHUB_REF_NAME}" \
+            --tag "$IMAGE:sha-${GITHUB_SHA::12}" \
+            --metadata-file "$RUNNER_TEMP/image-meta.json" .
+          digest=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/image-meta.json"))["containerimage.digest"])')
+          test -n "$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$digest" > "$RUNNER_TEMP/image-digest.txt"
+
+      - name: Generate the image SBOM
+        run: |
+          "$RUNNER_TEMP/syft" scan \
+            "registry:$IMAGE@${{ steps.image.outputs.digest }}" \
+            -o "cyclonedx-json=$RUNNER_TEMP/image.sbom.cdx.json" -q
+
+      - name: Scan the SBOM and fail on high/critical
+        env:
+          IMAGE_OSV: ${{ runner.temp }}/image.osv.json
+        run: |
+          set +e
+          "$RUNNER_TEMP/osv-scanner" scan source \
+            --sbom "$RUNNER_TEMP/image.sbom.cdx.json" \
+            --allow-no-lockfiles \
+            --format json \
+            --output-file "$IMAGE_OSV"
+          status=$?
+          set -e
+          if [ "$status" -gt 1 ]; then
+            exit "$status"
+          fi
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          document = json.loads(Path(os.environ["IMAGE_OSV"]).read_text())
+          blocking = []
+          for result in document.get("results", []):
+              for entry in result.get("packages", []):
+                  package = entry.get("package", {})
+                  name = package.get("name", "unknown")
+                  for group in entry.get("groups", []):
+                      severity = float(group.get("max_severity") or 0)
+                      if severity >= 8.0:
+                          blocking.append((name, group.get("ids", [])))
+                  for vulnerability in entry.get("vulnerabilities", []):
+                      label = (
+                          vulnerability.get("database_specific", {})
+                          .get("severity", "")
+                          .upper()
+                      )
+                      if label in {"HIGH", "CRITICAL"}:
+                          blocking.append((name, [vulnerability.get("id", "UNKNOWN")]))
+          if blocking:
+              for name, ids in blocking:
+                  print(f"blocking image finding: {name} {ids}")
+              raise SystemExit(1)
+          print("no high/critical image findings")
+          PY
+
+      - name: Sign and verify the digest keylessly
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/cosign" sign --yes \
+            --bundle "$RUNNER_TEMP/image.sigstore.json" \
+            "$IMAGE@${{ steps.image.outputs.digest }}"
+          "$RUNNER_TEMP/cosign" verify \
+            "$IMAGE@${{ steps.image.outputs.digest }}" \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: image-evidence
+          path: |
+            ${{ runner.temp }}/image-digest.txt
+            ${{ runner.temp }}/image.sbom.cdx.json
+            ${{ runner.temp }}/image.osv.json
+            ${{ runner.temp }}/image.sigstore.json
+
+      - name: Attach the image evidence to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/image-digest.txt" \
+            "$RUNNER_TEMP/image.sbom.cdx.json" \
+            "$RUNNER_TEMP/image.osv.json" \
+            "$RUNNER_TEMP/image.sigstore.json" \
+            --clobber
+
+  native-windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install both distributions and PyInstaller
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install --quiet --upgrade pip
+          .venv\Scripts\python -m pip install --quiet .
+          .venv\Scripts\python -m pip install --quiet "./services/control-plane[server]"
+          .venv\Scripts\python -m pip install --quiet "pyinstaller==6.20.0"
+
+      - name: Verify the tag matches the package version
+        shell: pwsh
+        run: |
+          $version = .venv\Scripts\python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+          if ("v$version" -ne "$env:GITHUB_REF_NAME") { throw "tag/version mismatch" }
+
+      - name: Freeze, package, and smoke the portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          .venv\Scripts\python tools\build_native.py --dist dist/native --work build/native freeze
+          .venv\Scripts\python tools\build_native.py --dist dist/native --out dist windows-zip
+
+          $zip = Get-ChildItem dist\change-harness-*-windows-x64.zip | Select-Object -First 1
+          $smoke = Join-Path $env:RUNNER_TEMP "ch-native-smoke"
+          New-Item -ItemType Directory -Force $smoke | Out-Null
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $smoke
+          $stage = Get-ChildItem $smoke -Directory | Select-Object -First 1
+          $exe = Join-Path $stage.FullName "ch.exe"
+
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & $exe --version
+          & $exe --help | Out-Null
+          $env:CHANGE_HARNESS_PROVIDERS = "github"
+          $env:CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET = "native-release-smoke"
+          $env:CHANGE_HARNESS_EXPECTED_REPO = "owner/repo"
+          & $exe server --check
+
+          $server = Start-Process -FilePath $exe `
+            -ArgumentList @("server", "--host", "127.0.0.1", "--port", "18765") `
+            -PassThru
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                $response = Invoke-WebRequest -UseBasicParsing `
+                  -Uri "http://127.0.0.1:18765/healthz" -TimeoutSec 2
+                if ($response.StatusCode -eq 200) { $ready = $true; break }
+              } catch { Start-Sleep -Seconds 1 }
+            }
+            if (-not $ready) { throw "healthz did not become ready" }
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-release-windows
+          path: |
+            dist/change-harness-*-windows-x64.zip
+            dist/change-harness-*-windows-x64.zip.sha256
+
+  native-linux:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+
+      - name: Install both distributions and PyInstaller
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet .
+          .venv/bin/python -m pip install --quiet "./services/control-plane[server]"
+          .venv/bin/python -m pip install --quiet "pyinstaller==6.20.0"
+
+      - name: Install pinned nfpm
+        run: |
+          set -euo pipefail
+          version=2.43.0
+          base="https://github.com/goreleaser/nfpm/releases/download/v${version}"
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/nfpm_${version}_Linux_x86_64.tar.gz" \
+            "${base}/nfpm_${version}_Linux_x86_64.tar.gz"
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/nfpm-checksums.txt" "${base}/checksums.txt"
+          (cd "$RUNNER_TEMP" && grep " nfpm_${version}_Linux_x86_64.tar.gz$" nfpm-checksums.txt | sha256sum -c -)
+          tar -xzf "$RUNNER_TEMP/nfpm_${version}_Linux_x86_64.tar.gz" -C "$RUNNER_TEMP" nfpm
+          chmod +x "$RUNNER_TEMP/nfpm"
+
+      - name: Freeze and package
+        run: |
+          set -euo pipefail
+          .venv/bin/python tools/build_native.py --dist dist/native --work build/native freeze
+          .venv/bin/python tools/build_native.py --dist dist/native --out dist --nfpm "$RUNNER_TEMP/nfpm" linux-packages
+
+      - name: Clean Ubuntu install smoke (no system Python)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/dist:/artifacts:ro" ubuntu:24.04 bash -lc '
+            set -euo pipefail
+            if command -v python3 >/dev/null 2>&1; then exit 1; fi
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends /artifacts/change-harness_*.deb
+            ch --version
+            export CHANGE_HARNESS_PROVIDERS=github
+            export CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET=native-release-smoke
+            export CHANGE_HARNESS_EXPECTED_REPO=owner/repo
+            ch server --check >/dev/null
+            ch server --host 127.0.0.1 --port 18765 &
+            server=$!
+            ready=0
+            for _ in $(seq 1 30); do
+              if timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/18765; printf \"GET /healthz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3; head -n 1 <&3 | grep -q \" 200 \""; then ready=1; break; fi
+              sleep 1
+            done
+            kill "$server" 2>/dev/null || true
+            wait "$server" 2>/dev/null || true
+            test "$ready" -eq 1
+            dpkg -r change-harness >/dev/null
+          '
+
+      - name: Clean Fedora install smoke (no Python dependency)
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$PWD/dist:/artifacts:ro" fedora:41 bash -lc '
+            set -euo pipefail
+            rpm -i /artifacts/change-harness-*.x86_64.rpm
+            # Fedora ships Python for dnf; prove the package does not depend on
+            # it and runs with Python removed from PATH.
+            ! rpm -qR change-harness | grep -qi python
+            env -i PATH=/nonexistent HOME=/tmp /usr/bin/ch --version
+            env -i PATH=/nonexistent HOME=/tmp \
+              CHANGE_HARNESS_PROVIDERS=github \
+              CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET=native-release-smoke \
+              CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+              /usr/bin/ch server --check >/dev/null
+            rpm -e change-harness
+          '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-release-linux
+          path: |
+            dist/change-harness_*_amd64.deb
+            dist/change-harness-*.x86_64.rpm
+            dist/SHA256SUMS
+
+  native-evidence:
+    needs: [native-windows, native-linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: native-release-windows
+          path: native/windows
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: native-release-linux
+          path: native/linux
+
+      - name: Combine checksums
+        run: |
+          set -euo pipefail
+          mkdir -p native/evidence
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+
+          roots = [Path("native/windows"), Path("native/linux")]
+          lines = []
+          for root in roots:
+              for path in sorted(root.rglob("*")):
+                  if not path.is_file() or path.name == "SHA256SUMS":
+                      continue
+                  digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                  lines.append(f"{digest}  {path.name}")
+          target = Path("native/evidence/SHA256SUMS")
+          target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print(target.read_text())
+          PY
+
+      - name: Install pinned SBOM and signing tools
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/syft.tar.gz" \
+            https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz
+          echo "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b  $RUNNER_TEMP/syft.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/syft.tar.gz" -C "$RUNNER_TEMP" syft
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/cosign" \
+            https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64
+          echo "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+
+      - name: Generate the native SBOM
+        run: |
+          "$RUNNER_TEMP/syft" scan dir:native \
+            -o "cyclonedx-json=native/evidence/native.sbom.cdx.json" -q
+
+      - name: Sign and verify the native checksums keylessly
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/cosign" sign-blob --yes \
+            --bundle native/evidence/SHA256SUMS.sigstore.json \
+            native/evidence/SHA256SUMS
+          "$RUNNER_TEMP/cosign" verify-blob \
+            --bundle native/evidence/SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${GITHUB_REF_NAME}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            native/evidence/SHA256SUMS
+
+      - name: Attach the native artifacts and evidence to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --generate-notes
+          mapfile -t artifacts < <(find native/windows native/linux native/evidence -type f | sort)
+          gh release upload "$GITHUB_REF_NAME" "${artifacts[@]}" --clobber
+
+  publish-pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    if: vars.PYPI_PUBLISH == 'true'
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-dist
+          path: dist
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+        with:
+          packages-dir: dist/
+          attestations: true
+
+  verify-pypi:
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    if: vars.PYPI_PUBLISH == 'true'
+    steps:
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+
+      - name: Verify the published package through uvx
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for _ in $(seq 1 20); do
+            if uvx --from "change-harness==${version}" ch version; then
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "uvx could not resolve the published change-harness release" >&2
+          exit 1

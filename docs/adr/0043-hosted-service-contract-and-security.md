@@ -8,20 +8,30 @@
 ## Context
 
 ADR 0041 requires the production control plane (Managed App, Remote UI, auth,
-tenancy, persistence, HA, audit) to live in a separate service repository. The
-current `services/control-plane` is an 18-file skeleton in this repository:
-single-tenant, unauthenticated webhook routes, an App-JWT/installation-token
-client, OAuth/session helpers, and a publisher that accepts an injected
-`Decision`. It is pinned, not production-ready, and cannot become the
-multi-tenant service in place.
+tenancy, persistence, HA, audit) to be a separate service package/runtime target
+in this product repository (`services/control-plane` plus
+`deploy/control-plane`), built and released with the core. The current
+`services/control-plane` is an 18-file skeleton: single-tenant, unauthenticated
+webhook routes, an App-JWT/installation-token client, OAuth/session helpers, and
+a publisher that accepts an injected `Decision`. It is pinned, not
+production-ready, and cannot become the multi-tenant service in place.
 
 ## Decision
 
-1. **Separate service repository.** The production control plane is a separate
-   repository/service with its own release cadence, deployment, SLO, and
-   security review. It is not shipped in the `change-harness` wheel and is not
-   in the admission import closure. The current skeleton is archived or deleted
-   after a parity review, in a C0 pin move with a real root.
+1. **Separate service package/runtime target in one product repository.**
+   `change-harness` is one product repository. The production control plane is
+   the `services/control-plane` package (`change-harness-control-plane`) with a
+   server entrypoint and `deploy/control-plane` Dockerfile; the helm chart
+   target belongs there too. It is not shipped in the core `change-harness`
+   wheel and is not in the admission import closure. Core, service, and deploy
+   assets are built and released together as one
+   version/release/SBOM/manifest/chart; the service package tracks the core
+   version. The product target is one `ch`/server image: it may contain both
+   the `ch` CLI and the server, but they run as separate processes with
+   separate entrypoints, and the optional `server` extra keeps server
+   dependencies out of CLI-only installs. The current skeleton is upgraded in place behind parity
+   tests, or its obsolete code is archived/deleted in a C0 pin move with a real
+   root; the service target itself stays in this repository.
 2. **Versioned API.** The service exposes a versioned API for installation
    binding, webhook intake, evidence/receipt presentation, reviewer/grant
    requests, and audit. The gate remains the only decision engine; the service
@@ -50,28 +60,46 @@ multi-tenant service in place.
    idempotency, audit, retention, backup/restore, HA/SLO, and break-glass
    records. Audit is anchored and exportable; the service cannot rewrite a
    gate-signed receipt/ledger.
-9. **Release/CI security.** The service repo has unit/contract/integration
-   tests, import-boundary tests, tenant-isolation tests, OAuth/CSRF tests,
-   webhook-replay tests, SBOM, image signing, staging, migration, canary, and
-   rollback. Production credentials/traffic wait for #672 and root ceremony.
+9. **Release/CI security.** The service package participates in the one product
+   release and CI: unit/contract/integration tests, import-boundary tests,
+   tenant-isolation tests, OAuth/CSRF tests, webhook-replay tests, SBOM, image
+   signing, staging, migration, canary, and rollback. One
+   version/release/SBOM/manifest/chart covers core and service. Production
+   credentials/traffic wait for #672 and root ceremony.
 10. **Migration.** The 18-file skeleton is not production; parity tests compare
-    pure host adapters/payloads before extraction. The service repo owns
-    auth/tenants/credentials/webhooks/app/settings/clients/audit/Remote UI/
-    persistence; the factory repo keeps at most the pure host-adapter library.
+    pure host adapters/payloads before the in-place upgrade. The service package
+    owns auth/tenants/credentials/webhooks/app/settings/clients/audit/Remote UI/
+    persistence; the core package keeps at most the pure host-adapter library.
+    Both stay in this repository and are built/released together; there is no
+    extraction to a second service repository.
+11. **Edition model.** The open-source base repository includes both the
+    hermetic core and this service package and is the lead-generation product.
+    Commercial/enterprise features are a private, license-gated overlay built
+    in the same build system and shipped with the same
+    version/release/SBOM/manifest/chart, not a mandatory second repository. The
+    overlay must not change the gate trust boundary, make the core import the
+    service, or move root/reviewer/model/App private keys into the service.
 
 ## Consequences
 
-- The full control plane cannot grow in this repository; the current skeleton
-  is inert until archived.
+- The full control plane grows as this package/runtime target in the same
+  repository; the current skeleton is inert until upgraded or replaced. One
+  product build avoids a second install tree and gate-service version skew.
 - Remote UI has no authority over grants/merges; root signing remains local.
 - The service can be multi-tenant without becoming a gate dependency.
-- The current service tests remain in the factory repo until the service CI and
-  migration parity exist; the service tests move with the service repo.
+- The current service tests stay in this repository and run in the product CI;
+  migration parity tests gate the in-place upgrade. No tests move to a second
+  repository.
 
 ## Alternatives
 
-- **Keep the service in this repository.** Rejected by ADR 0038/0041 and the
-  security review.
+- **Split the service into its own Git repository.** Rejected by owner
+  direction: two repositories raise user install/build cost and cause version
+  skew between the gate core and the service. The product is one repository,
+  one build, one image/chart; enterprise is an overlay in the same build.
+- **Put FastAPI/server dependencies in the core install.** Rejected: CLI-only
+  users would pay the server install/build cost; the `server` extra keeps the
+  core hermetic while the product image/chart can still include both.
 - **Let the control plane publish from its own decision.** Rejected: it would be
   a second authority and could forge green checks.
 - **Let Remote UI configure grants directly.** Rejected: it would create a

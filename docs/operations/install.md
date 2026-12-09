@@ -1,11 +1,66 @@
 # Install Change Harness
 
-Status: current install path (2026-11-25). Scope: install the `change-harness`
-package and its `ch` command in a local checkout or on an ECS runner without
-setting `PYTHONPATH`.
+Status: native packages plus developer install (2026-12-09). Scope: install
+the `ch` command from a native artifact for end users, or from Python for
+developers and CI.
 
-Change Harness requires **Python 3.12 or newer**. `pip` refuses the package on
-3.11 and older.
+## Native install (no Python, pip, or Docker)
+
+The native artifacts are the end-user install path. They bundle their own
+Python runtime, so the host does not need Python, pip, or Docker. The native
+build and package layout are documented in
+[deploy/native/README.md](../../deploy/native/README.md).
+
+### Windows portable x64
+
+1. Download `change-harness-<ver>-windows-x64.zip` and its `.sha256` file from
+   the GitHub release.
+2. Verify the checksum (`Get-FileHash -Algorithm SHA256 <zip>`), then expand
+   the ZIP. No administrator rights are required.
+3. Run `ch.exe` from the expanded folder:
+
+```powershell
+.\change-harness-<ver>-windows-x64\ch.exe --version
+.\change-harness-<ver>-windows-x64\ch.exe server --check
+.\change-harness-<ver>-windows-x64\ch.exe server
+```
+
+State and configuration live under `%LOCALAPPDATA%\change-harness`; nothing is
+written beside `ch.exe`. `CHANGE_HARNESS_STATE`, `CHANGE_HARNESS_CONFIG`, and
+`CHANGE_HARNESS_STORE` override the defaults.
+
+### Linux deb/rpm x86_64
+
+Install the package for the distribution family:
+
+```bash
+# Debian / Ubuntu
+sudo dpkg -i change-harness_<ver>_amd64.deb
+# Fedora / RHEL family
+sudo rpm -i change-harness-<ver>-1.x86_64.rpm
+```
+
+The package places the runtime under `/usr/lib/change-harness`, a symlink at
+`/usr/bin/ch`, an optional environment file under
+`/etc/change-harness/control-plane.env`, state under `/var/lib/change-harness`,
+and the hardened unit at `/lib/systemd/system/change-harness.service`:
+
+```bash
+ch --version
+ch server --check
+sudo systemctl enable --now change-harness
+curl -fsS http://127.0.0.1:8765/healthz
+```
+
+The server binds loopback by default. Put TLS and authentication in front of it
+for any non-loopback deployment. Upgrades keep `/var/lib/change-harness`;
+uninstalling the package leaves that state in place.
+
+## Developer install (Python 3.12+)
+
+The Python distribution is for development, CI, and the internal build. Change
+Harness requires **Python 3.12 or newer**; `pip` refuses the package on 3.11 and
+older. Do not use the Python install as the end-user delivery path.
 
 The test suite is standard-library `unittest`, but it is not dependency-free:
 `tests/test_gh_aw_attest.py` imports PyNaCl behind `skipUnless(HAVE_NACL)`, so
@@ -22,7 +77,7 @@ alone leaves `import nacl` failing and the suite at `OK (skipped=26)`;
 `pip install -e ".[test]"` makes `import nacl` succeed. The runtime package
 still declares no dependencies - the signer stays optional.
 
-## Local install
+## Local developer install
 
 From the repository root:
 
@@ -64,7 +119,7 @@ The `test` extra pins PyNaCl, PyYAML, ruff, and mypy: without them
 The `dev` extra is intentionally empty; install additional developer tooling
 separately if you want it.
 
-## ECS install
+## ECS developer install
 
 A Python 3.12 interpreter must exist in the task image. Many Linux images still
 ship Python 3.10 or 3.11 as `python3`, which is below the package minimum.
@@ -77,7 +132,7 @@ sudo apt-get update
 sudo apt-get install -y python3.12 python3.12-venv
 python3.12 -m venv /opt/change-harness/venv
 /opt/change-harness/venv/bin/python -m pip install --upgrade pip
-/opt/change-harness/venv/bin/python -m pip install -e /opt/change-harness/src
+/opt/change-harness/venv/bin/python -m pip install -e /opt/change-harness
 /opt/change-harness/venv/bin/ch --help
 /opt/change-harness/venv/bin/ch version
 ```
@@ -282,3 +337,78 @@ repository. The next step scaffolds that wiring:
 
 If you only want to see what the tool does before changing a repository, run
 `ch bootstrap --dry-run` in a scratch checkout first.
+
+## One-image build: core CLI plus control plane
+
+`deploy/control-plane/Dockerfile` builds a single image that contains the `ch`
+CLI from the core wheel and the optional `control_plane` service from the
+separate `change-harness-control-plane` distribution. The image installs both
+packages into one virtual environment; the core wheel stays CLI-only. Both
+packages share one version and one image manifest. Build it from the repository
+root with an explicit tag:
+
+```bash
+make control-plane-image
+# Equivalent direct build:
+docker build -f deploy/control-plane/Dockerfile \
+  -t change-harness-control-plane:0.1.0.dev0 .
+```
+
+Override the tag with `make control-plane-image CONTROL_PLANE_IMAGE=<tag>`.
+The image starts `ch server` on `0.0.0.0:8765` by default; run a CLI command by
+overriding the command:
+
+```bash
+docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
+docker run --rm -p 8765:8765 \
+  -e CHANGE_HARNESS_PROVIDERS=github \
+  -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
+  -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+  change-harness-control-plane:0.1.0.dev0
+```
+
+The image runs as non-root UID 10001, copies no secret or private key, and keeps
+its bundled docs read-only. Pass credentials at run time only.
+`.github/workflows/container-smoke.yml` builds and probes the image on PRs and
+main; the digest, SBOM, vulnerability scan, and signature remain open. See
+[deploy/control-plane/README.md](../../deploy/control-plane/README.md) for the
+remaining steps.
+
+## Start the control plane with `ch server`
+
+When the core package and the separate `change-harness-control-plane` service
+are installed, the same `ch` entry point can start the control plane. The
+service dependencies are optional and are imported only when this command runs;
+every other `ch` command works without them.
+
+```bash
+python -m pip install change-harness "change-harness-control-plane[server]"
+# from a source checkout:
+python -m pip install -e . -e "services/control-plane[server]"
+
+ch server                        # http://127.0.0.1:8765
+ch server --host 0.0.0.0         # same port, non-loopback
+ch server --check                # validate configuration, do not start
+ch server --reload               # development only
+```
+
+`ch server --check` reads the same environment, validates the enabled providers
+and bindings, prints a JSON summary, and exits 0 or 2 without binding a socket
+or importing FastAPI/uvicorn. Use it in CI or a deployment preflight.
+
+`--host` defaults to `127.0.0.1` and `--port` defaults to `8765`. The webhook
+routes are unauthenticated at the HTTP layer and rely on provider signatures;
+the optional Remote UI adds GitHub OAuth. There is no multi-tenant
+authorization, so keep the default loopback bind or put a non-loopback bind
+behind an authenticated ingress. `--reload` restarts on source changes and is a
+development convenience only; do not use it in a deployed service.
+
+The server reads its required webhook secrets and repository/project bindings
+from the documented `CHANGE_HARNESS_*` environment variables and validates
+them at startup. It fails closed when they are missing and never prints secret
+values or filesystem paths. If `control_plane`, FastAPI, or uvicorn is missing,
+`ch server` exits 2 with an install hint instead of starting.
+
+The `server` extra is declared by `change-harness-control-plane`; the core
+wheel stays CLI-only and does not contain `control_plane`. The service
+distribution depends on the core package and tracks its version.

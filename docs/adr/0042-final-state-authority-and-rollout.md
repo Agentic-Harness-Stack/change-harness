@@ -17,8 +17,8 @@ contains three different authority statements:
   quarantined.
 - ADR 0038 (Experimental) keeps the 18-file service skeleton in this repository.
 - ADR 0041 (Accepted target) says the full control plane is a separate service
-  and sets the first live PPTForge PR to final R3, while also saying it cannot
-  enforce R3 until gates pass.
+  package/runtime target in this repository and sets the first live PPTForge PR
+  to final R3, while also saying it cannot enforce R3 until gates pass.
 
 The review found four concrete blockers:
 
@@ -42,10 +42,12 @@ The review found four concrete blockers:
    - At cutover, ADR 0040/0038/0037 become historical/superseded; no document
      may claim both current and target at once.
 2. **Final authority layers.** The gate (verify/admission/permit/receipt/root)
-   remains hermetic and offline. The hosted control plane is an optional
-   publisher/UX service in a separate repository. Managed App identities are
-   separate from the gate and never hold root/reviewer keys. #672 is a hard
-   acceptance gate.
+   remains hermetic and offline and never imports the service package. The
+   hosted control plane is an optional publisher/UX service package/runtime
+   target in this product repository, built and released with the core as one
+   version/release/SBOM/manifest/chart. Managed App identities are separate
+   from the gate and never hold root/reviewer keys. #672 is a hard acceptance
+   gate.
 3. **Root.** The final state requires an active offline root (or external
    signer) per deployment. The root signs policy/grants/approvals locally; no
    managed root, no service-held root key, no OS-keychain-as-boundary. ADR 0010
@@ -57,7 +59,7 @@ The review found four concrete blockers:
    sandbox rehearsal still runs twice before the live PR. The owner accepts the
    R3-first risk in this revision; rollback/break-glass must be rehearsed before
    the live PR. A return to R0-first is a new ADR, not an implementation choice.
-5. **C0/pins.** Extracting/archiving the service skeleton is a pin-coupled C0
+5. **C0/pins.** Archiving or replacing the service skeleton is a pin-coupled C0
    change; it requires the root-backed path and must not silently extend the
    no-root exception.
 6. **Truth rule.** A present-tense claim in an ADR/design doc must be backed by
@@ -74,12 +76,17 @@ The review found four concrete blockers:
 - The v0.1 0040/0037/0038 remain current until cutover, then become historical.
 - The corpus has a clear target/current split, and the C0 pin deadlock is
   explicit.
+- The service package/runtime target stays in this repository; one product build
+  keeps the gate and service contract versions aligned.
 
 ## Alternatives
 
 - **Keep 0040 and 0041 both Accepted/current.** Rejected: two authorities.
 - **Treat 0041 as already live.** Rejected: it contradicts the docs, #672, and
   the absence of a root key.
+- **Split the service into its own Git repository.** Rejected by owner
+  direction: it raises user install/build cost and causes gate-service version
+  skew; the product is one repository and one build.
 - **Delete the service skeleton now.** Rejected until a root exists and the C0
   lock can be updated; archive/quarantine is the safe interim.
 - **R0-first canary.** Rejected by this owner revision: the target is R3-first;
@@ -89,5 +96,5 @@ The review found four concrete blockers:
 
 Five roles reviewed the final-state direction. This owner revision resolves the
 current/target ambiguity, retains the R3-first target, corrects the App-key and
-rollout claims, and defines the gates. The separate service and App custody
-decisions are in ADR 0043/0044.
+rollout claims, and defines the gates. The service package/runtime target and
+App custody decisions are in ADR 0043/0044.

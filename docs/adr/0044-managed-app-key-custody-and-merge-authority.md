@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner direction), **Target**, 2026-12-09.
 - Amends: ADR 0007 (per-deployment App identity), ADR 0041 (final-state Managed
-  App), ADR 0004 (adjudicator/merger split).
+  App), ADR 0004 (adjudicator and merger split).
 - Related: ADR 0036, ADR 0042, ADR 0043, #672.
 
 ## Context
@@ -22,8 +22,10 @@ compromise could write every installed repository. The choice must be explicit.
 1. **Managed App model.** For public GitHub, the project owns a Managed App
    installed per consumer. The App private key is **app-global** and held in an
    HSM/KMS by a separate signer/publisher, never in the control plane, Remote UI,
-   or the factory repository. Installation access tokens are per installation
-   and short-lived; there is no per-installation private key.
+   or the product repository. Installation access tokens are per installation
+   and short-lived; there is no per-installation private key. Sharing one
+   repository/build with the core does not put the key in the service process:
+   the signer calls HSM/KMS and returns only short-lived installation tokens.
 2. **Adjudicator/merger split.** The adjudicator App has `checks:write` and no
    `contents:write`; the merger App has `contents:write` and no `checks:write`.
    They use separate App IDs and separate keys. The adjudicator publishes the
@@ -53,8 +55,12 @@ compromise could write every installed repository. The choice must be explicit.
   keep their own identities.
 - The adjudicator cannot merge and the merger cannot forge checks; both need
   their own security review.
+- One image may contain the `ch` CLI and the server, but neither process holds
+  the App private key; only the signer/HSM path signs.
 - The current skeleton's `GitHubAppCredentials` (app JWT + installation token)
-  must move to the service/signer boundary, not remain in the factory repo.
+  must move behind the service/signer boundary; the production path must not
+  keep a private key in the control-plane package or this repository. One
+  product repository changes build/deploy, not key custody.
 
 ## Alternatives
 

@@ -28,6 +28,16 @@ from change_harness.policy import classify
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# Build and cache directories that are not repository content. Mirrors
+# ``_TRANSIENT`` in ``tests/test_layout_contract.py`` so both scans of the tree
+# ignore the same noise. ``*.egg-info`` is matched by suffix because an editable
+# ``pip install -e .`` names it after the distribution.
+_TRANSIENT = {
+    "__pycache__", ".venv", "venv", "node_modules", ".mypy_cache",
+    ".ruff_cache", ".pytest_cache", "htmlcov", "build", "dist",
+    ".idea", ".vscode", ".codebuddy",
+}
+
 # Application-code layouts as sensitive as ``src/``. These are the names #483
 # reported plus the same-shaped siblings a service repository uses.
 SERVICE_CODE_NAMES = (
@@ -136,7 +146,10 @@ class CompletenessTests(unittest.TestCase):
         return sorted(
             entry.name
             for entry in ROOT.iterdir()
-            if entry.is_dir() and not entry.name.startswith(".")
+            if entry.is_dir()
+            and not entry.name.startswith(".")
+            and entry.name not in _TRANSIENT
+            and not entry.name.endswith(".egg-info")
         )
 
     def test_every_repository_directory_is_classified(self) -> None:

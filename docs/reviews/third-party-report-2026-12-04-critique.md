@@ -1,5 +1,8 @@
 # 第三方评审报告（v3, commit 16e1de0）批判性核验
 
+> Historical third-party critique retained for the record; revalidate claims against the current HEAD.
+
+
 > 核验基准：初始 main `8868809`（评审基准 `16e1de0` 之后 22 个提交）；本轮推进期间
 > main 又前进到 `049aeba`（#590–#597），涉及 epoch/root 生命周期的若干报告项已被并行修复。
 > 方法：只用当前代码实测/读码核验，不采信报告注释、docstring 或"维护者策略输入"的转述——

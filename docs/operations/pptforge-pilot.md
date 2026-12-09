@@ -307,7 +307,7 @@ PPTForge final-state candidate root kit from deployment inputs. It is a
 no network call, reads no private key, signs nothing, and never claims the root
 or R3 is live. Root review, installation, and offline signing remain separate.
 
-The kit has exactly five candidate documents:
+The kit has exactly seven candidate documents:
 
 - `root/authority.candidate.json` (`change-harness/authority/v0.1`, R3 ceiling
   and C0 root requirement);
@@ -315,7 +315,13 @@ The kit has exactly five candidate documents:
 - `root/seat-registry.candidate.json` (three distinct reviewer seats);
 - `root/standing-grants.candidate.json` (protected paths excluded);
 - `root/verification.candidate.json` (`provider: base-ref`,
-  `hidden_suite: disabled`).
+  `hidden_suite: disabled`);
+- `apps/adjudicator.candidate.json` (unsigned GitHub App manifest:
+  `checks: write`, `contents: read`, `pull_requests: read`,
+  `metadata: read`, and the `pull_request` event);
+- `apps/merger.candidate.json` (unsigned GitHub App manifest:
+  `contents: write`, `pull_requests: read`, `metadata: read`, and no
+  `checks: write`).
 
 Dry run is the default. The plain and JSON forms describe the exact candidate
 bytes and combined SHA-256 digest without touching the filesystem. Deployment
@@ -346,9 +352,10 @@ carry the same reviewer list and grant/verification objects. Set
 candidate carries role principals only.
 
 `--write` is the only mode that writes. It writes only the five
-`root/*.candidate.json` names; live `root/authority.yaml`,
-`root/review-policy.json`, `root/seat-registry.json`,
-`root/standing-grants.json`, and `root/verification.json` are never replaced.
+`root/*.candidate.json` names and the two `apps/*.candidate.json` App manifest
+names; live `root/authority.yaml`, `root/review-policy.json`,
+`root/seat-registry.json`, `root/standing-grants.json`,
+`root/verification.json`, and any live `apps/` document are never replaced.
 Existing non-empty candidate files are refused unless `--force` is also given.
 Each write is atomic with rollback, so a failure cannot leave a partial kit:
 
@@ -360,12 +367,32 @@ python tools/pptforge_kit.py \
   --write
 ```
 
+### App manifest candidates
+
+The two App manifests are candidates for the GitHub manifest flow, not
+registrations. They are unsigned, contain no App ID, installation ID, client ID,
+client secret, webhook secret, private key, or token, and use only the
+permissions and events listed above. `metadata: read` is GitHub's mandatory
+permission. The adjudicator cannot write contents and the merger cannot write
+checks; neither manifest uses a wildcard permission or a shared identity.
+
+`redirect_url` and `hook_attributes.url` are explicit reserved-TLD
+placeholders (`https://pptforge-<role>.invalid/...`) because a deployment's
+callback and webhook endpoints are not known in the kit. Webhook delivery is
+inactive. Replace the placeholders only in the human registration flow and
+record the resulting App IDs and installation IDs in the activation plan; never
+put a secret or private key in the manifest, this repository, or an agent
+context. See [Creating the adjudicator and merger GitHub Apps](github-app-setup.md)
+and the [manifest parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
+
 The generator fails closed unless all three reviewer specs are present and
 their seats, principals, key ids, vendors, model families, frameworks, and
 contexts are distinct. It also rejects weakened review rules, expired or
 protected-path grants, `hidden-tests` verification, placeholders such as
-`REPLACE_WITH_`, secret-looking values, and private-key material. The tests are
-in [`tests/test_pptforge_kit.py`](../../tests/test_pptforge_kit.py).
+`REPLACE_WITH_`, secret-looking values, private-key material, credential-bearing
+or wildcard App manifests, and any adjudicator/merger permission overlap that
+would let one identity both decide and merge. The tests are in
+[`tests/test_pptforge_kit.py`](../../tests/test_pptforge_kit.py).
 
 Writing candidates does not activate anything. The deployment still needs the
 reviewed root, the installed per-deployment adjudicator and merger Apps, the
@@ -374,3 +401,183 @@ live R3 evidence described above. Because the generator lives under `tools/`,
 the reviewed change that lands it must also classify it in the gate script set
 (pinned or explicit dev utility) through the normal root-owned pin path; the
 generator itself edits no pin or policy file.
+
+## Config activation (dry run)
+
+[`tools/pptforge_activate.py`](../../tools/pptforge_activate.py) builds on the
+kit generator and produces the consumer configuration pair for the same kit
+plan. It validates the derived `change-harness.yaml` and `profiles/r3.json`
+with the existing `change_harness.consumer_config` and
+`change_harness.verification` loaders, makes no network call, reads no private
+key, signs nothing, and never claims activation. The tool also refuses to build
+an activation candidate until the root, reviewer, and App installation inputs
+are complete.
+
+The kit plan carries `repo`, `reviewers`, and `grant`; `verification`,
+`root_principal`, and `author_principal` remain optional, and `config`,
+`profile`, `profile_path`, or `required_checks` may replace the final-state
+defaults. Activation readiness additionally requires:
+
+- `root_principal`: the deployment's own root principal. The default
+  `human:root` and any placeholder are refused.
+- `registry` (or `root_registry`/`signed_registry`): a root-signed
+  `change-harness/seat-registry/v0.1` candidate with exactly three bindings,
+  distinct seats, principals, and public key ids, and one signature envelope.
+  The planner checks that the envelope payload and digest cover the exact
+  canonical registry bytes, that the signature key id is distinct from every
+  reviewer key, and that the bindings match the kit. Cryptographic verification
+  against the root public key stays an external root step.
+- `apps`: both installed App identities, for example
+  `{"adjudicator": {"app_id": 101, "installation_id": 201}, "merger": {"app_id": 102, "installation_id": 202}}`.
+  All four values are required, positive, and distinct. A missing id, leading
+  zeros, a placeholder, or a shared App/installation id is refused.
+- three reviewer principals with three distinct public key ids, taken from the
+  root-signed registry and matched against the kit/config reviewers;
+- the quality matrix, an observed `base-ref` check, and
+  `change-harness/verdict` in the required checks, with `render-preview` kept
+  advisory;
+- `mode: enforce`, `autonomy: R3`, R3-first auto-merge, the merge queue, C0
+  root-only approval, and root-only break-glass with no App bypass.
+
+A complete plan is therefore shaped like:
+
+```json
+{
+  "repo": "acme/pptforge",
+  "reviewers": [
+    {
+      "seat": "primary_reviewer",
+      "principal": "agent:primary",
+      "vendor": "vendor-a",
+      "model_family": "model-a",
+      "framework": "framework-a",
+      "context": "context-a",
+      "key_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "grant": {"grant_id": "pptforge-r3-standing", "valid_from": "...", "valid_until": "...", "scopes": []},
+  "root_principal": "human:owner",
+  "root_key_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "apps": {
+    "adjudicator": {"app_id": 101, "installation_id": 201},
+    "merger": {"app_id": 102, "installation_id": 202}
+  },
+  "registry": {
+    "schema": "change-harness/seat-registry/v0.1",
+    "version": 1,
+    "epoch": 0,
+    "bindings": ["three complete reviewer bindings"],
+    "signature": {
+      "key_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "payload": "base64 of the canonical registry bytes",
+      "digest": "sha256:<64 hex characters>",
+      "value": "root signature"
+    }
+  }
+}
+```
+
+The reviewers array above is abbreviated; the plan must carry exactly three
+reviewers. The registry `bindings` must match the reviewers. `root_key_id` is
+optional but, when present, must match the registry signature key id.
+
+The activation document has exactly two candidate outputs:
+
+- `change-harness.candidate.yaml` (R3 enforce, three reviewer seats, the
+  preserved `quality (3.11)`/`quality (3.12)`/`quality (3.13)` matrix, a
+  base-ref check, and `change-harness/verdict`);
+- `profiles/r3.candidate.json` (`autonomy_ceiling: R3`, `R3` includes the
+  `tests` phase, and the merge cadence can execute the full R3 set).
+
+The activation document also carries the kit's two App manifests plus a
+readiness report and a root/reviewer activation plan. The readiness report
+records each required check with `status: pass`, the signed registry digest and
+signature key id, the three reviewer principals/key ids, both App and
+installation ids, the required-check set, R3-first auto-merge, C0 root-only,
+the merge queue, and break-glass. It declares `live_writes: false` and lists
+the exact remaining external actions with the evidence to attach. The top-level
+`checklist` renders the same actions as human checkbox lines. `--checklist`
+prints them without writing any candidate:
+
+```bash
+python tools/pptforge_activate.py \
+  --root /path/to/pptforge \
+  --plan kit-plan.json \
+  --checklist
+```
+
+The external actions and evidence are:
+
+- offline root signs the seat registry candidate and publishes
+  `root/seat-registry.json` plus its bundle through the C0/root path; attach
+  the signed digest, signature key id, `cosign verify-blob` output, and the
+  C0/root approval record;
+- root reviews and installs `root/verification.json` with `provider: base-ref`,
+  command `python -m pytest`, workflow `.github/workflows/base-ref.yml`, and
+  `hidden_suite: disabled`; attach its digest and approval record;
+- each reviewer owner proves its own key pair and publishes only the public
+  key; attach one `agent_key_check.py` result and key id per seat, never secret
+  material;
+- a human creates and installs the two separate Apps; attach the App settings
+  pages, installation URLs with the recorded installation ids, permission
+  tables, and both distinct App ids;
+- apply the ruleset required checks; attach the ruleset export/API response
+  showing every required check name, the verdict check bound to the
+  adjudicator App, and `render-preview` still advisory;
+- enable auto-merge and the merge queue; attach the repository settings
+  export, the first R3 merge-queue run, and the ledger `CONSUMED`/`MERGED`
+  sequence;
+- wire and exercise C0 root approval; attach a C0 counterexample pull request
+  rejected with a root/C0 reason and no permit consumption;
+- rehearse root-only break-glass and rollback; attach the reason, expiry,
+  affected pull request, approver, and restored required-check set;
+- open the first live R3 pull request; attach the workflow run ids and
+  conclusions, check-run identities, the `base-ref-result` artifact, and the
+  ledger tree binding.
+
+Dry run is the default and prints the exact candidate bytes and combined
+SHA-256 digest without touching the target checkout:
+
+```bash
+python tools/pptforge_activate.py \
+  --root /path/to/pptforge \
+  --plan kit-plan.json \
+  --json
+```
+
+`--write` writes only those two candidate files. Live `change-harness.yaml`,
+`profiles/r3.json`, `root/*`, key material, workflows, and policies are never
+replaced. Existing non-empty candidates are refused unless `--force` is also
+given. The write is atomic with rollback:
+
+```bash
+python tools/pptforge_activate.py \
+  --root /path/to/pptforge \
+  --plan kit-plan.json \
+  --write
+```
+
+The plan fails closed unless all of the following hold:
+
+- the config keeps `mode: enforce`, `autonomy: R3`, three reviewer seats, and
+  the merge queue;
+- the required checks keep all three quality matrix entries, a base-ref check,
+  and `change-harness/verdict`; `render-preview` is refused as a required check
+  and stays advisory;
+- the profile declares `autonomy_ceiling: R3`, defines the `R3` risk map with
+  `tests`, and its merge/R3 plan is executable;
+- the verification provider is `base-ref` with `hidden_suite: disabled` and the
+  `.github/workflows/base-ref.yml` workflow;
+- the root principal, root-signed registry, three reviewer principals and key
+  ids, four App/installation ids, and required check names are present,
+  distinct, and free of placeholders;
+- no document contains `REPLACE_WITH` placeholders, secret-looking values, or
+  private-key material;
+- no candidate path targets `root/`, `keys/`, `secrets/`, `.github/`, or a live
+  config/profile name.
+
+Writing the candidates is not activation. Promote them only through a reviewed
+change that renames them to `change-harness.yaml` and `profiles/r3.json`, then
+complete the remaining root, App, ruleset, and first live R3 steps above. The
+tests are in
+[`tests/test_pptforge_activate.py`](../../tests/test_pptforge_activate.py).

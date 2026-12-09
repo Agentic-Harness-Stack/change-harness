@@ -1,0 +1,19 @@
+{
+  "default_events": [
+    "pull_request"
+  ],
+  "default_permissions": {
+    "checks": "write",
+    "contents": "read",
+    "metadata": "read",
+    "pull_requests": "read"
+  },
+  "hook_attributes": {
+    "active": false,
+    "url": "https://pptforge-adjudicator.invalid/github/app/webhook"
+  },
+  "name": "acme-pptforge-adjudicator",
+  "public": false,
+  "redirect_url": "https://pptforge-adjudicator.invalid/github/app/callback",
+  "url": "https://github.com/acme/pptforge"
+}

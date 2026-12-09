@@ -1,0 +1,56 @@
+name: container-smoke
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  control-plane-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Build the one-product image
+        run: docker build -f deploy/control-plane/Dockerfile -t change-harness-control-plane:test .
+
+      - name: Run the CLI and import the service inside the image
+        run: |
+          docker run --rm change-harness-control-plane:test ch version
+          docker run --rm change-harness-control-plane:test \
+            python -c "import control_plane; print(control_plane.__file__)"
+
+      - name: Missing bindings fail closed
+        run: |
+          if docker run --rm change-harness-control-plane:test ch server --check; then
+            echo "expected ch server --check to fail without bindings" >&2
+            exit 1
+          fi
+
+      - name: Start the server and probe healthz
+        run: |
+          docker run -d --name ch-control-plane -p 8765:8765 \
+            -e CHANGE_HARNESS_PROVIDERS=github \
+            -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET=container-smoke-secret \
+            -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+            change-harness-control-plane:test
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/healthz; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs ch-control-plane
+          exit 1
+
+      - name: Stop the server
+        if: always()
+        run: docker rm -f ch-control-plane || true

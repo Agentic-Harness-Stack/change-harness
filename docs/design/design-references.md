@@ -1,5 +1,8 @@
 # 设计参考：多仓库控制台与任务页
 
+> Reference snapshot. External project facts may be stale; not a current-enforcement claim.
+
+
 > 状态：参考研究；v1 实际采用顶部栏 + 单列 + 抽屉。
 > 关系：这是 [Console information architecture](console-ia.md) 的参考依据。
 > 原则：**借鉴成熟产品的布局与交互模式，不复制视觉皮肤，不从零发明。**

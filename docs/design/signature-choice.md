@@ -1,5 +1,8 @@
 # Signature Stack Decision (G2)
 
+> Historical design decision. The required-verdict claim below is target, not live; see the caveat in the body and ADR 0040.
+
+
 G2 cannot produce a truthful `success` conclusion until evidence signatures are verified. The current environment has no `cosign`, `openssl`, or Python `cryptography` available, and the signature stack changes the root/gate trust model.
 
 ## Options
@@ -39,4 +42,4 @@ Adopt **A**: Sigstore/cosign with the root public key, in-toto Statement + DSSE 
 
 - Do not set `signatures_verified: true` without cryptographic verification.
 - Do not map policy-only or structural-only reports to `success`.
-- G2 is implemented; required verdict is active under the trusted verifier.
+- G2 is implemented; required verdict is **target**. The live ruleset does not require `change-harness/verdict`/root approval; #672 was closed without applying the control.

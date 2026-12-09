@@ -2,9 +2,34 @@
 
 `deploy/` holds deployment assets, not gate authority.
 
-- `systemd/github-actions-runner.service` installs a self-hosted runner for the
-  evidence/verdict workflows. It does not change gate semantics and must not be
-  used to bypass admission.
+## Deployment profiles
 
-Production design remains GitHub-hosted or self-hosted CI; this directory does
-not contain a control-plane service.
+| Profile | Who | Artifact | Infrastructure | Verify | Rollback |
+|---|---|---|---|---|---|
+| Windows portable | end user | `change-harness-<ver>-windows-x64.zip` with `ch.exe` and `_internal/`; [native README](native/README.md) | Windows x64; no Python, pip, Docker, or administrator rights; state under `%LOCALAPPDATA%\change-harness` | SHA256; `ch --version`; `ch server --check`; loopback `/healthz` | delete the expanded folder; remove `%LOCALAPPDATA%\change-harness` |
+| Linux package | end user / platform team | `.deb` and `.rpm` with `/usr/bin/ch`, `/usr/lib/change-harness`, hardened systemd unit; [native README](native/README.md) | Debian/Ubuntu or Fedora/RHEL x86_64; no system Python; server runs as `change-harness` | SHA256; `ch --version`; `ch server --check`; `systemctl start`; `/healthz` | install the previous package version; state under `/var/lib/change-harness` is kept |
+| Local console | adopter / operator | `ch` and `ch ui` from the installed wheel | workstation with a checkout; loopback only | `ch version`; `ch ui`; `ch doctor` | stop the process; remove the local workspace registry |
+| GitHub Action (default) | repository owner | reusable workflow pinned to a SHA plus the GitHub App | none; GitHub-hosted runners | required check plus a canary PR | remove the caller workflow; revoke the App |
+| Self-hosted runner | platform team | `deploy/systemd/github-actions-runner.service` plus `scripts/install_ecs_runner.py` | Linux systemd host; keyless, ephemeral | dry-run with a pinned archive digest; `systemctl status`; label smoke | stop/disable the unit; remove the runner |
+| Control plane | platform team | `deploy/control-plane/Dockerfile` image plus `compose.yaml` or `deploy/systemd/change-harness-control-plane.service` | Linux container or systemd host behind TLS ingress; one instance until shared state exists | `ch server --check`; `/healthz`; Remote UI login drill | redeploy the previous image digest; restore the SQLite/audit backup |
+| Offline / air-gapped | regulated organization | [offline bundle](offline/README.md): wheels, server extras, policies, adapters, optional image tar | internal registry; no internet access | `sha256sum -c MANIFEST.sha256`; `pip install --no-index`; `ch server --check` | rebuild the bundle from the previous signed release |
+
+The native Windows ZIP and Linux packages are the end-user install path;
+Python and pip remain developer/CI entry points. `.github/workflows/native-build.yml`
+builds the frozen one-folder payload and smokes it with no system Python on
+Windows and in clean Ubuntu/Fedora containers. `release.yml` attaches the
+native artifacts, checksums, SBOM, and signatures to a tagged release.
+
+The default GitHub deployment needs no control-plane service. The control plane
+is a single-tenant, experimental service; the Remote UI stays non-production
+until its live OAuth exchange, durable store wiring, and deployment guide land.
+The image starts `ch server` on `0.0.0.0:8765`; override the command for CLI
+use. The self-hosted runner is for heavy or private jobs only and holds no
+admission keys.
+
+No profile is supported until its verify commands pass on a clean host and the
+release records the artifact digest. `container-smoke.yml` builds and probes the
+control-plane image on PRs and main; `native-build.yml` does the same for the
+native artifacts. The signed release manifest and recorded digests are the
+remaining evidence gate; see [native/README.md](native/README.md) and
+[control-plane/README.md](control-plane/README.md) for the remaining steps.

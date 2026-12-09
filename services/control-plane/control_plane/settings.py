@@ -114,6 +114,15 @@ GERRIT_BASE_URL_ENV = (
     "GERRIT_BASE_URL",
     "GERRIT_URL",
 )
+PROVIDERS_ENV = (
+    "CHANGE_HARNESS_PROVIDERS",
+    "CONTROL_PLANE_PROVIDERS",
+    "CHANGE_HARNESS_PROVIDER",
+    "CONTROL_PLANE_PROVIDER",
+)
+
+# Canonical order; also the only accepted names in CHANGE_HARNESS_PROVIDERS.
+PROVIDER_NAMES = ("github", "gitlab", "gerrit")
 
 
 class ConfigurationError(ValueError):
@@ -131,6 +140,43 @@ def _lookup(
         if isinstance(value, str) and value.strip():
             return value
     return None
+
+
+def _normalize_providers(value: object) -> tuple[str, ...] | None:
+    """Return a canonical, duplicate-free provider tuple.
+
+    ``None`` means the deployment did not pin a list; the enabled set is then
+    inferred from the webhook credentials it configured.  An explicit list is
+    the only way to enable Gerrit, which has no inbound secret to infer from.
+    """
+
+    if value is None:
+        return None
+    if isinstance(value, str):
+        raw: list[object] = list(value.split(","))
+    elif isinstance(value, (list, tuple)):
+        raw = list(value)
+    else:
+        raise ConfigurationError(
+            "providers must be a comma-separated string or a sequence"
+        )
+    selected: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            raise ConfigurationError(
+                "providers must contain only provider names"
+            )
+        name = item.strip().casefold()
+        if not name:
+            continue
+        if name not in PROVIDER_NAMES:
+            raise ConfigurationError(f"unknown provider name: {name!r}")
+        selected.add(name)
+    if not selected:
+        raise ConfigurationError(
+            "providers must name at least one of github, gitlab, gerrit"
+        )
+    return tuple(name for name in PROVIDER_NAMES if name in selected)
 
 
 def _required_secret(value: object, label: str) -> str:
@@ -221,6 +267,7 @@ class Settings:
     gitlab_webhook_token: str | None = field(default=None, repr=False)
     expected_repo: str | None = None
     expected_project: str | None = None
+    providers: tuple[str, ...] | None = None
     check_name: str = CHECK_NAME
     publish_enabled: bool = False
     github_app_id: int | None = None
@@ -238,6 +285,7 @@ class Settings:
         gitlab_webhook_token: str | None = None,
         expected_repo: str | None = None,
         expected_project: str | None = None,
+        providers: object = None,
         check_name: str = CHECK_NAME,
         publish_enabled: bool = False,
         github_app_id: int | None = None,
@@ -255,6 +303,7 @@ class Settings:
             "gitlab_webhook_token": gitlab_webhook_token,
             "expected_repo": expected_repo,
             "expected_project": expected_project,
+            "providers": _normalize_providers(providers),
             "check_name": check_name,
             "publish_enabled": publish_enabled,
             "github_app_id": github_app_id,
@@ -281,10 +330,18 @@ class Settings:
         cls,
         environ: Mapping[str, str] | None = None,
         *,
-        require_all: bool = True,
+        validate_config: bool = True,
+        require_all: bool | None = None,
     ) -> Settings:
-        """Read settings from ``environ`` (default: ``os.environ``)."""
+        """Read settings from ``environ`` (default: ``os.environ``).
 
+        ``validate_config`` validates the providers this deployment enables,
+        not every known provider.  ``require_all`` is retained as an alias for
+        existing callers; when supplied it overrides ``validate_config``.
+        """
+
+        if require_all is not None:
+            validate_config = require_all
         env = os.environ if environ is None else environ
         check_name = _lookup(env, CHECK_NAME_ENV)
         settings = cls(
@@ -292,6 +349,7 @@ class Settings:
             gitlab_webhook_token=_lookup(env, GITLAB_WEBHOOK_TOKEN_ENV),
             expected_repo=_lookup(env, EXPECTED_REPO_ENV),
             expected_project=_lookup(env, EXPECTED_PROJECT_ENV),
+            providers=_lookup(env, PROVIDERS_ENV),
             check_name=(
                 check_name.strip() if check_name is not None else CHECK_NAME
             ),
@@ -314,7 +372,7 @@ class Settings:
             gerrit_http_password=_lookup(env, GERRIT_HTTP_PASSWORD_ENV),
             gerrit_base_url=_lookup(env, GERRIT_BASE_URL_ENV),
         )
-        if require_all:
+        if validate_config:
             settings.validate()
         return settings
 
@@ -337,6 +395,29 @@ class Settings:
     @property
     def gerrit_project(self) -> str | None:
         return self.expected_project or self.expected_repo
+
+    def enabled_providers(self) -> tuple[str, ...]:
+        """Return the providers this deployment serves.
+
+        An explicit ``providers`` selection wins.  Otherwise GitHub and GitLab
+        are inferred from their inbound webhook credentials.  Gerrit must be
+        selected explicitly because it has no inbound secret to infer from.
+        """
+
+        if self.providers is not None:
+            return self.providers
+        enabled: list[str] = []
+        if (
+            isinstance(self.github_webhook_secret, str)
+            and self.github_webhook_secret.strip()
+        ):
+            enabled.append("github")
+        if (
+            isinstance(self.gitlab_webhook_token, str)
+            and self.gitlab_webhook_token.strip()
+        ):
+            enabled.append("gitlab")
+        return tuple(enabled)
 
     @property
     def github_private_key(self) -> str | None:
@@ -510,7 +591,22 @@ class Settings:
             ) from None
 
     def validate(self) -> None:
-        """Fail closed unless every exposed provider is configured."""
+        """Fail closed unless every enabled provider is fully configured."""
+
+        providers = self.enabled_providers()
+        if not providers:
+            raise ConfigurationError(
+                "no webhook provider is configured; set "
+                "CHANGE_HARNESS_PROVIDERS to github, gitlab, or gerrit (or a "
+                "comma-separated subset) and configure that provider's "
+                "inbound credential"
+            )
+        for provider in providers:
+            getattr(self, f"{provider}_adapter")()
+        self.validate_publishing()
+
+    def validate_all(self) -> None:
+        """Fail closed unless every known provider is configured."""
 
         self.github_adapter()
         self.gitlab_adapter()
@@ -536,6 +632,8 @@ __all__ = [
     "GITHUB_WEBHOOK_SECRET_ENV",
     "GITLAB_API_TOKEN_ENV",
     "GITLAB_WEBHOOK_TOKEN_ENV",
+    "PROVIDERS_ENV",
+    "PROVIDER_NAMES",
     "PUBLISH_ENABLED_ENV",
     "Settings",
     "SettingsError",

@@ -6,6 +6,16 @@ At L5, agents may merge product changes without human approval. C0 is the set of
 
 C0 is not a risk class. It is a constitutional class.
 
+> **Declared vs effective (2026-12-09).** The policy declares
+> `autonomy: R3-unrestricted`/`risk_ceiling: R3` as the target architecture, but
+> the reference deployment is **R0-only** (`root/authority.yaml`
+> `current_mode: R0-only-preview`). R1/R2/R3 are not enabled by the live
+> required-check/quorum/root path. #672 was closed without applying the
+> control: the ruleset still requires only `test`, `test-311`, and
+> `ledger-integrity`, with an `always` bypass and no verdict/root-approval
+> check. Treat the gate as unmet until the ruleset and a negative C0 test prove
+> otherwise.
+
 ## C0 set
 
 C0 is the minimal trust base, not a directory inventory. Only these are C0 by
@@ -71,7 +81,9 @@ change-harness/
 
 This repository currently has no active root key. Its own C0 changes are
 owner-merged under ADR 0037 and do not exercise the path below; consumer
-deployments with a root still do. #672 tracks the `main` protection gap.
+deployments with a root still do. #672 was closed without applying the ruleset
+control; the `main protection` ruleset still lacks the verdict/root-approval
+check and keeps an `always` bypass.
 
 ## Root approval
 

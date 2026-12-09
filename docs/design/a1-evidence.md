@@ -1,5 +1,8 @@
 # A1 Evidence Signing
 
+> Historical evidence-model snapshot. Key roles below are annotated; current authority is ADR 0042/0044.
+
+
 ## Decision
 
 Use Sigstore/cosign with a CI evidence key. The root key certifies the evidence public key; the root key does not sign every PR.
@@ -15,8 +18,9 @@ Use Sigstore/cosign with a CI evidence key. The root key certifies the evidence 
 
 | Key | Purpose |
 |---|---|
-| root key | signs trust policy, permits, revocation, C0 approvals |
+| root key | signs trust policy, revocation, C0 approvals; permits use the permit key |
 | evidence key | signs each CI EvidenceBundle |
+| permit key | signs permit records; never replaces root approval |
 | GitHub App key | writes check-runs; never signs evidence |
 
 ## Evidence signature

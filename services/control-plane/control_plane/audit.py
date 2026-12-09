@@ -31,6 +31,44 @@ try:  # pragma: no cover - Windows fallback is exercised only off POSIX
 except ImportError:  # pragma: no cover
     fcntl = None  # type: ignore[assignment]
 
+try:  # pragma: no cover - POSIX has no msvcrt
+    import msvcrt
+except ImportError:  # pragma: no cover
+    msvcrt = None  # type: ignore[assignment]
+
+
+def _lock_exclusive(descriptor: int) -> None:
+    """Take an exclusive lock on the audit log.
+
+    POSIX uses ``flock``. Windows has no ``fcntl``, so without a ``msvcrt``
+    fallback ``_locked`` would hand the same file to every thread at once: they
+    all read the same tail, compute the same next ``seq`` and append
+    conflicting lines, breaking the chain. ``msvcrt.locking`` needs a byte
+    range, so the lock covers the first byte.
+    """
+    if fcntl is not None:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+    elif msvcrt is not None:
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        while True:
+            try:
+                msvcrt.locking(descriptor, msvcrt.LK_LOCK, 1)
+                return
+            except OSError:  # LK_LOCK gives up after ~10s; keep waiting
+                continue
+
+
+def _unlock(descriptor: int) -> None:
+    if fcntl is not None:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+    elif msvcrt is not None:
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        try:
+            msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+
+
 AUDIT_SCHEMA = "change-harness/audit-event/v0.1"
 GENESIS_DIGEST = "sha256:" + "0" * 64
 DIGEST_PREFIX = "sha256:"
@@ -429,19 +467,22 @@ class AuditLog:
     @contextmanager
     def _locked(self) -> Iterator[int]:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # O_BINARY matters on Windows: without it the CRT opens the file in
+        # text mode and translates "\n" into "\r\n" on write, so the audit
+        # chain would never round-trip (canonical_bytes(event) != line).
+        # On POSIX platforms os.O_BINARY is absent; getattr defaults to 0 and
+        # the flags are byte-identical to the previous behaviour.
         descriptor = os.open(
             self.path,
-            os.O_RDWR | os.O_CREAT | os.O_APPEND,
+            os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0),
             0o600,
         )
         try:
-            if fcntl is not None:
-                fcntl.flock(descriptor, fcntl.LOCK_EX)
+            _lock_exclusive(descriptor)
             try:
                 yield descriptor
             finally:
-                if fcntl is not None:
-                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                _unlock(descriptor)
         finally:
             os.close(descriptor)
 

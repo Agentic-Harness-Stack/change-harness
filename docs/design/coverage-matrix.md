@@ -1,0 +1,39 @@
+# Design Coverage Matrix
+
+Status: current governance map (2026-12-09). This page is not an enforcement
+claim. Code, the live ruleset, and root-owned artifacts win over prose.
+
+The matrix answers three questions for each domain: which decision governs it,
+where the current/target design lives, and what evidence exists in operations and
+code. "Gap" means no complete design/runbook exists yet, not that the behavior is
+absent by accident.
+
+| Domain | Decision | Design contract | Operations / runbook | Implementation evidence | Coverage |
+|---|---|---|---|---|---|
+| Authority and root | [0007](../adr/0007-root-is-per-deployment.md), [0037](../adr/0037-no-root-reference-bootstrap.md), [0040](../adr/0040-v0-1-authority-decisions.md), [0042](../adr/0042-final-state-authority-and-rollout.md) | [c0-and-root](c0-and-root.md), [root-ceremony](root-ceremony.md) | [consumer-root](../operations/consumer-root.md), [root-policy](../operations/root-policy.md), [root-handoff](../operations/root-handoff.md) | `src/change_harness/root_*.py`, `policies/change-harness.policy.json` | Current: no active root in this repo; target: offline/external per deployment. |
+| C0 and policy | [0036](../adr/0036-minimal-c0-trust-base.md), [0040](../adr/0040-v0-1-authority-decisions.md) | [c0-and-root](c0-and-root.md), [repository-layout](repository-layout.md) | [c0-approval-runbook](../operations/c0-approval-runbook.md), [root-policy](../operations/root-policy.md) | `scripts/check_trust_policy.py`, `policies/change-harness.policy.json`, `tests/test_policy.py` | Current, with #672/root-approval gap. |
+| Admission and identity | [0009](../adr/0009-author-agnostic-admission.md) | [role-contract](role-contract.md), [author-principal-mapping](author-principal-mapping.md) | [r1-readiness](../operations/r1-readiness.md) | `src/change_harness/admission.py`, `reviewers.py`, `attestation.py` | Current for shadow/R0; R1+ remains target. |
+| Verification and evidence | [0005](../adr/0005-human-minimal-operating-policy.md), [0024](../adr/0024-verdict-phase-supply-is-explicit.md) | [trusted-verifier](trusted-verifier.md), [verification-profile](verification-profile.md), [keyless-signing-mode](keyless-signing-mode.md) | [independent-verification](../operations/independent-verification.md) | `src/change_harness/verify.py`, `verification.py`, `hidden_tests.py`, `evidence` schemas | Current v0.1; independent hidden-test oracle is a gap. |
+| Permit and ledger | [0020](../adr/0020-receipt-trust-model.md) | [permit-signing](permit-signing.md), [ledger](ledger.md), [merger-identity](merger-identity.md), [transparency-modes](transparency-modes.md) | [permit-and-ledger](../operations/permit-and-ledger.md) | `src/change_harness/permit.py`, `ledger.py`, `receipt.py` | Current; signed ledger events/receipts remain a gap. |
+| Merge and host adapters | [0022](../adr/0022-do-not-gate-the-ruler.md) | [host-adapters](host-adapters.md) | [merge-group](../operations/merge-group.md), [gitlab-self-hosted](../operations/gitlab-self-hosted.md) | `gate/github/**`, `src/change_harness/gitlab_forge.py`, `merge_queue.py` | GitHub current; GitLab target; Gerrit has no live runbook (gap). |
+| Control plane and Remote UI | [0038](../adr/0038-control-plane-boundary.md), [0041](../adr/0041-final-state-managed-control-plane.md), [0043](../adr/0043-hosted-service-contract-and-security.md), [0044](../adr/0044-managed-app-key-custody-and-merge-authority.md) | [final-control-plane-service](final-control-plane-service.md), [host-adapters](host-adapters.md) | None current; hosted-service operations are target | `services/control-plane/**` is an experimental skeleton | Target only; separate service and security review are required. |
+| Adoption and onboarding | [0006](../adr/0006-local-agent-trust-boundary.md), [0007](../adr/0007-root-is-per-deployment.md) | [new-project-bootstrap](new-project-bootstrap.md), [local-ui](local-ui.md), [adoption-experience](adoption-experience.md), [provisioning-and-onboarding](provisioning-and-onboarding.md) | [install](../operations/install.md), [bootstrap](../operations/bootstrap.md), [github-app-setup](../operations/github-app-setup.md), [pilot](../operations/pilot.md), [doc-harness-quickstart](../operations/doc-harness-quickstart.md) | `src/change_harness/onboard.py`, `cli.py`, `ui/**` | Current for local/R0; managed onboarding target. |
+| Final-state rollout | [0042](../adr/0042-final-state-authority-and-rollout.md) | [r1-live-admission](r1-live-admission.md), [c0-standing-grants](c0-standing-grants.md) | [r1-ceremony](../operations/r1-ceremony.md), [r1-root-agent](../operations/r1-root-agent.md), [r1-canary](../operations/r1-canary.md), [pptforge-pilot](../operations/pptforge-pilot.md) | R1 primitives exist; live admission/roots remain gated | Target: PPTForge first live PR is R3; not live. |
+| Operations, security, release | [0006](../adr/0006-local-agent-trust-boundary.md), [0037](../adr/0037-no-root-reference-bootstrap.md) | [production-secrets](production-secrets.md) (historical), [host-adapters](host-adapters.md) | [known-gaps](../operations/known-gaps.md), [workflow-boundaries](../operations/workflow-boundaries.md), [zizmor-triage](../operations/zizmor-triage.md) | `scripts/check_workflow_boundaries.py`, `SECURITY.md` | Partial; no release/deploy/rollback automation. |
+| Research and standards | [0003](../adr/0003-reuse-proven-primitives.md) | [prior-art](prior-art.md), [design-references](design-references.md), [oss-integration-backlog](oss-integration-backlog.md) | [gh-aw-adoption](../operations/gh-aw-adoption.md), [gh-aw-ecs](../operations/gh-aw-ecs.md) | `integrations/**`, upstream pins | Reference/current; live upstream use is partial. |
+
+## Coverage verdict
+
+- The v0.1 core (C0, admission, verifier, permit/ledger, merge, local onboarding)
+  is **coherent but not complete**: the reference repo has no active root, #672
+  is closed without the required control, and the independent hidden-test oracle
+  is still a gap.
+- The final-state target (R3-first PPTForge, hosted control plane, Remote UI,
+  Managed App) is **specified but not implemented**. No target page is evidence
+  of live capability.
+- Known design/operations gaps: Gerrit live path, Managed App key custody
+  runbook, hosted-service operations/security review, release/deploy/rollback
+  automation, and live R1/R2/R3 canaries.
+- Docs structure Phase 1 (this index) is complete when
+  `tests/test_docs_index.py` passes; moving historical pages into an archive is
+  Phase 2.

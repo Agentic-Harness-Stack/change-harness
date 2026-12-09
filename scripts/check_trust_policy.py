@@ -111,18 +111,22 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/merge_queue.py",
     "src/change_harness/permit.py",
     "src/change_harness/policy.py",
+    "src/change_harness/resources.py",
     "services/control-plane/control_plane/tenants.py",
     "services/control-plane/control_plane/service.py",
     "services/control-plane/control_plane/credentials.py",
     "services/control-plane/control_plane/auth.py",
     "services/control-plane/control_plane/audit.py",
     "services/control-plane/control_plane/webhooks.py",
+    "services/control-plane/control_plane/web.py",
+    "services/control-plane/control_plane/oauth.py",
+    "services/control-plane/control_plane/store.py",
+    "services/control-plane/control_plane/web_assets.py",
     "services/control-plane/control_plane/settings.py",
     "services/control-plane/control_plane/clients.py",
     "services/control-plane/control_plane/app.py",
     "services/control-plane/pyproject.toml",
     "services/control-plane/README.md",
-    "services/control-plane/Dockerfile",
     "adapters/github/README.md",
     "services/control-plane/control_plane/hosts/webhook.py",
     "services/control-plane/control_plane/hosts/gitlab.py",
@@ -135,6 +139,8 @@ GATE_SCRIPT_FILES = (
     "adapters/gitlab/gitlab-ci.yml",
     "adapters/gitlab/README.md",
     "src/change_harness/root_custody.py",
+    "src/change_harness/publisher.py",
+    "src/change_harness/trust_policy.py",
     # Every Python tool under tools/ is pinned. The change policy files no
     # tools path at R2 and keeps default_risk at C0, so a tool that runs inside
     # a workflow (or produces an artifact the gate consumes) is gate-relevant
@@ -142,6 +148,7 @@ GATE_SCRIPT_FILES = (
     # GATE_SCRIPT_PATTERNS are broad enough to catch non-Python scripts and
     # extensionless executables, so a new tracked tool fails closed until it is
     # either listed here or classified non-C0 by the policy.
+    "tools/build_native.py",
     "tools/check_docs_integrity.py",
     "tools/check_encoding.py",
     "tools/integration_readiness.py",
@@ -188,6 +195,7 @@ GATE_SCRIPT_FILES = (
 # `gate-r2-allowlist-safe` check rejects an entry here if the policy later
 # promotes it to C0.
 GATE_R2_ALLOWLIST = (
+    "src/change_harness/__main__.py",
     "src/change_harness/adoption.py",
     "src/change_harness/consumer_config.py",
     "src/change_harness/forge.py",
@@ -215,6 +223,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/github_settings.py",
     "src/change_harness/r3_seats.py",
     "src/change_harness/review_policy.py",
+
     "src/change_harness/verify_profile.py",
     "src/change_harness/ui/__init__.py",
     "src/change_harness/ui/api.py",
@@ -273,6 +282,18 @@ GATE_UNPINNED_DEV = (
     "tools/r1/sign_registry.py",
     "tools/verify_sigstore_bundle.py",
     "tools/worktree_audit.py",
+    "tools/gitlab_sandbox.py",
+    "tools/pptforge_kit.py",
+    "tools/required_check_audit.py",
+    "tools/pptforge_activate.py",
+    "tools/ruleset_plan.py",
+    "tools/ruleset_apply.py",
+    "tools/final_state_e2e.py",
+    "tools/github_ruleset_adapter.py",
+    "tools/trust_policy_pin.py",
+    "tools/ruleset_diff.py",
+    "tools/final_sandbox.py",
+
 )
 
 GATE_WORKFLOW_FILES = (
@@ -282,8 +303,12 @@ GATE_WORKFLOW_FILES = (
     ".github/workflows/change-harness-verdict.yml",
     ".github/workflows/change-harness-enforce.yml",
     ".github/workflows/ci.yml",
+    ".github/workflows/container-smoke.yml",
     ".github/workflows/evidence.yml",
+    ".github/workflows/native-build.yml",
+    ".github/workflows/platform-smoke.yml",
     ".github/workflows/policy-shadow.yml",
+    ".github/workflows/release.yml",
     ".github/workflows/scorecard.yml",
     ".github/workflows/upstream-watch.yml",
     ".github/workflows/verdict.yml",

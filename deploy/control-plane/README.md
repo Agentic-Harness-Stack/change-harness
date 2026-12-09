@@ -1,0 +1,163 @@
+# Core CLI + control plane image
+
+`deploy/control-plane/Dockerfile` builds one image that contains the Change
+Harness core CLI (`ch`) and the optional `control_plane` service. The core wheel
+stays CLI-only; the image installs the separate
+`change-harness-control-plane` distribution (with its `server` extra) into the
+same virtual environment. Both packages share one product version and one
+image manifest.
+
+This is a packaging target only. It does not grant the control plane authority.
+The image starts `ch server` on `0.0.0.0:8765` by default; run `ch <command>`
+to use the CLI instead.
+
+## Build
+
+Build from the repository root so the local packages resolve without a package
+index:
+
+```bash
+make control-plane-image
+```
+
+The Makefile target uses the explicit `CONTROL_PLANE_IMAGE` tag, which defaults
+to `change-harness-control-plane:0.1.0.dev0`. Override it when needed:
+
+```bash
+make control-plane-image CONTROL_PLANE_IMAGE=registry.example/change-harness-control-plane:2026-12-09
+```
+
+The equivalent direct build is:
+
+```bash
+docker build -f deploy/control-plane/Dockerfile \
+  -t change-harness-control-plane:0.1.0.dev0 .
+```
+
+A service-only build context is not supported: the image needs the root
+`pyproject.toml` and `src/change_harness` to satisfy the control-plane
+dependency from local source.
+
+## Run the CLI
+
+The image's default command is the control plane. Run a CLI command by
+overriding it:
+
+```bash
+docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
+docker run --rm change-harness-control-plane:0.1.0.dev0 ch version
+```
+
+## Preflight
+
+Validate the environment without binding a socket:
+
+```bash
+docker run --rm \
+  -e CHANGE_HARNESS_PROVIDERS=github \
+  -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
+  -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+  change-harness-control-plane:0.1.0.dev0 ch server --check
+```
+
+The command prints a JSON summary (`providers`, `check_name`,
+`publish_enabled`) and exits 0; invalid configuration exits 2. It does not
+import FastAPI or uvicorn, so it also works as a CLI-only check.
+
+## Run the server
+
+The image starts `ch server --host 0.0.0.0` (port `8765`) by default. The
+service requires its bindings from the environment and fails closed when they
+are missing. A GitHub-only deployment needs only the GitHub secret and expected
+repository; `CHANGE_HARNESS_PROVIDERS=github` makes that selection explicit:
+
+```bash
+docker run --rm -p 8765:8765 \
+  -e CHANGE_HARNESS_PROVIDERS=github \
+  -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
+  -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+  change-harness-control-plane:0.1.0.dev0
+```
+
+Without `CHANGE_HARNESS_PROVIDERS`, GitHub and GitLab are enabled from their
+inbound webhook credentials. Gerrit has no inbound secret, so it must be named
+explicitly in the provider list.
+
+Pass secret values by reference (environment file, secret manager, or mounted
+file) rather than baking them into a derived image. The `HEALTHCHECK` probes
+`http://127.0.0.1:8765/healthz`; `/readyz` additionally probes an attached
+store, and `/metrics` exposes per-process request/5xx/readiness counters.
+
+## Compose, TLS, and the Remote UI
+
+[`compose.yaml`](compose.yaml) runs the image read-only, non-root, and bound to
+`127.0.0.1:8765`; terminate TLS at a reverse proxy and forward to that port.
+Copy [`control-plane.env.example`](control-plane.env.example) to
+`.env.control-plane` and fill it. The example includes the webhook binding,
+GitHub OAuth App, tenant, store, and audit-log variables.
+
+The Remote UI is single-tenant and experimental. Its cookies use the `__Host-`
+prefix, so HTTPS is required. Follow
+[control-plane-remote-ui.md](../../docs/operations/control-plane-remote-ui.md)
+for the OAuth App, store ownership, verification, and single-instance
+boundary. Backup, upgrade, and rollback are in
+[control-plane-upgrade.md](../../docs/operations/control-plane-upgrade.md).
+
+## systemd (no container)
+
+[`../systemd/change-harness-control-plane.service`](../systemd/change-harness-control-plane.service)
+runs the same `ch server` under a dedicated user with a read-only system,
+private tmp/home/devices, no capabilities, and `StateDirectory`/
+`LogsDirectory` for the SQLite store and audit log.
+
+```bash
+sudo useradd --system --home /opt/change-harness --shell /usr/sbin/nologin change-harness
+sudo install -d -m 0750 /etc/change-harness
+sudo cp deploy/control-plane/control-plane.env.example /etc/change-harness/control-plane.env
+sudo chmod 0600 /etc/change-harness/control-plane.env
+sudo cp deploy/systemd/change-harness-control-plane.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now change-harness-control-plane
+curl -fsS http://127.0.0.1:8765/healthz
+```
+
+Install the core and service distributions into `/opt/change-harness/venv`,
+keep the environment file root-only, and match `CHANGE_HARNESS_STORE` to
+`/var/lib/change-harness/control-plane.sqlite3`. Put TLS at a reverse proxy in
+front of the loopback bind.
+
+## Image guarantees
+
+- Non-root: the runtime user is `controlplane`, UID 10001.
+- No secrets or private keys: nothing is copied from a key directory; all
+  credentials are runtime inputs. See the control-plane
+  [security model](../../services/control-plane/README.md#security-model).
+- Read-only docs: `/opt/change-harness/docs` is root-owned and mode-restricted
+  so the runtime user cannot rewrite the bundled installation guide.
+- One image: `ch` and `control_plane` share `/opt/venv`; there is no separate
+  control-plane image.
+
+## Verification status
+
+`tests/test_control_plane_packaging.py` checks the Dockerfile statically
+(build context, both installs, non-root user, no key copies, Makefile target,
+and documentation links). `.github/workflows/container-smoke.yml` builds the
+image on every PR and main push, runs the CLI and `control_plane` import inside
+it, confirms a missing binding fails closed, and probes `GET /healthz`.
+
+`.github/workflows/release.yml` pushes the tagged image to GHCR, records the
+manifest digest, generates a Syft CycloneDX SBOM, fails on high/critical OSV
+findings, signs the digest keylessly with cosign, verifies the signature, and
+attaches the digest/SBOM/OSV/signature bundle to the GitHub release.
+
+Remaining work before calling the image supported:
+
+1. Run the first tagged release and record the actual digest and evidence
+   links in the release notes.
+2. Add an image secret scan (for example gitleaks/trivy); OSV covers package
+   CVEs, not embedded secrets.
+3. Verify the evidence from a clean host with the documented `cosign verify`
+   identity and issuer.
+
+Installation context and the local/ECS alternatives are in
+[docs/operations/install.md](../../docs/operations/install.md).

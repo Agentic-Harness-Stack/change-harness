@@ -30,7 +30,7 @@ except Exception as exc:
     TestClient = None  # type: ignore[assignment,misc]
     TEST_CLIENT_REASON = (
         f"FastAPI TestClient unavailable ({exc}); install "
-        "services/control-plane[server]"
+        "change-harness-control-plane[server]"
     )
 else:
     TEST_CLIENT_REASON = "FastAPI TestClient available"
@@ -45,6 +45,7 @@ PROJECT = "team/project"
 CHANGE_ID = "I" + "3" * 40
 
 ENV = {
+    "CHANGE_HARNESS_PROVIDERS": "github,gitlab,gerrit",
     "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
     "CHANGE_HARNESS_GITLAB_WEBHOOK_TOKEN": TOKEN,
     "CHANGE_HARNESS_EXPECTED_REPO": REPO,
@@ -139,6 +140,7 @@ def patchset_payload() -> dict[str, object]:
 
 def make_settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
+        "providers": ("github", "gitlab", "gerrit"),
         "github_webhook_secret": SECRET,
         "gitlab_webhook_token": TOKEN,
         "expected_repo": REPO,
@@ -199,9 +201,61 @@ class SettingsTests(unittest.TestCase):
         )
 
         self.assertIsNone(config.gitlab_webhook_token)
-        with self.assertRaises(ConfigurationError):
-            config.validate()
+        self.assertEqual(config.enabled_providers(), ("github",))
+        config.validate()
         self.assertEqual(config.github_repo, REPO)
+
+    def test_github_only_environment_validates(self) -> None:
+        config = Settings.from_env(
+            {
+                "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
+                "CHANGE_HARNESS_EXPECTED_REPO": REPO,
+            }
+        )
+
+        self.assertEqual(config.enabled_providers(), ("github",))
+        self.assertEqual(config.github_repo, REPO)
+
+    def test_gitlab_only_environment_validates(self) -> None:
+        config = Settings.from_env(
+            {
+                "CHANGE_HARNESS_GITLAB_WEBHOOK_TOKEN": TOKEN,
+                "CHANGE_HARNESS_EXPECTED_PROJECT": PROJECT,
+            }
+        )
+
+        self.assertEqual(config.enabled_providers(), ("gitlab",))
+        self.assertEqual(config.gitlab_project, PROJECT)
+
+    def test_gerrit_must_be_selected_explicitly(self) -> None:
+        with self.assertRaises(ConfigurationError):
+            Settings.from_env(
+                {"CHANGE_HARNESS_EXPECTED_PROJECT": PROJECT}
+            )
+
+        config = Settings.from_env(
+            {
+                "CHANGE_HARNESS_PROVIDERS": "gerrit",
+                "CHANGE_HARNESS_EXPECTED_PROJECT": PROJECT,
+            }
+        )
+        self.assertEqual(config.enabled_providers(), ("gerrit",))
+        self.assertEqual(config.gerrit_project, PROJECT)
+
+    def test_explicit_provider_list_is_validated(self) -> None:
+        with self.assertRaises(ConfigurationError):
+            Settings.from_env({"CHANGE_HARNESS_PROVIDERS": "bitbucket"})
+        with self.assertRaises(ConfigurationError):
+            Settings.from_env({"CHANGE_HARNESS_PROVIDERS": "github"})
+
+    def test_enabled_providers_are_canonical_and_deduplicated(self) -> None:
+        config = Settings(
+            github_webhook_secret=SECRET,
+            expected_repo=REPO,
+            providers="gerrit, github,github",
+        )
+
+        self.assertEqual(config.enabled_providers(), ("github", "gerrit"))
 
     def test_binding_falls_back_between_repo_and_project(self) -> None:
         config = Settings(
@@ -422,6 +476,16 @@ class AppTests(unittest.TestCase):
         self.assertEqual(response.json(), {"status": "ok"})
         self.assertNotIn(SECRET, response.text)
 
+    def test_readyz_and_metrics_are_available(self) -> None:
+        ready = self.client.get("/readyz")
+        self.assertEqual(ready.status_code, 200)
+        self.assertEqual(ready.json(), {"status": "ready"})
+
+        metrics = self.client.get("/metrics")
+        self.assertEqual(metrics.status_code, 200)
+        self.assertIn("change_harness_http_requests_total", metrics.text)
+        self.assertIn("change_harness_ready 1", metrics.text)
+
     def test_github_endpoint_accepts_and_rejects(self) -> None:
         body = json_body(pull_request_payload())
 
@@ -481,6 +545,26 @@ class AppTests(unittest.TestCase):
             self.assertIn(
                 (f"/webhooks/{provider}", ("POST",)), routes
             )
+
+    def test_github_only_app_registers_only_github_route(self) -> None:
+        settings = Settings.from_env(
+            {
+                "CHANGE_HARNESS_PROVIDERS": "github",
+                "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
+                "CHANGE_HARNESS_EXPECTED_REPO": REPO,
+            }
+        )
+        client = TestClient(app_module.create_app(settings))
+        routes = {route.path for route in client.app.routes}
+
+        self.assertIn("/healthz", routes)
+        self.assertIn("/webhooks/github", routes)
+        self.assertNotIn("/webhooks/gitlab", routes)
+        self.assertNotIn("/webhooks/gerrit", routes)
+        self.assertEqual(
+            client.post("/webhooks/gitlab", content=b"{}").status_code,
+            404,
+        )
 
     def test_missing_configuration_fails_at_startup(self) -> None:
         with self.assertRaises(ConfigurationError):

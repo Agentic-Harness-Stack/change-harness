@@ -1,15 +1,41 @@
 # Hosted Control Plane Service Contract and Security Specification
 
-Status: **Target specification** (2026-12-09). Refines ADR 0041, ADR 0042, ADR 0043, and ADR 0044.
-Implementation: none in this repository. The production service is a separate
-repository/service; it is **not live**, and no production credentials, consumer
-traffic, Remote UI traffic, or PPTForge R3 merge may depend on it until the
-acceptance gates in §6.3 pass.
+Status: **Target specification** (2026-12-09; single-tenant SQLite persistence,
+read-only Remote UI app wiring, and the live GitHub OAuth exchange/session
+revocation layer implemented). Refines ADR 0041, ADR 0042, ADR 0043, and
+ADR 0044. Implementation: persistence plus tenant-scoped read-only Remote UI
+pages. `services/control-plane/control_plane/store.py` implements schema v2 of
+the single-tenant SQLite `Store` (tenant/repo bindings, config snapshots,
+evidence index, hash-chained audit, retention, deterministic export, and
+hashed-only OAuth/session state with an optional repository claim) and a
+read-only `StoreViewProvider`; schema v1 session tables migrate in place.
+`control_plane.oauth` now provides the live authorization-code adapter with an
+injectable HTTP transport (state plus PKCE, code exchange, user fetch,
+org/repo/operator binding), and `control_plane.auth`/`Store` provide durable
+single-use OAuth state and server-side session revocation. The optional Remote
+UI builds that adapter by default through `build_remote_ui()`/`create_app()`
+(using a durable store when supplied), binds the GitHub user to the single
+tenant/repository/operator, and revokes the durable session on logout; an
+injected exchange hook remains available for the previous network-free path.
+State-changing UI routes require an allowed Origin/Referer plus the
+session-derived CSRF token, login rotates the browser session and revokes the
+previous one, revoke-all and idle/absolute expiry are enforced, and backend
+protocols describe the session/state surface a future shared store must
+implement (SQLite is still the only implementation). Origin checks also accept
+the configured OAuth redirect origin, so a TLS-terminating ingress does not
+have to rewrite request URLs.
+No live credentials or sockets are used by the tests. The production
+service, versioned API, deployment, live OAuth traffic, HA, and acceptance gates
+remain unimplemented. The
+production service is a separate package/runtime target in this repository
+(`services/control-plane` plus `deploy/control-plane`); it is **not live**, and
+no production credentials, consumer traffic, Remote UI traffic, or PPTForge R3
+merge may depend on it until the acceptance gates in §6.3 pass.
 
 This document is R3 truth material, not policy, a pin, or an ADR. `MUST`/`MUST
-NOT` statements are requirements on the future service repository and its
-operators. Current authority remains ADR 0040 / ADR 0037 / ADR 0038 until
-cutover (ADR 0042 §1). The current `services/control-plane` code is an
+NOT` statements are requirements on the future service package/runtime target
+and its operators. Current authority remains ADR 0040 / ADR 0037 / ADR 0038
+until cutover (ADR 0042 §1). The current `services/control-plane` code is an
 experimental, single-tenant skeleton and is **not** evidence that this contract
 is implemented.
 
@@ -20,7 +46,7 @@ production-ready as-is.
 
 | Current artifact | Boundary today | Target disposition |
 |---|---|---|
-| `services/control-plane/control_plane/app.py:73-124` | FastAPI factory exposes only `GET /healthz` and three unauthenticated webhook routes; optional FastAPI extra; one settings object | Replace with the authenticated, versioned API in §2 in the service repo; do not grow this factory into the multi-tenant service |
+| `services/control-plane/control_plane/app.py:73-124` | FastAPI factory exposes only `GET /healthz` and three unauthenticated webhook routes; optional FastAPI extra; one settings object | Replace with the authenticated, versioned API in §2 in the service package; do not grow this factory into the multi-tenant service |
 | `services/control-plane/control_plane/service.py:40-158` | `ControlPlaneService` verifies, calls an injected `gate`, and publishes exactly one status; it never merges or approves | Keep the "publish only" rule; **remove** trust in an injected `Decision`; publish only from verified gate-signed artifacts |
 | `services/control-plane/control_plane/credentials.py:221-317,320-487` | `GitHubAppCredentials` holds an App PEM and signs App JWTs in-process; `InstallationTokenProvider` mints/caches installation tokens | Move App-key signing to the HSM/KMS signer; the service receives only short-lived installation tokens, never a private key |
 | `services/control-plane/control_plane/tenants.py:238-352` | `TenantBinding` is exactly one tenant, provider, target, and optional operator; wildcard and multi-target bindings are rejected | Keep exact-match authorization as a primitive; replace the one-binding assumption with a tenant registry in the multi-tenant phase (§3.3) |
@@ -55,6 +81,12 @@ library; the dependency never points the other way.
 The service is an **optional publisher and UX surface**. A total service outage
 MUST NOT block offline gate use; it blocks only hosted publication/UX, which is
 fail-closed by design.
+
+One product image may contain both the `ch` CLI and the server, but they run as
+separate processes with separate entrypoints. Co-deployment does not merge
+trust boundaries: the gate process never imports the service, and neither
+process holds root, reviewer, model, or App private keys. The App key stays in
+HSM/KMS behind the signer/publisher (ADR 0044).
 
 ### 1.2 Publisher rule (normative)
 
@@ -464,26 +496,43 @@ tested for every endpoint; a leaked object id returns `404`.
 
 ## 5. Deployment and operations
 
-### 5.1 Separate repository
+### 5.1 One product repository, separate service package/runtime target
 
-The production service lives in a separate repository with its own release
-cadence, CI, deployment, SLO, and security review (ADR 0041 §3, ADR 0043 §1).
-It is not shipped in the `change-harness` wheel and is not in the admission
-import closure. The factory repository keeps at most the pure host-adapter
-library; auth, tenants, credentials, webhooks, persistence, Remote UI, and audit
-move to the service repo (ADR 0043 §10). The service pins a released,
-digest-verified `change-harness` verifier version for artifact verification; the
-factory never imports the service.
+`change-harness` is one product repository and one build. The core
+(`src/change_harness`), the service package (`services/control-plane`), and the
+deployment assets (`deploy/control-plane` Dockerfile; helm chart target) version
+and release together: one version, release, SBOM, image manifest, and chart
+(ADR 0041 §3, ADR 0043 §1). The service package tracks the core version; a
+change to the shared host/permit contract lands atomically with the core.
 
-The current 18-file skeleton is archived or deleted only after parity tests and
-a C0 pin move with a real root (ADR 0042 §5, ADR 0043 §1). Until then it remains
-experimental and inert.
+The service is not shipped in the core `change-harness` wheel and is not in the
+admission import closure. The core keeps at most the pure host-adapter library;
+auth, tenants, credentials, webhooks, persistence, Remote UI, and audit belong
+to the service package (ADR 0043 §10). The service may import the released
+hermetic verifier as a library; the core never imports the service. Server
+dependencies are an optional `server` extra, so a CLI-only install does not pay
+the service install/build cost. The product target is one `ch`/server image: it
+may include both the `ch` CLI and the server, but they run as separate
+processes with separate entrypoints and separate key access.
+
+The open-source base includes both core and service. Commercial/enterprise
+features are a private, license-gated overlay built in the same build system
+and shipped in the same version/release/SBOM/manifest/chart, not a mandatory
+second repository. The overlay must not alter the gate trust boundary, make the
+core import the service, or move root/reviewer/model/App private keys into the
+service (ADR 0043 §11).
+
+The current 18-file skeleton is upgraded in place behind parity tests, or its
+obsolete code is archived/deleted in a C0 pin move with a real root (ADR 0042
+§5, ADR 0043 §1). No extraction to a second service repository is planned; the
+service target stays here. Until the upgrade lands it remains experimental and
+inert.
 
 ### 5.2 Managed and self-hosted
 
 | Concern | Managed | Self-hosted |
 |---|---|---|
-| Operator | Project runs the service | Consumer/platform admin runs the same image/chart |
+| Operator | Project runs the service | Consumer/platform admin runs the same product image/chart |
 | GitHub identity | Project-owned Managed App, installed per consumer; app-global key in HSM/KMS | Consumer creates its own Apps via the manifest flow; own keys/custody |
 | GitLab | Private GitLab is self-hosted by the consumer | Consumer owns bot/token, secret manager, webhook secrets, rotation |
 | Root | Consumer local/offline root; service reads public docs only | Same; service never holds root |
@@ -508,9 +557,11 @@ Ingress/WAF (TLS, rate limit, body limit)
   -> observability (logs/metrics/traces/audit export; no payload secrets)
 ```
 
-The signer/publisher is a separate trust boundary even when co-deployed. The
-service has no route that returns an App private key or mints a check-run from
-an internal `Decision`.
+This deployment is built from the one product image/chart; the `ch` CLI may be
+present in the same image but runs as a separate process. The signer/publisher
+is a separate trust boundary even when co-deployed. The service has no route
+that returns an App private key or mints a check-run from an internal
+`Decision`.
 
 ### 5.4 HA, fail-closed behavior, and observability
 
@@ -570,7 +621,7 @@ The service security review MUST cover, with evidence:
 - [ ] Trust boundary: gate hermetic; no service import in the gate closure; the
       service publishes only from verified signed artifacts.
 - [ ] App split: adjudicator and merger have separate IDs, keys, and permissions;
-      no key in service/UI/factory repo; HSM/KMS custody, rotation, revocation,
+      no key in service/UI/product repo; HSM/KMS custody, rotation, revocation,
       and incident response documented.
 - [ ] Publisher: exact repo/base/head/tree/policy binding; current-head re-read;
       expired/revoked/replayed artifact refusal; no injected `Decision` path.
@@ -586,8 +637,9 @@ The service security review MUST cover, with evidence:
       cross-tenant 404s, no shared operator session.
 - [ ] Data: no raw PR bodies/source/secrets; evidence retention policy floor;
       tenant isolation; export/deletion/backups; audit chain.
-- [ ] Deployment: separate repo, managed/self-hosted split, DB/object store,
-      HA, fail-closed matrix, observability, DR/rollback.
+- [ ] Deployment: separate package/runtime target in the one product repo and
+      release (one version/release/SBOM/manifest/chart), managed/self-hosted split,
+      DB/object store, HA, fail-closed matrix, observability, DR/rollback.
 - [ ] Supply chain: pinned deps, SBOM, signed image/provenance, staging/canary.
 - [ ] Docs truth: status remains Target until all gates have evidence; no
       present-tense "live" claim.
@@ -601,8 +653,8 @@ The service security review MUST cover, with evidence:
 | G3 | Reviewers are user-owned; no managed pool, reviewer keys, or model tokens in service | Key inventory; isolation test |
 | G4 | Managed App split with HSM/KMS custody, rotation/revocation, break-glass rehearsed | Custody review; rotation drill |
 | G5 | Publisher rejects forged/injected Decision, wrong binding, expired/revoked/replayed artifact, signer failure | Negative/contract test suite |
-| G6 | Gate import closure proves no service/FastAPI/forge SDK dependency; service not in wheel | Import-boundary CI in both repos |
-| G7 | Separate service repo accepted with release/CI/security review; skeleton parity and C0 pin extraction done with real root | Repository review; parity report; pin move |
+| G6 | Gate import closure proves no service/FastAPI/forge SDK dependency; service not in wheel | Import-boundary CI in the one product build |
+| G7 | Service package/runtime target accepted in the one product release with CI/security review; skeleton parity and C0 pin move/replacement done with real root | Release review; parity report; pin move |
 | G8 | Tenant isolation, OAuth/CSRF/CSP, webhook replay/idempotency tests pass | Test report; pen-test findings closed |
 | G9 | Data retention/export/deletion and no-raw-body/no-secret controls verified | Audit/log/object-store inspection |
 | G10 | HA, fail-closed matrix, observability, backup/restore, rollback rehearsed | Drill records and runbooks |
@@ -644,10 +696,12 @@ Nothing in this document authorizes a shadow/advisory product phase (ADR 0041
 - **Managed App** — project-owned registration installed per consumer,
   app-global key in HSM/KMS, adjudicator/merger split (ADR 0044). Secret
   scanning/rotation/revocation and incident response must be reviewed.
-- **C0/pins** — extracting/archiving the 18-file skeleton is a pin-coupled C0
+- **C0/pins** — archiving or replacing the 18-file skeleton is a pin-coupled C0
   change; it requires the root-backed path and must not silently extend the
   no-root exception (ADR 0042 §5).
-- **Separate service repository** — own release cadence, deployment, SLO,
+- **Service package/runtime target** — `services/control-plane` plus
+  `deploy/control-plane` in the same product repository; one
+  version/release/SBOM/manifest/chart with the core; own deployment, SLO,
   security review, and tests (ADR 0038/0041/0043).
 - **Host capabilities** — GitHub auto-merge/merge queue, GitLab MWPS/merge
   train, Gerrit submit; no live private GitLab or merge-queue round trip has
@@ -670,3 +724,227 @@ Nothing in this document authorizes a shadow/advisory product phase (ADR 0041
   installation tokens; the service must choose and review one before G4.
 - HSM/KMS vendor, key ceremony, and rotation schedule are open implementation
   decisions; they are gated by G4/G11, not by this document.
+
+## 8. Publisher verification trust status (2026-12-09)
+
+The hermetic publisher core (`src/change_harness/publisher.py`) now loads and
+verifies a root-signed trust policy (`src/change_harness/trust_policy.py`)
+before selecting a publisher anchor. It is still a verifier only: it does not
+decide policy, merge, hold private keys, or perform network I/O.
+
+- **Default (no trust policy, verifier, or public key):** structural checks may
+  still report `success`, but the result is `signature_verification:
+  "unavailable"` and `cryptographic_trust: false`. This is not cryptographic
+  trust.
+- **Root-signed policy loading:** `TrustPolicy`/`load_trust_policy` accept a
+  policy document, an opaque reference, or a `TrustPolicySource` locator plus
+  an optional injectable `loader`; the loader may return the document,
+  `(document, signature_envelope)`, or a wrapper carrying loader-reported
+  `path`/`repo`/`tenant`/`digest` provenance. The loader is the only I/O
+  boundary. A root signature is mandatory. It is checked over the canonical
+  policy bytes with the signature field removed; both
+  `change-harness/root-signature/v0.1` sidecars and DSSE root envelopes are
+  verified (DSSE over the exact PAE of the canonical policy payload), and an
+  embedded payload or document fingerprint must match those bytes.
+  Registry-style `{key_id, payload, digest, value}` envelopes remain accepted.
+- **Pinned source:** `TrustPolicySource` names an immutable policy location:
+  a repository/path/tenant, a `sha256:` content digest, and the root public key
+  or root fingerprint the caller already trusts. A reference alone is
+  live-mutable and is refused. The loaded policy must match the content digest
+  and any loader-reported path/repository/tenant; the root key must match the
+  pin or fingerprint. A key embedded in the policy or its envelope is never
+  trusted merely because the policy also carries a signature from it. The
+  source digest and root key/fingerprint are echoed only as provenance in
+  `TrustPolicy`; no path, key, or secret value enters a publisher result.
+  `verify_publisher_input` exposes `trust_policy_source`,
+  `trust_policy_verifier`, `trust_policy_root_public_key`, and
+  `trust_policy_expected_epoch`, and `select_trust_anchor` accepts the same
+  locator.
+- **Policy contents:** the signed document carries the policy `epoch`,
+  `epoch_floor`, `issued_at`/`expires_at`, revocation list, repository/tenant
+  bindings, and one or more publisher `keys` (`key_id`, inline `public_key`,
+  `epoch`, `issued_at`/`expires_at`, optional `revoked`, `repo`, `tenant`).
+  The policy repository/tenant must match the event; the selected key must
+  match the gate signature's key id, be at or above both the policy epoch and
+  the epoch floor, be unexpired and unrevoked, and agree with the event
+  repository/tenant. A pinned source additionally requires an exact expected
+  epoch and a bounded policy expiry.
+- **Pin/rotation preparation (preview only):** `tools/trust_policy_pin.py`
+  builds a frozen `change-harness/trust-policy-pin/v0.1` record from a local
+  policy file. The pin carries the canonical policy digest (signature fields
+  removed, so it stays stable when a root signature is added), an optional raw
+  source digest, the pinned root public key/fingerprint, the expected epoch,
+  the repository/tenant scope, and a canonical digest over the pin itself.
+  `verify_pin` fails closed on a pin/policy or source digest mismatch, a
+  repository/tenant or root key/fingerprint mismatch, an epoch below the floor
+  or different from the pin, policy/key expiry, revocation, ambiguous active
+  keys, and private/secret/path values; a root key embedded in the policy is
+  accepted only when it matches the pin. The tool never signs, writes a file,
+  or calls the network. Its structural mode binds a policy by digest for
+  rotation review; `require_signature=True` delegates root-signature and
+  active-key verification to `change_harness.trust_policy`. Recording the pin
+  in the root-owned allowlist/deployment record, rotating it, and publishing a
+  revoked policy are separate root/operator actions, and the HSM/root ceremony
+  stays external (§1.3, §5.3, §6.3 G2/G4/G5/G11).
+- **Rotation/revocation batch (preview only):** `TrustPolicyRotation`
+  (with `TrustPolicyRotationState`) in `src/change_harness/trust_policy.py`
+  builds a deterministic, unsigned batch from the current/next epoch, added
+  publisher keys, revoked key ids, batch expiry, and repository/tenant scope.
+  Its canonical signed payload is compact key-sorted JSON with signature
+  fields removed (`canonical_trust_policy_rotation_bytes`), so key order,
+  JSON formatting, and an attached signature do not change the bytes.
+  `validate`/`validate_trust_policy_rotation` fail closed on an epoch
+  rollback, a current/next policy epoch mismatch or reused key material,
+  multiple active or overlapping added keys, a removal without revocation, a
+  dropped or missing revocation, an unannounced next-policy key, a
+  non-overlapping or non-extending policy window, an expired batch or key, and
+  any root-key assertion, private key, secret, or absolute-path value.
+  `tools/trust_policy_pin.py` adds `build_rotation_pin`/`verify_rotation_pin`
+  and a `--next-policy` CLI preview: the rotation pin carries the canonical
+  **current and next** policy digests (both required), the rotation digest,
+  both raw source digests, root key/fingerprint, epoch transition, expiry, and
+  added/revoked key ids. `verify_rotation_pin` requires both policy digests,
+  binds policy content by digest in structural mode, and can delegate both
+  root signatures to `change_harness.trust_policy`; it never signs, writes, or
+  uses the network.
+- **Fail closed:** a missing or bad root signature, an unsigned or tampered
+  DSSE/sidecar envelope, unsupported/malformed schema, expired or not-yet-valid
+  policy or key, an epoch below the policy floor, caller minimum, or expected
+  epoch, a revoked or unknown signing key, duplicate key ids/material, multiple
+  active keys, a wrong source/repo/tenant/path binding, a digest mismatch, a
+  missing root key/fingerprint pin, a malformed or failing loader/store, and
+  private, path, or secret values are all blocking.
+- **Verified state:** `signature_verification: "verified"` and
+  `cryptographic_trust: true` are reported only when the policy root
+  signature, the selected anchor, the gate signature, and the
+  evidence/permit/event bindings all pass. A signature that verifies over
+  mismatched bindings is downgraded to `"failed"`. Expired and replayed
+  permits remain non-success outcomes. When a trust policy or pinned source is
+  requested, the result can never be `success` with `signature_verification:
+  "unavailable"`; a missing verifier falls back to local public-key-only
+  verification or fails closed.
+- **Public-key-only fallback:** without an injected root verifier, a pinned
+  root public key uses the local `root_custody.verify_payload` Ed25519
+  primitive. The publisher gate signature likewise falls back to that
+  primitive when an anchor supplies the key. Private key material, absolute
+  paths, and secret values are refused and never copied into a result, reason,
+  or error.
+
+Remaining trust-anchor and HSM gaps (not closed by this core):
+
+- The service/operator must still supply the root-signature verifier (or pin
+  the root public key) and the policy loader/store, and must populate the
+  `TrustPolicySource` pins from a root-owned allowlist or signed deployment
+  record. `TrustPolicySource` proves that a loader result matches caller-chosen
+  pins; it does not discover, refresh, or authorize those pins. No live policy
+  store, root-signed rotation-batch/next-policy distribution, pin
+  distribution/rotation, or root key ceremony is implemented here; those
+  remain obligations under §1.2 and §6.3 (G4/G5/G11).
+  `tools/trust_policy_pin.py` only prepares and checks candidate policy and
+  rotation pins; root-signing the rotation payload, distributing both policy
+  documents and the pin, the root-owned allowlist update, rotation approval,
+  and revocation publication remain external.
+- Revocation is enforced only from the root-signed policy/rotation documents
+  the caller supplies. There is no live revocation feed, revocation freshness
+  proof, or emergency key-compromise propagation path in this module; an
+  operator must still root-sign, publish, distribute, and reload revoked
+  policies and rotation batches.
+- There is no HSM/KMS signer boundary, key ceremony, rotation drill, or
+  hardware-backed signing in this module; production App and gate signing
+  remain external signer responsibilities (§1.3, §5.3). Root and publisher
+  private keys are never read, stored, or requested by the publisher core.
+- Sigstore keyless/certificate identity, transparency-log inclusion, and
+  host-current-head re-read are not established here; the injected verifier
+  contract only proves possession of the selected public key over the exact
+  signed bytes. A local Ed25519 fallback proves the same possession, not
+  hardware custody or ceremony provenance.
+- Root-owned pins were not changed in this implementation, so
+  `src/change_harness/trust_policy.py` still needs a root pin/allowlist update
+  before the gate pin check treats it as an accepted module; that is a
+  separate C0/root-owned change.
+
+## 9. Remote UI implementation status (2026-12-09)
+
+- The optional, single-tenant Remote UI is now an HTML page layer in
+  `services/control-plane/control_plane/web.py` with one inline stylesheet and
+  escaped fragments in `services/control-plane/control_plane/web_assets.py`:
+  `GET /ui/login` (landing), `GET /ui/login/start` (OAuth state redirect),
+  `GET /ui/callback` (success redirect or fixed HTML error page),
+  `GET /ui/` (dashboard), `GET /ui/config`, `GET /ui/evidence`,
+  `POST /ui/logout`, and `GET /ui/assets/app.css`.
+- Dashboard/config/evidence render only read-only HTML: tenant, repository,
+  operator, reviewer/grant/verification status, config rows, and evidence links
+  or an empty state. Status and evidence come from an injectable data provider
+  (sync or async callable; no database or network), with the existing
+  `config_reader`/`evidence_reader` still supported. Provider claims that
+  disagree with the single-tenant binding fail closed.
+- `create_app(..., ui=None)` registers those routes only when a `RemoteUI`
+  instance or router factory is supplied. A deployment can instead set
+  `CHANGE_HARNESS_REMOTE_UI` (or `CONTROL_PLANE_REMOTE_UI`) to a true value and
+  let `create_app()`/`ch server` build the UI from the existing OAuth/tenant
+  environment; an absent or false flag leaves only `GET /healthz` and the three
+  webhook routes. `build_remote_ui()` installs no exchange, so the callback
+  fails closed until a deployment supplies one.
+- The callback validates the single-use OAuth state plus a `__Host-` state
+  cookie, calls an injected exchange function (no real network), binds the
+  session to the configured `TenantBinding`, and audits a successful login
+  through the existing hash-chained `AuditLog`. Sessions reuse the existing HMAC
+  `SessionSigner`; the `__Host-ch_session` cookie is `Secure`, `HttpOnly`,
+  `SameSite=Lax`, `Path=/`. Logout requires a session-derived CSRF token from
+  the header, JSON body, or HTML form.
+- Hardening status (2026-12-09): `POST /ui/logout` and `POST /ui/logout/all`
+  require an allowed `Origin` (or `Referer`) in addition to the CSRF token;
+  a missing or cross-site value returns a fixed `origin_rejected` page. The
+  configured OAuth redirect origin and optional
+  `CHANGE_HARNESS_REMOTE_UI_TRUSTED_ORIGINS` entries are trusted for a
+  TLS-terminating ingress. UI responses add HSTS, COOP/CORP, a restrictive
+  Permissions-Policy, and a `default-src 'none'` CSP with no script/connect
+  sources. A successful callback issues a replacement session and revokes the
+  previous browser session, so a replayed pre-login cookie is rejected.
+  Sessions enforce idle and absolute expiry, tenant/operator/repository
+  binding, and server-side revocation; `revoke_all_sessions` persists a
+  tenant/operator-wide revocation (or bumps an in-process generation for the
+  stateless path). `control_plane.auth` defines `OAuthStateBackend` and
+  `SessionBackend` protocols (re-exported by `control_plane.store`) so a
+  shared store can replace SQLite without changing the auth/UI API; SQLite
+  remains the only implementation, and store/transport failures render fixed
+  errors without tokens, secrets, or paths.
+- Session, tenant, CSRF, and read-only checks still apply to every page.
+  Dynamic values are HTML-escaped; known OAuth/session secrets, session
+  tokens, authorization codes, and absolute filesystem paths are redacted or
+  omitted. Config keys that name secrets are not rendered.
+- Persistence status (2026-12-09): `control_plane.store.Store` is a
+  single-tenant, local SQLite schema-v2 store with tenant-scoped queries,
+  evidence metadata/digest indexing, a per-tenant hash-chained audit log,
+  retention pruning with a chain anchor, deterministic export, and hashed-only
+  optional OAuth/session state (schema-v1 session tables migrate in place).
+  `StoreViewProvider` exposes tenant/repository, latest-config,
+  evidence-metadata, and audit reads; `RemoteUI(store=...)`,
+  `build_remote_ui(store=...)`, and `create_app(..., store=...)` inject it.
+  `GET /ui/audit` renders the tenant-scoped audit chain. With a store,
+  dashboard/config/evidence/audit read only from it, show empty states, and
+  fail closed with a generic page on a store error; database paths and object
+  URIs are never rendered. Without a store the previous in-memory/empty UI
+  behavior is unchanged.
+- Live OAuth adapter status (2026-12-09): `control_plane.oauth` implements the
+  GitHub authorization-code exchange, user fetch, expected org/repo/operator
+  binding, and an injectable HTTP transport; `GitHubOAuth` can use the SQLite
+  `Store` for hashed single-use state and server-side session revocation. The
+  Remote UI now wires that adapter: `build_remote_ui()`/`create_app()` build
+  `GitHubOAuthAdapter` by default (using the supplied durable store and an
+  injectable transport, including the `exchange_transport`/`oauth_transport`
+  aliases), while an injected `exchange_code` preserves the previous path.
+  The callback binds the verified GitHub user to the single
+  tenant/repository/operator from the `TenantBinding`; transport failure,
+  timeout, state replay/expiry, and binding mismatch render fixed errors with
+  no token, secret, code, state, or path. Login state and sessions use the
+  attached SQLite store, sessions survive a reopen, and `POST /ui/logout`
+  revokes the session durably so the old cookie is rejected with `401` on the
+  next request. Tests inject a fake transport/store and open no socket. Still
+  not implemented or live: GitHub App install/bind routes, GitLab OAuth/PKCE,
+  a shared/HA session/state store implementation (protocols and SQLite only),
+  a Postgres backend, live-ingress/proxy origin and header validation, the
+  versioned `/v1` API, multi-node HA, production deployment, live OAuth
+  traffic, and the §6.3 acceptance gates. This status is local page-layer,
+  persistence, and adapter-wiring evidence only, not a claim that Remote UI
+  traffic or live OAuth is supported.

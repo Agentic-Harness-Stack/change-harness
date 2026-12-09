@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import importlib
 import importlib.util
 import json
 import os
@@ -12,18 +13,18 @@ import re
 import shutil
 import stat
 import sys
-import sysconfig
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
 
 from . import __version__
 from . import repo_root
+from . import resources
 from .audit import AuditError, error_document, explain_decision, observe_repo
 from .ledger import LocalLedger
 from .policy import PolicyError
@@ -57,7 +58,13 @@ def _live_trust_bindings(args: argparse.Namespace) -> tuple[dict | None, list[st
         if args.lightweight_policy is not None:
             return load_live_bindings_lightweight(args.lightweight_policy), []
         return load_live_bindings(args.gates, args.revocations), []
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, TypeError, AttributeError) as exc:
+        # A malformed lightweight policy fails closed in more ways than a
+        # missing file: `load_live_bindings_lightweight` raises TypeError for a
+        # non-int epoch and AttributeError when the JSON top level is not an
+        # object (`policy.get(...)`). Both are trust-anchor failures, so the
+        # report must carry them as a verification error rather than let the
+        # traceback escape before any report is written.
         return None, [f"live trust anchors unavailable: {exc}"]
 
 
@@ -102,34 +109,22 @@ VERIFY_PROFILE_EXAMPLE = (
 
 
 def _scripts_dir(name: str) -> Path:
-    """Locate ``scripts/`` in either the checkout or the installed layout.
+    """Locate ``scripts/`` in a checkout, an install, or a frozen bundle.
 
-    Kept in lock-step with ``onboard._scripts_dir``: the checkout keeps the
-    scripts at ``parents[2]/scripts``, an install ships them under
-    ``<sysconfig data>/share/change-harness/scripts`` (``[tool.setuptools.data-
-    files]``). ``parents[2]`` alone points at ``<prefix>/Lib`` once installed, so
-    the installed case is looked up explicitly. The error names every path that
-    was tried.
+    Kept in lock-step with ``onboard._scripts_dir``: all three layouts are
+    answered by :mod:`change_harness.resources`, so a packaged ``ch`` finds the
+    scripts it execs without a source checkout. ``CHANGE_HARNESS_SCRIPTS``
+    remains an explicit override for an embedding host. The error names every
+    path that was tried.
     """
-    tried: list[Path] = []
-    override = os.environ.get("CHANGE_HARNESS_SCRIPTS")
-    if override:
-        tried.append(Path(override))
-        if (Path(override) / f"{name}.py").is_file():
-            return Path(override)
-    checkout = Path(__file__).resolve().parents[2] / "scripts"
-    tried.append(checkout)
-    if (checkout / f"{name}.py").is_file():
-        return checkout
-    try:
-        data_prefix: Path | None = Path(sysconfig.get_path("data"))
-    except (KeyError, TypeError):
-        data_prefix = None
-    if data_prefix is not None:
-        installed = data_prefix / "share" / "change-harness" / "scripts"
-        tried.append(installed)
-        if (installed / f"{name}.py").is_file():
-            return installed
+    found, tried = resources.locate_dir(
+        "scripts",
+        module_file=__file__,
+        marker=f"{name}.py",
+        override=os.environ.get(resources.SCRIPTS_ENV),
+    )
+    if found is not None:
+        return found
     raise FileNotFoundError(
         f"cannot find {name}.py; run from a change-harness source checkout "
         "or set CHANGE_HARNESS_SCRIPTS; looked in "
@@ -538,6 +533,164 @@ def _run_ui(args: argparse.Namespace) -> int:
     except OSError as exc:
         print(f"ch ui: error: cannot start the local console: {exc}", file=sys.stderr)
         return 1
+
+
+def _server_unavailable() -> int:
+    """Report an absent optional server dependency without leaking paths."""
+    print(
+        "ch server: error: the control-plane server is not available; install "
+        'it with `pip install "change-harness-control-plane[server]"`',
+        file=sys.stderr,
+    )
+    return 2
+
+
+def _run_server_check() -> int:
+    """Validate the control-plane configuration without starting a server."""
+
+    try:
+        settings_module = importlib.import_module("control_plane.settings")
+    except ImportError:
+        return _server_unavailable()
+    settings_type = getattr(settings_module, "Settings", None)
+    if not callable(settings_type):
+        return _server_unavailable()
+    try:
+        config = settings_type.from_env()
+    except ValueError as exc:
+        print(
+            json.dumps(
+                {"ok": False, "check": "server", "error": str(exc)},
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 2
+    except Exception:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "check": "server",
+                    "error": "configuration is invalid",
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 2
+    providers = getattr(config, "enabled_providers", None)
+    enabled = list(providers()) if callable(providers) else []
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "check": "server",
+                "providers": enabled,
+                "check_name": getattr(config, "check_name", None),
+                "publish_enabled": bool(getattr(config, "publish_enabled", False)),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+_NATIVE_STORE_ENV = (
+    "CHANGE_HARNESS_STORE",
+    "CHANGE_HARNESS_STORE_PATH",
+    "CONTROL_PLANE_STORE",
+)
+
+
+def _apply_native_store_default(
+    environ: MutableMapping[str, str] | None = None,
+) -> str | None:
+    """Give a frozen bundle its per-user SQLite store when none is configured.
+
+    A pip install keeps today's explicit-only behavior; a native package must
+    not write beside the executable and should not require the operator to set
+    a path just to open the Remote UI. The directory is created lazily here,
+    only for the server path (never for ``--check``), and an explicit store
+    variable always wins.
+    """
+
+    env = os.environ if environ is None else environ
+    if not resources.is_frozen():
+        return None
+    if any((env.get(name) or "").strip() for name in _NATIVE_STORE_ENV):
+        return None
+    path = resources.default_store_path(env)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    env["CHANGE_HARNESS_STORE"] = str(path)
+    return str(path)
+
+
+def _run_server(args: argparse.Namespace) -> int:
+    """Start the optional control-plane app with uvicorn.
+
+    Both the application factory and uvicorn are imported here, not at module
+    load, so the ordinary CLI keeps working when the server extra is absent.
+    Nothing is read from the network and no settings or secrets are echoed.
+    """
+
+    if getattr(args, "check", False):
+        return _run_server_check()
+    _apply_native_store_default()
+    try:
+        app_module = importlib.import_module("control_plane.app")
+    except ImportError:
+        return _server_unavailable()
+    create_app = getattr(app_module, "create_app", None)
+    if not callable(create_app) or getattr(app_module, "FASTAPI_AVAILABLE", True) is False:
+        return _server_unavailable()
+    try:
+        app = create_app()
+    except ImportError:
+        return _server_unavailable()
+    except Exception as exc:  # noqa: BLE001 - report a bounded, non-secret error
+        unavailable = getattr(app_module, "FastAPIUnavailableError", None)
+        if isinstance(unavailable, type) and isinstance(exc, unavailable):
+            return _server_unavailable()
+        # The exception text can carry configuration values or a filesystem
+        # path, so only a fixed message is printed.
+        print(
+            "ch server: error: the control-plane application could not be "
+            "created; check its configuration and dependencies",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        uvicorn = importlib.import_module("uvicorn")
+    except ImportError:
+        return _server_unavailable()
+    run = getattr(uvicorn, "run", None)
+    if not callable(run):
+        return _server_unavailable()
+    try:
+        if args.reload:
+            # Reload needs an import string rather than an application object;
+            # uvicorn imports the factory in its own reloader subprocess.
+            run(
+                "control_plane.app:create_app",
+                factory=True,
+                host=args.host,
+                port=args.port,
+                reload=True,
+            )
+        else:
+            run(app, host=args.host, port=args.port, reload=False)
+    except OSError:
+        print(
+            "ch server: error: the control-plane server could not start",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 def _run_protection(args: argparse.Namespace) -> int:
@@ -1251,7 +1404,11 @@ def _root_approval_inputs(
                 args.lightweight_policy.read_text(encoding="utf-8-sig")
             )
             vote_epoch = policy_object.get("epoch")
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError, AttributeError):
+            # A malformed policy (non-object top level, or a value type that
+            # makes `.get` fail) must degrade to "no epoch" here, not crash
+            # the whole command. `_live_trust_bindings` already reports the
+            # binding failure; this only decides the root-approval epoch hint.
             vote_epoch = None
     else:
         vote_epoch = _gates_lock_value(args.gates, "epoch")
@@ -2050,6 +2207,37 @@ def _add_ui_parser(sub: argparse._SubParsersAction) -> None:
     )
 
 
+def _add_server_parser(sub: argparse._SubParsersAction) -> None:
+    server = sub.add_parser(
+        "server",
+        help=(
+            "start the optional control-plane server; requires the server "
+            "extra and reads its settings from the environment"
+        ),
+    )
+    server.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="interface to bind (default: 127.0.0.1, loopback only)",
+    )
+    server.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="port to bind (default: 8765)",
+    )
+    server.add_argument(
+        "--check",
+        action="store_true",
+        help="validate the environment configuration and exit without starting the server",
+    )
+    server.add_argument(
+        "--reload",
+        action="store_true",
+        help="restart on source changes for development; never use in production",
+    )
+
+
 def _add_root_store_arguments(parser: argparse.ArgumentParser) -> None:
     """Flags shared by the local-custody commands (keygen and sign-doc)."""
 
@@ -2286,6 +2474,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_reviewer_parser(sub)
     _add_onboard_parser(sub)
     _add_ui_parser(sub)
+    _add_server_parser(sub)
     _add_protection_parser(sub)
     _add_adopt_parser(sub)
     _add_r3_parser(sub)
@@ -3309,6 +3498,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "ui":
         return _run_ui(args)
+
+    if args.command == "server":
+        return _run_server(args)
 
     if args.command == "protection":
         return _run_protection(args)
