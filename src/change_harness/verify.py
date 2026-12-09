@@ -12,6 +12,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from .canonical import canonical_bytes as canonical_bytes
+from .canonical import digest
+
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
 
@@ -50,19 +53,6 @@ def _resolve_for_barriers(path: str) -> str:
     if not cleaned:
         return cleaned
     return posixpath.normpath(cleaned)
-
-
-def canonical_bytes(value: Any) -> bytes:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
-
-
-def digest(value: Any) -> str:
-    return "sha256:" + hashlib.sha256(canonical_bytes(value)).hexdigest()
 
 
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})

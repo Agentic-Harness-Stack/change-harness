@@ -41,6 +41,7 @@ GATE_SCRIPT_FILES = (
     # (C0) instead of silently altering the judge.
     "src/change_harness/__init__.py",
     "src/change_harness/admission_cli.py",
+    "src/change_harness/canonical.py",
     "src/change_harness/report.py",
     "src/change_harness/verification_report.py",
     # ADR 0028: decides whether a root may be installed without a root's
@@ -265,10 +266,12 @@ GATE_UNPINNED_DEV = (
     "tools/build_action_bundle.py",
     "tools/ctrf_report.py",
     "tools/evidence_statement.py",
+    "tools/gitlab_sandbox.py",
     "tools/gh_aw/attest.py",
     "tools/gh_aw/check_workflow.py",
     "tools/merge_pr.py",
     "tools/oss_landscape.py",
+    "tools/pptforge_kit.py",
     "tools/pptforge_pilot.py",
     "tools/preflight.py",
     "tools/public_action.py",
