@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted as the target layout; implementation is phased. See also [ADR 0038](0038-control-plane-boundary.md) and
+Accepted as the target layout; implementation is phased. **ADR 0040 (2026-12-09):** the current flat tree is authoritative; no directory moves; this remains a target sketch. See also [ADR 0038](0038-control-plane-boundary.md) and
 [docs/design/directory-structure.md](../design/directory-structure.md) for the
 staged control-plane boundary and migration. The module/test mapping is in
 [ADR 0039](0039-source-and-test-layout.md) and

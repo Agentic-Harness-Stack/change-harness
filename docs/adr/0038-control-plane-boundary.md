@@ -1,6 +1,6 @@
 # ADR 0038: The control plane is an optional service boundary, not a gate dependency
 
-- Status: Proposed, 2026-12-09.
+- Status: Experimental (owner direction), 2026-12-09; code exists but is not shipped; corrected to the actual 18-file/auth/tenant scope.
 - Related: ADR 0001 (target layout), ADR 0036 (minimal C0), ADR 0037
   (no-root reference bootstrap), `docs/design/directory-structure.md`,
   `docs/design/host-adapters.md`, #672.

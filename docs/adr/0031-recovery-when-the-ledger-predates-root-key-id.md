@@ -1,6 +1,6 @@
 # ADR 0031: Recovery when the ledger predates `root_key_id`
 
-Status: Proposed
+Status: Deferred by ADR 0040 (2026-12-09); amended by ADR 0033; rescue chain not accepted.
 Date: 2026-12-06
 
 ## Context

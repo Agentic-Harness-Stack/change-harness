@@ -1,6 +1,6 @@
 # ADR 0039: Break the verification cycle before any package move
 
-- Status: Proposed, 2026-12-09.
+- Status: Proposed, 2026-12-09; only Slice 0 is normative (ADR 0040 Q3); the 56-module map is a candidate.
 - Related: ADR 0001 (target sketch), ADR 0036 (minimal C0), ADR 0037
   (no-root bootstrap), ADR 0038 (control-plane boundary),
   `docs/design/source-layout.md`, `docs/design/directory-structure.md`.

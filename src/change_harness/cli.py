@@ -1684,6 +1684,157 @@ def _add_doctor_parser(sub: argparse._SubParsersAction) -> None:
     doctor.add_argument("--json", action="store_true")
 
 
+def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
+    reviewer = sub.add_parser(
+        "reviewer",
+        help="onboard and inspect the three reviewer seats (no network, no secrets)",
+    )
+    commands = reviewer.add_subparsers(dest="reviewer_command", required=True)
+
+    add_parser = commands.add_parser(
+        "add",
+        help=(
+            "add one reviewer public key and roster entry; a partial roster is "
+            "allowed and status enforces all three seats"
+        ),
+    )
+    add_parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="repository root holding root/seat-roster.json (default: the cwd)",
+    )
+    add_parser.add_argument("--agent", required=True, help="reviewer agent name")
+    add_parser.add_argument(
+        "--seat",
+        required=True,
+        choices=("primary_reviewer", "adversarial_reviewer", "contracts_reviewer"),
+    )
+    add_parser.add_argument("--principal", required=True)
+    add_parser.add_argument("--vendor", required=True)
+    add_parser.add_argument("--model-family", required=True)
+    add_parser.add_argument("--framework", required=True)
+    add_parser.add_argument("--context", required=True)
+    source = add_parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
+        "--public-key",
+        type=Path,
+        help="existing public key to import (never a private key)",
+    )
+    source.add_argument(
+        "--generate-key",
+        type=Path,
+        metavar="PREFIX",
+        help=(
+            "generate a cosign key pair at PREFIX outside the repository; only "
+            "PREFIX.pub is copied into the keys directory"
+        ),
+    )
+    add_parser.add_argument(
+        "--keys-dir",
+        type=Path,
+        default=None,
+        help="public-key directory (default: <root>/root/reviewer-pubkeys)",
+    )
+    add_parser.add_argument("--cosign", default="cosign", help="cosign executable")
+    add_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="replace an existing agent entry or public key",
+    )
+    add_parser.add_argument(
+        "--write-registry",
+        action="store_true",
+        help="write the unsigned registry candidate when all three seats are valid",
+    )
+    add_parser.add_argument("--json", action="store_true", help="print JSON (default)")
+
+    status_parser = commands.add_parser(
+        "status",
+        help="show the three seats, key ids, independence, and candidate readiness",
+    )
+    status_parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="repository root holding root/seat-roster.json (default: the cwd)",
+    )
+    status_parser.add_argument(
+        "--keys-dir",
+        type=Path,
+        default=None,
+        help="public-key directory (default: <root>/root/reviewer-pubkeys)",
+    )
+    status_parser.add_argument("--json", action="store_true")
+    status_parser.add_argument(
+        "--write-registry",
+        action="store_true",
+        help=(
+            "write root/seat-registry.json as an unsigned candidate; refuses to "
+            "overwrite a root-signed registry"
+        ),
+    )
+    status_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="with --write-registry, replace a differing unsigned candidate",
+    )
+
+
+def _run_reviewer(args: argparse.Namespace) -> int:
+    from . import reviewer_onboarding
+
+    if args.reviewer_command == "add":
+        try:
+            document = reviewer_onboarding.add_reviewer(
+                args.root,
+                agent=args.agent,
+                seat=args.seat,
+                principal=args.principal,
+                vendor=args.vendor,
+                model_family=args.model_family,
+                framework=args.framework,
+                context=args.context,
+                public_key=args.public_key,
+                generate_key=args.generate_key,
+                keys_dir=args.keys_dir,
+                cosign=args.cosign,
+                force=args.force,
+                write_registry=args.write_registry,
+            )
+        except reviewer_onboarding.ReviewerOnboardingError as exc:
+            print(
+                json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True),
+                file=sys.stderr,
+            )
+            return exc.exit_code
+        print(json.dumps(document, indent=2, sort_keys=True))
+        return int(document.get("exit_code", 0))
+
+    if args.reviewer_command == "status":
+        try:
+            document = reviewer_onboarding.reviewer_status(
+                args.root,
+                keys_dir=args.keys_dir,
+                write_registry=args.write_registry,
+                force=args.force,
+            )
+        except reviewer_onboarding.ReviewerOnboardingError as exc:
+            print(
+                json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True),
+                file=sys.stderr,
+            )
+            return exc.exit_code
+        if args.json:
+            print(json.dumps(document, indent=2, sort_keys=True))
+        else:
+            print(reviewer_onboarding.render_status(document))
+        return int(document["exit_code"])
+
+    print(f"unknown reviewer command: {args.reviewer_command}", file=sys.stderr)
+    return 2
+
+
 def _add_onboard_parser(sub: argparse._SubParsersAction) -> None:
     # Steps 2-4 of the new-adopter path in one staged, re-entrant command. It
     # plans by default, like ``plan``/``apply``: nothing is written without
@@ -2132,6 +2283,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_bootstrap_parser(sub)
     _add_settings_parsers(sub)
     _add_doctor_parser(sub)
+    _add_reviewer_parser(sub)
     _add_onboard_parser(sub)
     _add_ui_parser(sub)
     _add_protection_parser(sub)
@@ -3148,6 +3300,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "doctor":
         return _run_doctor(args)
+
+    if args.command == "reviewer":
+        return _run_reviewer(args)
 
     if args.command == "onboard":
         return _run_onboard(args)

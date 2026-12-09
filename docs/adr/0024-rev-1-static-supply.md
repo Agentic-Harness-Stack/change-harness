@@ -1,6 +1,6 @@
 # ADR 0024-rev-1 — `static` is not "already produced by the same job"; the verdict never ran it
 
-- Status: Accepted (as a revision of an Accepted ADR 0024), 2026-12-04 — partially implemented; see "Verification against 413b09e" at the end for what shipped and what did not
+- Status: Accepted (as a revision of an Accepted ADR 0024), 2026-12-04 — partially implemented; **ADR 0040 (2026-12-09):** amendment of 0024; alias/renumber to 0026; D8.3/D8.4 open. see "Verification against 413b09e" at the end for what shipped and what did not
 - Amends: ADR 0024
 - Date: 2026-12-04 (04:37 first draft; 04:56 adds D8.6 R0 exception + ruleset evidence + line-number corrections; re-verified against `413b09e` after #556/#557/#558 landed)
 - Supersedes: none — this file **amends** `0024-verdict-phase-supply-is-explicit.md` in place per D8; ADR 0024 is not withdrawn.
