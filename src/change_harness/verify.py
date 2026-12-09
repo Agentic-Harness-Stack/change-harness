@@ -12,7 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from .canonical import canonical_bytes, digest
+from .canonical import canonical_bytes as canonical_bytes
+from .canonical import digest
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _QUORUM_RISKS = frozenset({"R1", "R2", "R3"})
