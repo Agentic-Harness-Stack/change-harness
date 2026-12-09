@@ -17,5 +17,5 @@ paths = [
   '''tests/test_trust_policy_pin\.py''',
   '''tests/test_reviewer_onboarding\.py''',
   '''tests/test_check_admission_inputs\.py''',
-  '''tests/__pycache__/.*''',
+  '''tests/.*__pycache__/.*''',
 ]

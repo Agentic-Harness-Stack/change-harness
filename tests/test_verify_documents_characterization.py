@@ -12,7 +12,7 @@ built in memory, the C0 path is exercised through its injected ports (no
 filesystem tree, no cosign, no network), and the only filesystem writes are
 inside ``tempfile.TemporaryDirectory`` for the live-anchor fail-closed cases.
 There are no test-to-test imports and no dependency on ``helpers.py``, so the
-zero-tolerance ratchet in tests/test_helpers_contract.py stays satisfied.
+zero-tolerance ratchet in tests/contract/test_helpers_contract.py stays satisfied.
 """
 
 from __future__ import annotations

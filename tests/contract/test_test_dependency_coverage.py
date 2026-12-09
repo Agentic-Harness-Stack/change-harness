@@ -16,11 +16,14 @@ from __future__ import annotations
 
 import re
 import unittest
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
-PYPROJECT = REPO / "pyproject.toml"
-TESTS = REPO / "tests"
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import REPO_ROOT, TESTS_ROOT
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import REPO_ROOT, TESTS_ROOT
+
+PYPROJECT = REPO_ROOT / "pyproject.toml"
+TESTS = TESTS_ROOT
 
 
 def _test_extra() -> str:
@@ -38,7 +41,7 @@ def _test_extra() -> str:
 class TestDependencyCoverageTests(unittest.TestCase):
     def test_yaml_is_declared_because_tests_skip_without_it(self) -> None:
         gated = []
-        for path in TESTS.glob("test_*.py"):
+        for path in TESTS.rglob("test_*.py"):
             source = path.read_text(encoding="utf-8")
             if re.search(r"^\s*if yaml is None:", source, re.M):
                 gated.append(path.name)
@@ -58,7 +61,7 @@ class TestDependencyCoverageTests(unittest.TestCase):
         """Each `skipTest` naming an import must have that import in the extra."""
         mapping = {"PyYAML is not installed": "PyYAML", "PyNaCl": "PyNaCl"}
         extra = _test_extra()
-        for path in TESTS.glob("test_*.py"):
+        for path in TESTS.rglob("test_*.py"):
             source = path.read_text(encoding="utf-8")
             for marker, package in mapping.items():
                 if marker in source and package not in extra:

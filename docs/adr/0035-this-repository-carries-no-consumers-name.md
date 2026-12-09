@@ -95,8 +95,8 @@ The line is not "no numbers in names", it is **whether the token resolves to
 something inside this repository**.
 
 This ADR therefore also renames the six test modules that used a tracker id or a
-round number as their topic, and adds `tests/test_test_names_are_readable.py` to
-keep them from returning.
+round number as their topic, and adds `tests/contract/test_test_names_are_readable.py`
+to keep them from returning.
 
 ## What this ADR does not decide
 

@@ -28,10 +28,13 @@ name.
 import re
 import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-TESTS = ROOT / "tests"
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import TESTS_ROOT
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import TESTS_ROOT
+
+TESTS = TESTS_ROOT
 
 #: Names a reader can resolve inside this repository. ``r1`` and ``r3`` are
 #: behaviour grades; everything else in the protected set is ordinary English.
@@ -87,7 +90,7 @@ def name_offence(filename: str) -> str | None:
 class TestTestNamesAreReadable(unittest.TestCase):
     def test_no_test_module_names_a_tracker_item_or_a_round(self) -> None:
         offences = []
-        for path in sorted(TESTS.glob("test_*.py")):
+        for path in sorted(TESTS.rglob("test_*.py")):
             reason = name_offence(path.name)
             if reason:
                 offences.append(reason)

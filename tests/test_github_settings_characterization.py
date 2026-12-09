@@ -15,9 +15,9 @@ Two layers are characterized:
 
 All tests use a local in-memory transport: no network, no writes, and no
 test-to-test imports (the suite's zero-tolerance ratchet in
-tests/test_helpers_contract.py forbids importing another test module; shared
-evidence fixtures live in helpers.py, but the settings transport is specific
-to this module and stays here).
+tests/contract/test_helpers_contract.py forbids importing another test module;
+shared evidence fixtures live in helpers.py, but the settings transport is
+specific to this module and stays here).
 """
 
 from __future__ import annotations
