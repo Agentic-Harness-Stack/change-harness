@@ -1,7 +1,8 @@
 # Directory structure and migration plan
 
 Status: **Proposed** (expert-reviewed; revised after the control-plane skeleton
-landed; no directory moves are authorized by this document). The current tree
+landed; no directory moves are authorized by this document). Final-state target: ADR 0041-0044 (separate hosted service,
+Managed App, Remote UI); this document remains the v0.1 current layout, no moves. The current tree
 and [repository-layout.md](repository-layout.md) remain authoritative until
 this plan is accepted and its phases land. The control-plane boundary is
 recorded in [ADR 0038](../adr/0038-control-plane-boundary.md).

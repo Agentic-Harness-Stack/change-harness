@@ -2,7 +2,10 @@
 
 ## Status
 
-Design proposal. GitHub.com path first. This document complements
+Design proposal. GitHub.com path first. **Scope:** v0.1 current state is ADR 0040;
+the final-state target is ADR 0041-0044. A same-user managed keychain is a local
+convenience, not a production boundary; final production roots use high-assurance
+offline/HSM custody (ADR 0006/0042/0044). This document complements
 [ADR 0005](../adr/0005-human-minimal-operating-policy.md) (human-minimal
 operating policy) and [ADR 0007](../adr/0007-root-is-per-deployment.md) (root
 per deployment). It does not change the admission trust model; it defines the
