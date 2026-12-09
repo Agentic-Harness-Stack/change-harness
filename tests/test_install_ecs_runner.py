@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "install_ecs_runner.py"
 UNIT_TEMPLATE = REPO_ROOT / "deploy" / "systemd" / "github-actions-runner.service"
 TOKEN_ENV = "RUNNER_REGISTRATION_TOKEN"
+SHA256 = "a" * 64
 
 
 def load_module():
@@ -58,6 +59,8 @@ class InstallEcsRunnerTests(unittest.TestCase):
         self.module = load_module()
 
     def config(self, *argv: str):
+        if "--runner-sha256" not in argv:
+            argv = (*argv, "--runner-sha256", SHA256)
         args = self.module.parse_args(["--repo", "owner/repo", *argv])
         return self.module.build_config(args)
 
@@ -127,6 +130,22 @@ class InstallEcsRunnerTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.module.validate_sha256(value)
 
+    def test_runner_sha256_is_required(self) -> None:
+        with self.assertRaises(ValueError):
+            self.module.build_config(
+                self.module.parse_args(["--repo", "owner/repo"])
+            )
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = self.module.main(
+                ["--dry-run", "--repo", "owner/repo"], environ={}
+            )
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "--runner-sha256", json.loads(stderr.getvalue())["error"]
+        )
+
     def test_rejects_privileged_token_env_names(self) -> None:
         for value in (
             "CHANGE_HARNESS_PERMIT_KEY",
@@ -145,13 +164,17 @@ class InstallEcsRunnerTests(unittest.TestCase):
         with mock.patch.object(self.module.subprocess, "run") as run, mock.patch.object(
             self.module.urllib.request, "urlopen"
         ) as urlopen, contextlib.redirect_stdout(stdout):
-            code = self.module.main(["--dry-run", "--repo", "owner/repo"], environ={})
+            code = self.module.main(
+                ["--dry-run", "--repo", "owner/repo", "--runner-sha256", SHA256],
+                environ={},
+            )
         self.assertEqual(code, 0)
         run.assert_not_called()
         urlopen.assert_not_called()
         plan = json.loads(stdout.getvalue())
         self.assertTrue(plan["ok"])
         self.assertTrue(plan["dry_run"])
+        self.assertEqual(plan["runner_sha256"], SHA256)
         self.assertFalse(plan["token_present"])
         self.assertEqual(
             plan["labels"], ["self-hosted", "linux", "x64", "doc-harness", "heavy"]
@@ -167,7 +190,10 @@ class InstallEcsRunnerTests(unittest.TestCase):
         stdout = io.StringIO()
         environ = {TOKEN_ENV: "ghs_super_secret_registration_token"}
         with contextlib.redirect_stdout(stdout):
-            code = self.module.main(["--dry-run", "--repo", "owner/repo"], environ=environ)
+            code = self.module.main(
+                ["--dry-run", "--repo", "owner/repo", "--runner-sha256", SHA256],
+                environ=environ,
+            )
         self.assertEqual(code, 0)
         output = stdout.getvalue()
         self.assertNotIn("ghs_super_secret_registration_token", output)
@@ -177,9 +203,17 @@ class InstallEcsRunnerTests(unittest.TestCase):
         stdout, stderr = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             code = self.module.main(
-                ["--dry-run", "--repo", "owner/repo", "--labels", "verify,heavy"],
-                environ={},
-            )
+                    [
+                        "--dry-run",
+                        "--repo",
+                        "owner/repo",
+                        "--runner-sha256",
+                        SHA256,
+                        "--labels",
+                        "verify,heavy",
+                    ],
+                    environ={},
+                )
         self.assertNotEqual(code, 0)
         self.assertFalse(json.loads(stderr.getvalue())["ok"])
 
@@ -188,7 +222,10 @@ class InstallEcsRunnerTests(unittest.TestCase):
         with mock.patch.object(self.module.subprocess, "run") as run, contextlib.redirect_stderr(
             stderr
         ):
-            code = self.module.main(["--repo", "owner/repo"], environ={})
+            code = self.module.main(
+                ["--repo", "owner/repo", "--runner-sha256", SHA256],
+                environ={},
+            )
         self.assertEqual(code, 1)
         run.assert_not_called()
         error = json.loads(stderr.getvalue())
@@ -234,6 +271,8 @@ class InstallEcsRunnerTests(unittest.TestCase):
     def test_install_writes_unit_and_script_without_token(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            archive = root / "runner.tar.gz"
+            archive.write_bytes(b"runner-archive")
             config = dataclasses.replace(
                 self.config(),
                 runner_dir=str(root / "runner"),
@@ -241,8 +280,11 @@ class InstallEcsRunnerTests(unittest.TestCase):
                 unit_path=str(root / "github-actions-runner.service"),
                 config_script_path=str(root / "runner" / "config-runner.sh"),
                 unit_template=str(UNIT_TEMPLATE),
+                runner_sha256=self.module.hashlib.sha256(
+                    archive.read_bytes()
+                ).hexdigest(),
             )
-            run, fetch = Recorder(), FetchRecorder(root / "runner.tar.gz")
+            run, fetch = Recorder(), FetchRecorder(archive)
             summary = self.module.install(
                 config, "ghs_install_token", run=run, fetch=fetch, euid=0
             )
