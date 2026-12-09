@@ -1,6 +1,6 @@
 # ADR 0024 — A phase the gate cannot run must be declared externally satisfied; the verdict never executes it
 
-- Status: Accepted (2026-12-04, after #556 landed at `fcd75c3`; re-verified against `main` at `413b09e`)
+- Status: Accepted (2026-12-04, after #556 landed at `fcd75c3`; re-verified against `main` at `413b09e`); **ADR 0040 (2026-12-09):** 0024-rev-1 is its amendment; alias/renumber to 0026.
 - Amended by: ADR 0024-rev-1
 - Date: 2026-12-04
 - Supersedes: none

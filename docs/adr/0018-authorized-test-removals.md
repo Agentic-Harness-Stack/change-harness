@@ -1,6 +1,6 @@
 # ADR 0018: A test removal is a C0 decision with evidence, not a silent gate failure
 
-- **Status:** Proposed, 2026-11-30.
+- **Status:** Deferred by ADR 0040 (2026-12-09); no authorized_removed_ids implementation.
 - **Classification of this change:** R0 (`docs/**`, `**/*.md`). This ADR changes no
   file under `src/`, `scripts/`, `policies/`, or `root/`. The mechanism it
   specifies is implemented by later PRs, each of which reclassifies as C0/R1 per

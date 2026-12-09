@@ -1,6 +1,6 @@
 # ADR 0029: Installing the first usable root on a deployment that never held one
 
-Status: Proposed
+Status: Deferred/Experimental by ADR 0040 (2026-12-09); code is not a v0.1 authority claim; quarantine/delete pending.
 Date: 2026-12-06
 Amends: ADR 0028 (`docs/adr/0028-root-recovery.md`), not supersedes it
 Baseline: `dae8ee5` (`change-harness` origin/main, synced 2026-12-06 02:2x +0800; `git rev-list --count main..origin/main` = 0)
