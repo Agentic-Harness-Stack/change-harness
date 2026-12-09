@@ -108,6 +108,8 @@ the only `workflow_run` workflow and is triggered by a completed
 | `change-harness-merge-group.yml` | `merge_group` | `exact-tree` (when configured) | Read-only candidate-tree check: rebuilt merge tree must equal `head_sha^{tree}` |
 | `scorecard.yml` | `schedule`, `push(main)`, `workflow_dispatch` | No | Weekly private-repo Scorecard SARIF artifact; `publish_results: false` |
 | `upstream-watch.yml` | `schedule`, `workflow_dispatch` | No | Weekly pinned-upstream release/advisory report; no writes |
+| `container-smoke.yml` | `pull_request`, `push(main)` | No | Builds the one-product image, runs CLI/server smoke, and checks non-root/no-secret image contract |
+| `release.yml` | `push(tags v*)` | No | Builds and publishes the one-product release artifacts from a tag |
 
 The `main protection` ruleset additionally requires linear history and strict
 up-to-date branches; `ledger protection` guards the ledger branch. Adding a

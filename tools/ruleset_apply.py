@@ -11,8 +11,13 @@ change. It has three modes:
 - ``--package`` exports a deterministic review package: the current and desired
   digests, the diff, the audit, the would-be update request, and a rollback
   plan. It contains no paths, timestamps, environment values, or secrets.
-- ``--apply`` is refused offline. A real adapter must be injected
-  programmatically; the CLI never calls GitHub itself.
+- ``--apply`` builds a request only after the same check passes and requires
+  ``--github-repo``, ``--ruleset-id``, ``--token-env``, and ``--confirm``. It
+  then sends the request through ``GitHubRulesetAdapter`` from
+  ``tools/github_ruleset_adapter.py``. The token is read only from the named
+  environment variable, never printed, and never placed in a URL. A caller can
+  still inject an adapter programmatically with ``main(..., adapter=...)``;
+  ``apply_ruleset()`` itself never creates an adapter or reads a token.
 
 ``build_apply_request(current, desired, confirm=True)`` returns the
 deterministic GitHub ruleset update body (``name``, ``target``,
@@ -31,6 +36,14 @@ Examples::
         --current /tmp/main-protection.json \
         --desired /tmp/main-protection-plan.json \
         --package /tmp/review-package.json
+
+    python3 tools/ruleset_apply.py \
+        --current /tmp/main-protection.json \
+        --desired /tmp/main-protection-plan.json \
+        --apply --confirm \
+        --github-repo owner/repo \
+        --ruleset-id 27826412 \
+        --token-env GH_RULESET_TOKEN
 """
 
 from __future__ import annotations
@@ -39,6 +52,7 @@ import argparse
 import copy
 import importlib.util
 import json
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
@@ -114,6 +128,14 @@ def _plan_module() -> ModuleType:
 @lru_cache(maxsize=1)
 def _diff_module() -> ModuleType:
     return _load_sibling("change_harness_ruleset_diff_for_apply", "ruleset_diff.py")
+
+
+@lru_cache(maxsize=1)
+def _adapter_module() -> ModuleType:
+    return _load_sibling(
+        "change_harness_github_ruleset_adapter_for_apply",
+        "github_ruleset_adapter.py",
+    )
 
 
 def _is_plan_spec(document: Mapping[str, Any]) -> bool:
@@ -652,11 +674,12 @@ def apply_ruleset(
     request: Mapping[str, Any],
     adapter: Any = None,
 ) -> dict[str, Any]:
-    """Apply a reviewed request through an injected adapter.
+    """Apply a reviewed request through an explicitly injected adapter.
 
     No adapter means no write: the function refuses with
-    ``OFFLINE_ADAPTER_REQUIRED``. The module itself imports no HTTP client and
-    makes no network call; a caller that wants a live update must pass an
+    ``OFFLINE_ADAPTER_REQUIRED``. It never creates an adapter, reads a token,
+    or reads the environment; a caller that wants a live update must pass
+    ``GitHubRulesetAdapter`` from ``tools/github_ruleset_adapter.py`` or any
     object with ``apply(request)`` or ``update_ruleset(request)``.
     """
 
@@ -754,9 +777,53 @@ def _emit(document: Mapping[str, Any], path: str | None) -> None:
         ) from None
 
 
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            "must be a positive integer"
+        ) from None
+    if number <= 0:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return number
+
+
+def _missing_apply_options(args: argparse.Namespace) -> list[str]:
+    missing: list[str] = []
+    if not args.github_repo:
+        missing.append("--github-repo")
+    if args.ruleset_id is None:
+        missing.append("--ruleset-id")
+    if not args.token_env:
+        missing.append("--token-env")
+    if not args.confirm:
+        missing.append("--confirm")
+    return missing
+
+
+def _live_ruleset_adapter(
+    args: argparse.Namespace,
+    token: str,
+    transport: Any,
+) -> Any:
+    adapter_module = _adapter_module()
+    try:
+        return adapter_module.GitHubRulesetAdapter(
+            transport=transport,
+            repo=args.github_repo,
+            ruleset_id=args.ruleset_id,
+            token_provider=lambda: token,
+        )
+    except adapter_module.GitHubRulesetAdapterError as exc:
+        raise ApplyError(str(exc), exc.code) from None
+
+
 def main(
     argv: Sequence[str] | None = None,
     adapter: Any = None,
+    transport: Any = None,
+    environ: Mapping[str, str] | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--current", type=Path, help="exported current ruleset")
@@ -784,9 +851,22 @@ def main(
     parser.add_argument(
         "--apply",
         action="store_true",
-        help="apply through an injected adapter; refused in offline CLI mode",
+        help="apply through GitHubRulesetAdapter after every apply flag is set",
     )
     parser.add_argument("--confirm", action="store_true")
+    parser.add_argument(
+        "--github-repo",
+        help="GitHub repository slug owner/name for a live ruleset update",
+    )
+    parser.add_argument(
+        "--ruleset-id",
+        type=_positive_int,
+        help="positive GitHub repository ruleset id for a live update",
+    )
+    parser.add_argument(
+        "--token-env",
+        help="environment variable holding the GitHub administration token",
+    )
     parser.add_argument(
         "--expected-app",
         help="pin the adjudicator App binding as NAME/ID or a positive id",
@@ -795,12 +875,15 @@ def main(
     args = parser.parse_args(argv)
 
     if args.apply and adapter is None:
-        sys.stderr.write(
-            "ruleset apply: REFUSED (OFFLINE_ADAPTER_REQUIRED): offline mode "
-            "has no apply adapter; inject a real adapter and pass "
-            "confirm=True. No GitHub API call was made.\n"
-        )
-        return 2
+        missing = _missing_apply_options(args)
+        if missing:
+            sys.stderr.write(
+                "ruleset apply: REFUSED (OFFLINE_ADAPTER_REQUIRED): --apply "
+                "requires --github-repo, --ruleset-id, --token-env, and "
+                f"--confirm (missing: {', '.join(missing)}); no adapter was "
+                "injected. No GitHub API call was made.\n"
+            )
+            return 2
     if args.current is None or args.desired is None:
         parser.error("--current and --desired are required")
 
@@ -823,6 +906,23 @@ def main(
         return 1
 
     if args.apply:
+        if adapter is None:
+            env = os.environ if environ is None else environ
+            token = env.get(args.token_env) if args.token_env else None
+            if not isinstance(token, str) or not token.strip():
+                sys.stderr.write(
+                    "ruleset apply: REFUSED (MISSING_TOKEN): environment "
+                    f"variable {args.token_env} is unset or empty. "
+                    "No GitHub API call was made.\n"
+                )
+                return 2
+            try:
+                adapter = _live_ruleset_adapter(args, token.strip(), transport)
+            except ApplyError as exc:
+                sys.stderr.write(
+                    f"ruleset apply: REFUSED ({exc.code}): {exc}\n"
+                )
+                return 2
         try:
             request = build_apply_request(
                 current, desired, confirm=args.confirm, expected_app=expected_app
@@ -836,6 +936,12 @@ def main(
                 "CONFIRMATION_REQUIRED",
                 "OFFLINE_ADAPTER_REQUIRED",
             } else 1
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            if not isinstance(code, str):
+                raise
+            sys.stderr.write(f"ruleset apply: FAILED ({code}): {exc}\n")
+            return 1
         _emit(result, "-")
         return 0
 

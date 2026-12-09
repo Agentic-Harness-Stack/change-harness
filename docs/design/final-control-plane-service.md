@@ -12,8 +12,12 @@ read-only `StoreViewProvider`; schema v1 session tables migrate in place.
 `control_plane.oauth` now provides the live authorization-code adapter with an
 injectable HTTP transport (state plus PKCE, code exchange, user fetch,
 org/repo/operator binding), and `control_plane.auth`/`Store` provide durable
-single-use OAuth state and server-side session revocation. This layer is not
-wired into the app or Remote UI and uses no live credentials, so the production
+single-use OAuth state and server-side session revocation. The optional Remote
+UI builds that adapter by default through `build_remote_ui()`/`create_app()`
+(using a durable store when supplied), binds the GitHub user to the single
+tenant/repository/operator, and revokes the durable session on logout; an
+injected exchange hook remains available for the previous network-free path.
+No live credentials or sockets are used by the tests. The production
 service, versioned API, deployment, live OAuth traffic, HA, and acceptance gates
 remain unimplemented. The
 production service is a separate package/runtime target in this repository
@@ -758,6 +762,23 @@ decide policy, merge, hold private keys, or perform network I/O.
   the epoch floor, be unexpired and unrevoked, and agree with the event
   repository/tenant. A pinned source additionally requires an exact expected
   epoch and a bounded policy expiry.
+- **Pin/rotation preparation (preview only):** `tools/trust_policy_pin.py`
+  builds a frozen `change-harness/trust-policy-pin/v0.1` record from a local
+  policy file. The pin carries the canonical policy digest (signature fields
+  removed, so it stays stable when a root signature is added), an optional raw
+  source digest, the pinned root public key/fingerprint, the expected epoch,
+  the repository/tenant scope, and a canonical digest over the pin itself.
+  `verify_pin` fails closed on a pin/policy or source digest mismatch, a
+  repository/tenant or root key/fingerprint mismatch, an epoch below the floor
+  or different from the pin, policy/key expiry, revocation, ambiguous active
+  keys, and private/secret/path values; a root key embedded in the policy is
+  accepted only when it matches the pin. The tool never signs, writes a file,
+  or calls the network. Its structural mode binds a policy by digest for
+  rotation review; `require_signature=True` delegates root-signature and
+  active-key verification to `change_harness.trust_policy`. Recording the pin
+  in the root-owned allowlist/deployment record, rotating it, and publishing a
+  revoked policy are separate root/operator actions, and the HSM/root ceremony
+  stays external (§1.3, §5.3, §6.3 G2/G4/G5/G11).
 - **Fail closed:** a missing or bad root signature, an unsigned or tampered
   DSSE/sidecar envelope, unsupported/malformed schema, expired or not-yet-valid
   policy or key, an epoch below the policy floor, caller minimum, or expected
@@ -790,6 +811,9 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
   pins; it does not discover, refresh, or authorize those pins. No live policy
   store, pin distribution/rotation, or root key ceremony is implemented here;
   those remain obligations under §1.2 and §6.3 (G4/G5/G11).
+  `tools/trust_policy_pin.py` only prepares and checks a candidate pin; the
+  root-owned allowlist update, rotation approval, and revocation publication
+  remain external.
 - Revocation is enforced only from the root-signed policy document the caller
   supplies. There is no live revocation feed, revocation freshness proof, or
   emergency key-compromise propagation path in this module; an operator must
@@ -857,12 +881,21 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
 - Live OAuth adapter status (2026-12-09): `control_plane.oauth` implements the
   GitHub authorization-code exchange, user fetch, expected org/repo/operator
   binding, and an injectable HTTP transport; `GitHubOAuth` can use the SQLite
-  `Store` for hashed single-use state and server-side session revocation.
-  Tests use a fake transport and no live credentials. The adapter is not yet
-  wired into `app`/`web`: the Remote UI callback still requires an injected
-  exchange and logout does not call the revocation store. Still not implemented
-  or live: GitHub App install/bind routes, GitLab OAuth/PKCE, a shared/HA
-  session store, Origin/Referer enforcement, the versioned `/v1` API, multi-node
-  HA, production deployment, and the §6.3 acceptance gates. This status is
-  page-layer plus local persistence and adapter-module evidence only, not a
-  claim that Remote UI traffic or live OAuth is supported.
+  `Store` for hashed single-use state and server-side session revocation. The
+  Remote UI now wires that adapter: `build_remote_ui()`/`create_app()` build
+  `GitHubOAuthAdapter` by default (using the supplied durable store and an
+  injectable transport, including the `exchange_transport`/`oauth_transport`
+  aliases), while an injected `exchange_code` preserves the previous path.
+  The callback binds the verified GitHub user to the single
+  tenant/repository/operator from the `TenantBinding`; transport failure,
+  timeout, state replay/expiry, and binding mismatch render fixed errors with
+  no token, secret, code, state, or path. Login state and sessions use the
+  attached SQLite store, sessions survive a reopen, and `POST /ui/logout`
+  revokes the session durably so the old cookie is rejected with `401` on the
+  next request. Tests inject a fake transport/store and open no socket. Still
+  not implemented or live: GitHub App install/bind routes, GitLab OAuth/PKCE, a
+  shared/HA session store, Origin/Referer enforcement, the versioned `/v1` API,
+  multi-node HA, production deployment, live OAuth traffic, and the §6.3
+  acceptance gates. This status is local page-layer, persistence, and
+  adapter-wiring evidence only, not a claim that Remote UI traffic or live OAuth
+  is supported.

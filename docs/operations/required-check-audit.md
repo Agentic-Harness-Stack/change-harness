@@ -296,9 +296,12 @@ input, and deterministic path-free/no-secret output. See
 ## Reviewed ruleset apply/rehearsal (#672)
 
 `tools/ruleset_apply.py` is the reviewed rehearsal path between the diff and a
-live C0 ruleset change. It is offline: it imports no HTTP client, reads no
-token or private key, and never calls GitHub. A live write needs a real adapter
-injected programmatically; the CLI has none.
+live C0 ruleset change. Checking and packaging are offline: those modes import
+no HTTP client, read no token or private key, and never call GitHub. A live
+write goes through the reviewed `GitHubRulesetAdapter` in
+`tools/github_ruleset_adapter.py`, which is constructed only for an explicit
+`--apply` with every required flag. `apply_ruleset()` itself never creates an
+adapter, reads a token, or reads the environment.
 
 ### Check and package
 
@@ -345,21 +348,40 @@ environment values, or secrets. It contains:
 - `request` — the `PUT` body a reviewed adapter would receive;
 - `rollback` — the captured current body, its digest, and the rollback steps.
 
-### Apply is refused offline
+### Reviewed GitHub adapter
 
 ```bash
 python3 tools/ruleset_apply.py \
   --current main-protection.json \
   --desired main-protection-plan.json \
-  --apply
+  --apply --confirm \
+  --github-repo owner/repo \
+  --ruleset-id 27826412 \
+  --token-env GH_RULESET_TOKEN
 ```
 
-The command exits `2` with `OFFLINE_ADAPTER_REQUIRED`; it never reads a token
-and never makes a GitHub API call. Programmatic callers can inject an object
-with `apply(request)` or `update_ruleset(request)` into `apply_ruleset()` or
-`main(..., adapter=...)`. Without an adapter the function also refuses. Tests
-patch `socket` and `urllib.request.urlopen` to fail if anything tries a network
-call.
+`--apply` refuses with `OFFLINE_ADAPTER_REQUIRED` unless `--github-repo`,
+`--ruleset-id`, `--token-env`, and `--confirm` are all present. The token is
+read only from the variable named by `--token-env`; a missing or empty variable
+is `MISSING_TOKEN`. The command prints only request/result metadata (`method`,
+`ruleset_id`, `url`, `status`, body digests); it never prints the token, never
+places it in the URL, and never logs request headers.
+
+`GitHubRulesetAdapter(transport=..., base_url=..., repo=..., ruleset_id=...,
+token_provider=...)` exposes `get()` and `update(body)`. `get()` returns the
+exported ruleset; `update(body)` sends the reviewed `PUT` and returns metadata.
+Requests carry `Accept: application/vnd.github+json`,
+`X-GitHub-Api-Version: 2022-11-28`, a change-harness `User-Agent`, and
+`Authorization: Bearer <token>`. `429` and `5xx` responses retry with bounded
+exponential backoff, honoring `Retry-After`; a 4xx fails closed without a
+retry; timeouts and transport errors fail closed after the bounded retries. The
+transport is injectable, so tests and rehearsals make no network call.
+
+Programmatic callers can inject `GitHubRulesetAdapter` or any object with
+`apply(request)` or `update_ruleset(request)` into `apply_ruleset()` or
+`main(..., adapter=..., transport=...)`; without an explicit adapter both
+refuse. Tests patch `socket` and `urllib.request.urlopen` to fail if anything
+tries a network call.
 
 ### What remains for live application
 
@@ -367,23 +389,28 @@ call.
    `current_digest`; treat a stale export as untrusted.
 2. Obtain C0 root approval for the ruleset change. The plan contains no admin
    or `always` bypass.
-3. Inject a real adapter that authenticates as the reviewed administration
-   principal and targets the ruleset id; applying is a live write and remains
-   outside this repository's offline tooling.
-4. Apply the request, then re-export and run
+3. Provision a token for the reviewed administration principal with repository
+   ruleset write access, export it only in the variable passed to
+   `--token-env`, and keep that variable out of shell history and CI logs.
+4. Run the reviewed `--apply --confirm` command with `--github-repo` and
+   `--ruleset-id`, then re-export and run
    `tools/required_check_audit.py --expected-app NAME/ID`; record that report
    as the #672 evidence.
 5. Rehearse the rollback body in the review package before the change, and
-   record the rollback evidence if it is ever used.
+   record the rollback evidence if it is ever used. A rollback is another
+   reviewed C0 apply, not an unreviewed write.
 
 The tests are:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m unittest tests.test_ruleset_apply -q
+PYTHONPATH=src .venv/bin/python -m unittest \
+  tests.test_github_ruleset_adapter tests.test_ruleset_apply -q
 ```
 
-They cover a safe plan, an unsafe or weakened plan, the required `confirm`,
-an offline apply exit `2`, an injected adapter, no network calls, deterministic
-path-free/no-secret output, and the review package's digests, diff, audit, and
-rollback plan. See
-[`tests/test_ruleset_apply.py`](../../tests/test_ruleset_apply.py).
+They cover exact adapter URL/body/headers, `200`/`204` success, fail-closed
+`4xx`, retried `429`/`5xx`, timeouts, missing token and confirmation, a safe
+plan, an unsafe or weakened plan, no network calls, no token leakage, an
+explicitly injected adapter, deterministic path-free/no-secret output, and the
+review package's digests, diff, audit, and rollback plan. See
+[`tests/test_github_ruleset_adapter.py`](../../tests/test_github_ruleset_adapter.py)
+and [`tests/test_ruleset_apply.py`](../../tests/test_ruleset_apply.py).
