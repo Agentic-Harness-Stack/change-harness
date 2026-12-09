@@ -1,0 +1,326 @@
+{
+  "schema": 1,
+  "status_values": [
+    "Proposed",
+    "Accepted",
+    "Superseded",
+    "Withdrawn",
+    "Rejected"
+  ],
+  "implementation_values": [
+    "none",
+    "partial",
+    "shipped"
+  ],
+  "gaps": {
+    "0015": "Withdrawn/never merged; ADR 0018 supersedes the proposal (branch only).",
+    "0017": "Reserved/unwritten; no file in this tree.",
+    "0021": "Reserved/unwritten; no file in this tree.",
+    "0025": "Promised by ADR 0024-rev-1 but never written.",
+    "0026": "Free; candidate renumber for ADR 0024-rev-1."
+  },
+  "adrs": [
+    {
+      "file": "0001-layout.md",
+      "id": "0001",
+      "title": "Target layout and C0 migration",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Target sketch; current tree is flat; Slice 0 is proposed in ADR 0039."
+    },
+    {
+      "file": "0002-agent-native-authority.md",
+      "id": "0002",
+      "title": "Agent-native authority for R0-R3",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Target architecture; current operational containment is R0-only."
+    },
+    {
+      "file": "0003-reuse-proven-primitives.md",
+      "id": "0003",
+      "title": "Reuse proven primitives and standards",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Primitives adopted in part; not all proposed standards are in use."
+    },
+    {
+      "file": "0004-c0-minimization.md",
+      "id": "0004",
+      "title": "C0 minimization to gate, root, and security boundaries",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Amended by ADR 0036; the C0 path list is superseded.",
+      "amended_by": [
+        "0036"
+      ]
+    },
+    {
+      "file": "0005-human-minimal-operating-policy.md",
+      "id": "0005",
+      "title": "Human-minimal operating policy",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Target operating policy; the README index previously said Proposed; current containment is R0-only.",
+      "amended_by": [
+        "0009"
+      ]
+    },
+    {
+      "file": "0006-local-agent-trust-boundary.md",
+      "id": "0006",
+      "title": "Local agent trust boundary",
+      "status": "Accepted",
+      "implementation": "shipped",
+      "note": "Local agent and operator share a user; a file path is not a secret boundary."
+    },
+    {
+      "file": "0007-root-is-per-deployment.md",
+      "id": "0007",
+      "title": "The root of trust belongs to each deployment",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Root per deployment; the reference repo has no active root key (ADR 0037); consumer names conflict with ADR 0035."
+    },
+    {
+      "file": "0008-gh-aw-agent-execution-adoption.md",
+      "id": "0008",
+      "title": "Adopt gh-aw as GitHub Agent Execution Substrate",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "gh-aw adoption decision record in Chinese; no implementation claim."
+    },
+    {
+      "file": "0009-author-agnostic-admission.md",
+      "id": "0009",
+      "title": "Author-agnostic admission and reviewer-only independence",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Amends identity/self-review rules in ADR 0005; author identity is outside admission.",
+      "amends": [
+        "0005"
+      ]
+    },
+    {
+      "file": "0010-managed-root-and-reviewer-connectors.md",
+      "id": "0010",
+      "title": "Managed Root Custody and Reviewer Connectors",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Managed root/connector defaults conflict with ADR 0006; Chinese decision record."
+    },
+    {
+      "file": "0011-third-party-integrations.md",
+      "id": "0011",
+      "title": "Third-party integrations are adapters and a registry",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Integration layout slice; manifests and registry exist."
+    },
+    {
+      "file": "0012-cli-c0-boundary.md",
+      "id": "0012",
+      "title": "The CLI is C0 only where it carries gate authority",
+      "status": "Superseded",
+      "implementation": "shipped",
+      "note": "Superseded by ADR 0036; the README index previously said Proposed.",
+      "superseded_by": [
+        "0036"
+      ]
+    },
+    {
+      "file": "0013-c0-change-approval-path.md",
+      "id": "0013",
+      "title": "The C0 approval path \u2014 one signed file, two read sites, zero new capabilities",
+      "status": "Accepted",
+      "implementation": "shipped",
+      "note": "Implemented by #378; the root path is not exercised in the reference repo (ADR 0037).",
+      "implemented_by": "#378"
+    },
+    {
+      "file": "0014-consumer-risk-policy-ownership.md",
+      "id": "0014",
+      "title": "The consumer owns its risk policy, and the root signs it",
+      "status": "Proposed",
+      "implementation": "partial",
+      "note": "Consumer risk-policy ownership; partial #510; amended by ADR 0030.",
+      "amended_by": [
+        "0030"
+      ]
+    },
+    {
+      "file": "0016-structural-skips-are-not-failures.md",
+      "id": "0016",
+      "title": "Structural skips are classified out of the zero-skip rule, and the classification is data a PR cannot edit",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Body says the premise is false and the classification was not adopted; do not implement; ADR 0018 adopted the partition invariant."
+    },
+    {
+      "file": "0018-authorized-test-removals.md",
+      "id": "0018",
+      "title": "A test removal is a C0 decision with evidence, not a silent gate failure",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Test-removal approval; no authorized_removed_ids implementation found."
+    },
+    {
+      "file": "0019-new-module-gate-registration.md",
+      "id": "0019",
+      "title": "Registering a new `src/change_harness/*.py` module in the gate lists",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Gate module registration; stale against ADR 0036 and the current static allowlist; A1-A6 absent."
+    },
+    {
+      "file": "0020-receipt-trust-model.md",
+      "id": "0020",
+      "title": "A receipt names the signature it relies on, and never carries one",
+      "status": "Proposed",
+      "implementation": "shipped",
+      "note": "Receipt signature model is implemented in the schema/receipt code; status remains Proposed."
+    },
+    {
+      "file": "0022-do-not-gate-the-ruler.md",
+      "id": "0022",
+      "title": "CI on main is required; infrastructure must not masquerade as a verdict",
+      "status": "Accepted",
+      "implementation": "none",
+      "note": "Main CI requirement accepted; the settings change was not applied; #672 is the recurrence."
+    },
+    {
+      "file": "0023-live-root-placeholder-scope.md",
+      "id": "0023",
+      "title": "`ch doctor` rejects unfilled scaffold placeholders across every live root file",
+      "status": "Accepted",
+      "implementation": "shipped",
+      "note": "Live-root placeholder scope."
+    },
+    {
+      "file": "0024-verdict-phase-supply-is-explicit.md",
+      "id": "0024",
+      "title": "A phase the gate cannot run must be declared externally satisfied; the verdict never executes it",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Phase supply; D8.3/D8.4 remain open; 0024-rev-1 is an amendment."
+    },
+    {
+      "file": "0024-rev-1-static-supply.md",
+      "id": "0024-rev-1",
+      "title": "`static` is not \"already produced by the same job\"; the verdict never ran it",
+      "status": "Accepted",
+      "implementation": "partial",
+      "note": "Amendment to ADR 0024; duplicate number; D8.3/D8.4 open; 0025 was promised but never written.",
+      "amendment_of": "0024"
+    },
+    {
+      "file": "0027-evidence-tree-follows-pins.md",
+      "id": "0027",
+      "title": "The evidence tree takes the head's pinned files and the head's lock",
+      "status": "Proposed",
+      "implementation": "shipped",
+      "note": "Evidence tree follows pins; shipped #558 while status remains Proposed.",
+      "implemented_by": "#558"
+    },
+    {
+      "file": "0028-root-recovery.md",
+      "id": "0028",
+      "title": "A deployment whose root key is unavailable can recover its root",
+      "status": "Proposed",
+      "implementation": "shipped",
+      "note": "Root recovery; shipped #599 while status remains Proposed.",
+      "implemented_by": "#599"
+    },
+    {
+      "file": "0029-genesis-for-a-deployment-that-never-had-a-root.md",
+      "id": "0029",
+      "title": "Installing the first usable root on a deployment that never held one",
+      "status": "Proposed",
+      "implementation": "shipped",
+      "note": "Genesis/never-held; shipped #622 while status remains Proposed.",
+      "implemented_by": "#622"
+    },
+    {
+      "file": "0030-reuse-ref-is-a-floor.md",
+      "id": "0030",
+      "title": "`reuse.ref` is a floor, not a pin",
+      "status": "Proposed",
+      "implementation": "shipped",
+      "note": "reuse.ref floor; Implemented #628; amends ADR 0014.",
+      "implemented_by": "#628",
+      "amends": [
+        "0014"
+      ]
+    },
+    {
+      "file": "0031-recovery-when-the-ledger-predates-root-key-id.md",
+      "id": "0031",
+      "title": "Recovery when the ledger predates `root_key_id`",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Ledger predates root_key_id; amended by ADR 0033; no standalone implementation.",
+      "amended_by": [
+        "0033"
+      ]
+    },
+    {
+      "file": "0032-layout-authority.md",
+      "id": "0032",
+      "title": "The root layout is an explicit input, not a derived fact",
+      "status": "Proposed",
+      "implementation": "partial",
+      "note": "Consumer root layout authority; partial #638; not a repository-layout ADR.",
+      "implemented_by": "#638"
+    },
+    {
+      "file": "0033-establishment-only-from-an-external-establishment-record.md",
+      "id": "0033",
+      "title": "An establishment is admitted only from a record outside the pull request",
+      "status": "Proposed",
+      "implementation": "shipped",
+      "note": "Establishment record; shipped #640; amends ADR 0028/0029/0031; conflicts with ADR 0035.",
+      "implemented_by": "#640",
+      "amends": [
+        "0031",
+        "0028",
+        "0029"
+      ]
+    },
+    {
+      "file": "0034-the-pin-that-reaches-the-establishment-path.md",
+      "id": "0034",
+      "title": "The pin move is a principal action, recorded against a reviewed pin line",
+      "status": "Proposed",
+      "implementation": "shipped",
+      "note": "Pin move; shipped #643; amends ADR 0033; depends on real root custody.",
+      "implemented_by": "#643",
+      "amends": [
+        "0033"
+      ]
+    },
+    {
+      "file": "0035-this-repository-carries-no-consumers-name.md",
+      "id": "0035",
+      "title": "This repository carries no consumer's name",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "No consumer name; conflicts with ADR 0007, root/apps.yaml, and establishments/."
+    },
+    {
+      "file": "0036-minimal-c0-trust-base.md",
+      "id": "0036",
+      "title": "The minimal C0 trust base and pin-coupled changes",
+      "status": "Accepted",
+      "implementation": "shipped",
+      "note": "Minimal C0 and pin-coupled changes; current policy."
+    },
+    {
+      "file": "0037-no-root-reference-bootstrap.md",
+      "id": "0037",
+      "title": "No-root bootstrap for the reference repository",
+      "status": "Accepted",
+      "implementation": "shipped",
+      "note": "No-root owner bootstrap; explicit exception; #672 remains open."
+    }
+  ]
+}
