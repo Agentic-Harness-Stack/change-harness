@@ -23,6 +23,8 @@ CONTAINER_WORKFLOW = REPO / ".github" / "workflows" / "container-smoke.yml"
 RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
 COMPOSE_FILE = REPO / "deploy" / "control-plane" / "compose.yaml"
 ENV_EXAMPLE = REPO / "deploy" / "control-plane" / "control-plane.env.example"
+OFFLINE_README = REPO / "deploy" / "offline" / "README.md"
+OFFLINE_SCRIPT = REPO / "deploy" / "offline" / "build-bundle.sh"
 REMOTE_UI_DOC = REPO / "docs" / "operations" / "control-plane-remote-ui.md"
 UPGRADE_DOC = REPO / "docs" / "operations" / "control-plane-upgrade.md"
 SERVICE_PYPROJECT = REPO / "services" / "control-plane" / "pyproject.toml"
@@ -356,6 +358,25 @@ class DeployAssetsTests(unittest.TestCase):
             self.assertTrue((REPO / "docs" / "operations" / name).is_file())
         self.assertIn("control-plane-remote-ui.md", read(DEPLOY_README))
         self.assertIn("control-plane-upgrade.md", read(DEPLOY_README))
+
+    def test_offline_bundle_is_linked_and_offline_safe(self) -> None:
+        index = read(DEPLOY_INDEX)
+        self.assertIn("offline/README.md", index)
+
+        script = read(OFFLINE_SCRIPT)
+        for needle in (
+            "set -euo pipefail",
+            "pip wheel --no-deps",
+            "pip download",
+            "MANIFEST.sha256",
+        ):
+            self.assertIn(needle, script)
+        self.assertNotIn("change-harness[server]", script)
+
+        readme = read(OFFLINE_README)
+        self.assertIn("sha256sum -c MANIFEST.sha256", readme)
+        self.assertIn("--no-index", readme)
+        self.assertIn("change-harness-control-plane[server]", readme)
 
 
 if __name__ == "__main__":
