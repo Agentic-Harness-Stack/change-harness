@@ -15,8 +15,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 DOCKERFILE = REPO / "deploy" / "control-plane" / "Dockerfile"
+DEPLOY_INDEX = REPO / "deploy" / "README.md"
 DEPLOY_README = REPO / "deploy" / "control-plane" / "README.md"
 INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
+OPERATIONS_INDEX = REPO / "docs" / "operations" / "README.md"
 SERVICES_README = REPO / "services" / "control-plane" / "README.md"
 MAKEFILE = REPO / "Makefile"
 
@@ -231,6 +233,19 @@ class DocumentationTests(unittest.TestCase):
             "No authentication, authorization, tenant isolation, remote UI",
             text,
         )
+
+    def test_deploy_index_lists_every_profile_and_is_linked(self) -> None:
+        text = read(DEPLOY_INDEX)
+
+        for profile in (
+            "Local console",
+            "GitHub Action (default)",
+            "Self-hosted runner",
+            "Control plane",
+            "Offline / air-gapped",
+        ):
+            self.assertIn(profile, text)
+        self.assertIn("../../deploy/README.md", read(OPERATIONS_INDEX))
 
 
 if __name__ == "__main__":
