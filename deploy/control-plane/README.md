@@ -46,6 +46,22 @@ docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
 docker run --rm change-harness-control-plane:0.1.0.dev0 ch version
 ```
 
+## Preflight
+
+Validate the environment without binding a socket:
+
+```bash
+docker run --rm \
+  -e CHANGE_HARNESS_PROVIDERS=github \
+  -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
+  -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+  change-harness-control-plane:0.1.0.dev0 ch server --check
+```
+
+The command prints a JSON summary (`providers`, `check_name`,
+`publish_enabled`) and exits 0; invalid configuration exits 2. It does not
+import FastAPI or uvicorn, so it also works as a CLI-only check.
+
 ## Run the server
 
 The image starts `ch server --host 0.0.0.0` (port `8765`) by default. The

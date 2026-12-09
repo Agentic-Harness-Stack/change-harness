@@ -331,8 +331,13 @@ python -m pip install -e ".[server]"
 
 ch server                        # http://127.0.0.1:8765
 ch server --host 0.0.0.0         # same port, non-loopback
+ch server --check                # validate configuration, do not start
 ch server --reload               # development only
 ```
+
+`ch server --check` reads the same environment, validates the enabled providers
+and bindings, prints a JSON summary, and exits 0 or 2 without binding a socket
+or importing FastAPI/uvicorn. Use it in CI or a deployment preflight.
 
 `--host` defaults to `127.0.0.1` and `--port` defaults to `8765`. The webhook
 routes are unauthenticated at the HTTP layer and rely on provider signatures;

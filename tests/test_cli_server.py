@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -21,6 +22,9 @@ from unittest import mock
 from change_harness import __version__, cli
 
 REPO = Path(__file__).resolve().parents[1]
+SERVICES = REPO / "services" / "control-plane"
+if str(SERVICES) not in sys.path:
+    sys.path.insert(0, str(SERVICES))
 SECRET = "server-test-secret-value"
 PRIVATE_PATH = "/tmp/server-test-private/profiles"
 
@@ -58,6 +62,7 @@ class ServerParserTests(unittest.TestCase):
         help_text = stdout.getvalue()
         self.assertIn("--host", help_text)
         self.assertIn("--port", help_text)
+        self.assertIn("--check", help_text)
         self.assertIn("--reload", help_text)
 
     def test_server_defaults_are_loopback_and_8765(self) -> None:
@@ -65,6 +70,7 @@ class ServerParserTests(unittest.TestCase):
         self.assertEqual(args.command, "server")
         self.assertEqual(args.host, "127.0.0.1")
         self.assertEqual(args.port, 8765)
+        self.assertFalse(args.check)
         self.assertFalse(args.reload)
 
     def test_existing_commands_still_parse(self) -> None:
@@ -103,6 +109,47 @@ if loaded:
             0,
             f"stdout={result.stdout!r} stderr={result.stderr!r}",
         )
+
+
+class ServerCheckTests(unittest.TestCase):
+    def test_check_reports_github_only_configuration(self) -> None:
+        environ = {
+            "CHANGE_HARNESS_PROVIDERS": "github",
+            "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
+            "CHANGE_HARNESS_EXPECTED_REPO": "owner/repo",
+        }
+        with mock.patch.dict(os.environ, environ, clear=True), mock.patch.dict(
+            sys.modules, {"uvicorn": None, "control_plane.app": None}
+        ):
+            code, stdout, stderr = invoke(["server", "--check"])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(stderr, "")
+        payload = json.loads(stdout)
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["check"], "server")
+        self.assertEqual(payload["providers"], ["github"])
+        self.assertNotIn(SECRET, stdout)
+
+    def test_check_fails_closed_without_a_provider(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=True):
+            code, stdout, _stderr = invoke(["server", "--check"])
+
+        self.assertEqual(code, 2)
+        payload = json.loads(stdout)
+        self.assertFalse(payload["ok"])
+        self.assertIn("provider", payload["error"])
+
+    def test_check_exits_2_when_control_plane_is_absent(self) -> None:
+        with mock.patch.dict(
+            sys.modules,
+            {"control_plane": None, "control_plane.settings": None},
+        ):
+            code, stdout, stderr = invoke(["server", "--check"])
+
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("change-harness[server]", stderr)
 
 
 class ServerDependencyTests(unittest.TestCase):
