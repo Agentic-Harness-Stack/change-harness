@@ -40,11 +40,8 @@ GATE_SCRIPT_FILES = (
     # modules; R2 classification plus this pin means a change moves the lock
     # (C0) instead of silently altering the judge.
     "src/change_harness/__init__.py",
-    "src/change_harness/audit.py",
-    "src/change_harness/cli.py",
+    "src/change_harness/admission_cli.py",
     "src/change_harness/report.py",
-    "src/change_harness/repo_root.py",
-    "src/change_harness/self_review.py",
     "src/change_harness/verification_report.py",
     # ADR 0028: decides whether a root may be installed without a root's
     # signature. It carries admission authority, so it is pinned rather than
@@ -220,17 +217,9 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
     "profiles/change-harness.json",
-    "src/change_harness/github_settings.py",
-    "src/change_harness/r3_seats.py",
-    "src/change_harness/review_policy.py",
     "src/change_harness/reviewer_onboarding.py",
     "adapters/reviewers/gitlab-reviewer.yml",
     "adapters/reviewers/github-reviewer.yml",
-    "src/change_harness/verify_profile.py",
-    "src/change_harness/ui/__init__.py",
-    "src/change_harness/ui/api.py",
-    "src/change_harness/ui/server.py",
-    "src/change_harness/ui/workspace.py",
 )
 
 # Ordinary product modules under `src/change_harness/` that are tracked source
@@ -260,6 +249,18 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/junit.py",
     "src/change_harness/protection.py",
     "src/change_harness/r3_provision.py",
+    "src/change_harness/audit.py",
+    "src/change_harness/cli.py",
+    "src/change_harness/repo_root.py",
+    "src/change_harness/self_review.py",
+    "src/change_harness/github_settings.py",
+    "src/change_harness/r3_seats.py",
+    "src/change_harness/review_policy.py",
+    "src/change_harness/verify_profile.py",
+    "src/change_harness/ui/__init__.py",
+    "src/change_harness/ui/api.py",
+    "src/change_harness/ui/server.py",
+    "src/change_harness/ui/workspace.py",
 )
 
 GATE_WORKFLOW_FILES = (

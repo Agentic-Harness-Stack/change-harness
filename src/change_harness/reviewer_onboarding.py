@@ -858,7 +858,8 @@ def add_reviewer(
             force=force,
         )
     else:
-        assert public_key is not None
+        if public_key is None:
+            _fail("--public-key is required when --generate-key is not used")
         raw = _read_public_key(Path(public_key))
 
     identifier = key_id(raw)
