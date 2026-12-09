@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -118,7 +120,41 @@ class AdmissionInputsTests(unittest.TestCase):
         payload = [item.__dict__ for item in items]
         self.attestations_path.write_text(json.dumps(payload), encoding="utf-8")
 
-    def evaluate(self, *, required_seats: int = 1, verifier=accept, review_policy=None, risk=None):
+    def run_cli(self, *extra: str) -> int:
+        args = [
+            "--seat-registry",
+            str(self.registry_path),
+            "--attestations",
+            str(self.attestations_path),
+            "--repo",
+            "owner/repo",
+            "--pr",
+            "7",
+            "--base",
+            BASE,
+            "--head",
+            HEAD,
+            "--required-seats",
+            "1",
+            "--public-key",
+            str(self.root / "root.pem"),
+            *extra,
+        ]
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            return self.module.main(args)
+
+    def evaluate(
+        self,
+        *,
+        required_seats: int = 1,
+        verifier=accept,
+        review_policy=None,
+        risk=None,
+        **kwargs,
+    ):
         return self.module.evaluate(
             registry_path=self.registry_path,
             attestations_path=self.attestations_path,
@@ -134,6 +170,7 @@ class AdmissionInputsTests(unittest.TestCase):
                 self.module.canonical_attestation_bytes(item), item.signature
             ),
             now=NOW,
+            **kwargs,
         )
 
     def policy(self, *, waivers: list[str] | None = None) -> dict:
@@ -241,6 +278,158 @@ class AdmissionInputsTests(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["accepted_principals"], ["author"])
 
+    def test_author_is_excluded_and_quorum_fails(self) -> None:
+        self.write_registry(binding(principal="author"))
+        self.write_attestations(attestation(principal="author", key_id="key-author"))
+        result = self.evaluate(author="author")
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["accepted_principals"], [])
+        self.assertEqual(result["author_excluded"], ["att-alpha"])
+        self.assertEqual(result["missing_seats"], 1)
+        self.assertIn(
+            "AUTHOR_EXCLUDED",
+            [item["code"] for item in result["rejections"]],
+        )
+
+    def test_author_is_not_counted_with_two_other_reviewers(self) -> None:
+        self.write_registry(
+            binding(principal="author"),
+            binding(
+                seat="adversarial_reviewer",
+                principal="agent:beta",
+                vendor="vendor-b",
+                model_family="model-b",
+                framework="framework-b",
+                context="ctx-b",
+            ),
+            binding(
+                seat="contracts_reviewer",
+                principal="agent:gamma",
+                vendor="vendor-c",
+                model_family="model-c",
+                framework="framework-c",
+                context="ctx-c",
+            ),
+        )
+        self.write_attestations(
+            attestation(principal="author", key_id="key-author"),
+            attestation(
+                attestation_id="att-beta",
+                seat="adversarial_reviewer",
+                principal="agent:beta",
+                vendor="vendor-b",
+                model_family="model-b",
+                framework="framework-b",
+                context="ctx-b",
+                key_id="key-beta",
+            ),
+            attestation(
+                attestation_id="att-gamma",
+                seat="contracts_reviewer",
+                principal="agent:gamma",
+                vendor="vendor-c",
+                model_family="model-c",
+                framework="framework-c",
+                context="ctx-c",
+                key_id="key-gamma",
+            ),
+        )
+        result = self.evaluate(required_seats=2, author="author")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(
+            result["accepted_principals"], ["agent:beta", "agent:gamma"]
+        )
+        self.assertEqual(result["author_excluded"], ["att-alpha"])
+
+    def test_binding_mismatch_fails_closed(self) -> None:
+        self.write_registry(binding())
+        self.write_attestations(
+            attestation(
+                tree_sha="c" * 40,
+                policy_digest="sha256:" + "1" * 64,
+                evidence_bundle_digest="sha256:" + "2" * 64,
+                grant_id="grant-1",
+            )
+        )
+        wrong = {
+            "tree_sha": "d" * 40,
+            "policy_digest": "sha256:" + "3" * 64,
+            "evidence_bundle_digest": "sha256:" + "4" * 64,
+            "grant_id": "grant-2",
+        }
+        for name, value in wrong.items():
+            with self.subTest(binding=name):
+                result = self.evaluate(**{name: value})
+                self.assertFalse(result["ok"], result)
+                self.assertIn(
+                    "BINDING_MISMATCH",
+                    [item["code"] for item in result["rejections"]],
+                )
+
+    def test_provided_bindings_all_matching_pass(self) -> None:
+        self.write_registry(binding())
+        self.write_attestations(
+            attestation(
+                tree_sha="c" * 40,
+                policy_digest="sha256:" + "1" * 64,
+                evidence_bundle_digest="sha256:" + "2" * 64,
+                grant_id="grant-1",
+            )
+        )
+        result = self.evaluate(
+            tree_sha="c" * 40,
+            policy_digest="sha256:" + "1" * 64,
+            evidence_bundle_digest="sha256:" + "2" * 64,
+            grant_id="grant-1",
+        )
+        self.assertTrue(result["ok"], result)
+
+    def test_binding_absent_when_required_fails_closed(self) -> None:
+        self.write_registry(binding())
+        self.write_attestations(attestation())
+        required = {
+            "tree_sha": "c" * 40,
+            "policy_digest": "sha256:" + "1" * 64,
+            "evidence_bundle_digest": "sha256:" + "2" * 64,
+            "grant_id": "grant-1",
+        }
+        for name, value in required.items():
+            with self.subTest(binding=name):
+                result = self.evaluate(**{name: value})
+                self.assertFalse(result["ok"], result)
+                self.assertIn(
+                    "BINDING_MISMATCH",
+                    [item["code"] for item in result["rejections"]],
+                )
+
+    def test_attestation_ttl_over_limit_is_rejected(self) -> None:
+        self.write_registry(binding())
+        self.write_attestations(attestation())
+        result = self.evaluate(max_attestation_ttl_seconds=3600)
+        self.assertFalse(result["ok"], result)
+        self.assertEqual(result["ttl_rejected"], ["att-alpha"])
+        self.assertEqual(result["accepted_principals"], [])
+        self.assertIn(
+            "TTL_EXCEEDED",
+            [item["code"] for item in result["rejections"]],
+        )
+
+    def test_attestation_ttl_within_limit_counts(self) -> None:
+        self.write_registry(binding())
+        self.write_attestations(attestation())
+        result = self.evaluate(max_attestation_ttl_seconds=7200)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["ttl_rejected"], [])
+
+    def test_flags_absent_preserve_default_behavior(self) -> None:
+        self.write_registry(binding(principal="author"))
+        self.write_attestations(attestation(principal="author", key_id="key-author"))
+        result = self.evaluate()
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["accepted_principals"], ["author"])
+        self.assertEqual(result["author_excluded"], [])
+        self.assertEqual(result["ttl_rejected"], [])
+
     def test_registry_signature_must_verify(self) -> None:
         self.write_registry(binding())
         self.write_attestations(attestation())
@@ -306,6 +495,32 @@ class AdmissionInputsTests(unittest.TestCase):
             ]
         )
         self.assertEqual(exit_code, 2)
+
+    def test_malformed_hardening_flags_exit_2(self) -> None:
+        self.write_registry(binding())
+        self.write_attestations(attestation())
+        cases = [
+            ("--max-attestation-ttl-seconds", "0"),
+            ("--max-attestation-ttl-seconds", "-5"),
+            ("--max-attestation-ttl-seconds", "not-a-number"),
+            ("--tree", "not-a-sha"),
+            ("--policy-digest", "sha256:not-hex"),
+            ("--evidence-digest", "md5:" + "a" * 64),
+            ("--author", ""),
+            ("--grant-id", ""),
+            (
+                "--author",
+                "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----",
+            ),
+            ("--grant-id", "ghp_" + "a" * 36),
+        ]
+        for flag, value in cases:
+            with self.subTest(flag=flag, value=value):
+                try:
+                    status = self.run_cli(flag, value)
+                except SystemExit as exc:
+                    status = exc.code
+                self.assertEqual(status, 2)
 
 
 class AgentKeyResolutionTests(unittest.TestCase):

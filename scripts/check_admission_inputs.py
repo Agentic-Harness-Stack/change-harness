@@ -15,6 +15,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,8 @@ from change_harness import review_policy as _review_policy  # noqa: E402
 from change_harness.attestation import (  # noqa: E402
     Attestation,
     QuorumPolicy,
+    Rejection,
+    attestation_lifetime_seconds,
     verify_quorum,
 )
 from change_harness.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
@@ -40,6 +43,20 @@ from change_harness.keyless import KeylessVerifier  # noqa: E402
 SCHEMA = "change-harness/admission-inputs/v0.1"
 ATTESTATION_SCHEMA = "change-harness/attestation/v0.1"
 DEFAULT_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
+
+REASON_AUTHOR_EXCLUDED = "AUTHOR_EXCLUDED"
+REASON_TTL_EXCEEDED = "TTL_EXCEEDED"
+
+_DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
+_TREE_PATTERN = re.compile(r"[0-9a-fA-F]{40}")
+_SECRET_PATTERN = re.compile(
+    r"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+    r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|"
+    r"AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,})"
+    r"|\bBearer\s+[A-Za-z0-9._~+/=-]{20,}"
+    r"|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
+)
 
 PAYLOAD_FIELDS = (
     "attestation_id",
@@ -67,6 +84,50 @@ SignatureVerifier = Callable[[bytes, str], bool]
 
 class InputError(RuntimeError):
     """Raised when the admission inputs cannot be read or verified."""
+
+
+def _require_public_text(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise InputError(f"{name} must be a non-empty string")
+    if value != value.strip():
+        raise InputError(f"{name} must not have leading or trailing whitespace")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise InputError(f"{name} must be printable text")
+    if len(value) > 256:
+        raise InputError(f"{name} is too long")
+    if _SECRET_PATTERN.search(value):
+        raise InputError(f"{name} must not contain secret material")
+    return value
+
+
+def _require_digest(value: object, name: str) -> str:
+    if not isinstance(value, str) or not _DIGEST_PATTERN.fullmatch(value):
+        raise InputError(
+            f"{name} must be 'sha256:' followed by 64 lowercase hex characters"
+        )
+    return value
+
+
+def _require_tree(value: object) -> str:
+    if not isinstance(value, str) or not _TREE_PATTERN.fullmatch(value):
+        raise InputError("--tree must be a 40-character hexadecimal SHA")
+    return value
+
+
+def _require_positive_ttl(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise InputError(f"{name} must be a positive integer")
+    return value
+
+
+def _positive_ttl_argument(text: str) -> int:
+    try:
+        value = int(text, 10)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a positive integer") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return value
 
 
 def canonical_attestation_bytes(attestation: Attestation) -> bytes:
@@ -307,7 +368,29 @@ def evaluate(
     now: datetime | None = None,
     review_policy: _review_policy.ReviewPolicy | Mapping[str, object] | None = None,
     risk: str | None = None,
+    author: str | None = None,
+    tree_sha: str | None = None,
+    policy_digest: str | None = None,
+    evidence_bundle_digest: str | None = None,
+    grant_id: str | None = None,
+    max_attestation_ttl_seconds: int | None = None,
 ) -> dict[str, object]:
+    if author is not None:
+        author = _require_public_text(author, "--author")
+    if tree_sha is not None:
+        tree_sha = _require_tree(tree_sha)
+    if policy_digest is not None:
+        policy_digest = _require_digest(policy_digest, "--policy-digest")
+    if evidence_bundle_digest is not None:
+        evidence_bundle_digest = _require_digest(
+            evidence_bundle_digest, "--evidence-digest"
+        )
+    if grant_id is not None:
+        grant_id = _require_public_text(grant_id, "--grant-id")
+    if max_attestation_ttl_seconds is not None:
+        max_attestation_ttl_seconds = _require_positive_ttl(
+            max_attestation_ttl_seconds, "--max-attestation-ttl-seconds"
+        )
     if review_policy is None and required_seats is None:
         raise InputError(
             "--required-seats is required unless --review-policy supplies the quorum"
@@ -361,8 +444,43 @@ def evaluate(
         if required_seats is None:
             raise InputError("required_seats is required")
         quorum = quorum_policy(required_seats)
+    input_attestations = attestations
+    candidates: list[Attestation] = []
+    author_excluded: list[str] = []
+    ttl_rejected: list[str] = []
+    exclusion_rejections: list[Rejection] = []
+    for item in input_attestations:
+        excluded = False
+        if author is not None and item.principal == author:
+            author_excluded.append(item.attestation_id)
+            exclusion_rejections.append(
+                Rejection(
+                    item.attestation_id,
+                    REASON_AUTHOR_EXCLUDED,
+                    "principal is the change author",
+                )
+            )
+            excluded = True
+        if max_attestation_ttl_seconds is not None:
+            lifetime = attestation_lifetime_seconds(item)
+            if lifetime > max_attestation_ttl_seconds:
+                ttl_rejected.append(item.attestation_id)
+                exclusion_rejections.append(
+                    Rejection(
+                        item.attestation_id,
+                        REASON_TTL_EXCEEDED,
+                        f"attestation lifetime {lifetime:g}s exceeds "
+                        f"{max_attestation_ttl_seconds}s",
+                    )
+                )
+                excluded = True
+        if not excluded:
+            candidates.append(item)
+    author_excluded.sort()
+    ttl_rejected.sort()
+    exclusion_rejections.sort(key=lambda item: (item.attestation_id, item.code))
     result = verify_quorum(
-        attestations,
+        candidates,
         quorum,
         change_id=change_id,
         repo=repo,
@@ -372,6 +490,10 @@ def evaluate(
         now=now or datetime.now(UTC),
         registry=registry,
         require_registry=True,
+        tree_sha=tree_sha,
+        policy_digest=policy_digest,
+        evidence_bundle_digest=evidence_bundle_digest,
+        grant_id=grant_id,
     )
     return {
         "schema": SCHEMA,
@@ -388,17 +510,26 @@ def evaluate(
         "attestation_keys": keys_mode,
         "review_rule": rule_metadata,
         "accepted_principals": list(result.accepted_principals),
+        "author_excluded": author_excluded,
+        "ttl_rejected": ttl_rejected,
         "registry": registry_metadata(registry_path, registry),
-        "attestation_set_digest": attestation_set_digest(attestations),
+        "attestation_set_digest": attestation_set_digest(input_attestations),
         "rejections": [
             {"attestation_id": item.attestation_id, "code": item.code, "detail": item.detail}
-            for item in result.rejections
+            for item in (*exclusion_rejections, *result.rejections)
         ],
     }
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="check-admission-inputs")
+    parser = argparse.ArgumentParser(
+        prog="check-admission-inputs",
+        description=(
+            "Verify a root-signed seat registry and signed attestations, run "
+            "registry-bound quorum, and print a deterministic admission-inputs "
+            "verdict. Optional hardening flags fail closed."
+        ),
+    )
     parser.add_argument("--seat-registry", required=True, type=Path)
     parser.add_argument("--attestations", required=True, type=Path)
     parser.add_argument("--repo", required=True)
@@ -413,6 +544,48 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--review-policy", type=Path, default=None)
     parser.add_argument("--risk", default=None, choices=("R0", "R1", "R2", "R3", "C0"))
+    parser.add_argument(
+        "--author",
+        default=None,
+        help=(
+            "change author principal; attestations whose principal equals this "
+            "value never count toward quorum and are reported in author_excluded"
+        ),
+    )
+    parser.add_argument(
+        "--tree",
+        dest="tree_sha",
+        default=None,
+        help="require every counted attestation to bind this 40-hex tree SHA",
+    )
+    parser.add_argument(
+        "--policy-digest",
+        dest="policy_digest",
+        default=None,
+        help="require every counted attestation to bind this sha256: policy digest",
+    )
+    parser.add_argument(
+        "--evidence-digest",
+        dest="evidence_bundle_digest",
+        default=None,
+        help="require every counted attestation to bind this sha256: evidence digest",
+    )
+    parser.add_argument(
+        "--grant-id",
+        dest="grant_id",
+        default=None,
+        help="require every counted attestation to bind this grant id",
+    )
+    parser.add_argument(
+        "--max-attestation-ttl-seconds",
+        dest="max_attestation_ttl_seconds",
+        type=_positive_ttl_argument,
+        default=None,
+        help=(
+            "reject attestations whose issued_at to expires_at lifetime exceeds "
+            "this many seconds; rejected ids are reported in ttl_rejected"
+        ),
+    )
     parser.add_argument("--public-key", required=True, type=Path)
     parser.add_argument(
         "--agent-keys-dir",
@@ -467,6 +640,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 else None
             ),
             risk=args.risk,
+            author=args.author,
+            tree_sha=args.tree_sha,
+            policy_digest=args.policy_digest,
+            evidence_bundle_digest=args.evidence_bundle_digest,
+            grant_id=args.grant_id,
+            max_attestation_ttl_seconds=args.max_attestation_ttl_seconds,
             registry_verifier=verify_raw,
             attestation_signature_verifier=attestation_verifier(verify_raw),
             keyring=keyring,

@@ -157,6 +157,14 @@ class Attestation:
             raise ValueError("bundle must be a mapping")
 
 
+def attestation_lifetime_seconds(attestation: Attestation) -> float:
+    """Return the ``issued_at`` to ``expires_at`` lifetime in seconds."""
+
+    issued_at = _parse_utc(attestation.issued_at, "issued_at")
+    expires_at = _parse_utc(attestation.expires_at, "expires_at")
+    return (expires_at - issued_at).total_seconds()
+
+
 @dataclass(frozen=True)
 class SeatBinding:
     seat: str
