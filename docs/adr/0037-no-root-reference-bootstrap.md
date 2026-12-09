@@ -10,9 +10,9 @@
 
 The reference repository currently has no active root private key. The public
 trustees bundle and `root/gates.lock` exist, but no holder can produce the
-offline signature. `main` is also unprotected (#672), so the
-verdict/root-approval check is advisory here; #672 was later closed without
-applying the control. The project still needs to land
+offline signature. The `main protection` ruleset is active, but #672's
+required verdict/root-approval check is absent, so that check is advisory here;
+#672 was closed without applying the control. The project still needs to land
 the minimal-C0 transition (#661) to shrink C0 and pin policy material.
 
 ## Decision

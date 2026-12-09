@@ -60,7 +60,7 @@ Relevant facts:
 - At this snapshot, `services/control-plane` 18 files, `adapters/github` 3
   files, and `tools/` 28 Python files were pinned in `GATE_SCRIPT_FILES` (about
   154 entries). Since #696 the current split is different: `GATE_SCRIPT_FILES`
-  has 113 entries, 11 `tools/` files are pinned, and 18 `tools/` files are in
+  has 112 entries, 11 `tools/` files are pinned, and 18 `tools/` files are in
   `GATE_UNPINNED_DEV`. Moving a pinned entry still changes `root/gates.lock`
   and is C0 by composition (ADR 0036).
 - `adapters/github/base-ref.yml` and `pptforge-caller.yml` are pinned consumer

@@ -39,28 +39,6 @@ Target pages are not evidence that the capability is live.
 - [Directory structure and migration plan](directory-structure.md)
 - [Source and test layout specification](source-layout.md)
 
-## Historical and reference pages
-
-These pages are retained for traceability. They are not current contracts.
-
-- [A1 evidence](a1-evidence.md)
-- [Branch hygiene](branch-hygiene.md)
-- [Console information architecture](console-ia.md)
-- [Design references](design-references.md)
-- [Lightweight enforce](lightweight-enforce.md)
-- [Prior art and standards adoption](prior-art.md)
-- [Production secrets for R0](production-secrets.md)
-- [R0 verdict smoke](r0-smoke.md)
-- [Retirement without a key](retirement-without-key.md)
-- [Root establishment](root-establishment.md)
-- [Root lifecycle](root-lifecycle.md)
-- [Setup experience](setup-experience.md)
-- [Signature stack decision](signature-choice.md)
-
-## Related indexes
-
-- [ADRs](../adr/README.md)
-- [Operational runbooks](../operations/README.md)
-- [Active review findings](../reviews/README.md)
-- [Reports and snapshots](../reports/README.md)
-- [Third-party integration registry](../../integrations/README.md)
+Historical reviews and smoke reports generally belong in `docs/reviews/` or
+`docs/shadow/`. [R0 smoke](r0-smoke.md) is retained here as a historical
+exception because it records the pre-split verdict smoke.
