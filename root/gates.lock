@@ -32,5 +32,10 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-  gate_scripts_digest: sha256:64ffcb54bb5c775ddc1d57c65e3d26ef73f5423b094b217f1a1b828ab1e4940b
+<<<<<<< HEAD
+  gate_scripts_digest: sha256:6a562ceefa19f0e5aaaf3298bcb0acb1103fde36fc70ebd7dd30e3538aadaee1
   gate_workflows_digest: sha256:c26ef2c321aa74737625fd3966bb8501844d60bf800af14678ff4986bb0153b3
+=======
+  gate_scripts_digest: sha256:6a562ceefa19f0e5aaaf3298bcb0acb1103fde36fc70ebd7dd30e3538aadaee1
+  gate_workflows_digest: sha256:c26ef2c321aa74737625fd3966bb8501844d60bf800af14678ff4986bb0153b3
+>>>>>>> fdb996c... fix: rebase R36 fail-closed fixes onto the current main and re-sign pins

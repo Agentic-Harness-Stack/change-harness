@@ -271,21 +271,21 @@ def _validate_packages_shape(packages: Any) -> dict[str, Any]:
 
     ``_merge_packages`` checks field *values* only inside the loop over the
     overlay's keys. The plain-policy path used to call
-    ``_merge_packages(packages, {})``: the empty overlay ran the unknown-field
-    guard but validated no value at all. A scalar ``roots`` or a misspelled
-    ``source_risk: "c0"`` therefore loaded cleanly, and ``_package_risk``
-    silently fell back to its hard-coded R2/R1/C0, demoting a path the author
-    had marked C0. The extended path validated those same fields, so the two
-    paths disagreed on the very same document.
+    ``_merge_packages(packages, {})``: the empty overlay validated no value at
+    all. A scalar ``roots`` or a misspelled ``source_risk: "c0"`` therefore
+    loaded cleanly, and ``_package_risk`` silently fell back to its hard-coded
+    R2/R1/C0, demoting a path the author had marked C0. The extended path
+    validated those same fields, so the two paths disagreed on the very same
+    document.
 
     Run each declared subfield through the same validators the merge path uses,
     without merging (no de-dup, no demotion floor), so a plain policy's values
     are preserved exactly as written while the loader fails closed on a
-    malformed shape.
+    malformed shape. Unknown subfields are passed through, matching
+    ``_merge_packages``'s handling of keys it does not recognise.
     """
     if not isinstance(packages, dict):
         raise PolicyError("policy field packages must be an object")
-    _reject_unknown_fields(packages, POLICY_PACKAGE_FIELDS, "policy field packages")
     for key in _PACKAGE_LIST_FIELDS:
         if key in packages:
             _validate_string_list(packages[key], f"packages.{key}")
