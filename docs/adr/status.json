@@ -325,6 +325,14 @@
       "note": "Accepted time-boxed exception per ADR 0040; #672 remains open."
     },
     {
+      "file": "0038-control-plane-boundary.md",
+      "id": "0038",
+      "title": "The control plane is an optional service boundary, not a gate dependency",
+      "status": "Experimental",
+      "implementation": "partial",
+      "note": "Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending."
+    },
+    {
       "file": "0040-v0-1-authority-decisions.md",
       "id": "0040",
       "title": "v0.1 authority decisions \u2014 minimal C0, no-root preview, current layout, experimental control plane",

@@ -10,8 +10,8 @@ evidence win, and both files must be corrected.
 default-C0 backstop, no-root preview, current flat layout, experimental control
 plane. See its entry for the status sweep.
 
-Open proposals not in this tree: ADR 0038/0039 are Proposed in PRs #689/#692;
-add them here when they land.
+Open proposal not in this tree: ADR 0039 is Proposed in PR #692; ADR 0038 is
+now in this tree as Experimental. Add 0039 when it lands.
 
 | ADR | Title | Status | Implementation | Notes |
 | --- | --- | --- | --- | --- |
@@ -48,6 +48,7 @@ add them here when they land.
 | [0035](0035-this-repository-carries-no-consumers-name.md) | This repository carries no consumer's name | Rejected | none | Rejected as written by ADR 0040; root/apps.yaml and establishments/ name Zeren/doc-harness. |
 | [0036](0036-minimal-c0-trust-base.md) | The minimal C0 trust base and pin-coupled changes | Accepted | shipped | Accepted; amended by ADR 0040 for the default-C0 backstop and explicit non-C0 classifications. |
 | [0037](0037-no-root-reference-bootstrap.md) | No-root bootstrap for the reference repository | Accepted | shipped | Accepted time-boxed exception per ADR 0040; #672 remains open. |
+| [0038](0038-control-plane-boundary.md) | The control plane is an optional service boundary, not a gate dependency | Experimental | partial | Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending. |
 | [0040](0040-v0-1-authority-decisions.md) | v0.1 authority decisions — minimal C0, no-root preview, current layout, experimental control plane | Accepted | partial | Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; implementation pending #672/Slice 0. |
 
 ## Gaps and aliases
