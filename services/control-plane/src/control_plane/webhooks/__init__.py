@@ -24,11 +24,11 @@ from change_harness.host_contract import (
     HostEvent,
 )
 
-from .hosts.gerrit import GerritWebhookError
-from .hosts.github import GitHubWebhookError
-from .hosts.gitlab import GitLabWebhookError
-from .hosts.webhook import WebhookVerificationError
-from .settings import ConfigurationError, Settings
+from ..hosts.gerrit import GerritWebhookError
+from ..hosts.github import GitHubWebhookError
+from ..hosts.gitlab import GitLabWebhookError
+from ..hosts.webhook import WebhookVerificationError
+from ..settings import ConfigurationError, Settings
 
 _DEFAULT_RISK = "C0"
 _SETTINGS_ALIASES = {

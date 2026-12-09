@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "change-harness-publisher"
+version = "0.1.0.dev0"
+description = "Verified status publisher for the Change Harness hosted service"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+authors = [{name = "ralf003"}]
+keywords = ["agents", "admission-control", "control-plane", "publisher"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Typing :: Typed",
+]
+dependencies = ["change-harness==0.1.0.dev0"]
+
+[project.scripts]
+change-harness-publisher = "publisher.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["publisher*"]

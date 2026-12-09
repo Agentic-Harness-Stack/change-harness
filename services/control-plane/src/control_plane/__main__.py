@@ -16,7 +16,7 @@ def main() -> int:
     host = os.environ.get("CHANGE_HARNESS_HOST", "0.0.0.0")
     port = int(os.environ.get("CHANGE_HARNESS_PORT", "8765"))
     uvicorn.run(
-        "control_plane.app:create_app",
+        "control_plane.api.app:create_app",
         factory=True,
         host=host,
         port=port,

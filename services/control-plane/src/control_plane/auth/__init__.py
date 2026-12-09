@@ -587,7 +587,7 @@ class _StateRecord:
 class OAuthStateBackend(Protocol):
     """Raw storage interface for durable single-use OAuth state.
 
-    SQLite (:class:`control_plane.store.Store`) implements this today.  A
+    SQLite (:class:`control_plane.persistence.Store`) implements this today.  A
     future shared store (for example Postgres or Redis) implements the same
     four methods and can be passed to :class:`SQLiteOAuthStateStore` without
     changing the auth or UI layers.  Implementations must persist only a hash

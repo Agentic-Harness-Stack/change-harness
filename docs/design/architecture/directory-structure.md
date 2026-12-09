@@ -57,6 +57,13 @@ Relevant facts:
   credentials, tenant, service, and audit modules exist, but there is no
   multi-tenant routing, persistence, remote UI, HA, or host mutation from the
   routes, and no dedicated CI/Docker build.
+- Service-authority slice (2026-12-09): App-key signing and installation-token
+  minting moved to `services/signer`; `services/publisher` and
+  `services/merger` are separate verification/host-interface packages. The
+  control plane keeps only `signer_client/` (short-lived token cache) and its
+  package boundaries are `api/`, `remote_ui/`, `auth/`, `tenancy/`, `audit/`,
+  `webhooks/`, `persistence/`, and `publication_requests/`. The Helm skeleton
+  is `deploy/control-plane/helm/change-harness/`.
 - At this snapshot, `services/control-plane` 18 files, `templates/hosts/github` 3
   files, and `tools/` 28 Python files were pinned in `GATE_SCRIPT_FILES` (about
   154 entries). Since #696 the current split is different: `GATE_SCRIPT_FILES`

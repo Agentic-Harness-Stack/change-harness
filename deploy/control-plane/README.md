@@ -86,7 +86,14 @@ explicitly in the provider list.
 Pass secret values by reference (environment file, secret manager, or mounted
 file) rather than baking them into a derived image. The `HEALTHCHECK` probes
 `http://127.0.0.1:8765/healthz`; `/readyz` additionally probes an attached
-store, and `/metrics` exposes per-process request/5xx/readiness counters.
+store, `/version` reports the service and API version, and `/metrics` exposes
+per-process request/5xx/readiness counters. The API surface is documented in
+[`services/control-plane/api/openapi.yaml`](../../services/control-plane/api/openapi.yaml).
+
+GitHub publication requires `CHANGE_HARNESS_SIGNER_URL` and
+`CHANGE_HARNESS_SIGNER_TOKEN`; the App private key stays in the separate
+`services/signer` process and is never mounted into this image. See
+[services/signer/README.md](../../services/signer/README.md).
 
 ## Compose, TLS, and the Remote UI
 
@@ -102,6 +109,22 @@ prefix, so HTTPS is required. Follow
 for the OAuth App, store ownership, verification, and single-instance
 boundary. Backup, upgrade, and rollback are in
 [control-plane-upgrade.md](../../docs/operations/control-plane-upgrade.md).
+
+## Helm skeleton
+
+[`helm/change-harness`](helm/change-harness/Chart.yaml) is a validation-only
+chart skeleton for the control plane. It runs the same image as a non-root,
+read-only pod, probes `/healthz` and `/readyz`, and expects webhook/OAuth/signer
+secrets in an existing Secret. It does not deploy the signer, publisher, or
+merger, and it has no merge or App-key signing capability. `helm lint` is run
+when Helm is available; the repository tests also validate the chart values and
+security settings statically.
+
+```bash
+helm lint deploy/control-plane/helm/change-harness
+helm template change-harness deploy/control-plane/helm/change-harness \
+  --set existingSecret.name=change-harness-control-plane
+```
 
 ## systemd (no container)
 
@@ -141,7 +164,8 @@ front of the loopback bind.
 
 `tests/test_control_plane_packaging.py` checks the Dockerfile statically
 (build context, both installs, non-root user, no key copies, Makefile target,
-and documentation links). `.github/workflows/container-smoke.yml` builds the
+and documentation links). `tests/test_control_plane_helm.py` validates the
+chart values/security settings and runs `helm lint` when Helm is installed. `.github/workflows/container-smoke.yml` builds the
 image on every PR and main push, runs the CLI and `control_plane` import inside
 it, confirms a missing binding fails closed, and probes `GET /healthz`.
 

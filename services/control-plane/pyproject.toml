@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "change-harness-control-plane"
 version = "0.1.0.dev0"
-description = "Host-neutral webhook and status foundation for a Change Harness control plane"
+description = "Webhook, publication intake, and Remote UI foundation for a Change Harness control plane"
 readme = "README.md"
 requires-python = ">=3.12"
 license = {text = "Apache-2.0"}
@@ -41,7 +41,6 @@ server = [
   "httpx>=0.27",
   "githubkit>=0.11",
   "python-gitlab>=4.4",
-  "PyJWT[crypto]>=2.8",
 ]
 
 [tool.setuptools.packages.find]

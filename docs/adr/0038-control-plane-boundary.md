@@ -4,6 +4,10 @@
 - Amended by ADR 0041 and ADR 0043 for the final-state hosted service target;
   this v0.1 experimental/quarantine classification remains current until the
   same-repository service package/runtime target and its security review exist.
+- Implementation note (2026-12-09): the service-authority slice moved App JWT
+  signing to `services/signer`; the control plane imports only
+  `control_plane.signer_client` and `control_plane.api.app` is the canonical API
+  module.
 - Related: ADR 0001 (target layout), ADR 0036 (minimal C0), ADR 0037
   (no-root reference bootstrap), `docs/design/architecture/directory-structure.md`,
   `docs/design/hosts/host-adapters.md`, #672.
@@ -19,7 +23,7 @@
   receivers;
 - auth, credentials, tenant-binding, service-orchestration, and audit modules.
 
-FastAPI is optional: `control_plane.app` imports without it, and `create_app`
+FastAPI is optional: `control_plane.api.app` imports without it, and `create_app`
 raises `FastAPIUnavailableError` when the `server` extra is absent. The package
 has its own `pyproject.toml`, a Dockerfile, and a dependency on
 `change-harness`. It has single-tenant auth/tenant/credentials and no

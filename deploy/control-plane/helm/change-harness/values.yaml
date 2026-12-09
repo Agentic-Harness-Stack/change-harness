@@ -1,0 +1,85 @@
+replicaCount: 1
+
+image:
+  repository: ghcr.io/agentic-harness-stack/change-harness-control-plane
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 10001
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8765
+
+config:
+  CHANGE_HARNESS_PROVIDERS: github
+  CHANGE_HARNESS_EXPECTED_REPO: ""
+  CHANGE_HARNESS_SIGNER_URL: ""
+  CHANGE_HARNESS_TENANT_ID: ""
+  CHANGE_HARNESS_STORE: /var/lib/change-harness/control-plane.sqlite3
+  CHANGE_HARNESS_REMOTE_UI: "0"
+
+existingSecret:
+  name: ""
+  optional: false
+
+extraEnv: []
+
+persistence:
+  enabled: false
+  existingClaim: ""
+  mountPath: /var/lib/change-harness
+  size: 1Gi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+probes:
+  liveness:
+    path: /healthz
+    initialDelaySeconds: 10
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    path: /readyz
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

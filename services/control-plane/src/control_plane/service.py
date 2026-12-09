@@ -19,14 +19,13 @@ from typing import Any
 
 from change_harness.host_contract import CHECK_NAME, Decision, HostEvent
 
-from .clients import UrllibTransport
-from .credentials import (
-    CredentialError,
-    GitHubAppCredentials,
-    InstallationTokenProvider,
-)
 from .hosts import gerrit, github, gitlab
 from .settings import ConfigurationError, Settings
+from .signer_client import (
+    CredentialError,
+    InstallationTokenProvider,
+    SignerClient,
+)
 from .webhooks import dispatch_webhook
 
 Gate = Callable[
@@ -254,23 +253,33 @@ class ControlPlaneService:
         raw = self._github_credentials
         if raw is None:
             try:
-                app_id, private_key, installation_id = (
-                    self._settings.github_publish_config()
-                )
+                (
+                    app_id,
+                    installation_id,
+                    signer_url,
+                    signer_token,
+                ) = self._settings.signer_publish_config()
             except ConfigurationError:
                 return None
             provider = InstallationTokenProvider(
-                GitHubAppCredentials(app_id, private_key),
+                SignerClient(signer_url, signer_token),
+                app_id,
                 (
                     self._installation_id
                     if self._installation_id is not None
                     else installation_id
                 ),
-                _transport_for(self._host_client),
             )
             self._github_token_provider = provider
             return provider
-        if isinstance(raw, GitHubAppCredentials):
+        if isinstance(raw, InstallationTokenProvider):
+            self._github_token_provider = raw
+            return raw
+        if isinstance(raw, SignerClient):
+            if self._settings.github_app_id is None:
+                raise CredentialError(
+                    "GitHub App id is required to use the signer client"
+                )
             if self._installation_id is not None:
                 installation_id = _positive_int(
                     self._installation_id, "installation_id"
@@ -282,7 +291,7 @@ class ControlPlaneService:
                     "GitHub installation id is not configured"
                 )
             provider = InstallationTokenProvider(
-                raw, installation_id, _transport_for(self._host_client)
+                raw, self._settings.github_app_id, installation_id
             )
             self._github_token_provider = provider
             return provider
@@ -329,16 +338,6 @@ def _check_key(
     event: HostEvent, decision: Decision
 ) -> tuple[str, str, str]:
     return (event.repo, event.head_sha, decision.check_name)
-
-
-def _transport_for(host_client: object) -> object:
-    transport = getattr(host_client, "transport", None)
-    if callable(getattr(transport, "request", None)):
-        return transport
-    transport = getattr(host_client, "_transport", None)
-    if callable(getattr(transport, "request", None)):
-        return transport
-    return UrllibTransport()
 
 
 def _invoke_token_method(method: object, installation_id: int | None) -> object:

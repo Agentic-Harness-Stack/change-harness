@@ -20,14 +20,23 @@ skeleton.
   the environment.
 - `control_plane.webhooks` - pure `dispatch_webhook` verification, parsing,
   and status-payload building with structured fail-closed errors.
-- `control_plane.credentials` - `GitHubAppCredentials` (RS256 App JWT with
-  injectable signer) and `InstallationTokenProvider` (injectable transport,
-  expiry-aware cache, fail-closed refresh).
+- `control_plane.signer_client` - `SignerClient` requests a short-lived GitHub
+  installation token from the separate signer service;
+  `InstallationTokenProvider` caches it until expiry minus a safety margin. The
+  control plane holds no App private key and signs no App JWT.
 - `control_plane.service` - `ControlPlaneService`: dispatch, gate, then publish
   exactly one check-run, commit status, or `Verified` label.
-- `control_plane.app` - optional FastAPI factory with `GET /healthz` and
-  `POST /webhooks/{github,gitlab,gerrit}`; it can delegate to a service or keep
-  the pure dispatch behavior.
+- `control_plane.api` - optional FastAPI factory with `GET /healthz`,
+  `GET /readyz`, `GET /version`, and `POST /webhooks/{github,gitlab,gerrit}`;
+  it can delegate to a service or keep the pure dispatch behavior. The service
+  API is documented in [`api/openapi.yaml`](api/openapi.yaml).
+- `control_plane.publication_requests` - tenant-scoped publication intake rows
+  (identifiers and digests only) and an idempotent in-memory store.
+- `control_plane.remote_ui`, `control_plane.auth`, `control_plane.tenancy`,
+  `control_plane.audit`, `control_plane.webhooks`, and
+  `control_plane.persistence` are the package boundaries for the Remote UI,
+  sessions, tenant binding, audit chain, webhook dispatch, and SQLite store.
+  The old module paths remain as compatibility shims.
 - `control_plane.clients` - the `Transport` protocol, an HTTPS-only stdlib
   `UrllibTransport`, and `HostClient` methods that publish a GitHub check-run,
   a GitLab commit status, or a Gerrit `Verified` label. Retries are limited to
@@ -37,7 +46,7 @@ skeleton.
 
 Parsing, dispatch, and payload building are pure functions over bytes and
 validated data. Outbound code opens a socket only through an injected transport:
-`control_plane.clients` for status writes and `control_plane.credentials` for
+`control_plane.clients` for status writes and `control_plane.signer_client` for
 GitHub installation-token acquisition. The tests use fake transports and make
 no network calls. `create_app` keeps pure dispatch unless a service is installed.
 
@@ -46,7 +55,7 @@ no network calls. `create_app` keeps pure dispatch unless a service is installed
 From the repository root:
 
 ```sh
-PYTHONPATH=src:services/control-plane .venv/bin/python -m unittest \
+PYTHONPATH=src:services/control-plane/src .venv/bin/python -m unittest \
   tests.test_host_contract tests.test_control_plane_hosts \
   tests.test_control_plane_clients tests.test_control_plane_app \
   tests.test_control_plane_credentials tests.test_control_plane_service -q
@@ -62,13 +71,16 @@ python -m pip install -e . -e "services/control-plane[server]"
 python -m pip install change-harness "change-harness-control-plane[server]"
 ```
 
-`fastapi`, `uvicorn`, `httpx`, `githubkit`, `python-gitlab`, and
-`PyJWT[crypto]` are declared only in the `server` extra. The adapters, the pure
-dispatch function, and the credential/service modules do not import them at
-module load; importing `control_plane.app` still works without FastAPI and
-`create_app` then raises `FastAPIUnavailableError`. A JWT is signed only when a
-GitHub publish is attempted, and a caller-supplied signer avoids PyJWT and
-cryptography entirely.
+GitHub publication additionally requires the separate `change-harness-signer`
+distribution (`services/signer`); the publisher and merger are also separate
+distributions. Installing the control plane never installs an App-key signer.
+
+`fastapi`, `uvicorn`, `httpx`, `githubkit`, and `python-gitlab` are declared
+only in the `server` extra. The adapters, the pure dispatch function, and the
+token-cache modules do not import them at module load; importing
+`control_plane.api.app` still works without FastAPI and `create_app` then
+raises `FastAPIUnavailableError`. App JWTs are signed by the separate
+`change-harness-signer` distribution, not by this package.
 
 ## Run the skeleton
 
@@ -92,8 +104,8 @@ providers' webhook routes; an unenabled route is a plain `404`.
 | `CHANGE_HARNESS_CHECK_NAME` | no | check name (default `change-harness/verdict`) |
 | `CHANGE_HARNESS_PUBLISH_ENABLED` | no | enable outbound publication validation |
 | `CHANGE_HARNESS_APP_ID` | GitHub publish | GitHub App id |
-| `CHANGE_HARNESS_APP_PRIVATE_KEY` | GitHub publish | App PEM (prefer a reference) |
-| `CHANGE_HARNESS_APP_PRIVATE_KEY_REF` | GitHub publish | PEM file path or env-var name |
+| `CHANGE_HARNESS_SIGNER_URL` | GitHub publish | signer service URL (`https://` outside loopback) |
+| `CHANGE_HARNESS_SIGNER_TOKEN` | GitHub publish | bearer token presented to the signer |
 | `CHANGE_HARNESS_INSTALLATION_ID` | GitHub publish | App installation id |
 | `CHANGE_HARNESS_GITLAB_API_TOKEN` | GitLab publish | API token for commit statuses |
 | `CHANGE_HARNESS_GERRIT_USERNAME` | Gerrit publish | HTTP username |
@@ -102,20 +114,19 @@ providers' webhook routes; an unenabled route is a plain `404`.
 
 The unprefixed names (`GITHUB_WEBHOOK_SECRET`, `GITLAB_WEBHOOK_TOKEN`,
 `EXPECTED_REPO`, `EXPECTED_PROJECT`, `CHECK_NAME`), `CONTROL_PLANE_*` aliases,
-and the common `GITHUB_APP_ID`/`GITHUB_APP_PRIVATE_KEY`/
-`GITHUB_INSTALLATION_ID`/`GITLAB_API_TOKEN`/`GERRIT_*` names are also accepted.
-If only one repository/project binding is set, it is used as the fallback for
-the other providers.
+and the common `GITHUB_APP_ID`/`GITHUB_INSTALLATION_ID`/`GITLAB_API_TOKEN`/
+`GERRIT_*` names are also accepted. If only one repository/project binding is
+set, it is used as the fallback for the other providers.
 
 Outbound credentials are optional until `CHANGE_HARNESS_PUBLISH_ENABLED` is
 true. Validation then applies only to the provider groups that are configured,
 so a GitHub-only deployment does not need GitLab or Gerrit outbound secrets.
-A private-key reference may be an inline PEM, an environment-variable name, or
-a file path; the value is never printed.
+GitHub App private-key variables are refused at startup; the signer service
+owns the key and returns only short-lived installation tokens.
 
 ```sh
-PYTHONPATH=src:services/control-plane .venv/bin/python -m uvicorn \
-  control_plane.app:create_app --factory --port 8000
+PYTHONPATH=src:services/control-plane/src .venv/bin/python -m uvicorn \
+  control_plane.api.app:create_app --factory --port 8000
 ```
 
 `dispatch_webhook(provider, headers, body, settings, decision=None)` is the
@@ -135,9 +146,9 @@ installation_id=None)` adds the outbound step without adding merge authority:
    exception or timeout becomes `unknown` at risk `C0`, which GitHub and GitLab
    map to `action_required`; it never becomes success.
 3. Exactly one write is attempted:
-   - GitHub: mint an installation token through `InstallationTokenProvider`,
-     then `HostClient.publish_check_run` (create, or update when a check-run id
-     is known).
+   - GitHub: request an installation token from the signer through
+     `InstallationTokenProvider`, then `HostClient.publish_check_run` (create,
+     or update when a check-run id is known).
    - GitLab: use the configured API token with `create_commit_status`.
    - Gerrit: use the configured HTTP username/password with
      `set_verified_label`.
@@ -180,13 +191,14 @@ service-only build context is not supported. See
   never embedded in URLs, request bodies, logs, or exception text. A rejected
   or failed write raises a safe error, and no client can merge or approve a
   change.
-- App JWTs use `iat = now - 60` and a 10-minute total lifetime
-  (`exp = iat + 600`), matching the existing GitHub gate scripts. Installation
-  tokens are cached per installation until `expires_at` minus a safety margin;
-  a refresh failure is a `CredentialError`, not a stale token.
-- `GitHubAppCredentials` keeps the private key out of `repr()` and every
-  error. `InstallationTokenProvider` keeps both the JWT and the installation
-  token out of `repr()` and every error.
+- The signer service (not this package) signs App JWTs using
+  `iat = now - 60` and a 10-minute total lifetime (`exp = iat + 600`), matching
+  the existing GitHub gate scripts. This package receives only a short-lived
+  installation token and caches it until `expires_at` minus a safety margin; a
+  refresh failure is a `CredentialError`, not a stale token.
+- `InstallationTokenProvider` keeps the installation token out of `repr()` and
+  every error. `SignerClient` keeps its service bearer token out of `repr()`
+  and every error.
 - GitHub conclusions are fail-closed: `pass` is `success`, `fail` is `failure`,
   and `unknown` is `action_required` (never `neutral` or `skipped`). GitLab
   commit statuses use `success`, `failed`, and `action_required`; unknown never
@@ -219,11 +231,12 @@ The package still stops before a live control plane:
   the default app factory installs no live OAuth exchange. The SQLite `Store`
   exists but is not wired as durable service persistence.
 - No secret manager or encrypted credential storage. Settings read an env
-  value, inline PEM, env-var reference, or PEM file; rotating keys and tokens
-  is an operator action outside this package.
-- No live GitHub/GitLab/Gerrit round-trip tests. The JWT/token exchange, check
-  creation/update, commit status, and Gerrit review paths are exercised with
-  injected signers, transports, and host clients only.
+  value for the signer URL/token and the other outbound credentials; rotating
+  keys and tokens is an operator action outside this package. App key custody
+  is in `services/signer`.
+- No live GitHub/GitLab/Gerrit round-trip tests. The signer token request,
+  check creation/update, commit status, and Gerrit review paths are exercised
+  with injected transports and host clients only.
 - No live private GitLab deployment. The `templates/hosts/gitlab` CI template is not
   active configuration, MWPS/merge train is not exercised, base-owned MR CI
   configuration is not enforceably pinned by the template alone, and GitLab

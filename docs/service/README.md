@@ -3,6 +3,17 @@
 Status: target service documentation; the current service is an experimental
 skeleton.
 
+The service-authority slice now has separate runtime identities:
+
+| Package | Role | Key custody |
+|---|---|---|
+| `services/control-plane` | webhooks, publication intake, tenant-scoped Remote UI reads | no App/root/reviewer private key; calls the signer |
+| `services/signer` | signs GitHub App JWTs, mints short-lived installation tokens | the only App private-key holder |
+| `services/publisher` | verifies gate-signed artifacts, re-reads the host head, publishes one status | no private key; no merge |
+| `services/merger` | verifies a consumed permit for the exact result tree and merges | no check creation; no App key |
+
+The control-plane package boundaries are `api/`, `remote_ui/`, `auth/`, `tenancy/`, `audit/`, `webhooks/`, `persistence/`, `signer_client/`, and `publication_requests/`.
+
 - Versioned API, tenancy/auth/audit, persistence/migrations, Remote UI, and
   HA/SLO.
 - Design contract: [final control plane](../design/control-plane/final-control-plane-service.md).

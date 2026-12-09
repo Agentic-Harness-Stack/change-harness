@@ -29,6 +29,9 @@ jobs:
           python -m pip install --upgrade build
           python -m build --sdist --wheel --outdir dist .
           python -m build --sdist --wheel --outdir dist services/control-plane
+          python -m build --sdist --wheel --outdir dist services/signer
+          python -m build --sdist --wheel --outdir dist services/publisher
+          python -m build --sdist --wheel --outdir dist services/merger
 
       - name: Install the built wheels and run the server preflight
         run: |

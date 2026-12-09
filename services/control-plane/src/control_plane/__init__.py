@@ -1,9 +1,10 @@
 """Change Harness control plane package.
 
-This package currently contains the host-neutral webhook/status foundation:
-pure parsers for GitHub, GitLab, and Gerrit plus deterministic request-payload
-builders.  Remote UI, durable state, authentication, and outbound host writes
-are future work; no server entrypoint is implemented yet.
+This package contains the provider-neutral webhook/status foundation plus the
+service-authority boundaries: ``api``, ``remote_ui``, ``auth``, ``tenancy``,
+``audit``, ``webhooks``, ``persistence``, ``signer_client``, and
+``publication_requests``. App-key signing lives in the separate
+``change-harness-signer`` distribution; this package holds no App private key.
 """
 
 from __future__ import annotations

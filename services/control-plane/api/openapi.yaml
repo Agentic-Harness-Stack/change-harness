@@ -1,0 +1,236 @@
+openapi: 3.1.0
+info:
+  title: Change Harness control plane
+  version: 0.1.0.dev0
+  description: |
+    Single-tenant control-plane surface. Health and version endpoints are
+    public; webhook endpoints authenticate with the provider's own signature or
+    token; Remote UI read pages require a server-verified session cookie. No
+    endpoint merges, approves, signs an App JWT, or returns a private key.
+servers:
+  - url: http://127.0.0.1:8765
+    description: Local skeleton
+tags:
+  - name: health
+  - name: version
+  - name: webhooks
+  - name: remote-ui
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      operationId: healthz
+      summary: Process liveness
+      responses:
+        "200":
+          description: The process is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /readyz:
+    get:
+      tags: [health]
+      operationId: readyz
+      summary: Store-backed readiness
+      responses:
+        "200":
+          description: The process and any attached store are ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: The attached store is not ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+  /version:
+    get:
+      tags: [version]
+      operationId: version
+      summary: Service name and version
+      responses:
+        "200":
+          description: The running service version.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Version"
+  /metrics:
+    get:
+      tags: [health]
+      operationId: metrics
+      summary: Prometheus text metrics
+      responses:
+        "200":
+          description: Request and readiness counters.
+          content:
+            text/plain:
+              schema:
+                type: string
+  /webhooks/{provider}:
+    post:
+      tags: [webhooks]
+      operationId: receiveWebhook
+      summary: Verify and dispatch one provider webhook
+      description: |
+        GitHub uses X-Hub-Signature-256, GitLab uses X-Gitlab-Token, and Gerrit
+        is shape-only and must be deployed behind an authenticated ingress. A
+        failed verification is rejected before parsing. The handler never
+        merges or approves a change.
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [github, gitlab, gerrit]
+        - name: X-Hub-Signature-256
+          in: header
+          required: false
+          schema:
+            type: string
+        - name: X-Gitlab-Token
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        "200":
+          description: The webhook was verified and dispatched.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookResult"
+        "400":
+          description: Invalid, missing, or unsupported input.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: The provider is not enabled.
+  /ui/config:
+    get:
+      tags: [remote-ui]
+      operationId: readRemoteUiConfig
+      summary: Read tenant configuration (HTML)
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Tenant-scoped read-only configuration page.
+          content:
+            text/html:
+              schema:
+                type: string
+        "401":
+          description: No valid session.
+  /ui/evidence:
+    get:
+      tags: [remote-ui]
+      operationId: readRemoteUiEvidence
+      summary: Read tenant evidence metadata (HTML)
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Tenant-scoped read-only evidence page.
+          content:
+            text/html:
+              schema:
+                type: string
+        "401":
+          description: No valid session.
+  /ui/audit:
+    get:
+      tags: [remote-ui]
+      operationId: readRemoteUiAudit
+      summary: Read tenant audit events (HTML)
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Tenant-scoped read-only audit page.
+          content:
+            text/html:
+              schema:
+                type: string
+        "401":
+          description: No valid session.
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-ch_session
+      description: Server-verified session cookie; state-changing routes also require CSRF and origin checks.
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+    Readiness:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ready, not_ready]
+    Version:
+      type: object
+      additionalProperties: false
+      required: [name, version, api_version]
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+        api_version:
+          type: string
+    WebhookResult:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        provider:
+          type: string
+        published:
+          type: boolean
+        decision:
+          type: object
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+    Error:
+      type: object
+      required: [ok, error]
+      properties:
+        ok:
+          type: boolean
+          const: false
+        provider:
+          type: [string, "null"]
+        error:
+          $ref: "#/components/schemas/ErrorDetail"
+    ErrorDetail:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

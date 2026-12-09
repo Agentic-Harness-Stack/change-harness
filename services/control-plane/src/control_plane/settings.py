@@ -10,6 +10,7 @@ are never rendered, logged, or included in a dispatch result.
 from __future__ import annotations
 
 import os
+import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -63,13 +64,11 @@ GITHUB_APP_ID_ENV = (
     "GITHUB_APP_ID",
     "GH_APP_ID",
 )
-GITHUB_APP_PRIVATE_KEY_ENV = (
+FORBIDDEN_APP_PRIVATE_KEY_ENV = (
     "CHANGE_HARNESS_APP_PRIVATE_KEY",
     "CHANGE_HARNESS_GITHUB_APP_PRIVATE_KEY",
     "CONTROL_PLANE_GITHUB_APP_PRIVATE_KEY",
     "GITHUB_APP_PRIVATE_KEY",
-)
-GITHUB_APP_PRIVATE_KEY_REF_ENV = (
     "CHANGE_HARNESS_APP_PRIVATE_KEY_REF",
     "CHANGE_HARNESS_APP_PRIVATE_KEY_FILE",
     "CHANGE_HARNESS_APP_PRIVATE_KEY_PATH",
@@ -77,6 +76,14 @@ GITHUB_APP_PRIVATE_KEY_REF_ENV = (
     "CONTROL_PLANE_GITHUB_APP_PRIVATE_KEY_REF",
     "GITHUB_APP_PRIVATE_KEY_REF",
     "GITHUB_APP_PRIVATE_KEY_FILE",
+)
+SIGNER_URL_ENV = (
+    "CHANGE_HARNESS_SIGNER_URL",
+    "CONTROL_PLANE_SIGNER_URL",
+)
+SIGNER_TOKEN_ENV = (
+    "CHANGE_HARNESS_SIGNER_TOKEN",
+    "CONTROL_PLANE_SIGNER_TOKEN",
 )
 GITHUB_INSTALLATION_ID_ENV = (
     "CHANGE_HARNESS_INSTALLATION_ID",
@@ -225,18 +232,9 @@ def _optional_bool(value: object, label: str) -> bool:
 
 _SETTING_ALIASES = {
     "app_id": "github_app_id",
-    "private_key": "github_app_private_key",
-    "private_key_ref": "github_app_private_key_ref",
-    "github_private_key": "github_app_private_key",
-    "github_app_key": "github_app_private_key",
-    "app_private_key": "github_app_private_key",
-    "private_key_pem": "github_app_private_key",
-    "github_private_key_ref": "github_app_private_key_ref",
-    "github_private_key_file": "github_app_private_key_ref",
-    "github_private_key_path": "github_app_private_key_ref",
-    "github_app_private_key_file": "github_app_private_key_ref",
-    "github_app_private_key_path": "github_app_private_key_ref",
-    "github_app_key_ref": "github_app_private_key_ref",
+    "signer": "signer_url",
+    "signer_endpoint": "signer_url",
+    "signer_service_token": "signer_token",
     "installation_id": "github_installation_id",
     "github_install_id": "github_installation_id",
     "github_app_install_id": "github_installation_id",
@@ -271,8 +269,8 @@ class Settings:
     check_name: str = CHECK_NAME
     publish_enabled: bool = False
     github_app_id: int | None = None
-    github_app_private_key: str | None = field(default=None, repr=False)
-    github_app_private_key_ref: str | None = field(default=None, repr=False)
+    signer_url: str | None = None
+    signer_token: str | None = field(default=None, repr=False)
     github_installation_id: int | None = None
     gitlab_api_token: str | None = field(default=None, repr=False)
     gerrit_username: str | None = None
@@ -289,8 +287,8 @@ class Settings:
         check_name: str = CHECK_NAME,
         publish_enabled: bool = False,
         github_app_id: int | None = None,
-        github_app_private_key: str | None = None,
-        github_app_private_key_ref: str | None = None,
+        signer_url: str | None = None,
+        signer_token: str | None = None,
         github_installation_id: int | None = None,
         gitlab_api_token: str | None = None,
         gerrit_username: str | None = None,
@@ -298,6 +296,27 @@ class Settings:
         gerrit_base_url: str | None = None,
         **aliases: object,
     ) -> None:
+        for legacy in (
+            "github_app_private_key",
+            "github_app_private_key_ref",
+            "private_key",
+            "private_key_ref",
+            "github_private_key",
+            "github_app_key",
+            "app_private_key",
+            "private_key_pem",
+            "github_private_key_ref",
+            "github_private_key_file",
+            "github_private_key_path",
+            "github_app_private_key_file",
+            "github_app_private_key_path",
+            "github_app_key_ref",
+        ):
+            if legacy in aliases and aliases.pop(legacy) is not None:
+                raise ConfigurationError(
+                    "GitHub App private keys are not accepted by the control "
+                    "plane; use the signer service"
+                )
         values: dict[str, object] = {
             "github_webhook_secret": github_webhook_secret,
             "gitlab_webhook_token": gitlab_webhook_token,
@@ -307,8 +326,8 @@ class Settings:
             "check_name": check_name,
             "publish_enabled": publish_enabled,
             "github_app_id": github_app_id,
-            "github_app_private_key": github_app_private_key,
-            "github_app_private_key_ref": github_app_private_key_ref,
+            "signer_url": signer_url,
+            "signer_token": signer_token,
             "github_installation_id": github_installation_id,
             "gitlab_api_token": gitlab_api_token,
             "gerrit_username": gerrit_username,
@@ -343,6 +362,12 @@ class Settings:
         if require_all is not None:
             validate_config = require_all
         env = os.environ if environ is None else environ
+        for forbidden in FORBIDDEN_APP_PRIVATE_KEY_ENV:
+            if _lookup(env, (forbidden,)) is not None:
+                raise ConfigurationError(
+                    "GitHub App private keys are not accepted by the control "
+                    "plane; use the signer service"
+                )
         check_name = _lookup(env, CHECK_NAME_ENV)
         settings = cls(
             github_webhook_secret=_lookup(env, GITHUB_WEBHOOK_SECRET_ENV),
@@ -359,10 +384,8 @@ class Settings:
             github_app_id=_optional_int(
                 _lookup(env, GITHUB_APP_ID_ENV), "GitHub App id"
             ),
-            github_app_private_key=_lookup(env, GITHUB_APP_PRIVATE_KEY_ENV),
-            github_app_private_key_ref=_lookup(
-                env, GITHUB_APP_PRIVATE_KEY_REF_ENV
-            ),
+            signer_url=_lookup(env, SIGNER_URL_ENV),
+            signer_token=_lookup(env, SIGNER_TOKEN_ENV),
             github_installation_id=_optional_int(
                 _lookup(env, GITHUB_INSTALLATION_ID_ENV),
                 "GitHub installation id",
@@ -420,14 +443,6 @@ class Settings:
         return tuple(enabled)
 
     @property
-    def github_private_key(self) -> str | None:
-        return self.github_app_private_key
-
-    @property
-    def github_private_key_ref(self) -> str | None:
-        return self.github_app_private_key_ref
-
-    @property
     def gitlab_token(self) -> str | None:
         return self.gitlab_api_token
 
@@ -447,42 +462,9 @@ class Settings:
     def gitlab_private_token(self) -> str | None:
         return self.gitlab_api_token
 
-    def github_private_key_pem(self) -> str:
-        """Resolve the configured PEM value or private-key reference.
+    def signer_publish_config(self) -> tuple[int, int, str, str]:
+        """Return the App id, installation id, signer URL, and service token."""
 
-        A reference may be an inline PEM, the name of an environment variable
-        that holds one, or a filesystem path.  Failures never echo the value.
-        """
-
-        if isinstance(self.github_app_private_key, str) and (
-            self.github_app_private_key.strip()
-        ):
-            return self.github_app_private_key
-        reference = self.github_app_private_key_ref
-        if not isinstance(reference, str) or not reference.strip():
-            raise ConfigurationError(
-                "GitHub App private key reference is required"
-            )
-        text = reference.strip()
-        if "BEGIN" in text and "PRIVATE KEY" in text:
-            return text
-        env_value = os.environ.get(text)
-        if isinstance(env_value, str) and env_value.strip():
-            return env_value
-        try:
-            with open(text, encoding="utf-8") as handle:
-                value = handle.read()
-        except OSError:
-            raise ConfigurationError(
-                "GitHub App private key reference is not readable"
-            ) from None
-        if not value.strip():
-            raise ConfigurationError(
-                "GitHub App private key reference is empty"
-            )
-        return value
-
-    def github_publish_config(self) -> tuple[int, str, int]:
         app_id = _optional_int(self.github_app_id, "GitHub App id")
         if app_id is None:
             raise ConfigurationError("GitHub App id is required")
@@ -491,7 +473,38 @@ class Settings:
         )
         if installation_id is None:
             raise ConfigurationError("GitHub installation id is required")
-        return app_id, self.github_private_key_pem(), installation_id
+        if not isinstance(self.signer_url, str) or not self.signer_url.strip():
+            raise ConfigurationError("signer URL is required")
+        parts = urllib.parse.urlsplit(self.signer_url.strip())
+        if (
+            not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+            or parts.query
+            or parts.fragment
+        ):
+            raise ConfigurationError("signer URL is invalid")
+        if parts.scheme != "https" and not (
+            parts.scheme == "http"
+            and parts.hostname in {"127.0.0.1", "::1", "localhost"}
+        ):
+            raise ConfigurationError("signer URL must use HTTPS")
+        if (
+            not isinstance(self.signer_token, str)
+            or len(self.signer_token.strip()) < 16
+        ):
+            raise ConfigurationError(
+                "signer service token must be at least 16 characters"
+            )
+        return (
+            app_id,
+            installation_id,
+            self.signer_url.strip(),
+            self.signer_token.strip(),
+        )
+
+    def github_publish_config(self) -> tuple[int, int, str, str]:
+        return self.signer_publish_config()
 
     def gitlab_publish_token(self) -> str:
         return _required_secret(
@@ -518,12 +531,11 @@ class Settings:
         configured = False
         if (
             self.github_app_id is not None
-            or self.github_app_private_key is not None
-            or self.github_app_private_key_ref is not None
+            or self.signer_url is not None
             or self.github_installation_id is not None
         ):
             configured = True
-            self.github_publish_config()
+            self.signer_publish_config()
         if self.gitlab_api_token is not None:
             configured = True
             self.gitlab_publish_token()
@@ -625,9 +637,8 @@ __all__ = [
     "GERRIT_BASE_URL_ENV",
     "GERRIT_HTTP_PASSWORD_ENV",
     "GERRIT_USERNAME_ENV",
+    "FORBIDDEN_APP_PRIVATE_KEY_ENV",
     "GITHUB_APP_ID_ENV",
-    "GITHUB_APP_PRIVATE_KEY_ENV",
-    "GITHUB_APP_PRIVATE_KEY_REF_ENV",
     "GITHUB_INSTALLATION_ID_ENV",
     "GITHUB_WEBHOOK_SECRET_ENV",
     "GITLAB_API_TOKEN_ENV",
@@ -635,6 +646,8 @@ __all__ = [
     "PROVIDERS_ENV",
     "PROVIDER_NAMES",
     "PUBLISH_ENABLED_ENV",
+    "SIGNER_TOKEN_ENV",
+    "SIGNER_URL_ENV",
     "Settings",
     "SettingsError",
 ]

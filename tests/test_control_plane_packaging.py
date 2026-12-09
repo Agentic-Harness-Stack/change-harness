@@ -187,6 +187,17 @@ class DockerfileTests(unittest.TestCase):
             (REPO / "services/control-plane/src/control_plane/__main__.py").is_file()
         )
 
+    def test_control_plane_does_not_ship_an_app_key_signer(self) -> None:
+        service = tomllib.loads(read(SERVICE_PYPROJECT))
+        dependencies = " ".join(service["project"].get("dependencies") or ())
+        dependencies += " ".join(
+            item
+            for group in (service["project"].get("optional-dependencies") or {}).values()
+            for item in group
+        )
+        self.assertNotIn("PyJWT", dependencies)
+        self.assertNotIn("cryptography", dependencies)
+
 
 class MakefileTests(unittest.TestCase):
     @classmethod

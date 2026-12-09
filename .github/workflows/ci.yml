@@ -96,6 +96,64 @@ jobs:
             tests.test_control_plane_import_boundary \
             tests.test_layout_contract
 
+  service-authority:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install service test tooling
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet -e . PyYAML cryptography
+          rm -rf change_harness.egg-info src/change_harness.egg-info
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Compile service packages
+        run: |
+          set -euo pipefail
+          python3 -m compileall -q \
+            services/control-plane/src \
+            services/signer/src \
+            services/publisher/src \
+            services/merger/src
+      - name: Service authority tests
+        run: |
+          set -euo pipefail
+          PYTHONPATH=src:services/control-plane/src:services/signer/src:services/publisher/src:services/merger/src \
+            python3 -m unittest -q \
+              tests.test_service_signer \
+              tests.test_service_publisher \
+              tests.test_service_merger \
+              tests.test_control_plane_api_surface \
+              tests.test_control_plane_credentials \
+              tests.test_control_plane_service \
+              tests.test_control_plane_import_boundary \
+              tests.test_control_plane_helm
+      - name: Build service distributions
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet build
+          python3 -m build --sdist --wheel --outdir dist services/signer
+          python3 -m build --sdist --wheel --outdir dist services/publisher
+          python3 -m build --sdist --wheel --outdir dist services/merger
+      - name: Entrypoint checks
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          openssl genrsa -out "$key" 2048 2>/dev/null
+          chmod 600 "$key"
+          CHANGE_HARNESS_SIGNER_APP_ID=1 \
+          CHANGE_HARNESS_SIGNER_APP_PRIVATE_KEY_FILE="$key" \
+          CHANGE_HARNESS_SIGNER_SERVICE_TOKEN=ci-signer-service-token \
+            PYTHONPATH=src:services/signer/src python3 -m signer --check
+          rm -f "$key"
+          PYTHONPATH=src:services/publisher/src python3 -m publisher --check
+          PYTHONPATH=src:services/merger/src python3 -m merger --check
+
   node-gate:
     timeout-minutes: 10
     runs-on: ubuntu-latest

@@ -1,0 +1,11 @@
+Change Harness control plane is installed as {{ include "change-harness.fullname" . }}.
+
+The service listens on port {{ .Values.service.port }} and probes /healthz and
+/readyz. It has no merge, approval, or App-key signing capability.
+
+Set the webhook secret, signer service token, and any OAuth/session secrets in
+an existing Kubernetes Secret and pass its name as existingSecret.name. Do not
+put secret values in values.yaml or a ConfigMap.
+
+The signer service is deployed separately; this chart only receives its URL
+through config.CHANGE_HARNESS_SIGNER_URL.
