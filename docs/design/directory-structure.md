@@ -15,6 +15,9 @@ recorded in [ADR 0038](../adr/0038-control-plane-boundary.md).
 - [Host adapters and control plane](host-adapters.md) — host mapping and
   security defaults; ADR 0038 narrows the boundary between the library and the
   service.
+- [ADR 0039: Source and test package layout](../adr/0039-source-and-test-layout.md)
+  and [source-layout.md](source-layout.md) — the module-level mapping,
+  dependency DAG, cycle-breaking, test ownership, and migration slices.
 - [C0 and root](c0-and-root.md) — authority model; directory moves are C0
   changes.
 - [ADR 0036](../adr/0036-minimal-c0-trust-base.md) — minimal C0 and
