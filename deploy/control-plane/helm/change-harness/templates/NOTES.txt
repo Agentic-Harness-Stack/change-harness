@@ -3,6 +3,22 @@ Change Harness control plane is installed as {{ include "change-harness.fullname
 The service listens on port {{ .Values.service.port }} and probes /healthz and
 /readyz. It has no merge, approval, or App-key signing capability.
 
+Pin the release image by digest for an exact deployment:
+
+  helm upgrade --install {{ .Release.Name }} <chart> \
+    --set image.digest=sha256:<64 hex characters> \
+    --set existingSecret.name=change-harness-control-plane
+
+`image.tag` and `image.digest` are mutually exclusive. Without either, the
+chart uses appVersion {{ .Chart.AppVersion }}.
+
+An upgrade first runs a pre-upgrade migration Job with the same image, store
+volume, service account, and security context as the Deployment. The Job opens
+the configured SQLite store and initializes or migrates its schema before the
+new pods roll out. When persistence.existingClaim is set the Job also runs on
+install; otherwise a first install has no existing store, so the service
+initializes the empty store itself.
+
 Set the webhook secret, signer service token, and any OAuth/session secrets in
 an existing Kubernetes Secret and pass its name as existingSecret.name. Do not
 put secret values in values.yaml or a ConfigMap.

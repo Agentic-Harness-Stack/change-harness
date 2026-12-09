@@ -104,16 +104,50 @@ jobs:
         id: image
         run: |
           set -euo pipefail
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
           docker buildx version
           docker buildx build --push \
             --file deploy/control-plane/Dockerfile \
             --tag "$IMAGE:${GITHUB_REF_NAME}" \
+            --tag "$IMAGE:${version}" \
             --tag "$IMAGE:sha-${GITHUB_SHA::12}" \
             --metadata-file "$RUNNER_TEMP/image-meta.json" .
           digest=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/image-meta.json"))["containerimage.digest"])')
           test -n "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$digest" > "$RUNNER_TEMP/image-digest.txt"
+
+      - name: Install pinned Helm
+        run: |
+          set -euo pipefail
+          version=3.16.4
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" \
+            "https://get.helm.sh/helm-v${version}-linux-amd64.tar.gz"
+          echo "fc307327959aa38ed8f9f7e66d45492bb022a66c3e5da6063958254b9767d179  $RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" "$RUNNER_TEMP/bin/helm"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/helm" version
+
+      - name: Validate and package the Helm chart with the image digest
+        run: |
+          set -euo pipefail
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          chart=deploy/control-plane/helm/change-harness
+          digest='${{ steps.image.outputs.digest }}'
+          mkdir -p "$RUNNER_TEMP/chart"
+          printf 'image:\n  digest: "%s"\n' "$digest" > "$RUNNER_TEMP/chart/values.release.yaml"
+          helm lint "$chart"
+          helm template change-harness "$chart" > "$RUNNER_TEMP/chart/default.yaml"
+          helm template change-harness "$chart" \
+            -f "$RUNNER_TEMP/chart/values.release.yaml" > "$RUNNER_TEMP/chart/digest.yaml"
+          grep -F "@${digest}" "$RUNNER_TEMP/chart/digest.yaml" >/dev/null
+          helm package "$chart" \
+            --destination "$RUNNER_TEMP/chart" \
+            --app-version "$version"
+          (cd "$RUNNER_TEMP/chart" && sha256sum ./*.tgz values.release.yaml > SHA256SUMS)
 
       - name: Generate the image SBOM
         run: |
@@ -185,8 +219,11 @@ jobs:
             ${{ runner.temp }}/image.sbom.cdx.json
             ${{ runner.temp }}/image.osv.json
             ${{ runner.temp }}/image.sigstore.json
+            ${{ runner.temp }}/chart/*.tgz
+            ${{ runner.temp }}/chart/values.release.yaml
+            ${{ runner.temp }}/chart/SHA256SUMS
 
-      - name: Attach the image evidence to the release
+      - name: Attach the image and chart evidence to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -195,6 +232,9 @@ jobs:
             "$RUNNER_TEMP/image.sbom.cdx.json" \
             "$RUNNER_TEMP/image.osv.json" \
             "$RUNNER_TEMP/image.sigstore.json" \
+            "$RUNNER_TEMP/chart/"*.tgz \
+            "$RUNNER_TEMP/chart/values.release.yaml" \
+            "$RUNNER_TEMP/chart/SHA256SUMS" \
             --clobber
 
   native-windows:

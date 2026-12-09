@@ -3,6 +3,9 @@ replicaCount: 1
 image:
   repository: ghcr.io/agentic-harness-stack/change-harness-control-plane
   tag: ""
+  # Pin the release image by digest. When set, tag must stay empty and the
+  # Deployment and migration Job run repository@digest.
+  digest: ""
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -55,8 +58,22 @@ extraEnv: []
 persistence:
   enabled: false
   existingClaim: ""
+  accessModes:
+    - ReadWriteOnce
+  storageClass: ""
+  annotations: {}
   mountPath: /var/lib/change-harness
   size: 1Gi
+
+migration:
+  # Run the store schema migration as a pre-upgrade hook. The service initializes
+  # an empty store on install; upgrades migrate the existing claim before the
+  # new Deployment rolls out. The Job uses the same image as the Deployment.
+  enabled: true
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  annotations: {}
+  podAnnotations: {}
 
 resources:
   requests:

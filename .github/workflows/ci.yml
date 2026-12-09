@@ -104,6 +104,19 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
+      - name: Install pinned Helm
+        run: |
+          set -euo pipefail
+          version=3.16.4
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" \
+            "https://get.helm.sh/helm-v${version}-linux-amd64.tar.gz"
+          echo "fc307327959aa38ed8f9f7e66d45492bb022a66c3e5da6063958254b9767d179  $RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" "$RUNNER_TEMP/bin/helm"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/helm" version
       - name: Install service test tooling
         run: |
           set -euo pipefail

@@ -35,3 +35,38 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+The one image reference shared by the Deployment and the migration Job.
+
+A digest pin is exact; setting both a tag and a digest is refused so a release
+cannot silently render a mutable tag. Without a digest the image falls back to
+the chart appVersion (or an explicit tag).
+*/}}
+{{- define "change-harness.image" -}}
+{{- $repository := required "image.repository is required" .Values.image.repository -}}
+{{- $tag := .Values.image.tag -}}
+{{- $digest := .Values.image.digest -}}
+{{- if $digest -}}
+{{- if $tag -}}
+{{- fail "image.tag and image.digest are mutually exclusive; pin the image by exactly one of them" -}}
+{{- end -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" $digest) -}}
+{{- fail "image.digest must be a sha256:<64 lowercase hex characters> digest" -}}
+{{- end -}}
+{{- printf "%s@%s" $repository $digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repository (default .Chart.AppVersion $tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/* State volume shared by the Deployment and the migration Job. */}}
+{{- define "change-harness.stateVolume" -}}
+{{- if .Values.persistence.enabled }}
+persistentVolumeClaim:
+  claimName: {{ .Values.persistence.existingClaim | default (include "change-harness.fullname" .) }}
+{{- else }}
+emptyDir:
+  sizeLimit: {{ .Values.persistence.size }}
+{{- end }}
+{{- end -}}

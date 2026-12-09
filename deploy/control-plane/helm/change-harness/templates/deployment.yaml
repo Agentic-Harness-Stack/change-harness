@@ -31,7 +31,7 @@ spec:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
         - name: control-plane
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ include "change-harness.image" . }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
@@ -78,13 +78,7 @@ spec:
               mountPath: /tmp
       volumes:
         - name: state
-          {{- if .Values.persistence.enabled }}
-          persistentVolumeClaim:
-            claimName: {{ .Values.persistence.existingClaim | default (include "change-harness.fullname" .) }}
-          {{- else }}
-          emptyDir:
-            sizeLimit: {{ .Values.persistence.size }}
-          {{- end }}
+          {{- include "change-harness.stateVolume" . | nindent 10 }}
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi

@@ -33,6 +33,7 @@ dependencies = ["change-harness==0.1.0.dev0"]
 
 [project.scripts]
 change-harness-control-plane = "control_plane.__main__:main"
+change-harness-control-plane-migrate = "control_plane.migration:main"
 
 [project.optional-dependencies]
 server = [

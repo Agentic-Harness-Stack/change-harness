@@ -148,6 +148,7 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/src/control_plane/hosts/__init__.py",
     "services/control-plane/src/control_plane/__init__.py",
     "services/control-plane/src/control_plane/__main__.py",
+    "services/control-plane/src/control_plane/migration.py",
     "services/signer/pyproject.toml",
     "services/signer/README.md",
     "services/signer/src/signer/__init__.py",
