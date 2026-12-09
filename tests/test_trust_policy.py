@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import unittest
 from datetime import UTC, datetime
 
-from change_harness import root_custody
+from change_harness import dsse, root_custody
 from change_harness.publisher import TrustAnchorError, select_trust_anchor
 from change_harness.trust_policy import (
     ROOT_SIGNATURE_SCHEMA,
     TRUST_POLICY_SCHEMA,
     TrustPolicy,
     TrustPolicyError,
+    TrustPolicySource,
     canonical_trust_policy_bytes,
     load_trust_policy,
 )
@@ -75,6 +78,40 @@ def load(document: object, **overrides: object) -> TrustPolicy:
         now=NOW,
         **overrides,
     )
+
+
+def policy_digest(document: object) -> str:
+    return "sha256:" + hashlib.sha256(
+        canonical_trust_policy_bytes(document)
+    ).hexdigest()
+
+
+def pinned_source(document: object, **overrides: object) -> TrustPolicySource:
+    fields: dict[str, object] = {
+        "reference": "policy-store://publisher",
+        "path": "root/trust-policy.json",
+        "repo": REPO,
+        "tenant": TENANT,
+        "digest": policy_digest(document),
+        "root_public_key": ROOT_PUBLIC_KEY,
+        "key_id": ANCHOR_KEY_ID,
+        "epoch": 1,
+    }
+    fields.update(overrides)
+    return TrustPolicySource(**fields)
+
+
+def source_loader(
+    document: object,
+    envelope: object = None,
+    metadata: object = None,
+):
+    meta = dict(metadata or {})
+
+    def loader(_reference: object) -> tuple[object, object, dict[str, object]]:
+        return document, envelope, meta
+
+    return loader
 
 
 class TrustPolicyLoadingTests(unittest.TestCase):
@@ -508,6 +545,7 @@ class TrustPolicySelectionTests(unittest.TestCase):
                 tenant=TENANT,
                 now=NOW,
                 verifier=root_verifier,
+                root_public_key=ROOT_PUBLIC_KEY,
             )
 
         self.assertIn("trust policy root signature is missing", str(caught.exception))
@@ -520,6 +558,7 @@ class TrustPolicySelectionTests(unittest.TestCase):
             tenant=TENANT,
             now=NOW,
             verifier=root_verifier,
+            root_public_key=ROOT_PUBLIC_KEY,
         )
 
         self.assertEqual(anchor.public_key, ANCHOR_PUBLIC_KEY)
@@ -589,6 +628,434 @@ class TrustPolicyVerifierFallbackTests(unittest.TestCase):
             load_trust_policy(document, now=NOW)
 
         self.assertIn("trust policy root public key is missing", str(caught.exception))
+
+
+class TrustPolicySourceTests(unittest.TestCase):
+    """Pinned locator, root key/fingerprint, and DSSE root verification."""
+
+    def load_source(
+        self,
+        document: object,
+        *,
+        source: TrustPolicySource | None = None,
+        envelope: object = None,
+        metadata: object = None,
+        extra: dict[str, object] | None = None,
+        use_verifier: bool = True,
+    ) -> TrustPolicy:
+        locator = source or pinned_source(document)
+        arguments: dict[str, object] = {
+            "loader": source_loader(document, envelope, metadata),
+            "now": NOW,
+            "repo": REPO,
+            "tenant": TENANT,
+        }
+        if use_verifier:
+            arguments["verifier"] = root_verifier
+        if extra:
+            arguments.update(extra)
+        return load_trust_policy(locator, **arguments)
+
+    def test_valid_pinned_source_loads(self) -> None:
+        document = policy_document()
+        source = pinned_source(document)
+        metadata = {"path": source.path, "repo": REPO, "tenant": TENANT}
+
+        policy = self.load_source(document, source=source, metadata=metadata)
+
+        self.assertIsInstance(policy, TrustPolicy)
+        self.assertTrue(policy.signature_verified)
+        self.assertEqual(policy.source_reference, source.reference)
+        self.assertEqual(policy.source_digest, source.digest)
+        self.assertEqual(policy.keys[0].key_id, ANCHOR_KEY_ID)
+
+    def test_source_can_be_passed_separately_from_the_policy(self) -> None:
+        document = policy_document()
+        source = pinned_source(document)
+
+        policy = load_trust_policy(
+            document,
+            source=source,
+            loader=source_loader(document),
+            verifier=root_verifier,
+            now=NOW,
+            repo=REPO,
+            tenant=TENANT,
+        )
+
+        self.assertTrue(policy.signature_verified)
+        self.assertEqual(policy.source_digest, source.digest)
+
+    def test_mapping_source_locator_is_enforced(self) -> None:
+        document = policy_document()
+        source = {
+            "reference": "policy-store://publisher",
+            "path": "root/trust-policy.json",
+            "repo": REPO,
+            "tenant": TENANT,
+            "digest": policy_digest(document),
+            "root_public_key": ROOT_PUBLIC_KEY,
+            "key_id": ANCHOR_KEY_ID,
+            "epoch": 1,
+        }
+
+        policy = load_trust_policy(
+            source,
+            loader=source_loader(document),
+            verifier=root_verifier,
+            now=NOW,
+            repo=REPO,
+            tenant=TENANT,
+        )
+
+        self.assertTrue(policy.signature_verified)
+        self.assertEqual(policy.source_reference, "policy-store://publisher")
+
+    def test_loader_returning_raw_json_matches_canonical_digest(self) -> None:
+        document = policy_document()
+        source = pinned_source(document)
+        raw = json.dumps(document, indent=2, sort_keys=True)
+
+        policy = load_trust_policy(
+            source,
+            loader=lambda _reference: raw,
+            verifier=root_verifier,
+            now=NOW,
+            repo=REPO,
+            tenant=TENANT,
+        )
+
+        self.assertTrue(policy.signature_verified)
+        self.assertEqual(policy.source_digest, source.digest)
+
+    def test_unsigned_policy_with_source_fails_closed(self) -> None:
+        document = policy_document()
+        document.pop("root_signature")
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document)
+
+        self.assertIn("trust policy root signature is missing", str(caught.exception))
+
+    def test_bad_root_signature_with_source_fails_closed(self) -> None:
+        document = policy_document()
+        document["root_signature"] = dict(root_envelope(signature="not-the-signature"))
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document)
+
+        self.assertIn("trust policy root signature is invalid", str(caught.exception))
+
+    def test_source_digest_mismatch_fails_closed(self) -> None:
+        document = policy_document()
+        source = pinned_source(document, digest="sha256:" + "0" * 64)
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document, source=source)
+
+        self.assertIn(
+            "trust policy source digest does not match the policy document",
+            str(caught.exception),
+        )
+
+    def test_source_path_mismatch_fails_closed(self) -> None:
+        document = policy_document()
+        source = pinned_source(document)
+        metadata = {"path": "root/other-policy.json"}
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document, source=source, metadata=metadata)
+
+        self.assertIn(
+            "trust policy source path does not match the pinned locator",
+            str(caught.exception),
+        )
+
+    def test_source_reference_path_mismatch_fails_closed(self) -> None:
+        document = policy_document()
+        source = pinned_source(document, reference="root/other-policy.json")
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document, source=source)
+
+        self.assertIn(
+            "trust policy source path does not match the pinned locator",
+            str(caught.exception),
+        )
+
+    def test_source_repo_mismatch_fails_closed(self) -> None:
+        document = policy_document()
+        source = pinned_source(document)
+        metadata = {"repo": "other/repo"}
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document, source=source, metadata=metadata)
+
+        self.assertIn(
+            "trust policy source repo does not match the pinned locator",
+            str(caught.exception),
+        )
+
+    def test_policy_repo_mismatch_fails_closed(self) -> None:
+        document = policy_document(repo="other/repo")
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document)
+
+        self.assertIn("trust policy repo does not match the event", str(caught.exception))
+
+    def test_revoked_key_with_source_fails_closed(self) -> None:
+        document = policy_document(revoked_key_ids=[ANCHOR_KEY_ID])
+        policy = self.load_source(document)
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            policy.select(
+                key_id=ANCHOR_KEY_ID, repo=REPO, tenant=TENANT, now=NOW
+            )
+
+        self.assertIn("trust anchor key is revoked", str(caught.exception))
+
+    def test_source_stale_epoch_fails_closed(self) -> None:
+        document = policy_document()
+        source = pinned_source(document, epoch=2)
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document, source=source)
+
+        self.assertIn("trust policy epoch is stale", str(caught.exception))
+
+    def test_key_epoch_behind_policy_is_stale(self) -> None:
+        document = policy_document(epoch=2, epoch_floor=1, keys=[anchor_key(epoch=1)])
+        source = pinned_source(document, epoch=2)
+        policy = self.load_source(document, source=source)
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            policy.select(
+                key_id=ANCHOR_KEY_ID, repo=REPO, tenant=TENANT, now=NOW
+            )
+
+        self.assertIn("trust anchor epoch is stale", str(caught.exception))
+
+    def test_expired_policy_with_source_fails_closed(self) -> None:
+        document = policy_document(
+            issued_at="2020-01-01T00:00:00Z",
+            expires_at="2020-02-01T00:00:00Z",
+        )
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document)
+
+        self.assertIn("trust policy is expired", str(caught.exception))
+
+    def test_source_without_a_digest_is_live_mutable(self) -> None:
+        document = policy_document()
+        source = pinned_source(document, digest="")
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document, source=source)
+
+        self.assertIn(
+            "trust policy source is not pinned to an immutable digest",
+            str(caught.exception),
+        )
+
+    def test_source_without_a_root_pin_rejects_embedded_key(self) -> None:
+        document = policy_document()
+        source = pinned_source(document, root_public_key="")
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document, source=source)
+
+        self.assertIn(
+            "embedded keys are not trusted", str(caught.exception)
+        )
+
+    def test_source_root_fingerprint_pins_the_key(self) -> None:
+        document = policy_document()
+        fingerprint = "sha256:" + hashlib.sha256(
+            ROOT_PUBLIC_KEY.encode("utf-8")
+        ).hexdigest()
+        source = pinned_source(
+            document,
+            root_public_key="",
+            root_fingerprint=fingerprint,
+        )
+
+        policy = self.load_source(document, source=source)
+
+        self.assertTrue(policy.signature_verified)
+        self.assertEqual(policy.root_public_key, ROOT_PUBLIC_KEY)
+        self.assertEqual(policy.root_fingerprint, fingerprint[7:])
+
+    def test_source_root_fingerprint_mismatch_fails_closed(self) -> None:
+        document = policy_document()
+        source = pinned_source(
+            document,
+            root_public_key="",
+            root_fingerprint="sha256:" + "f" * 64,
+        )
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document, source=source)
+
+        self.assertIn(
+            "trust policy root public key does not match the pinned fingerprint",
+            str(caught.exception),
+        )
+
+    def test_source_root_key_mismatch_fails_closed(self) -> None:
+        document = policy_document()
+        source = pinned_source(document, root_public_key="other-root-key")
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(document, source=source)
+
+        self.assertIn(
+            "trust policy root public key does not match the signature envelope",
+            str(caught.exception),
+        )
+
+    def test_loader_failure_with_source_is_fail_closed(self) -> None:
+        document = policy_document()
+        source = pinned_source(document)
+        reference = "/home/owner/secret/trust-policy.json"
+
+        def loader(_reference: object) -> object:
+            raise RuntimeError(reference)
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            load_trust_policy(
+                source,
+                loader=loader,
+                verifier=root_verifier,
+                now=NOW,
+                repo=REPO,
+                tenant=TENANT,
+            )
+
+        self.assertIn("trust policy loader failed", str(caught.exception))
+        self.assertNotIn(reference, str(caught.exception))
+
+    def test_source_absolute_path_is_rejected(self) -> None:
+        with self.assertRaises(TrustPolicyError) as caught:
+            TrustPolicySource(
+                reference="/home/owner/policy.json",
+                digest="sha256:" + "0" * 64,
+            )
+
+        self.assertIn("absolute path", str(caught.exception))
+
+    def test_source_traversal_path_is_rejected(self) -> None:
+        with self.assertRaises(TrustPolicyError) as caught:
+            TrustPolicySource(
+                reference="policy-store://publisher",
+                path="../policy.json",
+                digest="sha256:" + "0" * 64,
+            )
+
+        self.assertIn("path traversal", str(caught.exception))
+
+    def test_source_secret_reference_is_rejected(self) -> None:
+        token = "ghp_" + "a" * 30
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            TrustPolicySource(
+                reference=token,
+                digest="sha256:" + "0" * 64,
+            )
+
+        self.assertIn("secret", str(caught.exception))
+        self.assertNotIn(token, str(caught.exception))
+
+    def test_metadata_digest_mismatch_fails_closed(self) -> None:
+        document = policy_document()
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(
+                document,
+                metadata={"digest": "sha256:" + "0" * 64},
+            )
+
+        self.assertIn(
+            "trust policy loader digest does not match", str(caught.exception)
+        )
+
+    def test_dsse_root_envelope_verifies_without_a_verifier(self) -> None:
+        if not root_custody.HAVE_NACL:
+            self.skipTest("PyNaCl is an optional signer dependency")
+        root_key = root_custody.generate_root_key()
+        document = policy_document()
+        document.pop("root_signature")
+        body = canonical_trust_policy_bytes(document)
+        envelope = {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": base64.b64encode(body).decode("ascii"),
+            "signatures": [
+                {
+                    "keyid": root_key.key_id,
+                    "sig": root_custody.sign_payload(
+                        root_key, dsse.pae("application/vnd.in-toto+json", body)
+                    ),
+                }
+            ],
+        }
+        source = TrustPolicySource(
+            reference="policy-store://publisher",
+            path="root/trust-policy.json",
+            repo=REPO,
+            tenant=TENANT,
+            digest=policy_digest(document),
+            root_public_key=root_key.public_key_b64,
+            key_id=ANCHOR_KEY_ID,
+            epoch=1,
+        )
+
+        policy = self.load_source(
+            document, source=source, envelope=envelope, use_verifier=False
+        )
+
+        self.assertTrue(policy.signature_verified)
+        self.assertEqual(policy.root_key_id, root_key.key_id)
+
+    def test_dsse_root_payload_mismatch_fails_closed(self) -> None:
+        if not root_custody.HAVE_NACL:
+            self.skipTest("PyNaCl is an optional signer dependency")
+        root_key = root_custody.generate_root_key()
+        document = policy_document()
+        document.pop("root_signature")
+        other = canonical_trust_policy_bytes({**document, "epoch": 2})
+        envelope = {
+            "payloadType": "application/vnd.in-toto+json",
+            "payload": base64.b64encode(other).decode("ascii"),
+            "signatures": [
+                {
+                    "keyid": root_key.key_id,
+                    "sig": root_custody.sign_payload(
+                        root_key, dsse.pae("application/vnd.in-toto+json", other)
+                    ),
+                }
+            ],
+        }
+        source = TrustPolicySource(
+            reference="policy-store://publisher",
+            path="root/trust-policy.json",
+            repo=REPO,
+            tenant=TENANT,
+            digest=policy_digest(document),
+            root_public_key=root_key.public_key_b64,
+            key_id=ANCHOR_KEY_ID,
+            epoch=1,
+        )
+
+        with self.assertRaises(TrustPolicyError) as caught:
+            self.load_source(
+                document, source=source, envelope=envelope, use_verifier=False
+            )
+
+        self.assertIn(
+            "trust policy root signature payload does not match the document",
+            str(caught.exception),
+        )
 
 
 if __name__ == "__main__":

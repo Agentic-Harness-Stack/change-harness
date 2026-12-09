@@ -553,6 +553,58 @@ def _server_unavailable() -> int:
     return 2
 
 
+def _run_server_check() -> int:
+    """Validate the control-plane configuration without starting a server."""
+
+    try:
+        settings_module = importlib.import_module("control_plane.settings")
+    except ImportError:
+        return _server_unavailable()
+    settings_type = getattr(settings_module, "Settings", None)
+    if not callable(settings_type):
+        return _server_unavailable()
+    try:
+        config = settings_type.from_env()
+    except ValueError as exc:
+        print(
+            json.dumps(
+                {"ok": False, "check": "server", "error": str(exc)},
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 2
+    except Exception:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "check": "server",
+                    "error": "configuration is invalid",
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 2
+    providers = getattr(config, "enabled_providers", None)
+    enabled = list(providers()) if callable(providers) else []
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "check": "server",
+                "providers": enabled,
+                "check_name": getattr(config, "check_name", None),
+                "publish_enabled": bool(getattr(config, "publish_enabled", False)),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
 def _run_server(args: argparse.Namespace) -> int:
     """Start the optional control-plane app with uvicorn.
 
@@ -560,6 +612,9 @@ def _run_server(args: argparse.Namespace) -> int:
     load, so the ordinary CLI keeps working when the server extra is absent.
     Nothing is read from the network and no settings or secrets are echoed.
     """
+
+    if getattr(args, "check", False):
+        return _run_server_check()
     try:
         app_module = importlib.import_module("control_plane.app")
     except ImportError:
@@ -2140,6 +2195,11 @@ def _add_server_parser(sub: argparse._SubParsersAction) -> None:
         type=int,
         default=8765,
         help="port to bind (default: 8765)",
+    )
+    server.add_argument(
+        "--check",
+        action="store_true",
+        help="validate the environment configuration and exit without starting the server",
     )
     server.add_argument(
         "--reload",

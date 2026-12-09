@@ -303,10 +303,76 @@ def _expected_app(current: RulesetState) -> Any:
     return audit.ExpectedApp(name=name or "app", app_id=next(iter(app_ids)))
 
 
+def _coerce_expected_app(value: Any) -> Any:
+    """Normalize a caller-supplied expected App binding.
+
+    Accepts an ``ExpectedApp``, a mapping with an id field, an integer App id,
+    or the ``NAME/ID`` spelling used by the audit CLI. A malformed override is
+    a review error, not a silent fall-back to the current snapshot.
+    """
+
+    audit = _audit_module()
+    if isinstance(value, audit.ExpectedApp):
+        return value
+    if not isinstance(value, Mapping) and hasattr(value, "app_id"):
+        name = getattr(value, "name", None)
+        app_id = getattr(value, "app_id")
+        if isinstance(app_id, int) and not isinstance(app_id, bool) and app_id > 0:
+            return audit.ExpectedApp(name=str(name or "app"), app_id=app_id)
+    if isinstance(value, Mapping):
+        name = value.get("name") or value.get("slug")
+        if name is not None and (not isinstance(name, str) or not name.strip()):
+            raise DiffError(
+                "expected_app name must be a non-empty string",
+                "INVALID_EXPECTED_APP",
+            )
+        for key in ("id", "app_id", "integration_id"):
+            raw = value.get(key)
+            if raw is None:
+                continue
+            if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+                raise DiffError(
+                    "expected_app id must be a positive integer",
+                    "INVALID_EXPECTED_APP",
+                )
+            return audit.ExpectedApp(name=str(name or "app"), app_id=raw)
+        raise DiffError(
+            "expected_app must carry an id, app_id, or integration_id",
+            "INVALID_EXPECTED_APP",
+        )
+    if isinstance(value, bool):
+        raise DiffError(
+            "expected_app must be NAME/ID, an App id, or an object",
+            "INVALID_EXPECTED_APP",
+        )
+    if isinstance(value, int):
+        if value <= 0:
+            raise DiffError(
+                "expected_app id must be a positive integer",
+                "INVALID_EXPECTED_APP",
+            )
+        return audit.ExpectedApp(name="app", app_id=value)
+    if isinstance(value, str):
+        name, separator, identifier = value.rpartition("/")
+        if not separator:
+            name, identifier = "app", value
+        if not name or not identifier.isdigit() or int(identifier) <= 0:
+            raise DiffError(
+                "expected_app must be NAME/ID with a positive integer id",
+                "INVALID_EXPECTED_APP",
+            )
+        return audit.ExpectedApp(name=name, app_id=int(identifier))
+    raise DiffError(
+        "expected_app must be NAME/ID, an App id, or an object",
+        "INVALID_EXPECTED_APP",
+    )
+
+
 def _desired_audit(
     current: RulesetState,
     desired: RulesetState,
     desired_document: Mapping[str, Any],
+    expected_app: Any = None,
 ) -> dict[str, Any]:
     audit = _audit_module()
     root_name = _root_name(desired.checks) or _root_name(current.checks)
@@ -321,9 +387,8 @@ def _desired_audit(
             "expected_checks": sorted(expected),
             "errors": [{"code": exc.code, "message": str(exc)}],
         }
-    findings = audit.audit(
-        snapshot, tuple(sorted(expected)), _expected_app(current)
-    )
+    binding = _expected_app(current) if expected_app is None else expected_app
+    findings = audit.audit(snapshot, tuple(sorted(expected)), binding)
     ordered = sorted(findings, key=lambda finding: (finding.code, finding.message))
     return {
         "ok": not ordered,
@@ -423,14 +488,23 @@ def _unsafe_findings(
     return findings
 
 
-def diff_ruleset(current: Any, desired: Any) -> dict[str, Any]:
+def diff_ruleset(
+    current: Any,
+    desired: Any,
+    *,
+    expected_app: Any = None,
+) -> dict[str, Any]:
     """Return a deterministic review of ``desired`` relative to ``current``.
 
     Both sides accept an exported GitHub ruleset or classic branch-protection
     snapshot. ``desired`` may also be a ``ruleset_plan.py`` spec object; it is
     rendered into a candidate ruleset without applying anything.
+    ``expected_app`` overrides the App binding inferred from the current
+    snapshot, so a reviewer can pin the adjudicator even when the current
+    ruleset has no mandatory-check binding yet.
     """
 
+    binding = None if expected_app is None else _coerce_expected_app(expected_app)
     current_state, _ = _load_state(current, "current", allow_spec=False)
     desired_state, desired_document = _load_state(
         desired, "desired", allow_spec=True
@@ -483,7 +557,7 @@ def diff_ruleset(current: Any, desired: Any) -> dict[str, Any]:
         merge_queue=merge_queue,
     )
     desired_audit = _desired_audit(
-        current_state, desired_state, desired_document
+        current_state, desired_state, desired_document, binding
     )
 
     return {
@@ -521,10 +595,15 @@ def diff_ruleset(current: Any, desired: Any) -> dict[str, Any]:
     }
 
 
-def run_diff_paths(current_path: Path, desired_path: Path) -> dict[str, Any]:
+def run_diff_paths(
+    current_path: Path,
+    desired_path: Path,
+    *,
+    expected_app: Any = None,
+) -> dict[str, Any]:
     current = _read_json(current_path, "current")
     desired = _read_json(desired_path, "desired")
-    return diff_ruleset(current, desired)
+    return diff_ruleset(current, desired, expected_app=expected_app)
 
 
 def render_text(report: Mapping[str, Any]) -> str:
@@ -572,11 +651,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--current", type=Path, required=True)
     parser.add_argument("--desired", type=Path, required=True)
+    parser.add_argument(
+        "--expected-app",
+        help="pin the adjudicator App binding as NAME/ID or a positive id",
+    )
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
     try:
-        report = run_diff_paths(args.current, args.desired)
+        report = run_diff_paths(
+            args.current, args.desired, expected_app=args.expected_app
+        )
     except DiffError as exc:
         if args.json:
             sys.stdout.write(

@@ -292,3 +292,98 @@ bypass actors, App binding drift, disabled strict checks, a removed merge
 queue, an enforcement regression, plan-spec desired input, malformed and missing
 input, and deterministic path-free/no-secret output. See
 [`tests/test_ruleset_diff.py`](../../tests/test_ruleset_diff.py).
+
+## Reviewed ruleset apply/rehearsal (#672)
+
+`tools/ruleset_apply.py` is the reviewed rehearsal path between the diff and a
+live C0 ruleset change. It is offline: it imports no HTTP client, reads no
+token or private key, and never calls GitHub. A live write needs a real adapter
+injected programmatically; the CLI has none.
+
+### Check and package
+
+```bash
+python3 tools/ruleset_apply.py \
+  --current main-protection.json \
+  --desired main-protection-plan.json \
+  --check --json
+
+python3 tools/ruleset_apply.py \
+  --current main-protection.json \
+  --desired main-protection-plan.json \
+  --package review-package.json
+```
+
+`--check` passes only when the desired document:
+
+- requires `change-harness/verdict` and a root-approval check;
+- binds both to the same positive adjudicator App `integration_id` (and to the
+  expected App when `--expected-app NAME/ID` is supplied);
+- keeps `strict_required_status_checks_policy: true` and the `merge_queue`
+  rule;
+- carries no `bypass_actors`;
+- keeps `enforcement: active` and the current protected-branch conditions; and
+- produces a diff with no `unsafe` finding and a passing desired audit.
+
+Any missing or weakened item is a refusal, never a warning. Exit codes are `0`
+for a passing check or package, `1` for an unsafe change or malformed/missing
+input, and `2` for command-line usage errors or an offline apply refusal.
+
+`build_apply_request(current, desired, confirm=True)` returns the deterministic
+GitHub ruleset update body (`name`, `target`, `enforcement`, `conditions`,
+`bypass_actors`, `rules`) after the same check passes. `confirm` must be exactly
+`True`; any other value raises `CONFIRMATION_REQUIRED` before a write-shaped
+request exists. Read-only export fields such as `id`, `source`, and timestamps
+are dropped.
+
+The review package is deterministic JSON with no paths, timestamps,
+environment values, or secrets. It contains:
+
+- `current_digest` and `desired_digest` — `sha256:` over each canonical
+  writable ruleset body;
+- `diff` and `audit` — the full offline reports;
+- `request` — the `PUT` body a reviewed adapter would receive;
+- `rollback` — the captured current body, its digest, and the rollback steps.
+
+### Apply is refused offline
+
+```bash
+python3 tools/ruleset_apply.py \
+  --current main-protection.json \
+  --desired main-protection-plan.json \
+  --apply
+```
+
+The command exits `2` with `OFFLINE_ADAPTER_REQUIRED`; it never reads a token
+and never makes a GitHub API call. Programmatic callers can inject an object
+with `apply(request)` or `update_ruleset(request)` into `apply_ruleset()` or
+`main(..., adapter=...)`. Without an adapter the function also refuses. Tests
+patch `socket` and `urllib.request.urlopen` to fail if anything tries a network
+call.
+
+### What remains for live application
+
+1. Re-export the live ruleset and confirm its digest matches
+   `current_digest`; treat a stale export as untrusted.
+2. Obtain C0 root approval for the ruleset change. The plan contains no admin
+   or `always` bypass.
+3. Inject a real adapter that authenticates as the reviewed administration
+   principal and targets the ruleset id; applying is a live write and remains
+   outside this repository's offline tooling.
+4. Apply the request, then re-export and run
+   `tools/required_check_audit.py --expected-app NAME/ID`; record that report
+   as the #672 evidence.
+5. Rehearse the rollback body in the review package before the change, and
+   record the rollback evidence if it is ever used.
+
+The tests are:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m unittest tests.test_ruleset_apply -q
+```
+
+They cover a safe plan, an unsafe or weakened plan, the required `confirm`,
+an offline apply exit `2`, an injected adapter, no network calls, deterministic
+path-free/no-secret output, and the review package's digests, diff, audit, and
+rollback plan. See
+[`tests/test_ruleset_apply.py`](../../tests/test_ruleset_apply.py).

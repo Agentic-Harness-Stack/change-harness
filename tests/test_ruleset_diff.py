@@ -298,6 +298,50 @@ class RulesetDiffTests(unittest.TestCase):
         )
         self.assertTrue(report["desired_audit"]["ok"])
 
+    def test_expected_app_override_checks_desired_binding(self) -> None:
+        current = ruleset(
+            checks=[{"context": "test", "integration_id": ACTIONS_APP}],
+            strict=False,
+            merge_queue=False,
+        )
+        desired = self.build_plan(required_apps={})
+
+        report = self.diff.diff_ruleset(
+            current,
+            desired,
+            expected_app=f"{ADJUDICATOR_NAME}/{ADJUDICATOR}",
+        )
+
+        self.assertFalse(report["ok"])
+        codes = [
+            finding["code"] for finding in report["desired_audit"]["errors"]
+        ]
+        self.assertIn("APP_BINDING_MISSING", codes)
+
+    def test_expected_app_override_accepts_object_and_passes(self) -> None:
+        current = ruleset(
+            checks=[{"context": "test", "integration_id": ACTIONS_APP}],
+            strict=False,
+            merge_queue=False,
+        )
+        desired = self.build_plan()
+
+        report = self.diff.diff_ruleset(
+            current,
+            desired,
+            expected_app={"name": ADJUDICATOR_NAME, "app_id": ADJUDICATOR},
+        )
+
+        self.assertTrue(report["ok"], report)
+        self.assertTrue(report["desired_audit"]["ok"])
+
+    def test_invalid_expected_app_override_is_rejected(self) -> None:
+        with self.assertRaises(self.diff.DiffError) as caught:
+            self.diff.diff_ruleset(
+                ruleset(), ruleset(), expected_app="not-an-app-id"
+            )
+        self.assertEqual(caught.exception.code, "INVALID_EXPECTED_APP")
+
     def test_unsafe_plan_spec_is_still_diffed(self) -> None:
         current = ruleset()
         desired_spec = {

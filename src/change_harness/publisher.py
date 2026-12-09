@@ -28,10 +28,13 @@ exact gate payload before the result can be ``success``:
 A caller that cannot pin one key can supply a root-signed trust policy instead.
 :func:`select_trust_anchor` loads it through
 :mod:`change_harness.trust_policy`, which requires a root signature over the
-canonical policy bytes and then yields exactly one active, unrevoked,
-unexpired key at or above the policy epoch floor and scoped to the event
-repository/tenant. The policy signature, anchor, gate signature, and
-evidence/permit bindings must all pass before the result reports ``verified``.
+canonical policy bytes and a root key that is pinned out-of-band (a
+:class:`TrustPolicySource` root key/fingerprint or an explicit
+``root_public_key``); an embedded policy/envelope key is never trusted by
+itself. It then yields exactly one active, unrevoked, unexpired key at or
+above the policy epoch floor and scoped to the event repository/tenant. The
+policy signature, anchor, gate signature, and evidence/permit bindings must
+all pass before the result reports ``verified``.
 
 This module never handles private keys, never invokes a network, and never
 copies key material or paths into a result.
@@ -53,6 +56,10 @@ from .dsse import envelope_statement
 from .trust_policy import (
     TrustPolicy,
     TrustPolicyError,
+    TrustPolicyLocation,
+    TrustPolicyLocator,
+    TrustPolicySource,
+    coerce_trust_policy_source,
     load_trust_policy,
 )
 from .verify import canonical_bytes, digest
@@ -597,6 +604,46 @@ def _anchor_public_key(value: object) -> str | None:
     return text
 
 
+def _looks_like_source(value: object) -> bool:
+    if isinstance(value, TrustPolicySource):
+        return True
+    if not isinstance(value, Mapping):
+        return False
+    if "schema" in value or "keys" in value:
+        return False
+    return any(
+        name in value
+        for name in (
+            "reference",
+            "path",
+            "digest",
+            "source_digest",
+            "path_digest",
+            "repo_digest",
+            "root_public_key",
+            "root_fingerprint",
+        )
+    )
+
+
+def _source_key_id(value: object) -> str:
+    if isinstance(value, TrustPolicySource):
+        return value.key_id
+    if isinstance(value, Mapping):
+        candidate = value.get("key_id")
+        if isinstance(candidate, str) and _KEY_ID_RE.fullmatch(candidate):
+            return candidate
+    return ""
+
+
+def _source_has_root_pin(value: object) -> bool:
+    if isinstance(value, TrustPolicySource):
+        return bool(value.root_public_key or value.root_fingerprint)
+    if isinstance(value, Mapping):
+        return bool(value.get("root_public_key") or value.get("root_fingerprint"))
+    return False
+
+
 def select_trust_anchor(
     policy: object,
     *,
@@ -608,23 +655,56 @@ def select_trust_anchor(
     verifier: VerifierPort | None = None,
     root_public_key: object = None,
     minimum_epoch: int | None = None,
+    expected_epoch: int | None = None,
+    source: TrustPolicySource | object = None,
+    require_key_id: bool | None = None,
+    require_root_pin: bool = True,
 ) -> TrustAnchor:
     """Select exactly one active publisher key from a root-signed policy.
 
     ``policy`` is either an already-loaded :class:`TrustPolicy`, a policy
-    document, or an opaque reference resolved by ``loader``. Loading always
-    requires a root signature over the canonical policy document; the
-    ``verifier`` port checks it, falling back to the local public-key-only
-    Ed25519 primitive when a ``root_public_key`` is pinned. Selection fails
-    closed on a missing/invalid root signature, a malformed/unsupported
-    policy, zero keys, duplicate or multiple active keys, an unknown signing
-    key id, revocation, expiry, a stale epoch, or a repository/tenant scope
-    mismatch.
+    document, an opaque reference resolved by ``loader``, or a
+    :class:`TrustPolicySource` locator. Loading always requires a root
+    signature over the canonical policy document; the ``verifier`` port checks
+    it, falling back to the local public-key-only Ed25519 primitive when a
+    ``root_public_key`` is pinned.
+
+    The root key must be pinned out-of-band: a ``TrustPolicySource`` root
+    key/fingerprint or ``root_public_key``. A root key embedded in the policy
+    or its envelope is never trusted on its own, even when a verifier accepts
+    it. A pinned source is the hardened publisher path: the loaded bytes must
+    match the pinned digest/location, the root key must match the
+    pin/fingerprint, the event repository/tenant and expected epoch must agree,
+    and the gate signature must name the exact publisher ``key_id`` that the
+    policy admits. Selection fails closed on a missing/invalid root signature,
+    a malformed/unsupported policy, zero keys, duplicate or multiple active
+    keys, an unknown signing key id, revocation, expiry, a stale epoch, or a
+    repository/tenant scope mismatch.
     """
 
     current = _coerce_now(now)
     if current is None:
         raise TrustAnchorError("evaluation time is malformed")
+
+    if source is None and _looks_like_source(policy):
+        source = coerce_trust_policy_source(policy)
+        policy = None
+    hardened = source is not None
+    if require_key_id is None:
+        require_key_id = hardened
+    source_key_id = _source_key_id(source)
+    if not source_key_id and isinstance(policy, TrustPolicySource):
+        source_key_id = policy.key_id
+    if source_key_id and key_id and key_id != source_key_id:
+        raise TrustAnchorError(
+            "gate signature key id does not match the pinned trust policy key"
+        )
+    if not key_id:
+        key_id = source_key_id
+    if require_key_id and not key_id:
+        raise TrustAnchorError(
+            "gate signature key id is required for a pinned trust policy"
+        )
 
     try:
         trusted = load_trust_policy(
@@ -636,6 +716,8 @@ def select_trust_anchor(
             repo=repo,
             tenant=tenant,
             minimum_epoch=minimum_epoch,
+            expected_epoch=expected_epoch,
+            source=source,
         )
         selected = trusted.select(
             key_id=key_id,
@@ -645,6 +727,19 @@ def select_trust_anchor(
         )
     except TrustPolicyError as exc:
         raise TrustAnchorError(str(exc)) from None
+
+    root_pin = (
+        root_public_key is not None
+        or _source_has_root_pin(source)
+        or (
+            isinstance(policy, TrustPolicySource)
+            and _source_has_root_pin(policy)
+        )
+    )
+    if require_root_pin and not root_pin:
+        raise TrustAnchorError(
+            "trust policy root key is not pinned; embedded keys are not trusted"
+        )
 
     return TrustAnchor(
         public_key=selected.public_key,
@@ -1075,15 +1170,17 @@ class PublisherRequest:
     supplying either opts into cryptographic signature verification, and the
     publisher never asks for, accepts, or stores private key material.
 
-    ``trust_policy`` (with an optional ``trust_policy_loader``) instead opts
-    into anchor selection: the policy must carry a valid root signature, and
-    its signed keys must yield exactly one active key for the signing key id.
-    ``trust_policy_verifier`` is the root-signature verifier and
-    ``trust_policy_root_public_key`` the caller-pinned root key; without either,
-    a policy carrying a public root key falls back to the local public-key-only
-    Ed25519 primitive. That anchor is used whether or not the caller also
-    supplied ``public_key``. ``tenant`` is the event tenant the anchor is
-    scoped to.
+    ``trust_policy`` (with an optional ``trust_policy_loader``) or a
+    ``trust_policy_source`` instead opts into anchor selection: the policy must
+    carry a valid root signature, and its signed keys must yield exactly one
+    active key for the signing key id. The root key must be pinned
+    out-of-band: a ``TrustPolicySource`` root key/fingerprint or
+    ``trust_policy_root_public_key``. A verifier alone does not make an
+    embedded policy key trusted. Without a root pin, anchor selection fails
+    closed. ``trust_policy_source`` also pins the policy digest/location and
+    requires the gate signature to name the policy key. That anchor is used
+    whether or not the caller also supplied ``public_key``. ``tenant`` is the
+    event tenant the anchor is scoped to.
     """
 
     bundle: object
@@ -1106,6 +1203,8 @@ class PublisherRequest:
     trust_policy_verifier: VerifierPort | None = None
     trust_policy_root_public_key: object = None
     trust_policy_minimum_epoch: int | None = None
+    trust_policy_expected_epoch: int | None = None
+    trust_policy_source: object = None
     tenant: object = None
 
 
@@ -1226,6 +1325,8 @@ def verify_publisher_input(
     trust_policy_verifier: VerifierPort | None = None,
     trust_policy_root_public_key: object = None,
     trust_policy_minimum_epoch: int | None = None,
+    trust_policy_expected_epoch: int | None = None,
+    trust_policy_source: object = None,
     tenant: object = None,
 ) -> PublisherResult:
     """Verify that a publisher may report success for the exact change.
@@ -1238,15 +1339,20 @@ def verify_publisher_input(
     Supplying ``verifier`` and/or ``public_key`` opts into cryptographic
     verification. A verifier without a public key is blocking; a public key
     without a verifier uses the local Ed25519 custody primitive. Supplying
-    ``trust_policy`` (or a ``trust_policy_loader``) selects the key from a
-    root-signed policy instead: the policy must carry a root signature that
-    ``trust_policy_verifier`` (or a pinned ``trust_policy_root_public_key``)
-    accepts, and its signed keys must yield exactly one active, unrevoked,
-    unexpired key at or above the policy epoch floor, scoped to the event
-    repo/tenant. Without any of these, the structural result is returned with
-    ``signature_verification: "unavailable"`` and ``cryptographic_trust:
-    false``. This function never decides policy, never merges, never handles a
-    private key, and never calls the network.
+    ``trust_policy`` (or a ``trust_policy_loader``/``trust_policy_source``)
+    selects the key from a root-signed policy instead: the policy must carry a
+    root signature and a root key pinned out-of-band by a source locator or
+    ``trust_policy_root_public_key`` (an embedded key is never trusted alone).
+    Its signed keys must yield exactly one active, unrevoked, unexpired key at
+    or above the policy epoch floor, scoped to the event repo/tenant. A pinned
+    source additionally requires an immutable digest/location match and a gate
+    signature that names the selected key id. Whenever a trust policy is
+    requested the result can never report success with
+    ``signature_verification: "unavailable"``. Without any verification input,
+    the structural result is returned with ``signature_verification:
+    "unavailable"`` and ``cryptographic_trust: false``. This function never
+    decides policy, never merges, never handles a private key, and never calls
+    the network.
     """
 
     request = PublisherRequest(
@@ -1270,6 +1376,8 @@ def verify_publisher_input(
         trust_policy_verifier=trust_policy_verifier,
         trust_policy_root_public_key=trust_policy_root_public_key,
         trust_policy_minimum_epoch=trust_policy_minimum_epoch,
+        trust_policy_expected_epoch=trust_policy_expected_epoch,
+        trust_policy_source=trust_policy_source,
         tenant=tenant,
     )
     return verify_publisher_request(request)
@@ -1361,13 +1469,19 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
                 break
 
     anchor: TrustAnchor | None = None
+    source_requested = (
+        request.trust_policy_source is not None
+        or _looks_like_source(request.trust_policy)
+    )
     anchor_requested = (
         request.trust_policy is not None
         or request.trust_policy_loader is not None
+        or source_requested
     )
     if anchor_requested:
-        if request.trust_policy_loader is not None and not callable(
-            request.trust_policy_loader
+        loader = request.trust_policy_loader
+        if loader is not None and not (
+            callable(loader) or callable(getattr(loader, "load", None))
         ):
             blocking.append("trust policy loader is malformed")
         elif current is not None:
@@ -1383,6 +1497,10 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
                     "gate signature names multiple keys; trust anchor selection "
                     "is ambiguous"
                 )
+            elif source_requested and not signature_key_ids:
+                blocking.append(
+                    "gate signature key id is required for a pinned trust policy"
+                )
             else:
                 try:
                     anchor = select_trust_anchor(
@@ -1395,6 +1513,9 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
                         verifier=request.trust_policy_verifier,
                         root_public_key=request.trust_policy_root_public_key,
                         minimum_epoch=request.trust_policy_minimum_epoch,
+                        expected_epoch=request.trust_policy_expected_epoch,
+                        source=request.trust_policy_source,
+                        require_key_id=source_requested,
                     )
                 except (TrustAnchorError, ValueError) as exc:
                     blocking.append(str(exc))
@@ -1626,6 +1747,9 @@ __all__ = [
     "TrustPolicy",
     "TrustPolicyError",
     "TrustPolicyLoader",
+    "TrustPolicyLocation",
+    "TrustPolicyLocator",
+    "TrustPolicySource",
     "gate_signing_payload",
     "load_trust_policy",
     "select_trust_anchor",

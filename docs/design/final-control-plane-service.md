@@ -1,14 +1,21 @@
 # Hosted Control Plane Service Contract and Security Specification
 
-Status: **Target specification** (2026-12-09; single-tenant SQLite persistence
-and read-only Remote UI app wiring implemented). Refines ADR 0041, ADR 0042,
-ADR 0043, and ADR 0044. Implementation: persistence plus tenant-scoped read-only
-Remote UI pages. `services/control-plane/control_plane/store.py` implements
-schema v1 of the single-tenant SQLite `Store` (tenant/repo bindings, config
-snapshots, evidence index, hash-chained audit, retention, deterministic export,
-optional hashed OAuth/session state) and a read-only `StoreViewProvider`. The
-production service, versioned API, deployment, live OAuth, revocation, HA, and
-acceptance gates remain unimplemented. The
+Status: **Target specification** (2026-12-09; single-tenant SQLite persistence,
+read-only Remote UI app wiring, and the live GitHub OAuth exchange/session
+revocation layer implemented). Refines ADR 0041, ADR 0042, ADR 0043, and
+ADR 0044. Implementation: persistence plus tenant-scoped read-only Remote UI
+pages. `services/control-plane/control_plane/store.py` implements schema v2 of
+the single-tenant SQLite `Store` (tenant/repo bindings, config snapshots,
+evidence index, hash-chained audit, retention, deterministic export, and
+hashed-only OAuth/session state with an optional repository claim) and a
+read-only `StoreViewProvider`; schema v1 session tables migrate in place.
+`control_plane.oauth` now provides the live authorization-code adapter with an
+injectable HTTP transport (state plus PKCE, code exchange, user fetch,
+org/repo/operator binding), and `control_plane.auth`/`Store` provide durable
+single-use OAuth state and server-side session revocation. This layer is not
+wired into the app or Remote UI and uses no live credentials, so the production
+service, versioned API, deployment, live OAuth traffic, HA, and acceptance gates
+remain unimplemented. The
 production service is a separate package/runtime target in this repository
 (`services/control-plane` plus `deploy/control-plane`); it is **not live**, and
 no production credentials, consumer traffic, Remote UI traffic, or PPTForge R3
@@ -719,30 +726,54 @@ decide policy, merge, hold private keys, or perform network I/O.
   "unavailable"` and `cryptographic_trust: false`. This is not cryptographic
   trust.
 - **Root-signed policy loading:** `TrustPolicy`/`load_trust_policy` accept a
-  policy document or an opaque reference plus an optional injectable
-  `loader`; the loader may return the document or `(document,
-  signature_envelope)` and is the only I/O boundary. A root signature is
-  mandatory. It is checked over the canonical policy bytes with the signature
-  field removed; both `change-harness/root-signature/v0.1` and registry-style
-  `{key_id, payload, digest, value}` envelopes are accepted, and an embedded
-  payload or fingerprint must match those bytes. `verify_publisher_input`
-  exposes the same ports as `trust_policy_verifier` and
-  `trust_policy_root_public_key`.
+  policy document, an opaque reference, or a `TrustPolicySource` locator plus
+  an optional injectable `loader`; the loader may return the document,
+  `(document, signature_envelope)`, or a wrapper carrying loader-reported
+  `path`/`repo`/`tenant`/`digest` provenance. The loader is the only I/O
+  boundary. A root signature is mandatory. It is checked over the canonical
+  policy bytes with the signature field removed; both
+  `change-harness/root-signature/v0.1` sidecars and DSSE root envelopes are
+  verified (DSSE over the exact PAE of the canonical policy payload), and an
+  embedded payload or document fingerprint must match those bytes.
+  Registry-style `{key_id, payload, digest, value}` envelopes remain accepted.
+- **Pinned source:** `TrustPolicySource` names an immutable policy location:
+  a repository/path/tenant, a `sha256:` content digest, and the root public key
+  or root fingerprint the caller already trusts. A reference alone is
+  live-mutable and is refused. The loaded policy must match the content digest
+  and any loader-reported path/repository/tenant; the root key must match the
+  pin or fingerprint. A key embedded in the policy or its envelope is never
+  trusted merely because the policy also carries a signature from it. The
+  source digest and root key/fingerprint are echoed only as provenance in
+  `TrustPolicy`; no path, key, or secret value enters a publisher result.
+  `verify_publisher_input` exposes `trust_policy_source`,
+  `trust_policy_verifier`, `trust_policy_root_public_key`, and
+  `trust_policy_expected_epoch`, and `select_trust_anchor` accepts the same
+  locator.
 - **Policy contents:** the signed document carries the policy `epoch`,
   `epoch_floor`, `issued_at`/`expires_at`, revocation list, repository/tenant
   bindings, and one or more publisher `keys` (`key_id`, inline `public_key`,
   `epoch`, `issued_at`/`expires_at`, optional `revoked`, `repo`, `tenant`).
-  Selection requires exactly one active key for the signing key id.
-- **Fail closed:** a missing or bad root signature, unsupported/malformed
-  schema, expired or not-yet-valid policy or key, an epoch below the policy
-  floor or a caller-supplied minimum, a revoked or unknown signing key,
-  duplicate key ids/material, multiple active keys, a wrong repo/tenant
-  binding, and private, path, or secret values are all blocking.
+  The policy repository/tenant must match the event; the selected key must
+  match the gate signature's key id, be at or above both the policy epoch and
+  the epoch floor, be unexpired and unrevoked, and agree with the event
+  repository/tenant. A pinned source additionally requires an exact expected
+  epoch and a bounded policy expiry.
+- **Fail closed:** a missing or bad root signature, an unsigned or tampered
+  DSSE/sidecar envelope, unsupported/malformed schema, expired or not-yet-valid
+  policy or key, an epoch below the policy floor, caller minimum, or expected
+  epoch, a revoked or unknown signing key, duplicate key ids/material, multiple
+  active keys, a wrong source/repo/tenant/path binding, a digest mismatch, a
+  missing root key/fingerprint pin, a malformed or failing loader/store, and
+  private, path, or secret values are all blocking.
 - **Verified state:** `signature_verification: "verified"` and
-  `cryptographic_trust: true` are reported only when the root signature, the
-  selected anchor, the gate signature, and the evidence/permit/event bindings
-  all pass. A signature that verifies over mismatched bindings is downgraded
-  to `"failed"`. Expired and replayed permits remain non-success outcomes.
+  `cryptographic_trust: true` are reported only when the policy root
+  signature, the selected anchor, the gate signature, and the
+  evidence/permit/event bindings all pass. A signature that verifies over
+  mismatched bindings is downgraded to `"failed"`. Expired and replayed
+  permits remain non-success outcomes. When a trust policy or pinned source is
+  requested, the result can never be `success` with `signature_verification:
+  "unavailable"`; a missing verifier falls back to local public-key-only
+  verification or fails closed.
 - **Public-key-only fallback:** without an injected root verifier, a pinned
   root public key uses the local `root_custody.verify_payload` Ed25519
   primitive. The publisher gate signature likewise falls back to that
@@ -753,17 +784,25 @@ decide policy, merge, hold private keys, or perform network I/O.
 Remaining trust-anchor and HSM gaps (not closed by this core):
 
 - The service/operator must still supply the root-signature verifier (or pin
-  the root public key) and the policy loader/store, and decide when a policy
-  reference is live. No policy store, live-location pin, or root key ceremony
-  is implemented here; those remain obligations under §1.2 and §6.3
-  (G4/G5/G11).
+  the root public key) and the policy loader/store, and must populate the
+  `TrustPolicySource` pins from a root-owned allowlist or signed deployment
+  record. `TrustPolicySource` proves that a loader result matches caller-chosen
+  pins; it does not discover, refresh, or authorize those pins. No live policy
+  store, pin distribution/rotation, or root key ceremony is implemented here;
+  those remain obligations under §1.2 and §6.3 (G4/G5/G11).
+- Revocation is enforced only from the root-signed policy document the caller
+  supplies. There is no live revocation feed, revocation freshness proof, or
+  emergency key-compromise propagation path in this module; an operator must
+  still publish and reload revoked policies.
 - There is no HSM/KMS signer boundary, key ceremony, rotation drill, or
   hardware-backed signing in this module; production App and gate signing
-  remain external signer responsibilities (§1.3, §5.3).
+  remain external signer responsibilities (§1.3, §5.3). Root and publisher
+  private keys are never read, stored, or requested by the publisher core.
 - Sigstore keyless/certificate identity, transparency-log inclusion, and
   host-current-head re-read are not established here; the injected verifier
   contract only proves possession of the selected public key over the exact
-  signed bytes.
+  signed bytes. A local Ed25519 fallback proves the same possession, not
+  hardware custody or ceremony provenance.
 - Root-owned pins were not changed in this implementation, so
   `src/change_harness/trust_policy.py` still needs a root pin/allowlist update
   before the gate pin check treats it as an accepted module; that is a
@@ -803,20 +842,27 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
   tokens, authorization codes, and absolute filesystem paths are redacted or
   omitted. Config keys that name secrets are not rendered.
 - Persistence status (2026-12-09): `control_plane.store.Store` is a
-  single-tenant, local SQLite schema-v1 store with tenant-scoped queries,
+  single-tenant, local SQLite schema-v2 store with tenant-scoped queries,
   evidence metadata/digest indexing, a per-tenant hash-chained audit log,
   retention pruning with a chain anchor, deterministic export, and hashed-only
-  optional OAuth/session state. `StoreViewProvider` exposes tenant/repository,
-  latest-config, evidence-metadata, and audit reads; `RemoteUI(store=...)`,
+  optional OAuth/session state (schema-v1 session tables migrate in place).
+  `StoreViewProvider` exposes tenant/repository, latest-config,
+  evidence-metadata, and audit reads; `RemoteUI(store=...)`,
   `build_remote_ui(store=...)`, and `create_app(..., store=...)` inject it.
   `GET /ui/audit` renders the tenant-scoped audit chain. With a store,
   dashboard/config/evidence/audit read only from it, show empty states, and
   fail closed with a generic page on a store error; database paths and object
   URIs are never rendered. Without a store the previous in-memory/empty UI
   behavior is unchanged.
-- Still not implemented or live: real GitHub OAuth code exchange/user fetch,
-  GitHub App install/bind routes, GitLab OAuth/PKCE, a shared/HA session store,
-  server-side session revocation, live OAuth, Origin/Referer enforcement, the
-  versioned `/v1` API, multi-node HA, production deployment, and the §6.3
-  acceptance gates. This status is page-layer plus local persistence evidence
-  only, not a claim that Remote UI traffic is supported.
+- Live OAuth adapter status (2026-12-09): `control_plane.oauth` implements the
+  GitHub authorization-code exchange, user fetch, expected org/repo/operator
+  binding, and an injectable HTTP transport; `GitHubOAuth` can use the SQLite
+  `Store` for hashed single-use state and server-side session revocation.
+  Tests use a fake transport and no live credentials. The adapter is not yet
+  wired into `app`/`web`: the Remote UI callback still requires an injected
+  exchange and logout does not call the revocation store. Still not implemented
+  or live: GitHub App install/bind routes, GitLab OAuth/PKCE, a shared/HA
+  session store, Origin/Referer enforcement, the versioned `/v1` API, multi-node
+  HA, production deployment, and the §6.3 acceptance gates. This status is
+  page-layer plus local persistence and adapter-module evidence only, not a
+  claim that Remote UI traffic or live OAuth is supported.

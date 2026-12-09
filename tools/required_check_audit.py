@@ -630,14 +630,22 @@ def _report(
     )
 
 
-def run_audit(
-    path: Path,
-    required: Sequence[str],
-    expected_app: ExpectedApp | None,
+def audit_document(
+    document: Any,
+    required: Sequence[str] = (),
+    expected_app: ExpectedApp | None = None,
 ) -> Report:
+    """Audit an in-memory snapshot without reading or writing any file.
+
+    This is the pure counterpart of :func:`run_audit`. It performs the same
+    parsing, expected-check validation, and fail-closed audit so callers that
+    already hold a ruleset document (for example the apply rehearsal) do not
+    have to serialize it to a temporary file first.
+    """
+
     expected_checks, expected_findings = _expected_checks(required)
     try:
-        snapshot = parse_snapshot(_load_json(path))
+        snapshot = parse_snapshot(document)
     except AuditError as exc:
         findings = [*expected_findings, Finding(exc.code, str(exc))]
         findings.sort(key=lambda finding: (finding.code, finding.message))
@@ -645,6 +653,21 @@ def run_audit(
     findings = [*expected_findings, *audit(snapshot, expected_checks, expected_app)]
     findings.sort(key=lambda finding: (finding.code, finding.message))
     return _report(snapshot, expected_checks, findings)
+
+
+def run_audit(
+    path: Path,
+    required: Sequence[str],
+    expected_app: ExpectedApp | None,
+) -> Report:
+    expected_checks, expected_findings = _expected_checks(required)
+    try:
+        document = _load_json(path)
+    except AuditError as exc:
+        findings = [*expected_findings, Finding(exc.code, str(exc))]
+        findings.sort(key=lambda finding: (finding.code, finding.message))
+        return _report(None, expected_checks, findings)
+    return audit_document(document, required, expected_app)
 
 
 def render_text(report: Report) -> str:

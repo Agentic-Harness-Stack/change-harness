@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 import os
@@ -14,13 +15,18 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from change_harness import consumer_config, verification
+from change_harness import consumer_config, registry, verification
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "pptforge_activate.py"
 SEATS = ("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
 VALID_FROM = "2099-01-01T00:00:00Z"
 VALID_UNTIL = "2100-01-01T00:00:00Z"
+ROOT_KEY_ID = "root-key-pptforge"
+APP_IDS = {
+    "adjudicator": {"app_id": 101, "installation_id": 201},
+    "merger": {"app_id": 102, "installation_id": 202},
+}
 EXPECTED_FILES = {
     "change-harness.candidate.yaml",
     "profiles/r3.candidate.json",
@@ -90,12 +96,35 @@ def make_grant() -> dict[str, Any]:
     }
 
 
+def signed_registry(reviewers: list[dict[str, str]] | None = None) -> dict[str, Any]:
+    entries = copy.deepcopy(reviewers or make_reviewers())
+    document = {
+        "schema": registry.SEAT_REGISTRY_SCHEMA,
+        "version": 1,
+        "epoch": 0,
+        "description": "Root-signed PPTForge reviewer registry candidate.",
+        "bindings": entries,
+    }
+    return registry.sign_registry(
+        document,
+        key_id=ROOT_KEY_ID,
+        signer=lambda payload: "sig-" + hashlib.sha256(payload).hexdigest(),
+    )
+
+
+def make_apps() -> dict[str, dict[str, int]]:
+    return copy.deepcopy(APP_IDS)
+
+
 def make_plan() -> dict[str, Any]:
+    reviewers = make_reviewers()
     return {
         "repo": "acme/pptforge",
-        "reviewers": make_reviewers(),
+        "reviewers": reviewers,
         "grant": make_grant(),
         "root_principal": "human:owner",
+        "apps": make_apps(),
+        "registry": signed_registry(reviewers),
     }
 
 
@@ -202,8 +231,10 @@ class BuildActivationTests(ActivationTestCase):
             apps["adjudicator"]["manifest"]["default_events"],
             ["pull_request"],
         )
-        self.assertIsNone(apps["adjudicator"]["app_id"])
-        self.assertIsNone(apps["adjudicator"]["installation_id"])
+        self.assertEqual(apps["adjudicator"]["app_id"], 101)
+        self.assertEqual(apps["adjudicator"]["installation_id"], 201)
+        self.assertEqual(apps["merger"]["app_id"], 102)
+        self.assertEqual(apps["merger"]["installation_id"], 202)
         self.assertEqual(
             apps["adjudicator"]["manifest_path"],
             "apps/adjudicator.candidate.json",
@@ -217,6 +248,7 @@ class BuildActivationTests(ActivationTestCase):
 
         plan = activation["activation_plan"]
         self.assertEqual(plan["schema"], self.module.ROOT_PLAN_SCHEMA)
+        self.assertEqual(plan["readiness"], activation["readiness"])
         self.assertEqual(plan["status"], "not-live")
         self.assertFalse(plan["live_writes"])
         self.assertEqual(
@@ -252,6 +284,48 @@ class BuildActivationTests(ActivationTestCase):
         self.assertTrue(
             all(item["status"] == "pending" for item in plan["checklist"])
         )
+
+        readiness = activation["readiness"]
+        self.assertEqual(readiness["schema"], self.module.READINESS_SCHEMA)
+        self.assertEqual(readiness["status"], "ready")
+        self.assertTrue(readiness["ready"])
+        self.assertFalse(readiness["live_writes"])
+        self.assertEqual(readiness["root"]["principal"], "human:owner")
+        self.assertEqual(readiness["root"]["signature_key_id"], ROOT_KEY_ID)
+        self.assertTrue(readiness["root"]["registry_signed"])
+        self.assertTrue(readiness["root"]["c0_root_only"])
+        self.assertEqual(
+            [entry["seat"] for entry in readiness["reviewers"]], sorted(SEATS)
+        )
+        self.assertEqual(
+            {
+                entry["seat"]: entry["key_id"]
+                for entry in readiness["reviewers"]
+            },
+            {seat: f"key-{index}" for index, seat in enumerate(SEATS)},
+        )
+        self.assertEqual(readiness["apps"]["adjudicator"]["app_id"], 101)
+        self.assertEqual(readiness["apps"]["merger"]["installation_id"], 202)
+        self.assertEqual(readiness["required_checks"], config["required_checks"])
+        self.assertEqual(
+            [item["id"] for item in readiness["checks"]],
+            list(self.module.READINESS_CHECK_IDS),
+        )
+        self.assertTrue(all(item["status"] == "pass" for item in readiness["checks"]))
+        self.assertEqual(readiness["blockers"], [])
+        self.assertEqual(
+            [item["id"] for item in readiness["external_actions"]],
+            list(self.module.EXTERNAL_ACTION_IDS),
+        )
+        for action in readiness["external_actions"]:
+            self.assertTrue(action["action"])
+            self.assertTrue(action["evidence"])
+        self.assertEqual(
+            activation["checklist"],
+            self.module._checklist_lines(readiness["external_actions"]),
+        )
+        self.assertIn("adjudicator App 101", " ".join(activation["checklist"]))
+        self.assertIn("Evidence:", "\n".join(activation["checklist"]))
         self.assert_safe(json.dumps(activation, sort_keys=True))
 
     def test_built_kit_document_is_accepted(self) -> None:
@@ -261,8 +335,15 @@ class BuildActivationTests(ActivationTestCase):
             "acme/pptforge",
             make_reviewers(),
             make_grant(),
+            root_principal="human:owner",
         )
-        activation = self.module.build_activation(kit)
+        activation = self.module.build_activation(
+            {
+                "kit": kit,
+                "apps": make_apps(),
+                "registry": signed_registry(),
+            }
+        )
         self.assertEqual(activation["repo"], "acme/pptforge")
         self.assertEqual(
             activation["required_checks"], list(self.module.REQUIRED_CHECKS)
@@ -270,7 +351,14 @@ class BuildActivationTests(ActivationTestCase):
 
     def test_config_only_plan_is_supported(self) -> None:
         config = self.activation()["config"]
-        activation = self.module.build_activation({"config": config})
+        activation = self.module.build_activation(
+            {
+                "config": config,
+                "root_principal": "human:owner",
+                "apps": make_apps(),
+                "registry": signed_registry(),
+            }
+        )
         self.assertEqual(activation["repo"], "acme/pptforge")
         self.assertEqual(activation["config"]["required_checks"], config["required_checks"])
 
@@ -408,6 +496,95 @@ class BuildActivationTests(ActivationTestCase):
         with self.assertRaises(self.module.PPTForgeActivationError):
             self.activation(private_key)
 
+        app_placeholder = copy.deepcopy(self.plan)
+        app_placeholder["apps"]["adjudicator"]["app_id"] = "REPLACE_WITH_APP"
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(app_placeholder)
+
+        check_placeholder = copy.deepcopy(self.plan)
+        check_placeholder["required_checks"] = [
+            "quality (3.11)",
+            "quality (3.12)",
+            "quality (3.13)",
+            "base-ref # REPLACE_WITH_OBSERVED_NAME",
+            "change-harness/verdict",
+        ]
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(check_placeholder)
+
+        registry_key_placeholder = copy.deepcopy(self.plan)
+        registry_key_placeholder["registry"]["signature"][
+            "key_id"
+        ] = "REPLACE_WITH_ROOT_KEY"
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(registry_key_placeholder)
+
+    def test_missing_root_reviewer_app_and_check_values_are_rejected(self) -> None:
+        cases: dict[str, dict[str, Any]] = {}
+
+        missing_root = copy.deepcopy(self.plan)
+        del missing_root["root_principal"]
+        cases["missing root"] = missing_root
+
+        default_root = copy.deepcopy(self.plan)
+        default_root["root_principal"] = "human:root"
+        cases["default root"] = default_root
+
+        missing_apps = copy.deepcopy(self.plan)
+        del missing_apps["apps"]
+        cases["missing apps"] = missing_apps
+
+        missing_installation = copy.deepcopy(self.plan)
+        missing_installation["apps"]["merger"].pop("installation_id")
+        cases["missing installation"] = missing_installation
+
+        missing_registry = copy.deepcopy(self.plan)
+        del missing_registry["registry"]
+        cases["missing registry"] = missing_registry
+
+        missing_checks = copy.deepcopy(self.plan)
+        missing_checks["required_checks"] = [
+            "quality (3.11)",
+            "quality (3.12)",
+            "quality (3.13)",
+            "change-harness/verdict",
+        ]
+        cases["missing base-ref"] = missing_checks
+
+        for name, plan in cases.items():
+            with self.subTest(case=name):
+                with self.assertRaises(self.module.PPTForgeActivationError):
+                    self.activation(plan)
+
+    def test_reviewer_and_registry_readiness_is_enforced(self) -> None:
+        reviewers = make_reviewers()
+        bad_reviewers = copy.deepcopy(reviewers)
+        bad_reviewers[0]["key_id"] = bad_reviewers[1]["key_id"]
+        duplicate_reviewers = copy.deepcopy(self.plan)
+        duplicate_reviewers["reviewers"] = bad_reviewers
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(duplicate_reviewers)
+
+        unsigned = copy.deepcopy(self.plan)
+        unsigned["registry"].pop("signature")
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(unsigned)
+
+        tampered = copy.deepcopy(self.plan)
+        tampered["registry"]["bindings"][0]["principal"] = "agent:other"
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(tampered)
+
+        root_equals_reviewer = copy.deepcopy(self.plan)
+        root_equals_reviewer["root_principal"] = "agent:reviewer-0"
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(root_equals_reviewer)
+
+        wrong_root_key = copy.deepcopy(self.plan)
+        wrong_root_key["root_key_id"] = "some-other-root-key"
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(wrong_root_key)
+
     def test_profile_path_must_stay_relative(self) -> None:
         plan = copy.deepcopy(self.plan)
         plan["profile_path"] = "/tmp/r3.json"
@@ -427,6 +604,24 @@ class BuildActivationTests(ActivationTestCase):
         self.assertEqual(
             json.dumps(first, sort_keys=True), json.dumps(second, sort_keys=True)
         )
+
+    def test_human_checklist_names_external_actions_and_evidence(self) -> None:
+        activation = self.activation()
+        text = self.module.human_checklist(activation)
+        self.assertEqual(text, self.module.render_checklist(activation))
+        self.assertIn("repo: acme/pptforge", text)
+        self.assertIn("root registry signing key: " + ROOT_KEY_ID, text)
+        for action in activation["readiness"]["external_actions"]:
+            self.assertIn(action["id"], text)
+            self.assertIn(action["evidence"], text)
+        self.assertIn("adjudicator App 101", text)
+        self.assertIn("merger App 102", text)
+        self.assertIn("Evidence:", text)
+        self.assertNotIn(str(self.root), text)
+        upper = text.upper()
+        for marker in SECRET_MARKERS:
+            with self.subTest(marker=marker):
+                self.assertNotIn(marker, upper)
 
     def test_app_and_installation_ids_are_carried_in_the_plan(self) -> None:
         plan = copy.deepcopy(self.plan)
@@ -545,6 +740,18 @@ class BuildActivationTests(ActivationTestCase):
             "principal"
         ] = "agent:someone-else"
         cases.append(("wrong reviewer", wrong_reviewer))
+
+        not_r3_first = copy.deepcopy(activation)
+        not_r3_first["checks"]["r3_first"] = False
+        cases.append(("not R3-first", not_r3_first))
+
+        advisory_required = copy.deepcopy(activation)
+        advisory_required["checks"]["render_preview"] = "required"
+        cases.append(("advisory required", advisory_required))
+
+        wrong_readiness = copy.deepcopy(activation)
+        wrong_readiness["readiness"]["ready"] = False
+        cases.append(("readiness false", wrong_readiness))
 
         for name, tampered in cases:
             with self.subTest(case=name):
@@ -787,6 +994,30 @@ class CliTests(ActivationTestCase):
         self.assertEqual(third.returncode, 0, third.stderr)
         for relative, data in first_bytes.items():
             self.assertEqual((self.root / relative).read_bytes(), data)
+
+    def test_checklist_prints_actions_without_writing(self) -> None:
+        plan = self.plan_path()
+        completed = self.run_tool(
+            "--root", str(self.root), "--plan", str(plan), "--checklist"
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("PPTForge activation readiness checklist", completed.stdout)
+        self.assertIn("root-registry-signing", completed.stdout)
+        self.assertIn("Evidence:", completed.stdout)
+        self.assertFalse((self.root / "change-harness.candidate.yaml").exists())
+        self.assertFalse((self.root / "profiles").exists())
+
+        conflict = self.run_tool(
+            "--root",
+            str(self.root),
+            "--plan",
+            str(plan),
+            "--checklist",
+            "--write",
+        )
+        self.assertEqual(conflict.returncode, 2)
+        self.assertIn("--checklist", conflict.stderr)
+        self.assertFalse((self.root / "change-harness.candidate.yaml").exists())
 
     def test_force_without_write_is_a_usage_error(self) -> None:
         completed = self.run_tool(
