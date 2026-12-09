@@ -143,6 +143,16 @@ class DiscoveryManifestTests(unittest.TestCase):
             for test_id in self.expected_ids
             if _module_for_id(test_id, self.modules) not in failed_modules
         }
+        # A module declared as needing an optional dependency that really is
+        # absent keeps its tests in the manifest but contributes only a
+        # placeholder to discovery, so those ids are neither in `expected` nor
+        # `discovered`.
+        excused = {
+            test_id
+            for test_id in self.expected_ids
+            if _module_for_id(test_id, self.modules) in failed_modules
+            and _module_for_id(test_id, self.modules) not in unexplained
+        }
         self.assertEqual(
             sorted(discovered),
             sorted(expected),
@@ -156,7 +166,7 @@ class DiscoveryManifestTests(unittest.TestCase):
         # they only exist to catch a bulk deletion; a single renamed method is
         # exactly the kind of loss an author makes by accident, so the lost id
         # must be named here.
-        lost = self.expected_ids - set(discovered)
+        lost = self.expected_ids - set(discovered) - excused
         self.assertEqual(
             lost,
             set(),
