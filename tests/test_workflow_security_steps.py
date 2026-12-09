@@ -82,7 +82,10 @@ class AdmissionAuthorTests(unittest.TestCase):
             step = admission_step(path)
             with self.subTest(workflow=name):
                 self.assertIn("GH_TOKEN: ${{ github.token }}", step)
-                self.assertIn('--author "github:$AUTHOR_LOGIN" \\', step)
+                self.assertIn('AUTHOR_ARGS=(--author "github:$AUTHOR_LOGIN")', step)
+                self.assertIn('AUTHOR_ALIAS=$(PYTHONPATH="$HARNESS/src" python3 -c', step)
+                self.assertIn('AUTHOR_ARGS+=(--author "$AUTHOR_ALIAS")', step)
+                self.assertIn('"${AUTHOR_ARGS[@]}" \\', step)
                 self.assertIn("--max-attestation-ttl-seconds 86400 \\", step)
 
     def test_admission_steps_resolve_author_from_the_live_pr(self) -> None:

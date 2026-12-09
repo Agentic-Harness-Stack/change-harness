@@ -888,6 +888,11 @@ jobs:
             echo "PR $PR_NUMBER has no author login; refusing" >&2
             exit 1
           fi
+          AUTHOR_ARGS=(--author "github:$AUTHOR_LOGIN")
+          AUTHOR_ALIAS=$(PYTHONPATH="$HARNESS/src" python3 -c 'import sys; from pathlib import Path; from change_harness.consumer_config import load_config; c=load_config(Path(sys.argv[1])); print(c.author or "")' "$GITHUB_WORKSPACE/change-harness.yaml" 2>/dev/null || true)
+          if [ -n "$AUTHOR_ALIAS" ]; then
+            AUTHOR_ARGS+=(--author "$AUTHOR_ALIAS")
+          fi
           ADMISSION_INPUTS=""
           if [ -f "$ATTESTATIONS" ] && grep -q '"schema": *"change-harness/admission-inputs/v0.1"' "$ATTESTATIONS"; then
             # The value already points at a verdict produced by
@@ -915,7 +920,7 @@ jobs:
               --pr "$PR_NUMBER" \
               --base "$SUBJECT_BASE" \
               --head "$SUBJECT_HEAD" \
-              --author "github:$AUTHOR_LOGIN" \
+              "${AUTHOR_ARGS[@]}" \
               --max-attestation-ttl-seconds 86400 \
               --required-seats "$REQUIRED_SEATS" \
               --public-key "$SEAT_REGISTRY_PUBLIC_KEY" \

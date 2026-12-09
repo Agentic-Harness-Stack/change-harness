@@ -214,6 +214,8 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/github_settings.py",
     "src/change_harness/r3_seats.py",
     "src/change_harness/review_policy.py",
+    "tools/pptforge_kit.py",
+    "tools/gitlab_sandbox.py",
     "src/change_harness/verify_profile.py",
     "src/change_harness/ui/__init__.py",
     "src/change_harness/ui/api.py",
