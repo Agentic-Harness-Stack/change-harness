@@ -20,6 +20,7 @@ use. The self-hosted runner is for heavy or private jobs only and holds no
 admission keys.
 
 No profile is supported until its verify commands pass on a clean host and the
-release records the artifact digest. The control-plane image is not built by CI
-yet; see [control-plane/README.md](control-plane/README.md) for the remaining
-build, smoke, SBOM, and scan steps.
+release records the artifact digest. `.github/workflows/container-smoke.yml`
+builds and probes the control-plane image on PRs and main; the digest, SBOM,
+vulnerability scan, and signature remain open. See
+[control-plane/README.md](control-plane/README.md) for the remaining steps.
