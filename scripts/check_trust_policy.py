@@ -215,10 +215,6 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/github_settings.py",
     "src/change_harness/r3_seats.py",
     "src/change_harness/review_policy.py",
-    "tools/required_check_audit.py",
-    "tools/final_sandbox.py",
-    "tools/pptforge_kit.py",
-    "tools/gitlab_sandbox.py",
     "src/change_harness/verify_profile.py",
     "src/change_harness/ui/__init__.py",
     "src/change_harness/ui/api.py",
@@ -275,6 +271,11 @@ GATE_UNPINNED_DEV = (
     "tools/r1/sign_registry.py",
     "tools/verify_sigstore_bundle.py",
     "tools/worktree_audit.py",
+    "tools/gitlab_sandbox.py",
+    "tools/pptforge_kit.py",
+    "tools/required_check_audit.py",
+    "tools/final_sandbox.py",
+
 )
 
 GATE_WORKFLOW_FILES = (
