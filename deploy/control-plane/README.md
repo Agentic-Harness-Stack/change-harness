@@ -85,7 +85,8 @@ explicitly in the provider list.
 
 Pass secret values by reference (environment file, secret manager, or mounted
 file) rather than baking them into a derived image. The `HEALTHCHECK` probes
-`http://127.0.0.1:8765/healthz`.
+`http://127.0.0.1:8765/healthz`; `/readyz` additionally probes an attached
+store, and `/metrics` exposes per-process request/5xx/readiness counters.
 
 ## Compose, TLS, and the Remote UI
 

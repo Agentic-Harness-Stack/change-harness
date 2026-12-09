@@ -718,6 +718,18 @@ class Store:
     def closed(self) -> bool:
         return self._closed
 
+    def ping(self) -> bool:
+        """Return whether the open store answers a trivial read."""
+
+        with self._lock:
+            if self._closed or self._connection is None:
+                return False
+            try:
+                row = self._connection.execute("SELECT 1").fetchone()
+            except sqlite3.Error:
+                return False
+            return row is not None and int(row[0]) == 1
+
     def _open(self, *, create: bool) -> None:
         if not create and self._path != ":memory:" and not Path(self._path).exists():
             raise StorePathError("store database does not exist")

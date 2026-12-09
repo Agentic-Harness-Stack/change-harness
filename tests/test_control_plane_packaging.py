@@ -348,6 +348,7 @@ class DeployAssetsTests(unittest.TestCase):
             "127.0.0.1:8765:8765",
             "http://127.0.0.1:8765/healthz",
             "env_file:",
+            "stop_grace_period: 30s",
         ):
             self.assertIn(needle, text)
 
