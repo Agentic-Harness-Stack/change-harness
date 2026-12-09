@@ -371,6 +371,14 @@ class UiServerTests(unittest.TestCase):
             (self.root / "profiles" / "change-harness.json").resolve(),
         )
 
+    def test_redacts_the_macos_private_path_alias(self) -> None:
+        from change_harness.ui import api as api_module
+
+        message = f"boom /private{self.root}/secret"
+        redacted = api_module._redact(message, self.root)
+        self.assertNotIn(str(self.root), redacted)
+        self.assertIn("boom", redacted)
+
     def test_no_absolute_paths_in_api_responses(self) -> None:
         for path in (
             "/api/v1/status",

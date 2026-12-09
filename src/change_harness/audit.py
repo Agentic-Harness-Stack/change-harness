@@ -478,7 +478,7 @@ def _discover_policy(repo: Path) -> Path | None:
     if directory.is_dir():
         candidates = sorted(directory.glob("*.policy.json"))
         if len(candidates) == 1:
-            return candidates[0]
+            return candidates[0].resolve()
     return None
 
 
@@ -512,7 +512,7 @@ def _discover_profile(
             return candidate
     preferred = repo / "profiles" / "change-harness.json"
     if preferred.is_file():
-        return preferred
+        return preferred.resolve()
     directory = repo / "profiles"
     if directory.is_dir():
         candidates = sorted(
@@ -521,7 +521,7 @@ def _discover_profile(
             if not path.name.endswith(".example.json")
         )
         if len(candidates) == 1:
-            return candidates[0]
+            return candidates[0].resolve()
     return None
 
 
