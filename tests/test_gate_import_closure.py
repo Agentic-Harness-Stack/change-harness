@@ -111,6 +111,15 @@ def _closure() -> set[Path]:
     return seen
 
 
+PRODUCT_CLI = (
+    "src/change_harness/audit.py",
+    "src/change_harness/cli.py",
+    "src/change_harness/report.py",
+    "src/change_harness/repo_root.py",
+    "src/change_harness/self_review.py",
+)
+
+
 class GateImportClosureTests(unittest.TestCase):
     def test_entrypoints_exist(self) -> None:
         for entry in ENTRYPOINTS:
@@ -123,6 +132,18 @@ class GateImportClosureTests(unittest.TestCase):
 
     def test_gate_workflows_contribute_entrypoints(self) -> None:
         self.assertTrue(_workflow_entrypoints())
+
+    def test_product_cli_is_not_in_the_admission_closure(self) -> None:
+        closure = {str(path.relative_to(REPO)) for path in _closure()}
+        self.assertEqual(sorted(set(PRODUCT_CLI) & closure), [])
+
+    def test_product_cli_is_pinned_but_not_in_admission_closure(self) -> None:
+        gate = _gate_module()
+        pins = set(gate.GATE_SCRIPT_FILES)
+        closure = {str(path.relative_to(REPO)) for path in _closure()}
+        for path in PRODUCT_CLI:
+            self.assertIn(path, pins)
+            self.assertNotIn(path, closure)
 
     def test_every_closure_module_is_pinned(self) -> None:
         pins = set(_gate_module().GATE_SCRIPT_FILES)
