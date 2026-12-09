@@ -138,5 +138,5 @@ producer end to end.
 * Without a cosign binary, `ch verify` fails with `cosign is not available`,
   and `make_demo.py` exits 1 before writing anything.
 
-Real trust starts in [docs/operations/consumer-root.md](../../docs/operations/consumer-root.md);
+Real trust starts in [docs/operations/start/consumer-root.md](../../docs/operations/start/consumer-root.md);
 this example is the read-only rehearsal in front of it.

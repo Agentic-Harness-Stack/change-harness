@@ -15,7 +15,7 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "gitlab_sandbox.py"
-DOC = REPO / "docs" / "operations" / "gitlab-self-hosted.md"
+DOC = REPO / "docs" / "operations" / "providers" / "gitlab-self-hosted.md"
 
 
 def load_module():

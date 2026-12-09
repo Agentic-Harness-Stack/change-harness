@@ -13,8 +13,8 @@
   "conformance": "tests/test_keyless.py",
   "examples": null,
   "docs": [
-    "docs/design/keyless-signing-mode.md",
-    "docs/design/signature-choice.md"
+    "docs/design/verification/keyless-signing-mode.md",
+    "docs/design/history/signature-choice.md"
   ],
   "status": "active",
   "notes": "Fulcio is a keyless CA service used through cosign. Its trust root is pinned transitively via the Sigstore TUF root; there is no direct service version pin."

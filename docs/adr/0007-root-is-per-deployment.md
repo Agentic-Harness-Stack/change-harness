@@ -43,7 +43,7 @@ The underlying mistake is category confusion. A root key, a trustee list, a gate
 
 Ordered so that each step is independently verifiable:
 
-1. This ADR and the consumer onboarding runbook (`docs/operations/consumer-root.md`).
+1. This ADR and the consumer onboarding runbook (`docs/operations/start/consumer-root.md`).
 2. Explicit root directory in `scripts/check_trust_policy.py` and in both workflows; remove the `<gates>/../..` inference.
 3. `scripts/init_consumer_root.py` scaffolds a root from templates and never reads or writes private key material.
 4. Templates completed and schema-validated; `scripts/doctor.py` checks the self-hosted marker in this repository and rejects it in a consumer tree.

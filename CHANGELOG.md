@@ -33,7 +33,7 @@ All notable changes to Change Harness are recorded here. The format is based on
   enforcement paths (`authority.yaml` and `policies/*.policy.json`) are not
   cross-validated, and their field names do not agree; both facts are now
   stated explicitly.
-- `docs/design/ledger.md`: clarified that the merge-gate ledger (a `ledger`
+- `docs/design/permits/ledger.md`: clarified that the merge-gate ledger (a `ledger`
   branch with compare-and-swap) and the manual CLI ledger (`LocalLedger`, local
   files) have **different** single-use guarantees. The real gap on the gate
   path is the missing ruleset on the `ledger` branch, not per-run state.

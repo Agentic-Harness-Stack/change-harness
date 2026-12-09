@@ -21,9 +21,9 @@ from change_harness import consumer_config, verification
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "base_ref_sandbox.py"
 EXAMPLES = REPO / "examples" / "pptforge"
-PILOT = REPO / "docs" / "operations" / "pptforge-pilot.md"
+PILOT = REPO / "docs" / "operations" / "pilots" / "pptforge-pilot.md"
 OPS_README = REPO / "docs" / "operations" / "README.md"
-SANDBOX_DOC = REPO / "docs" / "operations" / "base-ref-sandbox.md"
+SANDBOX_DOC = REPO / "docs" / "operations" / "pilots" / "base-ref-sandbox.md"
 COMMIT_DATE = "2026-01-02T03:04:05+00:00"
 SECRET_MARKERS = (
     "-----BEGIN",

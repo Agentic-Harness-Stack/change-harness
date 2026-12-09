@@ -2,7 +2,7 @@
 
 - 状态：Proposed
 - 日期：2026-11-25
-- 关联：`docs/design/gh-aw-integration.md`、`docs/design/upstream-adoption.md`、`docs/design/role-contract.md`、`docs/design/runtime-contract.md`
+- 关联：`docs/design/hosts/gh-aw-integration.md`、`docs/design/research/upstream-adoption.md`、`docs/design/admission/role-contract.md`、`docs/design/architecture/runtime-contract.md`
 
 ## 背景
 
@@ -34,7 +34,7 @@ doc-harness 要实现 human-out-of-loop 的 GitHub 变更推进。change-harness
 - 新增长期 GitHub agent execution plane；
 - 新增 C0 资产：`.github/workflows/*.md`、`*.lock.yml`、`.github/aw/**`、actions-lock、`upstream/pins.yaml`；
 - 改变 `upstream-adoption.md` 中 gh-aw 的 post-v0.1/M5 定位；
-- R1 仍受 `docs/operations/r1-readiness.md` 的 blockers 约束，本 ADR 不是恢复 R1 的捷径。
+- R1 仍受 `docs/operations/r1/r1-readiness.md` 的 blockers 约束，本 ADR 不是恢复 R1 的捷径。
 
 ## 前置条件
 

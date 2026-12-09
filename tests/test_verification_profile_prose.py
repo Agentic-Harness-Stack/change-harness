@@ -3,7 +3,7 @@
 Why this exists (#562)
 ----------------------
 Merging #561 rewrote the ``externally_satisfied`` block of
-``docs/design/verification-profile.md``.  Before the merge the block said, in
+``docs/design/verification/verification-profile.md``.  Before the merge the block said, in
 plain words, *why* ``docs`` is declared external:
 
     Here ``docs`` is declared because ``verdict.yml`` never runs
@@ -36,7 +36,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DOC = REPO_ROOT / "docs" / "design" / "verification-profile.md"
+DOC = REPO_ROOT / "docs" / "design" / "verification" / "verification-profile.md"
 
 
 def _text() -> str:

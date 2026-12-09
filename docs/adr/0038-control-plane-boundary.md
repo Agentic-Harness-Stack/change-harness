@@ -5,8 +5,8 @@
   this v0.1 experimental/quarantine classification remains current until the
   same-repository service package/runtime target and its security review exist.
 - Related: ADR 0001 (target layout), ADR 0036 (minimal C0), ADR 0037
-  (no-root reference bootstrap), `docs/design/directory-structure.md`,
-  `docs/design/host-adapters.md`, #672.
+  (no-root reference bootstrap), `docs/design/architecture/directory-structure.md`,
+  `docs/design/hosts/host-adapters.md`, #672.
 
 ## Context
 
@@ -100,7 +100,7 @@ service.
 - The host-adapter library can become part of the main package in v0.2 without
   pulling FastAPI into the gate.
 - The directory target and migration are recorded in
-  `docs/design/directory-structure.md`; the current tree remains authoritative
+  `docs/design/architecture/directory-structure.md`; the current tree remains authoritative
   until the change lands.
 - #672 was closed without applying the control: the reference repository's
   ruleset still does not require the C0 verdict/root-approval check; ADR 0037's

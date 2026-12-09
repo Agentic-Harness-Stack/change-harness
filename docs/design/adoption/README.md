@@ -1,0 +1,9 @@
+# Adoption Design
+
+Status: current local/R0 onboarding; managed and zero-Git-knowledge experiences
+are target.
+
+- [New-project bootstrap](new-project-bootstrap.md)
+- [Local console (`ch ui`)](local-ui.md)
+- [Adoption experience](adoption-experience.md) — target.
+- [Provisioning and onboarding](provisioning-and-onboarding.md) — target.

@@ -5,8 +5,8 @@
   until the gates in this decision are met.
 - Amends: ADR 0007 (per-deployment App qualification), ADR 0038 (experimental
   service boundary), ADR 0040 (v0.1 no-root/control-plane quarantine).
-- Related: ADR 0042, ADR 0043, ADR 0044, #672, `docs/design/directory-structure.md`,
-  `docs/design/host-adapters.md`, ADR 0036, ADR 0037.
+- Related: ADR 0042, ADR 0043, ADR 0044, #672, `docs/design/architecture/directory-structure.md`,
+  `docs/design/hosts/host-adapters.md`, ADR 0036, ADR 0037.
 
 ## Context
 

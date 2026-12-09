@@ -268,8 +268,8 @@ All work is in this repository. Nothing here changes a consumer's tree, and noth
 | 7 | `src/change_harness/verify.py` | `_ledger_after_adoption(base_ledger, facts_digest, record)`: R5, using `ledger.check_ledger_text` / `parse_events` / `root_authorization` from `ledger.py:169-368`. `authorized` → refuse; `unknowable` for a *post-adoption* event → refuse; readable and empty → pass. Absence of a ledger on a deployment that has one (record exists, ledger missing) is `absent` → refuse. | C0 |
 | 8 | `scripts/check_lightweight_trust.py` | `AUDITED_ESTABLISHMENT_REFS = frozenset({...})` as a literal, with a comment naming why it is compiled (the same note `AUDITED_REUSE_REFS` carries). Re-export the same names `AUDITED_REUSE_REFS` does, at the same place (`:44-56`). | C0 |
 | 9 | `scripts/check_establishment_record.py` (new) | The adoption-side checker: given a record and a deployment checkout, run R1-R6 and print the outcome; used by the adoption PR so the reviewer does not check fingerprints by hand. Ship with a `--json` mode like the other `scripts/`. | C0 |
-| 10 | `docs/design/root-establishment.md` | A fourth state in the table; the record is a fourth credential. State that the table's "credentials" column is now four values, not three. | docs |
-| 11 | `docs/design/root-lifecycle.md` | `believed-unused-since-last-signature` is an *externally attested* state: it terminates in `established`, and any later transition requires a new record. | docs |
+| 10 | `docs/design/history/root-establishment.md` | A fourth state in the table; the record is a fourth credential. State that the table's "credentials" column is now four values, not three. | docs |
+| 11 | `docs/design/history/root-lifecycle.md` | `believed-unused-since-last-signature` is an *externally attested* state: it terminates in `established`, and any later transition requires a new record. | docs |
 | 12 | `tests/test_root_establishment_attested.py` (new) | The eleven refusal paths A1-A11, plus the seven-way adoption | R1 |
 | 13 | `tests/test_check_lightweight_trust.py` | The existing recompute test, extended to `AUDITED_ESTABLISHMENT_REFS`: every member's file exists at its digest and parses under the schema. | R1 |
 | 14 | `tests/test_establishment_record_parity.py` (new) | `src/change_harness/establishment_records.AUDITED_ESTABLISHMENT_REFS == check_lightweight_trust.AUDITED_ESTABLISHMENT_REFS`. | R1 |
@@ -281,7 +281,7 @@ Tests that must **stay green** and are the regression net: `test_root_never_held
 ### The adoption procedure (not code, and part of the deliverable)
 
 1. The deployment opens a pull request to **this repository** adding `establishments/<slug>.json` and `establishments/<slug>.evidence.md`. The evidence file carries the bundle, the ledger excerpt, and the output of `scripts/check_establishment_record.py`.
-2. The PR description uses the template in `docs/operations/root-adoption.md` (new, three fields: why the key is unusable, why no other use exists, who else knows). Reviewers are the same set that reviews a root change here.
+2. The PR description uses the template in `docs/operations/root/root-adoption.md` (new, three fields: why the key is unusable, why no other use exists, who else knows). Reviewers are the same set that reviews a root change here.
 3. The PR merges as a C0 change to *this* repository, under *this* repository's root approval. The attester named in the record is the merging login.
 4. A commit to `main` adds the record's digest to `AUDITED_ESTABLISHMENT_REFS` — the same PR, one commit: the literal changes in the same merge whose file it names, so `main` and the literal cannot disagree.
 5. The deployment advances `reuse.ref` to a commit containing the literal (ADR 0030's floor), then opens its own PR with the five recovery files and `kind: root-establishment-attested`. Its `root/recovery.json` carries only the fingerprints and `known_use` reference; it does not carry a reason or a date.
@@ -313,7 +313,7 @@ Until all six hold, this ADR stays Proposed and Zeren stays blocked. That is the
 
 - Zeren gains a path that does not require the missing key, does not touch its 36 unknowable events, and does not weaken any existing refusal.
 - change-harness gains a reviewed, permanent record of every root it has ever helped a deployment install. `git log establishments/` is a root history across deployments, and that history is a fact no deployment can rewrite.
-- The path is the **third** credential in the establishment module, and the table in `docs/design/root-establishment.md` needs its fourth column now, not later.
+- The path is the **third** credential in the establishment module, and the table in `docs/design/history/root-establishment.md` needs its fourth column now, not later.
 - Residual risk stays where it was: an owner with `admin` on this repository and the deployment can record either a false reason or a true reason; the code cannot tell them apart, and neither can this ADR. What it can do — and does — is refuse every record that is *false about a fact the two trees or the ledger can see*: the wrong fingerprints, a second installation, a later C0 merge, a signature the record did not name.
 - It does not make a lost key recoverable. The key is lost. This ADR is about the deployment continuing to function, exactly as ADR 0028 says of its own path.
 
@@ -334,8 +334,8 @@ Until all six hold, this ADR stays Proposed and Zeren stays blocked. That is the
 - [ADR 0030: `reuse.ref` is a floor, not a pin](0030-reuse-ref-is-a-floor.md)
 - [ADR 0031: Recovery when the ledger predates `root_key_id`](0031-recovery-when-the-ledger-predates-root-key-id.md)
 - [ADR 0014: The consumer owns its risk policy](0014-consumer-risk-policy-ownership.md)
-- [Design: how a root becomes trusted](../design/root-establishment.md)
-- [Design: root identity lifecycle state machine](../design/root-lifecycle.md)
+- [Design: how a root becomes trusted](../design/history/root-establishment.md)
+- [Design: root identity lifecycle state machine](../design/history/root-lifecycle.md)
 - `src/change_harness/root_establishment.py:185-193` (`ROOT_NEVER_HELD`), `:489` (`classify_for_actor`), `:1008` (`_stray_recovery_signature`), `:1056` (`_declares_retirement`), `:1180` (`classify`), `:1700` (`_declaration_error`)
 - `src/change_harness/verify.py:392` (`_establishment_verdict`), `:608` (`_walk_never_held`), `:764` (`_never_held_admission`), `:1327` (the C0 call site)
 - `src/change_harness/ledger.py:169` (`parse_events`), `:213` (`check_ledger_text`), `:328` (`root_authorization`)

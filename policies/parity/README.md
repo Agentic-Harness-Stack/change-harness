@@ -8,7 +8,7 @@
   compares `risk`, `c0`, and `matched_paths`.
 - The Python classifier remains the gate. Switching authority requires a signed
   and pinned OPA bundle, a rollback path, and a conformance window; see the OPA authority task
-  in `docs/design/oss-integration-backlog.md`.
+  in `docs/design/research/oss-integration-backlog.md`.
 - The shadow models the base policy (`c0`/`r0-r3`/`test_paths`/`source_paths`).
   It fails closed if the policy uses `packages` or `risk_overrides`, which are
   not modelled yet.

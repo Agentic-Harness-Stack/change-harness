@@ -82,7 +82,7 @@ decide which layout to be", and no other ADR does either (`docs/adr/README.md`
 has no such entry). This is a rule gap, not an implementation bug — except for
 line `:1953`, which becomes a bug the moment this rule exists.
 
-`docs/operations/consumer-root.md:79-80` states the split as if it were a rule:
+`docs/operations/start/consumer-root.md:79-80` states the split as if it were a rule:
 
 ```
 79: `ch bootstrap` defaults to `--mode shadow`, so follow the bootstrap `next_steps` and add
@@ -138,13 +138,13 @@ split. It must be rewritten, not merely extended.
   replaced by reading `args.layout`. This is the one behaviour change that is
   mandatory and non-negotiable. The comments at `:1951-1952` and the
   `root_layout` strings at `:1956-1958` that explain the derivation go with it.
-- **`docs/operations/consumer-root.md:79-80` must be rewritten.** The sentence
+- **`docs/operations/start/consumer-root.md:79-80` must be rewritten.** The sentence
   "`ch bootstrap` defaults to `--mode shadow`, so … add `--mode lightweight`
   here — only an `--mode enforce` (full) onboarding writes `root/gates.lock`"
   encodes the derivation this ADR removes. It becomes a statement that the
   layout is chosen by `--layout` and that `shadow`/`enforce` only affect whether
   the gate blocks.
-- **`docs/operations/consumer-root.md:192-196` must be rewritten too.** The
+- **`docs/operations/start/consumer-root.md:192-196` must be rewritten too.** The
   "**Lightweight layout.**" paragraph there repeats the same rule — "The
   `lightweight` scaffold (`init_consumer_root.py --mode lightweight`) does not
   write `root/trust-policy.json`; it writes `root/lightweight-policy.json` …" —
@@ -201,7 +201,7 @@ split. It must be rewritten, not merely extended.
 ## Verification
 
 Every line cited above is checked on the baseline commit `2320b02`; the file
-`docs/operations/consumer-root.md` and `src/change_harness/onboard.py` are read
+`docs/operations/start/consumer-root.md` and `src/change_harness/onboard.py` are read
 as they stand on that commit. A reviewer reproduces any anchor with
 `git show 2320b02:<file>` and the line range given below. This ADR file itself
 is added by the PR branch; the baseline commit does not contain it.
@@ -214,7 +214,7 @@ Anchors a reviewer can re-run (all on the baseline commit):
 - `scripts/consumer_init.py:2163-2166` — `--mode` `choices=("shadow", "enforce")`
 - `scripts/init_consumer_root.py:687-690` — `--mode` `choices=("full", "lightweight")`, `default="full"`
 - `scripts/init_consumer_root.py:288-289` — `templates_for(mode)` returns the scaffold's own file set: `LIGHTWEIGHT_TEMPLATES if mode == "lightweight" else FULL_TEMPLATES`
-- `docs/operations/consumer-root.md:79-80` — the derivation sentence quoted above
+- `docs/operations/start/consumer-root.md:79-80` — the derivation sentence quoted above
 - `src/change_harness/onboard.py:70-75` — the comment "A tree carries one of them depending on the scaffold mode", then `POLICY_DOCUMENTS = ("root/trust-policy.json", "root/lightweight-policy.json")`
 
 A grep for a `layout:` key in `change-harness.yaml` finds none in

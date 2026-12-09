@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC = ROOT / "docs" / "operations" / "gh-aw-ecs.md"
+DOC = ROOT / "docs" / "operations" / "pilots" / "gh-aw-ecs.md"
 INDEX = ROOT / "docs" / "operations" / "README.md"
 
 REQUIRED_PHRASES = (

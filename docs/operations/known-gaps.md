@@ -33,7 +33,7 @@ runner took 22 seconds two minutes earlier.
 
 ## 2. `ecs-runner.md` names a file that `evidence.yml` does not run
 
-`docs/operations/ecs-runner.md` lists what must never run on the ECS runner, and
+`docs/operations/gate/ecs-runner.md` lists what must never run on the ECS runner, and
 `scripts/trusted_evidence.py` is on that list:
 
 ```
@@ -56,7 +56,7 @@ check that claim.
 The fix is a sentence in both files saying which script runs on which runner.
 It is small, and until it exists the two documents read as contradictory.
 
-**Resolved (2026-12-03):** `docs/operations/ecs-runner.md` now states the
+**Resolved (2026-12-03):** `docs/operations/gate/ecs-runner.md` now states the
 distinction explicitly: `evidence.yml` runs `ci_evidence.py` (raw measurement,
 no secrets) on this runner, while `trusted_evidence.py` is the secret-bearing
 verifier that never runs on ECS. A reader starting from that page can no longer

@@ -36,7 +36,7 @@ python3 tools/live_pins.py --list-inputs --json        # which paths are pinned
 
 It exits `1` on drift and prints the exact digests to write back; it never
 writes and never authorizes a merge. See the "Pins are live bindings" rules in
-[`docs/design/repository-layout.md`](../docs/design/repository-layout.md).
+[`docs/design/architecture/repository-layout.md`](../docs/design/architecture/repository-layout.md).
 
 `check_docs_integrity.py` is a **read-only** ratchet over three documentation
 structure smells that link checking does not cover: loose files directly under
@@ -165,5 +165,5 @@ See:
 
 - [`r1/README.md`](r1/README.md)
 - [`gh_aw/README.md`](gh_aw/README.md)
-- [`../docs/operations/r1-root-agent.md`](../docs/operations/r1-root-agent.md)
-- [`../docs/design/gh-aw-integration.md`](../docs/design/gh-aw-integration.md)
+- [`../docs/operations/r1/r1-root-agent.md`](../docs/operations/r1/r1-root-agent.md)
+- [`../docs/design/hosts/gh-aw-integration.md`](../docs/design/hosts/gh-aw-integration.md)

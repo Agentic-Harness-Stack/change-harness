@@ -28,11 +28,17 @@ smoke-drill notes live under [`smoke/`](smoke/README.md). Neither location is
 an active findings registry. The active registry stays at
 [docs/reviews/README.md](../reviews/README.md) and is not a report.
 
+## Report indexes
+
+- [Date-stamped audits](audits/README.md)
+- [Smoke drills](smoke/README.md)
+- [Shadow observations](shadow/README.md)
+
 ## Shadow reports (existing)
 
-- [2026-11-22 baseline](../shadow/2026-11-22-baseline.md) - policy-only shadow over
+- [2026-11-22 baseline](shadow/2026-11-22-baseline.md) - policy-only shadow over
   recent history in the two pilot repositories.
-- [2026-11-22 live](../shadow/2026-11-22-live.md) - read-only live shadow over open
+- [2026-11-22 live](shadow/2026-11-22-live.md) - read-only live shadow over open
   PRs; no check-runs or merges.
 
 ## Historical smoke documents
@@ -43,7 +49,7 @@ out of the `docs/` root. The originally indexed smoke notes are:
 - [R0 smoke](smoke/r0-keyless-smoke.md) - early keyless/OIDC auto-merge drill.
 - [R0 smoke 2](smoke/r0-smoke-2.md) - second keyless/OIDC drill.
 - [Main OIDC smoke](smoke/r0-smoke-oidc-main.md) - main-run verdict OIDC drill.
-- [R0 verdict smoke, 2026-11-22](../design/r0-smoke.md) - explicitly historical
+- [R0 verdict smoke, 2026-11-22](../design/history/r0-smoke.md) - explicitly historical
   pre-split verdict smoke with run and check IDs.
 
 ## Date-stamped audit and incident snapshots (names retained; files removed from HEAD)
@@ -66,10 +72,11 @@ These are point-in-time records, not current-state claims. At HEAD there are fou
 date-stamped reports, seven smoke notes, and six retired review snapshots listed
 by name above.
 
-- [2026-11-24 environment secret migration](2026-11-24-environment-migration.md)
-- [2026-11-28 fresh-user run](2026-11-28-fresh-user-run.md)
-- [2026-11-30 consumer pipeline run](2026-11-30-consumer-pipeline-run.md)
-- [2026-12-08 overnight readiness](2026-12-08-overnight-readiness.md)
+- [2026-11-24 environment secret migration](audits/2026-11-24-environment-migration.md)
+- [2026-11-28 fresh-user run](audits/2026-11-28-fresh-user-run.md)
+- [2026-11-30 consumer pipeline run](audits/2026-11-30-consumer-pipeline-run.md)
+- [2026-12-08 overnight readiness](audits/2026-12-08-overnight-readiness.md)
+- [2026-12-09 offline bundle drill](2026-12-09-offline-bundle-drill.md)
 
 ## Boundaries
 

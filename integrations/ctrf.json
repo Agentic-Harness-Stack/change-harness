@@ -14,7 +14,7 @@
   "examples": null,
   "docs": [
     "tools/README.md",
-    "docs/design/oss-integration-backlog.md"
+    "docs/design/research/oss-integration-backlog.md"
   ],
   "status": "active",
   "notes": "Format helper only: validate CTRF and convert JUnit XML. JUnit remains the gate's test-evidence baseline."

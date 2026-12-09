@@ -2280,7 +2280,7 @@ def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
         "sign",
         help=(
             "sign a root document with the offline root key (interactive only; "
-            "see docs/adr/0007 and docs/operations/consumer-root.md)"
+            "see docs/adr/0007 and docs/operations/start/consumer-root.md)"
         ),
     )
     root_sign.add_argument("--document", required=True, type=Path)

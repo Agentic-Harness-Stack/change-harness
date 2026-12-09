@@ -7,25 +7,30 @@ Canonical current status: [`program-status.md`](program-status.md). `status.md` 
 - [Roadmap](roadmap.md)
 - [Plan](plan.json)
 - [ADRs](adr/README.md)
-- [Active design contracts](design/README.md)
-- [RFCs](rfc/)
+- [Design contracts and coverage](design/README.md)
+- [RFCs](rfc)
 - [Review registry](reviews/README.md)
 - [Operational runbooks](operations/README.md)
 - [Reports and historical snapshots](reports/README.md)
-- [Release notes](releases/)
-- [Shadow reports](shadow/)
+- [Release notes](releases)
+- [Shadow reports](reports/shadow/)
 - [Repository assets](assets/README.md)
 
 ## Directory contract
 
-- `operations/` holds current runbooks and operating instructions.
-- `reviews/` holds findings; `reviews/README.md` is the only active registry.
-- `reports/` holds dated audits and historical snapshots. Canary and smoke-drill
-  notes belong in `reports/smoke/`, never as loose files at the `docs/` root.
+- `design/` is organized by domain (`authority`, `architecture`, `admission`,
+  `verification`, `permits`, `hosts`, `control-plane`, `adoption`, `research`,
+  `history`); each domain has its own `README.md`.
+- `operations/` is organized by reader task (`start`, `root`, `r1`, `gate`,
+  `pilots`, `providers`, `history`) with `known-gaps.md` at the root.
+- `reviews/` holds findings; `reviews/README.md` is the only active registry and
+  historical reviews live in `reviews/archive/`.
+- `reports/` holds dated audits, smoke drills, and read-only shadow observations
+  in `reports/audits/`, `reports/smoke/`, and `reports/shadow/`.
 - `assets/` holds repository-local images referenced by the READMEs; presentation
   only, never a gate input.
-- `shadow/` holds read-only shadow-run observations; `design/`, `adr/`, and
-  `rfc/` hold their respective design records.
+- `adr/` and `rfc/` hold their respective decision records; ADRs remain flat by
+  number and are not reorganized into topic folders.
 
 The root is reserved for this index, the glossary, the roadmap/plan, and the two
 status documents named by the integrity baseline. Do not invent parallel

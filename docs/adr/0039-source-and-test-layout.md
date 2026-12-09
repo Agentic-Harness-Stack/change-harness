@@ -3,7 +3,7 @@
 - Status: Proposed, 2026-12-09; only Slice 0 is normative (ADR 0040 Q3); the 56-module map is a candidate.
 - Related: ADR 0001 (target sketch), ADR 0036 (minimal C0), ADR 0037
   (no-root bootstrap), ADR 0038 (control-plane boundary),
-  `docs/design/source-layout.md`, `docs/design/directory-structure.md`.
+  `docs/design/architecture/source-layout.md`, `docs/design/architecture/directory-structure.md`.
 
 ## Context
 
@@ -37,7 +37,7 @@ change on a repo with no root key (ADR 0037) and #672 closed without the control
      hosted service CI job. The eight `test_control_plane_*` tests stay in
      `tests/` until that job is required.
 2. **The package layout beyond Slice 0 is a candidate framework, not a
-   normative 56-module map.** `docs/design/source-layout.md` records the
+   normative 56-module map.** `docs/design/architecture/source-layout.md` records the
    candidate packages (`policy`, `evidence`, `root`, `verification`, `custody`,
    `hosts`, `review`, `cli`, `ui`) and the corrected DAG. Each domain needs its
    own accepted ADR before a move.

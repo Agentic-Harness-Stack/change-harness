@@ -160,4 +160,4 @@ Remaining work before calling the image supported:
    identity and issuer.
 
 Installation context and the local/ECS alternatives are in
-[docs/operations/install.md](../../docs/operations/install.md).
+[docs/operations/start/install.md](../../docs/operations/start/install.md).
