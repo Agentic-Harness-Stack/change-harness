@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted by owner delegation on 2026-11-23 as the default operating policy. Root-key and environment provisioning remain one-time root/admin actions. Secret handling is constrained by ADR 0006: the local agent is outside the root/CI signing boundary. Amended by ADR 0009 on 2026-11-25: author and fixer identity is outside admission, reviewer independence is among reviewers only, and self-review prevention is out of scope.
+Accepted by owner delegation on 2026-11-23 as the default operating policy. **ADR 0040 (2026-12-09):** target operating policy; current containment is R0-only. Root-key and environment provisioning remain one-time root/admin actions. Secret handling is constrained by ADR 0006: the local agent is outside the root/CI signing boundary. Amended by ADR 0009 on 2026-11-25: author and fixer identity is outside admission, reviewer independence is among reviewers only, and self-review prevention is out of scope.
 
 ## Principles
 

@@ -1,6 +1,6 @@
 # ADR 0027: The evidence tree takes the head's pinned files and the head's lock
 
-Status: proposed (2026-12-04).
+Status: Accepted by ADR 0040 (2026-12-09); shipped #558.
 
 ## Context
 

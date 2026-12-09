@@ -1,6 +1,6 @@
 # ADR 0030: `reuse.ref` is a floor, not a pin
 
-Status: Proposed
+Status: Accepted by ADR 0040 (2026-12-09); implemented #628.
 Date: 2026-12-06
 Implemented: #628 (`3019a423585ea7930f81ca133ca410d0585dfb54`)
 Amends: ADR 0014 (`docs/adr/0014-consumer-risk-policy-ownership.md`), the gap note at lines 453-460

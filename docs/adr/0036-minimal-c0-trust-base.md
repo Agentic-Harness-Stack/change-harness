@@ -1,6 +1,6 @@
 # ADR 0036: The minimal C0 trust base and pin-coupled changes
 
-- Status: Accepted, 2026-12-08.
+- Status: Accepted, 2026-12-08; amended by ADR 0040 (2026-12-09) for the default-C0 backstop and explicit non-C0 classifications.
 - Related: ADR 0004 (C0 minimization), ADR 0012 (CLI boundary), ADR 0034
   (workflow pin line), `policies/change-harness.policy.json`,
   `scripts/check_trust_policy.py`, `root/gates.lock`.

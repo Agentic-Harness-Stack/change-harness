@@ -1,6 +1,6 @@
 # ADR 0016: Structural skips are classified out of the zero-skip rule, and the classification is data a PR cannot edit
 
-- **Status:** Proposed, 2026-11-29.
+- **Status:** Rejected by ADR 0040 (2026-12-09); the premise-false correction stands; ADR 0018 adopted the partition invariant.
 - **Classification of this change:** R0 (`docs/**`, `**/*.md`). This ADR changes no
   file under `src/`, `scripts/`, `policies/`, or `root/`. The mechanism it
   proposes is *specified* here and implemented by later PRs; those PRs reclassify

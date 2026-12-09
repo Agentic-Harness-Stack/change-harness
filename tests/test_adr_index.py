@@ -61,15 +61,23 @@ class AdrIndexTests(unittest.TestCase):
         self.assertEqual(self.by_id["0012"]["superseded_by"], ["0036"])
         self.assertEqual(self.by_id["0013"]["status"], "Accepted")
         self.assertEqual(self.by_id["0005"]["status"], "Accepted")
-        self.assertEqual(self.by_id["0016"]["status"], "Proposed")
+        self.assertEqual(self.by_id["0016"]["status"], "Rejected")
         self.assertIn("premise", self.by_id["0016"]["note"])
+        self.assertEqual(self.by_id["0019"]["status"], "Superseded")
+        self.assertEqual(self.by_id["0010"]["status"], "Withdrawn")
+        self.assertEqual(self.by_id["0020"]["status"], "Accepted")
+        self.assertEqual(self.by_id["0027"]["status"], "Accepted")
+        self.assertEqual(self.by_id["0030"]["status"], "Accepted")
+        self.assertEqual(self.by_id["0028"]["status"], "Deferred")
+        self.assertEqual(self.by_id["0035"]["status"], "Rejected")
         self.assertEqual(self.by_id["0024-rev-1"]["amendment_of"], "0024")
+        self.assertEqual(self.by_id["0040"]["status"], "Accepted")
 
     def test_status_and_implementation_are_separate(self) -> None:
         # These are the review's proof cases: a Proposed decision with shipped
         # code, and an Accepted decision with no applied implementation.
-        self.assertEqual(self.by_id["0030"]["status"], "Proposed")
-        self.assertEqual(self.by_id["0030"]["implementation"], "shipped")
+        self.assertEqual(self.by_id["0028"]["status"], "Deferred")
+        self.assertEqual(self.by_id["0028"]["implementation"], "shipped")
         self.assertEqual(self.by_id["0022"]["status"], "Accepted")
         self.assertEqual(self.by_id["0022"]["implementation"], "none")
 

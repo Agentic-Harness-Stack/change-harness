@@ -1,6 +1,6 @@
 # ADR 0028: A deployment whose root key is unavailable can recover its root
 
-Status: Proposed
+Status: Deferred/Experimental by ADR 0040 (2026-12-09); code is not a v0.1 authority claim; quarantine/delete pending.
 Date: 2026-12-04
 
 ## Context

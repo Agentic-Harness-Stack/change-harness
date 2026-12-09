@@ -1,6 +1,6 @@
 # ADR 0022: CI on main is required; infrastructure must not masquerade as a verdict
 
-Status: accepted (2026-11-30). The settings change proposed here was **not applied** -
+Status: accepted (2026-11-30); settings not applied (#672) per ADR 0040 (2026-12-09). The settings change proposed here was **not applied** -
 see "Status of the change" below.
 
 ## Context
