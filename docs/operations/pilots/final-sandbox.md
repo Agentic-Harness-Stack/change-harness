@@ -14,7 +14,7 @@ one deterministic report:
 It reads only those two JSON documents. It does not run a test command, does not
 open a network connection, does not read key material, and does not write
 anything except its stdout. The [base-ref sandbox](base-ref-sandbox.md), the
-[private GitLab runbook](gitlab-self-hosted.md), and the
+[private GitLab runbook](../providers/gitlab-self-hosted.md), and the
 [PPTForge pilot](pptforge-pilot.md) define the inputs it trusts.
 
 ## What the final matrix proves

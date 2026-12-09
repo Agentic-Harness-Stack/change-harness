@@ -153,4 +153,4 @@ Remaining work before calling the image supported:
    private-key material, then sign the digest.
 
 Installation context and the local/ECS alternatives are in
-[docs/operations/install.md](../../docs/operations/install.md).
+[docs/operations/start/install.md](../../docs/operations/start/install.md).

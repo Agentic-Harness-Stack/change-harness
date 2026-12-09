@@ -382,7 +382,7 @@ callback and webhook endpoints are not known in the kit. Webhook delivery is
 inactive. Replace the placeholders only in the human registration flow and
 record the resulting App IDs and installation IDs in the activation plan; never
 put a secret or private key in the manifest, this repository, or an agent
-context. See [Creating the adjudicator and merger GitHub Apps](github-app-setup.md)
+context. See [Creating the adjudicator and merger GitHub Apps](../start/github-app-setup.md)
 and the [manifest parameters](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest).
 
 The generator fails closed unless all three reviewer specs are present and
@@ -404,7 +404,7 @@ generator itself edits no pin or policy file.
 
 ## Config activation (dry run)
 
-[`tools/pptforge_activate.py`](../../tools/pptforge_activate.py) builds on the
+[`tools/pptforge_activate.py`](../../../tools/pptforge_activate.py) builds on the
 kit generator and produces the consumer configuration pair for the same kit
 plan. It validates the derived `change-harness.yaml` and `profiles/r3.json`
 with the existing `change_harness.consumer_config` and
@@ -580,4 +580,4 @@ Writing the candidates is not activation. Promote them only through a reviewed
 change that renames them to `change-harness.yaml` and `profiles/r3.json`, then
 complete the remaining root, App, ruleset, and first live R3 steps above. The
 tests are in
-[`tests/test_pptforge_activate.py`](../../tests/test_pptforge_activate.py).
+[`tests/test_pptforge_activate.py`](../../../tests/test_pptforge_activate.py).
