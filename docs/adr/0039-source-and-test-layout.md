@@ -19,7 +19,7 @@ The review found the real blocker: the current top-level import SCC is
 approval or ledger checks injectable would weaken C0. Test and script moves are
 also coupled to `parents[1]`/`parents[2]`, `data-files`/`_scripts_dir`, flat
 package discovery, and a missing wheel/service CI. Every move is a pin/C0
-change on a repo with no root key (ADR 0037) and open #672.
+change on a repo with no root key (ADR 0037) and #672 closed without the control.
 
 ## Decision
 

@@ -1,5 +1,8 @@
 # Branch Hygiene
 
+> Historical/design snapshot. Not current enforcement; see ADR 0040/0041-0044 and the ADR index.
+
+
 ## 2026-11-23 retrospective
 
 Observed: 14 remote branches; `main` and protected `ledger` were the only intended long-lived branches; there were no open PRs but 12 stale smoke/hardening branches. `delete_branch_on_merge` was false.

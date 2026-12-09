@@ -1,5 +1,8 @@
 # Review Findings and Design Fixes (RFC 0001)
 
+> Historical review snapshot. Findings reflect an earlier HEAD; current authority is ADR 0040 (v0.1) and ADR 0041-0044 (target).
+
+
 - Date: 2026-11-22
 - Scope: architecture, embedded root/security, verification/cost, adversarial review
 - Status: findings accepted into design; GitHub repo creation is pending the P0 fixes below

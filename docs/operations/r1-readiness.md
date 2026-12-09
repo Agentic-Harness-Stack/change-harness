@@ -15,7 +15,7 @@
 - Environment secrets canary: passed (PR #181); repo fallback deleted; doctor PASS.
 - Expected/actual test IDs: wired, but actual IDs still come from the tested process; hidden oracle remains required.
 - Admission authority -> permit: wired.
-- R1 profile: defined; autonomy ceiling is still R0.
+- R1 profile: defined. The reference repository's current authority is R0; the shipped profiles carry target ceilings (`profiles/change-harness.json` R3, `profiles/doc-harness.json` R1), not live-enforcement claims.
 - R1 live gate: blocked.
 - doc-harness trial: **blocked until R1 is live**; R0 shadow is engineering smoke, not a trial.
 
@@ -39,7 +39,7 @@ R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework,
 | Verification report as required CI | wired: `verdict.yml` builds and signs the report, and `trusted_evidence --require-verification-report-signature` consumes it for non-R0 changes | engineering |
 | R1 tests-only gate | wired: `verdict.yml` runs the main-controlled admission tests and `trusted_evidence` enforces `validate_r1_oracle`; evidence still needs a live canary | engineering |
 | Merge queue candidate tree | `merge_group` exact-tree workflow + `scripts/merge_group_check.py` added; required-check and post-merge auto-revert remain | engineering |
-| Required CI checks | ruleset `main protection` requires `test`, `change-harness/verdict`, `test-311` (required-check alias; full suite on the runner's Python 3.12), and `ledger-integrity`; strict up-to-date branches; linear history; force-push and deletion blocked | done |
+| Required CI checks | live ruleset `main protection` requires only `test`, `test-311` (actually the full suite on the runner's Python 3.12), and `ledger-integrity`; `change-harness/verdict`/root-approval is **not** required, strict up-to-date is off, and an `always` bypass actor exists. #672 was closed without applying the control. Target: add the verdict/root-approval check, remove the bypass, and prove a C0-without-approval PR is BLOCKED. | target / #672 |
 | Packaging | CI installs the package into a clean venv with `pip install .`, runs the `ch` console script, and requires `import change_harness` to resolve inside `site-packages` rather than the checkout | done |
 
 ## One-time root/admin actions

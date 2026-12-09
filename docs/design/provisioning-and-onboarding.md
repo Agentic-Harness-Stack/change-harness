@@ -91,9 +91,10 @@ an encrypted file readable by that account is **not** a security boundary
 (ADR 0006). Custody therefore has an explicit choice; it never silently falls
 back to a less safe mode.
 
-- **Managed (default):** the tool auto-detects the OS keychain — macOS
-  Keychain, Windows DPAPI, or Linux libsecret — and enables a one-click keychain
-  entry. TPM is an optional enhancement, not a requirement.
+- **Managed (v0.1 convenience, not a boundary):** the tool may offer the OS
+  keychain — macOS Keychain, Windows DPAPI, or Linux libsecret — with a clear
+  risk label. Final-state production roots use high-assurance offline/HSM or an
+  external signer (ADR 0042/0044); ADR 0010 managed root custody is withdrawn.
 - A same-user OS keychain is a convenience seal, not a boundary against a local
   agent. If a separate non-Administrator principal/VM/external signer is not
   available, the tool must show an explicit choice:
@@ -142,9 +143,10 @@ produce attestations. The adopter should not assemble these by hand.
   per-seat public key. Therefore Kilo cannot use the "no second key" path;
   onboarding must provision a separate B/C content-signing key. R1 stays blocked
   until that key exists and its public key is in the root-signed registry.
-- Agents cannot self-register: the root signs the registry. Managed root signs
-  inside the separate principal/TPM/external signer; high-assurance retains the
-  offline signature.
+- Agents cannot self-register: the root signs the registry. A convenience signer
+  (separate principal/TPM) or an external signer may hold the key for signing,
+  but it is not a production security boundary; high-assurance retains the
+  offline signature (ADR 0042/0044).
 
 ## Platform hard boundary
 
@@ -181,7 +183,7 @@ interfaces are provider-neutral.
 ## Implementation milestones
 
 1. Stack detection: language, package manager, lockfile, test and lint commands.
-2. Local key custody with recovery phrase; managed-mode root signature.
+2. Local key custody with recovery phrase; convenience/external-signer root signature (not a security boundary).
 3. App manifest flow integrated end to end, including installation.
 4. Environment, secret, ruleset, and ledger branch assembly through the existing
    `bootstrap.py` and GitHub API.

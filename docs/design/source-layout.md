@@ -1,8 +1,8 @@
 # Source and test layout — Slice 0 and the domain framework
 
 Status: **Proposed** for ADR 0039. Final-state target: ADR 0041-0044; Slice 0 remains the only
-normative work here, and no directory moves are authorized. Basis: current main around `9cd160a`
-(238 tests, 18 service files, 33 tools). Only the Slice 0 work described here
+normative work here, and no directory moves are authorized. Basis: a snapshot of main around `9cd160a`
+(238 tests, 18 service files, 33 tools; current counts differ). Only the Slice 0 work described here
 is proposed as executable; the package layout beyond it is a **candidate
 framework** to be decided per domain, not a normative 56-module map. The
 current tree and [repository-layout.md](repository-layout.md) remain
@@ -136,7 +136,7 @@ package tree. It is the prerequisite for any candidate move.
   remains. This is the Slice 0 acceptance criterion.
 - Run the full suite and trust/policy/layout checks; regenerate
   `root/gates.lock` for the moved digest helpers and pinned modules. This is a
-  C0 change by composition; ADR 0037 owner bootstrap, #672 still open.
+  C0 change by composition; ADR 0037 owner bootstrap, #672 closed without applying the control.
 
 ### 2b. Test/package prerequisites
 

@@ -1,6 +1,7 @@
 {
   "schema": "change-harness/plan/v0.1",
   "north_star": "Agent-authored changes are admitted through signed evidence and a single-use, tree-bound permit; humans retain the constitutional root.",
+  "note": "Historical planning snapshot. Current status is docs/program-status.md. R0 required-verdict-check claim was not applied to the live ruleset (#672 closed without it); H1 remains active.",
   "current": "H1",
   "nodes": [
     {
@@ -147,6 +148,7 @@
       "id": "R0",
       "title": "Required verdict check",
       "status": "done",
+      "note": "Historical v0.1 snapshot: 'done', the 35-test count, and the preview required-check results are recorded as of the v0.1 preview. The live ruleset does not require change-harness/verdict; #672 was closed without applying the control. Current status: docs/program-status.md.",
       "depends_on": ["G2b"],
       "exit": ["required check pinned to app id", "false-result drill passes", "rollback documented"],
       "evidence": [

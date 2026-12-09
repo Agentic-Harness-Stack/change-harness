@@ -50,7 +50,7 @@ When evidence or review fails, the gate reports reasons on the PR check/comment.
 - Primitive only: `ForgePort`, attestation/quorum, reviewer routing (being added).
 - Not yet wired: reviewer attestations into the gate, RootApproval, structured/hidden tests, provider-neutral permit fields.
 - Author inputs retired in reviewer orchestration: `orchestrate_review` no longer accepts an author, fixer, author seat, or fixer seat, and the author/fixer conflict helpers (`role_conflicts`, `reviewer_may_approve`) and their reason codes are gone. A reviewer is never abstained for being the author or a fixer; independence is enforced among reviewers only (duplicate principal/seat, shared independence dimension). Legacy callers that pass `author=` fail with `TypeError`. The `cli.py self-review` command remains, but only as an advisory out-of-band org policy per ADR 0009 decision 4 — it is not wired into admission.
-- Blocking P0: repo-scoped Actions secrets must move to a protected environment or external signer before untrusted collaborators/agents can run PR workflows safely.
+- Secret-boundary item resolved: privileged App/evidence/permit secrets live in the protected `admission` environment and matching repository-scoped copies are deleted (ADR 0006); local root/App key custody remains D-13.
 
 ## Invariants
 

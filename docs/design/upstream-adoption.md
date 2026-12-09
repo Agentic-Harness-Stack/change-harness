@@ -1,5 +1,8 @@
 # Change Harness 开源第三方组件引入设计
 
+> Target design, not current enforcement. The target sections supersede the earlier current-state framing; see ADR 0040/0041-0044.
+
+
 - 状态：Machine-validated；`upstream/upstream_check.py` 在 CI 中校验 pins（schema、status 字段、digest、license、owner、expiry、fallback），`spec/upstream.schema.json` 是契约
 - 版本：0.2（在读完既有 design docs 后修订）
 - 日期：2026-11-23
@@ -28,7 +31,7 @@
 | `docs/design/a1-evidence.md` | 当前 cosign blob、`--insecure-ignore-tlog`；independent report signature/JUnit/merge queue 仍是 remaining |
 | `docs/design/permit-signing.md` | evidence/permit 分离 key；detached signature；authority/epoch/ledger_seq 仍是 placeholder |
 | `docs/design/ledger.md` | persistent merge ledger branch；`CONSUMED` pre-merge receipt 仍是 remaining |
-| `docs/design/merger-identity.md` | adjudicator/merger 分离；merge preconditions；report/ledger residual |
+| `docs/design/merger-identity.md` | adjudicator 与 merger 分离；merge preconditions；report/ledger residual |
 | `docs/design/root-ceremony.md` | freeze token 不依赖 offline key；rotation 是 C0；1-of-1 |
 | `docs/reviews/0001-findings.md` §11 | v0.1 只保留实际使用的 upstream；single tested tuple；recorded fixtures；drop experimental channel |
 | `docs/roadmap.md` | M5 才是 upstream absorption；M4 是 agent seats；M6 release |

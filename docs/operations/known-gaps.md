@@ -1,8 +1,8 @@
 # Known gaps
 
-Status: open. These are gaps between what the design says and what the
-deployment does. Each one was observed while reviewing a real pull request, not
-inferred from reading the code.
+Status: open, with resolved entries retained and dated. These are gaps between
+what the design says and what the deployment does. Each one was observed while
+reviewing a real pull request, not inferred from reading the code.
 
 The point of this page is that the next person does not rediscover them. If you
 close one, replace it with what changed and which run proved it.
@@ -91,7 +91,15 @@ Until this is written down, a red verdict that names `cosign` cannot be
 distinguished from a red verdict for any other reason by anyone reading the
 check alone.
 
-## 4. The package needs Python 3.11+, and nothing says so
+**Partially resolved at HEAD (2026-12-09):** this repository's `verdict.yml`
+installs pinned cosign and publishes the check through
+`gate/github/check_run.mjs`, so the repo-local publisher now has the binary and
+the claim that no workflow produces the check is out of date. What remains open
+is the external `zeren-adjudicator` deployment named above: its process, host,
+and dependencies are still undocumented. The historical observation is
+retained.
+
+## 4. Install floor is 3.12; source floor is 3.11+
 
 `pyproject.toml` declares `requires-python = ">=3.12"`, which governs
 installation. It does not govern anything that runs `change_harness` from source
@@ -199,4 +207,6 @@ downloading one.
 ## Not listed here
 
 Defects that were found and fixed are in the pull requests that fixed them,
-with the run that proved the fix. This page is for gaps that are still open.
+with the run that proved the fix. This page keeps resolved entries only where
+the history explains an otherwise confusing observation; the gaps without a
+resolved note are still open.

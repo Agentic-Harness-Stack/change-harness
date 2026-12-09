@@ -102,8 +102,9 @@ service.
 - The directory target and migration are recorded in
   `docs/design/directory-structure.md`; the current tree remains authoritative
   until the change lands.
-- #672 remains open: the reference repository's ruleset still does not require
-  the C0 verdict/root-approval check; ADR 0037's owner bootstrap applies.
+- #672 was closed without applying the control: the reference repository's
+  ruleset still does not require the C0 verdict/root-approval check; ADR 0037's
+  owner bootstrap applies.
 
 ## Alternatives considered
 

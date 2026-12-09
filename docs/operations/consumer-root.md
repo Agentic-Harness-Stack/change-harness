@@ -34,7 +34,7 @@ checked. See step 7 for what you get instead on the lightweight path.
 |---|---|---|---|
 | `root/trustees.public.pem` + `root/trustees.yaml` | your root principal | yes (public part only) | your public key, fingerprint, custody notes |
 | `root/authority.yaml` | your root principal | yes | your seats, autonomy ceiling, risk classes |
-| `root/apps.yaml` | your root principal | yes | your adjudicator/merger App ids |
+| `root/apps.yaml` | your root principal | yes | your adjudicator and merger App ids |
 | `root/gates.lock` | your root principal | yes | pins over your gate scripts, workflows, schemas, keys |
 | `root/trust-policy.example.json` | the shipped template | yes | placeholder copy this step fills in; it is not signable |
 | `root/trusted-evidence.pub`, `root/trusted-permit.pub` | your CI | yes (public only) | verifier keys; private halves in the `admission` environment |
@@ -176,6 +176,8 @@ Details that are easy to get wrong:
 - **`--path` is required** with `--store file` (the default). `--store keychain` uses the
   OS keychain instead and needs the optional `keyring` package
   (`pip install keyring`); it takes `--service`/`--account` instead of `--path`.
+  A same-user OS keychain is a convenience seal, not a boundary against a local
+  agent (ADR 0006/0042); production roots use offline/HSM or an external signer.
 - **The passphrase comes from the environment variable** named by `--passphrase-env`,
   default `CHANGE_HARNESS_ROOT_PASSPHRASE`. It is **never read interactively** and there
   is no prompt: with the variable unset the command fails rather than ask. Use

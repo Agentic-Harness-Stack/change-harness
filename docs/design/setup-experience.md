@@ -1,5 +1,8 @@
 # 接入体验（Setup Experience）：新仓库、老仓库与口令管理
 
+> Historical/duplicate design snapshot. Current v0.1 setup is in the Local UI / quickstart; not enforcement.
+
+
 > 状态：部分实现；四阶段接入与保护快照已落地，详见 [Local console](local-ui.md)。
 > 关系：补足 [Local console](local-ui.md) 只读观察面的缺口。`ch ui` 回答
 > “现在是什么状态”；本文回答“用户如何把它配置起来”。
@@ -171,7 +174,7 @@ discover -> reconcile -> shadow -> (optional) enforce -> canary -> report
 | 凭据 | 谁输入 | 存在哪 | UI 能看到 | 轮换 | 恢复 |
 |---|---|---|---|---|---|
 | GitHub token | operator 在终端 `gh auth login`/device flow | `gh`/OS keychain；或短期环境变量 | 只显示“已认证/未认证” | `gh auth refresh` / 重新登录 | 重新登录 |
-| App 私钥（adjudicator/merger） | GitHub manifest flow 自动返回 | `admission` environment secret | 只显示 App ID/installation/权限 | 重建 App 或更新 secret | 重新创建 App |
+| App 私钥（adjudicator 与 merger） | GitHub manifest flow 自动返回 | `admission` environment secret | 只显示 App ID/installation/权限 | 重建 App 或更新 secret | 重新创建 App |
 | signing key + passphrase | `ch setup` 现场生成 | 私钥/密码上传 environment；加密备份离线可选 | 只显示公钥指纹/是否存在 | 生成新 key、更新 digest、重签 policy | 重新生成（旧 permit 不追溯） |
 | root 私钥 + passphrase | 离线 ceremony | 离线加密私钥 + 分离保存的 passphrase | 只显示 fingerprint/custody/上次验证 | 新 ceremony + 新 epoch | 两件套 restore-check |
 | admission environment secret | 由上述流程上传 | GitHub encrypted secrets | 只显示名称/缺失 | 对应凭据轮换 | 重新上传 |

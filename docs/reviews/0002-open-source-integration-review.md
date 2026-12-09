@@ -1,5 +1,8 @@
 # 0002 开源组件引入与供应链证据栈审查
 
+> Historical review snapshot. Do not use as current integration scope; see ADR 0040 and the ADR index.
+
+
 - 日期：2026-12-07
 - 基线：`main` `c2e5238`
 - 审查角色：架构师 / 开源社区工程

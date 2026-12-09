@@ -57,10 +57,12 @@ Relevant facts:
   credentials, tenant, service, and audit modules exist, but there is no
   multi-tenant routing, persistence, remote UI, HA, or host mutation from the
   routes, and no dedicated CI/Docker build.
-- `services/control-plane` 18 files, `adapters/github` 3 files, and `tools/`
-  28 Python files are **already pinned** in `GATE_SCRIPT_FILES`; the pin list
-  is about 154 entries. Moving any of them changes `root/gates.lock` and is a
-  C0 change by composition (ADR 0036).
+- At this snapshot, `services/control-plane` 18 files, `adapters/github` 3
+  files, and `tools/` 28 Python files were pinned in `GATE_SCRIPT_FILES` (about
+  154 entries). Since #696 the current split is different: `GATE_SCRIPT_FILES`
+  has 113 entries, 11 `tools/` files are pinned, and 18 `tools/` files are in
+  `GATE_UNPINNED_DEV`. Moving a pinned entry still changes `root/gates.lock`
+  and is C0 by composition (ADR 0036).
 - `adapters/github/base-ref.yml` and `pptforge-caller.yml` are pinned consumer
   templates; they are not active workflows.
 - `tests/` has no `__init__.py`; `unittest discover -s tests` will run zero
@@ -191,7 +193,7 @@ Before any v0.2 move:
   optional Docker/import build; do not add jobs to the busy ECS runners.
 - Keep `test`, `test-311`, and `ledger-integrity`; add a wheel build/install
   smoke test.
-- No root key: owner bootstrap per ADR 0037; #672 remains open.
+- No root key: owner bootstrap per ADR 0037; #672 was closed without applying the verdict/root-approval control.
 
 ## v0.2 migration
 

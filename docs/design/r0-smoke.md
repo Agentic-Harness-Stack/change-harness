@@ -1,6 +1,6 @@
 # R0 Verdict Smoke — 2026-11-22 (Historical)
 
-> Historical pre-split smoke. Current required verdict uses the trusted verifier; see `docs/design/trusted-verifier.md`.
+> Historical pre-split smoke. It predates the live ruleset: `change-harness/verdict` is **not** a required check today; see the target-state notes in `docs/design/trusted-verifier.md`.
 
 Manual `workflow_dispatch` runs of `.github/workflows/verdict.yml`. Required check is not enabled.
 

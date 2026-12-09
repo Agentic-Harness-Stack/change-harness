@@ -1,5 +1,8 @@
 # RFC 0001: Change Harness v0.1
 
+> Historical RFC/proposal. It is not current enforcement; ADR 0040 is current and ADR 0041-0044 are target.
+
+
 - Status: Draft (review fixes applied)
 - Date: 2026-11-22
 - Owners: ralf003
@@ -108,7 +111,7 @@ The first review found several load-bearing gaps. These are mandatory:
 - C0 requires a signed `RootApproval` artifact, not just a policy constant.
 - The verdict check is created by the App, not a PR-editable workflow.
 - C0 detection uses the base-tree C0 list and the real diff; contract risk is a claim.
-- `contents: write` is not merge-only; separate adjudicator/merger identities are preferred.
+- `contents: write` is not merge-only; separate adjudicator and merger identities are preferred.
 - Permit and EvidenceBundle require signatures, contract digest, CI OIDC, tree bindings, and epoch/revocation bindings.
 - Permits are two-phase: admission and consumption at `merge_group`.
 - Ledger uses a protected branch/ref and fast-forward CAS; it is tamper-evident, not tamper-proof.

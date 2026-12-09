@@ -1,5 +1,8 @@
 # 根身份生命周期状态机
 
+> Historical/design snapshot. It predates ADR 0040 and the final-state root model (ADR 0042/0044).
+
+
 Status: 设计提案，待 ADR 化
 Date: 2026-12-05
 Baseline: `8868809` (2026-12-05 07:46 +0800)

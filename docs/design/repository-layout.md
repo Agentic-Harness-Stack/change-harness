@@ -46,12 +46,17 @@ regeneration.
 
 ## Top-level directory contract
 
-Every tracked top-level directory has exactly one row. `Pinned` records whether
+Every tracked **non-hidden** top-level directory has exactly one row. `Pinned` records whether
 files under the path are digest-pinned by `root/gates.lock` — pinning is
 **file-level**, via the explicit `GATE_SCRIPT_FILES` / `GATE_WORKFLOW_FILES`
 tuples in `scripts/check_trust_policy.py`, not a blanket directory rule. The
 `Risk` column follows `policies/change-harness.policy.json`; unmatched paths
 fall back to `default_risk: C0`.
+The C0 entries for `adapters/`, `deploy/`, `establishments/`, and `services/` are
+the current fallback, not the ADR 0040 target; ADR 0040 requires an explicit
+R2/R3 classification before treating them as non-C0. The final multi-tenant
+service/Remote UI is a separate package/runtime target in this same product
+repository (ADR 0041/0043).
 
 | Path | Role | Runtime | Risk / owner | Pinned | Verification entrypoint |
 |---|---|---|---|---|---|
@@ -66,8 +71,8 @@ fall back to `default_risk: C0`.
 | `policies/` | Risk classification policy and trust inputs consumed by the gate. | JSON / Markdown | R2; pinned | Yes — policy JSON, parity corpus, and rego are in `GATE_SCRIPT_FILES` | `scripts/policy_parity.py` |
 | `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | R2; pinned live profile | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
 | `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal, never PR-editable | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
-| `scripts/` | Pinned CI, gate and root entrypoints, plus explicit dev/ops utilities; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission closure and gate entrypoints are in `GATE_SCRIPT_FILES`; dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
-| `services/` | Control-plane service package/runtime target in the same product repository: experimental single-tenant skeleton today (host adapters, webhook dispatch, optional FastAPI app, auth/credentials/tenant/service/audit modules, injected status clients); not a gate dependency; multi-tenant remote UI target; released with the core as one version/release/SBOM/manifest/chart. | Python / Docker / Markdown | C0; control-plane owner | Yes — all service files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_control_plane_*.py'` |
+| `scripts/` | Pinned CI, gate and root entrypoints, plus explicit dev/ops utilities; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission-closure and gate entrypoints (trusted `.py` and `.mjs` files) are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts are not; dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
+| `services/` | Control-plane service package/runtime target in the same product repository: experimental single-tenant skeleton today (host adapters, webhook dispatch, optional FastAPI app, auth/credentials/tenant/service/audit modules, injected status clients); not a gate dependency; multi-tenant remote UI target; released with the core as one version/release/SBOM/manifest/chart. | Python / Docker / Markdown | C0 by current fallback; ADR 0040 target is explicit R2/R3 | Yes — all service files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_control_plane_*.py'` |
 | `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
 | `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: trusted/evidence closure is R2 and pinned; ordinary modules are R2 | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | `tests/` | PR-editable unit, contract, integration and workflow tests. Never the hidden oracle. | Python | R1; PR authors | No | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
@@ -81,7 +86,8 @@ Top-level files are not directories but still carry authority:
 `mypy.ini` are R2 toolchain inputs. `README.md`, `README.zh-CN.md`,
 `CHANGELOG.md`, `CONTRIBUTING.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
 `CODE_OF_CONDUCT.md`, `LICENSE` are documentation (R3 for the truth documents
-named above, R0 otherwise). `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
+named above, R0 otherwise). `.regal/` is tracked tool configuration for the Rego
+policy sources; it is not a top-level authority boundary and has no contract row. `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
 `uv.lock`, `requirements*.txt` are listed as **both R2 and dependency_paths** —
 adding one is not a neutral formatting change.
 
@@ -113,9 +119,11 @@ the only `workflow_run` workflow and is triggered by a completed
 | `native-build.yml` | `pull_request`, `push(main)`, `workflow_dispatch` | No | Builds the Windows portable ZIP and Linux deb/rpm, then smokes the frozen executable with no system Python on Windows and in clean Ubuntu/Fedora containers |
 | `release.yml` | `push(tags v*)` | No | Builds and publishes the wheels, container image, Windows ZIP, and Linux deb/rpm from one tag; attaches checksums, SBOM, and signatures |
 
-The `main protection` ruleset additionally requires linear history and strict
-up-to-date branches; `ledger protection` guards the ledger branch. Adding a
-workflow changes `gate_workflows_digest` and needs a root pin regeneration.
+The `main protection` ruleset additionally requires linear history. Strict
+up-to-date branches are a **target**, not live: the current ruleset has
+`strict_required_status_checks_policy=false`. `ledger protection` guards the
+ledger branch. Adding a workflow changes `gate_workflows_digest` and needs a
+root pin regeneration.
 
 ## Node gate boundaries
 

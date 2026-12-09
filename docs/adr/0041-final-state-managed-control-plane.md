@@ -12,9 +12,10 @@
 
 The owner has chosen a final-state target rather than a shadow/advisory product
 phase: GitHub Managed + Remote UI + private GitLab, with the first live PPTForge
-PR planned against the final policy at R3, after sandbox rehearsal is run
-twice. The target is not live. The existing accepted ADRs describe a
-different v0.1 boundary:
+PR planned against the final policy at **R3**, after sandbox rehearsal is run
+twice; R0/R1/R2 are risk classes and later canaries, not rollout gates (ADR
+0042). The target is not live. The existing accepted ADRs describe a different
+v0.1 boundary:
 
 - ADR 0040 makes v0.1 a no-root preview and quarantines
   `services/control-plane` as experimental.
@@ -22,8 +23,8 @@ different v0.1 boundary:
   to be a separate service package/runtime target with its own security review.
 - ADR 0007 requires per-deployment App identities, while a public Managed App
   would be a project-owned registration installed per consumer.
-- #672 still does not require the verdict/root-approval check in the reference
-  repository.
+- #672 was closed without applying the verdict/root-approval check in the
+  reference repository; the live ruleset still does not require it.
 
 Without this amendment, implementing the final state would silently override
 accepted authority. This ADR records the owner direction and the conditions

@@ -2,6 +2,8 @@
 
 Canonical current status: [`program-status.md`](program-status.md). `status.md` is H1 history and must not override current enforcement.
 
+- [Historical H1 status](status.md)
+- [Glossary](glossary.md)
 - [Roadmap](roadmap.md)
 - [Plan](plan.json)
 - [ADRs](adr/README.md)
@@ -12,6 +14,7 @@ Canonical current status: [`program-status.md`](program-status.md). `status.md` 
 - [Reports and historical snapshots](reports/README.md)
 - [Release notes](releases/)
 - [Shadow reports](shadow/)
+- [Repository assets](assets/README.md)
 
 ## Directory contract
 
@@ -28,4 +31,4 @@ The root is reserved for this index, the glossary, the roadmap/plan, and the two
 status documents named by the integrity baseline. Do not invent parallel
 `ops/` or `review/` directories.
 
-Current boundary: R0-only preview. R1-R3 are not enabled until admission/quorum/verification and the secret boundary land.
+Current boundary: R0-only preview (`root/authority.yaml`), while the policy declares R3 as the target ceiling. R1-R3 are not enabled until admission/quorum/verification and the secret boundary land; #672 is closed without the ruleset verdict/root-approval control.
