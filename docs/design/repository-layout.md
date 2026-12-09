@@ -109,7 +109,7 @@ the only `workflow_run` workflow and is triggered by a completed
 | `scorecard.yml` | `schedule`, `push(main)`, `workflow_dispatch` | No | Weekly private-repo Scorecard SARIF artifact; `publish_results: false` |
 | `upstream-watch.yml` | `schedule`, `workflow_dispatch` | No | Weekly pinned-upstream release/advisory report; no writes |
 | `container-smoke.yml` | `pull_request`, `push(main)` | No | Builds the one-product image, runs CLI/server smoke, and checks non-root/no-secret image contract |
-| `platform-smoke.yml` | `pull_request`, `push(main)` | No | Installs the core wheel on Ubuntu, Windows, and macOS and runs the CLI, UI-asset, runtime, UI-server, and CLI-server smokes |
+| `platform-smoke.yml` | `pull_request`, `push(main)` | No | Cross-platform wheel smoke: installs the core wheel, checks CLI/UI assets, and runs runtime/UI/server tests on Ubuntu, Windows and macOS |
 | `native-build.yml` | `pull_request`, `push(main)`, `workflow_dispatch` | No | Builds the Windows portable ZIP and Linux deb/rpm, then smokes the frozen executable with no system Python on Windows and in clean Ubuntu/Fedora containers |
 | `release.yml` | `push(tags v*)` | No | Builds and publishes the wheels, container image, Windows ZIP, and Linux deb/rpm from one tag; attaches checksums, SBOM, and signatures |
 
