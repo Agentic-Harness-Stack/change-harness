@@ -297,6 +297,7 @@ GATE_WORKFLOW_FILES = (
     ".github/workflows/container-smoke.yml",
     ".github/workflows/evidence.yml",
     ".github/workflows/policy-shadow.yml",
+    ".github/workflows/release.yml",
     ".github/workflows/scorecard.yml",
     ".github/workflows/upstream-watch.yml",
     ".github/workflows/verdict.yml",

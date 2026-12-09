@@ -20,6 +20,7 @@ DEPLOY_README = REPO / "deploy" / "control-plane" / "README.md"
 INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
 OPERATIONS_INDEX = REPO / "docs" / "operations" / "README.md"
 CONTAINER_WORKFLOW = REPO / ".github" / "workflows" / "container-smoke.yml"
+RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
 SERVICE_PYPROJECT = REPO / "services" / "control-plane" / "pyproject.toml"
 SERVICE_DOCKERFILE = REPO / "services" / "control-plane" / "Dockerfile"
 SERVICES_README = REPO / "services" / "control-plane" / "README.md"
@@ -280,6 +281,33 @@ class ContainerWorkflowTests(unittest.TestCase):
     def test_is_gate_pinned(self) -> None:
         gate = read(REPO / "scripts" / "check_trust_policy.py")
         self.assertIn(".github/workflows/container-smoke.yml", gate)
+
+
+class ReleaseWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = read(RELEASE_WORKFLOW)
+
+    def test_builds_both_distributions(self) -> None:
+        self.assertIn("python -m build --sdist --wheel --outdir dist .", self.text)
+        self.assertIn(
+            "python -m build --sdist --wheel --outdir dist services/control-plane",
+            self.text,
+        )
+
+    def test_verifies_wheels_and_server_preflight(self) -> None:
+        self.assertIn("change_harness_control_plane-*", self.text)
+        self.assertIn("ch\" server --check", self.text)
+        self.assertIn("SHA256SUMS", self.text)
+
+    def test_publishes_github_release_and_optional_pypi(self) -> None:
+        self.assertIn("gh release upload", self.text)
+        self.assertIn("vars.PYPI_PUBLISH == 'true'", self.text)
+        self.assertIn("twine upload", self.text)
+
+    def test_is_gate_pinned(self) -> None:
+        gate = read(REPO / "scripts" / "check_trust_policy.py")
+        self.assertIn(".github/workflows/release.yml", gate)
 
 
 if __name__ == "__main__":
