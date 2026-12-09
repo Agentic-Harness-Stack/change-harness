@@ -8,16 +8,23 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import TESTS_ROOT, repo_root
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import TESTS_ROOT, repo_root
+
 from change_harness.verification.permit import build_permit
 from change_harness.verification.verify import load_live_bindings
-# `python -m unittest tests.test_<name>` loads this module as part of the
+
+# `python -m unittest tests.e2e.test_runtime` loads this module as part of the
 # `tests` package, where `tests/` is not on sys.path. This bounded
 # bootstrap lets the shared `helpers` module resolve in BOTH discovery
 # and package-style runs (CI `test` job / `make runtime`). See #317 for
 # the layering change that would remove it entirely.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(TESTS_ROOT))
 from helpers import add_complete_admission, make_bundle  # noqa: E402
+
+ROOT = repo_root()
 
 
 def run_cli(*args: str) -> subprocess.CompletedProcess[str]:

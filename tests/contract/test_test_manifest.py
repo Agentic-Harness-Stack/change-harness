@@ -4,6 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import REPO_ROOT, TESTS_ROOT
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import REPO_ROOT, TESTS_ROOT
+
 from change_harness.evidence.test_manifest import (
     ManifestError,
     TestManifest,
@@ -12,9 +17,6 @@ from change_harness.evidence.test_manifest import (
     missing_expected,
     unexpected_ids,
 )
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-TESTS_DIR = Path(__file__).resolve().parent
 
 
 class ManifestFixtureTests(unittest.TestCase):
@@ -245,20 +247,20 @@ class ConcreteContractTests(_Contract, unittest.TestCase):
 
 class CurrentTestsManifestTests(unittest.TestCase):
     def test_collects_current_tests_deterministically(self) -> None:
-        manifest = build_manifest(TESTS_DIR, root=REPO_ROOT)
+        manifest = build_manifest(TESTS_ROOT, root=REPO_ROOT)
 
         self.assertIn(
             "test_verification.VerificationProfileTests.test_load_and_plan",
             manifest.ids,
         )
-        self.assertIn("test_test_manifest.py", manifest.files)
+        self.assertIn("contract/test_test_manifest.py", manifest.files)
         self.assertEqual(manifest.ids, tuple(sorted(manifest.ids)))
         self.assertEqual(len(set(manifest.ids)), len(manifest.ids))
         self.assertEqual(manifest.file_count, len(manifest.files))
         self.assertGreaterEqual(manifest.file_count, 20)
         self.assertEqual(manifest.digest, manifest_digest(manifest))
 
-        self.assertEqual(manifest, build_manifest(TESTS_DIR, root=REPO_ROOT))
+        self.assertEqual(manifest, build_manifest(TESTS_ROOT, root=REPO_ROOT))
 
 
 if __name__ == "__main__":

@@ -230,7 +230,7 @@ instead of setting `PYTHONPATH`:
 ```bash
 make install    # python3 -m pip install -e ".[test]"
 make test       # install, then run the full stdlib unittest suite
-make runtime    # install, then run tests.test_runtime
+make runtime    # install, then run tests.e2e.test_runtime
 make validate   # install, then run tests.test_schemas
 make check      # dependency-free compileall over src tests scripts gate tools
 make lint       # ruff over src/change_harness (requires: python -m pip install ruff)

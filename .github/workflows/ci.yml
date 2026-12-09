@@ -50,7 +50,7 @@ jobs:
       - name: Schema tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Runtime smoke
-        run: PYTHONPATH=src python3 -m unittest tests.test_runtime -v
+        run: PYTHONPATH=src python3 -m unittest tests.e2e.test_runtime -v
       - name: Upstream registry check
         run: python3 upstream/upstream_check.py
       - name: Plan check
@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           PYTHONPATH=src python3 -m compileall -q src
           PYTHONPATH=src python3 -m unittest -q \
-            tests.test_runtime \
+            tests.e2e.test_runtime \
             tests.test_gate_import_closure \
             tests.test_control_plane_import_boundary \
             tests.test_layout_contract
