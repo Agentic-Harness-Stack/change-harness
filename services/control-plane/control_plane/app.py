@@ -52,6 +52,11 @@ REMOTE_UI_AUDIT_LOG_ENV = (
     "CHANGE_HARNESS_AUDIT_LOG",
     "CONTROL_PLANE_AUDIT_LOG",
 )
+STORE_ENV = (
+    "CHANGE_HARNESS_STORE",
+    "CHANGE_HARNESS_STORE_PATH",
+    "CONTROL_PLANE_STORE",
+)
 _ENABLED_VALUES = frozenset({"1", "true", "yes", "on"})
 _DISABLED_VALUES = frozenset({"", "0", "false", "no", "off"})
 _HEALTH_STATUS = {"status": "ok"}
@@ -281,6 +286,15 @@ def create_app(
             "a router factory cannot be combined with store; pass a RemoteUI"
         )
     config.validate()
+    if store is None and remote_ui_enabled():
+        store_path = _lookup(os.environ, STORE_ENV)
+        if store_path is not None:
+            try:
+                store = Store(store_path)
+            except Exception:
+                raise ConfigurationError(
+                    "the Remote UI store path is invalid or unavailable"
+                ) from None
     if isinstance(ui, RemoteUI) and store is not None:
         ui.attach_store(store)
     if ui is None and (store is not None or remote_ui_enabled()):
@@ -332,6 +346,7 @@ __all__ = [
     "FastAPIUnavailableError",
     "REMOTE_UI_AUDIT_LOG_ENV",
     "REMOTE_UI_ENV",
+    "STORE_ENV",
     "WEBHOOK_PROVIDERS",
     "build_remote_ui",
     "create_app",
