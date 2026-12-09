@@ -161,6 +161,8 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/control_plane/__init__.py",
     "adapters/github/pptforge-caller.yml",
     "adapters/github/base-ref.yml",
+    "adapters/gitlab/gitlab-ci.yml",
+    "adapters/gitlab/README.md",
     "src/change_harness/root_custody.py",
     "tools/public_action.py",
     "tools/pptforge_pilot.py",
