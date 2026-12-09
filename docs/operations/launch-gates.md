@@ -21,7 +21,7 @@ Owner is a role, not a person. Current implementation narrative stays in
 
 | ID | README claim | Gate | Evidence | Status |
 | --- | --- | --- | --- | --- |
-| **G-01** | Gate code, policy material, and build inputs are pinned; C0 by composition | `root/gates.lock` parses; `check_trust_policy.py` returns `ok: true`; `ch doctor` FAILs on a broken anchor | CI log + command output | in progress — baseline 2026-12-09: conflict markers, stale `gate-scripts` |
+| **G-01** | Gate code, policy material, and build inputs are pinned; C0 by composition | `root/gates.lock` parses; `check_trust_policy.py` returns `ok: true`; `ch doctor` FAILs on a broken anchor | CI log + command output | partial — 2026-12-09: lock parses and trust check is `ok: true`; `ch doctor` fail-closed test still open |
 | **G-02** | The gate computes the class from the real diff and policy | `policies/*.policy.json` and `root/authority.yaml` agree on autonomy/ceiling, or a documented precedence exists; `ch observe` matches the deployment mode | test + operator note | open — R3-unrestricted vs R0-only |
 | **G-03** | C0: only the root can authorize | A real consumer deployment completes a C0 change through RootApproval; approval bundle + ledger replay | decision bundle | open — implemented, not exercised |
 | **G-04** | Adjudicator cannot merge; merger cannot issue a verdict | Author cannot review/merge; fixer cannot review own fix; verifier/adjudicator/merger are distinct | policy + tests | open — `authority.yaml` says NOT ENFORCED |
@@ -89,9 +89,11 @@ ch observe --repo .
 ch demo
 ```
 
-**Baseline note (2026-12-09):** `root/gates.lock` had unresolved conflict
-markers and `check_trust_policy.py` failed `gate-scripts`; `ch doctor` still
-returned PASS. Re-run before every launch review.
+**Baseline note (2026-12-09):** `root/gates.lock` conflict markers and the
+stale `gate-scripts` pin were fixed by the gate owner; the trust check now
+returns `ok: true`. `ch doctor` still passes on the healthy tree; a dedicated
+broken-anchor test is still required to prove fail-closed behavior. Re-run
+before every launch review.
 
 ## Launch rule
 
