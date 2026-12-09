@@ -97,7 +97,7 @@ the only `workflow_run` workflow and is triggered by a completed
 
 | Workflow | Trigger | Required check | Role |
 |---|---|---|---|
-| `ci.yml` | `pull_request`, `push(main)` | `test`, `test-311`, `ledger-integrity` (main protection ruleset) | Full Python suite, required-check alias `test-311` on runner 3.12, lint/type quality job, Node gate tests, ledger chain, clean-env package install, ceremony dry run, trust policy check |
+| `ci.yml` | `pull_request`, `push(main)` | `test`, `test-311`, `ledger-integrity` (main protection ruleset) | Full Python suite in `test`; `test-311` is a required compatibility subset; lint/type quality job; Node gate tests; ledger chain; clean-env package install; ceremony dry run; trust policy check |
 | `evidence.yml` | `pull_request` | No | Builds the raw evidence artifact consumed by `verdict.yml` |
 | `policy-shadow.yml` | `pull_request` | No | Advisory policy shadow / parity comparison |
 | `verdict.yml` | `workflow_run` (`evidence` completed) | Publishes `change-harness/verdict` | Privileged adjudication: `inspect` -> `test` -> `verify` -> `merge`; publishes the check via `gate/github/check_run.mjs` |
