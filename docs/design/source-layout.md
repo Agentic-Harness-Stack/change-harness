@@ -1,8 +1,8 @@
 # Source and test layout — Slice 0 and the domain framework
 
 Status: **Proposed** for ADR 0039. Final-state target: ADR 0041-0044; Slice 0 remains the only
-normative work here, and no directory moves are authorized. Basis: current main around `9cd160a`
-(238 tests, 18 service files, 33 tools). Only the Slice 0 work described here
+normative work here, and no directory moves are authorized. Basis: a snapshot of main around `9cd160a`
+(238 tests, 18 service files, 33 tools; current counts differ). Only the Slice 0 work described here
 is proposed as executable; the package layout beyond it is a **candidate
 framework** to be decided per domain, not a normative 56-module map. The
 current tree and [repository-layout.md](repository-layout.md) remain

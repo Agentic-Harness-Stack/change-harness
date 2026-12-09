@@ -46,7 +46,7 @@ regeneration.
 
 ## Top-level directory contract
 
-Every tracked top-level directory has exactly one row. `Pinned` records whether
+Every tracked **non-hidden** top-level directory has exactly one row. `Pinned` records whether
 files under the path are digest-pinned by `root/gates.lock` — pinning is
 **file-level**, via the explicit `GATE_SCRIPT_FILES` / `GATE_WORKFLOW_FILES`
 tuples in `scripts/check_trust_policy.py`, not a blanket directory rule. The
@@ -86,7 +86,8 @@ Top-level files are not directories but still carry authority:
 `mypy.ini` are R2 toolchain inputs. `README.md`, `README.zh-CN.md`,
 `CHANGELOG.md`, `CONTRIBUTING.md`, `GOVERNANCE.md`, `MAINTAINERS.md`,
 `CODE_OF_CONDUCT.md`, `LICENSE` are documentation (R3 for the truth documents
-named above, R0 otherwise). `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
+named above, R0 otherwise). `.regal/` is tracked tool configuration for the Rego
+policy sources; it is not a top-level authority boundary and has no contract row. `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`,
 `uv.lock`, `requirements*.txt` are listed as **both R2 and dependency_paths** —
 adding one is not a neutral formatting change.
 
@@ -116,9 +117,11 @@ the only `workflow_run` workflow and is triggered by a completed
 | `container-smoke.yml` | `pull_request`, `push(main)` | No | Builds the one-product image, runs CLI/server smoke, and checks non-root/no-secret image contract |
 | `release.yml` | `push(tags v*)` | No | Builds and publishes the one-product release artifacts from a tag |
 
-The `main protection` ruleset additionally requires linear history and strict
-up-to-date branches; `ledger protection` guards the ledger branch. Adding a
-workflow changes `gate_workflows_digest` and needs a root pin regeneration.
+The `main protection` ruleset additionally requires linear history. Strict
+up-to-date branches are a **target**, not live: the current ruleset has
+`strict_required_status_checks_policy=false`. `ledger protection` guards the
+ledger branch. Adding a workflow changes `gate_workflows_digest` and needs a
+root pin regeneration.
 
 ## Node gate boundaries
 

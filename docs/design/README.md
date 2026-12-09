@@ -34,4 +34,6 @@
 - [Hosted control-plane service contract and security](final-control-plane-service.md)
 - [Third-party integration registry](../../integrations/README.md)
 
-Historical reviews and smoke reports belong in `docs/reviews/` or `docs/shadow/`, not here.
+Historical reviews and smoke reports generally belong in `docs/reviews/` or
+`docs/shadow/`. [R0 smoke](r0-smoke.md) is retained here as a historical
+exception because it records the pre-split verdict smoke.
