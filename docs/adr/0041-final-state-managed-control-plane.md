@@ -1,18 +1,19 @@
 # ADR 0041: Final-state hosted control plane, Managed App, Remote UI, and private GitLab
 
-- Status: Accepted (owner direction), 2026-12-09.
+- Status: Accepted (owner direction), **Target**, 2026-12-09; amended by ADR 0042/0043/0044.
 - Implementation: none. v0.1 ADR 0040 remains the current repository authority
   until the gates in this decision are met.
 - Amends: ADR 0007 (per-deployment App qualification), ADR 0038 (experimental
   service boundary), ADR 0040 (v0.1 no-root/control-plane quarantine).
-- Related: #672, `docs/design/directory-structure.md`,
+- Related: ADR 0042, ADR 0043, ADR 0044, #672, `docs/design/directory-structure.md`,
   `docs/design/host-adapters.md`, ADR 0036, ADR 0037.
 
 ## Context
 
 The owner has chosen a final-state target rather than a shadow/advisory product
-phase: GitHub Managed + Remote UI + private GitLab, with PPTForge's first live
-PR already running the final R3 policy. The existing accepted ADRs describe a
+phase: GitHub Managed + Remote UI + private GitLab, with the first live PPTForge
+PR planned against the final policy at R0, then R1/R2/R3 canaries. The target is
+not live. The existing accepted ADRs describe a
 different v0.1 boundary:
 
 - ADR 0040 makes v0.1 a no-root preview and quarantines
@@ -32,8 +33,9 @@ under which it may be implemented.
 
 1. **Final target.** The final architecture supports GitHub Managed (public),
    self-hosted GitLab (private), Remote UI, user-owned reviewers, and a
-   hermetic gate. The first PPTForge live PR runs the final R3 policy, not a
-   shadow path. R0/R1/R2 are risk classes, not rollout stages.
+   hermetic gate. The first live PPTForge PR runs the final policy at **R0**,
+   then R1/R2/R3 canaries; R0/R1/R2 are risk classes, not rollout stages. No
+   first live R3 without a recorded risk acceptance; no shadow advisory phase.
 2. **Gate remains hermetic.** `verify`, admission, permit, receipt, and root code
    must not import the control plane, FastAPI, a forge SDK, or any server
    dependency. The gate remains usable offline and in CI without a control-plane
@@ -48,23 +50,26 @@ under which it may be implemented.
 4. **Managed App qualification.** For public GitHub, the project may register a
    project-owned GitHub App installed per consumer. The Managed App must be
    split into an adjudicator (`checks:write`, no `contents:write`) and a merger
-   (`contents:write`, no `checks:write`); installations and keys are per
-   deployment/environment. This qualifies, but does not erase, ADR 0007's
-   per-deployment rule. Self-hosted/private GitHub deployments create their own
-   Apps; private GitLab uses a user-owned bot/token and self-hosted control
-   plane.
-5. **Remote UI boundary.** Remote UI may configure repos/reviewers/grants and
-   show evidence/audit, but never receives consumer root keys, reviewer keys,
-   reviewer model tokens, or private-deployment GitLab tokens. Root key signing
-   remains a local helper operation. The browser never holds the Managed App
-   private key.
+   (`contents:write`, no `checks:write`). The App private key is **app-global**,
+   held in an HSM/KMS by a separate signer/publisher; installation access tokens
+   are per installation/environment, and there is no per-installation private
+   key. Self-hosted/private GitHub deployments create their own Apps; private
+   GitLab uses a user-owned bot/token and self-hosted control plane. See ADR
+   0044.
+5. **Remote UI boundary.** Remote UI may show evidence/audit and **draft**
+   repo/reviewer/grant requests, but it cannot sign or activate grants,
+   approve, or merge. Root signing remains a local/external-signer operation.
+   It never receives consumer root keys, reviewer keys, reviewer model tokens,
+   App private keys, or private-deployment GitLab tokens. The browser never
+   holds the Managed App private key. See ADR 0043.
 6. **Reviewer ownership.** Reviewers, their model tokens, runners, keys and
    costs are user-owned. No managed reviewer pool is part of the final state.
    Reviewer review and signing must be isolated from PR-head code.
-7. **Verdict publisher.** The trusted publisher may publish success only from a
-   gate-signed permit/evidence for the exact repo/base/head/tree. Timeout,
+7. **Verdict publisher.** The trusted publisher must verify a gate-signed
+   permit/evidence for the exact repo/base/head/tree before publishing success;
+   it cannot publish green from an injected control-plane `Decision`. Timeout,
    credential failure, or missing evidence is blocking. The publisher does not
-   merge; host-native auto-merge/queue executes merges.
+   merge; host-native auto-merge/queue executes merges and verifies the permit.
 8. **Evidence.** Base-ref tests run in host CI from trusted base-owned
    configuration; hidden suite remains optional and owner-maintained. Evidence
    binds base/head/tree/policy/digests, attestation TTL/epoch/revocation, and is

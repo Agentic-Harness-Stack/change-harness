@@ -50,7 +50,7 @@ The consumer operator decides only:
 
 1. install/connect mode;
 2. repository and branch;
-3. reviewer seats (managed pool or self-supplied);
+3. reviewer seats (user-owned self-supplied; no managed pool, per ADR 0041/0044);
 4. local root creation;
 5. enablement.
 
@@ -62,9 +62,12 @@ A root-signed, time-bounded waiver is the only override.
 ## Root custody
 
 - Public root documents live in the consumer repository.
-- Private root keys are generated locally, stored in the OS keychain with an
-  encrypted-file fallback, and never uploaded to the managed control plane.
-- Managed control-plane and Remote UI only read public root documents.
+- Private root keys are generated locally or by an external/offline signer; an
+  OS keychain is a convenience seal, not a boundary against a same-user agent
+  (ADR 0006/0042), and production roots use high-assurance custody.
+- Managed control-plane and Remote UI read public root documents and draft
+  repo/reviewer/grant requests; the root signs grants. They never hold root,
+  reviewer, App, or GitLab keys (ADR 0043).
 
 ## Policy gaps
 

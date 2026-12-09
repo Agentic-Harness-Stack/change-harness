@@ -1,13 +1,13 @@
 # Host Adapters and Control Plane
 
-Status: foundation implemented; server/UI/forge writes are staged.
+Status: v0.1 experimental skeleton; the final server/Remote UI is a separate hosted service (ADR 0041/0043) and is not live.
 
 > See [ADR 0038](../adr/0038-control-plane-boundary.md) and
 > [directory-structure.md](directory-structure.md): the host adapters are a
 > pure library boundary; the FastAPI skeleton in `services/control-plane` is an
 > experimental, optional service and not a gate dependency. The
-> `services/control-plane` path below is the current source until the v0.2
-> library/service split; server/UI parts remain future.
+> `services/control-plane` path below is the current experimental source until
+> the separate service parity/migration; server/UI parts are not v0.1.
 
 ## Boundary
 
@@ -55,13 +55,17 @@ active workflow and pinned to an audited SHA.
 
 ## Remote UI and local root helper
 
-Remote UI (managed control-plane) handles OAuth, repository selection,
-reviewer/grant configuration, evidence and audit. It never receives GitHub App
-private keys or consumer root private keys.
+The final-state Remote UI (separate hosted service, ADR 0041/0043) handles
+OAuth, repository selection, evidence/audit, and **drafts** reviewer/grant
+requests. The root signs grants; the UI cannot approve or merge. It never
+receives GitHub App private keys, consumer root keys, reviewer keys, or
+private GitLab tokens.
 
-The local helper (`ch`/local UI) generates and stores the root key in the OS
-keychain, signs root documents and uploads public documents. The Remote UI
-only displays a one-time command/flow and refreshes state.
+The local helper (`ch`/local UI) generates or uses an external/offline root
+signer, signs root documents, and uploads public documents. A same-user OS
+keychain is a convenience seal, not a boundary against a local agent
+(ADR 0006/0042). The Remote UI only displays a one-time command/flow and
+refreshes state.
 
 ## Security defaults
 

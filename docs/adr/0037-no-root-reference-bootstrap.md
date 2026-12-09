@@ -1,6 +1,7 @@
 # ADR 0037: No-root bootstrap for the reference repository
 
-- Status: Accepted (owner bootstrap), 2026-12-08; time-boxed by ADR 0040 (2026-12-09); #672 open.
+- Status: Accepted (owner bootstrap), 2026-12-08; **Current/transitional**;
+  expires at root ceremony/cutover per ADR 0042; #672 open.
 - Related: ADR 0036, #661, #672, `root/authority.yaml`.
 
 ## Context

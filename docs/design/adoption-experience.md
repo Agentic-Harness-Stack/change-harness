@@ -130,7 +130,7 @@
 ### 2.2 非目标
 
 - 不启用 R1–R3；`ch onboard` 必须明确拒绝并解释原因。
-- 不实现 hosted control plane、多租户服务、仪表盘。
+- v0.1 不实现 hosted control plane、多租户服务、仪表盘；final-state target 见 ADR 0041/0042/0043，当前仍不实现，且生产服务必须独立 repo。
 - 不承诺零点击安装 GitHub App；平台没有这个 API。
 - 不让 root 私钥进入仓库、CI、日志或 agent context。
 - 不替代 GitHub ruleset/environment/checks 的语义。

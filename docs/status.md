@@ -1,4 +1,6 @@
-> Canonical current status: `docs/program-status.md`. This file preserves H1 history and should not override current enforcement.
+> Historical H1 status: `docs/program-status.md` is the current status source. This
+> file predates ADR 0040-0044 and must not be read as a live-enforcement claim;
+> the final-state target is a separate hosted service with its own security gates.
 
 # Project Status
 

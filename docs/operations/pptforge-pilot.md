@@ -1,7 +1,9 @@
 # PPTForge pilot activation
 
 Status: **not live**. This page is the activation checklist for the PPTForge
-pilot. The base-ref reusable workflow and the PPTForge caller are still
+pilot. Final target: the first live PPTForge PR runs the final policy at **R0**,
+then R1/R2/R3 canaries; no first live R3 without explicit risk acceptance
+(ADR 0042). The base-ref reusable workflow and the PPTForge caller are still
 templates; nothing here runs until a maintainer performs the reviewed changes
 below. No check is required, no auto-merge is configured, and no R3 claim is
 made by this document.
