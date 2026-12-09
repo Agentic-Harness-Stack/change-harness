@@ -25,6 +25,7 @@ COMPOSE_FILE = REPO / "deploy" / "control-plane" / "compose.yaml"
 ENV_EXAMPLE = REPO / "deploy" / "control-plane" / "control-plane.env.example"
 OFFLINE_README = REPO / "deploy" / "offline" / "README.md"
 OFFLINE_SCRIPT = REPO / "deploy" / "offline" / "build-bundle.sh"
+SYSTEMD_UNIT = REPO / "deploy" / "systemd" / "change-harness-control-plane.service"
 REMOTE_UI_DOC = REPO / "docs" / "operations" / "control-plane-remote-ui.md"
 UPGRADE_DOC = REPO / "docs" / "operations" / "control-plane-upgrade.md"
 SERVICE_PYPROJECT = REPO / "services" / "control-plane" / "pyproject.toml"
@@ -377,6 +378,24 @@ class DeployAssetsTests(unittest.TestCase):
         self.assertIn("sha256sum -c MANIFEST.sha256", readme)
         self.assertIn("--no-index", readme)
         self.assertIn("change-harness-control-plane[server]", readme)
+
+    def test_systemd_unit_is_hardened_and_documented(self) -> None:
+        unit = read(SYSTEMD_UNIT)
+
+        for needle in (
+            "User=change-harness",
+            "EnvironmentFile=/etc/change-harness/control-plane.env",
+            "ExecStart=/opt/change-harness/venv/bin/ch server",
+            "StateDirectory=change-harness",
+            "LogsDirectory=change-harness",
+            "NoNewPrivileges=true",
+            "ProtectSystem=strict",
+            "CapabilityBoundingSet=",
+            "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+        ):
+            self.assertIn(needle, unit)
+        self.assertIn("../systemd/change-harness-control-plane.service", read(DEPLOY_README))
+        self.assertIn("systemd", read(DEPLOY_INDEX).lower())
 
 
 if __name__ == "__main__":

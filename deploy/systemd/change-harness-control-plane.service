@@ -1,0 +1,37 @@
+[Unit]
+Description=Change Harness control plane
+Documentation=https://github.com/Agentic-Harness-Stack/change-harness/blob/main/deploy/control-plane/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=change-harness
+Group=change-harness
+WorkingDirectory=/opt/change-harness
+EnvironmentFile=/etc/change-harness/control-plane.env
+ExecStart=/opt/change-harness/venv/bin/ch server --host 127.0.0.1 --port 8765
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+
+StateDirectory=change-harness
+LogsDirectory=change-harness
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
