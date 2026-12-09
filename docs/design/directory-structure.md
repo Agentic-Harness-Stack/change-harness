@@ -1,10 +1,12 @@
 # Directory structure and migration plan
 
 Status: **Proposed** (expert-reviewed; revised after the control-plane skeleton
-landed; no directory moves are authorized by this document). Final-state target: ADR 0041-0044 (separate hosted service,
-Managed App, Remote UI); this document remains the v0.1 current layout, no moves. The current tree
-and [repository-layout.md](repository-layout.md) remain authoritative until
-this plan is accepted and its phases land. The control-plane boundary is
+landed; no directory moves are authorized by this document). Final-state target:
+ADR 0041-0044 (hosted service package/runtime target in this repository, Managed
+App, Remote UI); this document remains the v0.1 current layout, no moves. The
+current tree and [repository-layout.md](repository-layout.md) remain
+authoritative until this plan is accepted and its phases land. The
+control-plane boundary is
 recorded in [ADR 0038](../adr/0038-control-plane-boundary.md).
 
 ## Related contracts
@@ -89,7 +91,10 @@ Relevant facts:
      single-tenant package in `services/control-plane/`, optional Docker, not
      in the core distribution or gate;
    - **full control plane** — auth, tenancy, persistence, remote UI, HA; a
-     separate repository/service with its own ADR and security review.
+     separate service package/runtime target in this repository
+     (`services/control-plane` + `deploy/control-plane`), built and released
+     with the core as one version/release/SBOM/manifest/chart, with its own
+     security review. No separate Git repository.
 4. **Top-level count is a result, not a KPI.** The service is now a real
    skeleton; deleting it is a product decision, not directory cleanup. Do not
    move pinned files merely to reduce the count.
@@ -97,11 +102,14 @@ Relevant facts:
    consumer/gate surfaces; their moves are v0.2 work with path/package
    preconditions. `tools/` is not dev-only today: nine tools are invoked by
    workflows.
-6. **One Python distribution for the gate in v0.1.** The control-plane service
-   remains a separate experimental package because it has FastAPI/Docker and
-   independent dependencies; the host-adapter library can move into the main
-   package in v0.2. If the service is dropped, its package/Dockerfile go with
-   it; do not fold a server into the core wheel.
+6. **One gate distribution; one product build.** In v0.1 the control-plane
+   service remains a separate experimental package in this repository because
+   it has FastAPI/Docker and independent dependencies; the host-adapter library
+   can move into the main package in v0.2. The final product still builds and
+   releases core, service, and deploy assets together (one
+   version/release/SBOM/manifest/chart), with server dependencies behind the
+   optional `server` extra. If the service is dropped, its package/Dockerfile
+   go with it; do not fold a server into the core wheel.
 
 ## Target end-state
 
@@ -109,16 +117,22 @@ This is the destination once the phases land; it is not a forced top-level
 count:
 
 ```text
-.github/  adapters/  deploy/  docs/  establishments/  examples/  gate/
-integrations/  policies/  profiles/  root/  scripts/  services/control-plane/
-spec/  src/  tests/  tools/  upstream/
+.github/  adapters/  deploy/{control-plane,systemd}/  docs/  establishments/
+examples/  gate/  integrations/  policies/  profiles/  root/  scripts/
+services/control-plane/  spec/  src/  tests/  tools/  upstream/
 ```
 
+- `src/change_harness/` is the hermetic core/CLI/gate; it never imports the
+  service, FastAPI, or a forge SDK.
 - `src/change_harness/hosts/` is the pure host-adapter library (v0.2); it has
   no FastAPI or network dependency and is not in the admission import closure.
-- `services/control-plane/` remains the experimental service skeleton:
-  FastAPI optional, single-tenant auth/tenant/credentials skeleton; no
-  multi-tenant routing, persistence, remote UI, or gate dependency. It imports the host library; the library never imports it.
+- `services/control-plane/` is the server package target: FastAPI optional,
+  single-tenant auth/tenant/credentials skeleton today; auth, tenancy, remote
+  UI, and persistence grow here. It imports the core; the core never imports it.
+- `deploy/control-plane/` holds the Dockerfile/helm chart and server entrypoint
+  target for that package. One `ch`/server image may contain both the CLI and
+  the server, but they run as separate processes. One
+  version/release/SBOM/manifest/chart covers core + service.
 - `adapters/` stays pinned consumer templates or moves to
   `gate/github/templates/` with pins; it does not move to unpinned `examples/`.
 - `tools/` is either removed or explicitly the pinned dev/gate tree; production
@@ -187,9 +201,11 @@ After a root key and #672:
    `services/control-plane/control_plane/hosts/` into
    `src/change_harness/hosts/` (or merge them with `host_contract`), leave the
    FastAPI app/webhooks/settings/clients in `services/control-plane/`, and make
-   the service import the main library. Add import-boundary tests and pins.
-   If the service is not on the roadmap, delete the service package and its
-   Dockerfile instead; do not keep a half-service.
+   the service import the main library. Add import-boundary tests and pins. The
+   service package stays in this repository; core, service, and
+   `deploy/control-plane` build as one release. Do not extract the service to a
+   second repository. If the service is not on the roadmap, delete the service
+   package and its Dockerfile instead; do not keep a half-service.
 2. **Source layering ADR.** Keep ADR 0001's five layers or write a new domain
    ADR. Add `custody/` (C0, pinned) for root/establishment/ledger/permit/pin/
    grants. Define import boundaries and a dependency test.
@@ -229,7 +245,8 @@ v0.2:
 - Non-editable wheel install smoke passes (`ch onboard --apply`, policy/schema
   data, flat script lookups).
 - The control-plane library/service boundary is enforced by import tests; the
-  gate does not import FastAPI, forge SDKs, or the service.
+  gate does not import FastAPI, forge SDKs, or the service, and core, service,
+  and `deploy/control-plane` build as one release.
 - Each moved domain has policy globs, pins, lock, compatibility/rename
   strategy, and import-boundary tests.
 - `policy_parity`, `check_trust_policy`, layout/policy/repository/docs tests,
@@ -241,6 +258,7 @@ v0.2:
 | --- | --- |
 | C0/pin churn and lock conflicts | one move per PR; regenerate the lock; rebase on current main; owner bootstrap ADR 0037 |
 | Control-plane scope creep | ADR 0038 three-layer boundary; no server dependency in the gate; experimental service |
+| Service/core version skew or two-repo install cost | one product repository and one build; service package tracks the core version; one version/release/SBOM/manifest/chart |
 | Test discovery/path breakage | `__init__.py`, repo-root helper, discovery count, batch moves |
 | Installed CLI breakage | `data-files`/`_scripts_dir` smoke in a non-editable wheel |
 | Hidden-oracle contamination | never move admission tests into `tests/`; layout test enforces |
@@ -258,7 +276,9 @@ plane as a **three-layer boundary**, not "library vs service":
 
 - Host adapters can be a pure library in the main package.
 - The FastAPI skeleton is a separate, experimental service package.
-- The full control plane is future/separate.
+- The full control plane is a future package/runtime target in this repository,
+  built/released with the core (one version/release/SBOM/manifest/chart); not a
+  second service repository.
 - The gate never imports any of it.
 
 Other corrections retained from the review: `services/`, `adapters/`, and

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import importlib
 import importlib.util
 import json
 import os
@@ -538,6 +539,77 @@ def _run_ui(args: argparse.Namespace) -> int:
     except OSError as exc:
         print(f"ch ui: error: cannot start the local console: {exc}", file=sys.stderr)
         return 1
+
+
+def _server_unavailable() -> int:
+    """Report an absent optional server dependency without leaking paths."""
+    print(
+        "ch server: error: the control-plane server is not available; install "
+        'it with `pip install "change-harness[server]"` or install the '
+        '`change-harness-control-plane` service package with its `[server]` '
+        "extra",
+        file=sys.stderr,
+    )
+    return 2
+
+
+def _run_server(args: argparse.Namespace) -> int:
+    """Start the optional control-plane app with uvicorn.
+
+    Both the application factory and uvicorn are imported here, not at module
+    load, so the ordinary CLI keeps working when the server extra is absent.
+    Nothing is read from the network and no settings or secrets are echoed.
+    """
+    try:
+        app_module = importlib.import_module("control_plane.app")
+    except ImportError:
+        return _server_unavailable()
+    create_app = getattr(app_module, "create_app", None)
+    if not callable(create_app) or getattr(app_module, "FASTAPI_AVAILABLE", True) is False:
+        return _server_unavailable()
+    try:
+        app = create_app()
+    except ImportError:
+        return _server_unavailable()
+    except Exception as exc:  # noqa: BLE001 - report a bounded, non-secret error
+        unavailable = getattr(app_module, "FastAPIUnavailableError", None)
+        if isinstance(unavailable, type) and isinstance(exc, unavailable):
+            return _server_unavailable()
+        # The exception text can carry configuration values or a filesystem
+        # path, so only a fixed message is printed.
+        print(
+            "ch server: error: the control-plane application could not be "
+            "created; check its configuration and dependencies",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        uvicorn = importlib.import_module("uvicorn")
+    except ImportError:
+        return _server_unavailable()
+    run = getattr(uvicorn, "run", None)
+    if not callable(run):
+        return _server_unavailable()
+    try:
+        if args.reload:
+            # Reload needs an import string rather than an application object;
+            # uvicorn imports the factory in its own reloader subprocess.
+            run(
+                "control_plane.app:create_app",
+                factory=True,
+                host=args.host,
+                port=args.port,
+                reload=True,
+            )
+        else:
+            run(app, host=args.host, port=args.port, reload=False)
+    except OSError:
+        print(
+            "ch server: error: the control-plane server could not start",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 def _run_protection(args: argparse.Namespace) -> int:
@@ -2050,6 +2122,32 @@ def _add_ui_parser(sub: argparse._SubParsersAction) -> None:
     )
 
 
+def _add_server_parser(sub: argparse._SubParsersAction) -> None:
+    server = sub.add_parser(
+        "server",
+        help=(
+            "start the optional control-plane server; requires the server "
+            "extra and reads its settings from the environment"
+        ),
+    )
+    server.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="interface to bind (default: 127.0.0.1, loopback only)",
+    )
+    server.add_argument(
+        "--port",
+        type=int,
+        default=8765,
+        help="port to bind (default: 8765)",
+    )
+    server.add_argument(
+        "--reload",
+        action="store_true",
+        help="restart on source changes for development; never use in production",
+    )
+
+
 def _add_root_store_arguments(parser: argparse.ArgumentParser) -> None:
     """Flags shared by the local-custody commands (keygen and sign-doc)."""
 
@@ -2286,6 +2384,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_reviewer_parser(sub)
     _add_onboard_parser(sub)
     _add_ui_parser(sub)
+    _add_server_parser(sub)
     _add_protection_parser(sub)
     _add_adopt_parser(sub)
     _add_r3_parser(sub)
@@ -3309,6 +3408,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "ui":
         return _run_ui(args)
+
+    if args.command == "server":
+        return _run_server(args)
 
     if args.command == "protection":
         return _run_protection(args)

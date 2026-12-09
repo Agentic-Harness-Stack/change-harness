@@ -12,14 +12,14 @@
 
 The owner has chosen a final-state target rather than a shadow/advisory product
 phase: GitHub Managed + Remote UI + private GitLab, with the first live PPTForge
-PR planned against the final policy at R0, then R1/R2/R3 canaries. The target is
-not live. The existing accepted ADRs describe a
+PR planned against the final policy at R3, after sandbox rehearsal is run
+twice. The target is not live. The existing accepted ADRs describe a
 different v0.1 boundary:
 
 - ADR 0040 makes v0.1 a no-root preview and quarantines
   `services/control-plane` as experimental.
 - ADR 0038 requires a full control plane with App keys/auth/tenancy/Remote UI/HA
-  to be a separate service/repository with its own security review.
+  to be a separate service package/runtime target with its own security review.
 - ADR 0007 requires per-deployment App identities, while a public Managed App
   would be a project-owned registration installed per consumer.
 - #672 still does not require the verdict/root-approval check in the reference
@@ -28,6 +28,14 @@ different v0.1 boundary:
 Without this amendment, implementing the final state would silently override
 accepted authority. This ADR records the owner direction and the conditions
 under which it may be implemented.
+
+The owner also fixed the product/repository model: `change-harness` is one
+product repository. The final product compiles and deploys one tool/image/chart;
+the open-source base includes both the hermetic core and the service package;
+commercial/enterprise features are a private, license-gated overlay in the same
+build system. A separate Git repository for the base control plane is rejected
+because it raises user install/build cost and causes version skew between the
+gate core and the service.
 
 ## Decision
 
@@ -41,12 +49,19 @@ under which it may be implemented.
    dependency. The gate remains usable offline and in CI without a control-plane
    process. The control plane is an optional publisher/UX surface, never the
    decision engine.
-3. **Full control plane is a separate service.** The existing
-   `services/control-plane` remains an experimental skeleton. The production
-   service (Managed App, Remote UI, auth, tenancy, persistence, HA, audit) lives
-   in a separate service repository with its own release cadence, deployment,
-   and security review. It is not shipped in the `change-harness` wheel and is
-   not in the admission import closure.
+3. **Full control plane is a separate service package/runtime target in this
+   repository.** The existing `services/control-plane` remains an experimental
+   skeleton. The production service (Managed App, Remote UI, auth, tenancy,
+   persistence, HA, audit) grows there as the `change-harness-control-plane`
+   package, with a server entrypoint and `deploy/control-plane` Dockerfile; the
+   helm chart target belongs there too. Core and service are one product build:
+   one version/release/SBOM/manifest/chart, with the service package tracking
+   the core version. The service is not shipped in the core `change-harness` wheel
+   and is not in the admission import closure. One image may contain the `ch`
+   CLI and the server, but they run as separate processes with separate
+   entrypoints; the optional `server` extra keeps server dependencies out of
+   CLI-only installs. The service security review and deployment/SLO gates still
+   apply before production credentials or traffic.
 4. **Managed App qualification.** For public GitHub, the project may register a
    project-owned GitHub App installed per consumer. The Managed App must be
    split into an adjudicator (`checks:write`, no `contents:write`) and a merger
@@ -81,15 +96,27 @@ under which it may be implemented.
 10. **Authority precondition.** #672 (required verdict/root-approval check) is a
     hard acceptance gate. The v0.1 no-root preview is not evidence that the
     root-backed path was exercised.
+11. **Product and edition model.** `change-harness` is one product repository
+    and one build. The open-source base is the lead-generation product and
+    includes the hermetic core and the control-plane service package;
+    commercial/enterprise features are a private, license-gated overlay compiled
+    in the same build system and shipped with the same
+    version/release/SBOM/manifest/chart, not a mandatory second repository. The
+    overlay may add product capabilities, but it must not alter the gate trust
+    boundary, make the core import the server, or move root/reviewer/model/App
+    private keys into the service.
 
 ## Consequences
 
 - v0.1 remains honestly described as the current repository state until this
   ADR's implementation gates pass; this ADR is a target authorization, not a
   claim that the final state is live.
-- The full control plane/Remote UI cannot grow inside the factory repository.
-  The experimental skeleton may be archived, quarantined, or deleted when the
-  separate service is accepted.
+- The full control plane/Remote UI grows as the `services/control-plane`
+  package and `deploy/control-plane` assets in this repository, not as a second
+  product repository. Obsolete skeleton code may be archived, quarantined, or
+  deleted after parity; the service target itself stays.
+- One repository/build avoids a second install tree and gate-service version
+  skew, while allowing core, service, and deploy changes to land atomically.
 - A project-owned Managed App introduces a vendor trust domain for public
   GitHub; enterprise/private deployments retain their own App/bot identities.
 - PPTForge cannot claim R3 or enforce until the sandbox and final acceptance
@@ -101,9 +128,14 @@ under which it may be implemented.
 
 - **Stay at v0.1 offline gate only.** Rejected by owner direction; it does not
   provide Managed/Remote UI or private GitLab final state.
-- **Build Remote UI/control plane inside `services/control-plane`.** Rejected:
-  it violates ADR 0038's separate-service requirement and puts App keys/auth/UI
-  in the factory repo.
+- **Split the base control plane into a separate Git repository.** Rejected by
+  owner direction: a second repository raises user install/build cost and
+  causes version skew between the gate core and the service. The service stays
+  a separate package/runtime target in this repository and is built/released
+  with it.
+- **Keep the service as a gate library with no runtime target.** Rejected: the
+  final state needs an optional hosted publisher/UX runtime; it remains outside
+  the core wheel and import closure.
 - **Shadow PPTForge first.** Rejected by owner direction; sandbox rehearsal is
   the substitute.
 - **Managed reviewer pool.** Rejected: reviewer tokens/costs are user-owned;
@@ -111,13 +143,14 @@ under which it may be implemented.
 
 ## Revisit triggers
 
-- A separate control-plane service repository and security review are accepted.
+- The same-repository service package/runtime target passes its security review
+  and the one-artifact release is accepted.
 - #672 is fixed and the root-backed path is exercised.
 - The owner changes the no-shadow or Managed App direction.
 
 ## Review record
 
 Owner direction is recorded here. Security/architecture/delivery review of the
-separate service, Managed App key custody, Remote UI auth/tenancy, and GitLab
-private deployment must be completed before production credentials or consumer
-traffic are enabled.
+service package/runtime target, Managed App key custody, Remote UI auth/tenancy,
+and GitLab private deployment must be completed before production credentials
+or consumer traffic are enabled.

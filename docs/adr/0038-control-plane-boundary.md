@@ -3,7 +3,7 @@
 - Status: Experimental (owner direction), 2026-12-09; code exists but is not shipped; corrected to the actual 18-file/auth/tenant scope.
 - Amended by ADR 0041 and ADR 0043 for the final-state hosted service target;
   this v0.1 experimental/quarantine classification remains current until the
-  separate service repo and its security review exist.
+  same-repository service package/runtime target and its security review exist.
 - Related: ADR 0001 (target layout), ADR 0036 (minimal C0), ADR 0037
   (no-root reference bootstrap), `docs/design/directory-structure.md`,
   `docs/design/host-adapters.md`, #672.
@@ -34,6 +34,13 @@ plane is an optional host-integration and UX surface, not the decision engine.
 The current separate package is a real skeleton, not a pure library; it should
 be treated as an experimental service boundary, not folded into the gate.
 
+Owner direction fixes the repository model: `change-harness` is one product
+repository. The final product compiles and deploys one tool/image/chart, with
+the service as a separate package/runtime target in the same build. A separate
+Git repository for the base control plane is rejected because it raises user
+install/build cost and creates version skew between the gate core and the
+service.
+
 ## Decision
 
 1. **The control plane is not in the trust boundary.** `verify`, `consume`,
@@ -50,7 +57,10 @@ be treated as an experimental service boundary, not folded into the gate.
      library; the library never imports the service. It is not a gate
      dependency and is not in the core wheel.
    - **full control plane** — auth, tenancy, persistence, remote UI, HA; a
-     separate repository/service with its own ADR and security review.
+     separate service package/runtime target in this product repository
+     (`services/control-plane` plus `deploy/control-plane`), released and
+     versioned with the product as one version/release/SBOM/manifest/chart,
+     with its own security review.
 3. **v0.1 keeps the service experimental.** Do not fold the FastAPI skeleton
    into the core distribution, and do not delete the separate package while it
    is being developed. Add a dedicated CI job for its pure tests and a hosted
@@ -68,6 +78,14 @@ be treated as an experimental service boundary, not folded into the gate.
 6. **Use the names precisely.** `hosts` is the library; `control-plane` is the
    experimental service. A directory/package called "service" must have a
    server entrypoint and a deployment artifact.
+7. **One product repository and one build.** Core (`src/change_harness`),
+   service package (`services/control-plane`), and deployment assets
+   (`deploy/control-plane`) version, release, SBOM, manifest, and chart
+   together. Open source is the base product with both core and service;
+   commercial/enterprise features are a license-gated overlay in the same
+   build system, not a mandatory second repository. Co-location does not relax
+   key custody: the core never imports the server, and the service holds no
+   root, reviewer, model, or App private keys.
 
 ## Consequences
 
@@ -75,6 +93,10 @@ be treated as an experimental service boundary, not folded into the gate.
 - `services/` remains a top-level experimental service for v0.1; `adapters/`
   remains a top-level pinned consumer-template surface. Neither is moved to
   unpinned `examples/`.
+- The service target stays in this repository; only obsolete skeleton code may
+  be archived or deleted after parity. The product builds one
+  version/release/SBOM/manifest/chart, so gate and service versions cannot
+  drift.
 - The host-adapter library can become part of the main package in v0.2 without
   pulling FastAPI into the gate.
 - The directory target and migration are recorded in
@@ -92,10 +114,11 @@ be treated as an experimental service boundary, not folded into the gate.
 - **Delete the service package now.** Rejected: the skeleton is implemented and
   pinned; deleting it is a product decision, not directory cleanup. If the
   service is not on the roadmap, delete it explicitly in a later ADR.
-- **Move the full control plane to a separate repository now.** Premature: the
-  service is single-tenant and experimental, with auth/tenant/credentials but
-  no multi-tenant routing/UI; a separate repository is a later step for a real
-  multi-tenant service.
+- **Move the full control plane to a separate Git repository.** Rejected: the
+  product is one repository and one compile/deploy artifact; a separate repo
+  would make users install and build two trees and would skew the gate-service
+  contract and release versions. The service remains a separate package/runtime
+  target in this repository.
 
 ## Revisit triggers
 
@@ -104,11 +127,12 @@ Promote the experimental service when:
 - a host cannot run CI/CLI and must receive webhooks centrally; or
 - central check/status publication is required for more than one deployment.
 
-Split to a separate service repository when:
+Promote the package to the production service runtime target (same repository,
+one product release) when:
 
 - GitHub App private keys, webhook secrets, auth, tenancy, remote UI,
   persistence, or HA are required; or
-- the service needs its own release cadence and security review.
+- the service needs its own deployment/SLO, security review, and SBOM entry.
 
 Until one of these is true, the service stays experimental and the gate stays
 independent.

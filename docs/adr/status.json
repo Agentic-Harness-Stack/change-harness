@@ -339,7 +339,7 @@
       "title": "The control plane is an optional service boundary, not a gate dependency",
       "status": "Experimental",
       "implementation": "partial",
-      "note": "Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending.",
+      "note": "Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending. Amended by ADR 0041/0043 for the final-state hosted service package/runtime target in this same repository (one version/release/SBOM/manifest/chart).",
       "amended_by": [
         "0041",
         "0043"
@@ -398,7 +398,7 @@
       "title": "Final-state hosted control plane, Managed App, Remote UI, and private GitLab",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Owner direction for the final-state target; amends ADR 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation gates pass; full service must be a separate repository with security review.",
+      "note": "Owner direction for the final-state target; amends ADR 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service is a separate package/runtime target in this repository (one version/release/SBOM/manifest/chart) with security review; open-source base includes core+service, enterprise is a license overlay in the same build.",
       "amends": [
         "0007",
         "0038",
@@ -417,7 +417,7 @@
       "title": "Final-state authority, target/current reconciliation, and rollout",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Target authority: final-state target vs current v0.1; offline root; first live PPTForge R3 under final policy; R0/R1/R2 later canaries; owner accepts R3-first risk; root/pin gates.",
+      "note": "Target authority: final-state target vs current v0.1; service package/runtime target stays in this repository (one version/release/SBOM/manifest/chart); offline root; first live PPTForge R3 under final policy; R0/R1/R2 later canaries; owner accepts R3-first risk; root/pin gates.",
       "scope": "target",
       "amends": [
         "0041",
@@ -432,7 +432,7 @@
       "title": "Hosted control-plane service contract, tenancy, Remote UI, and private GitLab",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Target separate hosted service: multi-tenant contract, OAuth/session/CSRF/RBAC, Remote UI reader/drafter, publisher permit verification, private GitLab custody, persistence/HA/security review.",
+      "note": "Target hosted service package/runtime in this repository: one version/release/SBOM/manifest/chart; multi-tenant contract, OAuth/session/CSRF/RBAC, Remote UI reader/drafter, publisher permit verification, private GitLab custody, persistence/HA/security review; no separate Git repository.",
       "scope": "target",
       "amends": [
         "0038",
@@ -445,7 +445,7 @@
       "title": "Managed App key custody and merge authority",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Target Managed App: app-global signing key held in HSM/KMS; installation-scoped credentials; adjudicator/merger split, publisher/merger permit verification; no service-held keys.",
+      "note": "Target Managed App: app-global signing key held in HSM/KMS; installation-scoped credentials; adjudicator/merger split, publisher/merger permit verification; no service-held keys; one image may contain CLI+server but neither process holds the key.",
       "scope": "target",
       "amends": [
         "0007",

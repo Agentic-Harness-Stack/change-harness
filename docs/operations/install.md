@@ -282,3 +282,69 @@ repository. The next step scaffolds that wiring:
 
 If you only want to see what the tool does before changing a repository, run
 `ch bootstrap --dry-run` in a scratch checkout first.
+
+## One-image build: core CLI plus control plane
+
+`deploy/control-plane/Dockerfile` builds a single image that contains the `ch`
+CLI from the root package and the optional `control_plane` service. The root
+package includes the service package and its `server` extra, so one install
+carries one version and one image manifest. Build it from the repository root
+with an explicit tag:
+
+```bash
+make control-plane-image
+# Equivalent direct build:
+docker build -f deploy/control-plane/Dockerfile \
+  -t change-harness-control-plane:0.1.0.dev0 .
+```
+
+Override the tag with `make control-plane-image CONTROL_PLANE_IMAGE=<tag>`.
+The default command is `ch --version`; the server does not start unless asked:
+
+```bash
+docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
+docker run --rm -p 8000:8000 \
+  -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
+  -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
+  change-harness-control-plane:0.1.0.dev0 \
+  uvicorn control_plane.app:create_app --factory --host 0.0.0.0 --port 8000
+```
+
+The image runs as non-root UID 10001, copies no secret or private key, and keeps
+its bundled docs read-only. Pass credentials at run time only. The image has
+not been built in this checkout; see
+[deploy/control-plane/README.md](../../deploy/control-plane/README.md) for the
+remaining build, smoke-test, SBOM, and scan steps.
+
+## Start the control plane with `ch server`
+
+When the root package is installed with its `server` extra, the same `ch`
+entry point can start the control plane. The server dependencies are optional
+and are imported only when this command runs; every other `ch` command works
+without them.
+
+```bash
+python -m pip install "change-harness[server]"
+# from a source checkout:
+python -m pip install -e ".[server]"
+
+ch server                        # http://127.0.0.1:8765
+ch server --host 0.0.0.0 --port 8000
+ch server --reload               # development only
+```
+
+`--host` defaults to `127.0.0.1` and `--port` defaults to `8765`. The control
+plane skeleton has no authentication of its own, so keep the default loopback
+bind or put a non-loopback bind behind an authenticated ingress. `--reload`
+restarts on source changes and is a development convenience only; do not use
+it in a deployed service.
+
+The server reads its required webhook secrets and repository/project bindings
+from the documented `CHANGE_HARNESS_*` environment variables and validates
+them at startup. It fails closed when they are missing and never prints secret
+values or filesystem paths. If `control_plane`, FastAPI, or uvicorn is missing,
+`ch server` exits 2 with an install hint instead of starting.
+
+The `server` extra is declared by the root package; it includes the
+`control_plane` package from `services/control-plane` and the optional FastAPI/
+uvicorn dependencies.

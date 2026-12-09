@@ -1,0 +1,219 @@
+"""Static guards for the one-image core CLI + control-plane packaging.
+
+These tests read the Dockerfile, Makefile, and documentation as text. They do
+not invoke Docker or podman, so they run without a daemon and cannot claim that
+the image was built or that the server starts. Build evidence remains a manual
+step recorded in ``deploy/control-plane/README.md``.
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+DOCKERFILE = REPO / "deploy" / "control-plane" / "Dockerfile"
+DEPLOY_README = REPO / "deploy" / "control-plane" / "README.md"
+INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
+MAKEFILE = REPO / "Makefile"
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def logical_lines(text: str) -> list[str]:
+    """Join Dockerfile continuations and drop comments and blank lines."""
+
+    result: list[str] = []
+    current = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not current and (not line or line.startswith("#")):
+            continue
+        if line.startswith("#"):
+            continue
+        if line.endswith("\\"):
+            current += line[:-1].rstrip() + " "
+            continue
+        current += line
+        result.append(current.strip())
+        current = ""
+    if current:
+        result.append(current.strip())
+    return result
+
+
+class DockerfileTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = read(DOCKERFILE)
+        cls.lines = logical_lines(cls.text)
+
+    def test_build_context_is_the_repository_root(self) -> None:
+        self.assertIn("Build from the repository root", self.text)
+        self.assertIn("COPY pyproject.toml README.md ./", self.text)
+        self.assertIn("COPY src ./src", self.text)
+        self.assertIn(
+            "COPY services/control-plane/pyproject.toml ./services/control-plane/pyproject.toml",
+            self.text,
+        )
+        self.assertIn(
+            "COPY services/control-plane/control_plane ./services/control-plane/control_plane",
+            self.text,
+        )
+        # The root context is required; a services-only context would not have
+        # the root pyproject or src/change_harness.
+        self.assertNotIn("WORKDIR /app/control-plane", self.text)
+
+    def test_copies_root_data_file_sources(self) -> None:
+        # setuptools fails the root wheel when a declared data-file is absent,
+        # so the install context must include every shipped source directory.
+        for directory in ("policies", "profiles", "spec", "scripts", "root"):
+            self.assertIn(f"COPY {directory} ./{directory}", self.text)
+
+    def test_installs_core_and_server_extra_in_one_venv(self) -> None:
+        self.assertIn("python -m venv /opt/venv", self.text)
+        self.assertIn(
+            'PATH="/opt/venv/bin:${PATH}"',
+            self.text,
+        )
+        self.assertIn(
+            '/opt/venv/bin/python -m pip install --no-cache-dir ".[server]"',
+            self.text,
+        )
+        self.assertNotIn('"./services/control-plane[server]"', self.text)
+        # The install must use the venv interpreter, not the system pip.
+        self.assertNotIn("\npip install", self.text)
+        self.assertNotIn(" && pip install", self.text)
+
+    def test_root_metadata_declares_the_server_extra_and_package(self) -> None:
+        root = tomllib.loads(read(REPO / "pyproject.toml"))
+        self.assertIn("server", root["project"]["optional-dependencies"])
+        find = root["tool"]["setuptools"]["packages"]["find"]
+        self.assertIn("control_plane*", find["include"])
+        self.assertIn("services/control-plane", find["where"])
+
+    def test_one_image_stage_and_one_shared_version(self) -> None:
+        from_lines = [line for line in self.lines if line.upper().startswith("FROM ")]
+        self.assertEqual(len(from_lines), 1, from_lines)
+
+        root = tomllib.loads(read(REPO / "pyproject.toml"))
+        service = tomllib.loads(read(REPO / "services" / "control-plane" / "pyproject.toml"))
+        self.assertEqual(root["project"]["version"], service["project"]["version"])
+        version = root["project"]["version"]
+        self.assertIn(f'org.opencontainers.image.version="{version}"', self.text)
+
+    def test_runs_as_non_root(self) -> None:
+        users = [
+            line.split(None, 1)[1]
+            for line in self.lines
+            if line.upper().startswith("USER ")
+        ]
+        self.assertEqual(users, ["controlplane"])
+        self.assertNotIn("root", {user.lower() for user in users})
+        self.assertIn("useradd --create-home --uid 10001 controlplane", self.text)
+        self.assertIn("chown -R controlplane:controlplane /opt/change-harness", self.text)
+
+    def test_copies_no_private_keys_or_secrets(self) -> None:
+        copy_or_add = [
+            line
+            for line in self.lines
+            if line.upper().startswith(("COPY ", "ADD "))
+        ]
+        self.assertTrue(copy_or_add)
+        forbidden = re.compile(
+            r"(\.pem\b|\.key\b|id_rsa|id_ed25519|\.p12\b|\.pfx\b|secret|token|credential)",
+            re.IGNORECASE,
+        )
+        for line in copy_or_add:
+            self.assertIsNone(forbidden.search(line), line)
+            # A whole-context COPY would sweep key material and local state in.
+            self.assertNotRegex(line, r"^COPY\s+\.\s+\.\s*$")
+
+        for line in self.lines:
+            if line.upper().startswith(("ARG ", "ENV ")):
+                self.assertNotRegex(
+                    line,
+                    r"(?i)(secret|token|private[_-]?key|password)",
+                    line,
+                )
+
+    def test_healthcheck_and_read_only_docs(self) -> None:
+        self.assertIn("HEALTHCHECK", self.text)
+        self.assertIn("/healthz", self.text)
+        self.assertIn("COPY docs ./docs", self.text)
+        self.assertIn("chown -R root:root /opt/change-harness/docs", self.text)
+        self.assertIn("chmod -R a-w /opt/change-harness/docs", self.text)
+        self.assertIn('CMD ["ch", "--version"]', self.text)
+
+
+class MakefileTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = read(MAKEFILE)
+
+    def test_existing_targets_and_default_goal_are_preserved(self) -> None:
+        self.assertIn(".DEFAULT_GOAL := help", self.text)
+        for target in (
+            "help:",
+            "install:",
+            "test:",
+            "runtime:",
+            "validate:",
+            "check:",
+            "lint:",
+            "type:",
+            "upstream-check:",
+            "promotion-check:",
+        ):
+            self.assertIn(f"\n{target}", self.text)
+
+    def test_control_plane_image_target_uses_explicit_tag(self) -> None:
+        self.assertIn("control-plane-image", self.text.split(".PHONY:", 1)[1].split("\n", 1)[0])
+        self.assertRegex(
+            self.text,
+            r"(?m)^CONTROL_PLANE_IMAGE \?= change-harness-control-plane:\S+$",
+        )
+        block = self.text.split("\ncontrol-plane-image:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("docker build", block)
+        self.assertIn("-f deploy/control-plane/Dockerfile", block)
+        self.assertIn('-t "$(CONTROL_PLANE_IMAGE)" .', block)
+        self.assertNotIn("install", block)
+        self.assertNotRegex(block, r"(?m)^control-plane-image:\s+\S")
+
+
+class DocumentationTests(unittest.TestCase):
+    def test_install_doc_appends_a_one_image_section_with_a_valid_link(self) -> None:
+        text = read(INSTALL_DOC)
+        heading = "## One-image build: core CLI plus control plane"
+        self.assertIn(heading, text)
+        # Appended after the existing structure, not inserted into it.
+        self.assertGreater(text.index(heading), text.index("## Troubleshooting"))
+
+        link = "../../deploy/control-plane/README.md"
+        self.assertIn(link, text)
+        self.assertTrue((INSTALL_DOC.parent / link).resolve().is_file())
+        self.assertIn("make control-plane-image", text)
+        self.assertIn("control_plane.app:create_app", text)
+
+    def test_deploy_readme_documents_build_runtime_and_remaining_work(self) -> None:
+        text = read(DEPLOY_README)
+        self.assertIn("docker build -f deploy/control-plane/Dockerfile", text)
+        self.assertIn("make control-plane-image", text)
+        self.assertIn("control_plane.app:create_app", text)
+        self.assertIn("10001", text)
+        self.assertIn("HEALTHCHECK", text)
+        self.assertIn("read-only", text.lower())
+        self.assertIn("SBOM", text)
+        self.assertIn("not been built", " ".join(text.split()))
+
+        link = "../../docs/operations/install.md"
+        self.assertIn(link, text)
+        self.assertTrue((DEPLOY_README.parent / link).resolve().is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

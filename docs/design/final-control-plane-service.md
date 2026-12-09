@@ -2,14 +2,15 @@
 
 Status: **Target specification** (2026-12-09). Refines ADR 0041, ADR 0042, ADR 0043, and ADR 0044.
 Implementation: none in this repository. The production service is a separate
-repository/service; it is **not live**, and no production credentials, consumer
-traffic, Remote UI traffic, or PPTForge R3 merge may depend on it until the
-acceptance gates in §6.3 pass.
+package/runtime target in this repository (`services/control-plane` plus
+`deploy/control-plane`); it is **not live**, and no production credentials,
+consumer traffic, Remote UI traffic, or PPTForge R3 merge may depend on it until
+the acceptance gates in §6.3 pass.
 
 This document is R3 truth material, not policy, a pin, or an ADR. `MUST`/`MUST
-NOT` statements are requirements on the future service repository and its
-operators. Current authority remains ADR 0040 / ADR 0037 / ADR 0038 until
-cutover (ADR 0042 §1). The current `services/control-plane` code is an
+NOT` statements are requirements on the future service package/runtime target
+and its operators. Current authority remains ADR 0040 / ADR 0037 / ADR 0038
+until cutover (ADR 0042 §1). The current `services/control-plane` code is an
 experimental, single-tenant skeleton and is **not** evidence that this contract
 is implemented.
 
@@ -20,7 +21,7 @@ production-ready as-is.
 
 | Current artifact | Boundary today | Target disposition |
 |---|---|---|
-| `services/control-plane/control_plane/app.py:73-124` | FastAPI factory exposes only `GET /healthz` and three unauthenticated webhook routes; optional FastAPI extra; one settings object | Replace with the authenticated, versioned API in §2 in the service repo; do not grow this factory into the multi-tenant service |
+| `services/control-plane/control_plane/app.py:73-124` | FastAPI factory exposes only `GET /healthz` and three unauthenticated webhook routes; optional FastAPI extra; one settings object | Replace with the authenticated, versioned API in §2 in the service package; do not grow this factory into the multi-tenant service |
 | `services/control-plane/control_plane/service.py:40-158` | `ControlPlaneService` verifies, calls an injected `gate`, and publishes exactly one status; it never merges or approves | Keep the "publish only" rule; **remove** trust in an injected `Decision`; publish only from verified gate-signed artifacts |
 | `services/control-plane/control_plane/credentials.py:221-317,320-487` | `GitHubAppCredentials` holds an App PEM and signs App JWTs in-process; `InstallationTokenProvider` mints/caches installation tokens | Move App-key signing to the HSM/KMS signer; the service receives only short-lived installation tokens, never a private key |
 | `services/control-plane/control_plane/tenants.py:238-352` | `TenantBinding` is exactly one tenant, provider, target, and optional operator; wildcard and multi-target bindings are rejected | Keep exact-match authorization as a primitive; replace the one-binding assumption with a tenant registry in the multi-tenant phase (§3.3) |
@@ -55,6 +56,12 @@ library; the dependency never points the other way.
 The service is an **optional publisher and UX surface**. A total service outage
 MUST NOT block offline gate use; it blocks only hosted publication/UX, which is
 fail-closed by design.
+
+One product image may contain both the `ch` CLI and the server, but they run as
+separate processes with separate entrypoints. Co-deployment does not merge
+trust boundaries: the gate process never imports the service, and neither
+process holds root, reviewer, model, or App private keys. The App key stays in
+HSM/KMS behind the signer/publisher (ADR 0044).
 
 ### 1.2 Publisher rule (normative)
 
@@ -464,26 +471,43 @@ tested for every endpoint; a leaked object id returns `404`.
 
 ## 5. Deployment and operations
 
-### 5.1 Separate repository
+### 5.1 One product repository, separate service package/runtime target
 
-The production service lives in a separate repository with its own release
-cadence, CI, deployment, SLO, and security review (ADR 0041 §3, ADR 0043 §1).
-It is not shipped in the `change-harness` wheel and is not in the admission
-import closure. The factory repository keeps at most the pure host-adapter
-library; auth, tenants, credentials, webhooks, persistence, Remote UI, and audit
-move to the service repo (ADR 0043 §10). The service pins a released,
-digest-verified `change-harness` verifier version for artifact verification; the
-factory never imports the service.
+`change-harness` is one product repository and one build. The core
+(`src/change_harness`), the service package (`services/control-plane`), and the
+deployment assets (`deploy/control-plane` Dockerfile; helm chart target) version
+and release together: one version, release, SBOM, image manifest, and chart
+(ADR 0041 §3, ADR 0043 §1). The service package tracks the core version; a
+change to the shared host/permit contract lands atomically with the core.
 
-The current 18-file skeleton is archived or deleted only after parity tests and
-a C0 pin move with a real root (ADR 0042 §5, ADR 0043 §1). Until then it remains
-experimental and inert.
+The service is not shipped in the core `change-harness` wheel and is not in the
+admission import closure. The core keeps at most the pure host-adapter library;
+auth, tenants, credentials, webhooks, persistence, Remote UI, and audit belong
+to the service package (ADR 0043 §10). The service may import the released
+hermetic verifier as a library; the core never imports the service. Server
+dependencies are an optional `server` extra, so a CLI-only install does not pay
+the service install/build cost. The product target is one `ch`/server image: it
+may include both the `ch` CLI and the server, but they run as separate
+processes with separate entrypoints and separate key access.
+
+The open-source base includes both core and service. Commercial/enterprise
+features are a private, license-gated overlay built in the same build system
+and shipped in the same version/release/SBOM/manifest/chart, not a mandatory
+second repository. The overlay must not alter the gate trust boundary, make the
+core import the service, or move root/reviewer/model/App private keys into the
+service (ADR 0043 §11).
+
+The current 18-file skeleton is upgraded in place behind parity tests, or its
+obsolete code is archived/deleted in a C0 pin move with a real root (ADR 0042
+§5, ADR 0043 §1). No extraction to a second service repository is planned; the
+service target stays here. Until the upgrade lands it remains experimental and
+inert.
 
 ### 5.2 Managed and self-hosted
 
 | Concern | Managed | Self-hosted |
 |---|---|---|
-| Operator | Project runs the service | Consumer/platform admin runs the same image/chart |
+| Operator | Project runs the service | Consumer/platform admin runs the same product image/chart |
 | GitHub identity | Project-owned Managed App, installed per consumer; app-global key in HSM/KMS | Consumer creates its own Apps via the manifest flow; own keys/custody |
 | GitLab | Private GitLab is self-hosted by the consumer | Consumer owns bot/token, secret manager, webhook secrets, rotation |
 | Root | Consumer local/offline root; service reads public docs only | Same; service never holds root |
@@ -508,9 +532,11 @@ Ingress/WAF (TLS, rate limit, body limit)
   -> observability (logs/metrics/traces/audit export; no payload secrets)
 ```
 
-The signer/publisher is a separate trust boundary even when co-deployed. The
-service has no route that returns an App private key or mints a check-run from
-an internal `Decision`.
+This deployment is built from the one product image/chart; the `ch` CLI may be
+present in the same image but runs as a separate process. The signer/publisher
+is a separate trust boundary even when co-deployed. The service has no route
+that returns an App private key or mints a check-run from an internal
+`Decision`.
 
 ### 5.4 HA, fail-closed behavior, and observability
 
@@ -570,7 +596,7 @@ The service security review MUST cover, with evidence:
 - [ ] Trust boundary: gate hermetic; no service import in the gate closure; the
       service publishes only from verified signed artifacts.
 - [ ] App split: adjudicator and merger have separate IDs, keys, and permissions;
-      no key in service/UI/factory repo; HSM/KMS custody, rotation, revocation,
+      no key in service/UI/product repo; HSM/KMS custody, rotation, revocation,
       and incident response documented.
 - [ ] Publisher: exact repo/base/head/tree/policy binding; current-head re-read;
       expired/revoked/replayed artifact refusal; no injected `Decision` path.
@@ -586,8 +612,9 @@ The service security review MUST cover, with evidence:
       cross-tenant 404s, no shared operator session.
 - [ ] Data: no raw PR bodies/source/secrets; evidence retention policy floor;
       tenant isolation; export/deletion/backups; audit chain.
-- [ ] Deployment: separate repo, managed/self-hosted split, DB/object store,
-      HA, fail-closed matrix, observability, DR/rollback.
+- [ ] Deployment: separate package/runtime target in the one product repo and
+      release (one version/release/SBOM/manifest/chart), managed/self-hosted split,
+      DB/object store, HA, fail-closed matrix, observability, DR/rollback.
 - [ ] Supply chain: pinned deps, SBOM, signed image/provenance, staging/canary.
 - [ ] Docs truth: status remains Target until all gates have evidence; no
       present-tense "live" claim.
@@ -601,8 +628,8 @@ The service security review MUST cover, with evidence:
 | G3 | Reviewers are user-owned; no managed pool, reviewer keys, or model tokens in service | Key inventory; isolation test |
 | G4 | Managed App split with HSM/KMS custody, rotation/revocation, break-glass rehearsed | Custody review; rotation drill |
 | G5 | Publisher rejects forged/injected Decision, wrong binding, expired/revoked/replayed artifact, signer failure | Negative/contract test suite |
-| G6 | Gate import closure proves no service/FastAPI/forge SDK dependency; service not in wheel | Import-boundary CI in both repos |
-| G7 | Separate service repo accepted with release/CI/security review; skeleton parity and C0 pin extraction done with real root | Repository review; parity report; pin move |
+| G6 | Gate import closure proves no service/FastAPI/forge SDK dependency; service not in wheel | Import-boundary CI in the one product build |
+| G7 | Service package/runtime target accepted in the one product release with CI/security review; skeleton parity and C0 pin move/replacement done with real root | Release review; parity report; pin move |
 | G8 | Tenant isolation, OAuth/CSRF/CSP, webhook replay/idempotency tests pass | Test report; pen-test findings closed |
 | G9 | Data retention/export/deletion and no-raw-body/no-secret controls verified | Audit/log/object-store inspection |
 | G10 | HA, fail-closed matrix, observability, backup/restore, rollback rehearsed | Drill records and runbooks |
@@ -644,10 +671,12 @@ Nothing in this document authorizes a shadow/advisory product phase (ADR 0041
 - **Managed App** — project-owned registration installed per consumer,
   app-global key in HSM/KMS, adjudicator/merger split (ADR 0044). Secret
   scanning/rotation/revocation and incident response must be reviewed.
-- **C0/pins** — extracting/archiving the 18-file skeleton is a pin-coupled C0
+- **C0/pins** — archiving or replacing the 18-file skeleton is a pin-coupled C0
   change; it requires the root-backed path and must not silently extend the
   no-root exception (ADR 0042 §5).
-- **Separate service repository** — own release cadence, deployment, SLO,
+- **Service package/runtime target** — `services/control-plane` plus
+  `deploy/control-plane` in the same product repository; one
+  version/release/SBOM/manifest/chart with the core; own deployment, SLO,
   security review, and tests (ADR 0038/0041/0043).
 - **Host capabilities** — GitHub auto-merge/merge queue, GitLab MWPS/merge
   train, Gerrit submit; no live private GitLab or merge-queue round trip has

@@ -7,8 +7,9 @@ PIP ?= $(PYTHON) -m pip
 INSTALL_ARGS ?=
 RUFF ?= ruff
 MYPY ?= mypy
+CONTROL_PLANE_IMAGE ?= change-harness-control-plane:0.1.0.dev0
 
-.PHONY: help install test runtime validate check lint type upstream-check promotion-check
+.PHONY: help install test runtime validate check lint type upstream-check promotion-check control-plane-image
 
 help:
 	@echo "install  - editable install with the test extra (PyNaCl) into the current Python 3.12+ environment"
@@ -56,3 +57,6 @@ promotion-check:
 	$(PYTHON) tools/check_docs_integrity.py --root .
 	$(PYTHON) tools/check_encoding.py --root .
 	$(PYTHON) scripts/check_plan.py
+
+control-plane-image:
+	docker build -f deploy/control-plane/Dockerfile -t "$(CONTROL_PLANE_IMAGE)" .
