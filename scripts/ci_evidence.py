@@ -21,6 +21,7 @@ from change_harness.verify import digest
 # apart once already (the skipped-ids loss, night board round 18), so this one
 # imports the trusted module instead of restating it.
 import deps_scripts
+from subject_evidence import build_patch
 from trusted_evidence import parse_tests
 
 # One spelling for the reason this bundle is refused. It mirrors the message
@@ -144,7 +145,10 @@ def main() -> int:
     except UnicodeDecodeError as exc:
         raise SystemExit(f"non-UTF-8 path: {exc}") from exc
     tree_sha = git(args.repo, "rev-parse", f"{head}^{{tree}}").decode().strip()
-    patch = git(args.repo, "diff", base, head)
+    # Reuse the subject patch builder: a second ``git diff`` here previously
+    # omitted --binary, so binary files produced a mismatched patch_digest and
+    # failed closed. One builder keeps the two measurements identical.
+    patch = build_patch(args.repo, base, head)
     policy = load_policy(args.policy)
     try:
         decision = classify(paths, policy)

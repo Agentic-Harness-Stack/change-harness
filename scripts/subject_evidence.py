@@ -131,7 +131,13 @@ def _name_status(repo: Path, base: str, head: str) -> bytes:
     )
 
 
-def _patch(repo: Path, base: str, head: str) -> bytes:
+def build_patch(repo: Path, base: str, head: str) -> bytes:
+    """Return the deterministic binary patch for ``base..head``.
+
+    This is the single source of the patch bytes shared by subject evidence
+    and the raw CI evidence, so the two measurements cannot drift to a
+    different ``git diff`` invocation.
+    """
     return _git(repo, "diff", "--binary", "--no-ext-diff", base, head)
 
 
@@ -198,7 +204,7 @@ def build_subject_evidence(
     tree_sha = resolve_tree(repo_path, head_sha)
     files = parse_name_status(_name_status(repo_path, base_sha, head_sha))
     patch_digest = "sha256:" + hashlib.sha256(
-        _patch(repo_path, base_sha, head_sha)
+        build_patch(repo_path, base_sha, head_sha)
     ).hexdigest()
     return {
         "schema": SCHEMA,
