@@ -146,7 +146,9 @@ class GateImportClosureTests(unittest.TestCase):
     def test_product_cli_is_outside_the_admission_closure_and_unpinned(self) -> None:
         gate = _gate_module()
         pins = set(gate.GATE_SCRIPT_FILES)
-        closure = {str(path.relative_to(REPO)) for path in _closure()}
+        # The literals below are posix-relative; str(Path.relative_to()) yields
+        # host separators, so normalise to keep this check platform-neutral.
+        closure = {path.relative_to(REPO).as_posix() for path in _closure()}
         for path in PRODUCT_CLI:
             self.assertNotIn(path, closure)
             self.assertNotIn(path, pins)
@@ -166,7 +168,7 @@ class GateImportClosureTests(unittest.TestCase):
 
     def test_unpinned_dev_utilities_are_outside_the_closure(self) -> None:
         gate = _gate_module()
-        closure = {str(path.relative_to(REPO)) for path in _closure()}
+        closure = {path.relative_to(REPO).as_posix() for path in _closure()}
         for path in gate.GATE_UNPINNED_DEV:
             self.assertNotIn(path, closure)
 
