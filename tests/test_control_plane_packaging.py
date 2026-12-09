@@ -19,6 +19,8 @@ DEPLOY_INDEX = REPO / "deploy" / "README.md"
 DEPLOY_README = REPO / "deploy" / "control-plane" / "README.md"
 INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
 OPERATIONS_INDEX = REPO / "docs" / "operations" / "README.md"
+SERVICE_PYPROJECT = REPO / "services" / "control-plane" / "pyproject.toml"
+SERVICE_DOCKERFILE = REPO / "services" / "control-plane" / "Dockerfile"
 SERVICES_README = REPO / "services" / "control-plane" / "README.md"
 MAKEFILE = REPO / "Makefile"
 
@@ -77,34 +79,46 @@ class DockerfileTests(unittest.TestCase):
         for directory in ("policies", "profiles", "spec", "scripts", "root"):
             self.assertIn(f"COPY {directory} ./{directory}", self.text)
 
-    def test_installs_core_and_server_extra_in_one_venv(self) -> None:
+    def test_installs_core_and_service_in_one_venv(self) -> None:
         self.assertIn("python -m venv /opt/venv", self.text)
         self.assertIn(
             'PATH="/opt/venv/bin:${PATH}"',
             self.text,
         )
         self.assertIn(
-            '/opt/venv/bin/python -m pip install --no-cache-dir ".[server]"',
+            "/opt/venv/bin/python -m pip install --no-cache-dir .",
             self.text,
         )
-        self.assertNotIn('"./services/control-plane[server]"', self.text)
+        self.assertIn(
+            '/opt/venv/bin/python -m pip install --no-cache-dir "./services/control-plane[server]"',
+            self.text,
+        )
+        self.assertNotIn('".[server]"', self.text)
         # The install must use the venv interpreter, not the system pip.
         self.assertNotIn("\npip install", self.text)
         self.assertNotIn(" && pip install", self.text)
 
-    def test_root_metadata_declares_the_server_extra_and_package(self) -> None:
+    def test_root_metadata_is_cli_only_and_service_owns_the_extra(self) -> None:
         root = tomllib.loads(read(REPO / "pyproject.toml"))
-        self.assertIn("server", root["project"]["optional-dependencies"])
+        self.assertNotIn("server", root["project"]["optional-dependencies"])
         find = root["tool"]["setuptools"]["packages"]["find"]
-        self.assertIn("control_plane*", find["include"])
-        self.assertIn("services/control-plane", find["where"])
+        self.assertEqual(find["where"], ["src"])
+        self.assertEqual(find["include"], ["change_harness*"])
+
+        service = tomllib.loads(read(SERVICE_PYPROJECT))
+        self.assertIn("server", service["project"]["optional-dependencies"])
+        service_find = service["tool"]["setuptools"]["packages"]["find"]
+        self.assertIn("control_plane*", service_find["include"])
+
+    def test_service_has_no_second_image(self) -> None:
+        self.assertFalse(SERVICE_DOCKERFILE.exists())
 
     def test_one_image_stage_and_one_shared_version(self) -> None:
         from_lines = [line for line in self.lines if line.upper().startswith("FROM ")]
         self.assertEqual(len(from_lines), 1, from_lines)
 
         root = tomllib.loads(read(REPO / "pyproject.toml"))
-        service = tomllib.loads(read(REPO / "services" / "control-plane" / "pyproject.toml"))
+        service = tomllib.loads(read(SERVICE_PYPROJECT))
         self.assertEqual(root["project"]["version"], service["project"]["version"])
         version = root["project"]["version"]
         self.assertIn(f'org.opencontainers.image.version="{version}"', self.text)

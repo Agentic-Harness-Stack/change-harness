@@ -32,17 +32,9 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-# The optional control-plane/Remote UI runtime. The service package lives in
-# services/control-plane in this repository; this extra makes
-# `pip install "change-harness[server]"` the one-tool install path.
-server = [
-  "fastapi>=0.110",
-  "uvicorn>=0.29",
-  "httpx>=0.27",
-  "githubkit>=0.11",
-  "python-gitlab>=4.4",
-  "PyJWT[crypto]>=2.8",
-]
+# The control-plane service is the separate `change-harness-control-plane`
+# distribution in services/control-plane. Install its `server` extra there;
+# the core wheel stays CLI-only and does not import the service package.
 # PyNaCl is imported only by the optional GitHub environment bootstrap uploader.
 bootstrap = ["PyNaCl>=1.5"]
 # Everything the full test suite needs beyond the standard library, so that
@@ -76,8 +68,8 @@ Issues = "https://github.com/Agentic-Harness-Stack/change-harness/issues"
 Changelog = "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
-where = ["src", "services/control-plane"]
-include = ["change_harness*", "control_plane*"]
+where = ["src"]
+include = ["change_harness*"]
 
 [tool.setuptools.package-data]
 change_harness = ["py.typed", "ui/assets/*"]

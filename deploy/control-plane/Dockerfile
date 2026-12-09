@@ -9,10 +9,11 @@
 #   docker build -f deploy/control-plane/Dockerfile \
 #     -t change-harness-control-plane:0.1.0.dev0 .
 #
-# The image installs the root package with the `server` extra into a single
-# virtual environment. The server package is included from services/control-plane
-# by the root package discovery. The default command starts `ch server` on
-# 0.0.0.0:8765; CLI commands remain available by overriding the command.
+# The image installs the core `change-harness` wheel and the separate
+# `change-harness-control-plane` distribution (with its `server` extra) into
+# one virtual environment. The core wheel does not contain `control_plane`.
+# The default command starts `ch server` on 0.0.0.0:8765; CLI commands remain
+# available by overriding the command.
 # No key material or secret is copied into the image; mount credentials at
 # run time instead.
 
@@ -56,7 +57,8 @@ COPY root ./root
 # the optional server dependencies. This is the one-tool/one-artifact path.
 RUN python -m venv /opt/venv \
     && /opt/venv/bin/python -m pip install --no-cache-dir --upgrade pip \
-    && /opt/venv/bin/python -m pip install --no-cache-dir ".[server]"
+    && /opt/venv/bin/python -m pip install --no-cache-dir . \
+    && /opt/venv/bin/python -m pip install --no-cache-dir "./services/control-plane[server]"
 
 # Documentation is bundled read-only. It is a separate layer from the installed
 # packages and stays owned by root so the runtime user cannot rewrite it.

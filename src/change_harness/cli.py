@@ -545,9 +545,7 @@ def _server_unavailable() -> int:
     """Report an absent optional server dependency without leaking paths."""
     print(
         "ch server: error: the control-plane server is not available; install "
-        'it with `pip install "change-harness[server]"` or install the '
-        '`change-harness-control-plane` service package with its `[server]` '
-        "extra",
+        'it with `pip install "change-harness-control-plane[server]"`',
         file=sys.stderr,
     )
     return 2

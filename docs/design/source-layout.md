@@ -147,9 +147,10 @@ package tree. It is the prerequisite for any candidate move.
 - Add a hosted wheel smoke: build, clean venv install, run outside the checkout
   with no `PYTHONPATH`: `ch --version`, `ch onboard --apply`, policy/schema
   data, and flat script lookup.
-- Add a hosted control-plane job (`pip install -e services/control-plane[server]`
-  + tests + Docker/import) before moving service tests. Until it exists, the
-  eight `test_control_plane_*` tests stay in `tests/`.
+- Add a hosted control-plane job (`pip install -e . -e
+  services/control-plane[server]` + tests + Docker/import) before moving service
+  tests. Until it exists, the eight `test_control_plane_*` tests stay in
+  `tests/`.
 - Add a discovered-test-count assertion and a skip ceiling; the current count
   is 238, with 8 service tests included. Do not make a dynamically rebuilt
   manifest the oracle.

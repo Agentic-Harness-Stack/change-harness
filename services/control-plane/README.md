@@ -46,17 +46,20 @@ no network calls. `create_app` keeps pure dispatch unless a service is installed
 From the repository root:
 
 ```sh
-PYTHONPATH=src .venv/bin/python -m unittest \
+PYTHONPATH=src:services/control-plane .venv/bin/python -m unittest \
   tests.test_host_contract tests.test_control_plane_hosts \
   tests.test_control_plane_clients tests.test_control_plane_app \
   tests.test_control_plane_credentials tests.test_control_plane_service -q
 ```
 
-The package installs as `change-harness-control-plane` and depends on
-`change-harness`. Server and SDK packages are optional extras:
+The service is the separate `change-harness-control-plane` distribution and
+depends on `change-harness`; the core wheel does not contain `control_plane`.
+Install both packages from the repository root, or both from an index:
 
 ```sh
-pip install -e "services/control-plane[server]"
+python -m pip install -e . -e "services/control-plane[server]"
+# released packages:
+python -m pip install change-harness "change-harness-control-plane[server]"
 ```
 
 `fastapi`, `uvicorn`, `httpx`, `githubkit`, `python-gitlab`, and
@@ -145,17 +148,12 @@ no success claim. The service has no merge, approval, queue, or repository
 settings method. `create_app(settings, service=service)` installs it; without
 `service` the routes keep the pure dispatch behavior.
 
-## Build the foundation image
+## Build the image
 
-The Dockerfile expects a repository-root build context so it can include the
-local `change_harness` contract without fetching an unpublished package:
-
-```sh
-docker build -f services/control-plane/Dockerfile \
-  -t change-harness-control-plane .
-```
-
-A service-only build context is not supported.
+The one-product image is built from `deploy/control-plane/Dockerfile` at the
+repository root; it installs the core wheel and this distribution together. A
+service-only build context is not supported. See
+[deploy/control-plane/README.md](../../deploy/control-plane/README.md).
 
 ## Security model
 

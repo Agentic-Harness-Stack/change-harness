@@ -149,7 +149,7 @@ class ServerCheckTests(unittest.TestCase):
 
         self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
-        self.assertIn("change-harness[server]", stderr)
+        self.assertIn("change-harness-control-plane[server]", stderr)
 
 
 class ServerDependencyTests(unittest.TestCase):
@@ -160,8 +160,7 @@ class ServerDependencyTests(unittest.TestCase):
             code, stdout, stderr = invoke(["server"])
         self.assertEqual(code, 2)
         self.assertEqual(stdout, "")
-        self.assertIn("change-harness[server]", stderr)
-        self.assertIn("change-harness-control-plane", stderr)
+        self.assertIn('pip install "change-harness-control-plane[server]"', stderr)
         self.assertNotIn(str(REPO), stderr)
         self.assertNotIn(SECRET, stderr)
 
@@ -172,7 +171,7 @@ class ServerDependencyTests(unittest.TestCase):
         ):
             code, _stdout, stderr = invoke(["server"])
         self.assertEqual(code, 2)
-        self.assertIn("change-harness[server]", stderr)
+        self.assertIn("change-harness-control-plane[server]", stderr)
 
     def test_missing_fastapi_exits_2_with_install_hint(self) -> None:
         module = fake_app_module(lambda: object(), fastapi_available=False)
@@ -181,7 +180,7 @@ class ServerDependencyTests(unittest.TestCase):
         ):
             code, _stdout, stderr = invoke(["server"])
         self.assertEqual(code, 2)
-        self.assertIn("change-harness[server]", stderr)
+        self.assertIn("change-harness-control-plane[server]", stderr)
 
     def test_factory_import_error_exits_2_with_install_hint(self) -> None:
         def fail() -> object:
@@ -197,7 +196,7 @@ class ServerDependencyTests(unittest.TestCase):
         ):
             code, _stdout, stderr = invoke(["server"])
         self.assertEqual(code, 2)
-        self.assertIn("change-harness[server]", stderr)
+        self.assertIn("change-harness-control-plane[server]", stderr)
         self.assertNotIn(SECRET, stderr)
         self.assertNotIn(PRIVATE_PATH, stderr)
 
@@ -213,7 +212,7 @@ class ServerDependencyTests(unittest.TestCase):
         ):
             code, _stdout, stderr = invoke(["server"])
         self.assertEqual(code, 2)
-        self.assertIn("change-harness[server]", stderr)
+        self.assertIn("change-harness-control-plane[server]", stderr)
 
 
 class ServerRunTests(unittest.TestCase):

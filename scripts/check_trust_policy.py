@@ -125,7 +125,6 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/control_plane/app.py",
     "services/control-plane/pyproject.toml",
     "services/control-plane/README.md",
-    "services/control-plane/Dockerfile",
     "adapters/github/README.md",
     "services/control-plane/control_plane/hosts/webhook.py",
     "services/control-plane/control_plane/hosts/gitlab.py",

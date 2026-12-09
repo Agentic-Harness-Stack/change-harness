@@ -1,9 +1,11 @@
 # Core CLI + control plane image
 
 `deploy/control-plane/Dockerfile` builds one image that contains the Change
-Harness core CLI (`ch`) and the optional `control_plane` service. The root
-package includes the service package and its `server` extra, so one install
-carries one version, one manifest, and a single package set.
+Harness core CLI (`ch`) and the optional `control_plane` service. The core wheel
+stays CLI-only; the image installs the separate
+`change-harness-control-plane` distribution (with its `server` extra) into the
+same virtual environment. Both packages share one product version and one
+image manifest.
 
 This is a packaging target only. It does not grant the control plane authority.
 The image starts `ch server` on `0.0.0.0:8765` by default; run `ch <command>`
