@@ -84,8 +84,10 @@
       "implementation": "partial",
       "note": "Amended by ADR 0040: reference repo has no active root; consumer deployments own root; ADR 0035 rejected as written.",
       "amended_by": [
-        "0041"
-      ]
+        "0041",
+        "0044"
+      ],
+      "scope": "current"
     },
     {
       "file": "0008-gh-aw-agent-execution-adoption.md",
@@ -325,7 +327,11 @@
       "title": "No-root bootstrap for the reference repository",
       "status": "Accepted",
       "implementation": "shipped",
-      "note": "Accepted time-boxed exception per ADR 0040; #672 remains open."
+      "note": "Accepted time-boxed exception per ADR 0040; #672 remains open.",
+      "scope": "transitional",
+      "amended_by": [
+        "0042"
+      ]
     },
     {
       "file": "0038-control-plane-boundary.md",
@@ -335,8 +341,10 @@
       "implementation": "partial",
       "note": "Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending.",
       "amended_by": [
-        "0041"
-      ]
+        "0041",
+        "0043"
+      ],
+      "scope": "current"
     },
     {
       "file": "0039-source-and-test-layout.md",
@@ -354,7 +362,8 @@
       "implementation": "partial",
       "note": "Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; implementation pending #672/Slice 0.",
       "amended_by": [
-        "0041"
+        "0041",
+        "0042"
       ],
       "amends": [
         "0001",
@@ -380,7 +389,8 @@
         "0035",
         "0036",
         "0037"
-      ]
+      ],
+      "scope": "current"
     },
     {
       "file": "0041-final-state-managed-control-plane.md",
@@ -393,7 +403,60 @@
         "0007",
         "0038",
         "0040"
+      ],
+      "scope": "target",
+      "amended_by": [
+        "0042",
+        "0043",
+        "0044"
+      ]
+    },
+    {
+      "file": "0042-final-state-authority-and-rollout.md",
+      "id": "0042",
+      "title": "Final-state authority, target/current reconciliation, and rollout",
+      "status": "Accepted",
+      "implementation": "none",
+      "note": "Target authority: final-state target vs current v0.1; offline root; first live PPTForge R0 under final policy, then R1/R2/R3; no first live R3; root/pin gates.",
+      "scope": "target",
+      "amends": [
+        "0041",
+        "0040",
+        "0038",
+        "0037"
+      ]
+    },
+    {
+      "file": "0043-hosted-service-contract-and-security.md",
+      "id": "0043",
+      "title": "Hosted control-plane service contract, tenancy, Remote UI, and private GitLab",
+      "status": "Accepted",
+      "implementation": "none",
+      "note": "Target separate hosted service: multi-tenant contract, OAuth/session/CSRF/RBAC, Remote UI reader/drafter, publisher permit verification, private GitLab custody, persistence/HA/security review.",
+      "scope": "target",
+      "amends": [
+        "0038",
+        "0041"
+      ]
+    },
+    {
+      "file": "0044-managed-app-key-custody-and-merge-authority.md",
+      "id": "0044",
+      "title": "Managed App key custody and merge authority",
+      "status": "Accepted",
+      "implementation": "none",
+      "note": "Target Managed App: app-global private key in HSM/KMS signer, installation tokens per installation, adjudicator/merger split, publisher/merger permit verification; no service-held keys.",
+      "scope": "target",
+      "amends": [
+        "0007",
+        "0041"
       ]
     }
+  ],
+  "scope_values": [
+    "current",
+    "transitional",
+    "target",
+    "historical"
   ]
 }

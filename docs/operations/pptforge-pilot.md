@@ -1,12 +1,12 @@
 # PPTForge pilot activation
 
 Status: **not live**. This page is the activation checklist for the PPTForge
-pilot. Final target: the first live pull request runs the final policy at **R3**
-in enforce mode; R0/R1/R2 are risk classes, not rollout stages, and there is no
-trial rollout. Rehearsal happens only in disposable/sandbox repositories. The
-base-ref reusable workflow and the PPTForge caller are still templates; nothing
-here runs until a maintainer performs the reviewed changes below. No check is
-required, no auto-merge is configured, and no R3 claim is made by this document.
+pilot. Final target: the first live PPTForge PR runs the final policy at **R0**,
+then R1/R2/R3 canaries; no first live R3 without explicit risk acceptance
+(ADR 0042). The base-ref reusable workflow and the PPTForge caller are still
+templates; nothing here runs until a maintainer performs the reviewed changes
+below. No check is required, no auto-merge is configured, and no R3 claim is
+made by this document.
 
 Scope: the GitHub path for PPTForge, with the repository's existing
 `quality (3.11/3.12/3.13)` matrix preserved, the trusted `base-ref` provider
@@ -63,10 +63,10 @@ R3 enforce policy, the base-ref provider, the preserved quality matrix,
 `render-preview` as advisory, and `hidden_suite: disabled`. The profile is a
 `change-harness/verification-profile/v0.1` document with
 `autonomy_ceiling: R3`, and the provider is a
-`change-harness/verification-provider/v0.1` document. The superseded first R0
-canary is not a rollout gate: R0 is a risk class, not a stage. Do not copy these
-inputs while lowering `mode` or `autonomy`; that would be a different,
-unsupported policy.
+`change-harness/verification-provider/v0.1` document. The final policy applies
+immediately, but the first live PR is R0; R0/R1/R2/R3 are risk classes, not
+rollout stages. Do not copy these inputs while lowering `mode` or `autonomy`;
+that would be a different, unsupported policy.
 
 ## Activation checklist
 
@@ -144,14 +144,13 @@ Configure the ruleset to require exactly the checks the repository produces:
       a manual merge click.
 - [ ] C0 root approval remains a separate root decision. It never auto-merges and
       is never satisfied by a reviewer quorum or a passing verdict.
-- [ ] Do not use the superseded first R0 canary to defer R3 enforcement. The
-      first live pull request is already R3, and no trial phase is inserted
-      while auto-merge is being enabled.
+- [ ] The first live pull request is R0 under the final policy; it is not an
+      advisory or trial phase. Do not defer required checks. R1/R2 canaries
+      follow, and a first live R3 requires explicit recorded risk acceptance.
 
-## First live PR (R3)
+## First live PR (R0)
 
-Open the first live pull request on an R3 path (release, deploy, infrastructure,
-or another high-risk path) and verify the whole path:
+Open the first live pull request on an R0 docs path and verify the whole path:
 
 1. The `quality` matrix, the observed `base-ref` check, and
    `change-harness/verdict` appear.
@@ -172,9 +171,10 @@ pilot as active and do not fall back to an advisory path.
 ## Risk classes R0-R3, C1, and C0
 
 R0/R1/R2/R3 are risk classes applied to every live pull request; they are not
-rollout stages. The first live pull request is R3. Use disposable/sandbox
-repositories for rehearsal; do not insert a trial or advisory period in
-PPTForge.
+rollout stages. The first live pull request is R0 under the final policy; R1/R2
+canaries follow, and R3 requires explicit recorded risk acceptance. Use
+disposable/sandbox repositories for rehearsal; do not insert a trial or
+advisory period in PPTForge.
 
 - **R0** is a docs-only change. It still runs through the required checks and
   the verdict when it is live.
@@ -292,8 +292,8 @@ This page documents the plan only. Still required before any live claim:
   place;
 - no required check, C0 root approval path, auto-merge, merge queue, or ruleset
   change has been made;
-- no live pull request has run through this path, including the first live R3
-  pull request;
+- no live pull request has run through this path, including the first live R0
+  PR and the later R1/R2/R3 canaries;
 - break-glass ownership and the rollback steps have not been rehearsed.
 
 Until those steps are complete and evidenced, the pilot is **not live**.

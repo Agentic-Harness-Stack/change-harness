@@ -34,6 +34,11 @@ class AdrIndexTests(unittest.TestCase):
             self.assertIn(entry["status"], statuses, entry["file"])
             self.assertIn(entry["implementation"], implementations, entry["file"])
 
+    def test_scope_values(self) -> None:
+        scopes = set(self.data.get("scope_values", []))
+        for entry in self.entries:
+            self.assertIn(entry.get("scope", "current"), scopes, entry["file"])
+
     def test_relations_resolve_to_known_adrs(self) -> None:
         for entry in self.entries:
             for field in ("amends", "amended_by", "supersedes", "superseded_by"):

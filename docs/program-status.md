@@ -1,5 +1,8 @@
 # Program Status
 
+> Final-state target: ADR 0041-0044. Current implementation remains the v0.1
+> R0-only preview; percentages are not a live-enforcement claim.
+
 Last updated against `d2e2785` with `2944` tests.
 
 ## North star

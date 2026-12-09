@@ -145,8 +145,9 @@ ch observe --repo .          # export the repository's decision trail
 
 ## Status
 
-GitHub.com only in v0.1. R0 auto-merge and the C0 root-approval path are verified
-on real repositories. R1–R3 auto-merge requires a reviewer quorum and is not yet
+GitHub.com only in the current v0.1 preview. R0 auto-merge is verified; the C0
+root-approval path is implemented but unexercised in this reference repository
+(ADR 0037/0042). R1–R3 auto-merge requires a reviewer quorum and is not yet
 enabled. Use it only on repositories you can restore from scratch, and protect
 the root recovery phrase — key loss may be unrecoverable.
 

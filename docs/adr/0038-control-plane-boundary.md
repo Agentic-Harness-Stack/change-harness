@@ -1,8 +1,9 @@
 # ADR 0038: The control plane is an optional service boundary, not a gate dependency
 
 - Status: Experimental (owner direction), 2026-12-09; code exists but is not shipped; corrected to the actual 18-file/auth/tenant scope.
-- Amended by ADR 0041 for the final-state hosted service target; this v0.1
-  experimental/quarantine classification remains until that ADR's gates pass.
+- Amended by ADR 0041 and ADR 0043 for the final-state hosted service target;
+  this v0.1 experimental/quarantine classification remains current until the
+  separate service repo and its security review exist.
 - Related: ADR 0001 (target layout), ADR 0036 (minimal C0), ADR 0037
   (no-root reference bootstrap), `docs/design/directory-structure.md`,
   `docs/design/host-adapters.md`, #672.
