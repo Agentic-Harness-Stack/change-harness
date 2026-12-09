@@ -5,9 +5,9 @@ Harness core CLI (`ch`) and the optional `control_plane` service. The root
 package includes the service package and its `server` extra, so one install
 carries one version, one manifest, and a single package set.
 
-This is a packaging target only. It does not grant the control plane authority
-or start the server by default. The CLI remains usable without the server; the
-server is opt-in at runtime via `ch server` or uvicorn.
+This is a packaging target only. It does not grant the control plane authority.
+The image starts `ch server` on `0.0.0.0:8765` by default; run `ch <command>`
+to use the CLI instead.
 
 ## Build
 
@@ -38,7 +38,8 @@ dependency from local source.
 
 ## Run the CLI
 
-The default command is `ch --version`; no server is started unless asked:
+The image's default command is the control plane. Run a CLI command by
+overriding it:
 
 ```bash
 docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
@@ -47,18 +48,17 @@ docker run --rm change-harness-control-plane:0.1.0.dev0 ch version
 
 ## Run the server
 
-`uvicorn` is installed by the `server` extra and is on the image `PATH`. The
+The image starts `ch server --host 0.0.0.0` (port `8765`) by default. The
 service requires its bindings from the environment and fails closed when they
 are missing. A GitHub-only deployment needs only the GitHub secret and expected
 repository; `CHANGE_HARNESS_PROVIDERS=github` makes that selection explicit:
 
 ```bash
-docker run --rm -p 8000:8000 \
+docker run --rm -p 8765:8765 \
   -e CHANGE_HARNESS_PROVIDERS=github \
   -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
   -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
-  change-harness-control-plane:0.1.0.dev0 \
-  uvicorn control_plane.app:create_app --factory --host 0.0.0.0 --port 8000
+  change-harness-control-plane:0.1.0.dev0
 ```
 
 Without `CHANGE_HARNESS_PROVIDERS`, GitHub and GitLab are enabled from their
@@ -67,8 +67,7 @@ explicitly in the provider list.
 
 Pass secret values by reference (environment file, secret manager, or mounted
 file) rather than baking them into a derived image. The `HEALTHCHECK` probes
-`http://127.0.0.1:8000/healthz`; it is only meaningful when the server is the
-container's long-running process.
+`http://127.0.0.1:8765/healthz`.
 
 ## Image guarantees
 

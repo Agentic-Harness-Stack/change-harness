@@ -143,11 +143,12 @@ class DockerfileTests(unittest.TestCase):
 
     def test_healthcheck_and_read_only_docs(self) -> None:
         self.assertIn("HEALTHCHECK", self.text)
-        self.assertIn("/healthz", self.text)
+        self.assertIn("http://127.0.0.1:8765/healthz", self.text)
+        self.assertIn("EXPOSE 8765", self.text)
         self.assertIn("COPY docs ./docs", self.text)
         self.assertIn("chown -R root:root /opt/change-harness/docs", self.text)
         self.assertIn("chmod -R a-w /opt/change-harness/docs", self.text)
-        self.assertIn('CMD ["ch", "--version"]', self.text)
+        self.assertIn('CMD ["ch", "server", "--host", "0.0.0.0"]', self.text)
 
 
 class MakefileTests(unittest.TestCase):
@@ -197,13 +198,15 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn(link, text)
         self.assertTrue((INSTALL_DOC.parent / link).resolve().is_file())
         self.assertIn("make control-plane-image", text)
-        self.assertIn("control_plane.app:create_app", text)
+        self.assertIn("ch server", text)
+        self.assertIn("8765", text)
 
     def test_deploy_readme_documents_build_runtime_and_remaining_work(self) -> None:
         text = read(DEPLOY_README)
         self.assertIn("docker build -f deploy/control-plane/Dockerfile", text)
         self.assertIn("make control-plane-image", text)
-        self.assertIn("control_plane.app:create_app", text)
+        self.assertIn("ch server", text)
+        self.assertIn("8765", text)
         self.assertIn("10001", text)
         self.assertIn("HEALTHCHECK", text)
         self.assertIn("read-only", text.lower())

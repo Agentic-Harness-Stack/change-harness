@@ -299,15 +299,16 @@ docker build -f deploy/control-plane/Dockerfile \
 ```
 
 Override the tag with `make control-plane-image CONTROL_PLANE_IMAGE=<tag>`.
-The default command is `ch --version`; the server does not start unless asked:
+The image starts `ch server` on `0.0.0.0:8765` by default; run a CLI command by
+overriding the command:
 
 ```bash
 docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
-docker run --rm -p 8000:8000 \
+docker run --rm -p 8765:8765 \
+  -e CHANGE_HARNESS_PROVIDERS=github \
   -e CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET \
   -e CHANGE_HARNESS_EXPECTED_REPO=owner/repo \
-  change-harness-control-plane:0.1.0.dev0 \
-  uvicorn control_plane.app:create_app --factory --host 0.0.0.0 --port 8000
+  change-harness-control-plane:0.1.0.dev0
 ```
 
 The image runs as non-root UID 10001, copies no secret or private key, and keeps
@@ -329,7 +330,7 @@ python -m pip install "change-harness[server]"
 python -m pip install -e ".[server]"
 
 ch server                        # http://127.0.0.1:8765
-ch server --host 0.0.0.0 --port 8000
+ch server --host 0.0.0.0         # same port, non-loopback
 ch server --reload               # development only
 ```
 
