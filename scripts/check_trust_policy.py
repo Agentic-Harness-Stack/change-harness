@@ -41,6 +41,7 @@ GATE_SCRIPT_FILES = (
     # (C0) instead of silently altering the judge.
     "src/change_harness/__init__.py",
     "src/change_harness/admission_cli.py",
+    "src/change_harness/canonical.py",
     "src/change_harness/report.py",
     "src/change_harness/verification_report.py",
     # ADR 0028: decides whether a root may be installed without a root's

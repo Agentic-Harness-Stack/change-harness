@@ -27,7 +27,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .verify import digest
+from .canonical import digest
 
 RISK_ORDER = ("r3", "r2", "r1", "r0")
 RISK_LABELS = {"r3": "R3", "r2": "R2", "r1": "R1", "r0": "R0"}

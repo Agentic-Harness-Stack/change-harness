@@ -33,7 +33,7 @@ from typing import Any
 
 from . import root_sign
 from .policy import PolicyError, load_policy
-from .verify import digest
+from .canonical import digest
 
 SCHEMA_NAME = "root-approval"
 SCHEMA_RELATIVE_PATH = Path("spec/v0.1/root-approval.schema.json")

@@ -42,6 +42,7 @@
     "src/change_harness/artifact.py",
     "src/change_harness/attestation.py",
     "src/change_harness/audit.py",
+    "src/change_harness/canonical.py",
     "src/change_harness/cli.py",
     "src/change_harness/consumer_config.py",
     "src/change_harness/dsse.py",
