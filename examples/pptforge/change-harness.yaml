@@ -1,0 +1,40 @@
+# PPTForge pilot example. This is a template, not a live deployment.
+#
+# Activation and evidence: docs/operations/pptforge-pilot.md
+# Keep the existing quality matrix and add the trusted base-ref job plus the
+# verdict. render-preview stays advisory.
+#
+# The matching root/verification.json provider document must use:
+#   provider: base-ref
+#   command: python -m pytest
+#   workflow: .github/workflows/base-ref.yml
+#   hidden_suite: disabled
+schema: change-harness/consumer/v0.1
+repo: acme/pptforge
+mode: enforce
+autonomy: R3
+profile: profiles/r3.json
+reviewers:
+  primary_reviewer:
+    principal: agent:pptforge-primary
+  adversarial_reviewer:
+    principal: agent:pptforge-adversarial
+  contracts_reviewer:
+    principal: agent:pptforge-contracts
+required_checks:
+  - quality (3.11)
+  - quality (3.12)
+  - quality (3.13)
+  - base-ref
+  - change-harness/verdict
+merge_queue:
+  enabled: true
+  merge_method: SQUASH
+protections:
+  block_force_push: true
+  block_deletion: true
+  require_linear_history: true
+environment:
+  name: admission
+  deployment_branch: main
+  can_admins_bypass: false

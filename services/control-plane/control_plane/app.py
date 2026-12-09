@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .service import ControlPlaneService
 from .settings import ConfigurationError, Settings
 from .webhooks import dispatch_webhook
 
@@ -47,14 +48,18 @@ def _error_status(result: dict[str, Any]) -> int:
     return _ERROR_STATUS.get(code, 400)
 
 
-def _webhook_handler(provider: str, settings: Settings) -> Any:
+def _webhook_handler(
+    provider: str,
+    settings: Settings,
+    service: ControlPlaneService | None = None,
+) -> Any:
     async def handler(request: Request) -> JSONResponse:
-        result = dispatch_webhook(
-            provider,
-            dict(request.headers),
-            await request.body(),
-            settings,
-        )
+        headers = dict(request.headers)
+        body = await request.body()
+        if service is None:
+            result = dispatch_webhook(provider, headers, body, settings)
+        else:
+            result = service.handle_webhook(provider, headers, body)
         return JSONResponse(
             result,
             status_code=200 if result.get("ok") else _error_status(result),
@@ -65,28 +70,45 @@ def _webhook_handler(provider: str, settings: Settings) -> Any:
     return handler
 
 
-def create_app(settings: Settings | None = None) -> Any:
-    """Build the FastAPI application with explicit, validated settings."""
+def create_app(
+    settings: Settings | None = None,
+    service: ControlPlaneService | None = None,
+) -> Any:
+    """Build the FastAPI application with explicit, validated settings.
+
+    Without ``service`` the routes keep the pure dispatch behavior.  When a
+    service is installed, each route delegates verification, gating, and
+    outbound publication to it.
+    """
 
     if not FASTAPI_AVAILABLE:
         raise FastAPIUnavailableError(
             "FastAPI is not installed; install "
             "change-harness-control-plane[server]"
         )
+    if settings is None and service is not None:
+        candidate = getattr(service, "settings", None)
+        if isinstance(candidate, Settings):
+            settings = candidate
     config = Settings.from_env() if settings is None else settings
     if not isinstance(config, Settings):
         raise ConfigurationError("settings must be a Settings instance")
+    if service is not None and not callable(
+        getattr(service, "handle_webhook", None)
+    ):
+        raise ConfigurationError("service must provide handle_webhook()")
     config.validate()
 
     app = FastAPI(
         title="Change Harness control plane",
         version="0.1.0.dev0",
         description=(
-            "Single-tenant, offline control-plane skeleton: webhook "
-            "verification and status payloads only."
+            "Single-tenant control-plane skeleton: webhook verification, "
+            "fail-closed gating, and status publication."
         ),
     )
     app.state.settings = config
+    app.state.service = service
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
@@ -95,7 +117,7 @@ def create_app(settings: Settings | None = None) -> Any:
     for provider in WEBHOOK_PROVIDERS:
         app.add_api_route(
             f"/webhooks/{provider}",
-            _webhook_handler(provider, config),
+            _webhook_handler(provider, config, service),
             methods=["POST"],
             name=f"{provider}_webhook",
             response_model=None,

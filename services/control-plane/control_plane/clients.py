@@ -212,6 +212,12 @@ class HostClient:
             else _base_url(gerrit_base_url, "gerrit_base_url")
         )
 
+    @property
+    def transport(self) -> Transport:
+        """The injected transport, shared with credential acquisition."""
+
+        return self._transport
+
     def create_check_run(
         self,
         event: HostEvent,

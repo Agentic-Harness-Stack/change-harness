@@ -51,6 +51,69 @@ CHECK_NAME_ENV = (
     "CONTROL_PLANE_CHECK_NAME",
     "CHECK_NAME",
 )
+PUBLISH_ENABLED_ENV = (
+    "CHANGE_HARNESS_PUBLISH_ENABLED",
+    "CHANGE_HARNESS_OUTBOUND_ENABLED",
+    "CONTROL_PLANE_PUBLISH_ENABLED",
+)
+GITHUB_APP_ID_ENV = (
+    "CHANGE_HARNESS_APP_ID",
+    "CHANGE_HARNESS_GITHUB_APP_ID",
+    "CONTROL_PLANE_GITHUB_APP_ID",
+    "GITHUB_APP_ID",
+    "GH_APP_ID",
+)
+GITHUB_APP_PRIVATE_KEY_ENV = (
+    "CHANGE_HARNESS_APP_PRIVATE_KEY",
+    "CHANGE_HARNESS_GITHUB_APP_PRIVATE_KEY",
+    "CONTROL_PLANE_GITHUB_APP_PRIVATE_KEY",
+    "GITHUB_APP_PRIVATE_KEY",
+)
+GITHUB_APP_PRIVATE_KEY_REF_ENV = (
+    "CHANGE_HARNESS_APP_PRIVATE_KEY_REF",
+    "CHANGE_HARNESS_APP_PRIVATE_KEY_FILE",
+    "CHANGE_HARNESS_APP_PRIVATE_KEY_PATH",
+    "CHANGE_HARNESS_GITHUB_APP_PRIVATE_KEY_REF",
+    "CONTROL_PLANE_GITHUB_APP_PRIVATE_KEY_REF",
+    "GITHUB_APP_PRIVATE_KEY_REF",
+    "GITHUB_APP_PRIVATE_KEY_FILE",
+)
+GITHUB_INSTALLATION_ID_ENV = (
+    "CHANGE_HARNESS_INSTALLATION_ID",
+    "CHANGE_HARNESS_GITHUB_INSTALLATION_ID",
+    "CONTROL_PLANE_GITHUB_INSTALLATION_ID",
+    "GITHUB_INSTALLATION_ID",
+    "GH_INSTALLATION_ID",
+)
+GITLAB_API_TOKEN_ENV = (
+    "CHANGE_HARNESS_GITLAB_API_TOKEN",
+    "CHANGE_HARNESS_GITLAB_OUTBOUND_TOKEN",
+    "CONTROL_PLANE_GITLAB_API_TOKEN",
+    "CONTROL_PLANE_GITLAB_TOKEN",
+    "GITLAB_API_TOKEN",
+    "GITLAB_PRIVATE_TOKEN",
+)
+GERRIT_USERNAME_ENV = (
+    "CHANGE_HARNESS_GERRIT_USERNAME",
+    "CHANGE_HARNESS_GERRIT_HTTP_USERNAME",
+    "CONTROL_PLANE_GERRIT_USERNAME",
+    "GERRIT_USERNAME",
+    "GERRIT_HTTP_USERNAME",
+)
+GERRIT_HTTP_PASSWORD_ENV = (
+    "CHANGE_HARNESS_GERRIT_HTTP_PASSWORD",
+    "CHANGE_HARNESS_GERRIT_PASSWORD",
+    "CONTROL_PLANE_GERRIT_HTTP_PASSWORD",
+    "GERRIT_HTTP_PASSWORD",
+    "GERRIT_PASSWORD",
+)
+GERRIT_BASE_URL_ENV = (
+    "CHANGE_HARNESS_GERRIT_BASE_URL",
+    "CHANGE_HARNESS_GERRIT_URL",
+    "CONTROL_PLANE_GERRIT_BASE_URL",
+    "GERRIT_BASE_URL",
+    "GERRIT_URL",
+)
 
 
 class ConfigurationError(ValueError):
@@ -82,7 +145,69 @@ def _required_binding(value: object, label: str) -> str:
     return value.strip()
 
 
-@dataclass(frozen=True)
+def _optional_int(value: object, label: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise ConfigurationError(f"{label} must be a positive integer")
+    if isinstance(value, int):
+        if value <= 0:
+            raise ConfigurationError(f"{label} must be a positive integer")
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        if text.isdigit() and int(text) > 0:
+            return int(text)
+    raise ConfigurationError(f"{label} must be a positive integer")
+
+
+def _optional_bool(value: object, label: str) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        text = value.strip().casefold()
+        if text in {"1", "true", "yes", "on", "enabled"}:
+            return True
+        if text in {"", "0", "false", "no", "off", "disabled"}:
+            return False
+    raise ConfigurationError(f"{label} must be a boolean")
+
+
+_SETTING_ALIASES = {
+    "app_id": "github_app_id",
+    "private_key": "github_app_private_key",
+    "private_key_ref": "github_app_private_key_ref",
+    "github_private_key": "github_app_private_key",
+    "github_app_key": "github_app_private_key",
+    "app_private_key": "github_app_private_key",
+    "private_key_pem": "github_app_private_key",
+    "github_private_key_ref": "github_app_private_key_ref",
+    "github_private_key_file": "github_app_private_key_ref",
+    "github_private_key_path": "github_app_private_key_ref",
+    "github_app_private_key_file": "github_app_private_key_ref",
+    "github_app_private_key_path": "github_app_private_key_ref",
+    "github_app_key_ref": "github_app_private_key_ref",
+    "installation_id": "github_installation_id",
+    "github_install_id": "github_installation_id",
+    "github_app_install_id": "github_installation_id",
+    "gitlab_token": "gitlab_api_token",
+    "gitlab_private_token": "gitlab_api_token",
+    "gitlab_outbound_token": "gitlab_api_token",
+    "gerrit_http_username": "gerrit_username",
+    "gerrit_user": "gerrit_username",
+    "gerrit_password": "gerrit_http_password",
+    "gerrit_http_pass": "gerrit_http_password",
+    "gerrit_url": "gerrit_base_url",
+    "publish": "publish_enabled",
+    "outbound_enabled": "publish_enabled",
+}
+
+
+@dataclass(frozen=True, init=False)
 class Settings:
     """Single-tenant webhook configuration.
 
@@ -97,6 +222,59 @@ class Settings:
     expected_repo: str | None = None
     expected_project: str | None = None
     check_name: str = CHECK_NAME
+    publish_enabled: bool = False
+    github_app_id: int | None = None
+    github_app_private_key: str | None = field(default=None, repr=False)
+    github_app_private_key_ref: str | None = field(default=None, repr=False)
+    github_installation_id: int | None = None
+    gitlab_api_token: str | None = field(default=None, repr=False)
+    gerrit_username: str | None = None
+    gerrit_http_password: str | None = field(default=None, repr=False)
+    gerrit_base_url: str | None = None
+
+    def __init__(
+        self,
+        github_webhook_secret: str | None = None,
+        gitlab_webhook_token: str | None = None,
+        expected_repo: str | None = None,
+        expected_project: str | None = None,
+        check_name: str = CHECK_NAME,
+        publish_enabled: bool = False,
+        github_app_id: int | None = None,
+        github_app_private_key: str | None = None,
+        github_app_private_key_ref: str | None = None,
+        github_installation_id: int | None = None,
+        gitlab_api_token: str | None = None,
+        gerrit_username: str | None = None,
+        gerrit_http_password: str | None = None,
+        gerrit_base_url: str | None = None,
+        **aliases: object,
+    ) -> None:
+        values: dict[str, object] = {
+            "github_webhook_secret": github_webhook_secret,
+            "gitlab_webhook_token": gitlab_webhook_token,
+            "expected_repo": expected_repo,
+            "expected_project": expected_project,
+            "check_name": check_name,
+            "publish_enabled": publish_enabled,
+            "github_app_id": github_app_id,
+            "github_app_private_key": github_app_private_key,
+            "github_app_private_key_ref": github_app_private_key_ref,
+            "github_installation_id": github_installation_id,
+            "gitlab_api_token": gitlab_api_token,
+            "gerrit_username": gerrit_username,
+            "gerrit_http_password": gerrit_http_password,
+            "gerrit_base_url": gerrit_base_url,
+        }
+        for key, value in aliases.items():
+            target = _SETTING_ALIASES.get(key)
+            if target is None:
+                raise TypeError(
+                    f"Settings() got an unexpected keyword argument {key!r}"
+                )
+            values[target] = value
+        for name, value in values.items():
+            object.__setattr__(self, name, value)
 
     @classmethod
     def from_env(
@@ -117,6 +295,24 @@ class Settings:
             check_name=(
                 check_name.strip() if check_name is not None else CHECK_NAME
             ),
+            publish_enabled=_optional_bool(
+                _lookup(env, PUBLISH_ENABLED_ENV), "publish_enabled"
+            ),
+            github_app_id=_optional_int(
+                _lookup(env, GITHUB_APP_ID_ENV), "GitHub App id"
+            ),
+            github_app_private_key=_lookup(env, GITHUB_APP_PRIVATE_KEY_ENV),
+            github_app_private_key_ref=_lookup(
+                env, GITHUB_APP_PRIVATE_KEY_REF_ENV
+            ),
+            github_installation_id=_optional_int(
+                _lookup(env, GITHUB_INSTALLATION_ID_ENV),
+                "GitHub installation id",
+            ),
+            gitlab_api_token=_lookup(env, GITLAB_API_TOKEN_ENV),
+            gerrit_username=_lookup(env, GERRIT_USERNAME_ENV),
+            gerrit_http_password=_lookup(env, GERRIT_HTTP_PASSWORD_ENV),
+            gerrit_base_url=_lookup(env, GERRIT_BASE_URL_ENV),
         )
         if require_all:
             settings.validate()
@@ -141,6 +337,127 @@ class Settings:
     @property
     def gerrit_project(self) -> str | None:
         return self.expected_project or self.expected_repo
+
+    @property
+    def github_private_key(self) -> str | None:
+        return self.github_app_private_key
+
+    @property
+    def github_private_key_ref(self) -> str | None:
+        return self.github_app_private_key_ref
+
+    @property
+    def gitlab_token(self) -> str | None:
+        return self.gitlab_api_token
+
+    @property
+    def gitlab_outbound_token(self) -> str | None:
+        return self.gitlab_api_token
+
+    @property
+    def gerrit_http_username(self) -> str | None:
+        return self.gerrit_username
+
+    @property
+    def gerrit_password(self) -> str | None:
+        return self.gerrit_http_password
+
+    @property
+    def gitlab_private_token(self) -> str | None:
+        return self.gitlab_api_token
+
+    def github_private_key_pem(self) -> str:
+        """Resolve the configured PEM value or private-key reference.
+
+        A reference may be an inline PEM, the name of an environment variable
+        that holds one, or a filesystem path.  Failures never echo the value.
+        """
+
+        if isinstance(self.github_app_private_key, str) and (
+            self.github_app_private_key.strip()
+        ):
+            return self.github_app_private_key
+        reference = self.github_app_private_key_ref
+        if not isinstance(reference, str) or not reference.strip():
+            raise ConfigurationError(
+                "GitHub App private key reference is required"
+            )
+        text = reference.strip()
+        if "BEGIN" in text and "PRIVATE KEY" in text:
+            return text
+        env_value = os.environ.get(text)
+        if isinstance(env_value, str) and env_value.strip():
+            return env_value
+        try:
+            with open(text, encoding="utf-8") as handle:
+                value = handle.read()
+        except OSError:
+            raise ConfigurationError(
+                "GitHub App private key reference is not readable"
+            ) from None
+        if not value.strip():
+            raise ConfigurationError(
+                "GitHub App private key reference is empty"
+            )
+        return value
+
+    def github_publish_config(self) -> tuple[int, str, int]:
+        app_id = _optional_int(self.github_app_id, "GitHub App id")
+        if app_id is None:
+            raise ConfigurationError("GitHub App id is required")
+        installation_id = _optional_int(
+            self.github_installation_id, "GitHub installation id"
+        )
+        if installation_id is None:
+            raise ConfigurationError("GitHub installation id is required")
+        return app_id, self.github_private_key_pem(), installation_id
+
+    def gitlab_publish_token(self) -> str:
+        return _required_secret(
+            self.gitlab_api_token, "GitLab API token"
+        )
+
+    def gerrit_publish_credentials(self) -> tuple[str, str, str]:
+        username = _required_binding(
+            self.gerrit_username, "Gerrit username"
+        )
+        password = _required_secret(
+            self.gerrit_http_password, "Gerrit HTTP password"
+        )
+        base_url = _required_binding(
+            self.gerrit_base_url, "Gerrit base URL"
+        )
+        return username, password, base_url
+
+    def validate_publishing(self) -> None:
+        """Validate outbound credentials only when publishing is enabled."""
+
+        if not self.publish_enabled:
+            return
+        configured = False
+        if (
+            self.github_app_id is not None
+            or self.github_app_private_key is not None
+            or self.github_app_private_key_ref is not None
+            or self.github_installation_id is not None
+        ):
+            configured = True
+            self.github_publish_config()
+        if self.gitlab_api_token is not None:
+            configured = True
+            self.gitlab_publish_token()
+        if (
+            self.gerrit_username is not None
+            or self.gerrit_http_password is not None
+            or self.gerrit_base_url is not None
+        ):
+            configured = True
+            self.gerrit_publish_credentials()
+        if not configured:
+            raise ConfigurationError(
+                "publishing is enabled but no outbound credentials are "
+                "configured"
+            )
 
     def validate_check_name(self) -> None:
         try:
@@ -198,6 +515,7 @@ class Settings:
         self.github_adapter()
         self.gitlab_adapter()
         self.gerrit_adapter()
+        self.validate_publishing()
 
 
 ControlPlaneSettings = Settings
@@ -208,8 +526,17 @@ __all__ = [
     "ControlPlaneSettings",
     "EXPECTED_PROJECT_ENV",
     "EXPECTED_REPO_ENV",
+    "GERRIT_BASE_URL_ENV",
+    "GERRIT_HTTP_PASSWORD_ENV",
+    "GERRIT_USERNAME_ENV",
+    "GITHUB_APP_ID_ENV",
+    "GITHUB_APP_PRIVATE_KEY_ENV",
+    "GITHUB_APP_PRIVATE_KEY_REF_ENV",
+    "GITHUB_INSTALLATION_ID_ENV",
     "GITHUB_WEBHOOK_SECRET_ENV",
+    "GITLAB_API_TOKEN_ENV",
     "GITLAB_WEBHOOK_TOKEN_ENV",
+    "PUBLISH_ENABLED_ENV",
     "Settings",
     "SettingsError",
 ]

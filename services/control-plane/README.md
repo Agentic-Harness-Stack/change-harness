@@ -18,8 +18,14 @@ skeleton.
   the environment.
 - `control_plane.webhooks` - pure `dispatch_webhook` verification, parsing,
   and status-payload building with structured fail-closed errors.
+- `control_plane.credentials` - `GitHubAppCredentials` (RS256 App JWT with
+  injectable signer) and `InstallationTokenProvider` (injectable transport,
+  expiry-aware cache, fail-closed refresh).
+- `control_plane.service` - `ControlPlaneService`: dispatch, gate, then publish
+  exactly one check-run, commit status, or `Verified` label.
 - `control_plane.app` - optional FastAPI factory with `GET /healthz` and
-  `POST /webhooks/{github,gitlab,gerrit}`.
+  `POST /webhooks/{github,gitlab,gerrit}`; it can delegate to a service or keep
+  the pure dispatch behavior.
 - `control_plane.clients` - the `Transport` protocol, an HTTPS-only stdlib
   `UrllibTransport`, and `HostClient` methods that publish a GitHub check-run,
   a GitLab commit status, or a Gerrit `Verified` label. Retries are limited to
@@ -28,10 +34,10 @@ skeleton.
   dataclasses, with a closed provider set.
 
 Parsing, dispatch, and payload building are pure functions over bytes and
-validated data. The only outbound code is `control_plane.clients`, which opens
-a socket only through an injected transport; the tests use a fake transport and
-make no network calls. The HTTP skeleton builds payloads but does not call the
-clients.
+validated data. Outbound code opens a socket only through an injected transport:
+`control_plane.clients` for status writes and `control_plane.credentials` for
+GitHub installation-token acquisition. The tests use fake transports and make
+no network calls. `create_app` keeps pure dispatch unless a service is installed.
 
 ## Install and test
 
@@ -40,7 +46,8 @@ From the repository root:
 ```sh
 PYTHONPATH=src .venv/bin/python -m unittest \
   tests.test_host_contract tests.test_control_plane_hosts \
-  tests.test_control_plane_clients tests.test_control_plane_app -q
+  tests.test_control_plane_clients tests.test_control_plane_app \
+  tests.test_control_plane_credentials tests.test_control_plane_service -q
 ```
 
 The package installs as `change-harness-control-plane` and depends on
@@ -50,10 +57,13 @@ The package installs as `change-harness-control-plane` and depends on
 pip install -e "services/control-plane[server]"
 ```
 
-`fastapi`, `uvicorn`, `httpx`, `githubkit`, and `python-gitlab` are declared
-only in the `server` extra. The adapters and the pure dispatch function do not
-import them; importing `control_plane.app` still works without FastAPI and
-`create_app` then raises `FastAPIUnavailableError`.
+`fastapi`, `uvicorn`, `httpx`, `githubkit`, `python-gitlab`, and
+`PyJWT[crypto]` are declared only in the `server` extra. The adapters, the pure
+dispatch function, and the credential/service modules do not import them at
+module load; importing `control_plane.app` still works without FastAPI and
+`create_app` then raises `FastAPIUnavailableError`. A JWT is signed only when a
+GitHub publish is attempted, and a caller-supplied signer avoids PyJWT and
+cryptography entirely.
 
 ## Run the skeleton
 
@@ -68,11 +78,28 @@ is no wildcard target.
 | `CHANGE_HARNESS_EXPECTED_REPO` | GitHub | `owner/repo` binding |
 | `CHANGE_HARNESS_EXPECTED_PROJECT` | GitLab/Gerrit | project binding |
 | `CHANGE_HARNESS_CHECK_NAME` | no | check name (default `change-harness/verdict`) |
+| `CHANGE_HARNESS_PUBLISH_ENABLED` | no | enable outbound publication validation |
+| `CHANGE_HARNESS_APP_ID` | GitHub publish | GitHub App id |
+| `CHANGE_HARNESS_APP_PRIVATE_KEY` | GitHub publish | App PEM (prefer a reference) |
+| `CHANGE_HARNESS_APP_PRIVATE_KEY_REF` | GitHub publish | PEM file path or env-var name |
+| `CHANGE_HARNESS_INSTALLATION_ID` | GitHub publish | App installation id |
+| `CHANGE_HARNESS_GITLAB_API_TOKEN` | GitLab publish | API token for commit statuses |
+| `CHANGE_HARNESS_GERRIT_USERNAME` | Gerrit publish | HTTP username |
+| `CHANGE_HARNESS_GERRIT_HTTP_PASSWORD` | Gerrit publish | HTTP password |
+| `CHANGE_HARNESS_GERRIT_BASE_URL` | Gerrit publish | Gerrit HTTP API base |
 
 The unprefixed names (`GITHUB_WEBHOOK_SECRET`, `GITLAB_WEBHOOK_TOKEN`,
-`EXPECTED_REPO`, `EXPECTED_PROJECT`, `CHECK_NAME`) and `CONTROL_PLANE_*`
-aliases are also accepted. If only one repository/project binding is set, it is
-used as the fallback for the other providers.
+`EXPECTED_REPO`, `EXPECTED_PROJECT`, `CHECK_NAME`), `CONTROL_PLANE_*` aliases,
+and the common `GITHUB_APP_ID`/`GITHUB_APP_PRIVATE_KEY`/
+`GITHUB_INSTALLATION_ID`/`GITLAB_API_TOKEN`/`GERRIT_*` names are also accepted.
+If only one repository/project binding is set, it is used as the fallback for
+the other providers.
+
+Outbound credentials are optional until `CHANGE_HARNESS_PUBLISH_ENABLED` is
+true. Validation then applies only to the provider groups that are configured,
+so a GitHub-only deployment does not need GitLab or Gerrit outbound secrets.
+A private-key reference may be an inline PEM, an environment-variable name, or
+a file path; the value is never printed.
 
 ```sh
 PYTHONPATH=src:services/control-plane .venv/bin/python -m uvicorn \
@@ -80,11 +107,34 @@ PYTHONPATH=src:services/control-plane .venv/bin/python -m uvicorn \
 ```
 
 `dispatch_webhook(provider, headers, body, settings, decision=None)` is the
-pure path used by the routes: it verifies the credential, parses a
-`HostEvent`, and builds the provider status payload for the supplied
-`Decision`, defaulting to the fail-closed `unknown` verdict at risk `C0`.
-Invalid input returns a JSON-serializable `{"ok": false, "error": {...}}`
-result without echoing secrets, headers, or the raw body.
+pure path: it verifies the credential, parses a `HostEvent`, and builds the
+provider status payload for the supplied `Decision`, defaulting to the
+fail-closed `unknown` verdict at risk `C0`. Invalid input returns a
+JSON-serializable `{"ok": false, "error": {...}}` result without echoing
+secrets, headers, or the raw body.
+
+## Gate and publish
+
+`ControlPlaneService(settings, *, gate, host_client, github_credentials=None,
+installation_id=None)` adds the outbound step without adding merge authority:
+
+1. `dispatch_webhook` verifies and parses the webhook.
+2. `gate(event, default_decision)` returns the decision to publish. A gate
+   exception or timeout becomes `unknown` at risk `C0`, which GitHub maps to
+   `action_required` and GitLab to `pending`; it never becomes success.
+3. Exactly one write is attempted:
+   - GitHub: mint an installation token through `InstallationTokenProvider`,
+     then `HostClient.publish_check_run` (create, or update when a check-run id
+     is known).
+   - GitLab: use the configured API token with `create_commit_status`.
+   - Gerrit: use the configured HTTP username/password with
+     `set_verified_label`.
+
+A missing credential, token failure, or publish failure returns
+`{"ok": false, "published": false, "decision": {... "unknown" ...}}` and makes
+no success claim. The service has no merge, approval, queue, or repository
+settings method. `create_app(settings, service=service)` installs it; without
+`service` the routes keep the pure dispatch behavior.
 
 ## Build the foundation image
 
@@ -109,8 +159,9 @@ A service-only build context is not supported.
   or dispatch.
 - The HTTP routes read the raw request body for signature verification, answer
   invalid or unsupported events with HTTP 400 and a structured error, and use
-  FastAPI's default 404/405 handling. Neither the app nor `dispatch_webhook`
-  logs secrets, headers, or raw bodies, and no outbound request is made.
+  FastAPI's default 404/405 handling. Neither the app, `dispatch_webhook`, nor
+  `ControlPlaneService` logs secrets, headers, or raw bodies. Outbound writes
+  happen only when a service is installed.
 - Payloads are validated for repository/project, change id, base/head SHAs,
   actor, and labels. Malformed input never becomes a partial `HostEvent`.
 - `HostEvent.raw_digest` binds the normalized event to the exact webhook bytes;
@@ -122,6 +173,13 @@ A service-only build context is not supported.
   never embedded in URLs, request bodies, logs, or exception text. A rejected
   or failed write raises a safe error, and no client can merge or approve a
   change.
+- App JWTs use `iat = now - 60` and a 10-minute total lifetime
+  (`exp = iat + 600`), matching the existing GitHub gate scripts. Installation
+  tokens are cached per installation until `expires_at` minus a safety margin;
+  a refresh failure is a `CredentialError`, not a stale token.
+- `GitHubAppCredentials` keeps the private key out of `repr()` and every
+  error. `InstallationTokenProvider` keeps both the JWT and the installation
+  token out of `repr()` and every error.
 - GitHub conclusions are fail-closed: `pass` is `success`, `fail` is `failure`,
   and `unknown` is `action_required` (never `neutral` or `skipped`).
 - GitHub `merge_group.head_ref` must be a real
@@ -145,12 +203,15 @@ The package still stops before a live control plane:
 - No authentication, authorization, tenant isolation, remote UI, delivery
   deduplication, durable state, or retry/backoff orchestration at the HTTP
   layer. The app factory is unauthenticated and single-tenant.
-- The HTTP skeleton does not call `control_plane.clients`; it only builds
-  check/status/label payloads. Wiring publications, credential storage, and
-  outbound policy is future work.
-- No GitHub App JWT exchange, installation-token refresh, credential storage,
-  or secret manager. Callers supply a ready installation token, GitLab token,
-  or Gerrit HTTP username/password.
+- No secret manager or encrypted credential storage. Settings read an env
+  value, inline PEM, env-var reference, or PEM file; rotating keys and tokens
+  is an operator action outside this package.
+- No live GitHub/GitLab/Gerrit round-trip tests. The JWT/token exchange, check
+  creation/update, commit status, and Gerrit review paths are exercised with
+  injected signers, transports, and host clients only.
+- No authentication, authorization, tenant isolation, remote UI, delivery
+  deduplication, durable state, or orchestration of retries across deliveries.
+  The app factory is unauthenticated and single-tenant.
 - No merge, approval, queue, or repository-settings mutation.
 - No GitHub merge-queue state machine beyond minimal `merge_group` parsing.
 
