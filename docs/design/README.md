@@ -1,28 +1,10 @@
 # Design Contract Index
 
-Status legend:
+> Not every page here is current enforcement: ADR 0040 is the current v0.1
+> authority, ADR 0041-0044 are the final-state target, and historical design
+> pages are marked or linked as such. Do not read a target page as live.
 
-- **Current**: the v0.1 decision or behavior that this repository actually
-  implements; code and live control still win over prose.
-- **Target**: accepted/planned design that is not live yet (ADR 0041-0044).
-- **Historical**: a record of an earlier design, smoke, or decision; not current
-  guidance.
-- **Gap**: no complete design/runbook exists yet.
-
-The current v0.1 authority is ADR 0040. The final-state target is ADR 0041-0044
-and is **not live**. Read [the design coverage matrix](coverage-matrix.md) before
-treating any target page as a current contract. `tests/test_docs_index.py`
-enforces that every page in this directory is linked below.
-
-## Coverage and gaps
-
-- [Design coverage matrix](coverage-matrix.md) — domain-by-domain map of
-  decisions, design contracts, runbooks, implementation evidence, and open gaps.
-
-## Current v0.1 contracts
-
-- [C0, embedded root, and trusted gate](c0-and-root.md)
-- [Repository layout boundaries](repository-layout.md)
+- [A1 evidence](a1-evidence.md)
 - [Trusted verifier](trusted-verifier.md)
 - [Role contract](role-contract.md)
 - [Verification profiles](verification-profile.md)
