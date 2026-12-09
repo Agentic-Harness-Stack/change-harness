@@ -88,3 +88,53 @@ Do not describe these as operational until a runbook and executable evidence exi
 - Active findings: [docs/reviews/README.md](../reviews/README.md)
 - Historical and point-in-time reports: [docs/reports/README.md](../reports/README.md)
 - Project status: [docs/status.md](../status.md)
+## Complete operations page index
+
+The runbook table above is the short entry path. This index is the completeness
+check: `tests/test_docs_index.py` requires every page in this directory to be
+linked here. Status follows the document's own banner; **target** pages are not
+live automation.
+
+### Current runbooks
+
+- [Install](install.md)
+- [Bootstrap](bootstrap.md)
+- [Creating the GitHub Apps](github-app-setup.md)
+- [Consumer root onboarding](consumer-root.md)
+- [Environment and R1 readiness doctor](doctor.md)
+- [Pilot adoption](pilot.md)
+- [doc-harness quickstart](doc-harness-quickstart.md)
+- [Root policy](root-policy.md)
+- [Root handoff](root-handoff.md)
+- [Root adoption after key loss](root-adoption.md)
+- [C0 root-approval runbook](c0-approval-runbook.md)
+- [Workflow boundary guard](workflow-boundaries.md)
+- [Permit and ledger semantics](permit-and-ledger.md)
+- [Known gaps](known-gaps.md)
+- [Base-ref sandbox](base-ref-sandbox.md)
+- [Final sandbox](final-sandbox.md)
+- [Promotion checklist](promotion-checklist.md)
+- [Merge-group exact-tree check](merge-group.md)
+- [Required-check audit](required-check-audit.md)
+- [ECS self-hosted runner](ecs-runner.md)
+
+### R1, target, and final-state runbooks
+
+- [R1 readiness](r1-readiness.md)
+- [R1 ceremony](r1-ceremony.md)
+- [R1 root-signed registry](r1-root-agent.md)
+- [R1 canary](r1-canary.md)
+- [Reviewer onboarding and runner](reviewer-runner.md)
+- [PPTForge pilot activation](pptforge-pilot.md)
+- [Private GitLab self-hosted operation](gitlab-self-hosted.md)
+- [gh-aw adoption](gh-aw-adoption.md)
+- [gh-aw ECS guidance](gh-aw-ecs.md)
+- [Root seat registry candidate](root-registry.md)
+
+### Point-in-time and historical records
+
+- [Cosign 3.1.6 upgrade](cosign-3.1.6-upgrade.md) — applied upgrade record.
+- [Independent verification](independent-verification.md) — point-in-time
+  machine check from 2026-11-30.
+- [R1 verdict smoke](verdict-r1-smoke.md) — historical no-op marker.
+- [Zizmor triage](zizmor-triage.md) — point-in-time triage record.
