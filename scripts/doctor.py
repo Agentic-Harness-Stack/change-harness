@@ -358,7 +358,13 @@ def check_live_root_identity(root: Path) -> tuple[str, str]:
         # this. The reuse block is therefore dropped before the identity tokens
         # are looked for; whether it points at the right ref is a separate
         # check, not an identity question.
-        scanned = _without_reuse_block(text)
+        # ``boundary_allowlist[].approved_by`` records *who approved a policy*,
+        # not which deployment the tree came from: every adopter that filled a
+        # real reviewer name carries the harness maintainer's handle there, and
+        # matching it made a correct tree FAIL for a fact it could not change
+        # without lying about its own approval trail. Only the value of that one
+        # key is dropped; every other field is still searched verbatim.
+        scanned = _without_person_fields(_without_reuse_block(text))
         offenders.extend(f"{path.name}: {token}" for token in FACTORY_IDENTITY_TOKENS if token in scanned)
     if offenders:
         return FAIL, "live root inherits another deployment's identity: " + "; ".join(offenders)
@@ -395,6 +401,26 @@ def _without_reuse_block(text: str) -> str:
     """
 
     return _REUSE_BLOCK.sub('"reuse": {}', text)
+
+
+_PERSON_FIELD = re.compile(r'("approved_by"\s*:\s*)"[^"]*"')
+
+
+def _without_person_fields(text: str) -> str:
+    """``text`` with the *value* of ``approved_by`` blanked out.
+
+    ``approved_by`` names the person or handle that approved a policy entry
+    (``boundary_allowlist`` in ``root/lightweight-policy.json``); it says nothing
+    about which deployment the tree descended from, so its value must not be
+    read as a deployment identity. The key is kept and only the string is
+    emptied, which leaves the document shape intact for the remaining checks.
+    Only this one field is touched: a factory App id, fingerprint, or org name
+    anywhere else in the file is still an offender. Text that is not JSON (the
+    yaml roots) simply does not match and comes back unchanged, so this is a
+    safe no-op there.
+    """
+
+    return _PERSON_FIELD.sub(r'\1""', text)
 
 
 def _placeholder_tokens(text: str) -> list[str]:

@@ -965,6 +965,116 @@ class RootDeploymentChecksTests(unittest.TestCase):
         self.assertEqual(status, "FAIL", reason)
         self.assertIn("5871655", reason)
 
+    def test_adopter_policy_approved_by_is_not_a_deployment_identity(self) -> None:
+        """``approved_by`` records a person, not the deployment a tree came from.
+
+        A consumer that names a real reviewer in ``boundary_allowlist`` ends up
+        holding the harness maintainer's handle there, which is correct policy
+        content. Reading it as inherited identity produced a FAIL the adopter
+        could not fix without falsifying its own approval trail.
+        """
+
+        self.write(
+            "root/lightweight-policy.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/lightweight-policy/v0.1",
+                    "epoch": 1,
+                    "root_fingerprint": "aa:bb:cc",
+                    "reuse": {
+                        "repository": "Agentic-Harness-Stack/change-harness",
+                        "ref": "0" * 40,
+                    },
+                    "apps": {
+                        "adjudicator": {"app_id": 111, "installation_id": 222},
+                        "merger": {"app_id": 333, "installation_id": 444},
+                    },
+                    "boundary_allowlist": [
+                        {"kind": "reviewer", "approved_by": "ralf003"}
+                    ],
+                },
+                indent=2,
+            ),
+        )
+        self.write("root/trustees.yaml", "threshold: 1\ntrustees:\n  - id: my-org-owner\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "PASS", reason)
+
+    def test_approved_by_exemption_does_not_hide_a_copied_app_id(self) -> None:
+        """Dropping the ``approved_by`` value must not excuse a copied App id.
+
+        The exemption is one field wide. A tree that also copied the factory's
+        adjudicator App id into ``apps`` is still inheriting an identity and
+        must FAIL on that field.
+        """
+
+        self.write(
+            "root/lightweight-policy.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/lightweight-policy/v0.1",
+                    "epoch": 1,
+                    "root_fingerprint": "aa:bb:cc",
+                    "reuse": {
+                        "repository": "Agentic-Harness-Stack/change-harness",
+                        "ref": "0" * 40,
+                    },
+                    "apps": {
+                        "adjudicator": {"app_id": 5871655, "installation_id": 222},
+                        "merger": {"app_id": 333, "installation_id": 444},
+                    },
+                    "boundary_allowlist": [
+                        {"kind": "reviewer", "approved_by": "ralf003"}
+                    ],
+                },
+                indent=2,
+            ),
+        )
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("5871655", reason)
+
+    def test_reuse_block_still_fails_when_it_names_the_harness_tree(self) -> None:
+        """The reuse / approved_by exemptions must not blanket-hide a factory tree.
+
+        A policy that names the harness in ``reuse`` and a maintainer in
+        ``approved_by`` looks like an adopter until you read ``apps.yaml``,
+        which still holds a factory App id (``5875157``). Both exemptions are
+        one-field-wide, so that copied id must still FAIL; the adjacent
+        ``test_dropping_the_reuse_block_does_not_hide_stolen_identity`` pins the
+        same guarantee for App ids inside the policy itself.
+        """
+
+        self.write(
+            "root/lightweight-policy.json",
+            json.dumps(
+                {
+                    "schema": "change-harness/lightweight-policy/v0.1",
+                    "epoch": 1,
+                    "root_fingerprint": "aa:bb:cc",
+                    "reuse": {
+                        "repository": "Agentic-Harness-Stack/change-harness",
+                        "ref": "0" * 40,
+                    },
+                    "apps": {
+                        "adjudicator": {"app_id": 111, "installation_id": 222},
+                        "merger": {"app_id": 333, "installation_id": 444},
+                    },
+                    "boundary_allowlist": [
+                        {"kind": "reviewer", "approved_by": "ralf003"}
+                    ],
+                },
+                indent=2,
+            ),
+        )
+        # ``reuse`` without identity is the passing shape the adopter test uses;
+        # here the same document must still fail once the reused ref names the
+        # factory's own adoption, proving the reuse block was not blanket-trusted.
+        self.write("root/apps.yaml", "app_id: 5875157\n")
+        status, reason = self.module.check_live_root_identity(self.root)
+        self.assertEqual(status, "FAIL", reason)
+        self.assertIn("5875157", reason)
+
     def test_consumer_live_root_with_unfilled_placeholders_fails(self) -> None:
         self.write("root/trustees.yaml", "id: REPLACE_WITH_YOUR_TRUSTEE_ID\n")
         self.write("root/apps.yaml", "app_id: 123456\n")
