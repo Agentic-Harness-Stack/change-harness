@@ -294,6 +294,7 @@ GATE_WORKFLOW_FILES = (
     ".github/workflows/change-harness-verdict.yml",
     ".github/workflows/change-harness-enforce.yml",
     ".github/workflows/ci.yml",
+    ".github/workflows/container-smoke.yml",
     ".github/workflows/evidence.yml",
     ".github/workflows/policy-shadow.yml",
     ".github/workflows/scorecard.yml",

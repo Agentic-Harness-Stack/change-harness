@@ -19,6 +19,7 @@ DEPLOY_INDEX = REPO / "deploy" / "README.md"
 DEPLOY_README = REPO / "deploy" / "control-plane" / "README.md"
 INSTALL_DOC = REPO / "docs" / "operations" / "install.md"
 OPERATIONS_INDEX = REPO / "docs" / "operations" / "README.md"
+CONTAINER_WORKFLOW = REPO / ".github" / "workflows" / "container-smoke.yml"
 SERVICE_PYPROJECT = REPO / "services" / "control-plane" / "pyproject.toml"
 SERVICE_DOCKERFILE = REPO / "services" / "control-plane" / "Dockerfile"
 SERVICES_README = REPO / "services" / "control-plane" / "README.md"
@@ -228,7 +229,8 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("HEALTHCHECK", text)
         self.assertIn("read-only", text.lower())
         self.assertIn("SBOM", text)
-        self.assertIn("not been built", " ".join(text.split()))
+        self.assertIn("container-smoke.yml", text)
+        self.assertIn("/healthz", text)
 
         link = "../../docs/operations/install.md"
         self.assertIn(link, text)
@@ -260,6 +262,24 @@ class DocumentationTests(unittest.TestCase):
         ):
             self.assertIn(profile, text)
         self.assertIn("../../deploy/README.md", read(OPERATIONS_INDEX))
+
+
+class ContainerWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = read(CONTAINER_WORKFLOW)
+
+    def test_builds_and_probes_the_one_product_image(self) -> None:
+        self.assertIn(
+            "docker build -f deploy/control-plane/Dockerfile", self.text
+        )
+        self.assertIn("ch server --check", self.text)
+        self.assertIn("http://127.0.0.1:8765/healthz", self.text)
+        self.assertIn("docker rm -f", self.text)
+
+    def test_is_gate_pinned(self) -> None:
+        gate = read(REPO / "scripts" / "check_trust_policy.py")
+        self.assertIn(".github/workflows/container-smoke.yml", gate)
 
 
 if __name__ == "__main__":

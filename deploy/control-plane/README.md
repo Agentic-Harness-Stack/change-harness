@@ -100,22 +100,19 @@ file) rather than baking them into a derived image. The `HEALTHCHECK` probes
 
 ## Verification status
 
-The Dockerfile is checked statically by
-`tests/test_control_plane_packaging.py` (build context, both installs, non-root
-user, no key copies, Makefile target, and documentation links). Those tests
-need no Docker daemon and do not prove the image builds. This image has not
-been built in this checkout.
+`tests/test_control_plane_packaging.py` checks the Dockerfile statically
+(build context, both installs, non-root user, no key copies, Makefile target,
+and documentation links). `.github/workflows/container-smoke.yml` builds the
+image on every PR and main push, runs the CLI and `control_plane` import inside
+it, confirms a missing binding fails closed, and probes `GET /healthz`.
 
 Remaining work before calling the image supported:
 
-1. Run the build on a host with Docker or BuildKit and record the image digest.
-2. Run `ch --version` and `ch --help` inside the image.
-3. Start the server with test bindings, confirm `GET /healthz` passes, and
-   confirm a missing binding fails closed.
-4. Generate and attach an SBOM (for example with BuildKit
-   `--sbom=true`) and record it with the image digest.
-5. Scan the image for vulnerabilities and confirm it contains no secret or
-   private-key material.
+1. Record the image digest from a green build.
+2. Generate and attach an SBOM (for example with BuildKit `--sbom=true`) and
+   record it with the image digest.
+3. Scan the image for vulnerabilities and confirm it contains no secret or
+   private-key material, then sign the digest.
 
 Installation context and the local/ECS alternatives are in
 [docs/operations/install.md](../../docs/operations/install.md).
