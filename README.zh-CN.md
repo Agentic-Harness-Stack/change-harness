@@ -220,7 +220,8 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 **预发布 · 目标态。** Change Harness 在私有仓库中开发，目标态端到端验证通过
 后才开放。这是刻意的：我们不请你运行一个我们自己还没跑过的门禁。
 
-当前实现状态和开放发现见[项目状态](docs/program-status.md)。
+当前实现状态和开放发现见[项目状态](docs/program-status.md)；发布门槛见
+[发布门槛](docs/operations/launch-gates.md)。
 
 | 维度 | 目标态 |
 | --- | --- |
@@ -245,6 +246,7 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 
 - [文档索引](docs/README.md)
 - [项目状态与发布门槛](docs/program-status.md)
+- [发布门槛](docs/operations/launch-gates.md)
 - [RFC 0001：Change Harness](docs/rfc/0001-change-harness.md)
 - [C0、内嵌 root 与可信门禁](docs/design/c0-and-root.md)
 - [角色与职责分离](docs/design/role-contract.md)

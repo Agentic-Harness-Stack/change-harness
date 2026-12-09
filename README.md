@@ -239,7 +239,8 @@ opened when the target state in this README is verified end to end. That is
 deliberate: we do not ask you to run a gate we have not run ourselves.
 
 Current implementation status and open findings are tracked in
-[program status](docs/program-status.md).
+[program status](docs/program-status.md); launch gates are tracked in
+[launch gates](docs/operations/launch-gates.md).
 
 | Dimension | Target state |
 | --- | --- |
@@ -264,6 +265,7 @@ Current implementation status and open findings are tracked in
 
 - [Documentation index](docs/README.md)
 - [Project status and launch gates](docs/program-status.md)
+- [Launch gates](docs/operations/launch-gates.md)
 - [RFC 0001: Change Harness](docs/rfc/0001-change-harness.md)
 - [C0, embedded root, and trusted gate](docs/design/c0-and-root.md)
 - [Roles and separation of duties](docs/design/role-contract.md)
