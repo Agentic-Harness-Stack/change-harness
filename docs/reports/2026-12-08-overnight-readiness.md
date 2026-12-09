@@ -1,5 +1,8 @@
 # 2026-12-08 Overnight Readiness
 
+> Historical point-in-time record; not current authority. See ADR 0040/0041-0044.
+
+
 - 日期：2026-12-08（CST）
 - 基线：`7b93270`（`214aa7a` + independent-review fixes，已 commit）
 - 范围：OSS 引入收口、CI 安全基线、OPA shadow/bundle 准备、`merge_group` exact-tree、R0 preview 可推广性评估

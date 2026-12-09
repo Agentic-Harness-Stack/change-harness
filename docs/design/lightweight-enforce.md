@@ -1,5 +1,8 @@
 # Lightweight Enforce: reusable admission without copying the gate tree
 
+> Historical/design snapshot. Not current enforcement; see ADR 0040 and the gate scripts.
+
+
 状态：设计提案（未实现）
 日期：2026-11-26
 
@@ -8,7 +11,7 @@
 轻量 enforce 的关键不是把 `verdict.yml` 复制进消费者树再改路径，而是把 change-harness 内部两类东西彻底分离：
 
 - **机制（mechanism）**：`scripts/`、`src/`、`gate/`、`policies/`、workflow 模板、`gate/admission-tests/`。可中心化、可复用、可统一升级，全部留在 change-harness 仓库。
-- **身份（identity）**：root 信任锚、adjudicator/merger App、verifier 公钥、verification profile。每部署独立、绝不复用工厂身份，留在消费者树与消费者 admission environment。
+- **身份（identity）**：root 信任锚、adjudicator 与 merger App、verifier 公钥、verification profile。每部署独立、绝不复用工厂身份，留在消费者树与消费者 admission environment。
 
 机制通过「reusable workflow + 固定 SHA 自 checkout 到 `.change-harness/`」提供；身份通过「消费者 admission environment secrets + 消费者树 `root/`」承载。消费者树不出现任何 gate 脚本，信任属性不依赖物理拷贝。
 

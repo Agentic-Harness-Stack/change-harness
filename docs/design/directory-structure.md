@@ -191,7 +191,7 @@ Before any v0.2 move:
   optional Docker/import build; do not add jobs to the busy ECS runners.
 - Keep `test`, `test-311`, and `ledger-integrity`; add a wheel build/install
   smoke test.
-- No root key: owner bootstrap per ADR 0037; #672 remains open.
+- No root key: owner bootstrap per ADR 0037; #672 was closed without applying the verdict/root-approval control.
 
 ## v0.2 migration
 

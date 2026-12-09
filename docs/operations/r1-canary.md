@@ -247,7 +247,8 @@ reviewers:
     vendor: <vendor-b>
 ```
 
-`root: existing` reuses the deployment root. `root: create` requires a local
+`root: existing` reuses the deployment's own root; there is no shared factory
+root to reuse (ADR 0037/0040). `root: create` requires a local
 `root/trust-policy.json`; the R1 doctor fails a `create` root without it. The
 environment must keep `main`-only deployment, admin bypass disabled, and the
 `change-harness/verdict` required check. Secret values stay in the `admission`

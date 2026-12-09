@@ -1,5 +1,8 @@
 # Prior Art and Standards Adoption
 
+> Research/reference snapshot. Projects and conclusions are not current authority; see the ADR index.
+
+
 ## Why this workstream exists
 
 Change Harness must not rebuild proven primitives. This workstream decides what to adopt, adapt, or build, and adds license/security/maintenance checks before adoption.

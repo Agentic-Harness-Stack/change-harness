@@ -1,9 +1,10 @@
 # R1 ceremony: from zero to a live seat registry
 
 Status: runnable. This is the **high-assurance/offline** root path: the only step
-that needs the offline root key, and two commands for the key holder. The default
-managed path uses a separate OS principal/VM/TPM or external signer and never
-places root material in the local agent account. Everything before it runs
+that needs the offline root key, and two commands for the key holder. Managed
+root custody (ADR 0010) is withdrawn; a separate OS principal/VM/TPM or external
+signer is target convenience and never places root material in the local agent
+account (ADR 0042). Everything before it runs
 anywhere; everything after it is ordinary CI.
 
 The registry binds each reviewer seat to one public key. Without a root signature it

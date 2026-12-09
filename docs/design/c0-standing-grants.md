@@ -1,5 +1,8 @@
 # C0 Standing Grants and Reviewer Quorum
 
+> Target design, not current enforcement. v0.1 is ADR 0040; standing C0 grants are not live.
+
+
 Goal: minimize human involvement. Root signs the constitution and scoped grants; agents execute within those grants.
 
 ## Layers

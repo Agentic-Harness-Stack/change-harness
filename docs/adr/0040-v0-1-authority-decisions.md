@@ -5,7 +5,7 @@
   preview and control-plane quarantine remain current until cutover.
 - Related: ADR 0001, 0002, 0004, 0005, 0007, 0010, 0013, 0016, 0018, 0019,
   0020, 0022, 0024, 0027, 0028, 0029, 0030, 0031, 0032, 0033, 0034, 0035,
-  0036, 0037; Phase 0 index PR #693; ADR 0038/0039 in open PRs #689/#692.
+  0036, 0037; Phase 0 index PR #693; ADR 0038/0039 accepted via #689/#692.
 
 ## Context
 

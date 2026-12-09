@@ -136,7 +136,7 @@ package tree. It is the prerequisite for any candidate move.
   remains. This is the Slice 0 acceptance criterion.
 - Run the full suite and trust/policy/layout checks; regenerate
   `root/gates.lock` for the moved digest helpers and pinned modules. This is a
-  C0 change by composition; ADR 0037 owner bootstrap, #672 still open.
+  C0 change by composition; ADR 0037 owner bootstrap, #672 closed without applying the control.
 
 ### 2b. Test/package prerequisites
 

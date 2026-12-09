@@ -1,5 +1,8 @@
 # A real consumer walked the pipeline: one pass, two correct refusals
 
+> Historical point-in-time record; not current authority. See ADR 0040/0041-0044.
+
+
 Status: measured 2026-11-30 (Asia/Shanghai) against a consumer repository
 `23394662/zeren-real`, using `main` at `e29864d` and the fix merged as `1987bc1`.
 Scope: one Python repository onboarded with `ch onboard`, one documentation change

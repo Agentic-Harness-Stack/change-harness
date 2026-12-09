@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner direction), **Target**, 2026-12-09.
 - Amends: ADR 0007 (per-deployment App identity), ADR 0041 (final-state Managed
-  App), ADR 0004 (adjudicator/merger split).
+  App), ADR 0004 (adjudicator and merger split).
 - Related: ADR 0036, ADR 0042, ADR 0043, #672.
 
 ## Context

@@ -2,6 +2,10 @@
 
 Status: active product boundary (2026-12-08).
 
+> Managed mode is the final-state target (ADR 0041/0044), not live in v0.1; the
+> reference repository remains the R0-only factory. There is no managed reviewer
+> pool in either the current or target model.
+
 `change-harness` is developed as a factory, released as a product, and consumed
 as an independent deployment. The three modes have different trust rules.
 
@@ -33,16 +37,17 @@ folded into the same flow.
 
 ## Managed and self-hosted
 
-- **Managed**: the project runs the official GitHub App and control-plane.
-  The consumer only installs the App and configures the repository. Root
-  private keys remain local to the consumer.
-- **Self-hosted**: the consumer runs the same control-plane image/container and
-  creates the App via the GitHub App Manifest flow. GitLab/Gerrit use their
+- **Managed (final-state target, not live in v0.1):** the project owns the
+  Managed App and hosted control-plane in a separate service repository; the
+  consumer installs the App and configures the repository. Root private keys
+  remain local to the consumer (ADR 0041/0043/0044).
+- **Self-hosted:** the consumer runs the control-plane image/container and
+  creates its own App via the GitHub App Manifest flow. GitLab/Gerrit use their
   webhook/token equivalents.
 
-Both modes use the same host-neutral `ch` core and host adapters. A managed
-reviewer pool may fill R3 reviewer seats by default, but the operator can
-replace it; self-hosted deployments must supply reviewers themselves.
+Both modes use the same host-neutral `ch` core and host adapters. There is **no
+managed reviewer pool**: reviewers and their keys/tokens/runners are user-owned
+(ADR 0041/0044); self-hosted deployments supply reviewers themselves.
 
 ## Consumer input contract
 

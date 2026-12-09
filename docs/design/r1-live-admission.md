@@ -1,5 +1,8 @@
 # R1 Live Admission: managed root, reviewer connectors, and quorum wiring
 
+> Target design, not current enforcement. v0.1 root path is high-assurance/offline; managed custody is not a boundary.
+
+
 ## Status
 
 Design proposal. GitHub path first. This turns the adopter experience in
@@ -109,9 +112,10 @@ provisioning continues.
 
 ### Custody modes
 
-- **Managed (default):** the tool auto-detects the OS keychain — macOS
-  Keychain, Windows DPAPI, or Linux libsecret — and enables a one-click keychain
-  entry. TPM is an optional enhancement, not a requirement.
+- **Managed (target convenience, not a boundary):** the tool may offer the OS
+  keychain with a risk label. Final-state production roots use high-assurance
+  offline/HSM or an external signer (ADR 0042/0044); managed custody is not
+  accepted as a production boundary.
 - A same-user OS keychain is a convenience seal, not a boundary against a local
   agent. Without a separate non-Administrator principal/VM/external signer, the
   tool must show an explicit choice: same-user keychain with a risk label,

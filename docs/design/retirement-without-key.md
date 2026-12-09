@@ -1,5 +1,8 @@
 # 无密钥根的退役：设计
 
+> Historical/design snapshot. Not current enforcement; see ADR 0037/0040.
+
+
 Status: 提案，待实现
 Date: 2026-12-05
 Related: #299 (Zeren), #590 (lifecycle doc), #594 (compromised), #595 (evidence tool)
