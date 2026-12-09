@@ -802,5 +802,104 @@ class TestOutputDiagnosticsTests(unittest.TestCase):
         self.assertIn("PLAIN=kept", log)
 
 
+class BinaryFileEvidenceTests(unittest.TestCase):
+    """A PR that adds a real binary file must stay admissible.
+
+    Regression for the patch_digest drift: ci_evidence previously ran a plain
+    ``git diff`` while subject evidence ran ``git diff --binary``, so a binary
+    file produced two different patch digests and the verdict failed closed on
+    a low-risk docs change even though the change was perfectly valid.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self._tmp.name)
+        git(self.repo, "init", "-q")
+        git(self.repo, "config", "user.email", "test@example.com")
+        git(self.repo, "config", "user.name", "test")
+        (self.repo / "samplepkg").mkdir()
+        (self.repo / "samplepkg" / "__init__.py").write_text(
+            "VALUE = 7\n", encoding="utf-8"
+        )
+        (self.repo / "tests").mkdir()
+        (self.repo / "tests" / "__init__.py").write_text("", encoding="utf-8")
+        (self.repo / "tests" / "test_sample.py").write_text(
+            "import unittest\n"
+            "import samplepkg\n"
+            "class SampleTests(unittest.TestCase):\n"
+            "    def test_value(self):\n"
+            "        self.assertEqual(samplepkg.VALUE, 7)\n",
+            encoding="utf-8",
+        )
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs" / "note.md").write_text("base\n", encoding="utf-8")
+        self.policy = self.repo / "policy.json"
+        self.policy.write_text(json.dumps(MINIMAL_POLICY), encoding="utf-8")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "base")
+        self.base = git(self.repo, "rev-parse", "HEAD")
+        # Head change: a real binary asset under docs (non-text bytes that git
+        # classifies as binary, not a diffable text file).
+        (self.repo / "docs" / "logo.bin").write_bytes(
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x01\x00\x00\x00\xff\xfe"
+        )
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "head")
+        self.head = git(self.repo, "rev-parse", "HEAD")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_binary_file_change_is_admitted_and_patches_agree(self) -> None:
+        out_file = self.repo / "evidence.json"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(CI_EVIDENCE),
+                "--repo",
+                str(self.repo),
+                "--slug",
+                "Agentic-Harness-Stack/example",
+                "--pr",
+                "1",
+                "--base",
+                self.base,
+                "--head",
+                self.head,
+                "--policy",
+                str(self.policy),
+                "--out",
+                str(out_file),
+                "--test-cwd",
+                str(self.repo),
+                "--test-command",
+                f"{sys.executable} -P -m unittest discover -s tests",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        evidence = json.loads(out_file.read_text(encoding="utf-8"))
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(evidence["verdict"], "PASS", msg=evidence)
+        self.assertEqual(evidence["policy"]["risk_class"], "R0")
+
+        # Independent subject evidence computed without checking out the PR.
+        # The two independent measurements of one tree must agree on both the
+        # patch digest and the tree id.
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        try:
+            from subject_evidence import build_subject_evidence
+        finally:
+            sys.path.remove(str(REPO_ROOT / "scripts"))
+        subject = build_subject_evidence(self.repo, self.base, self.head)
+        self.assertEqual(
+            evidence["subject"]["patch_digest"], subject["patch_digest"]
+        )
+        self.assertEqual(evidence["subject"]["tree_sha"], subject["tree_sha"])
+
+
 if __name__ == "__main__":
     unittest.main()

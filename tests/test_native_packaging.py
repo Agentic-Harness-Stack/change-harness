@@ -220,7 +220,11 @@ class NativeWorkflowTests(unittest.TestCase):
         self.assertIn("pyinstaller==6.20.0", self.text)
 
     def test_smokes_without_system_python(self) -> None:
-        self.assertIn('$env:PATH = "$env:SystemRoot\\System32;$env:SystemRoot"', self.text)
+        self.assertIn("$git = (Get-Command git).Source", self.text)
+        self.assertIn(
+            '$env:PATH = "$env:SystemRoot\\System32;$env:SystemRoot;$(Split-Path $git)"',
+            self.text,
+        )
         self.assertIn("python3 is unexpectedly present", self.text)
         self.assertIn("ubuntu:24.04", self.text)
         self.assertIn("fedora:41", self.text)
