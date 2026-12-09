@@ -38,11 +38,11 @@ Branch state: feature branches are expected; a protected merge queue is target, 
 
 ## Active review accounting (2026-11-24)
 
-`docs/reviews/README.md` is the only active registry. Seven findings remain:
+`docs/reviews/README.md` is the only active registry. Nine findings remain:
 
-- **P0**: D-02 (live root-signed seat registry), D-08 (C0 grant/approval/revocation/freeze closure).
-- **P1**: D-07 (issued-time `ledger_seq`, report signing key, ledger event signatures), D-12 (layer/packaging/README layout), D-13 (custody outside the agent's account), D-15 (hidden tests still share the head Python process).
-- **P2**: D-06 (no `merge_group` queue, no auto-revert, unsigned ledger receipts).
+- **P0**: D-02 (live root-signed seat registry), D-08 (C0 grant/approval/revocation/freeze closure), D-13 (custody outside the agent's account).
+- **P1**: D-07 (issued-time `ledger_seq`, report signing key, ledger event signatures), D-19 (unsigned ledger events; `pr`/`head_sha` not commit-bound), D-20 (author-agnostic docs claim checks the code does not perform).
+- **P2**: D-06 (no `merge_group` queue, no auto-revert, unsigned ledger receipts), D-12 (layer/packaging/README layout), D-15 (hidden tests still share the head Python process).
 
 Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 
@@ -96,7 +96,7 @@ evidence.
 
 - Main: `0dd2002`.
 - Tests: reported by CI; the suite runs on Python 3.12 (source floor 3.11+) and CI also installs the package, checks the ledger chain with git anchors, and rehearses the R1 ceremony with the pinned cosign.
-- Gate self-check: `check_trust_policy.py --root-dir .` reports `ok: true`.
+- Gate self-check: `python3 scripts/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub` reports `ok: true`.
 - No L5 claim; the ceiling is still R0-only containment with executable R1+ primitives.
 
 Prior-art execution: in-toto Statement, DSSE envelope with PAE verification, identity port, merge-queue primitive, OPA parity corpus, and machine-validated upstream pins are implemented; SPIFFE/TUF remain design decisions in ADR 0003 and `docs/design/prior-art.md`.

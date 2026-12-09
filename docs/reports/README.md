@@ -15,8 +15,10 @@ approval. Active findings remain only in
    link the older one as history.
 3. A report may recommend an action, but only the active registry can track an open
    finding.
-4. A green shadow or smoke result is not merge authority; signed evidence, permit
-   consumption, and the required verdict still apply.
+4. A green shadow or smoke result is not merge authority; signed evidence and
+   permit consumption still apply. The verdict/root-approval check is **not** a
+   live required check: the live ruleset requires only `test`, `test-311`, and
+   `ledger-integrity`; adding it remains target/pending (#672).
 5. Reports are history. Do not delete one merely because its finding is fixed.
 
 ## Layout contract

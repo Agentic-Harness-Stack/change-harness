@@ -6,10 +6,12 @@ the artifacts R1 needs: a root-signed seat registry, one public key per agent,
 two independent reviewer seats, main-controlled hidden tests, a required
 verification report, and an R1 ceiling. R2 and R3 stay closed.
 
-This page does not change the R0 quickstart. `profiles/doc-harness.json` remains
-the R0 profile with `autonomy_ceiling: R0`; the canary uses the separate
-`profiles/doc-harness.r1.example.json` with `autonomy_ceiling: R1`. The R0 path
-stays usable while the R1 canary is prepared.
+This page does not change the R0 quickstart. The reference profile
+`profiles/change-harness.json` ships `autonomy_ceiling: R3`; the doc-harness
+profile `profiles/doc-harness.json` ships `autonomy_ceiling: R1`, and the canary
+uses the separate `profiles/doc-harness.r1.example.json` (also `R1`). The R0 path
+stays usable while the R1 canary is prepared; profile ceilings are target
+values, not live-enforcement claims.
 
 The canary is **shadow first**. Do not enable enforcement until the evidence in
 [Evidence to collect](#evidence-to-collect) exists for five to ten R1 pull
@@ -48,7 +50,7 @@ Do not run bootstrap secret uploads or root signing from an agent session.
 doc-harness/
   change-harness.yaml                 # one unified consumer config
   profiles/
-    doc-harness.json                  # R0 profile, unchanged
+    doc-harness.json                  # base profile (R1 ceiling), unchanged
     doc-harness.r1.json               # copy of profiles/doc-harness.r1.example.json
   keys/
     <agent-a>.pub                     # public keys only
@@ -205,7 +207,7 @@ a live canary run. That work is tracked in #659.
 Do not hand-edit the workflow in a doc-harness PR and do not weaken the gate or
 the root-signed registry to make the canary pass.
 
-Use the R1 profile as a copy, keeping the R0 profile untouched:
+Use the R1 example as a copy, keeping the shipped base profile untouched:
 
 ```powershell
 Copy-Item "$CH/profiles/doc-harness.r1.example.json" profiles/doc-harness.r1.json
@@ -318,7 +320,7 @@ signature, hidden tests, or workflow to bypass a block.
 | An R1 PR merged with a bad result | Revert the merge through a normal PR; preserve the permit, ledger, admission inputs, and reports. |
 | A seat or key is compromised | Publish a new root-signed registry epoch that removes or replaces the seat, rotate the agent key, and re-run the doctor. |
 | The gate blocks a valid change | Fix the missing attestation, verification report, registry, or key; rerun. Never hand-merge or lower the ceiling. |
-| A regression in R0 | Restore the R0 profile and `mode: shadow`, re-run the R0 quickstart doctor, and keep the R1 artifacts for the next attempt. |
+| A regression in R0 | Restore the R0 quickstart settings and `mode: shadow`, re-run the R0 quickstart doctor, and keep the R1 artifacts for the next attempt. |
 
 Never delete evidence during rollback. The ledger, reports, and permits are the
 record of what happened.
