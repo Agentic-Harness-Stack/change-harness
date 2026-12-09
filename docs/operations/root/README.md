@@ -9,3 +9,4 @@ active root.
 - [Root adoption after key loss](root-adoption.md)
 - [Root seat registry candidate](root-registry.md)
 - [C0 root-approval runbook](c0-approval-runbook.md)
+- [Root limitations in v0.1](root-limitations.md)
