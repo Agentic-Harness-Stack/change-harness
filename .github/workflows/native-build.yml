@@ -60,7 +60,11 @@ jobs:
           $stage = Get-ChildItem $smoke -Directory | Select-Object -First 1
           $exe = Join-Path $stage.FullName "ch.exe"
 
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          # Remove Python from PATH without removing the tools the smoke
+          # itself needs: git is used by `bootstrap`, and it lives outside
+          # System32 on the Windows runner.
+          $git = (Get-Command git).Source
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$(Split-Path $git)"
           & $exe --version
           & $exe --help | Out-Null
 
