@@ -20,7 +20,7 @@ Policy decides. A separate identity merges. The root stays human.
 
 **English** · [**简体中文**](README.zh-CN.md)
 
-[**Why**](#the-bottleneck-moved) · [**How it works**](#how-it-works) · [**What you get**](#what-you-get) · [**Compare**](#compare) · [**Quickstart**](#quickstart) · [**Trust model**](#trust-model) · [**Status**](#status) · [**Docs**](#documentation)
+[**Why**](#the-bottleneck-moved) · [**How it works**](#how-it-works) · [**Quickstart**](#quickstart) · [**What you get**](#what-you-get) · [**Compare**](#compare) · [**Trust model**](#trust-model) · [**Status**](#status) · [**Docs**](#documentation)
 
 </div>
 
@@ -73,46 +73,6 @@ flowchart LR
 
 A quorum is a count of independent reviewer attestations, not meeting
 attendance.
-
-## What you get
-
-| Outcome | How Change Harness delivers it |
-| --- | --- |
-| **Ship at agent speed** | Policy, evidence, and reviewer quorum decide — not a queue of per-change approvals. |
-| **Keep the keys** | The agent holds no root, evidence, permit, or merge key. The adjudicator cannot merge; the merger cannot issue a verdict. |
-| **Approve the tree, not the commit** | The permit binds base, head, result tree, evidence, policy, and expiry. |
-| **Reconstruct a recorded decision** | Signed evidence plus a signed, hash-chained ledger; re-verify months later while the referenced artifacts are retained. |
-| **Human control where it matters** | Offline root, C0 paths, revocation, freeze, and budget remain under deployment-owner control. |
-| **No lock-in** | Composes your agents, CI, and signing tools; one admission model across forges. |
-
-### Not another CI
-
-Change Harness is not an agent framework, a test runner, or a replacement for
-your forge. It is the **authorization and evidence layer** between them.
-
-## Compare
-
-| Capability | GitHub rulesets + merge queue | SLSA / Sigstore | OPA / Conftest | AI review / merge bots | Change Harness |
-| --- | --- | --- | --- | --- | --- |
-| Authorizes the exact landing tree | Partial | No | No | No | **Yes** |
-| Evidence produced outside the PR | No | Partial | No | No | **Yes** |
-| Separate adjudicator and merger identities | No | No | No | No | **Yes** |
-| Replayable decision record | No | Partial | Partial | No | **Yes** |
-| Author-agnostic admission | Yes | Yes | Yes | Partial | **Yes** |
-| Human-held root / C0 | No | No | No | No | **Yes** |
-
-These are substrate, not competitors. Use your rulesets, merge queue,
-provenance, and policy engine. Change Harness binds them into one admission
-decision:
-
-> Rulesets check whether a check passed. Change Harness proves what was tested
-> on the exact tree that lands, who authorized it, and why. Use both.
-
-### When not to use Change Harness
-
-- You do not use agents to author changes and have no audit requirement.
-- You cannot control the forge's admin/ruleset layer or hold a root key.
-- You only need candidate-tree testing; a native merge queue is enough.
 
 ## Quickstart
 
@@ -176,6 +136,46 @@ ch why <change> --policy policies/change-harness.policy.json
 
 `ch why` is read-only and never authorizes a merge.
 
+## What you get
+
+| Outcome | How Change Harness delivers it |
+| --- | --- |
+| **Ship at agent speed** | Policy, evidence, and reviewer quorum decide — not a queue of per-change approvals. |
+| **Keep the keys** | The agent holds no root, evidence, permit, or merge key. The adjudicator cannot merge; the merger cannot issue a verdict. |
+| **Approve the tree, not the commit** | The permit binds base, head, result tree, evidence, policy, and expiry. |
+| **Reconstruct a recorded decision** | Signed evidence plus a signed, hash-chained ledger; re-verify months later while the referenced artifacts are retained. |
+| **Human control where it matters** | Offline root, C0 paths, revocation, freeze, and budget remain under deployment-owner control. |
+| **No lock-in** | Composes your agents, CI, and signing tools; one admission model across forges. |
+
+### Not another CI
+
+Change Harness is not an agent framework, a test runner, or a replacement for
+your forge. It is the **authorization and evidence layer** between them.
+
+## Compare
+
+| Capability | GitHub rulesets + merge queue | SLSA / Sigstore | OPA / Conftest | AI review / merge bots | Change Harness |
+| --- | --- | --- | --- | --- | --- |
+| Authorizes the exact landing tree | Partial | No | No | No | **Yes** |
+| Evidence produced outside the PR | No | Partial | No | No | **Yes** |
+| Separate adjudicator and merger identities | No | No | No | No | **Yes** |
+| Replayable decision record | No | Partial | Partial | No | **Yes** |
+| Author-agnostic admission | Yes | Yes | Yes | Partial | **Yes** |
+| Human-held root / C0 | No | No | No | No | **Yes** |
+
+These are substrate, not competitors. Use your rulesets, merge queue,
+provenance, and policy engine. Change Harness binds them into one admission
+decision:
+
+> Rulesets check whether a check passed. Change Harness proves what was tested
+> on the exact tree that lands, who authorized it, and why. Use both.
+
+### When not to use Change Harness
+
+- You do not use agents to author changes and have no audit requirement.
+- You cannot control the forge's admin/ruleset layer or hold a root key.
+- You only need candidate-tree testing; a native merge queue is enough.
+
 ## Trust model
 
 ### Roles
@@ -231,7 +231,7 @@ assumptions. See the [RFC](docs/rfc/0001-change-harness.md),
 opened when the target state in this README is verified end to end. That is
 deliberate: we do not ask you to run a gate we have not run ourselves.
 
-Current implementation status, open findings, and launch gates are tracked in
+Current implementation status and open findings are tracked in
 [program status](docs/program-status.md).
 
 | Dimension | Target state |
