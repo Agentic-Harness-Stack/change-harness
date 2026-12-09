@@ -16,16 +16,22 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
-from cryptography.hazmat.primitives.serialization import load_pem_public_key
+try:
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+except ModuleNotFoundError:
+    hashes = serialization = padding = rsa = load_pem_public_key = None
 
 ROOT = Path(__file__).resolve().parents[1]
 SIGNER_SRC = ROOT / "services" / "signer" / "src"
 if str(SIGNER_SRC) not in sys.path:
     sys.path.insert(0, str(SIGNER_SRC))
 
-signer = importlib.import_module("signer")
+try:
+    signer = importlib.import_module("signer")
+except ModuleNotFoundError:
+    signer = None
 
 APP_ID = 12345
 INSTALLATION_ID = 77
@@ -90,6 +96,7 @@ def decode_part(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + padding)
 
 
+@unittest.skipUnless(hashes is not None and signer is not None, "cryptography not installed")
 class AppKeySignerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -127,6 +134,7 @@ class AppKeySignerTests(unittest.TestCase):
             signer.AppKeySigner.from_file(APP_ID, ROOT / "absent.pem")
 
 
+@unittest.skipUnless(hashes is not None and signer is not None, "cryptography not installed")
 class InstallationTokenMinterTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -156,6 +164,7 @@ class InstallationTokenMinterTests(unittest.TestCase):
             minter.mint(INSTALLATION_ID)
 
 
+@unittest.skipUnless(hashes is not None and signer is not None, "cryptography not installed")
 class SignerServiceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

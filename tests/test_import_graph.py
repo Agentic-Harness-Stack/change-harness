@@ -86,10 +86,15 @@ class ImportGraphTests(unittest.TestCase):
         self.assertEqual(cycles, [], f"import cycles: {cycles}")
 
     def test_canonical_breaks_the_verification_cycle(self) -> None:
-        graph = _graph()
-        for module in ("policy", "ledger", "root_approval"):
-            self.assertNotIn("verify", graph[module], module)
-            self.assertIn("canonical", graph[module], module)
+        paths = (
+            SRC / "policy" / "policy.py",
+            SRC / "verification" / "ledger.py",
+            SRC / "verification" / "root_approval.py",
+        )
+        for path in paths:
+            deps = _dependencies(path)
+            self.assertNotIn("verify", deps, str(path))
+            self.assertIn("canonical", deps, str(path))
 
 
 if __name__ == "__main__":

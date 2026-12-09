@@ -250,6 +250,7 @@ GATE_SCRIPT_FILES = (
 GATE_R2_ALLOWLIST = (
     "src/change_harness/__main__.py",
     "src/change_harness/admission.py",
+    "src/change_harness/canonical.py",
     "src/change_harness/adoption.py",
     "src/change_harness/artifact.py",
     "src/change_harness/attestation.py",
