@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "tools" / "build_action_bundle.py"
+SCRIPT = REPO / "scripts" / "ops" / "build_action_bundle.py"
 
 PRIVATE_PEM = (
     "-----BEGIN PRIVATE KEY-----\n"

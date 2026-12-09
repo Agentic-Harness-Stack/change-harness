@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
-TOOLS = REPO / "tools" / "r1"
+TOOLS = REPO / "scripts" / "ops" / "r1"
 for entry in (str(REPO / "src"), str(REPO / "scripts"), str(TOOLS)):
     if entry not in sys.path:
         sys.path.insert(0, entry)

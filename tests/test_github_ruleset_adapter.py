@@ -17,8 +17,8 @@ from typing import Any
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
-ADAPTER_TOOL = REPO / "tools" / "github_ruleset_adapter.py"
-APPLY_TOOL = REPO / "tools" / "ruleset_apply.py"
+ADAPTER_TOOL = REPO / "scripts" / "ops" / "github_ruleset_adapter.py"
+APPLY_TOOL = REPO / "scripts" / "ops" / "ruleset_apply.py"
 PLAN_TOOL = REPO / "tools" / "ruleset_plan.py"
 
 TOKEN = "ghp_test_secret_value"

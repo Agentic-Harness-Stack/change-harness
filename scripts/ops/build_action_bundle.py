@@ -579,7 +579,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--source",
         type=Path,
-        default=Path(__file__).resolve().parents[1],
+        default=Path(__file__).resolve().parents[2],
         help="checkout to stage from (default: this script's repository)",
     )
     parser.add_argument("--out", type=Path, required=True, help="new output directory")

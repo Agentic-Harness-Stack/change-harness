@@ -231,19 +231,26 @@ def _now(inputs: FinalStateInputs) -> datetime:
 
 
 def _load_tool(name: str, filename: str) -> ModuleType:
-    path = Path(__file__).resolve().with_name(filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise FinalStateE2EError(f"{filename} cannot be loaded")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    previous = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.dont_write_bytecode = previous
-    return module
+    candidates = (
+        Path(__file__).resolve().with_name(filename),
+        _REPOSITORY / "scripts" / "ops" / filename,
+    )
+    for path in candidates:
+        if not path.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            break
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = previous
+        return module
+    raise FinalStateE2EError(f"{filename} cannot be loaded")
 
 
 @lru_cache(maxsize=1)

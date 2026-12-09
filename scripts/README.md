@@ -1,13 +1,14 @@
 # Scripts
 
-`scripts/` contains pinned CI, gate, and root entrypoints. The flat layout is
-temporary; ADR 0001 targets `scripts/{ci,ops/root,dev}` after behavior is
-extracted into `src/`.
+`scripts/` contains pinned CI, gate, and authority-bearing operator
+entrypoints. `scripts/ops/` is the operator tree: merge, ruleset, release,
+activation, signing, and root-key tooling. `tools/` is reserved for read-only
+dev/evidence helpers; see [`ops/README.md`](ops/README.md) for the split.
 
 Adding, removing, or materially changing a Python or Node entrypoint here is a
 C0 change: update `GATE_SCRIPT_FILES` in `check_trust_policy.py`, regenerate
 `root/gates.lock`, and land the change with the required root review. Do not put
-ad-hoc experiments or developer utilities here; use `tools/`.
+ad-hoc experiments or read-only developer utilities here; use `tools/`.
 
 Groups currently present:
 
@@ -23,6 +24,8 @@ Groups currently present:
   `check_ledger.py`, `reconcile_ledger.py`
 - merge and gates: `merge_tree_check.py`, `permit_issue.py`, `permit_sign.py`,
   `permit_verify.py`
+- operator authority and release: `ops/` (merge, ruleset apply, public release,
+  activation, OPA signing, gh-aw attestation, R1 registry/key tooling)
 - operator and consumer: `bootstrap.py`, `doctor.py`, `consumer_init.py`,
   `r1_doctor.py`, `shadow*.py`
 

@@ -14,7 +14,7 @@ change. It has three modes:
 - ``--apply`` builds a request only after the same check passes and requires
   ``--github-repo``, ``--ruleset-id``, ``--token-env``, and ``--confirm``. It
   then sends the request through ``GitHubRulesetAdapter`` from
-  ``tools/github_ruleset_adapter.py``. The token is read only from the named
+  ``scripts/ops/github_ruleset_adapter.py``. The token is read only from the named
   environment variable, never printed, and never placed in a URL. A caller can
   still inject an adapter programmatically with ``main(..., adapter=...)``;
   ``apply_ruleset()`` itself never creates an adapter or reads a token.
@@ -27,17 +27,17 @@ cannot be produced by accident.
 
 Examples::
 
-    python3 tools/ruleset_apply.py \
+    python3 scripts/ops/ruleset_apply.py \
         --current /tmp/main-protection.json \
         --desired /tmp/main-protection-plan.json \
         --check --json
 
-    python3 tools/ruleset_apply.py \
+    python3 scripts/ops/ruleset_apply.py \
         --current /tmp/main-protection.json \
         --desired /tmp/main-protection-plan.json \
         --package /tmp/review-package.json
 
-    python3 tools/ruleset_apply.py \
+    python3 scripts/ops/ruleset_apply.py \
         --current /tmp/main-protection.json \
         --desired /tmp/main-protection-plan.json \
         --apply --confirm \
@@ -97,18 +97,29 @@ class ApplyError(RuntimeError):
         self.code = code
 
 
+_TOOLS_DIR = Path(__file__).resolve().parents[2] / "tools"
+
+
 def _load_sibling(module_name: str, filename: str) -> ModuleType:
-    path = Path(__file__).resolve().with_name(filename)
-    spec = importlib.util.spec_from_file_location(module_name, path)
-    if spec is None or spec.loader is None:
-        raise ApplyError(
-            f"{filename} cannot be loaded; refusing to apply",
-            "DEPENDENCY_UNAVAILABLE",
-        )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    """Load a helper from this operator directory or the read-only tools tree."""
+    candidates = (
+        Path(__file__).resolve().with_name(filename),
+        _TOOLS_DIR / filename,
+    )
+    for path in candidates:
+        if not path.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location(module_name, path)
+        if spec is None or spec.loader is None:
+            break
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module
+    raise ApplyError(
+        f"{filename} cannot be loaded; refusing to apply",
+        "DEPENDENCY_UNAVAILABLE",
+    )
 
 
 @lru_cache(maxsize=1)
@@ -679,7 +690,7 @@ def apply_ruleset(
     No adapter means no write: the function refuses with
     ``OFFLINE_ADAPTER_REQUIRED``. It never creates an adapter, reads a token,
     or reads the environment; a caller that wants a live update must pass
-    ``GitHubRulesetAdapter`` from ``tools/github_ruleset_adapter.py`` or any
+    ``GitHubRulesetAdapter`` from ``scripts/ops/github_ruleset_adapter.py`` or any
     object with ``apply(request)`` or ``update_ruleset(request)``.
     """
 

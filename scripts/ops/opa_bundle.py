@@ -8,9 +8,9 @@ is supplied by the caller (root/operator), never generated here.
 
 Examples::
 
-    python3 tools/opa_bundle.py build --opa /tmp/opa --out /tmp/policy.tar.gz
-    python3 tools/opa_bundle.py sign --cosign /tmp/cosign --key /tmp/key --bundle /tmp/policy.tar.gz --out /tmp/policy.tar.gz.bundle
-    python3 tools/opa_bundle.py verify --cosign /tmp/cosign --key /tmp/key.pub --bundle /tmp/policy.tar.gz --signature /tmp/policy.tar.gz.bundle
+    python3 scripts/ops/opa_bundle.py build --opa /tmp/opa --out /tmp/policy.tar.gz
+    python3 scripts/ops/opa_bundle.py sign --cosign /tmp/cosign --key /tmp/key --bundle /tmp/policy.tar.gz --out /tmp/policy.tar.gz.bundle
+    python3 scripts/ops/opa_bundle.py verify --cosign /tmp/cosign --key /tmp/key.pub --bundle /tmp/policy.tar.gz --signature /tmp/policy.tar.gz.bundle
 """
 
 from __future__ import annotations

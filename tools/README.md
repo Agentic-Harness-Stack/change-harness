@@ -1,17 +1,19 @@
 # Tools
 
-`tools/` contains developer and operator utilities. It is not a home for gate
-code, and nothing here is allowed to authorize a merge.
+`tools/` contains **read-only developer and evidence helpers**. It is not a
+home for gate code, authority-bearing operator actions, or anything allowed to
+authorize a merge. Write, sign, merge, release, ruleset, and activation tools
+live under [`scripts/ops/`](../scripts/ops/) and are pinned in
+`GATE_SCRIPT_FILES`; a change there moves `root/gates.lock` (C0).
 
 | Directory | Meaning |
 |---|---|
-| `r1/` | **R1 risk-class admission tooling**: root-signed seat registry, per-agent keys, attestations, and the one-command R1 end-to-end proof. R1 means the tests-only automated-merge risk class, not "release 1" or "round 1". |
-| `gh_aw/` | Phase 0 helpers for the gh-aw reviewer integration: a static workflow guard and a reference attestation signer. gh-aw is an execution substrate, not an admission authority. |
+| `gh_aw/` | Phase 0 read-only guard for the gh-aw reviewer integration; the attestation signer moved to `scripts/ops/gh_aw/attest.py`. gh-aw is an execution substrate, not an admission authority. |
 
-These tools deliberately live outside `scripts/` so that adding them does not
-require a `GATE_SCRIPT_FILES` update and a root-owned `root/gates.lock`
-regeneration. Do not copy gate-critical tools into or out of `scripts/` without
-that ceremony.
+These helpers deliberately live outside `scripts/ops/` so that adding one does
+not require a `GATE_SCRIPT_FILES` update and a root-owned `root/gates.lock`
+regeneration. Do not copy authority-bearing tools into `tools/` or read-only
+helpers into `scripts/ops/` without the pin ceremony.
 
 `check_encoding.py` is the repository-wide UTF-8 BOM guard (issue #319). Run
 `python3 tools/check_encoding.py --root .` before pushing. It fails closed on
@@ -105,17 +107,6 @@ python3 tools/ctrf_report.py validate --report /tmp/report.json
 python3 tools/ctrf_report.py from-junit --junit /tmp/junit.xml --out /tmp/report.json
 ```
 
-`opa_bundle.py` builds the shadow OPA policy into a bundle, signs it with a
-caller-supplied cosign key, and verifies the signature. It does not switch the
-gate; the Python classifier remains the authority until a signed bundle is
-reviewed, pinned, and deliberately enabled.
-
-```bash
-python3 tools/opa_bundle.py build --opa /path/to/opa --out /tmp/policy.tar.gz
-python3 tools/opa_bundle.py sign --cosign /path/to/cosign --key key.pem --bundle /tmp/policy.tar.gz --out /tmp/policy.tar.gz.bundle
-python3 tools/opa_bundle.py verify --cosign /path/to/cosign --key key.pub --bundle /tmp/policy.tar.gz --signature /tmp/policy.tar.gz.bundle
-```
-
 `supply_chain_audit.py` runs pinned Syft and OSV-Scanner binaries, writes a
 CycloneDX SBOM plus the raw OSV report, and fails on high/critical findings
 (threshold configurable). It also checks package (`purl`) licences against the
@@ -163,7 +154,7 @@ python3 tools/integration_readiness.py --root . --fail-on-p0
 
 See:
 
-- [`r1/README.md`](r1/README.md)
 - [`gh_aw/README.md`](gh_aw/README.md)
+- [`../scripts/ops/README.md`](../scripts/ops/README.md)
 - [`../docs/operations/r1/r1-root-agent.md`](../docs/operations/r1/r1-root-agent.md)
 - [`../docs/design/hosts/gh-aw-integration.md`](../docs/design/hosts/gh-aw-integration.md)

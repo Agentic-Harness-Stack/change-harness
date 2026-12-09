@@ -422,7 +422,7 @@ Signed attestation 必须包含：
 
 - 设计/ADR：`docs/design/hosts/gh-aw-integration.md`、`docs/adr/0008-gh-aw-agent-execution-adoption.md`（Proposed）
 - Claim adapter：`951c4e2`，`src/change_harness/gh_aw.py`，52 tests
-- Signer template：`e879aa0`，`examples/gh-aw/gh-aw-attest.yml`、`tools/gh_aw/attest.py`，74 tests
+- Signer template：`e879aa0`，`examples/gh-aw/gh-aw-attest.yml`、`scripts/ops/gh_aw/attest.py`，74 tests
 - Conformance：`9fddc60`，`spec/integrations/gh-aw/reviewer/`，7 tests
 - ECS guidance：`4edcc7c`，`docs/operations/pilots/gh-aw-ecs.md`，13 tests
 - Phase 0 integration：visible **1195 tests OK**；静态 checker `ok:true`

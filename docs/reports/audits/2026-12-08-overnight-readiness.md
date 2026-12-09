@@ -74,7 +74,7 @@ adopter experience (needs fixes).
 
 ## 2.1 R1 registry/attestation machinery proof
 
-`python3 tools/r1/r1_e2e.py` was run with ephemeral keys and exited **0**:
+`python3 scripts/ops/r1/r1_e2e.py` was run with ephemeral keys and exited **0**:
 
 - positive: two independent seats accepted, registry signature verified, authority set bound;
 - no private material in the registry or attestations;
@@ -130,7 +130,7 @@ actionlint ...                                                  # 0
 gitleaks dir . --config .gitleaks.toml                          # no leaks
 python3 tools/opa_shadow.py --opa <opa>                          # 50/50
 opa test policies/parity                                        # 9/9
-python3 tools/opa_bundle.py build ... + opa_shadow --bundle ...  # 50/50 bundle parity
+python3 scripts/ops/opa_bundle.py build ... + opa_shadow --bundle ...  # 50/50 bundle parity
 regal lint policies/parity                                      # 0
 conftest test spec/admission/conformance/policy/conftest/{c0,r0}.json ...        # C0 deny, R0 allow
 python3 tools/supply_chain_audit.py ...                         # 0 blocking CVE/license

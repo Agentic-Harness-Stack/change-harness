@@ -7,9 +7,9 @@ no checks have been reported yet, when any check is unfinished, and when any
 check concluded anything other than success/skipped/neutral.
 
 Usage:
-    python tools/merge_pr.py 382
-    python tools/merge_pr.py 382 --dry-run
-    python tools/merge_pr.py 382 --method squash --timeout 1800
+    python scripts/ops/merge_pr.py 382
+    python scripts/ops/merge_pr.py 382 --dry-run
+    python scripts/ops/merge_pr.py 382 --method squash --timeout 1800
 """
 
 from __future__ import annotations

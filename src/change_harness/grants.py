@@ -64,8 +64,8 @@ PROTECTED_PATH_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"^src/change_harness/review/review_policy\.py$"),
     ),
     (
-        "tools/build_action_bundle.py",
-        re.compile(r"^tools/build_action_bundle\.py$"),
+        "scripts/ops/build_action_bundle.py",
+        re.compile(r"^scripts/ops/build_action_bundle\.py$"),
     ),
 )
 

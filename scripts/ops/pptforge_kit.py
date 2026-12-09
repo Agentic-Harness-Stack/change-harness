@@ -20,8 +20,8 @@ with rollback, so a failure cannot leave a partial kit.
 
 The tool is usable without the ``ch`` command::
 
-    python tools/pptforge_kit.py --repo acme/pptforge --plan kit-plan.json --json
-    python tools/pptforge_kit.py --repo acme/pptforge --plan kit-plan.json --write
+    python scripts/ops/pptforge_kit.py --repo acme/pptforge --plan kit-plan.json --json
+    python scripts/ops/pptforge_kit.py --repo acme/pptforge --plan kit-plan.json --write
 
 Both forms accept the same deployment inputs, either from one plan document or
 from separate ``--reviewers``, ``--grant``, and ``--verification`` files.
@@ -41,7 +41,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, NoReturn
 
-_REPOSITORY = Path(__file__).resolve().parents[1]
+_REPOSITORY = Path(__file__).resolve().parents[2]
 _SOURCE = _REPOSITORY / "src"
 if str(_SOURCE) not in sys.path:
     sys.path.insert(0, str(_SOURCE))
@@ -1061,7 +1061,7 @@ def _readiness_report(kit: Mapping[str, Any]) -> dict[str, Any]:
             "id": "activation-readiness",
             "status": "pending",
             "detail": (
-                "tools/pptforge_activate.py must refuse activation until the "
+                "scripts/ops/pptforge_activate.py must refuse activation until the "
                 "signed registry, three reviewer keys, distinct App and "
                 "installation ids, required checks, auto-merge, and "
                 "break-glass are provided"

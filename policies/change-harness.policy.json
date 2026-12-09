@@ -32,6 +32,7 @@
     "pyproject.toml",
     "pytest.ini",
     "requirements*.txt",
+    "scripts/ops/**",
     "scripts/**",
     "setup.cfg",
     "setup.py",

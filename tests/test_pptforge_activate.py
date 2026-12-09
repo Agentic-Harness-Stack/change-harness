@@ -18,7 +18,7 @@ from unittest import mock
 from change_harness import consumer_config, registry, verification
 
 REPO = Path(__file__).resolve().parents[1]
-TOOL = REPO / "tools" / "pptforge_activate.py"
+TOOL = REPO / "scripts" / "ops" / "pptforge_activate.py"
 SEATS = ("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
 VALID_FROM = "2099-01-01T00:00:00Z"
 VALID_UNTIL = "2100-01-01T00:00:00Z"

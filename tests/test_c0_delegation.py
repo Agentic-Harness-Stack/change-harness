@@ -396,7 +396,7 @@ class HardProtectedPathTests(unittest.TestCase):
         "src/change_harness/review_policy.py",
         "src/change_harness/review/review_policy.py",
         "gate/github/merge_pr.mjs",
-        "tools/build_action_bundle.py",
+        "scripts/ops/build_action_bundle.py",
     )
 
     def test_each_protected_path_has_a_reason(self) -> None:

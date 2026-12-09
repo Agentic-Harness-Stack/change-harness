@@ -301,7 +301,7 @@ Until those steps are complete and evidenced, the pilot is **not live**.
 
 ## Kit generator (dry run)
 
-[`tools/pptforge_kit.py`](../../../tools/pptforge_kit.py) generates the unsigned
+[`scripts/ops/pptforge_kit.py`](../../../scripts/ops/pptforge_kit.py) generates the unsigned
 PPTForge final-state candidate root kit from deployment inputs. It is a
 `ch`-independent CLI: it does not require the installed `ch` entry point, makes
 no network call, reads no private key, signs nothing, and never claims the root
@@ -328,14 +328,14 @@ bytes and combined SHA-256 digest without touching the filesystem. Deployment
 inputs may be one plan document or separate files:
 
 ```bash
-python tools/pptforge_kit.py \
+python scripts/ops/pptforge_kit.py \
   --repo acme/pptforge \
   --plan kit-plan.json \
   --json
 ```
 
 ```bash
-python tools/pptforge_kit.py \
+python scripts/ops/pptforge_kit.py \
   --repo acme/pptforge \
   --reviewers reviewers.json \
   --grant grant.json \
@@ -360,7 +360,7 @@ Existing non-empty candidate files are refused unless `--force` is also given.
 Each write is atomic with rollback, so a failure cannot leave a partial kit:
 
 ```bash
-python tools/pptforge_kit.py \
+python scripts/ops/pptforge_kit.py \
   --repo acme/pptforge \
   --plan kit-plan.json \
   --root /path/to/pptforge \
@@ -397,14 +397,14 @@ would let one identity both decide and merge. The tests are in
 Writing candidates does not activate anything. The deployment still needs the
 reviewed root, the installed per-deployment adjudicator and merger Apps, the
 three user-owned reviewer keys, root signing, required checks, and the first
-live R3 evidence described above. Because the generator lives under `tools/`,
-the reviewed change that lands it must also classify it in the gate script set
-(pinned or explicit dev utility) through the normal root-owned pin path; the
-generator itself edits no pin or policy file.
+live R3 evidence described above. The generator is authority-adjacent operator
+tooling, so it lives under `scripts/ops/` and is pinned in
+`GATE_SCRIPT_FILES`; a change to it moves `root/gates.lock` through the normal
+root-owned pin path. The generator itself edits no pin or policy file.
 
 ## Config activation (dry run)
 
-[`tools/pptforge_activate.py`](../../../tools/pptforge_activate.py) builds on the
+[`scripts/ops/pptforge_activate.py`](../../../scripts/ops/pptforge_activate.py) builds on the
 kit generator and produces the consumer configuration pair for the same kit
 plan. It validates the derived `change-harness.yaml` and `profiles/r3.json`
 with the existing `change_harness.consumer_config` and
@@ -500,7 +500,7 @@ the exact remaining external actions with the evidence to attach. The top-level
 prints them without writing any candidate:
 
 ```bash
-python tools/pptforge_activate.py \
+python scripts/ops/pptforge_activate.py \
   --root /path/to/pptforge \
   --plan kit-plan.json \
   --checklist
@@ -539,7 +539,7 @@ Dry run is the default and prints the exact candidate bytes and combined
 SHA-256 digest without touching the target checkout:
 
 ```bash
-python tools/pptforge_activate.py \
+python scripts/ops/pptforge_activate.py \
   --root /path/to/pptforge \
   --plan kit-plan.json \
   --json
@@ -551,7 +551,7 @@ replaced. Existing non-empty candidates are refused unless `--force` is also
 given. The write is atomic with rollback:
 
 ```bash
-python tools/pptforge_activate.py \
+python scripts/ops/pptforge_activate.py \
   --root /path/to/pptforge \
   --plan kit-plan.json \
   --write

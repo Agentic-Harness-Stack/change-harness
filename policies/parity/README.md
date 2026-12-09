@@ -17,6 +17,6 @@
 - `conftest.rego` + `spec/admission/conformance/policy/conftest/*.json` expose the decision through Conftest: the C0 fixture must deny, the R0 fixture must pass.
 - CI runs the shadow, the OPA tests, and a bundle build + bundle parity in the
   read-only `review-security` job with OPA pinned by SHA-256.
-- `tools/opa_bundle.py` builds and (with a caller-supplied root/operator key)
+- `scripts/ops/opa_bundle.py` builds and (with a caller-supplied root/operator key)
   signs the bundle. The authority switch remains blocked until that signed
   bundle is reviewed and pinned.

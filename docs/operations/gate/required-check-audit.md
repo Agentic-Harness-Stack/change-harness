@@ -295,23 +295,23 @@ input, and deterministic path-free/no-secret output. See
 
 ## Reviewed ruleset apply/rehearsal (#672)
 
-`tools/ruleset_apply.py` is the reviewed rehearsal path between the diff and a
+`scripts/ops/ruleset_apply.py` is the reviewed rehearsal path between the diff and a
 live C0 ruleset change. Checking and packaging are offline: those modes import
 no HTTP client, read no token or private key, and never call GitHub. A live
 write goes through the reviewed `GitHubRulesetAdapter` in
-`tools/github_ruleset_adapter.py`, which is constructed only for an explicit
+`scripts/ops/github_ruleset_adapter.py`, which is constructed only for an explicit
 `--apply` with every required flag. `apply_ruleset()` itself never creates an
 adapter, reads a token, or reads the environment.
 
 ### Check and package
 
 ```bash
-python3 tools/ruleset_apply.py \
+python3 scripts/ops/ruleset_apply.py \
   --current main-protection.json \
   --desired main-protection-plan.json \
   --check --json
 
-python3 tools/ruleset_apply.py \
+python3 scripts/ops/ruleset_apply.py \
   --current main-protection.json \
   --desired main-protection-plan.json \
   --package review-package.json
@@ -351,7 +351,7 @@ environment values, or secrets. It contains:
 ### Reviewed GitHub adapter
 
 ```bash
-python3 tools/ruleset_apply.py \
+python3 scripts/ops/ruleset_apply.py \
   --current main-protection.json \
   --desired main-protection-plan.json \
   --apply --confirm \

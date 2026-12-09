@@ -787,14 +787,14 @@
       "id": "r2-action-bundle",
       "description": "The public distribution bundler is C0 because it selects what leaves the private tree. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "tools/build_action_bundle.py"
+        "scripts/ops/build_action_bundle.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "tools/build_action_bundle.py"
+          "scripts/ops/build_action_bundle.py"
         ]
       }
     },
@@ -877,14 +877,14 @@
       "id": "r2-public-action",
       "description": "The public Action release gate decides what may leave the private tree and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "tools/public_action.py"
+        "scripts/ops/public_action.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "tools/public_action.py"
+          "scripts/ops/public_action.py"
         ]
       }
     },
@@ -892,14 +892,14 @@
       "id": "r2-public-release",
       "description": "The public release sanitizer decides what may leave the private tree and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "tools/public_release.py"
+        "scripts/ops/public_release.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "tools/public_release.py"
+          "scripts/ops/public_release.py"
         ]
       }
     },

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 _HERE = Path(__file__).resolve().parent
-_REPO = _HERE.parents[1]
+_REPO = _HERE.parents[2]
 for _entry in (str(_HERE), str(_REPO / "src"), str(_REPO / "scripts")):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)

@@ -3,7 +3,7 @@
 **R1 is a risk class**: tests-only changes may be admitted with one registered
 reviewer plus hidden/verification evidence. It is not "release 1" or "round 1".
 The full narrative is in
-[`docs/operations/r1/r1-root-agent.md`](../../docs/operations/r1/r1-root-agent.md).
+[`docs/operations/r1/r1-root-agent.md`](../../../docs/operations/r1/r1-root-agent.md).
 
 These tools build and prove the R1 root path without production keys:
 
@@ -17,12 +17,13 @@ These tools build and prove the R1 root path without production keys:
 Run the proof:
 
 ```bash
-python tools/r1/r1_e2e.py
+python scripts/ops/r1/r1_e2e.py
 ```
 
 Exit `0` means every positive and negative case held. `--keep` leaves the
 ephemeral artifacts in a printed temp directory for inspection. The command
 uses no network, no production key, and no repository secret.
 
-Production root signing stays offline on the root host. These tools must not be
-copied into `scripts/` without the C0 pin and root regeneration ceremony.
+Production root signing stays offline on the root host. These operator tools
+are pinned in `GATE_SCRIPT_FILES`; a change here moves `root/gates.lock` (C0)
+and needs the root/pin regeneration ceremony.

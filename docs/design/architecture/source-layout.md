@@ -196,10 +196,12 @@ First wave after the gates (lowest coupling): `evidence` (5 modules/8 tests),
 Second wave: `root`/`verification`/`custody` only after a verifier/root
 decomposition ADR. `cli`/`ui` last.
 
-`scripts/` and `tools/` stay flat for v0.1. Pin machinery
-(`check_trust_policy`, `live_pins`, `gate_digest`), the four shipped flat
-scripts, and `data-files`/`_scripts_dir` paths do not move until a pinned,
-path-agnostic bootstrap exists. The service remains experimental and separate;
+`scripts/` and `tools/` stay otherwise flat for v0.1. The authority split has
+landed: write/sign/merge/release/activation tools moved from `tools/` to
+`scripts/ops/` and are pinned, while `tools/` keeps only read-only dev/evidence
+helpers. Pin machinery (`check_trust_policy`, `live_pins`, `gate_digest`), the
+four shipped flat scripts, and `data-files`/`_scripts_dir` paths do not move
+until a pinned, path-agnostic bootstrap exists. The service remains experimental and separate;
 it moves only with a required CI/Docker job.
 
 ## 5. ADR 0001 relationship

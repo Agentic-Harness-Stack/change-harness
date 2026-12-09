@@ -164,8 +164,8 @@ def check_attestation_workflow(path: Path) -> list[str]:
         errors.append(f"{path}: must pin actions/checkout")
     if "actions/download-artifact@" not in low:
         errors.append(f"{path}: must download the reviewer artifact with a pinned action")
-    if "tools/gh_aw/attest.py" not in text:
-        errors.append(f"{path}: must sign with tools/gh_aw/attest.py")
+    if "scripts/ops/gh_aw/attest.py" not in text:
+        errors.append(f"{path}: must sign with scripts/ops/gh_aw/attest.py")
     for construct in ATTEST_FORBIDDEN_CONSTRUCTS:
         if construct in low:
             errors.append(f"{path}: forbidden construct: {construct}")

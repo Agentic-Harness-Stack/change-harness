@@ -43,8 +43,9 @@ src/  tests/  tools/  upstream/
 Relevant facts:
 
 - `src/` has 56 top-level modules plus `ui/`; `tests/` has 238 top-level test
-  files (245 tracked test paths including `fixtures/`); `scripts/` has 56 files
-  in `ceremony/`, `ci/`, and the root; `tools/` has 33 files. ADR 0001's
+  files (245 tracked test paths including `fixtures/`); `scripts/` has 71
+  tracked files in `ceremony/`, `ci/`, `ops/`, and the root; `tools/` has 30
+  files. ADR 0001's
   five-layer target and `tests/{unit,contract,integration,workflows,...}` are
   not implemented.
 - `services/control-plane` now has 18 files: pure host adapters, webhook
@@ -64,12 +65,13 @@ Relevant facts:
   package boundaries are `api/`, `remote_ui/`, `auth/`, `tenancy/`, `audit/`,
   `webhooks/`, `persistence/`, and `publication_requests/`. The Helm skeleton
   is `deploy/control-plane/helm/change-harness/`.
-- At this snapshot, `services/control-plane` 18 files, `templates/hosts/github` 3
-  files, and `tools/` 28 Python files were pinned in `GATE_SCRIPT_FILES` (about
-  154 entries). Since #696 the current split is different: `GATE_SCRIPT_FILES`
-  has 113 entries, 11 `tools/` files are pinned, and 18 `tools/` files are in
-  `GATE_UNPINNED_DEV`. Moving a pinned entry still changes `root/gates.lock`
-  and is C0 by composition (ADR 0036).
+- The scripts/tools authority split moved 14 write/sign/merge/release tools
+  from `tools/` to `scripts/ops/`. Thirteen were previously unpinned and are
+  now pinned; `opa_bundle.py` moved with its pin. `GATE_SCRIPT_FILES` now has
+  159 entries: 11 read-only `tools/` helpers, 14 `scripts/ops/` operator tools,
+  and 16 remaining read-only `tools/` helpers in `GATE_UNPINNED_DEV`. Moving a
+  pinned entry still changes `root/gates.lock` and is C0 by composition
+  (ADR 0036).
 - `templates/hosts/github/base-ref.yml` and `pptforge-caller.yml` are pinned consumer
   templates; they are not active workflows.
 - `tests/` has no `__init__.py`; `unittest discover -s tests` will run zero
@@ -109,8 +111,9 @@ Relevant facts:
    move pinned files merely to reduce the count.
 5. **`templates/hosts/`, `tools/`, and `scripts/` stay for v0.1.** They are pinned
    consumer/gate surfaces; their moves are v0.2 work with path/package
-   preconditions. `tools/` is not dev-only today: nine tools are invoked by
-   workflows.
+   preconditions. `tools/` is now the read-only dev/evidence tree; authority
+   operator tools live in `scripts/ops/`. Nine read-only tools are workflow
+   invoked and remain pinned.
 6. **One gate distribution; one product build.** In v0.1 the control-plane
    service remains a separate experimental package in this repository because
    it has FastAPI/Docker and independent dependencies; the host-adapter library
@@ -145,8 +148,8 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
   version/release/SBOM/manifest/chart covers core + service.
 - `templates/hosts/` stays pinned consumer templates or moves to
   `gate/github/templates/` with pins; it does not move to unpinned `examples/`.
-- `tools/` is either removed or explicitly the pinned dev/gate tree; production
-  gate code lives in `gate/` or `src/`.
+- `tools/` is the read-only dev/evidence tree; authority-bearing operator tools
+  live in `scripts/ops/`; production gate code lives in `gate/` or `src/`.
 - `src/` follows an accepted layering ADR (ADR 0001's five layers or a new
   domain ADR). `custody/` is C0 and pinned; there is no generic `core/` junk
   drawer. Import boundaries are explicit: domain must not import `cli`/`ui`;
@@ -164,10 +167,10 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
   the honest decision is the three-layer split above; do not call it a library
   with no server, and do not fold the server into the gate.
 - Correct the contract rows where they overstate or understate the boundary:
-  `adapters`/`services` are already pinned; `tools/` is a pinned
-  dev/gate-adjacent tree with nine workflow-invoked tools. The Pinned column is
-  right; the role text for `tools/` should say new production gate code belongs
-  in `gate/`/`src/`, not that the current tree contains none.
+  `adapters`/`services` are already pinned; `tools/` is the read-only
+  dev/evidence tree with nine workflow-invoked tools, while `scripts/ops/` is
+  the pinned authority/operator tree. The Pinned column is right; new
+  production gate code belongs in `gate/`/`src/`.
 - Keep `templates/hosts/` top-level for v0.1; it is pinned and consumer-facing.
 - Do not move `root/`, `spec/`, `gate/`, `policies/`, `profiles/`, or the docs
   truth files.
@@ -228,9 +231,10 @@ After a root key and #672:
    a same-named `.py` and package cannot coexist. No shims for dev0 unless a
    module is documented public.
 5. **Scripts/tools last.** Fix `data-files`, `_scripts_dir`, flat sibling
-   imports, and workflow call sites; then split `scripts/{ci,gate,ops/root,
-   dev}`. Keep the pin machinery (`check_trust_policy`, `live_pins`,
-   `gate_digest`, `check_encoding`, `check_docs_integrity`) until last.
+   imports, and workflow call sites; then split `scripts/{ci,gate,ops,dev}`.
+   The `scripts/ops/` authority split has landed; keep the pin machinery
+   (`check_trust_policy`, `live_pins`, `gate_digest`, `check_encoding`,
+   `check_docs_integrity`) in `tools/` until last.
 6. **Docs last.** Leave `docs/plan.json`, `status.md`, and `roadmap.md` in
    place; moving them changes R3 policy paths and the docs-integrity baseline.
    Update ADR 0001 and this document only after the moves land.

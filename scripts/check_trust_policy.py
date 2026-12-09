@@ -41,7 +41,6 @@ GATE_SCRIPT_FILES = (
     # (C0) instead of silently altering the judge.
     "src/change_harness/__init__.py",
     "src/change_harness/admission_cli.py",
-    "src/change_harness/canonical.py",
     "src/change_harness/report.py",
     "src/change_harness/verification_report.py",
     # ADR 0028: decides whether a root may be installed without a root's
@@ -86,6 +85,25 @@ GATE_SCRIPT_FILES = (
     "scripts/trusted_tests.py",
     "scripts/merge_group_check.py",
     "scripts/merge_tree_check.py",
+    # Authority-bearing operator tools. They merge, apply repository
+    # protection, sign authority artifacts, or stage/activate a release. The
+    # corresponding read-only audit/evidence helpers stay in `tools/` and in
+    # `GATE_UNPINNED_DEV`; moving one of these back to `tools/` would blur the
+    # authority boundary.
+    "scripts/ops/build_action_bundle.py",
+    "scripts/ops/github_ruleset_adapter.py",
+    "scripts/ops/merge_pr.py",
+    "scripts/ops/opa_bundle.py",
+    "scripts/ops/pptforge_activate.py",
+    "scripts/ops/pptforge_kit.py",
+    "scripts/ops/public_action.py",
+    "scripts/ops/public_release.py",
+    "scripts/ops/ruleset_apply.py",
+    "scripts/ops/gh_aw/attest.py",
+    "scripts/ops/r1/agent_keygen.py",
+    "scripts/ops/r1/node_keys.py",
+    "scripts/ops/r1/r1_e2e.py",
+    "scripts/ops/r1/sign_registry.py",
     "scripts/root_registry.py",
     "scripts/subject_evidence.py",
     "gate/github/check_run.mjs",
@@ -168,19 +186,18 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/root_custody.py",
     "src/change_harness/publisher.py",
     "src/change_harness/trust_policy.py",
-    # Every Python tool under tools/ is pinned. The change policy files no
-    # tools path at R2 and keeps default_risk at C0, so a tool that runs inside
-    # a workflow (or produces an artifact the gate consumes) is gate-relevant
-    # until the policy says otherwise. The tools patterns in
+    # Read-only workflow-invoked tools under tools/ are pinned. The change
+    # policy files the tools path at R2, so a helper that runs inside a
+    # workflow (or produces an artifact the gate consumes) is gate-relevant
+    # until the policy says otherwise. The tools and scripts/ops patterns in
     # GATE_SCRIPT_PATTERNS are broad enough to catch non-Python scripts and
     # extensionless executables, so a new tracked tool fails closed until it is
-    # either listed here or classified non-C0 by the policy.
+    # either listed here or in GATE_UNPINNED_DEV.
     "tools/build_native.py",
     "tools/check_docs_integrity.py",
     "tools/check_encoding.py",
     "tools/integration_readiness.py",
     "tools/live_pins.py",
-    "tools/opa_bundle.py",
     "tools/opa_shadow.py",
     "tools/retry_cmd.py",
     "tools/supply_chain_audit.py",
@@ -310,33 +327,18 @@ GATE_UNPINNED_DEV = (
     "scripts/shadow_compare.py",
     "scripts/shadow_github.py",
     "tools/base_ref_sandbox.py",
-    "tools/build_action_bundle.py",
     "tools/ctrf_report.py",
     "tools/evidence_statement.py",
-    "tools/gitlab_sandbox.py",
-    "tools/gh_aw/attest.py",
     "tools/gh_aw/check_workflow.py",
-    "tools/merge_pr.py",
     "tools/oss_landscape.py",
-    "tools/pptforge_kit.py",
     "tools/pptforge_pilot.py",
     "tools/preflight.py",
-    "tools/public_action.py",
-    "tools/public_release.py",
-    "tools/r1/agent_keygen.py",
-    "tools/r1/node_keys.py",
-    "tools/r1/r1_e2e.py",
-    "tools/r1/sign_registry.py",
     "tools/verify_sigstore_bundle.py",
     "tools/worktree_audit.py",
     "tools/gitlab_sandbox.py",
-    "tools/pptforge_kit.py",
     "tools/required_check_audit.py",
-    "tools/pptforge_activate.py",
     "tools/ruleset_plan.py",
-    "tools/ruleset_apply.py",
     "tools/final_state_e2e.py",
-    "tools/github_ruleset_adapter.py",
     "tools/trust_policy_pin.py",
     "tools/ruleset_diff.py",
     "tools/final_sandbox.py",
@@ -371,14 +373,16 @@ GATE_WORKFLOW_FILES = (
 # `/` but `**` then requires at least one nested directory, while
 # `pathlib.Path.glob` `*` stops at `/` and `**` covers zero or more
 # directories. Listing both keeps tracked-file discovery (CI) and the non-git
-# fallback fail-closed as ADR 0001 introduces scripts/{ci,dev,ops/root}, layered
-# src/change_harness packages, tools/{gh_aw,r1}, and gate/github.
-# Tool extensions that carry executable behaviour under `tools/`. A tracked
-# `tools/foo.sh` or `tools/foo` is gate-relevant just like `tools/foo.py`: it can
-# run inside a workflow or produce an artifact the gate consumes. Ordinary data
-# and documentation (`tools/README.md`, `tools/*.json` fixtures) must not join
-# the gate set by accident, so `extra_gate_files` keeps only suffixless files or
-# files with one of these extensions for paths under `tools/`.
+# fallback fail-closed as ADR 0001 introduces scripts/{ci,dev,ops}, layered
+# src/change_harness packages, tools/ helpers, and gate/github.
+# Tool extensions that carry executable behaviour under `tools/` or
+# `scripts/ops/`. A tracked `tools/foo.sh` or `tools/foo` is gate-relevant just
+# like `tools/foo.py`: it can run inside a workflow or produce an artifact the
+# gate consumes. The same is true for `scripts/ops/`, which holds
+# authority-bearing operator tools. Ordinary data and documentation
+# (`tools/README.md`, `tools/*.json` fixtures, `scripts/ops/README.md`) must not
+# join the gate set by accident, so `extra_gate_files` keeps only suffixless
+# files or files with one of these extensions in those trees.
 GATE_TOOL_SCRIPT_EXTENSIONS = (
     ".py",
     ".pyc",
@@ -415,11 +419,24 @@ GATE_TOOL_SCRIPT_PATTERNS = tuple(
     "tools/**/*",
 )
 
+GATE_OPS_SCRIPT_PATTERNS = tuple(
+    f"scripts/ops/{directory}{extension}"
+    for directory in ("*", "**/*")
+    for extension in GATE_TOOL_SCRIPT_EXTENSIONS
+) + (
+    # Extensionless operator executables are authority surface too. Discover
+    # everything under scripts/ops/ and let the candidate filter drop ordinary
+    # data/docs by extension.
+    "scripts/ops/*",
+    "scripts/ops/**/*",
+)
+
 GATE_SCRIPT_PATTERNS = (
     "scripts/*.py",
     "scripts/**/*.py",
     "scripts/*.mjs",
     "scripts/**/*.mjs",
+    *GATE_OPS_SCRIPT_PATTERNS,
     "src/change_harness/*.py",
     "src/change_harness/**/*.py",
     *GATE_TOOL_SCRIPT_PATTERNS,
@@ -542,7 +559,11 @@ def _policy_risk_is_c0(risk: object) -> bool:
 
 
 def _tool_script_candidate(path: str) -> bool:
-    """Whether a path under `tools/` is executable/tool material, not data/docs."""
+    """Whether a path under `tools/` or `scripts/ops/` is executable material.
+
+    Documentation and data fixtures in those trees are not gate surface; a
+    Python/Node/shell script or an extensionless executable is.
+    """
     suffix = Path(path.rsplit("/", 1)[-1]).suffix.lower()
     return not suffix or suffix in GATE_TOOL_SCRIPT_EXTENSIONS
 
@@ -609,13 +630,16 @@ def extra_gate_files(
             if path.is_file()
         }
     extras = tracked - allowed
-    # The `tools/` globs are deliberately broad so extensionless executables are
-    # discovered. Keep only tool-shaped paths there: documentation and data
-    # (`tools/README.md`, `tools/oss_candidates.json`) stay out of the gate set.
+    # The `tools/` and `scripts/ops/` globs are deliberately broad so
+    # extensionless executables are discovered. Keep only executable-shaped
+    # paths there: documentation and data (`tools/README.md`,
+    # `tools/oss_candidates.json`, `scripts/ops/README.md`) stay out of the gate
+    # set.
     extras = {
         path
         for path in extras
-        if not path.startswith("tools/") or _tool_script_candidate(path)
+        if not path.startswith(("tools/", "scripts/ops/"))
+        or _tool_script_candidate(path)
     }
     if policy is None:
         return sorted(extras)

@@ -1,10 +1,12 @@
-"""Gate scope for ``tools/`` scripts and policy material.
+"""Gate scope for ``tools/``/``scripts/ops/`` scripts and policy material.
 
-Two fail-closed properties:
+Three fail-closed properties:
 
-* A new tracked file under ``tools/`` or ``policies/`` is gate-relevant. It must
-  be pinned in ``GATE_SCRIPT_FILES`` or explicitly allowlisted; a broad R2 glob
-  is not enough, so ``gate-scripts-extra`` fails.
+* A new tracked file under ``tools/`` or ``scripts/ops/`` is gate-relevant. It
+  must be pinned in ``GATE_SCRIPT_FILES`` or explicitly allowlisted; a broad R2
+  glob is not enough, so ``gate-scripts-extra`` fails.
+* ``scripts/ops/`` holds authority-bearing operator tools and is explicitly
+  pinned; ``tools/`` holds read-only dev/evidence helpers.
 * Policy material is R2 but pinned. A policy edit moves ``root/gates.lock``
   (C0), so the file that defines the risk tiers cannot be changed without root
   approval; a new policy file must be pinned or allowlisted.
@@ -28,6 +30,7 @@ POLICY = REPO / "policies" / "change-harness.policy.json"
 CASES = REPO / "policies" / "parity" / "cases.json"
 GIT = ("git", "-c", "core.autocrlf=false")
 TOOL_PATTERNS = ("tools/*.py", "tools/**/*.py")
+OPS_PATTERNS = ("scripts/ops/*.py", "scripts/ops/**/*.py")
 
 
 def load_gate_module():
@@ -88,6 +91,48 @@ class ToolsGateScopeTests(unittest.TestCase):
             with self.subTest(pattern=pattern):
                 self.assertIn(pattern, patterns)
 
+    def test_ops_patterns_cover_flat_and_nested_files(self) -> None:
+        patterns = set(self.module.GATE_SCRIPT_PATTERNS)
+        for pattern in OPS_PATTERNS:
+            with self.subTest(pattern=pattern):
+                self.assertIn(pattern, patterns)
+        for extension in (".sh", ".mjs", ".js", ".ts", ".ps1", ".py"):
+            for pattern in (
+                f"scripts/ops/*{extension}",
+                f"scripts/ops/**/*{extension}",
+            ):
+                with self.subTest(pattern=pattern):
+                    self.assertIn(pattern, patterns)
+        for pattern in ("scripts/ops/*", "scripts/ops/**/*"):
+            with self.subTest(pattern=pattern):
+                self.assertIn(pattern, patterns)
+
+    def test_new_tracked_ops_tool_fails_until_listed(self) -> None:
+        for relative in (
+            "scripts/ops/apply.py",
+            "scripts/ops/evil.sh",
+            "scripts/ops/evil",
+            "scripts/ops/nested/evil.mjs",
+        ):
+            with self.subTest(relative=relative):
+                track(self.root, relative)
+                self.assertIn(relative, self.extras())
+                self.assertEqual(classify([relative], self.policy)["risk"], "R2")
+                listed = self.module.GATE_SCRIPT_FILES + self.module.GATE_R2_ALLOWLIST + (
+                    relative,
+                )
+                self.assertNotIn(relative, self.extras(allowlist=listed))
+
+    def test_ordinary_ops_data_and_docs_are_not_flagged(self) -> None:
+        for relative in (
+            "scripts/ops/README.md",
+            "scripts/ops/data.json",
+            "scripts/ops/nested/NOTES.md",
+        ):
+            with self.subTest(relative=relative):
+                track(self.root, relative)
+        self.assertEqual(self.extras(), [])
+
     def test_new_tracked_tool_fails_until_listed(self) -> None:
         track(self.root, "tools/foo.py")
         self.assertIn("tools/foo.py", self.extras())
@@ -142,14 +187,45 @@ class ToolsGateScopeTests(unittest.TestCase):
         self.assertEqual(self.extras(), [])
 
     def test_every_tracked_tool_is_listed(self) -> None:
-        tracked = self.module._tracked_files(REPO, TOOL_PATTERNS)
+        tracked = self.module._tracked_files(REPO, TOOL_PATTERNS + OPS_PATTERNS)
         self.assertIsNotNone(tracked)
         assert tracked is not None
         listed = set(self.module.GATE_SCRIPT_FILES) | set(self.module.GATE_R2_ALLOWLIST) | set(self.module.GATE_UNPINNED_DEV)
-        self.assertTrue(tracked, "no tracked tools/*.py files were found")
+        self.assertTrue(tracked, "no tracked tools/*.py or scripts/ops/*.py files were found")
         for relative in sorted(tracked):
             with self.subTest(relative=relative):
                 self.assertIn(relative, listed)
+
+    def test_every_tracked_ops_script_is_pinned(self) -> None:
+        tracked = self.module._tracked_files(REPO, OPS_PATTERNS)
+        self.assertIsNotNone(tracked)
+        assert tracked is not None
+        self.assertTrue(tracked, "no tracked scripts/ops/*.py files were found")
+        pins = set(self.module.GATE_SCRIPT_FILES)
+        for relative in sorted(tracked):
+            with self.subTest(relative=relative):
+                self.assertIn(relative, pins)
+
+    def test_authority_tools_do_not_live_in_tools(self) -> None:
+        moved = (
+            "build_action_bundle.py",
+            "merge_pr.py",
+            "opa_bundle.py",
+            "public_action.py",
+            "public_release.py",
+            "ruleset_apply.py",
+            "github_ruleset_adapter.py",
+            "pptforge_kit.py",
+            "pptforge_activate.py",
+            "gh_aw/attest.py",
+            "r1/agent_keygen.py",
+            "r1/node_keys.py",
+            "r1/sign_registry.py",
+        )
+        for relative in moved:
+            with self.subTest(relative=relative):
+                self.assertFalse((REPO / "tools" / relative).exists(), relative)
+                self.assertTrue((REPO / "scripts" / "ops" / relative).is_file(), relative)
 
     def test_repository_has_no_unlisted_gate_files(self) -> None:
         self.assertEqual(

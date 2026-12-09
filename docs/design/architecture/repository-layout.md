@@ -32,16 +32,17 @@ contract table.
 
 | Runtime | Where | Toolchain / entrypoint |
 |---|---|---|
-| Python 3.12 | `src/`, `scripts/**/*.py`, `scripts/ci/`, `tests/`, `tools/`, `gate/admission-tests/`, `upstream/` | `pyproject.toml` (`requires-python >=3.12`), CI `test`/`test-311`/`quality`, `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
+| Python 3.12 | `src/`, `scripts/**/*.py`, `scripts/{ci,ops}/`, `tests/`, `tools/`, `gate/admission-tests/`, `upstream/` | `pyproject.toml` (`requires-python >=3.12`), CI `test`/`test-311`/`quality`, `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | Node ESM (no package manager) | `gate/github/*.mjs`, `gate/github/tests/*.test.mjs`, `scripts/ceremony/root_decrypt_key.mjs`, `scripts/ceremony/root_keygen.mjs` | `node --test`; **zero third-party dependencies** (see below) |
 | PowerShell | `scripts/ceremony/root_ceremony.ps1`, `scripts/ceremony/root_sign_grants.ps1`, `scripts/ceremony/root_sign_policy.ps1` | Offline root ceremony only; never executed in CI |
 
 The mixed runtime is intentional and bounded: Node owns the GitHub merge gate,
 PowerShell owns the offline key ceremony, Python owns everything else.
 `scripts/` is still a flat mix of `.py` / `.ps1` / `.mjs`; isolating the
-non-Python ceremony scripts into `scripts/ceremony/` is a later phase. Most
-ceremony and adopter utilities are now explicitly unpinned in
-`GATE_UNPINNED_DEV`; moving a pinned entry still needs a `root/gates.lock`
+non-Python ceremony scripts into `scripts/ceremony/` is a later phase.
+Authority-bearing operator tools are grouped under `scripts/ops/` and pinned;
+most ceremony and adopter utilities are explicitly unpinned in
+`GATE_UNPINNED_DEV`. Moving a pinned entry still needs a `root/gates.lock`
 regeneration.
 
 ## Top-level directory contract
@@ -71,12 +72,12 @@ repository (ADR 0041/0043).
 | `policies/` | Risk classification policy and trust inputs consumed by the gate. | JSON / Markdown | R2; pinned | Yes — policy JSON, parity corpus, and rego are in `GATE_SCRIPT_FILES` | `scripts/policy_parity.py` |
 | `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | R2; pinned live profile | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
 | `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal, never PR-editable | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
-| `scripts/` | Pinned CI, gate and root entrypoints, plus explicit dev/ops utilities; flat layout is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission-closure and gate entrypoints (trusted `.py` and `.mjs` files) are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts are not; dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
+| `scripts/` | Pinned CI, gate and root entrypoints, plus `scripts/ops/` authority-bearing operator tools; flat layout outside `ops/` is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission-closure and gate entrypoints (trusted `.py` and `.mjs` files) and every `scripts/ops/` executable are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts and remaining dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
 | `services/` | Control-plane service package/runtime target in the same product repository: experimental single-tenant skeleton today (webhook dispatch, optional FastAPI app, auth/credentials/tenant/service/audit modules, injected status clients); the pure host adapters live in the core `src/change_harness/hosts/` package and `control_plane.hosts.*` is a compatibility shim; not a gate dependency; multi-tenant remote UI target; released with the core as one version/release/SBOM/manifest/chart. | Python / Docker / Markdown | C0 by current fallback; ADR 0040 target is explicit R2/R3 | Yes — all service files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_control_plane_*.py'` |
 | `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
 | `src/` | Installable Python package `change_harness` (CLI, verifier, application code). | Python | Mixed: trusted/evidence closure is R2 and pinned; ordinary modules are R2 | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
 | `tests/` | PR-editable unit, contract, integration and workflow tests. Never the hidden oracle. | Python | R1; PR authors | No | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
-| `tools/` | Developer and adopter utilities (`r1`, `gh_aw`, encoding guard, live-pins preflight, docs-integrity ratchet); workflow-invoked tools are pinned; the rest are explicit dev utilities. New production gate code belongs in `gate/` or `src/`. | Python / Markdown | R2; mixed pinned/dev | Partly — workflow-invoked tools are in `GATE_SCRIPT_FILES`; other tools are listed in `GATE_UNPINNED_DEV` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json`; `python3 tools/check_docs_integrity.py --root .` |
+| `tools/` | **Read-only** developer and evidence helpers (encoding guard, live-pins preflight, docs-integrity ratchet, sandboxes, plan/diff/audit previews). Authority-bearing merge/sign/release/activation tools live in `scripts/ops/`. New production gate code belongs in `gate/` or `src/`. | Python / Markdown | R2; mixed pinned/dev | Partly — workflow-invoked tools are in `GATE_SCRIPT_FILES`; the rest are listed in `GATE_UNPINNED_DEV` | `python3 tools/check_encoding.py --root .`; `python3 tools/live_pins.py --root . --json`; `python3 tools/check_docs_integrity.py --root .` |
 | `upstream/` | Upstream pin, registry and conformance checker. | Python / JSON / YAML | R2 | No | `python3 upstream/upstream_check.py` |
 
 Top-level files are not directories but still carry authority:
@@ -175,7 +176,11 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   `check_trust_policy ok:true` before the second PR lands. GitHub's
   `mergeable=MERGEABLE` only rules out textual conflicts; it does not prove
   the trust chain is self-consistent.
-- `scripts/{ci,ops/root,dev}` and `tests/{unit,contract,integration,...}` are
+- `scripts/ops/` is the authority-bearing operator tree: merge, ruleset apply,
+  public-release staging, activation, signing, and R1 registry/key tooling.
+  Every executable there is pinned in `GATE_SCRIPT_FILES`. Read-only plan,
+  diff, audit, sandbox, and evidence helpers stay in `tools/`.
+- `scripts/{ci,ops,dev}` and `tests/{unit,contract,integration,...}` are
   later destinations, not empty placeholders. Create each directory only when
   a real target moves there.
 - Every new top-level directory or `.github/workflows/*.yml` file must add its

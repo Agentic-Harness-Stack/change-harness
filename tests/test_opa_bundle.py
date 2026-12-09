@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = REPO_ROOT / "tools" / "opa_bundle.py"
+SCRIPT = REPO_ROOT / "scripts" / "ops" / "opa_bundle.py"
 REGO = REPO_ROOT / "policies" / "parity" / "policy.rego"
 
 

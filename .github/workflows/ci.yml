@@ -464,7 +464,7 @@ jobs:
           "$RUNNER_TEMP/opa" test policies/parity
       - name: OPA bundle build and parity
         run: |
-          python3 tools/opa_bundle.py build --opa "$RUNNER_TEMP/opa" \
+          python3 scripts/ops/opa_bundle.py build --opa "$RUNNER_TEMP/opa" \
             --out "$RUNNER_TEMP/policy-bundle.tar.gz" --revision "$GITHUB_SHA"
           python3 tools/opa_shadow.py --opa "$RUNNER_TEMP/opa" \
             --bundle "$RUNNER_TEMP/policy-bundle.tar.gz"

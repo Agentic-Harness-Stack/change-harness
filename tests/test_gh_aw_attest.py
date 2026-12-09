@@ -26,7 +26,7 @@ def load_tool(name: str, relative: str):
     return module
 
 
-attest = load_tool("gh_aw_attest_under_test", "tools/gh_aw/attest.py")
+attest = load_tool("gh_aw_attest_under_test", "scripts/ops/gh_aw/attest.py")
 gh_check = load_tool("gh_aw_check_under_test", "tools/gh_aw/check_workflow.py")
 
 from change_harness.evidence.dsse import PAYLOAD_TYPE, envelope_statement, pae  # noqa: E402
@@ -682,7 +682,7 @@ class CliTests(unittest.TestCase):
         self.assertFalse((self.tmp / "attestation.json").exists())
 
     def test_helper_has_no_network_or_process_imports(self) -> None:
-        source = (REPO_ROOT / "tools" / "gh_aw" / "attest.py").read_text(
+        source = (REPO_ROOT / "scripts" / "ops" / "gh_aw" / "attest.py").read_text(
             encoding="utf-8"
         )
 
@@ -827,11 +827,11 @@ class StaticCheckTests(unittest.TestCase):
 
     def test_helper_reference_required(self) -> None:
         errors = self.check_attest(
-            VALID_ATTEST.replace("tools/gh_aw/attest.py", "attest.py")
+            VALID_ATTEST.replace("scripts/ops/gh_aw/attest.py", "attest.py")
         )
 
         self.assertTrue(
-            any("tools/gh_aw/attest.py" in error for error in errors)
+            any("scripts/ops/gh_aw/attest.py" in error for error in errors)
         )
 
     def test_reviewer_pr_head_reference_rejected(self) -> None:

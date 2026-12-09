@@ -15,7 +15,7 @@ from typing import Any
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
-APPLY_TOOL = REPO / "tools" / "ruleset_apply.py"
+APPLY_TOOL = REPO / "scripts" / "ops" / "ruleset_apply.py"
 PLAN_TOOL = REPO / "tools" / "ruleset_plan.py"
 AUDIT_TOOL = REPO / "tools" / "required_check_audit.py"
 DIFF_TOOL = REPO / "tools" / "ruleset_diff.py"

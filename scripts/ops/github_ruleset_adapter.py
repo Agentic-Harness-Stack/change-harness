@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reviewed GitHub ruleset transport for ``tools/ruleset_apply.py``.
+"""Reviewed GitHub ruleset transport for ``scripts/ops/ruleset_apply.py``.
 
 The offline apply tool never calls GitHub. This module is the explicitly
 injected live adapter: it reads a token only through the caller's provider,

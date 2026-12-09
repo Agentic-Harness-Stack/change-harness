@@ -96,18 +96,15 @@ class PublicBundleError(Exception):
 def _load_build_action_bundle() -> Any:
     """Load the sibling stager whether this file is imported or run directly."""
 
-    try:
-        from tools import build_action_bundle as module
-    except ImportError:
-        path = Path(__file__).resolve().with_name("build_action_bundle.py")
-        spec = importlib.util.spec_from_file_location(
-            "change_harness_public_action_build_bundle", path
-        )
-        if spec is None or spec.loader is None:
-            raise
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
+    path = Path(__file__).resolve().with_name("build_action_bundle.py")
+    spec = importlib.util.spec_from_file_location(
+        "change_harness_public_action_build_bundle", path
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
     return module
 
 

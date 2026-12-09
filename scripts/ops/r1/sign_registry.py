@@ -7,7 +7,7 @@ key itself: cosign signs the canonical bytes, or the Node-backed ephemeral port
 does for the test path.
 
 Production root signing stays on the offline host that holds the root key.
-``tools/r1/r1_e2e.py`` uses the same functions with an ephemeral test root key.
+``scripts/ops/r1/r1_e2e.py`` uses the same functions with an ephemeral test root key.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
-_REPO = _HERE.parents[1]
+_REPO = _HERE.parents[2]
 for _entry in (str(_HERE), str(_REPO / "src"), str(_REPO / "scripts")):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
