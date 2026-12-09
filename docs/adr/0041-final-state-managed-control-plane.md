@@ -33,9 +33,9 @@ under which it may be implemented.
 
 1. **Final target.** The final architecture supports GitHub Managed (public),
    self-hosted GitLab (private), Remote UI, user-owned reviewers, and a
-   hermetic gate. The first live PPTForge PR runs the final policy at **R0**,
-   then R1/R2/R3 canaries; R0/R1/R2 are risk classes, not rollout stages. No
-   first live R3 without a recorded risk acceptance; no shadow advisory phase.
+   hermetic gate. The first live PPTForge PR runs the final policy at **R3**;
+   R0/R1/R2 are risk classes and later canaries, not rollout gates. No shadow
+   advisory phase; sandbox rehearsal and rollback/break-glass remain mandatory.
 2. **Gate remains hermetic.** `verify`, admission, permit, receipt, and root code
    must not import the control plane, FastAPI, a forge SDK, or any server
    dependency. The gate remains usable offline and in CI without a control-plane

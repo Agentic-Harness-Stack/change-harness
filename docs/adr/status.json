@@ -417,7 +417,7 @@
       "title": "Final-state authority, target/current reconciliation, and rollout",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Target authority: final-state target vs current v0.1; offline root; first live PPTForge R0 under final policy, then R1/R2/R3; no first live R3; root/pin gates.",
+      "note": "Target authority: final-state target vs current v0.1; offline root; first live PPTForge R3 under final policy; R0/R1/R2 later canaries; owner accepts R3-first risk; root/pin gates.",
       "scope": "target",
       "amends": [
         "0041",

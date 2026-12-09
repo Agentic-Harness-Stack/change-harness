@@ -17,8 +17,8 @@ contains three different authority statements:
   quarantined.
 - ADR 0038 (Experimental) keeps the 18-file service skeleton in this repository.
 - ADR 0041 (Accepted target) says the full control plane is a separate service
-  and that PPTForge's first live PR is "already running" final R3, while also
-  saying it cannot enforce R3 until gates pass.
+  and sets the first live PPTForge PR to final R3, while also saying it cannot
+  enforce R3 until gates pass.
 
 The review found four concrete blockers:
 
@@ -52,10 +52,11 @@ The review found four concrete blockers:
    stays Withdrawn; 0028/0029/0031/0033/0034 stay deferred for v1; root loss is
    re-onboard, not auto-recovery; 0035 stays rejected.
 4. **Rollout.** The final policy/profile is the target; **PPTForge's first live
-   PR runs the final policy at R0**, then R1/R2/R3 canaries. R3 is not the first
-   live risk class. "No shadow" means no advisory product phase; it does not
-   mean skipping sandbox rehearsal or an R0 canary. A first live R3 requires an
-   explicit, recorded risk acceptance.
+   PR runs the final policy at R3**. R0/R1/R2 are risk classes and later
+   canaries, not rollout gates. "No shadow" means no advisory product phase;
+   sandbox rehearsal still runs twice before the live PR. The owner accepts the
+   R3-first risk in this revision; rollback/break-glass must be rehearsed before
+   the live PR. A return to R0-first is a new ADR, not an implementation choice.
 5. **C0/pins.** Extracting/archiving the service skeleton is a pin-coupled C0
    change; it requires the root-backed path and must not silently extend the
    no-root exception.
@@ -67,6 +68,8 @@ The review found four concrete blockers:
 
 - The final-state design can be completed now, but production credentials,
   consumer traffic, Remote UI traffic, and PPTForge live R3 wait for the gates.
+- R3-first is the accepted target; R0/R1/R2 remain risk classes and later
+  canaries.
 - ADR 0041 is no longer read as "already running"; it is the target.
 - The v0.1 0040/0037/0038 remain current until cutover, then become historical.
 - The corpus has a clear target/current split, and the C0 pin deadlock is
@@ -79,12 +82,12 @@ The review found four concrete blockers:
   the absence of a root key.
 - **Delete the service skeleton now.** Rejected until a root exists and the C0
   lock can be updated; archive/quarantine is the safe interim.
-- **First live R3.** Rejected as the default; R3 is the highest risk class, not
-  the first production canary.
+- **R0-first canary.** Rejected by this owner revision: the target is R3-first;
+  changing it requires another ADR/risk acceptance.
 
 ## Review record
 
-Five roles reviewed the final-state direction. This ADR resolves the
-current/target ambiguity, corrects the App-key and first-live-R3 claims, and
-defines the gates. The separate service and App custody decisions are in ADR
-0043/0044.
+Five roles reviewed the final-state direction. This owner revision resolves the
+current/target ambiguity, retains the R3-first target, corrects the App-key and
+rollout claims, and defines the gates. The separate service and App custody
+decisions are in ADR 0043/0044.

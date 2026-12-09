@@ -925,7 +925,7 @@ class PPTForgeExampleTests(unittest.TestCase):
             "base-ref",
             "required checks",
             "auto-merge",
-            "first r0",
+            "first r3",
             "r1",
             "r2",
             "c1",
