@@ -29,6 +29,13 @@ for entry in (str(SERVICES), str(REPO / "src")):
         sys.path.insert(0, entry)
 
 PUBLIC = {
+    "forge": (
+        "ChangeRef",
+        "Commit",
+        "ForgePort",
+        "MemoryForge",
+        "MergePort",
+    ),
     "gerrit": (
         "CHECK_NAME",
         "GerritHostAdapter",
@@ -39,6 +46,14 @@ PUBLIC = {
         "build_verified_label",
         "parse_event",
     ),
+    "github_forge": (
+        "DEFAULT_API_BASE",
+        "GitHubForge",
+        "GitHubForgeError",
+        "HttpPostTransport",
+        "HttpPutTransport",
+        "HttpTransport",
+    ),
     "github": (
         "CHECK_RUN_NAME",
         "GITHUB_EVENT_HEADER",
@@ -48,6 +63,12 @@ PUBLIC = {
         "GitHubWebhookError",
         "build_check_run",
         "parse_event",
+    ),
+    "gitlab_forge": (
+        "DEFAULT_API_BASE",
+        "GitLabForge",
+        "GitLabForgeError",
+        "HttpTransport",
     ),
     "gitlab": (
         "COMMIT_STATUS_NAME",
@@ -169,6 +190,10 @@ class HostsPackageTests(unittest.TestCase):
                     getattr(package, symbol), getattr(canonical_package, symbol)
                 )
         for name, symbols in PUBLIC.items():
+            # Forge adapters became canonical in ``change_harness.hosts``; the
+            # service never exposed a ``control_plane.hosts`` path for them.
+            if not (SERVICES / "control_plane" / "hosts" / f"{name}.py").is_file():
+                continue
             canonical = importlib.import_module(f"change_harness.hosts.{name}")
             legacy = importlib.import_module(f"control_plane.hosts.{name}")
             for symbol in symbols:

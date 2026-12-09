@@ -74,7 +74,7 @@
 
 | 摩擦 | 证据 | 用户感受 |
 |---|---|---|
-| 没有 `ch demo` | `cli.py` 的子命令表：`verify/why/observe/self-review/runtime/profile/verify-profile/consume/consumer-apply/bootstrap/plan/apply/doctor/onboard/version/root`（`src/change_harness/cli.py:1028-1450`） | 没有“先看见再决定”的入口 |
+| 没有 `ch demo` | `cli.py` 的子命令表：`verify/why/observe/self-review/runtime/profile/verify-profile/consume/consumer-apply/bootstrap/plan/apply/doctor/onboard/version/root`（`src/change_harness/cli/main.py`） | 没有“先看见再决定”的入口 |
 | `ch observe` 只给风险摘要 | `src/change_harness/audit.py`；在本仓库输出 `BLOCKED` + `risk C0` | 不知道 permits/ledger 长什么样 |
 | 离线回执需要 checkout + cosign + 手拼 digest | `examples/offline-receipt/README.md` 第 8–13、20–30 行 | 试用门槛高于理解收益 |
 | 现有 shadow 发布的是 `change-harness/verdict` success | `.github/workflows/change-harness-verdict.yml` 第 195–207 行 | 容易被误读为“已经批准” |

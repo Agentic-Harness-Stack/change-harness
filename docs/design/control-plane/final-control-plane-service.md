@@ -829,7 +829,7 @@ decide policy, merge, hold private keys, or perform network I/O.
   "unavailable"`; a missing verifier falls back to local public-key-only
   verification or fails closed.
 - **Public-key-only fallback:** without an injected root verifier, a pinned
-  root public key uses the local `root_custody.verify_payload` Ed25519
+  root public key uses the local `root.root_custody.verify_payload` Ed25519
   primitive. The publisher gate signature likewise falls back to that
   primitive when an anchor supplies the key. Private key material, absolute
   paths, and secret values are refused and never copied into a result, reason,

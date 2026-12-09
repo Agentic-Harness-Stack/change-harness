@@ -606,9 +606,9 @@
     },
     {
       "id": "rename-old-src",
-      "description": "With --no-renames, an unmatched new path still forces a fail-closed C0 via the default. The matched half is cli.py, which this policy files under R2: naming a C0 path here would let the case pass because the path legitimately matches, not because the default caught the unknown one.",
+      "description": "With --no-renames, an unmatched new path still forces a fail-closed C0 via the default. The matched half is cli/main.py, which this policy files under R2: naming a C0 path here would let the case pass because the path legitimately matches, not because the default caught the unknown one.",
       "paths": [
-        "src/change_harness/cli.py",
+        "src/change_harness/cli/main.py",
         "lib/policy.py"
       ],
       "expected": {

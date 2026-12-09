@@ -1,12 +1,12 @@
-"""Root domain: root signatures, establishment records, grants, and pin lines.
+"""Root domain: root signatures, custody, establishment records, grants, and pins.
 
 The canonical modules live here. The historical flat paths
 (``change_harness.root_sign``, ``change_harness.root_establishment``,
 ``change_harness.establishment_records``, ``change_harness.grants``,
-``change_harness.pin``, and ``change_harness.pin_lines``) remain re-exporting
-compatibility shims. Root custody, the root policy drafter, and root approval
-stay in their existing custody/verification modules; this package does not
-import them.
+``change_harness.pin``, ``change_harness.pin_lines``, and
+``change_harness.root_custody``) remain re-exporting compatibility shims. The
+root policy drafter and root approval evaluation stay in their existing
+custody/verification modules; this package does not import them.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ __all__ = [
     "grants",
     "pin",
     "pin_lines",
+    "root_custody",
     "root_establishment",
     "root_sign",
 ]

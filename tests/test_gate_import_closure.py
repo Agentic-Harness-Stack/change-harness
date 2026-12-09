@@ -124,7 +124,9 @@ def _closure() -> set[Path]:
 
 PRODUCT_CLI = (
     "src/change_harness/audit.py",
-    "src/change_harness/cli.py",
+    "src/change_harness/cli/__init__.py",
+    "src/change_harness/cli/__main__.py",
+    "src/change_harness/cli/main.py",
     "src/change_harness/repo_root.py",
     "src/change_harness/review/self_review.py",
 )

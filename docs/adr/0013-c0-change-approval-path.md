@@ -251,7 +251,7 @@ calls `ch verify` / `ch consume` on a C0 change.
 | File | Change | Size |
 |---|---|---|
 | `src/change_harness/verify.py` | Replace 2 lines with `errors.extend(_c0_approval_errors(...))`; add `_c0_approval_errors` and imports | +110 |
-| `src/change_harness/cli.py` | 2 args × 2 subcommands, 1 pass-through | +10 |
+| `src/change_harness/cli/main.py` | 2 args × 2 subcommands, 1 pass-through | +10 |
 | `src/change_harness/root_approval.py` (new) | Schema load, digest recompute, cosign port wrapper | +90 |
 | `scripts/build_root_approval.py` (new) | Reads git, writes the document, refuses if `HEAD != PR tip` | +70 |
 | `.github/workflows/verdict.yml` | C0 branch in `Recompute trusted evidence`; artifact download; `--root-approval` | +15 |
@@ -360,7 +360,7 @@ been uploaded.
 | `on.workflow_dispatch` with `pr`, `root_approval_b64`, `root_approval_bundle_b64` | `.github/workflows/verdict.yml` | the only entry point for the pair |
 | `jobs.root-approval-upload` | `.github/workflows/verdict.yml` | decodes both files, shape-checks them, uploads one artifact named `root-approval`. No secrets, no verifier, `permissions: contents: read` |
 | `root_approval_upload` module | `src/change_harness/root_approval_upload.py` | shape-checks the pair and builds the dispatch request, with the transport injected |
-| `ch root upload-approval` | `src/change_harness/cli.py` | one `gh api` POST; `--print-plan` shows the request without sending it |
+| `ch root upload-approval` | `src/change_harness/cli/main.py` | one `gh api` POST; `--print-plan` shows the request without sending it |
 | C0 download | `.github/workflows/change-harness-enforce.yml` | the consumer variant now downloads the same artifact; before this it passed `--root-approval` a directory it never populated, so a consumer C0 change could never pass |
 
 The dispatched run is the upload only: `inspect`, `test`, `verify`, and `merge`
@@ -464,7 +464,7 @@ it is already tested.
 | `docs/**` not listed in `r0`/`r3` | R0 | false |
 | `docs/status.md`, `docs/plan.json`, `docs/roadmap.md`, `docs/design/**` | R3 | false |
 | `tests/**` | R1 | false |
-| `src/change_harness/cli.py`, `forge.py` | **R2** | false |
+| `src/change_harness/cli/main.py`, `forge.py` | **R2** | false |
 | `src/change_harness/verify.py` | C0 | true |
 | `src/change_harness/root_approval.py` (new module) | C0 | true |
 | `scripts/**`, `.github/**`, `root/**`, `policies/**`, `pyproject.toml` | C0 | true |
@@ -483,7 +483,7 @@ So the PR #367 draft's premise is wrong twice:
    the reason the draft spent a whole section explaining a chicken-and-egg that
    does not exist. The fix: land this ADR like any other doc.
 2. **The queue is not homogeneous.** `#365` (`feat/ch-root-sign-verify`) touches
-   `src/change_harness/cli.py`, `root_sign.py` (new, matches `default_risk: C0`), and
+   `src/change_harness/cli/main.py`, `root_sign.py` (new, matches `default_risk: C0`), and
    `.github/**` → C0. `#364` touches `scripts/ci_evidence.py` → C0. `#359` touches
    `.github/**` → C0. But `#367` is R0 and `#368`'s test-only slice is R1.
 

@@ -243,7 +243,10 @@ class PolicyTests(unittest.TestCase):
             "forge",
             "github_forge",
             "gitlab_forge",
-            "cli",
+            "hosts/forge",
+            "hosts/github_forge",
+            "hosts/gitlab_forge",
+            "cli/main",
             "report",
         ):
             with self.subTest(module=module):

@@ -24,7 +24,7 @@ C0-critical remains explicit and includes:
 - build/test execution hooks (conftest, pytest plugins, `.pth`, customizers);
 - gate-critical modules under `src/change_harness/`: `verification/verify.py`, `verification/permit.py`, `verification/signature.py`, `policy/policy.py`, `verification/admission.py`, `verification/attestation.py`, `verification/runtime.py`, `verification/verification.py`, `policy/roles.py`, `root/grants.py`, `evidence/artifact.py`, `verification/ledger.py`, `verification/verify_profile.py`, `evidence/intoto.py`, `evidence/dsse.py`, and `policy/identity.py`.
 
-Ordinary product modules under `src/change_harness/` classify as R2, not C0. Examples include `forge.py`, `github_forge.py`, `gitlab_forge.py`, `cli.py`, `report.py`, and `review/merge_queue.py`, unless they are explicitly promoted after gaining gate authority.
+Ordinary product modules under `src/change_harness/` classify as R2, not C0. Examples include `hosts/forge.py`, `hosts/github_forge.py`, `hosts/gitlab_forge.py`, `cli/main.py`, `report.py`, and `review/merge_queue.py`, unless they are explicitly promoted after gaining gate authority.
 
 This does not open autonomy. `default_risk` stays `C0`, so an unrouted path still fails closed to C0. `risk_ceiling` stays `R0`, and R1, R2, and R3 remain `auto_merge: false` in `root/authority.yaml`. R1/R2 are still blocked by the gate.
 

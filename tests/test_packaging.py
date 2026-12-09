@@ -134,10 +134,12 @@ class PackagingMetadataTests(unittest.TestCase):
         # Derive the expected set from the code rather than restating it: every
         # name the CLI loads through ``_load_script`` is a file ``ch`` reads at
         # run time, so each one must ship. Restating the set here is how
-        # ``consumer_init.py`` was missed while the test stayed green.
+        # ``consumer_init.py`` was missed while the test stayed green. Scan
+        # recursively because the command implementation now lives in the
+        # ``cli`` package and the local UI also loads scripts.
         loaded = set()
         pattern = re.compile(r'_load_script\(\s*["\']([a-z0-9_]+)["\']\s*\)')
-        for source in (REPO / "src" / "change_harness").glob("*.py"):
+        for source in (REPO / "src" / "change_harness").rglob("*.py"):
             loaded.update(pattern.findall(source.read_text(encoding="utf-8")))
         self.assertTrue(loaded, "no _load_script call found; the probe itself is broken")
 

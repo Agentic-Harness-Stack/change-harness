@@ -11,7 +11,8 @@
 ADR 0004 split ordinary product modules (R2) from gate-critical modules (C0) and
 left `default_risk: C0` as a backstop for anything unrouted. The C0 allowlist in
 that ADR names `verification/verify.py`, `policy.py`, `verification/signature.py` and the rest of the
-decision boundary, and lists `cli.py` as an ordinary product module.
+decision boundary, and lists the CLI (`cli.py`, now `cli/main.py`) as an
+ordinary product module.
 
 The policy file does not currently describe that split. Its `c0` list contains
 **every** module under `src/change_harness/` except the fourteen names in `r2`,
@@ -36,8 +37,9 @@ regeneration. Neither reflects the actual authority of the module.
    `verification/verify_profile.py`, `evidence/intoto.py`, `evidence/dsse.py`,
    `policy/identity.py`, `custody/registry.py`, `evidence/test_manifest.py`,
    `evidence/junit.py`, `review/merge_queue.py`, `verification/keyless.py`.
-2. **Help rendering and command dispatch are not gate authority.** `cli.py` and
-   every module reachable only from it — a command that signs, verifies, or
+2. **Help rendering and command dispatch are not gate authority.** The CLI
+   (`cli/main.py`) and every module reachable only from it — a command that
+   signs, verifies, or
    reports but is not imported by a gate path — classify as R2. A command that
    makes a gate decision must call a C0 module; that C0 module stays pinned.
 3. **The policy file is the single source of truth.** `policies/**` is C0, so

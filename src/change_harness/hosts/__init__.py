@@ -7,9 +7,10 @@ provider-specific status request from
 explicit expected repository/project binding and rejects events from any other
 host target.  Adapters are pure: they never call the host API, and this package
 imports only the standard library and :mod:`change_harness.host_contract`; it
-never imports the control-plane service, FastAPI, or a forge SDK.  Publishing a
-check, commit status, or label vote is a separate service action that is not
-implemented yet.
+never imports the control-plane service, FastAPI, or a forge SDK.  The pure
+forge ports and the GitHub/GitLab forge adapters also live here, next to the
+event adapters.  Publishing a check, commit status, or label vote is a separate
+service action that is not implemented yet.
 """
 
 from __future__ import annotations

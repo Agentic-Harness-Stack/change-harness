@@ -22,19 +22,19 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
 
-from . import __version__
-from . import repo_root
-from . import resources
-from .audit import AuditError, error_document, explain_decision, observe_repo
-from .verification.ledger import LocalLedger
-from .policy import PolicyError
-from .report import build_report, write_report
-from .verification.runtime import run_runtime
-from .review.self_review import check_self_review, load_agent_email_map
-from .verification.signature import CosignVerifier
-from .verification.verification import load_profile, plan as plan_verification
-from .verification.verify_profile import failure_errors, run_profile
-from .verification.verify import (
+from .. import __version__
+from .. import repo_root
+from .. import resources
+from ..audit import AuditError, error_document, explain_decision, observe_repo
+from ..verification.ledger import LocalLedger
+from ..policy import PolicyError
+from ..report import build_report, write_report
+from ..verification.runtime import run_runtime
+from ..review.self_review import check_self_review, load_agent_email_map
+from ..verification.signature import CosignVerifier
+from ..verification.verification import load_profile, plan as plan_verification
+from ..verification.verify_profile import failure_errors, run_profile
+from ..verification.verify import (
     load_live_bindings,
     load_live_bindings_lightweight,
     verify_documents,
@@ -108,6 +108,18 @@ VERIFY_PROFILE_EXAMPLE = (
 )
 
 
+def _resource_anchor() -> Path:
+    """A path at the historical flat-module depth for data-root resolution.
+
+    ``resources.module_root`` assumes a top-level module under
+    ``src/change_harness``. The command implementation moved one directory
+    deeper into the ``cli`` package, so pass a synthetic historical path to
+    keep checkout, installed-share, and frozen lookup semantics unchanged.
+    """
+
+    return Path(__file__).resolve().parents[1] / "cli.py"
+
+
 def _scripts_dir(name: str) -> Path:
     """Locate ``scripts/`` in a checkout, an install, or a frozen bundle.
 
@@ -119,7 +131,7 @@ def _scripts_dir(name: str) -> Path:
     """
     found, tried = resources.locate_dir(
         "scripts",
-        module_file=__file__,
+        module_file=_resource_anchor(),
         marker=f"{name}.py",
         override=os.environ.get(resources.SCRIPTS_ENV),
     )
@@ -181,7 +193,7 @@ def _bootstrap_argv(args: argparse.Namespace) -> list[str]:
 
 
 def _settings_config_from_file(path: Path):
-    from .github_settings import (
+    from ..github_settings import (
         REQUIRED_CHECK,
         ConfigError,
         SettingsConfig,
@@ -228,7 +240,7 @@ def _settings_argv(mode: str, args: argparse.Namespace) -> list[str]:
 
 
 def _consumer_config(root: Path) -> Mapping[str, object]:
-    from .github_settings import ConfigError, parse_yaml
+    from ..github_settings import ConfigError, parse_yaml
 
     path = root / "change-harness.yaml"
     try:
@@ -445,8 +457,8 @@ def _resolve_onboard_repo(root: Path, raw: Mapping[str, object]) -> tuple[str, s
 
 def _run_onboard(args: argparse.Namespace) -> int:
     """Run ``ch onboard``; plan by default, write only with ``--apply``."""
-    from . import onboard as onboard_module
-    from . import repo_root
+    from .. import onboard as onboard_module
+    from .. import repo_root
 
     try:
         root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
@@ -493,7 +505,7 @@ def _run_onboard(args: argparse.Namespace) -> int:
 
 def _run_ui(args: argparse.Namespace) -> int:
     """Start the read-only local console; it never writes or reads a token."""
-    from .local_ui import serve
+    from ..local_ui import serve
 
     try:
         root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
@@ -694,7 +706,7 @@ def _run_server(args: argparse.Namespace) -> int:
 
 
 def _run_protection(args: argparse.Namespace) -> int:
-    from . import protection
+    from .. import protection
 
     try:
         root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
@@ -746,8 +758,8 @@ def _run_protection(args: argparse.Namespace) -> int:
 
 
 def _run_adopt(args: argparse.Namespace) -> int:
-    from . import adoption
-    from . import consumer_config
+    from .. import adoption
+    from .. import consumer_config
 
     if args.adopt_command != "plan":
         print("ch adopt: error: unsupported command", file=sys.stderr)
@@ -856,8 +868,8 @@ def _r3_scope_values(values: Sequence[str]) -> list[object]:
 
 
 def _run_r3_provision(args: argparse.Namespace) -> int:
-    from .review import r3_provision
-    from .review.r3_seats import R3SeatsError
+    from ..review import r3_provision
+    from ..review.r3_seats import R3SeatsError
 
     missing = [
         flag
@@ -935,7 +947,7 @@ def _evidence_human(report: Mapping[str, object]) -> str:
 
 
 def _run_r3_evidence(args: argparse.Namespace) -> int:
-    from .verification import hidden_evidence, hidden_tests
+    from ..verification import hidden_evidence, hidden_tests
 
     if args.binding is None or args.results is None:
         return _r3_input_error(
@@ -972,8 +984,8 @@ def _run_r3_evidence(args: argparse.Namespace) -> int:
 
 
 def _run_r3(args: argparse.Namespace) -> int:
-    from . import consumer_config
-    from .review import r3
+    from .. import consumer_config
+    from ..review import r3
 
     if args.r3_command == "provision":
         return _run_r3_provision(args)
@@ -1053,7 +1065,7 @@ def _onboard_human(document: Mapping[str, object]) -> str:
 
 
 def _run_settings(mode: str, args: argparse.Namespace) -> int:
-    from .github_settings import GitHubSettingsError, main as settings_main
+    from ..github_settings import GitHubSettingsError, main as settings_main
 
     try:
         config = _settings_config_from_file(args.config)
@@ -1394,7 +1406,7 @@ def _root_approval_inputs(
     if str(permit.get("risk_class") or "").strip().upper() != "C0":
         return {}
 
-    from .verification import root_approval as approval_module
+    from ..verification import root_approval as approval_module
 
     lightweight = args.lightweight_policy is not None
     if lightweight:
@@ -1445,7 +1457,7 @@ def _root_approval_inputs(
 
     # A C0 permit carries the anchor comparison itself; if we cannot see the
     # live anchor, the C0 branch must report that rather than pass.
-    from .root import root_sign
+    from ..root import root_sign
 
     verifier = None
     cosign_ready = shutil.which(args.cosign) is not None or Path(args.cosign).exists()
@@ -1940,7 +1952,7 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def _run_reviewer(args: argparse.Namespace) -> int:
-    from . import reviewer_onboarding
+    from .. import reviewer_onboarding
 
     if args.reviewer_command == "add":
         try:
@@ -2513,8 +2525,8 @@ def _add_pin_parsers(sub: argparse._SubParsersAction) -> None:
 
 
 def _run_pin(args: argparse.Namespace) -> int:
-    from .root import pin as pin_mod
-    from .root import pin_lines
+    from ..root import pin as pin_mod
+    from ..root import pin_lines
     import json as _json
 
     record: object = None
@@ -2584,7 +2596,7 @@ ROOT_DOCUMENT_SIGNATURE_SCHEMA = "change-harness/root-document-signature/v0.1"
 def _root_store(args: argparse.Namespace) -> tuple[Any, str]:
     """Build the custody store named by ``--store`` for a local root key."""
 
-    from . import root_custody
+    from ..root import root_custody
 
     if args.store == "keychain":
         return root_custody.KeychainStore(args.service, args.account), "keychain"
@@ -2611,7 +2623,7 @@ def _canonical_document_bytes(data: bytes) -> bytes:
     they call this one function.
     """
 
-    from .root import root_sign
+    from ..root import root_sign
 
     try:
         parsed = json.loads(data.decode("utf-8-sig"))
@@ -2635,7 +2647,7 @@ def _write_atomic_json(
 ) -> None:
     """Write ``payload`` to ``target`` atomically without following symlinks."""
 
-    from . import root_custody
+    from ..root import root_custody
 
     try:
         info = target.lstat()
@@ -2697,7 +2709,7 @@ def _write_atomic_json(
 def _resolve_public_key(value: str) -> str:
     """Accept a literal base64 key, a file holding one, or keygen/sign-doc JSON."""
 
-    from . import root_custody
+    from ..root import root_custody
 
     candidate = Path(value)
     try:
@@ -2739,7 +2751,7 @@ def _resolve_public_key(value: str) -> str:
 def _load_signature_file(path: str | Path) -> tuple[str, dict[str, Any] | None]:
     """Return ``(base64 signature, envelope-or-None)`` from a file or literal."""
 
-    from .root import root_sign
+    from ..root import root_sign
 
     candidate = Path(path)
     try:
@@ -2775,7 +2787,7 @@ def _load_signature_file(path: str | Path) -> tuple[str, dict[str, Any] | None]:
 
 
 def _run_root_keygen(args: argparse.Namespace) -> int:
-    from . import root_custody
+    from ..root import root_custody
 
     try:
         store, kind = _root_store(args)
@@ -2808,8 +2820,8 @@ def _run_root_keygen(args: argparse.Namespace) -> int:
 
 
 def _run_root_sign_doc(args: argparse.Namespace) -> int:
-    from . import root_custody
-    from .root import root_sign
+    from ..root import root_custody
+    from ..root import root_sign
 
     try:
         # ADR 0006: a root signature is a ceremony, not a service call. The
@@ -2860,8 +2872,8 @@ def _run_root_sign_doc(args: argparse.Namespace) -> int:
 
 
 def _run_root_verify_doc(args: argparse.Namespace) -> int:
-    from . import root_custody
-    from .root import root_sign
+    from ..root import root_custody
+    from ..root import root_sign
 
     try:
         public_key = _resolve_public_key(args.public_key)
@@ -2926,7 +2938,7 @@ def _run_root_verify_doc(args: argparse.Namespace) -> int:
 
 
 def _run_root(args: argparse.Namespace) -> int:
-    from .root import root_sign
+    from ..root import root_sign
 
     if args.root_command == "keygen":
         return _run_root_keygen(args)
@@ -2946,7 +2958,7 @@ def _run_root(args: argparse.Namespace) -> int:
             # must be signed over the body with that field removed; other root
             # documents are signed as-is. Detect the schema rather than ask.
             binder = None
-            from .verification import root_approval as approval_module
+            from ..verification import root_approval as approval_module
 
             try:
                 candidate = json.loads(
@@ -3004,8 +3016,8 @@ def _run_root_policy(args: argparse.Namespace) -> int:
     returns non-zero and names the field so the fix is one edit away.
     """
 
-    from .custody import root_policy as policy_module
-    from . import repo_root
+    from ..custody import root_policy as policy_module
+    from .. import repo_root
 
     try:
         # The root `ch root policy` scans is resolved, not assumed: `--root .`
@@ -3113,7 +3125,7 @@ def _run_root_upload(args: argparse.Namespace) -> int:
 
     import subprocess
 
-    from .custody import root_approval_upload as upload_module
+    from ..custody import root_approval_upload as upload_module
 
     bundle = args.bundle or args.document.with_name(
         upload_module.BUNDLE_NAME
@@ -3251,7 +3263,7 @@ def _run_root_upload(args: argparse.Namespace) -> int:
 
 
 def _verify_root(args: argparse.Namespace):
-    from .root import root_sign
+    from ..root import root_sign
 
     bundle = args.bundle or root_sign.default_bundle_path(args.document)
     verifier = None
@@ -3267,7 +3279,7 @@ def _verify_root(args: argparse.Namespace):
     # Match the signing side: a root-approval document is verified over the
     # body with its signature field removed.
     signed_payload = None
-    from .verification import root_approval as approval_module
+    from ..verification import root_approval as approval_module
 
     try:
         candidate = json.loads(args.document.read_text(encoding="utf-8-sig"))
@@ -3515,7 +3527,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_r3(args)
 
     if args.command == "consumer-apply":
-        from .github_settings import main as settings_main
+        from ..github_settings import main as settings_main
 
         settings_argv = [args.mode]
         if args.config is not None:

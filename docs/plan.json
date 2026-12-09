@@ -71,7 +71,7 @@
       "evidence": [
         "src/change_harness/verification/ledger.py",
         "src/change_harness/report.py",
-        "src/change_harness/cli.py",
+        "src/change_harness/cli/main.py",
         "tests/test_ledger.py",
         "tests/test_report.py"
       ]

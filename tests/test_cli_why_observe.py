@@ -465,7 +465,7 @@ class ObserveTests(unittest.TestCase):
         # which takes the "C0 requires root approval" branch instead of the
         # "risk not defined in profile" branch this test is about.
         commit_change(
-            repo, "src/change_harness/cli.py", "value = 1\n", "change"
+            repo, "src/change_harness/cli/main.py", "value = 1\n", "change"
         )
         profile = restricted_profile(self.directory)
         code, result = run_cli(

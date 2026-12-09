@@ -76,8 +76,8 @@ Relevant facts:
   templates; they are not active workflows.
 - `tests/` has no `__init__.py`; `unittest discover -s tests` will run zero
   tests from new subdirectories unless one is added. 182 sites compute
-  `parents[1]`; `cli.py`, `onboard.py`, and the moved `policy/policy.py` and
-  `custody/root_policy.py` (both through a resource anchor) reach the
+  `parents[1]`; `onboard.py`, the moved `cli/main.py`, `policy/policy.py`, and
+  `custody/root_policy.py` (the last three through a resource anchor) reach the
   repository with `parents[2]`-style math. `pyproject.toml` `data-files` and
   `_scripts_dir()` ship/read flat script paths, so a script move can pass
   checkout tests and break the installed CLI.
@@ -140,13 +140,15 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
 - `src/change_harness/hosts/` is the pure host-adapter library (hosts slice
   landed); it has no FastAPI or network dependency and is not in the admission
   import closure.
-- Domain slices landed so far: `hosts/`, `evidence/`, `review/`, `policy/`
-  (classifier, identity, roles), `root/` (root signing, establishment records,
-  grants, pin lines), `verification/` (verifier, admission, permit, ledger,
-  profile, runtime, hidden evidence, root-approval evaluation), and `custody/`
-  (root-approval upload, root policy, seat registry). Historical flat module
-  paths remain re-exporting compatibility shims. `root_custody` and the CLI
-  modules stay flat until their own decomposition.
+- Domain slices landed so far: `hosts/` (host adapters plus forge ports and
+  GitHub/GitLab forge adapters), `evidence/`, `review/`, `policy/`
+  (classifier, identity, roles), `root/` (root signing, custody, establishment
+  records, grants, pin lines), `verification/` (verifier, admission, permit,
+  ledger, profile, runtime, hidden evidence, root-approval evaluation),
+  `custody/` (root-approval upload, root policy, seat registry), and `cli/`
+  (the `ch` command implementation with `main`/`__main__`; onboarding,
+  adoption, repo-root, audit, and report modules remain flat). Historical flat
+  module paths remain re-exporting compatibility shims.
 - `services/control-plane/` is the server package target: FastAPI optional,
   single-tenant auth/tenant/credentials skeleton today; auth, tenancy, remote
   UI, and persistence grow here. It imports the core; the core never imports it.

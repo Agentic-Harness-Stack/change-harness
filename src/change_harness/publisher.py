@@ -471,7 +471,7 @@ def _default_verify_signature(
     """Verify base64 Ed25519 material with the existing custody primitive."""
 
     try:
-        from .root_custody import verify_payload
+        from .root.root_custody import verify_payload
 
         return verify_payload(public_key, payload, signature) is True
     except Exception:

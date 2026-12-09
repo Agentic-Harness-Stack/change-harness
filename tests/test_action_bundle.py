@@ -485,7 +485,7 @@ class RealCheckoutTests(unittest.TestCase):
                 ".github/workflows/change-harness-enforce.yml",
                 "scripts/ci/prepare_test_deps.sh",
                 "scripts/trusted_tests.py",
-                "src/change_harness/cli.py",
+                "src/change_harness/cli/main.py",
                 "policies/change-harness.policy.json",
                 "profiles/change-harness.json",
                 "spec/admission/schemas/verification-profile.schema.json",
