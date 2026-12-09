@@ -193,11 +193,8 @@ class PolicyTests(unittest.TestCase):
             "pyproject.toml",
             ".gitattributes",
             "src/change_harness/__init__.py",
-            "src/change_harness/cli.py",
-            "src/change_harness/audit.py",
+            "src/change_harness/admission.py",
             "src/change_harness/report.py",
-            "src/change_harness/repo_root.py",
-            "src/change_harness/self_review.py",
             "src/change_harness/verification_report.py",
         ):
             with self.subTest(path=path):

@@ -32,5 +32,15 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-  gate_scripts_digest: sha256:e4585c3897cdbae8e6dc793ca51700b8be466be3db0d24355e7d1ebeb6735967
-  gate_workflows_digest: sha256:c6d4ff56ee61ab58433623b990adf02633b14413653b6511d55e522b56aac40b
+<<<<<<< HEAD
+  gate_scripts_digest: sha256:1efacdb62a88e16744fcc165a642d71d33bb3368cefb93f6b2ae64e9922490b0
+  gate_workflows_digest: sha256:35db1d73b2550978c0462fc806fec801b2c356781e6443a451d419eef95eb750
+=======
+<<<<<<< HEAD
+  gate_scripts_digest: sha256:1efacdb62a88e16744fcc165a642d71d33bb3368cefb93f6b2ae64e9922490b0
+  gate_workflows_digest: sha256:35db1d73b2550978c0462fc806fec801b2c356781e6443a451d419eef95eb750
+=======
+  gate_scripts_digest: sha256:1efacdb62a88e16744fcc165a642d71d33bb3368cefb93f6b2ae64e9922490b0
+  gate_workflows_digest: sha256:35db1d73b2550978c0462fc806fec801b2c356781e6443a451d419eef95eb750
+>>>>>>> 03da648... refactor: extract the admission-only CLI from the product CLI
+>>>>>>> dca0b03... refactor: extract the admission-only CLI from the product CLI

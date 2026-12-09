@@ -62,7 +62,11 @@ def _workflow_entrypoints() -> set[Path]:
 
     entrypoints: set[Path] = set()
     for workflow in _gate_module().GATE_WORKFLOW_FILES:
-        text = (REPO / workflow).read_text(encoding="utf-8")
+        text = "\n".join(
+            line
+            for line in (REPO / workflow).read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("#")
+        )
         for match in re.finditer(r"python3?\s+([^\s\"'\\]+\.py)", text):
             raw = match.group(1)
             relative = raw
@@ -121,7 +125,6 @@ def _closure() -> set[Path]:
 PRODUCT_CLI = (
     "src/change_harness/audit.py",
     "src/change_harness/cli.py",
-    "src/change_harness/report.py",
     "src/change_harness/repo_root.py",
     "src/change_harness/self_review.py",
 )
@@ -140,23 +143,26 @@ class GateImportClosureTests(unittest.TestCase):
     def test_gate_workflows_contribute_entrypoints(self) -> None:
         self.assertTrue(_workflow_entrypoints())
 
-    def test_product_cli_is_pinned_and_mostly_in_the_admission_closure(self) -> None:
-        # Gate workflows run `python3 -m change_harness.cli consume/verify`, so
-        # the product CLI is genuinely part of the admission surface until the
-        # admission CLI is extracted. Keep the stopgap pin honest.
+    def test_product_cli_is_outside_the_admission_closure_and_unpinned(self) -> None:
         gate = _gate_module()
         pins = set(gate.GATE_SCRIPT_FILES)
         closure = {str(path.relative_to(REPO)) for path in _closure()}
         for path in PRODUCT_CLI:
-            self.assertIn(path, pins)
-        for path in (
-            "src/change_harness/cli.py",
-            "src/change_harness/audit.py",
-            "src/change_harness/report.py",
-            "src/change_harness/self_review.py",
-        ):
-            self.assertIn(path, closure)
-        self.assertNotIn("src/change_harness/repo_root.py", closure)
+            self.assertNotIn(path, closure)
+            self.assertNotIn(path, pins)
+        self.assertIn("src/change_harness/report.py", closure)
+        self.assertIn("src/change_harness/report.py", pins)
+
+    def test_gate_workflows_use_the_admission_cli(self) -> None:
+        gate = _gate_module()
+        for workflow in gate.GATE_WORKFLOW_FILES:
+            text = (REPO / workflow).read_text(encoding="utf-8")
+            self.assertNotIn("change_harness.cli verify", text)
+            self.assertNotIn("change_harness.cli consume", text)
+        self.assertIn(
+            "change_harness.admission_cli",
+            (REPO / ".github/workflows/verdict.yml").read_text(encoding="utf-8"),
+        )
 
     def test_every_closure_module_is_pinned(self) -> None:
         pins = set(_gate_module().GATE_SCRIPT_FILES)
