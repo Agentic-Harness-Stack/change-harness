@@ -208,6 +208,7 @@ class LayoutContractTests(unittest.TestCase):
             "scorecard.yml": "schedule",
             "upstream-watch.yml": "schedule",
         "container-smoke.yml": "pull_request",
+        "platform-smoke.yml": "pull_request",
         "release.yml": "push",
             "verdict.yml": "workflow_run",
         }
