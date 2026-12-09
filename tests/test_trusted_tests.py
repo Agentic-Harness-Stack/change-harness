@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from change_harness.test_manifest import ManifestError, TestManifest, manifest_digest
+from change_harness.evidence.test_manifest import ManifestError, TestManifest, manifest_digest
 from trusted_tests import (
     TestOutputError,
     TrustedTestsError,

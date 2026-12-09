@@ -44,8 +44,8 @@ def run_python(script: str, *, optimize: bool = True) -> subprocess.CompletedPro
 def src_asserts() -> list[tuple[str, int]]:
     found: list[tuple[str, int]] = []
     for path in sorted(SRC.rglob("*.py")):
-        # utf-8-sig tolerates src/change_harness/test_manifest.py, the one
-        # declared BOM exception in the encoding baseline.
+        # utf-8-sig tolerates src/change_harness/evidence/test_manifest.py, the
+        # one declared BOM exception in the encoding baseline.
         tree = ast.parse(path.read_text(encoding="utf-8-sig"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Assert):

@@ -36,8 +36,8 @@ from change_harness.attestation import (  # noqa: E402
     attestation_lifetime_seconds,
     verify_quorum,
 )
-from change_harness.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
-from change_harness.dsse import pae  # noqa: E402
+from change_harness.evidence.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
+from change_harness.evidence.dsse import pae  # noqa: E402
 from change_harness.keyless import KeylessVerifier  # noqa: E402
 
 SCHEMA = "change-harness/admission-inputs/v0.1"

@@ -39,7 +39,7 @@ _SRC = _REPO_ROOT / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from change_harness.dsse import (  # noqa: E402
+from change_harness.evidence.dsse import (  # noqa: E402
     create_envelope,
     envelope_digest,
     envelope_statement,

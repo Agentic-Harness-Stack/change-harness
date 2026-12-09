@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 
-from change_harness.junit import (
+from change_harness.evidence.junit import (
     JunitError,
     JunitParseError,
     build_junit,

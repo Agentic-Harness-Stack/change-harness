@@ -12,7 +12,7 @@ import unittest
 from datetime import UTC, datetime
 
 from change_harness.admission import admit_with_policy
-from change_harness.artifact import Artifact, ArtifactManifest
+from change_harness.evidence.artifact import Artifact, ArtifactManifest
 from change_harness.attestation import (
     APPROVE,
     Attestation,

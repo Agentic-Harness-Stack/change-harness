@@ -14,7 +14,7 @@ from pathlib import Path
 
 from change_harness import root_establishment as re_est
 from change_harness import root_sign
-from change_harness.test_manifest import TestManifest, manifest_digest
+from change_harness.evidence.test_manifest import TestManifest, manifest_digest
 from change_harness.verify import digest
 
 # Evidence-fixture constants shared by the trusted-evidence and verification

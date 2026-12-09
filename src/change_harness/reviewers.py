@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-from . import dsse
+from .evidence import dsse
 from .reviewer_config import (
     INDEPENDENCE_DIMENSIONS,
     ReviewerConfigError,

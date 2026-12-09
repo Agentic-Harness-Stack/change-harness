@@ -85,7 +85,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol, cast, runtime_checkable
 
-from . import dsse
+from .evidence import dsse
 
 TRUST_POLICY_SCHEMA = "change-harness/publisher-trust-policy/v0.1"
 TRUST_POLICY_SCHEMAS = frozenset(

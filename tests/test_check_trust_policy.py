@@ -455,7 +455,7 @@ class DirectoryDigestTests(unittest.TestCase):
         for relative in (
             "src/change_harness/verify.py",
             "src/change_harness/permit.py",
-            "src/change_harness/test_manifest.py",
+            "src/change_harness/evidence/test_manifest.py",
             "scripts/check_plan.py",
         ):
             with self.subTest(pinned=relative):

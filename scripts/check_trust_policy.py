@@ -103,9 +103,9 @@ GATE_SCRIPT_FILES = (
     "gate/admission-tests/test_invariants.py",
     "gate/admission-tests/test_r1_guards.py",
     "src/change_harness/admission.py",
-    "src/change_harness/artifact.py",
+    "src/change_harness/evidence/artifact.py",
     "src/change_harness/attestation.py",
-    "src/change_harness/dsse.py",
+    "src/change_harness/evidence/dsse.py",
     "src/change_harness/keyless.py",
     "src/change_harness/ledger.py",
     "src/change_harness/merge_queue.py",
@@ -175,7 +175,7 @@ GATE_SCRIPT_FILES = (
     # schema, the pins and the recorded tree, so it is gate-critical for the same
     # reason verify.py is: changing it changes what a receipt is allowed to prove.
     "src/change_harness/receipt.py",
-    "src/change_harness/test_manifest.py",
+    "src/change_harness/evidence/test_manifest.py",
     "src/change_harness/verification.py",
     "src/change_harness/verify.py",
     "profiles/change-harness.json",
@@ -198,7 +198,12 @@ GATE_SCRIPT_FILES = (
 GATE_R2_ALLOWLIST = (
     "src/change_harness/__main__.py",
     "src/change_harness/adoption.py",
+    "src/change_harness/artifact.py",
     "src/change_harness/consumer_config.py",
+    "src/change_harness/dsse.py",
+    "src/change_harness/evidence/__init__.py",
+    "src/change_harness/evidence/intoto.py",
+    "src/change_harness/evidence/junit.py",
     "src/change_harness/forge.py",
     "src/change_harness/gh_aw.py",
     "src/change_harness/github_forge.py",
@@ -224,6 +229,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/github_settings.py",
     "src/change_harness/r3_seats.py",
     "src/change_harness/review_policy.py",
+    "src/change_harness/test_manifest.py",
 
     "src/change_harness/verify_profile.py",
     "src/change_harness/local_ui/__init__.py",

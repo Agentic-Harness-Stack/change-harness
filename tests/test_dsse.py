@@ -8,7 +8,7 @@ import re
 import unittest
 from typing import Any
 
-from change_harness.dsse import (
+from change_harness.evidence.dsse import (
     PAYLOAD_TYPE,
     create_envelope,
     envelope_digest,

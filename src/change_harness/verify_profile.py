@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Iterable
 
-from .artifact import collect_artifacts
+from .evidence.artifact import collect_artifacts
 from .runtime import is_placeholder_command, placeholder_error, run_runtime
 from .verification import PhaseResult, VerificationProfile, evaluate, plan
 

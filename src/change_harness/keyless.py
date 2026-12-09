@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Final
 
 from .attestation import Attestation
-from .dsse import PAYLOAD_TYPE, pae
+from .evidence.dsse import PAYLOAD_TYPE, pae
 
 # Business payload fields. The signed bytes never include signature, key_id,
 # identity, or the bundle. Keep this aligned with scripts/agent_attest.py.

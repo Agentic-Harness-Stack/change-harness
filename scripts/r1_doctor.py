@@ -31,7 +31,7 @@ if str(SRC_DIR) not in sys.path:
 
 from change_harness import registry as seat_registry  # noqa: E402
 from change_harness.consumer_config import load_document  # noqa: E402
-from change_harness.test_manifest import build_manifest  # noqa: E402
+from change_harness.evidence.test_manifest import build_manifest  # noqa: E402
 from change_harness.verification import load_profile  # noqa: E402
 
 SCHEMA = "change-harness/r1-doctor/v0.1"

@@ -39,7 +39,7 @@ from change_harness.attestation import (
     SeatRegistry,
 )
 from change_harness.policy import load_policy
-from change_harness.test_manifest import manifest_digest
+from change_harness.evidence.test_manifest import manifest_digest
 from change_harness.verify import digest
 from trusted_evidence import (
     ADMISSION_SCHEMA,

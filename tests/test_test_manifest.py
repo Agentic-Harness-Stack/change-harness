@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness.test_manifest import (
+from change_harness.evidence.test_manifest import (
     ManifestError,
     TestManifest,
     build_manifest,

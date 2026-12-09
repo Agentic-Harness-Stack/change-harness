@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
-from .artifact import ArtifactManifest
+from .evidence.artifact import ArtifactManifest
 from .attestation import (
     Attestation,
     QuorumPolicy,

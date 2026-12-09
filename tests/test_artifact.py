@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness.artifact import collect_artifacts, write_manifest
+from change_harness.evidence.artifact import collect_artifacts, write_manifest
 
 
 class ArtifactManifestTests(unittest.TestCase):

@@ -8,7 +8,7 @@
     "channel": "experimental"
   },
   "authority": "none",
-  "adapter": "src/change_harness/intoto.py",
+  "adapter": "src/change_harness/evidence/intoto.py",
   "tool": null,
   "conformance": "tests/test_intoto.py",
   "examples": null,

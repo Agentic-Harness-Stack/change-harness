@@ -29,7 +29,7 @@ def load_tool(name: str, relative: str):
 attest = load_tool("gh_aw_attest_under_test", "tools/gh_aw/attest.py")
 gh_check = load_tool("gh_aw_check_under_test", "tools/gh_aw/check_workflow.py")
 
-from change_harness.dsse import PAYLOAD_TYPE, envelope_statement, pae  # noqa: E402
+from change_harness.evidence.dsse import PAYLOAD_TYPE, envelope_statement, pae  # noqa: E402
 
 REPO = "Agentic-Harness-Stack/change-harness"
 BASE = "a" * 40

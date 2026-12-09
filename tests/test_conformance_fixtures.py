@@ -16,9 +16,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterator
 
-from change_harness.dsse import PAYLOAD_TYPE, envelope_digest, envelope_statement
+from change_harness.evidence.dsse import PAYLOAD_TYPE, envelope_digest, envelope_statement
 from change_harness.identity import Principal, normalize_oidc_claims
-from change_harness.intoto import STATEMENT_TYPE, canonical_statement, statement_digest
+from change_harness.evidence.intoto import STATEMENT_TYPE, canonical_statement, statement_digest
 from change_harness.merge_queue import QueueEntry, SerialMergeQueue
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

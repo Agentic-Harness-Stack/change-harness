@@ -7,7 +7,7 @@ import re
 import unittest
 from typing import Any
 
-from change_harness.intoto import (
+from change_harness.evidence.intoto import (
     BUNDLE_SCHEMA,
     PREDICATE_TYPE,
     STATEMENT_TYPE,

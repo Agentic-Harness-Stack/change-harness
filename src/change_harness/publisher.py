@@ -51,8 +51,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 
-from . import dsse
-from .dsse import envelope_statement
+from .evidence import dsse
+from .evidence.dsse import envelope_statement
 from .trust_policy import (
     TrustPolicy,
     TrustPolicyError,

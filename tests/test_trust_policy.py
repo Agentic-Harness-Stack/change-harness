@@ -6,7 +6,8 @@ import json
 import unittest
 from datetime import UTC, datetime
 
-from change_harness import dsse, root_custody
+from change_harness import root_custody
+from change_harness.evidence import dsse
 from change_harness.publisher import TrustAnchorError, select_trust_anchor
 from change_harness.trust_policy import (
     ROOT_SIGNATURE_SCHEMA,

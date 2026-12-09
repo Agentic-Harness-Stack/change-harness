@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from change_harness import dsse
+from change_harness.evidence import dsse
 from change_harness import reviewers
 from change_harness.reviewer_config import ReviewersConfig, ReviewerConfigError, ReviewerSpec
 from change_harness.reviewers import (

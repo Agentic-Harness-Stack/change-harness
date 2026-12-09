@@ -7,7 +7,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from change_harness import dsse
+from change_harness.evidence import dsse
 from change_harness import root_custody
 from change_harness.permit import build_permit
 from change_harness.publisher import (

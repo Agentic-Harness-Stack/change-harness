@@ -22,14 +22,14 @@ live in `spec/admission/conformance/README.md`.
   not edit a golden in place to make a test pass.
 - **Module-valid.** Fixtures use the exact shapes the existing
   `change_harness` modules validate. Unknown fields are not added to a DSSE
-  envelope because `change_harness.dsse` rejects extra fields.
+  envelope because `change_harness.evidence.dsse` rejects extra fields.
 
 ## Inventory
 
 | File | Primitive | Pins |
 |---|---|---|
-| `dsse-envelope.json` | `change_harness.dsse` | `payloadType` `application/vnd.in-toto+json`, canonical payload, fake `keyid`/`sig`, envelope digest. |
-| `intoto-statement.json` | `change_harness.intoto` | Statement v1 `_type`, subject name and sha256 digest, custom `predicateType`, test-only predicate, statement digest. |
+| `dsse-envelope.json` | `change_harness.evidence.dsse` | `payloadType` `application/vnd.in-toto+json`, canonical payload, fake `keyid`/`sig`, envelope digest. |
+| `intoto-statement.json` | `change_harness.evidence.intoto` | Statement v1 `_type`, subject name and sha256 digest, custom `predicateType`, test-only predicate, statement digest. |
 | `identity-claims.json` | `change_harness.identity` | GitHub-like and GitLab-like synthetic claims, expected normalized principal fields, no token. |
 | `merge-queue-candidate.json` | `change_harness.merge_queue` | One candidate entry with base/head/tree SHAs and queue epoch, plus expected queue transitions. |
 

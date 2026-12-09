@@ -32,7 +32,7 @@ for path in (_REPO_SRC, _SCRIPTS):
         sys.path.insert(0, str(path))
 
 from change_harness.runtime import is_placeholder_command, placeholder_error
-from change_harness.test_manifest import TestManifest, manifest_digest
+from change_harness.evidence.test_manifest import TestManifest, manifest_digest
 from change_harness.verification import PhaseResult, load_profile, plan
 from change_harness.verification_report import REPORT_SCHEMA
 from verification_report import build_report, write_report
