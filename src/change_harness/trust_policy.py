@@ -1255,7 +1255,10 @@ class TrustPolicyRotation:
         issued_at = _rotation_time(
             self.issued_at, "trust policy rotation issued_at", required=False
         )
-        assert expires_at is not None
+        if expires_at is None:
+            raise TrustPolicyError(
+                "trust policy rotation expires_at is required"
+            )
         if issued_at is not None and expires_at <= issued_at:
             raise TrustPolicyError(
                 "trust policy rotation validity window is inverted"
@@ -1299,7 +1302,10 @@ class TrustPolicyRotation:
         issued = _rotation_time(
             issued_at, "trust policy rotation issued_at", required=False
         )
-        assert expires is not None
+        if expires is None:
+            raise TrustPolicyError(
+                "trust policy rotation expires_at is required"
+            )
         keys = _rotation_added_keys(
             added_keys,
             next_epoch=next_epoch,
@@ -1818,7 +1824,10 @@ def _rotation_added_keys(
                     required=True,
                 )
             )
-            assert expires_at is not None
+            if expires_at is None:
+                raise TrustPolicyError(
+                    "trust policy rotation added key expires_at is required"
+                )
             raw_revoked = _trust_field(entry, "revoked")
             if raw_revoked is _UNSET or raw_revoked is False:
                 revoked = False
