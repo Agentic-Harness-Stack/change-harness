@@ -9,7 +9,7 @@
 > control: the ruleset still requires only test/test-311/ledger-integrity with
 > an `always` bypass and no verdict/root check; the gate is unmet.
 
-Last updated against `579dd29` with `4434` tests.
+Last updated against `dc7d3b6`; test counts are reported by CI, not frozen here.
 
 ## North star
 
@@ -94,8 +94,8 @@ evidence.
 
 ## Evidence
 
-- Main: `579dd29`.
-- Tests: 4434 (`python -m unittest discover -s tests`), on Python 3.12 and 3.11 in CI; CI also installs the package, checks the ledger chain with git anchors, and rehearses the R1 ceremony with the pinned cosign.
+- Main: `dc7d3b6`.
+- Tests: reported by CI; the suite runs on Python 3.12 (source floor 3.11+) and CI also installs the package, checks the ledger chain with git anchors, and rehearses the R1 ceremony with the pinned cosign.
 - Gate self-check: `check_trust_policy.py --root-dir .` reports `ok: true`.
 - No L5 claim; the ceiling is still R0-only containment with executable R1+ primitives.
 
