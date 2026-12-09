@@ -5,16 +5,18 @@
 
 ### The merge gate for agent-written code.
 
+**Pre-release · target state.** This README describes the launch state.
+
 **Let agent-authored changes land. Don't hand agents the keys.**
 
-Change Harness is a change control plane for agent-written changes. Its
-enforcement point is the merge gate: evidence is verified outside the change,
-a single-use permit is bound to the exact tree that will land, and a replayable
-receipt records why. Policy decides. A separate identity merges. The root stays
-human.
+Change Harness is a change control plane for platform, DevEx, and security
+teams who let agents write code. Its enforcement point is the merge gate:
+evidence is verified outside the change, a single-use permit is bound to the
+exact tree that will land, and a replayable receipt records why. Policy decides.
+A separate identity merges. The root stays human.
 
-It ships as native forge integrations and a CLI for GitHub, GitLab, and
-Gerrit — self-hosted or managed.
+At launch, it ships as native GitHub, GitLab, and Gerrit integrations plus a
+CLI, for self-hosted and managed deployments.
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
@@ -173,6 +175,9 @@ your forge. It is the **authorization and evidence layer** between them.
 | Author-agnostic admission | Yes | Yes | Yes | Partial | **Yes** |
 | Human-held root / C0 | No | No | No | No | **Yes** |
 
+Comparison reflects native/default capability as of 2026-12; configuration and
+add-ons can change the result.
+
 These are substrate, not competitors. Use your rulesets, merge queue, merge
 trains, submit requirements, provenance, and policy engine. Change Harness binds
 them into one admission decision across GitHub, GitLab, and Gerrit:
@@ -199,7 +204,7 @@ them into one admission decision across GitHub, GitLab, and Gerrit:
 | **Merger** | merge a consumed permit | create a verdict |
 | **Root** | set policy, keys, revocation, freeze, budget | review every change |
 
-### Risk classes
+### Risk classes and C0
 
 | Class | Typical scope | Admission |
 | --- | --- | --- |
@@ -210,7 +215,8 @@ them into one admission decision across GitHub, GitLab, and Gerrit:
 | **C0** | `root/**`, `spec/**`, `.github/workflows/**`, pinned inputs | root approval; never auto-merge |
 
 The gate computes the class from the real diff and policy. The change cannot
-choose its own risk level.
+choose its own risk level. C0 is the constitutional set, not a risk level; it is
+listed here because it follows the same admission path.
 
 ### The root and C0
 
@@ -242,7 +248,8 @@ opened when the target state in this README is verified end to end. That is
 deliberate: we do not ask you to run a gate we have not run ourselves.
 
 Current implementation status and open findings are tracked in
-[program status](docs/program-status.md).
+[program status](docs/program-status.md); launch gates are tracked in
+[launch gates](docs/operations/launch-gates.md).
 
 | Dimension | Target state |
 | --- | --- |
@@ -251,6 +258,9 @@ Current implementation status and open findings are tracked in
 | **Deployment** | Self-hosted and managed — day one |
 | **Interfaces** | CLI, API, remote console |
 | **Control** | Root per deployment; C0 constitution; signed evidence and ledger |
+
+`Day one` means launch scope, not current availability. Current gate status is
+tracked in [launch gates](docs/operations/launch-gates.md).
 
 ### Forge support
 
@@ -266,7 +276,8 @@ Current implementation status and open findings are tracked in
 ## Documentation
 
 - [Documentation index](docs/README.md)
-- [Project status and launch gates](docs/program-status.md)
+- [Project status](docs/program-status.md)
+- [Launch gates](docs/operations/launch-gates.md)
 - [RFC 0001: Change Harness](docs/rfc/0001-change-harness.md)
 - [C0, embedded root, and trusted gate](docs/design/c0-and-root.md)
 - [Roles and separation of duties](docs/design/role-contract.md)
