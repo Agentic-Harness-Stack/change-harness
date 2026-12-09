@@ -1,15 +1,25 @@
-## Plan node
+## Why
 
-Plan: <!-- e.g. L1 -->
+<!-- What problem, risk, owner decision, issue, or ADR does this address? -->
 
 ## What changed
 
-## Evidence
+<!-- Behavior/artifact changed, boundaries, and explicit non-goals. -->
 
-- [ ] tests
-- [ ] dry-run / negative cases
-- [ ] plan node evidence updated
+## Validation
 
-## Risk
+- [ ] targeted tests
+- [ ] negative cases / fail-closed evidence
+- [ ] lint, typecheck, trust/pin checks when applicable
 
-## Rollback
+Commands/CI links:
+
+## Risk / Rollback
+
+<!-- Compatibility, security, migration, rollout risk, and the exact rollback. -->
+
+## Plan / evidence
+
+Plan node:
+Related issue/ADR:
+Evidence or artifact links:

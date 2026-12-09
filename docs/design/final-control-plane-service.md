@@ -1,11 +1,16 @@
 # Hosted Control Plane Service Contract and Security Specification
 
-Status: **Target specification** (2026-12-09). Refines ADR 0041, ADR 0042, ADR 0043, and ADR 0044.
-Implementation: none in this repository. The production service is a separate
-package/runtime target in this repository (`services/control-plane` plus
-`deploy/control-plane`); it is **not live**, and no production credentials,
-consumer traffic, Remote UI traffic, or PPTForge R3 merge may depend on it until
-the acceptance gates in §6.3 pass.
+Status: **Target specification** (2026-12-09; single-tenant SQLite persistence
+subset implemented). Refines ADR 0041, ADR 0042, ADR 0043, and ADR 0044.
+Implementation: persistence only. `services/control-plane/control_plane/store.py`
+implements schema v1 of the single-tenant SQLite `Store` (tenant/repo bindings,
+config snapshots, evidence index, hash-chained audit, retention, deterministic
+export, optional hashed OAuth/session state). The production service, API,
+deployment, app wiring, HA, and acceptance gates remain unimplemented. The
+production service is a separate package/runtime target in this repository
+(`services/control-plane` plus `deploy/control-plane`); it is **not live**, and
+no production credentials, consumer traffic, Remote UI traffic, or PPTForge R3
+merge may depend on it until the acceptance gates in §6.3 pass.
 
 This document is R3 truth material, not policy, a pin, or an ADR. `MUST`/`MUST
 NOT` statements are requirements on the future service package/runtime target
@@ -703,12 +708,26 @@ Nothing in this document authorizes a shadow/advisory product phase (ADR 0041
 ## 8. Publisher verification trust status (2026-12-09)
 
 The hermetic publisher core (`src/change_harness/publisher.py`) now has an
-opt-in cryptographic verification layer. It is still a verifier only: it does
-not decide policy, merge, hold private keys, or perform network I/O.
+opt-in cryptographic verification layer plus trust-anchor selection. It is
+still a verifier only: it does not decide policy, merge, hold private keys, or
+perform network I/O.
 
-- **Default (no verifier/public key):** structural checks may still report
-  `success`, but the result is `signature_verification: "unavailable"` and
-  `cryptographic_trust: false`. This is not cryptographic trust.
+- **Default (no trust policy, verifier, or public key):** structural checks may
+  still report `success`, but the result is `signature_verification:
+  "unavailable"` and `cryptographic_trust: false`. This is not cryptographic
+  trust.
+- **Trust-anchor selection:** `verify_publisher_input`/`PublisherRequest` accept
+  `trust_policy`, an optional injectable `trust_policy_loader`, and `tenant`.
+  The policy document carries keys (`key_id`, inline `public_key`, `epoch`,
+  `valid_from`/`valid_until`, optional `revoked`, `repo`, `tenant`) plus the
+  policy `epoch`, `epoch_floor`, revocation list, and expiry. The loader is the
+  root-signature trust boundary: it returns the already-trusted document, and
+  the publisher never verifies a root signature or reads a path itself.
+  Selection requires exactly one active key for the signing key id: missing,
+  unknown, duplicate/ambiguous, or multiple active keys, a revoked key, an
+  expired key or policy, an epoch below the policy floor, and a repo/tenant
+  scope mismatch are all blocking. The selected anchor supplies the public key;
+  a caller-supplied public key that disagrees with the anchor is blocking.
 - **Injected verifier or public key:** a nonempty gate signature must verify
   over the exact signed bytes before success is possible. DSSE envelopes are
   checked over their exact PAE bytes and must still match the evidence bundle;
@@ -716,48 +735,71 @@ not decide policy, merge, hold private keys, or perform network I/O.
   `change-harness/publisher-gate-signature/v0.1`, which commits to the exact
   permit digest and evidence digest. A bad key or signature, tampered payload,
   missing signature, malformed public key, or malformed verifier is blocking.
-  Expired and replayed permits remain non-success outcomes. A successful
-  verified result reports `signature_verification: "verified"` and
-  `cryptographic_trust: true`; a verifier failure reports `"failed"`.
+- **Verified state:** `signature_verification: "verified"` and
+  `cryptographic_trust: true` are reported only when the anchor (when
+  requested), the signature, and the evidence/permit/event bindings all pass.
+  A signature that verifies over mismatched bindings is downgraded to
+  `"failed"`. Expired and replayed permits remain non-success outcomes.
 - **Public-key-only mode:** a supplied base64 Ed25519 public key uses the local
-  `root_custody.verify_payload` primitive. Private key material is refused and
-  never copied into a result, reason, or error.
+  `root_custody.verify_payload` primitive. Private key material, absolute paths,
+  and secret values in a trust policy are refused and never copied into a
+  result, reason, or error.
 
 Remaining trust-anchor and HSM gaps (not closed by this core):
 
-- The caller supplies the public key or verifier; the publisher does not yet
-  select the active policy key, enforce key revocation/epoch floors, or resolve
-  a key from a root-signed policy. Those remain service/operator obligations
-  under §1.2 and §6.3 (G4/G5/G11).
+- The injected loader must obtain and verify the root signature over the policy
+  out of band. This module does not verify a root signature, pin a live policy
+  location, or provide a policy store; those remain service/operator
+  obligations under §1.2 and §6.3 (G4/G5/G11).
 - There is no HSM/KMS signer boundary, key ceremony, rotation drill, or
   hardware-backed signing in this module; production App and gate signing
   remain external signer responsibilities (§1.3, §5.3).
 - Sigstore keyless/certificate identity, transparency-log inclusion, and
   host-current-head re-read are not established here; the injected verifier
-  contract only proves possession of the supplied public key over the exact
+  contract only proves possession of the selected public key over the exact
   gate payload.
 
 ## 9. Remote UI implementation status (2026-12-09)
 
-- Added the optional, single-tenant Remote UI auth/tenant route foundation in
-  `services/control-plane/control_plane/web.py`: `GET /ui/login`,
-  `GET /ui/callback`, `GET /ui/`, `GET /ui/config`, `GET /ui/evidence`, and
-  `POST /ui/logout`.
+- The optional, single-tenant Remote UI is now an HTML page layer in
+  `services/control-plane/control_plane/web.py` with one inline stylesheet and
+  escaped fragments in `services/control-plane/control_plane/web_assets.py`:
+  `GET /ui/login` (landing), `GET /ui/login/start` (OAuth state redirect),
+  `GET /ui/callback` (success redirect or fixed HTML error page),
+  `GET /ui/` (dashboard), `GET /ui/config`, `GET /ui/evidence`,
+  `POST /ui/logout`, and `GET /ui/assets/app.css`.
+- Dashboard/config/evidence render only read-only HTML: tenant, repository,
+  operator, reviewer/grant/verification status, config rows, and evidence links
+  or an empty state. Status and evidence come from an injectable data provider
+  (sync or async callable; no database or network), with the existing
+  `config_reader`/`evidence_reader` still supported. Provider claims that
+  disagree with the single-tenant binding fail closed.
 - `create_app(..., ui=None)` registers those routes only when a `RemoteUI`
-  instance or router factory is supplied; without `ui` the application still
-  exposes only `GET /healthz` and the three webhook routes.
+  instance or router factory is supplied. A deployment can instead set
+  `CHANGE_HARNESS_REMOTE_UI` (or `CONTROL_PLANE_REMOTE_UI`) to a true value and
+  let `create_app()`/`ch server` build the UI from the existing OAuth/tenant
+  environment; an absent or false flag leaves only `GET /healthz` and the three
+  webhook routes. `build_remote_ui()` installs no exchange, so the callback
+  fails closed until a deployment supplies one.
 - The callback validates the single-use OAuth state plus a `__Host-` state
   cookie, calls an injected exchange function (no real network), binds the
   session to the configured `TenantBinding`, and audits a successful login
   through the existing hash-chained `AuditLog`. Sessions reuse the existing HMAC
   `SessionSigner`; the `__Host-ch_session` cookie is `Secure`, `HttpOnly`,
-  `SameSite=Lax`, `Path=/`, and logout requires a session-derived CSRF token.
-- Config and evidence reads require a session and return `403` on a session or
-  query tenant mismatch. Read payloads come from the tenant binding or injected
-  readers; no live config, evidence, or tenant store is included.
+  `SameSite=Lax`, `Path=/`. Logout requires a session-derived CSRF token from
+  the header, JSON body, or HTML form.
+- Session, tenant, CSRF, and read-only checks still apply to every page.
+  Dynamic values are HTML-escaped; known OAuth/session secrets, session
+  tokens, authorization codes, and absolute filesystem paths are redacted or
+  omitted. Config keys that name secrets are not rendered.
+- Persistence status (2026-12-09): `control_plane.store.Store` is a
+  single-tenant, local SQLite schema-v1 store with tenant-scoped queries,
+  evidence metadata/digest indexing, a per-tenant hash-chained audit log,
+  retention pruning with a chain anchor, deterministic export, and hashed-only
+  optional OAuth/session state; it is not wired into `app.py` or `web.py`.
 - Still not implemented or live: real GitHub OAuth code exchange/user fetch,
-  GitHub App install/bind routes, GitLab OAuth/PKCE, a shared/durable state or
-  session store, server-side session revocation, Origin/Referer enforcement,
-  the versioned `/v1` API, persistence, production deployment, and the §6.3
-  acceptance gates. This status is route-foundation evidence only, not a claim
-  that Remote UI traffic is supported.
+  GitHub App install/bind routes, GitLab OAuth/PKCE, a shared/HA session store,
+  server-side session revocation, Origin/Referer enforcement, the versioned
+  `/v1` API, app wiring to the SQLite store, production deployment, and the
+  §6.3 acceptance gates. This status is page-layer plus local persistence
+  evidence only, not a claim that Remote UI traffic is supported.

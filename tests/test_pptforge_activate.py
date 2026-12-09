@@ -1,0 +1,613 @@
+"""Tests for the dry-run PPTForge activation tool."""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from change_harness import consumer_config, verification
+
+REPO = Path(__file__).resolve().parents[1]
+TOOL = REPO / "tools" / "pptforge_activate.py"
+SEATS = ("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
+VALID_FROM = "2099-01-01T00:00:00Z"
+VALID_UNTIL = "2100-01-01T00:00:00Z"
+EXPECTED_FILES = {
+    "change-harness.candidate.yaml",
+    "profiles/r3.candidate.json",
+}
+LIVE_FILES = {
+    "change-harness.yaml": "live config\n",
+    "profiles/r3.json": "live profile\n",
+    "root/authority.yaml": "live authority\n",
+    "root/verification.json": "live verification\n",
+    "keys/root.pub": "public key material\n",
+}
+SECRET_MARKERS = (
+    "-----BEGIN",
+    "PRIVATE KEY",
+    "OPENSSH PRIVATE",
+    "GHP_",
+    "GITHUB_PAT_",
+    "AKIA",
+    "XOXB-",
+    "REPLACE_WITH",
+)
+
+
+def load_module():
+    spec = importlib.util.spec_from_file_location(
+        "pptforge_activate_under_test", TOOL
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def reviewer(seat: str, index: int) -> dict[str, str]:
+    return {
+        "seat": seat,
+        "principal": f"agent:reviewer-{index}",
+        "vendor": f"vendor-{index}",
+        "model_family": f"model-{index}",
+        "framework": f"framework-{index}",
+        "context": f"context-{index}",
+        "key_id": f"key-{index}",
+    }
+
+
+def make_reviewers() -> list[dict[str, str]]:
+    return [reviewer(seat, index) for index, seat in enumerate(SEATS)]
+
+
+def make_grant() -> dict[str, Any]:
+    return {
+        "grant_id": "pptforge-r3-standing",
+        "valid_from": VALID_FROM,
+        "valid_until": VALID_UNTIL,
+        "scopes": [
+            {
+                "paths": ["docs/**", "adapters/**"],
+                "risk": "R1",
+                "required_seats": list(SEATS[:2]),
+            }
+        ],
+    }
+
+
+def make_plan() -> dict[str, Any]:
+    return {
+        "repo": "acme/pptforge",
+        "reviewers": make_reviewers(),
+        "grant": make_grant(),
+        "root_principal": "human:owner",
+    }
+
+
+class ActivationTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.module = load_module()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.plan = make_plan()
+
+    def write(self, relative: str, text: str) -> Path:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def activation(self, plan: dict[str, Any] | None = None):
+        return self.module.build_activation(plan or copy.deepcopy(self.plan))
+
+    def assert_safe(self, text: str) -> None:
+        upper = text.upper()
+        self.assertNotIn(str(self.root), text)
+        for marker in SECRET_MARKERS:
+            with self.subTest(marker=marker):
+                self.assertNotIn(marker, upper)
+
+
+class BuildActivationTests(ActivationTestCase):
+    def test_valid_activation_is_r3_first_and_base_ref(self) -> None:
+        activation = self.activation()
+
+        self.assertEqual(activation["schema"], self.module.ACTIVATION_SCHEMA)
+        self.assertEqual(activation["repo"], "acme/pptforge")
+        self.assertEqual(activation["status"], "unsigned-candidate")
+        self.assertTrue(activation["candidate_only"])
+        self.assertTrue(activation["unsigned"])
+        self.assertFalse(activation["private_keys"])
+
+        config = activation["config"]
+        self.assertEqual(config["mode"], "enforce")
+        self.assertEqual(config["autonomy"], "R3")
+        self.assertEqual(config["profile"], "profiles/r3.json")
+        self.assertEqual(
+            [seat for seat in config["reviewers"]],
+            sorted(SEATS),
+        )
+        self.assertEqual(
+            config["required_checks"],
+            [
+                "quality (3.11)",
+                "quality (3.12)",
+                "quality (3.13)",
+                "base-ref",
+                "change-harness/verdict",
+            ],
+        )
+        self.assertNotIn("render-preview", config["required_checks"])
+        self.assertTrue(config["merge_queue"]["enabled"])
+
+        verification_document = activation["verification"]
+        self.assertEqual(verification_document["provider"], "base-ref")
+        self.assertEqual(verification_document["hidden_suite"], "disabled")
+        self.assertEqual(
+            verification_document["workflow"],
+            ".github/workflows/base-ref.yml",
+        )
+        self.assertEqual(activation["profile"]["autonomy_ceiling"], "R3")
+        self.assertIn("tests", activation["profile"]["risks"]["R3"])
+        self.assertEqual(
+            set(activation["candidate_paths"].values()), EXPECTED_FILES
+        )
+        self.assertEqual(
+            activation["live_paths"],
+            {
+                "config": "change-harness.yaml",
+                "profile": "profiles/r3.json",
+            },
+        )
+        self.assertEqual(activation["checks"]["r3_first"], True)
+        self.assertEqual(activation["checks"]["render_preview"], "advisory")
+        self.assert_safe(json.dumps(activation, sort_keys=True))
+
+    def test_built_kit_document_is_accepted(self) -> None:
+        kit_module = self.module._load_kit_module()
+        kit = kit_module.build_kit(
+            self.root,
+            "acme/pptforge",
+            make_reviewers(),
+            make_grant(),
+        )
+        activation = self.module.build_activation(kit)
+        self.assertEqual(activation["repo"], "acme/pptforge")
+        self.assertEqual(
+            activation["required_checks"], list(self.module.REQUIRED_CHECKS)
+        )
+
+    def test_config_only_plan_is_supported(self) -> None:
+        config = self.activation()["config"]
+        activation = self.module.build_activation({"config": config})
+        self.assertEqual(activation["repo"], "acme/pptforge")
+        self.assertEqual(activation["config"]["required_checks"], config["required_checks"])
+
+    def test_config_path_and_profile_path_are_supported(self) -> None:
+        activation = self.activation()
+        config_path = self.write(
+            "source-change-harness.yaml",
+            self.module._config_text(activation["config"]),
+        )
+        profile_path = self.write(
+            "source-r3.json",
+            self.module._profile_text(activation["profile"]),
+        )
+        plan = copy.deepcopy(self.plan)
+        plan["config_path"] = str(config_path)
+        plan["profile"] = str(profile_path)
+        built = self.module.build_activation(plan)
+        self.assertEqual(built["config"]["repo"], "acme/pptforge")
+        self.assertEqual(built["profile"]["project"], "pptforge")
+
+    def test_invalid_required_checks_are_rejected(self) -> None:
+        cases = {
+            "missing verdict": [
+                "quality (3.11)",
+                "quality (3.12)",
+                "quality (3.13)",
+                "base-ref",
+            ],
+            "missing quality": [
+                "quality (3.11)",
+                "quality (3.12)",
+                "base-ref",
+                "change-harness/verdict",
+            ],
+            "wrong quality": [
+                "quality (3.11)",
+                "quality (3.12)",
+                "quality (3.10)",
+                "base-ref",
+                "change-harness/verdict",
+            ],
+            "render-preview required": [
+                "quality (3.11)",
+                "quality (3.12)",
+                "quality (3.13)",
+                "base-ref",
+                "render-preview",
+                "change-harness/verdict",
+            ],
+            "hidden check": [
+                "quality (3.11)",
+                "quality (3.12)",
+                "quality (3.13)",
+                "base-ref",
+                "hidden-tests",
+                "change-harness/verdict",
+            ],
+            "duplicate": [
+                "quality (3.11)",
+                "quality (3.12)",
+                "quality (3.13)",
+                "base-ref",
+                "change-harness/verdict",
+                "change-harness/verdict",
+            ],
+        }
+        for name, checks in cases.items():
+            with self.subTest(case=name):
+                plan = copy.deepcopy(self.plan)
+                plan["required_checks"] = list(checks)
+                with self.assertRaises(self.module.PPTForgeActivationError):
+                    self.activation(plan)
+
+    def test_invalid_profile_is_rejected(self) -> None:
+        base_profile = self.activation()["profile"]
+        cases: dict[str, dict[str, Any]] = {}
+
+        ceiling = copy.deepcopy(base_profile)
+        ceiling["autonomy_ceiling"] = "R2"
+        cases["ceiling"] = ceiling
+
+        missing_tests = copy.deepcopy(base_profile)
+        missing_tests["risks"]["R3"] = ["static", "format", "build", "render"]
+        cases["missing tests"] = missing_tests
+
+        missing_phase = copy.deepcopy(base_profile)
+        missing_phase["cadences"]["merge"] = ["static", "format", "build", "tests"]
+        cases["not executable"] = missing_phase
+
+        bad_schema = copy.deepcopy(base_profile)
+        bad_schema["schema"] = "change-harness/verification-profile/v9"
+        cases["schema"] = bad_schema
+
+        unknown = copy.deepcopy(base_profile)
+        unknown["extra"] = True
+        cases["unknown field"] = unknown
+
+        for name, profile in cases.items():
+            with self.subTest(case=name):
+                plan = copy.deepcopy(self.plan)
+                plan["profile"] = profile
+                with self.assertRaises(self.module.PPTForgeActivationError):
+                    self.activation(plan)
+
+    def test_placeholders_and_secrets_are_rejected(self) -> None:
+        placeholder = copy.deepcopy(self.plan)
+        placeholder["reviewers"][0]["principal"] = "agent:REPLACE_WITH_REVIEWER"
+        with self.assertRaises(self.module.PPTForgeActivationError) as error:
+            self.activation(placeholder)
+        self.assertIn("REPLACE_WITH", str(error.exception))
+
+        secret = copy.deepcopy(self.plan)
+        secret["reviewers"][0]["key_id"] = "ghp_" + "a" * 36
+        with self.assertRaises(self.module.PPTForgeActivationError) as error:
+            self.activation(secret)
+        self.assertIn("secret", str(error.exception).lower())
+
+        grant_secret = copy.deepcopy(self.plan)
+        grant_secret["grant"]["grant_id"] = "AKIA" + "B" * 16
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(grant_secret)
+
+        profile_placeholder = copy.deepcopy(self.plan)
+        profile_placeholder["profile"] = self.activation()["profile"]
+        profile_placeholder["profile"]["phases"]["tests"][
+            "command"
+        ] = "REPLACE_WITH_TEST_COMMAND"
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(profile_placeholder)
+
+        private_key = copy.deepcopy(self.plan)
+        private_key["verification"] = {
+            "command": "-----BEGIN PRIVATE KEY-----",
+        }
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(private_key)
+
+    def test_profile_path_must_stay_relative(self) -> None:
+        plan = copy.deepcopy(self.plan)
+        plan["profile_path"] = "/tmp/r3.json"
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(plan)
+
+        plan = copy.deepcopy(self.plan)
+        plan["profile_path"] = "profiles/other.json"
+        plan["config"] = {"profile": "profiles/r3.json"}
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(plan)
+
+    def test_build_is_deterministic(self) -> None:
+        first = self.activation()
+        second = self.activation()
+        self.assertEqual(first, second)
+        self.assertEqual(
+            json.dumps(first, sort_keys=True), json.dumps(second, sort_keys=True)
+        )
+
+
+class PreviewWriteTests(ActivationTestCase):
+    def test_preview_writes_nothing_and_uses_candidate_names(self) -> None:
+        activation = self.activation()
+        preview = self.module.preview_activation(self.root, activation)
+
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.assertEqual(preview["schema"], self.module.PREVIEW_SCHEMA)
+        self.assertEqual(preview["mode"], "preview")
+        self.assertTrue(preview["dry_run"])
+        self.assertTrue(preview["candidate_only"])
+        self.assertEqual({item["path"] for item in preview["files"]}, EXPECTED_FILES)
+        self.assertEqual(set(preview["writes"]), EXPECTED_FILES)
+        self.assertEqual(set(preview["digests"]), EXPECTED_FILES)
+        self.assertEqual(preview["digest"], "sha256:" + preview["sha256"])
+        self.assert_safe(json.dumps(preview, sort_keys=True))
+
+    def test_preview_bytes_load_with_existing_loaders(self) -> None:
+        activation = self.activation()
+        preview = self.module.preview_activation(self.root, activation)
+        with tempfile.TemporaryDirectory() as name:
+            target = Path(name)
+            (target / "profiles").mkdir()
+            (target / "change-harness.yaml").write_text(
+                preview["writes"]["change-harness.candidate.yaml"],
+                encoding="utf-8",
+            )
+            (target / "profiles/r3.json").write_text(
+                preview["writes"]["profiles/r3.candidate.json"],
+                encoding="utf-8",
+            )
+            config = consumer_config.load_config(
+                target / "change-harness.yaml", require_repository=False
+            )
+            profile = verification.load_profile(target / "profiles/r3.json")
+        self.assertEqual(config.mode, "enforce")
+        self.assertEqual(config.autonomy, "R3")
+        self.assertEqual(profile.autonomy_ceiling, "R3")
+        planned = verification.plan(profile, "merge", "R3")
+        self.assertTrue(planned.ok)
+        self.assertFalse(planned.blocked)
+
+    def test_preview_is_deterministic(self) -> None:
+        activation = self.activation()
+        first = self.module.preview_activation(self.root, activation)
+        second = self.module.preview_activation(self.root, activation)
+        self.assertEqual(first["digest"], second["digest"])
+        self.assertEqual(first["files"], second["files"])
+        self.assertEqual(first["writes"], second["writes"])
+
+    def test_write_requires_confirm(self) -> None:
+        with self.assertRaises(self.module.PPTForgeActivationError) as error:
+            self.module.write_activation(self.root, self.activation())
+        self.assertIn("confirm", str(error.exception))
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_write_writes_only_consumer_candidates(self) -> None:
+        for relative, text in LIVE_FILES.items():
+            self.write(relative, text)
+        activation = self.activation()
+        preview = self.module.preview_activation(self.root, activation)
+        result = self.module.write_activation(self.root, activation, confirm=True)
+
+        self.assertEqual(set(result["written"]), EXPECTED_FILES)
+        self.assertEqual(result["digest"], preview["digest"])
+        for relative, text in LIVE_FILES.items():
+            with self.subTest(relative=relative):
+                self.assertEqual(
+                    (self.root / relative).read_text(encoding="utf-8"), text
+                )
+                self.assertNotIn(relative, result["written"])
+        for relative in EXPECTED_FILES:
+            actual = (self.root / relative).read_text(encoding="utf-8")
+            self.assertEqual(actual, preview["writes"][relative])
+            self.assertNotIn("PRIVATE KEY", actual.upper())
+            self.assertNotIn("REPLACE_WITH", actual.upper())
+
+    def test_existing_non_empty_candidate_requires_force(self) -> None:
+        target = self.write("change-harness.candidate.yaml", "someone else\n")
+        with self.assertRaises(self.module.PPTForgeActivationError) as error:
+            self.module.write_activation(
+                self.root, self.activation(), confirm=True
+            )
+        self.assertIn("non-empty", str(error.exception))
+        self.assertIn("force", str(error.exception))
+        self.assertEqual(target.read_text(encoding="utf-8"), "someone else\n")
+
+        preview = self.module.preview_activation(self.root, self.activation())
+        self.module.write_activation(
+            self.root, self.activation(), confirm=True, force=True
+        )
+        self.assertEqual(
+            target.read_text(encoding="utf-8"),
+            preview["writes"]["change-harness.candidate.yaml"],
+        )
+
+    def test_symlink_candidate_is_refused(self) -> None:
+        outside_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_dir.cleanup)
+        outside = Path(outside_dir.name) / "outside.yaml"
+        outside.write_text("outside\n", encoding="utf-8")
+        target = self.root / "change-harness.candidate.yaml"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.symlink(outside, target)
+        except OSError as exc:
+            self.skipTest(f"symlinks unavailable: {exc}")
+
+        with self.assertRaises(self.module.PPTForgeActivationError) as error:
+            self.module.write_activation(
+                self.root, self.activation(), confirm=True, force=True
+            )
+        self.assertIn("symlink", str(error.exception))
+        self.assertEqual(outside.read_text(encoding="utf-8"), "outside\n")
+
+    def test_mid_write_failure_rolls_back_and_preserves_originals(self) -> None:
+        original = self.write("change-harness.candidate.yaml", "original\n")
+        real_replace = self.module.os.replace
+        failing_target = self.root / "profiles/r3.candidate.json"
+
+        def flaky_replace(source: object, destination: object) -> None:
+            if str(destination) == str(failing_target):
+                raise OSError("simulated mid-write failure")
+            real_replace(source, destination)
+
+        with mock.patch.object(
+            self.module.os, "replace", side_effect=flaky_replace
+        ):
+            with self.assertRaises(OSError):
+                self.module.write_activation(
+                    self.root, self.activation(), confirm=True, force=True
+                )
+
+        self.assertEqual(original.read_text(encoding="utf-8"), "original\n")
+        self.assertFalse(failing_target.exists())
+        actual = {
+            path.relative_to(self.root).as_posix()
+            for path in self.root.rglob("*")
+            if path.is_file()
+        }
+        self.assertEqual(actual, {"change-harness.candidate.yaml"})
+
+    def test_root_and_live_paths_are_never_targeted(self) -> None:
+        activation = self.activation()
+        for candidate in (
+            "root/authority.candidate.json",
+            "keys/root.candidate.json",
+            "change-harness.yaml",
+            "profiles/r3.json",
+        ):
+            with self.subTest(candidate=candidate):
+                tampered = copy.deepcopy(activation)
+                tampered["candidate_paths"]["config"] = candidate
+                with self.assertRaises(self.module.PPTForgeActivationError):
+                    self.module.write_activation(
+                        self.root, tampered, confirm=True, force=True
+                    )
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_no_network_calls(self) -> None:
+        with (
+            mock.patch(
+                "socket.create_connection",
+                side_effect=AssertionError("network call attempted"),
+            ),
+            mock.patch(
+                "urllib.request.urlopen",
+                side_effect=AssertionError("network call attempted"),
+            ),
+        ):
+            activation = self.activation()
+            preview = self.module.preview_activation(self.root, activation)
+            self.module.write_activation(self.root, activation, confirm=True)
+        self.assertTrue(preview["dry_run"])
+
+
+class CliTests(ActivationTestCase):
+    def plan_path(self) -> Path:
+        return self.write("activation-plan.json", json.dumps(self.plan))
+
+    def run_tool(self, *args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(TOOL), *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "PYTHONPATH": str(REPO / "src")},
+        )
+
+    def test_plan_json_is_dry_run(self) -> None:
+        plan = self.plan_path()
+        completed = self.run_tool(
+            "--root", str(self.root), "--plan", str(plan), "--json"
+        )
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        document = json.loads(completed.stdout)
+        self.assertEqual(document["schema"], self.module.PREVIEW_SCHEMA)
+        self.assertTrue(document["dry_run"])
+        self.assertEqual(
+            {item["path"] for item in document["files"]}, EXPECTED_FILES
+        )
+        self.assertFalse((self.root / "change-harness.candidate.yaml").exists())
+        self.assertFalse((self.root / "profiles").exists())
+
+    def test_write_mode_writes_candidates_and_requires_force(self) -> None:
+        plan = self.plan_path()
+        base = ("--root", str(self.root), "--plan", str(plan), "--json")
+
+        first = self.run_tool(*base, "--write")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        actual = {
+            path.relative_to(self.root).as_posix()
+            for path in self.root.rglob("*")
+            if path.is_file()
+        }
+        self.assertEqual(actual, EXPECTED_FILES | {"activation-plan.json"})
+        first_bytes = {
+            relative: (self.root / relative).read_bytes()
+            for relative in EXPECTED_FILES
+        }
+
+        second = self.run_tool(*base, "--write")
+        self.assertEqual(second.returncode, 1)
+        self.assertIn("force", second.stderr)
+        for relative, data in first_bytes.items():
+            self.assertEqual((self.root / relative).read_bytes(), data)
+
+        third = self.run_tool(*base, "--write", "--force")
+        self.assertEqual(third.returncode, 0, third.stderr)
+        for relative, data in first_bytes.items():
+            self.assertEqual((self.root / relative).read_bytes(), data)
+
+    def test_force_without_write_is_a_usage_error(self) -> None:
+        completed = self.run_tool(
+            "--root", str(self.root), "--plan", str(self.plan_path()), "--force"
+        )
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("--force requires --write", completed.stderr)
+        self.assertFalse((self.root / "change-harness.candidate.yaml").exists())
+
+    def test_invalid_plan_fails_closed(self) -> None:
+        plan = copy.deepcopy(self.plan)
+        plan["required_checks"] = ["base-ref", "change-harness/verdict"]
+        path = self.write("bad-plan.json", json.dumps(plan))
+        completed = self.run_tool(
+            "--root", str(self.root), "--plan", str(path), "--json"
+        )
+        self.assertEqual(completed.returncode, 1)
+        error = json.loads(completed.stderr)
+        self.assertFalse(error["ok"])
+        self.assertIn("quality", error["error"])
+        self.assertFalse((self.root / "change-harness.candidate.yaml").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

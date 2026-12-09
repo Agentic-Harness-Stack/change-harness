@@ -11,7 +11,9 @@ from change_harness import root_custody
 from change_harness.permit import build_permit
 from change_harness.publisher import (
     PublisherResult,
+    TrustAnchorError,
     gate_signing_payload,
+    select_trust_anchor,
     verify_publisher_input,
 )
 from change_harness.verify import digest
@@ -47,6 +49,36 @@ def make_detached(bundle: dict, **extra: object) -> dict:
 
 def gate_payload(bundle: dict, permit: dict) -> bytes:
     return gate_signing_payload(digest(permit), digest(bundle))
+
+
+ANCHOR_PUBLIC_KEY = "anchor-public-key"
+ANCHOR_KEY_ID = "gate-key"
+ANCHOR_VALID_UNTIL = "2030-01-01T00:00:00Z"
+
+
+def anchor_key(**overrides: object) -> dict:
+    key: dict[str, object] = {
+        "key_id": ANCHOR_KEY_ID,
+        "public_key": ANCHOR_PUBLIC_KEY,
+        "epoch": 1,
+        "valid_until": ANCHOR_VALID_UNTIL,
+    }
+    key.update(overrides)
+    return key
+
+
+def trust_policy(
+    *, keys: object = None, **overrides: object
+) -> dict[str, object]:
+    policy: dict[str, object] = {
+        "schema": "change-harness/publisher-trust-policy/v0.1",
+        "epoch": 1,
+        "epoch_floor": 1,
+        "valid_until": ANCHOR_VALID_UNTIL,
+        "keys": [anchor_key()] if keys is None else keys,
+    }
+    policy.update(overrides)
+    return policy
 
 
 class RecordingVerifier:
@@ -108,6 +140,9 @@ class PublisherVerificationTests(unittest.TestCase):
         extra: dict | None = None,
         verifier: object | None = None,
         public_key: object = None,
+        trust_policy_doc: object = None,
+        trust_policy_loader: object = None,
+        tenant: object = None,
     ) -> PublisherResult:
         arguments = scope(self.bundle)
         if extra:
@@ -119,6 +154,9 @@ class PublisherVerificationTests(unittest.TestCase):
             now=VALID_AT if now is None else now,
             verifier=verifier,
             public_key=public_key,
+            trust_policy=trust_policy_doc,
+            trust_policy_loader=trust_policy_loader,
+            tenant=tenant,
             **arguments,
         )
 
@@ -662,6 +700,430 @@ class PublisherCryptographicTests(unittest.TestCase):
         self.assertIn(
             "publisher evidence does not match the evidence bundle", result.reasons
         )
+
+
+class PublisherTrustAnchorTests(unittest.TestCase):
+    """Anchor selection from a trusted policy, not a caller-chosen key."""
+
+    def setUp(self) -> None:
+        self.bundle = make_bundle()
+        self.permit = build_permit(self.bundle, now=BUILT_AT)
+        self.payload = gate_payload(self.bundle, self.permit)
+
+    def verify(
+        self,
+        evidence: object,
+        *,
+        policy: object,
+        loader: object = None,
+        tenant: object = None,
+        verifier: object = None,
+        public_key: object = None,
+        now: datetime | str | None = None,
+    ) -> PublisherResult:
+        if verifier is None:
+            verifier = RecordingVerifier(
+                payload=self.payload,
+                signature="c2ln",
+                public_key=ANCHOR_PUBLIC_KEY,
+            )
+        return verify_publisher_input(
+            self.bundle,
+            self.permit,
+            evidence,
+            now=VALID_AT if now is None else now,
+            verifier=verifier,
+            public_key=public_key,
+            trust_policy=policy,
+            trust_policy_loader=loader,
+            tenant=tenant,
+            **scope(self.bundle),
+        )
+
+    def detached(self, **extra: object) -> dict:
+        return make_detached(self.bundle, **extra)
+
+    def test_select_trust_anchor_returns_the_policy_key(self) -> None:
+        anchor = select_trust_anchor(
+            trust_policy(), key_id=ANCHOR_KEY_ID, now=VALID_AT
+        )
+
+        self.assertEqual(anchor.public_key, ANCHOR_PUBLIC_KEY)
+        self.assertEqual(anchor.key_id, ANCHOR_KEY_ID)
+        self.assertEqual(anchor.epoch, 1)
+        self.assertEqual(anchor.epoch_floor, 1)
+        self.assertEqual(anchor.valid_until.year, 2030)
+
+    def test_valid_anchor_reports_verified(self) -> None:
+        verifier = RecordingVerifier(
+            payload=self.payload,
+            signature="c2ln",
+            public_key=ANCHOR_PUBLIC_KEY,
+        )
+
+        result = self.verify(self.detached(), policy=trust_policy(), verifier=verifier)
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.status, "success")
+        self.assertEqual(result.signature_verification, "verified")
+        self.assertTrue(result.cryptographic_trust)
+        self.assertEqual(
+            verifier.calls, [(self.payload, "c2ln", ANCHOR_PUBLIC_KEY)]
+        )
+        self.assertNotIn(ANCHOR_PUBLIC_KEY, result.to_json())
+
+    def test_injectable_loader_resolves_the_policy(self) -> None:
+        seen: list[object] = []
+
+        def loader(reference: object) -> dict:
+            seen.append(reference)
+            return trust_policy()
+
+        result = self.verify(
+            self.detached(),
+            policy="root/trust-policy.json",
+            loader=loader,
+        )
+
+        self.assertEqual(seen, ["root/trust-policy.json"])
+        self.assertTrue(result.ok)
+        self.assertEqual(result.signature_verification, "verified")
+
+    def test_loader_failure_is_blocking_and_not_echoed(self) -> None:
+        reference = "/home/owner/secret/trust-policy.json"
+
+        def loader(_reference: object) -> dict:
+            raise RuntimeError(reference)
+
+        result = self.verify(self.detached(), policy=reference, loader=loader)
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn("trust policy loader failed", result.reasons)
+        self.assertEqual(result.signature_verification, "failed")
+        self.assertNotIn(reference, result.to_json())
+
+    def test_missing_trust_policy_keys_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(), policy=trust_policy(keys=[])
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn("trust policy has no publisher keys", result.reasons)
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_missing_public_key_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(keys=[anchor_key(public_key="")]),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust anchor public key is missing or malformed", result.reasons
+        )
+
+    def test_revoked_key_id_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(revoked_key_ids=[ANCHOR_KEY_ID]),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn("trust anchor key is revoked", result.reasons)
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_revoked_key_flag_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(keys=[anchor_key(revoked=True)]),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn("trust anchor key is revoked", result.reasons)
+
+    def test_expired_key_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(
+                keys=[anchor_key(valid_until="2020-01-01T00:00:00Z")]
+            ),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn("trust anchor is expired", result.reasons)
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_expired_policy_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(valid_until="2020-01-01T00:00:00Z"),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn("trust anchor is expired", result.reasons)
+
+    def test_key_epoch_below_floor_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(epoch_floor=2, epoch=2, keys=[anchor_key(epoch=1)]),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust anchor epoch is below the epoch floor", result.reasons
+        )
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_policy_epoch_below_floor_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(epoch=1, epoch_floor=2, keys=[anchor_key(epoch=2)]),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust policy epoch is below the epoch floor", result.reasons
+        )
+
+    def test_duplicate_key_ids_are_ambiguous(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(keys=[anchor_key(), anchor_key()]),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust policy has multiple active keys; selection is ambiguous",
+            result.reasons,
+        )
+
+    def test_multiple_active_keys_without_key_id_is_ambiguous(self) -> None:
+        evidence = self.detached()
+        evidence.pop("key_id")
+
+        result = self.verify(
+            evidence,
+            policy=trust_policy(
+                keys=[
+                    anchor_key(),
+                    anchor_key(
+                        key_id="second-key",
+                        public_key="second-public-key",
+                    ),
+                ]
+            ),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust policy has multiple active keys; selection is ambiguous",
+            result.reasons,
+        )
+
+    def test_multiple_active_keys_with_key_id_selects_one(self) -> None:
+        second = anchor_key(
+            key_id="second-key", public_key="second-public-key"
+        )
+        verifier = RecordingVerifier(
+            payload=self.payload,
+            signature="c2ln",
+            public_key=ANCHOR_PUBLIC_KEY,
+        )
+
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(keys=[anchor_key(), second]),
+            verifier=verifier,
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.signature_verification, "verified")
+        self.assertEqual(
+            verifier.calls, [(self.payload, "c2ln", ANCHOR_PUBLIC_KEY)]
+        )
+
+    def test_signing_key_not_in_policy_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(
+                keys=[anchor_key(key_id="other-key")]
+            ),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "gate signature key is not trusted by the trust policy",
+            result.reasons,
+        )
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_wrong_repo_scope_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(repo="other/repo"),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust anchor repo does not match the event", result.reasons
+        )
+
+    def test_wrong_tenant_scope_is_blocking(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(tenant="tenant-a"),
+            tenant="tenant-b",
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust anchor tenant does not match the event", result.reasons
+        )
+
+    def test_matching_tenant_scope_succeeds(self) -> None:
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(tenant="tenant-a"),
+            tenant="tenant-a",
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.signature_verification, "verified")
+
+    def test_invalid_signature_under_a_valid_anchor_is_blocking(self) -> None:
+        verifier = RecordingVerifier(
+            payload=self.payload,
+            signature="expected-signature",
+            public_key=ANCHOR_PUBLIC_KEY,
+        )
+
+        result = self.verify(
+            self.detached(), policy=trust_policy(), verifier=verifier
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn("gate signature verification failed", result.reasons)
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_malformed_signature_under_an_anchor_is_blocking(self) -> None:
+        evidence = self.detached()
+        evidence["signature"] = {}
+
+        result = self.verify(evidence, policy=trust_policy())
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertTrue(
+            any("signature" in reason for reason in result.reasons),
+            result.reasons,
+        )
+        self.assertEqual(result.signature_verification, "failed")
+
+    def test_binding_mismatch_is_not_reported_as_verified(self) -> None:
+        evidence = self.detached(
+            evidence_bundle_digest="sha256:" + "f" * 64
+        )
+
+        result = self.verify(evidence, policy=trust_policy())
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "action_required")
+        self.assertIn(
+            "publisher evidence does not match the evidence bundle",
+            result.reasons,
+        )
+        self.assertEqual(result.signature_verification, "failed")
+        self.assertFalse(result.cryptographic_trust)
+
+    def test_private_key_in_policy_is_blocking_and_not_echoed(self) -> None:
+        secret = (
+            "-----BEGIN PRIVATE KEY-----\n"
+            "MIIBVwIBADANBgkqhkiG9w0BAQEFAASCAUEwggE9AgEAAiEA\n"
+            "-----END PRIVATE KEY-----"
+        )
+
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(keys=[anchor_key(public_key=secret)]),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertTrue(
+            any("secret" in reason for reason in result.reasons),
+            result.reasons,
+        )
+        self.assertNotIn("PRIVATE KEY", result.to_json())
+        self.assertNotIn(secret, result.to_json())
+
+    def test_absolute_path_in_policy_is_blocking_and_not_echoed(self) -> None:
+        path = "/home/owner/private/gate.pub"
+
+        result = self.verify(
+            self.detached(),
+            policy=trust_policy(keys=[anchor_key(public_key=path)]),
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(result.status, "blocking")
+        self.assertIn(
+            "trust anchor public key is missing or malformed", result.reasons
+        )
+        self.assertNotIn(path, result.to_json())
+
+    def test_trust_anchor_failure_reason_is_a_trust_anchor_error(self) -> None:
+        with self.assertRaises(TrustAnchorError):
+            select_trust_anchor(
+                trust_policy(revoked_key_ids=[ANCHOR_KEY_ID]),
+                key_id=ANCHOR_KEY_ID,
+                now=VALID_AT,
+            )
+
+
+@unittest.skipUnless(root_custody.HAVE_NACL, "PyNaCl is an optional signer dependency")
+class PublisherTrustAnchorCryptographicTests(unittest.TestCase):
+    def test_selected_policy_key_verifies_with_the_local_primitive(self) -> None:
+        bundle = make_bundle()
+        permit = build_permit(bundle, now=BUILT_AT)
+        key = root_custody.generate_root_key()
+        payload = gate_payload(bundle, permit)
+        evidence = signed_detached(bundle, payload, key)
+        policy = trust_policy(
+            keys=[
+                anchor_key(
+                    key_id=key.key_id,
+                    public_key=key.public_key_b64,
+                )
+            ]
+        )
+
+        result = verify_publisher_input(
+            bundle,
+            permit,
+            evidence,
+            now=VALID_AT,
+            trust_policy=policy,
+            **scope(bundle),
+        )
+
+        self.assertTrue(result.ok)
+        self.assertEqual(result.signature_verification, "verified")
+        self.assertTrue(result.cryptographic_trust)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,44 @@ Change Harness is in v0.1 public preview. Start with [README.md](README.md) and 
 - Add negative tests for authorization, replay, stale head, stacked PR, and test-change evidence.
 - Use DCO sign-off.
 
+## Commit messages
+
+Every commit should explain **why**, not just what changed. Use this shape:
+
+```text
+<type>(<scope>): <short summary>
+
+Why:
+- the problem, risk, or owner decision this change addresses
+- link the issue/ADR when one exists
+
+What:
+- the behavior or artifact that changed
+- important boundaries and non-goals
+
+Validation:
+- exact commands or CI runs
+- negative cases and evidence when relevant
+
+Risk/Rollback:
+- migration, compatibility, or rollout risk
+- how to revert or recover
+
+Refs:
+- issue, ADR, or external evidence
+```
+
+Use `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, or `security` as the
+type. Keep the subject imperative and under ~72 characters. A one-line commit
+is only acceptable for typo-only or formatting-only changes.
+
+## Pull requests
+
+Fill in the PR template's **Why**, **What**, **Validation**, **Risk**, and
+**Rollback** sections. Link the governing issue/ADR and include negative-case
+evidence for security-sensitive changes. Do not use a PR description that only
+lists files changed.
+
 ## Running the tests
 
 Use the same command CI uses. The package is a src-layout without an installed

@@ -374,3 +374,67 @@ live R3 evidence described above. Because the generator lives under `tools/`,
 the reviewed change that lands it must also classify it in the gate script set
 (pinned or explicit dev utility) through the normal root-owned pin path; the
 generator itself edits no pin or policy file.
+
+## Config activation (dry run)
+
+[`tools/pptforge_activate.py`](../../tools/pptforge_activate.py) builds on the
+kit generator and produces the consumer configuration pair for the same kit
+plan. It validates the derived `change-harness.yaml` and `profiles/r3.json`
+with the existing `change_harness.consumer_config` and
+`change_harness.verification` loaders, makes no network call, reads no private
+key, signs nothing, and never claims activation. The kit plan carries `repo`,
+`reviewers`, and `grant`; `verification`, `root_principal`, and
+`author_principal` remain optional, and `config`, `profile`, `profile_path`, or
+`required_checks` may replace the final-state defaults.
+
+The tool has exactly two candidate outputs:
+
+- `change-harness.candidate.yaml` (R3 enforce, three reviewer seats, the
+  preserved `quality (3.11)`/`quality (3.12)`/`quality (3.13)` matrix, a
+  base-ref check, and `change-harness/verdict`);
+- `profiles/r3.candidate.json` (`autonomy_ceiling: R3`, `R3` includes the
+  `tests` phase, and the merge cadence can execute the full R3 set).
+
+Dry run is the default and prints the exact candidate bytes and combined
+SHA-256 digest without touching the target checkout:
+
+```bash
+python tools/pptforge_activate.py \
+  --root /path/to/pptforge \
+  --plan kit-plan.json \
+  --json
+```
+
+`--write` writes only those two candidate files. Live `change-harness.yaml`,
+`profiles/r3.json`, `root/*`, key material, workflows, and policies are never
+replaced. Existing non-empty candidates are refused unless `--force` is also
+given. The write is atomic with rollback:
+
+```bash
+python tools/pptforge_activate.py \
+  --root /path/to/pptforge \
+  --plan kit-plan.json \
+  --write
+```
+
+The plan fails closed unless all of the following hold:
+
+- the config keeps `mode: enforce`, `autonomy: R3`, three reviewer seats, and
+  the merge queue;
+- the required checks keep all three quality matrix entries, a base-ref check,
+  and `change-harness/verdict`; `render-preview` is refused as a required check
+  and stays advisory;
+- the profile declares `autonomy_ceiling: R3`, defines the `R3` risk map with
+  `tests`, and its merge/R3 plan is executable;
+- the verification provider is `base-ref` with `hidden_suite: disabled` and the
+  `.github/workflows/base-ref.yml` workflow;
+- no document contains `REPLACE_WITH` placeholders, secret-looking values, or
+  private-key material;
+- no candidate path targets `root/`, `keys/`, `secrets/`, `.github/`, or a live
+  config/profile name.
+
+Writing the candidates is not activation. Promote them only through a reviewed
+change that renames them to `change-harness.yaml` and `profiles/r3.json`, then
+complete the remaining root, App, ruleset, and first live R3 steps above. The
+tests are in
+[`tests/test_pptforge_activate.py`](../../tests/test_pptforge_activate.py).

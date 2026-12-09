@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import importlib
+import os
+import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +23,7 @@ auth = importlib.import_module("control_plane.auth")
 settings_module = importlib.import_module("control_plane.settings")
 tenants_module = importlib.import_module("control_plane.tenants")
 web = importlib.import_module("control_plane.web")
+web_assets = importlib.import_module("control_plane.web_assets")
 
 Settings = settings_module.Settings
 ConfigurationError = settings_module.ConfigurationError
@@ -48,11 +53,24 @@ PROJECT = "team/project"
 CODE = "authorization-code-canary"
 NOW = 1_700_000_000
 DIGEST = "sha256:" + "a" * 64
+PRIVATE_PATH = "/home/remote-ui/private/evidence.json"
+OTHER_PATH = "/srv/remote-ui/private/config.json"
+EVIDENCE_URL = "https://evidence.example.test/run/1"
 
 WEBHOOK_SECRET = "github-webhook-secret-value"
 GITLAB_TOKEN = "gitlab-webhook-token-value"
 
 _DEFAULT = object()
+
+_BOOTSTRAP_ENV = {
+    "CHANGE_HARNESS_GITHUB_OAUTH_CLIENT_ID": CLIENT_ID,
+    "CHANGE_HARNESS_GITHUB_OAUTH_REDIRECT_URI": REDIRECT_URI,
+    "CHANGE_HARNESS_GITHUB_OAUTH_STATE_SECRET": STATE_SECRET,
+    "CHANGE_HARNESS_SESSION_SECRET": SESSION_SECRET,
+    "CHANGE_HARNESS_TENANT_ID": TENANT,
+    "CHANGE_HARNESS_EXPECTED_REPO": REPO,
+    "CHANGE_HARNESS_TENANT_PROVIDER": "github",
+}
 
 
 class RandomSource:
@@ -124,6 +142,7 @@ def make_ui(
     exchange: object = _DEFAULT,
     audit: object = None,
     tenant: TenantBinding | None = None,
+    data_provider: object = None,
     config_reader: object = None,
     evidence_reader: object = None,
 ) -> web.RemoteUI:
@@ -142,9 +161,29 @@ def make_ui(
         binding,
         audit=audit,
         exchange_code=exchange_code,  # type: ignore[arg-type]
+        data_provider=data_provider,
         config_reader=config_reader,  # type: ignore[arg-type]
         evidence_reader=evidence_reader,  # type: ignore[arg-type]
     )
+
+
+def sample_provider(session: object) -> dict[str, object]:
+    return {
+        "tenant_id": TENANT,
+        "repo": REPO,
+        "reviewer_status": "approved",
+        "grant_status": "granted",
+        "verification_status": "verified",
+        "evidence": [
+            {
+                "title": "Gate run",
+                "href": EVIDENCE_URL,
+                "status": "pass",
+                "digest": DIGEST,
+            }
+        ],
+        "config": {"check_name": "custom/check"},
+    }
 
 
 def make_client(ui: web.RemoteUI) -> object:
@@ -172,6 +211,26 @@ def cookie_named(response: object, name: str) -> str | None:
 
 def cookie_header(name: str, value: str) -> dict[str, str]:
     return {"Cookie": f"{name}={value}"}
+
+
+def is_html(response: object) -> bool:
+    content_type = response.headers["content-type"]  # type: ignore[attr-defined]
+    return content_type.startswith("text/html")
+
+
+def form_csrf(html: str) -> str:
+    match = re.search(r'name="csrf_token" value="([^"]+)"', html)
+    if match is None:
+        raise AssertionError("csrf token was not rendered")
+    return match.group(1)
+
+
+def without_remote_ui_env() -> object:
+    return patch.dict(
+        os.environ,
+        {name: "" for name in app_module.REMOTE_UI_ENV},
+        clear=False,
+    )
 
 
 class PureHelperTests(unittest.TestCase):
@@ -224,6 +283,49 @@ class PureHelperTests(unittest.TestCase):
                 {"operator_id": OPERATOR, "tenant_id": OTHER_TENANT},
             )
 
+    def test_safe_href_only_accepts_http_and_app_links(self) -> None:
+        for value in (
+            "https://evidence.example.test/run/1",
+            "http://evidence.example.test/run/1",
+            "/ui/evidence",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(web._safe_href(value), value)
+        for value in (
+            "file:///home/user/evidence.json",
+            "/home/user/evidence.json",
+            "//evidence.example.test/run",
+            "javascript:alert(1)",
+            "https://user:pass@evidence.example.test/run",
+            "https://evidence.example.test/run\\path",
+            "relative/path",
+            None,
+        ):
+            with self.subTest(value=value):
+                self.assertIsNone(web._safe_href(value))
+
+    def test_safe_text_redacts_absolute_paths(self) -> None:
+        self.assertEqual(web._safe_text(PRIVATE_PATH), "[redacted]")
+        self.assertEqual(web._safe_text("C:\\Users\\private"), "[redacted]")
+        self.assertEqual(web._safe_text("file:///etc/passwd"), "[redacted]")
+        self.assertEqual(web._safe_text(REPO), REPO)
+
+    def test_async_data_provider_is_supported(self) -> None:
+        async def provider(session: object) -> dict[str, object]:
+            return sample_provider(session)
+
+        ui = make_ui(data_provider=provider)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        session = ui.oauth.verify_session(token)
+
+        view = asyncio.run(ui.page_view(session))
+
+        self.assertEqual(view.snapshot.reviewer_status, "approved")
+        self.assertEqual(view.snapshot.grant_status, "granted")
+        self.assertEqual(view.snapshot.verification_status, "verified")
+        self.assertEqual(view.evidence[0].title, "Gate run")
+        self.assertEqual(dict(view.config)["check_name"], "custom/check")
+
 
 @unittest.skipUnless(TestClient is not None, TEST_CLIENT_REASON)
 class LoginRouteTests(unittest.TestCase):
@@ -231,7 +333,7 @@ class LoginRouteTests(unittest.TestCase):
         self, client: object
     ) -> tuple[object, str, str]:
         response = client.get(  # type: ignore[attr-defined]
-            "/ui/login", follow_redirects=False
+            "/ui/login/start", follow_redirects=False
         )
         self.assertEqual(response.status_code, 303)
         location = response.headers["location"]
@@ -262,7 +364,40 @@ class LoginRouteTests(unittest.TestCase):
                 return value, header
         self.fail("session cookie was not set")
 
-    def test_login_redirects_with_state_and_secure_state_cookie(self) -> None:
+    def test_login_landing_renders_a_sign_in_link(self) -> None:
+        client = make_client(make_ui())
+
+        response = client.get("/ui/login", follow_redirects=False)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(is_html(response))
+        self.assertIn("Sign in", response.text)
+        self.assertIn('href="/ui/login/start"', response.text)
+        self.assertIn("Continue with GitHub", response.text)
+        for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
+            self.assertNotIn(secret, response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertIn(
+            "style-src 'self'", response.headers["content-security-policy"]
+        )
+
+    def test_authenticated_login_redirects_to_the_dashboard(self) -> None:
+        ui = make_ui()
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+
+        response = client.get(
+            "/ui/login",
+            headers=cookie_header(web.SESSION_COOKIE_NAME, token),
+            follow_redirects=False,
+        )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], web.POST_LOGIN_PATH)
+
+    def test_login_start_redirects_with_state_and_secure_state_cookie(
+        self,
+    ) -> None:
         client = make_client(make_ui())
 
         response, state, state_cookie = self.start_login(client)
@@ -340,9 +475,8 @@ class LoginRouteTests(unittest.TestCase):
 
         for response in (missing, mismatched, unknown, tampered_response):
             self.assertEqual(response.status_code, 400)
-            self.assertEqual(
-                response.json()["error"]["code"], "state_mismatch"
-            )
+            self.assertTrue(is_html(response))
+            self.assertIn("Reference: state_mismatch", response.text)
             self.assertNotIn(CODE, response.text)
             self.assertNotIn(state, response.text)
             self.assertIsNone(
@@ -364,9 +498,8 @@ class LoginRouteTests(unittest.TestCase):
         response = self.callback(client, state, state_cookie)
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(
-            response.json()["error"]["code"], "state_expired"
-        )
+        self.assertTrue(is_html(response))
+        self.assertIn("Reference: state_expired", response.text)
         self.assertEqual(exchange.calls, [])
         self.assertNotIn(state, response.text)
 
@@ -380,11 +513,10 @@ class LoginRouteTests(unittest.TestCase):
 
         self.assertEqual(first.status_code, 303)
         self.assertEqual(second.status_code, 400)
-        self.assertEqual(
-            second.json()["error"]["code"], "state_replayed"
-        )
+        self.assertTrue(is_html(second))
+        self.assertIn("Reference: state_replayed", second.text)
         self.assertEqual(exchange.calls, [CODE])
-        self.assertIsNone(second.json().get("code"))
+        self.assertNotIn(CODE, second.text)
 
     def test_callback_sets_session_cookie_and_audits_login(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -424,8 +556,9 @@ class LoginRouteTests(unittest.TestCase):
 
             dashboard = client.get("/ui/")
             self.assertEqual(dashboard.status_code, 200)
-            self.assertEqual(dashboard.json()["tenant"], TENANT)
-            self.assertEqual(dashboard.json()["operator"], OPERATOR)
+            self.assertTrue(is_html(dashboard))
+            for marker in (TENANT, REPO, OPERATOR):
+                self.assertIn(marker, dashboard.text)
             self.assertNotIn(token, dashboard.text)
 
             events = log.read()
@@ -463,9 +596,8 @@ class LoginRouteTests(unittest.TestCase):
                 response = self.callback(client, state, state_cookie)
 
                 self.assertEqual(response.status_code, 403)
-                self.assertEqual(
-                    response.json()["error"]["code"], "tenant_denied"
-                )
+                self.assertTrue(is_html(response))
+                self.assertIn("Reference: tenant_denied", response.text)
                 self.assertIsNone(
                     cookie_named(response, web.SESSION_COOKIE_NAME)
                 )
@@ -486,9 +618,7 @@ class LoginRouteTests(unittest.TestCase):
         response = self.callback(client, state, state_cookie)
 
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(
-            response.json()["error"]["code"], "tenant_denied"
-        )
+        self.assertIn("Reference: tenant_denied", response.text)
 
     def test_exchange_and_identity_failures_are_generic(self) -> None:
         exchange = FakeExchange(
@@ -499,9 +629,8 @@ class LoginRouteTests(unittest.TestCase):
         failed = self.callback(client, state, state_cookie)
 
         self.assertEqual(failed.status_code, 502)
-        self.assertEqual(
-            failed.json()["error"]["code"], "exchange_failed"
-        )
+        self.assertTrue(is_html(failed))
+        self.assertIn("Reference: exchange_failed", failed.text)
         for marker in (
             "exchange secret marker",
             CODE,
@@ -517,18 +646,14 @@ class LoginRouteTests(unittest.TestCase):
         _, state, state_cookie = self.start_login(client)
         invalid = self.callback(client, state, state_cookie)
         self.assertEqual(invalid.status_code, 502)
-        self.assertEqual(
-            invalid.json()["error"]["code"], "identity_invalid"
-        )
+        self.assertIn("Reference: identity_invalid", invalid.text)
 
         no_exchange = make_ui(exchange=None)
         client = make_client(no_exchange)
         _, state, state_cookie = self.start_login(client)
         unconfigured = self.callback(client, state, state_cookie)
         self.assertEqual(unconfigured.status_code, 502)
-        self.assertEqual(
-            unconfigured.json()["error"]["code"], "exchange_failed"
-        )
+        self.assertIn("Reference: exchange_failed", unconfigured.text)
 
     def test_audit_failure_fails_login_closed(self) -> None:
         client = make_client(make_ui(audit=FailingAudit()))
@@ -537,9 +662,7 @@ class LoginRouteTests(unittest.TestCase):
         response = self.callback(client, state, state_cookie)
 
         self.assertEqual(response.status_code, 500)
-        self.assertEqual(
-            response.json()["error"]["code"], "audit_unavailable"
-        )
+        self.assertIn("Reference: audit_unavailable", response.text)
         self.assertIsNone(
             cookie_named(response, web.SESSION_COOKIE_NAME)
         )
@@ -553,9 +676,8 @@ class LoginRouteTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(
-            response.json()["error"]["code"], "oauth_denied"
-        )
+        self.assertTrue(is_html(response))
+        self.assertIn("Reference: oauth_denied", response.text)
         self.assertEqual(exchange.calls, [])
 
 
@@ -568,9 +690,12 @@ class SessionRouteTests(unittest.TestCase):
         ui = make_ui(clock=lambda: now[0])
         client = make_client(ui)
 
-        self.assertEqual(client.get("/ui/").status_code, 401)
-        self.assertEqual(client.get("/ui/config").status_code, 401)
-        self.assertEqual(client.get("/ui/evidence").status_code, 401)
+        for path in ("/ui/", "/ui/config", "/ui/evidence"):
+            response = client.get(path)
+            self.assertEqual(response.status_code, 401)
+            self.assertTrue(is_html(response))
+            self.assertIn("Reference: unauthenticated", response.text)
+            self.assertIn('href="/ui/login"', response.text)
 
         token = ui.oauth.issue_session(OPERATOR, TENANT)
         tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
@@ -584,9 +709,7 @@ class SessionRouteTests(unittest.TestCase):
             "/ui/", headers=cookie_header(web.SESSION_COOKIE_NAME, token)
         )
         self.assertEqual(expired.status_code, 401)
-        self.assertEqual(
-            expired.json()["error"]["code"], "unauthenticated"
-        )
+        self.assertIn("Reference: unauthenticated", expired.text)
 
     def test_session_tenant_mismatch_is_forbidden(self) -> None:
         ui = make_ui()
@@ -598,9 +721,38 @@ class SessionRouteTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["error"]["code"], "tenant_denied")
+        self.assertTrue(is_html(response))
+        self.assertIn("Reference: tenant_denied", response.text)
 
-    def test_dashboard_returns_session_metadata_and_csrf(self) -> None:
+    def test_dashboard_shows_session_and_provider_data(self) -> None:
+        ui = make_ui(data_provider=sample_provider)
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+
+        response = client.get(
+            "/ui/", headers=cookie_header(web.SESSION_COOKIE_NAME, token)
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(is_html(response))
+        for marker in (
+            TENANT,
+            REPO,
+            OPERATOR,
+            "approved",
+            "granted",
+            "verified",
+            "Gate run",
+            EVIDENCE_URL,
+            DIGEST,
+        ):
+            self.assertIn(marker, response.text)
+        csrf = form_csrf(response.text)
+        self.assertTrue(ui.verify_csrf(token, csrf))
+        self.assertNotIn(token, response.text)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_dashboard_empty_evidence_state(self) -> None:
         ui = make_ui()
         client = make_client(ui)
         token = ui.oauth.issue_session(OPERATOR, TENANT)
@@ -610,16 +762,51 @@ class SessionRouteTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["operator"], OPERATOR)
-        self.assertEqual(body["tenant"], TENANT)
-        self.assertEqual(body["provider"], "github")
-        self.assertEqual(body["repo"], REPO)
-        self.assertTrue(ui.verify_csrf(token, body["csrf_token"]))
-        self.assertNotIn(token, response.text)
-        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertIn("No evidence is recorded yet.", response.text)
+        self.assertIn("unknown", response.text)
 
-    def test_config_and_evidence_reads_require_the_bound_tenant(self) -> None:
+    def test_config_page_is_read_only(self) -> None:
+        ui = make_ui(data_provider=sample_provider)
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        headers = cookie_header(web.SESSION_COOKIE_NAME, token)
+
+        response = client.get("/ui/config", headers=headers)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(is_html(response))
+        self.assertIn("Read-only view", response.text)
+        self.assertIn("custom/check", response.text)
+        self.assertIn(TENANT, response.text)
+        self.assertIn(REPO, response.text)
+        self.assertNotIn('action="/ui/config"', response.text)
+        self.assertNotIn("<textarea", response.text)
+        self.assertNotIn('type="text"', response.text)
+
+    def test_evidence_page_lists_links_and_empty_state(self) -> None:
+        ui = make_ui(data_provider=sample_provider)
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        headers = cookie_header(web.SESSION_COOKIE_NAME, token)
+
+        response = client.get("/ui/evidence", headers=headers)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(is_html(response))
+        self.assertIn("Gate run", response.text)
+        self.assertIn(EVIDENCE_URL, response.text)
+        self.assertIn(DIGEST, response.text)
+        self.assertIn("pass", response.text)
+
+        empty_client = make_client(make_ui())
+        empty = empty_client.get(
+            "/ui/evidence",
+            headers=cookie_header(web.SESSION_COOKIE_NAME, token),
+        )
+        self.assertEqual(empty.status_code, 200)
+        self.assertIn("No evidence is recorded yet.", empty.text)
+
+    def test_config_and_evidence_readers_remain_supported(self) -> None:
         ui = make_ui(
             config_reader=lambda session: {"check_name": "custom/check"},
             evidence_reader=lambda session: [
@@ -634,36 +821,31 @@ class SessionRouteTests(unittest.TestCase):
         evidence_response = client.get("/ui/evidence", headers=headers)
 
         self.assertEqual(config_response.status_code, 200)
-        self.assertEqual(
-            config_response.json()["config"],
-            {"check_name": "custom/check"},
-        )
-        self.assertEqual(config_response.json()["tenant"], TENANT)
+        self.assertIn("custom/check", config_response.text)
         self.assertEqual(evidence_response.status_code, 200)
-        self.assertEqual(
-            evidence_response.json()["evidence"],
-            [{"digest": DIGEST, "result": "pass"}],
+        self.assertIn(DIGEST, evidence_response.text)
+
+    def test_dashboard_rejects_mismatched_provider_claims(self) -> None:
+        def provider(session: object) -> dict[str, object]:
+            return {"tenant_id": OTHER_TENANT, "repo": REPO}
+
+        ui = make_ui(data_provider=provider)
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+
+        response = client.get(
+            "/ui/", headers=cookie_header(web.SESSION_COOKIE_NAME, token)
         )
-        self.assertEqual(
-            client.get("/ui/config?tenant=" + TENANT, headers=headers)
-            .status_code,
-            200,
-        )
-        for path in (
-            "/ui/?tenant=" + OTHER_TENANT,
-            "/ui/config?tenant=" + OTHER_TENANT,
-            "/ui/evidence?tenant=" + OTHER_TENANT,
-        ):
-            denied = client.get(path, headers=headers)
-            self.assertEqual(denied.status_code, 403)
-            self.assertEqual(
-                denied.json()["error"]["code"], "tenant_denied"
-            )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertTrue(is_html(response))
+        self.assertIn("Reference: internal_error", response.text)
+        self.assertNotIn(OTHER_TENANT, response.text)
 
     def test_logout_requires_csrf_and_clears_the_session_cookie(self) -> None:
         ui = make_ui()
         client = make_client(ui)
-        start = client.get("/ui/login", follow_redirects=False)
+        start = client.get("/ui/login/start", follow_redirects=False)
         location = start.headers["location"]
         state = parse_qs(urlsplit(location).query)["state"][0]
         state_cookie = cookie_named(start, web.STATE_COOKIE_NAME)
@@ -677,20 +859,24 @@ class SessionRouteTests(unittest.TestCase):
         )
         self.assertEqual(login.status_code, 303)
         dashboard = client.get("/ui/")
-        csrf = dashboard.json()["csrf_token"]
+        csrf = form_csrf(dashboard.text)
 
         self.assertEqual(client.post("/ui/logout").status_code, 403)
+        missing = client.post("/ui/logout")
+        self.assertIn("Reference: csrf_invalid", missing.text)
         wrong = client.post(
             "/ui/logout", headers={web.CSRF_HEADER_NAME: "wrong"}
         )
         self.assertEqual(wrong.status_code, 403)
-        self.assertEqual(wrong.json()["error"]["code"], "csrf_invalid")
+        self.assertIn("Reference: csrf_invalid", wrong.text)
 
         logout = client.post(
-            "/ui/logout", headers={web.CSRF_HEADER_NAME: csrf}
+            "/ui/logout",
+            headers={web.CSRF_HEADER_NAME: csrf},
+            follow_redirects=False,
         )
-        self.assertEqual(logout.status_code, 200)
-        self.assertTrue(logout.json()["ok"])
+        self.assertEqual(logout.status_code, 303)
+        self.assertEqual(logout.headers["location"], web.LOGIN_PATH)
         cleared = [
             header
             for header in set_cookies(logout)
@@ -700,7 +886,7 @@ class SessionRouteTests(unittest.TestCase):
         self.assertIn("max-age=0", cleared[0].lower())
         self.assertEqual(client.get("/ui/").status_code, 401)
 
-    def test_logout_accepts_json_csrf_body(self) -> None:
+    def test_logout_accepts_html_form_csrf(self) -> None:
         ui = make_ui()
         client = make_client(ui)
         token = ui.oauth.issue_session(OPERATOR, TENANT)
@@ -708,63 +894,159 @@ class SessionRouteTests(unittest.TestCase):
 
         response = client.post(
             "/ui/logout",
-            json={"csrf_token": csrf},
+            data={"csrf_token": csrf},
             headers=cookie_header(web.SESSION_COOKIE_NAME, token),
+            follow_redirects=False,
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.json()["ok"])
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], web.LOGIN_PATH)
 
-    def test_ui_responses_do_not_render_secrets_or_tokens(self) -> None:
-        ui = make_ui()
+    def test_ui_responses_do_not_render_secrets_or_paths(self) -> None:
+        def provider(session: object) -> dict[str, object]:
+            return {
+                "tenant_id": TENANT,
+                "repo": REPO,
+                "reviewer_status": "approved",
+                "grant_status": "granted",
+                "verification_status": "verified",
+                "evidence": [
+                    {
+                        "title": PRIVATE_PATH,
+                        "href": "file://" + PRIVATE_PATH,
+                        "status": "pass",
+                        "digest": PRIVATE_PATH,
+                    },
+                    {
+                        "title": OTHER_PATH,
+                        "href": OTHER_PATH,
+                        "status": "pass",
+                    },
+                    {
+                        "title": "Gate run",
+                        "href": EVIDENCE_URL,
+                        "status": "pass",
+                        "digest": DIGEST,
+                    },
+                ],
+                "config": {
+                    "client_secret": CLIENT_SECRET,
+                    "state_secret": STATE_SECRET,
+                    "note": PRIVATE_PATH,
+                    "check_name": "custom/check",
+                },
+            }
+
+        ui = make_ui(data_provider=provider, exchange=FakeExchange())
         client = make_client(ui)
         login = client.get("/ui/login", follow_redirects=False)
-        token = ui.oauth.issue_session(OPERATOR, TENANT)
-        authenticated = client.get(
-            "/ui/", headers=cookie_header(web.SESSION_COOKIE_NAME, token)
+        start = client.get("/ui/login/start", follow_redirects=False)
+        state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+        state_cookie = cookie_named(start, web.STATE_COOKIE_NAME)
+        callback = client.get(
+            "/ui/callback",
+            params={"code": CODE, "state": state},
+            headers=cookie_header(
+                web.STATE_COOKIE_NAME, state_cookie or ""
+            ),
+            follow_redirects=False,
         )
+        token = cookie_named(callback, web.SESSION_COOKIE_NAME) or ""
+        headers = cookie_header(web.SESSION_COOKIE_NAME, token)
         responses = [
-            client.get("/ui/"),
-            client.get("/ui/config"),
-            client.get("/ui/evidence"),
+            login,
+            callback,
+            client.get("/ui/", headers=headers),
+            client.get("/ui/config", headers=headers),
+            client.get("/ui/evidence", headers=headers),
             client.get(
                 "/ui/callback?error=access_denied",
                 follow_redirects=False,
             ),
-            authenticated,
+            client.get("/ui/"),
         ]
 
         for response in responses:
             rendered = response.text + "\n" + "\n".join(
-                f"{key}: {value}" for key, value in response.headers.items()
+                f"{key}: {value}"
+                for key, value in response.headers.items()
+                if key.casefold() != "set-cookie"
             )
-            for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
+            for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET, CODE):
                 self.assertNotIn(secret, rendered)
-            self.assertNotIn(CODE, rendered)
-            if response is not authenticated:
-                self.assertNotIn(token, rendered)
+            self.assertNotIn(token, rendered)
+            for marker in (PRIVATE_PATH, OTHER_PATH, "file:", "/home/", "/srv/"):
+                self.assertNotIn(marker, rendered)
+        self.assertIn("Gate run", responses[4].text)
+        self.assertIn(EVIDENCE_URL, responses[4].text)
+        self.assertIn("check_name", responses[3].text)
+        self.assertNotIn("client_secret", responses[3].text)
+        self.assertIn("[redacted]", responses[4].text)
+
+    def test_dynamic_values_are_html_escaped(self) -> None:
+        def provider(session: object) -> dict[str, object]:
+            return {
+                "tenant_id": TENANT,
+                "repo": REPO,
+                "reviewer_status": '<script>alert("x")</script>',
+                "evidence": [
+                    {
+                        "title": "<img src=x onerror=alert(1)>",
+                        "href": "https://evidence.example.test/run?a=1&b=2",
+                        "status": "<b>pass</b>",
+                        "digest": DIGEST,
+                    }
+                ],
+            }
+
+        ui = make_ui(data_provider=provider)
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        headers = cookie_header(web.SESSION_COOKIE_NAME, token)
+
+        for path in ("/ui/", "/ui/evidence"):
+            response = client.get(path, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("<script>", response.text)
+            self.assertIn("&lt;script&gt;", response.text)
+            self.assertNotIn("<img", response.text)
+            self.assertIn("&lt;img", response.text)
+            self.assertIn("&amp;b=2", response.text)
+
+    def test_stylesheet_is_served_without_secrets(self) -> None:
+        client = make_client(make_ui())
+
+        response = client.get(web_assets.STYLESHEET_PATH)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/css"))
+        self.assertEqual(response.headers["cache-control"], "public, max-age=300")
+        self.assertIn("body", response.text)
         for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
-            self.assertNotIn(secret, login.text)
-            self.assertNotIn(secret, login.headers["location"])
+            self.assertNotIn(secret, response.text)
+        self.assertIn(
+            "style-src 'self'", response.headers["content-security-policy"]
+        )
 
 
 @unittest.skipUnless(TestClient is not None, TEST_CLIENT_REASON)
 class AppRegistrationTests(unittest.TestCase):
     def test_app_without_ui_has_no_remote_ui_routes(self) -> None:
-        app = app_module.create_app(make_settings())
-        client = TestClient(app, base_url="https://testserver")
+        with without_remote_ui_env():
+            app = app_module.create_app(make_settings())
+            client = TestClient(app, base_url="https://testserver")
 
-        paths = set(app.openapi()["paths"])
-        self.assertIn("/healthz", paths)
-        self.assertFalse(
-            any(path.startswith("/ui") for path in paths), paths
-        )
-        self.assertEqual(client.get("/ui/login").status_code, 404)
-        self.assertEqual(client.get("/healthz").json(), {"status": "ok"})
-        self.assertEqual(
-            client.post("/webhooks/github", content=b"{}").status_code,
-            400,
-        )
+            paths = set(app.openapi()["paths"])
+            self.assertIn("/healthz", paths)
+            self.assertFalse(
+                any(path.startswith("/ui") for path in paths), paths
+            )
+            self.assertEqual(client.get("/ui/login").status_code, 404)
+            self.assertEqual(client.get("/healthz").json(), {"status": "ok"})
+            self.assertEqual(
+                client.post("/webhooks/github", content=b"{}").status_code,
+                400,
+            )
 
     def test_ui_registration_is_optional_and_keeps_service_routes(self) -> None:
         ui = make_ui()
@@ -775,6 +1057,7 @@ class AppRegistrationTests(unittest.TestCase):
         self.assertIn("/healthz", paths)
         for path in (
             "/ui/login",
+            "/ui/login/start",
             "/ui/callback",
             "/ui/",
             "/ui/config",
@@ -782,9 +1065,16 @@ class AppRegistrationTests(unittest.TestCase):
             "/ui/logout",
         ):
             self.assertIn(path, paths)
+        self.assertNotIn("/ui/assets/app.css", paths)
         self.assertEqual(client.get("/healthz").status_code, 200)
         self.assertEqual(
             client.get("/ui/login", follow_redirects=False).status_code,
+            200,
+        )
+        self.assertEqual(
+            client.get(
+                "/ui/login/start", follow_redirects=False
+            ).status_code,
             303,
         )
 
@@ -801,6 +1091,58 @@ class AppRegistrationTests(unittest.TestCase):
         self.assertIn("/ui/login", set(app.openapi()["paths"]))
         with self.assertRaises(ConfigurationError):
             app_module.create_app(make_settings(), ui=object())
+
+    def test_environment_flag_builds_the_ui(self) -> None:
+        with patch.dict(
+            os.environ,
+            {**_BOOTSTRAP_ENV, "CHANGE_HARNESS_REMOTE_UI": "1"},
+            clear=False,
+        ):
+            app = app_module.create_app(make_settings())
+            client = TestClient(app, base_url="https://testserver")
+
+            self.assertIsInstance(app.state.ui, web.RemoteUI)
+            self.assertIn("/ui/login", set(app.openapi()["paths"]))
+            response = client.get("/ui/login", follow_redirects=False)
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(is_html(response))
+
+    def test_environment_flag_can_disable_the_ui(self) -> None:
+        with patch.dict(
+            os.environ,
+            {**_BOOTSTRAP_ENV, "CHANGE_HARNESS_REMOTE_UI": "0"},
+            clear=False,
+        ):
+            app = app_module.create_app(make_settings())
+
+        self.assertIsNone(app.state.ui)
+        self.assertNotIn("/ui/login", set(app.openapi()["paths"]))
+
+    def test_environment_enabled_ui_without_oauth_config_fails_closed(
+        self,
+    ) -> None:
+        with patch.dict(
+            os.environ,
+            {"CHANGE_HARNESS_REMOTE_UI": "yes"},
+            clear=True,
+        ):
+            with self.assertRaises(ConfigurationError) as caught:
+                app_module.create_app(make_settings())
+
+        message = str(caught.exception)
+        for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
+            self.assertNotIn(secret, message)
+        for marker in (PRIVATE_PATH, OTHER_PATH, "file:", "/home/", "/srv/"):
+            self.assertNotIn(marker, message)
+
+    def test_invalid_environment_flag_fails_closed(self) -> None:
+        with patch.dict(
+            os.environ,
+            {**_BOOTSTRAP_ENV, "CHANGE_HARNESS_REMOTE_UI": "maybe"},
+            clear=False,
+        ):
+            with self.assertRaises(ConfigurationError):
+                app_module.create_app(make_settings())
 
 
 if __name__ == "__main__":

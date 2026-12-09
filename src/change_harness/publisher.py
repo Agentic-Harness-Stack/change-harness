@@ -48,6 +48,22 @@ PUBLISHER_SCHEMA = "change-harness/publisher-verification/v0.1"
 PERMIT_SCHEMA = "change-harness/merge-permit/v0.1"
 EVIDENCE_SCHEMA = "change-harness/evidence-bundle/v0.1"
 GATE_SIGNATURE_SCHEMA = "change-harness/publisher-gate-signature/v0.1"
+TRUST_POLICY_SCHEMA = "change-harness/publisher-trust-policy/v0.1"
+
+_TRUST_POLICY_SCHEMAS = frozenset(
+    {TRUST_POLICY_SCHEMA, "change-harness/trust-policy/v0.1"}
+)
+_TRUST_POLICY_SECTIONS = ("publisher", "gate", "signing")
+_TRUST_KEY_FIELDS = {
+    "public_key": ("public_key", "publicKey", "key"),
+    "key_id": ("key_id", "keyid", "keyId"),
+    "epoch": ("epoch",),
+    "valid_from": ("valid_from", "validFrom", "not_before"),
+    "valid_until": ("valid_until", "validUntil", "not_after", "expires_at"),
+    "revoked": ("revoked",),
+    "repo": ("repo", "repository"),
+    "tenant": ("tenant", "tenant_id"),
+}
 
 STATUS_SUCCESS = "success"
 STATUS_ACTION_REQUIRED = "action_required"
@@ -88,6 +104,9 @@ _SHA1_RE = re.compile(r"^[0-9a-f]{40}$")
 _REPO_RE = re.compile(r"^[^/\s]+/[^/\s]+$")
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _CHECK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
+#: Trust-policy key ids are opaque strings (fingerprints, ceremony names). They
+#: only have to be non-empty and free of whitespace; the format is the policy's.
+_KEY_ID_RE = re.compile(r"^[^\s]{1,200}$")
 
 _RISKS = frozenset({"R0", "R1", "R2", "R3", "C0"})
 _VERDICTS = frozenset({"PASS", "FAIL", "INCOMPLETE"})
@@ -358,6 +377,14 @@ def _entry_signature(value: object) -> str:
     return ""
 
 
+def _top_key_id(value: Mapping[str, Any]) -> str:
+    for name in ("key_id", "keyid"):
+        candidate = value.get(name)
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate
+    return ""
+
+
 def _signature_entries(value: object) -> tuple[tuple[str, str], ...]:
     """Return ``(key_id, signature)`` pairs from a signature list."""
 
@@ -463,6 +490,470 @@ def _call_verifier(
     return False
 
 
+class TrustAnchorError(ValueError):
+    """A trusted policy cannot yield exactly one usable publisher anchor."""
+
+
+TrustPolicyLoader = Callable[[object], object]
+
+
+@dataclass(frozen=True)
+class TrustAnchor:
+    """Exactly one active publisher key selected from a trusted policy.
+
+    The anchor is the publisher's whole key decision: a public key, the key id
+    the gate signature must name (when it names one), the key epoch, the
+    key's expiry, the revocation set and epoch floor it was selected under, and
+    the repository/tenant scope the policy bounds it to. It never carries
+    private material or a path.
+    """
+
+    public_key: str
+    key_id: str
+    epoch: int
+    valid_until: datetime | str
+    epoch_floor: int = 0
+    revoked_key_ids: frozenset[str] = frozenset()
+    repo: str = ""
+    tenant: str = ""
+
+    def __post_init__(self) -> None:
+        public_key = _anchor_public_key(self.public_key)
+        if public_key is None:
+            raise ValueError(
+                "trust anchor public key must be public, non-secret material"
+            )
+        object.__setattr__(self, "public_key", public_key)
+        if not isinstance(self.key_id, str) or not _KEY_ID_RE.fullmatch(self.key_id):
+            raise ValueError("trust anchor key_id must be a non-empty identifier")
+        if not _is_int(self.epoch) or self.epoch < 0:
+            raise ValueError("trust anchor epoch must be a non-negative integer")
+        if not _is_int(self.epoch_floor) or self.epoch_floor < 0:
+            raise ValueError(
+                "trust anchor epoch_floor must be a non-negative integer"
+            )
+        raw_until = self.valid_until
+        parsed_until = (
+            _parse_timestamp(raw_until)
+            if isinstance(raw_until, str)
+            else raw_until
+        )
+        if (
+            not isinstance(parsed_until, datetime)
+            or parsed_until.tzinfo is None
+            or parsed_until.utcoffset() is None
+        ):
+            raise ValueError(
+                "trust anchor valid_until must be a timezone-aware timestamp"
+            )
+        object.__setattr__(
+            self, "valid_until", parsed_until.astimezone(UTC)
+        )
+        if isinstance(self.revoked_key_ids, (str, bytes)):
+            raise ValueError("trust anchor revoked_key_ids must be a collection")
+        try:
+            revoked = frozenset(str(item) for item in self.revoked_key_ids)
+        except TypeError as exc:
+            raise ValueError(
+                "trust anchor revoked_key_ids must be a collection"
+            ) from exc
+        object.__setattr__(self, "revoked_key_ids", revoked)
+        if self.repo and not _is_repo(self.repo):
+            raise ValueError("trust anchor repo is malformed")
+        if self.tenant and not _KEY_ID_RE.fullmatch(self.tenant):
+            raise ValueError("trust anchor tenant is malformed")
+
+
+@dataclass(frozen=True)
+class _PolicyKey:
+    public_key: str
+    key_id: str
+    epoch: int
+    valid_from: datetime | None
+    valid_until: datetime
+    revoked: bool
+    repo: str
+    tenant: str
+
+
+_UNSET = object()
+_BASE64_KEY_RE = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
+
+
+def _looks_like_base64_key(value: str) -> bool:
+    """True for raw key material that happens to start with ``/``.
+
+    A base64 Ed25519 public key is 44 characters and may legitimately begin
+    with ``/``. Those bytes are key material, not a filesystem path, so the
+    absolute-path refusal must not reject them.
+    """
+
+    text = value.strip()
+    if not _BASE64_KEY_RE.fullmatch(text):
+        return False
+    try:
+        decoded = base64.b64decode(text, validate=True)
+    except (TypeError, ValueError, binascii.Error):
+        return False
+    return len(decoded) >= 32
+
+
+def _anchor_public_key(value: object) -> str | None:
+    """Return public key text, refusing private, secret, or path material."""
+
+    text = _public_key_text(value)
+    if text is None:
+        return None
+    absolute = _POSIX_ABSOLUTE.match(text) or _WINDOWS_ABSOLUTE.match(text)
+    if absolute and not _looks_like_base64_key(text):
+        return None
+    if text.startswith("file://") or _PATH_TRAVERSAL.search(text):
+        return None
+    return text
+
+
+def _trust_field(mapping: Mapping[str, Any], name: str) -> object:
+    for alias in _TRUST_KEY_FIELDS[name]:
+        if alias in mapping:
+            return mapping[alias]
+    return _UNSET
+
+
+def _trust_policy_view(document: Mapping[str, Any]) -> dict[str, Any]:
+    schema = document.get("schema")
+    if schema is not None and schema not in _TRUST_POLICY_SCHEMAS:
+        raise TrustAnchorError("trust policy schema is not supported")
+    for name in _TRUST_POLICY_SECTIONS:
+        section = document.get(name)
+        if isinstance(section, Mapping) and (
+            "keys" in section or _trust_field(section, "public_key") is not _UNSET
+        ):
+            merged = {
+                key: value for key, value in document.items() if key != name
+            }
+            merged.update(section)
+            return merged
+    return dict(document)
+
+
+def _trust_policy_floor(view: Mapping[str, Any]) -> int:
+    value: object = _UNSET
+    for name in ("epoch_floor", "minimum_epoch", "min_epoch", "epochFloor"):
+        if name in view:
+            value = view[name]
+            break
+    revocation = view.get("revocation")
+    if value is _UNSET and isinstance(revocation, Mapping):
+        for name in ("epoch_floor", "minimum_epoch", "min_epoch"):
+            if name in revocation:
+                value = revocation[name]
+                break
+    if value is _UNSET:
+        return 0
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise TrustAnchorError("trust policy epoch floor is malformed")
+    return value
+
+
+def _trust_policy_revoked(view: Mapping[str, Any]) -> frozenset[str]:
+    candidates: list[object] = []
+    for name in ("revoked_key_ids", "revoked_keys", "revoked"):
+        if name in view:
+            candidates.append(view[name])
+    revocation = view.get("revocation")
+    if isinstance(revocation, Mapping):
+        for name in ("revoked_key_ids", "revoked_keys", "revoked"):
+            if name in revocation:
+                candidates.append(revocation[name])
+    revoked: set[str] = set()
+    for candidate in candidates:
+        if isinstance(candidate, Mapping):
+            candidate = list(candidate)
+        if not isinstance(candidate, (list, tuple, set, frozenset)):
+            raise TrustAnchorError("trust policy revocation list is malformed")
+        for entry in candidate:
+            if isinstance(entry, str) and entry.strip():
+                revoked.add(entry)
+            elif isinstance(entry, Mapping):
+                key_id = entry.get("key_id", entry.get("keyid"))
+                if not isinstance(key_id, str) or not key_id.strip():
+                    raise TrustAnchorError(
+                        "trust policy revocation entry is malformed"
+                    )
+                revoked.add(key_id)
+            else:
+                raise TrustAnchorError(
+                    "trust policy revocation entry is malformed"
+                )
+    return frozenset(revoked)
+
+
+def _trust_policy_time(
+    view: Mapping[str, Any], name: str
+) -> datetime | None:
+    if name not in view:
+        return None
+    parsed = _parse_timestamp(view.get(name))
+    if parsed is None:
+        raise TrustAnchorError(f"trust policy {name} is malformed")
+    return parsed
+
+
+def _trust_policy_entries(view: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    raw = view.get("keys")
+    if raw is None:
+        if _trust_field(view, "public_key") is not _UNSET:
+            return [view]
+        raise TrustAnchorError("trust policy has no publisher keys")
+    if not isinstance(raw, list):
+        raise TrustAnchorError("trust policy keys are malformed")
+    if not raw:
+        raise TrustAnchorError("trust policy has no publisher keys")
+    entries: list[Mapping[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, Mapping):
+            raise TrustAnchorError("trust policy key entry is malformed")
+        entries.append(entry)
+    return entries
+
+
+def _derived_key_id(public_key: str) -> str:
+    try:
+        from .root_custody import key_id_for_public_key
+
+        return key_id_for_public_key(public_key)
+    except Exception:
+        return ""
+
+
+def _trust_key_time(value: object, name: str) -> datetime | None:
+    parsed = _parse_timestamp(value)
+    if parsed is None:
+        raise TrustAnchorError(f"{name} is malformed")
+    return parsed
+
+
+def _parse_policy_key(
+    entry: Mapping[str, Any],
+    view: Mapping[str, Any],
+    revoked_ids: frozenset[str],
+    policy_from: datetime | None,
+    policy_until: datetime | None,
+    default_epoch: int,
+) -> _PolicyKey:
+    public_key = _anchor_public_key(_trust_field(entry, "public_key"))
+    if public_key is None:
+        raise TrustAnchorError("trust anchor public key is missing or malformed")
+
+    raw_key_id = _trust_field(entry, "key_id")
+    if raw_key_id is _UNSET:
+        key_id = _derived_key_id(public_key)
+    elif isinstance(raw_key_id, str) and _KEY_ID_RE.fullmatch(raw_key_id):
+        key_id = raw_key_id
+    else:
+        raise TrustAnchorError("trust anchor key_id is malformed")
+    if not key_id:
+        raise TrustAnchorError("trust anchor key_id is missing")
+
+    raw_epoch = _trust_field(entry, "epoch")
+    epoch = default_epoch if raw_epoch is _UNSET else raw_epoch
+    if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0:
+        raise TrustAnchorError("trust anchor epoch is malformed")
+
+    raw_from = _trust_field(entry, "valid_from")
+    valid_from = (
+        policy_from
+        if raw_from is _UNSET or raw_from is None
+        else _trust_key_time(raw_from, "trust anchor valid_from")
+    )
+    raw_until = _trust_field(entry, "valid_until")
+    valid_until = (
+        policy_until
+        if raw_until is _UNSET or raw_until is None
+        else _trust_key_time(raw_until, "trust anchor valid_until")
+    )
+    if valid_until is None:
+        raise TrustAnchorError("trust anchor valid_until is missing")
+    if policy_until is not None and valid_until > policy_until:
+        valid_until = policy_until
+
+    raw_revoked = _trust_field(entry, "revoked")
+    if raw_revoked is _UNSET:
+        revoked = key_id in revoked_ids
+    elif isinstance(raw_revoked, bool):
+        revoked = raw_revoked or key_id in revoked_ids
+    else:
+        raise TrustAnchorError("trust anchor revoked flag is malformed")
+
+    raw_repo = _trust_field(entry, "repo")
+    repo = view.get("repo", "") if raw_repo is _UNSET else raw_repo
+    if repo is None:
+        repo = ""
+    if not isinstance(repo, str) or (repo and not _is_repo(repo)):
+        raise TrustAnchorError("trust anchor repo is malformed")
+
+    raw_tenant = _trust_field(entry, "tenant")
+    tenant = view.get("tenant", "") if raw_tenant is _UNSET else raw_tenant
+    if tenant is None:
+        tenant = ""
+    if not isinstance(tenant, str) or (
+        tenant and not _KEY_ID_RE.fullmatch(tenant)
+    ):
+        raise TrustAnchorError("trust anchor tenant is malformed")
+
+    return _PolicyKey(
+        public_key=public_key,
+        key_id=key_id,
+        epoch=epoch,
+        valid_from=valid_from,
+        valid_until=valid_until,
+        revoked=revoked,
+        repo=repo,
+        tenant=tenant,
+    )
+
+
+def _anchor_inactive_reason(
+    key: _PolicyKey,
+    floor: int,
+    current: datetime,
+    repo: str,
+    tenant: str,
+) -> str | None:
+    if key.revoked:
+        return "trust anchor key is revoked"
+    if key.epoch < floor:
+        return "trust anchor epoch is below the epoch floor"
+    if key.valid_from is not None and current < key.valid_from:
+        return "trust anchor is not yet valid"
+    if current >= key.valid_until:
+        return "trust anchor is expired"
+    if key.repo and key.repo != repo:
+        return "trust anchor repo does not match the event"
+    if key.tenant and key.tenant != tenant:
+        return "trust anchor tenant does not match the event"
+    return None
+
+
+def select_trust_anchor(
+    policy: object,
+    *,
+    key_id: str = "",
+    repo: str = "",
+    tenant: str = "",
+    now: datetime | str | None = None,
+    loader: TrustPolicyLoader | None = None,
+) -> TrustAnchor:
+    """Select exactly one active publisher key from a trusted policy.
+
+    ``policy`` is either an already-trusted policy document or an opaque
+    reference resolved by ``loader``. The loader is the root-signature/trust
+    boundary: the publisher assumes its return value is the verified document,
+    and never checks a root signature or reads a path itself. Selection fails
+    closed on a missing/malformed/unsupported policy, zero keys, multiple
+    active keys, an unknown signing key id, revocation, expiry, epoch below the
+    policy floor, or a repository/tenant scope mismatch.
+    """
+
+    current = _coerce_now(now)
+    if current is None:
+        raise TrustAnchorError("evaluation time is malformed")
+
+    document = policy
+    if loader is not None:
+        if not callable(loader):
+            raise TrustAnchorError("trust policy loader is malformed")
+        try:
+            document = loader(policy)
+        except Exception:
+            raise TrustAnchorError("trust policy loader failed") from None
+    elif not isinstance(policy, Mapping):
+        raise TrustAnchorError("trust policy is missing or malformed")
+    if not isinstance(document, Mapping):
+        raise TrustAnchorError("trust policy is missing or malformed")
+
+    unsafe = _unsafe_errors(document, "trust policy")
+    if unsafe:
+        raise TrustAnchorError(unsafe[0])
+
+    view = _trust_policy_view(document)
+    floor = _trust_policy_floor(view)
+
+    policy_epoch: int | None = None
+    if "epoch" in view:
+        raw_epoch = view.get("epoch")
+        if (
+            not isinstance(raw_epoch, int)
+            or isinstance(raw_epoch, bool)
+            or raw_epoch < 0
+        ):
+            raise TrustAnchorError("trust policy epoch is malformed")
+        if raw_epoch < floor:
+            raise TrustAnchorError(
+                "trust policy epoch is below the epoch floor"
+            )
+        policy_epoch = raw_epoch
+    default_epoch = policy_epoch if policy_epoch is not None else 0
+
+    revoked_ids = _trust_policy_revoked(view)
+    policy_from = _trust_policy_time(view, "valid_from")
+    policy_until = _trust_policy_time(view, "valid_until")
+    if policy_from is not None and current < policy_from:
+        raise TrustAnchorError("trust anchor is not yet valid")
+    if policy_until is not None and current >= policy_until:
+        raise TrustAnchorError("trust anchor is expired")
+
+    keys = [
+        _parse_policy_key(
+            entry, view, revoked_ids, policy_from, policy_until, default_epoch
+        )
+        for entry in _trust_policy_entries(view)
+    ]
+
+    if key_id:
+        matches = [key for key in keys if key.key_id == key_id]
+        if not matches:
+            raise TrustAnchorError(
+                "gate signature key is not trusted by the trust policy"
+            )
+        if len(matches) > 1:
+            raise TrustAnchorError(
+                "trust policy has multiple active keys; selection is ambiguous"
+            )
+        selected = matches[0]
+        reason = _anchor_inactive_reason(selected, floor, current, repo, tenant)
+        if reason is not None:
+            raise TrustAnchorError(reason)
+    else:
+        reasons = [
+            _anchor_inactive_reason(key, floor, current, repo, tenant)
+            for key in keys
+        ]
+        active = [key for key, reason in zip(keys, reasons) if reason is None]
+        if len(active) > 1:
+            raise TrustAnchorError(
+                "trust policy has multiple active keys; selection is ambiguous"
+            )
+        if not active:
+            if len(keys) == 1:
+                raise TrustAnchorError(reasons[0] or "trust anchor is unusable")
+            raise TrustAnchorError("trust policy has no active keys")
+        selected = active[0]
+
+    if selected.epoch < floor:
+        raise TrustAnchorError("trust anchor epoch is below the epoch floor")
+    return TrustAnchor(
+        public_key=selected.public_key,
+        key_id=selected.key_id,
+        epoch=selected.epoch,
+        valid_until=selected.valid_until,
+        epoch_floor=floor,
+        revoked_key_ids=revoked_ids,
+        repo=selected.repo,
+        tenant=selected.tenant,
+    )
+
+
 def _declared_bindings(value: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
     bindings: list[str] = []
     errors: list[str] = []
@@ -531,7 +1022,12 @@ def _signature_from_mapping(value: dict[str, Any]) -> _SignatureInfo | None:
             digest=_safe_digest(value),
             bindings=bindings,
             errors=errors,
-            signatures=((_entry_key_id(message), _entry_signature(message)),),
+            signatures=(
+                (
+                    _entry_key_id(message) or _top_key_id(value),
+                    _entry_signature(message),
+                ),
+            ),
         )
 
     for name in ("signature", "gate_signature"):
@@ -546,7 +1042,12 @@ def _signature_from_mapping(value: dict[str, Any]) -> _SignatureInfo | None:
             digest=_safe_digest(value),
             bindings=bindings,
             errors=errors,
-            signatures=((_entry_key_id(candidate), _entry_signature(candidate)),),
+            signatures=(
+                (
+                    _entry_key_id(candidate) or _top_key_id(value),
+                    _entry_signature(candidate),
+                ),
+            ),
         )
 
     if "signatures" in keys:
@@ -869,6 +1370,11 @@ class PublisherRequest:
     forge-specific change label. ``verifier`` and ``public_key`` are optional:
     supplying either opts into cryptographic signature verification, and the
     publisher never asks for, accepts, or stores private key material.
+
+    ``trust_policy`` (with an optional ``trust_policy_loader``) instead opts
+    into anchor selection: the policy must yield exactly one active key for the
+    signing key id, and that key is used whether or not the caller also supplied
+    ``public_key``. ``tenant`` is the event tenant the anchor is scoped to.
     """
 
     bundle: object
@@ -886,6 +1392,9 @@ class PublisherRequest:
     seen_nonces: tuple[str, ...] = ()
     verifier: VerifierPort | None = None
     public_key: object = None
+    trust_policy: object = None
+    trust_policy_loader: TrustPolicyLoader | None = None
+    tenant: object = None
 
 
 @dataclass(frozen=True)
@@ -1000,6 +1509,9 @@ def verify_publisher_input(
     seen_nonces: Iterable[str] = (),
     verifier: VerifierPort | None = None,
     public_key: object = None,
+    trust_policy: object = None,
+    trust_policy_loader: TrustPolicyLoader | None = None,
+    tenant: object = None,
 ) -> PublisherResult:
     """Verify that a publisher may report success for the exact change.
 
@@ -1010,11 +1522,14 @@ def verify_publisher_input(
 
     Supplying ``verifier`` and/or ``public_key`` opts into cryptographic
     verification. A verifier without a public key is blocking; a public key
-    without a verifier uses the local Ed25519 custody primitive. Without either,
-    the structural result is returned with ``signature_verification:
-    "unavailable"`` and ``cryptographic_trust: false``. This function never
-    decides policy, never merges, never handles a private key, and never calls
-    the network.
+    without a verifier uses the local Ed25519 custody primitive. Supplying
+    ``trust_policy`` (or a ``trust_policy_loader``) selects the key from a
+    root-trusted policy instead: exactly one active, unrevoked, unexpired key
+    at or above the policy epoch floor, scoped to the event repo/tenant, must
+    exist. Without any of these, the structural result is returned with
+    ``signature_verification: "unavailable"`` and ``cryptographic_trust:
+    false``. This function never decides policy, never merges, never handles a
+    private key, and never calls the network.
     """
 
     request = PublisherRequest(
@@ -1033,6 +1548,9 @@ def verify_publisher_input(
         seen_nonces=tuple(seen_nonces),
         verifier=verifier,
         public_key=public_key,
+        trust_policy=trust_policy,
+        trust_policy_loader=trust_policy_loader,
+        tenant=tenant,
     )
     return verify_publisher_request(request)
 
@@ -1062,6 +1580,11 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
     check_name = _scope_text(request.check_name, _is_check_name)
     if not check_name:
         blocking.append("event check_name is malformed")
+    tenant = ""
+    if request.tenant is not None:
+        tenant = _scope_text(request.tenant, _is_id)
+        if not tenant:
+            blocking.append("event tenant is malformed")
 
     current = _coerce_now(request.now)
     if current is None:
@@ -1117,36 +1640,91 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
                 action.append("publisher evidence does not match the evidence bundle")
                 break
 
+    anchor: TrustAnchor | None = None
+    anchor_requested = (
+        request.trust_policy is not None
+        or request.trust_policy_loader is not None
+    )
+    if anchor_requested:
+        if request.trust_policy_loader is not None and not callable(
+            request.trust_policy_loader
+        ):
+            blocking.append("trust policy loader is malformed")
+        elif current is not None:
+            signature_key_ids = sorted(
+                {
+                    key_id
+                    for key_id, _value in signature.signatures
+                    if key_id
+                }
+            )
+            if len(signature_key_ids) > 1:
+                blocking.append(
+                    "gate signature names multiple keys; trust anchor selection "
+                    "is ambiguous"
+                )
+            else:
+                try:
+                    anchor = select_trust_anchor(
+                        request.trust_policy,
+                        key_id=signature_key_ids[0] if signature_key_ids else "",
+                        repo=repo,
+                        tenant=tenant,
+                        now=current,
+                        loader=request.trust_policy_loader,
+                    )
+                except (TrustAnchorError, ValueError) as exc:
+                    blocking.append(str(exc))
+
     verification_requested = (
-        request.verifier is not None or request.public_key is not None
+        anchor_requested
+        or request.verifier is not None
+        or request.public_key is not None
     )
     signature_verification = SIGNATURE_UNAVAILABLE
     if verification_requested:
         signature_verification = SIGNATURE_FAILED
-        public_key = _public_key_text(request.public_key)
-        verifier: VerifierPort | None = request.verifier
-        if public_key is None:
-            blocking.append("publisher public key is missing or malformed")
-        if verifier is None:
-            verifier = _default_verify_signature
-        elif not _verifier_supported(verifier):
-            blocking.append("publisher signature verifier is malformed")
-            verifier = None
-        if public_key is not None and verifier is not None:
-            payload = signature.payload
-            if payload is None and permit_digest and bundle_digest:
-                payload = gate_signing_payload(permit_digest, bundle_digest)
-            if not signature.signatures:
-                blocking.append("gate signature is missing")
-            elif payload is None:
-                blocking.append("gate signature payload is unavailable")
-            elif any(
-                _call_verifier(verifier, payload, value, public_key)
-                for _key_id, value in signature.signatures
-            ):
-                signature_verification = SIGNATURE_VERIFIED
+        if anchor_requested and anchor is None:
+            # Anchor selection already failed closed; never fall back to a
+            # caller-supplied key when a trusted policy was requested.
+            pass
+        else:
+            verifier: VerifierPort | None = request.verifier
+            key_mismatch = False
+            public_key: str | None
+            if anchor is not None:
+                public_key = anchor.public_key
+                if request.public_key is not None:
+                    supplied = _public_key_text(request.public_key)
+                    if supplied != public_key:
+                        blocking.append(
+                            "publisher public key does not match the trust anchor"
+                        )
+                        key_mismatch = True
             else:
-                blocking.append("gate signature verification failed")
+                public_key = _public_key_text(request.public_key)
+            if public_key is None:
+                blocking.append("publisher public key is missing or malformed")
+            if verifier is None:
+                verifier = _default_verify_signature
+            elif not _verifier_supported(verifier):
+                blocking.append("publisher signature verifier is malformed")
+                verifier = None
+            if not key_mismatch and public_key is not None and verifier is not None:
+                payload = signature.payload
+                if payload is None and permit_digest and bundle_digest:
+                    payload = gate_signing_payload(permit_digest, bundle_digest)
+                if not signature.signatures:
+                    blocking.append("gate signature is missing")
+                elif payload is None:
+                    blocking.append("gate signature payload is unavailable")
+                elif any(
+                    _call_verifier(verifier, payload, value, public_key)
+                    for _key_id, value in signature.signatures
+                ):
+                    signature_verification = SIGNATURE_VERIFIED
+                else:
+                    blocking.append("gate signature verification failed")
 
     if isinstance(bundle, dict) and isinstance(permit, dict):
         bundle_subject = bundle.get("subject")
@@ -1261,6 +1839,7 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
         idempotency_key = _safe_digest(
             {
                 "schema": "change-harness/publisher-idempotency/v0.1",
+                "tenant": tenant,
                 "repo": repo,
                 "base_sha": base,
                 "head_sha": head,
@@ -1270,6 +1849,16 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
                 "delivery_id": request.delivery_id if _is_id(request.delivery_id) else "",
             }
         )
+
+    # Anchor mode reports "verified" only when the anchor, the signature, and
+    # every evidence/permit/event binding all agree. A valid signature over
+    # mismatched evidence is not cryptographic trust.
+    if (
+        anchor is not None
+        and signature_verification == SIGNATURE_VERIFIED
+        and any("does not match" in reason for reason in action)
+    ):
+        signature_verification = SIGNATURE_FAILED
 
     reasons = tuple(sorted(set(blocking + action)))
     if blocking:
@@ -1302,13 +1891,18 @@ def verify_publisher_request(request: PublisherRequest) -> PublisherResult:
 __all__ = [
     "GATE_SIGNATURE_SCHEMA",
     "PUBLISHER_SCHEMA",
+    "TRUST_POLICY_SCHEMA",
     "PublisherRequest",
     "PublisherResult",
     "PublisherVerifier",
     "SIGNATURE_FAILED",
     "SIGNATURE_UNAVAILABLE",
     "SIGNATURE_VERIFIED",
+    "TrustAnchor",
+    "TrustAnchorError",
+    "TrustPolicyLoader",
     "gate_signing_payload",
+    "select_trust_anchor",
     "verify_publisher_input",
     "verify_publisher_request",
 ]

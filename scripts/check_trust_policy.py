@@ -117,6 +117,8 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/control_plane/audit.py",
     "services/control-plane/control_plane/webhooks.py",
     "services/control-plane/control_plane/web.py",
+    "services/control-plane/control_plane/store.py",
+    "services/control-plane/control_plane/web_assets.py",
     "services/control-plane/control_plane/settings.py",
     "services/control-plane/control_plane/clients.py",
     "services/control-plane/control_plane/app.py",
@@ -276,6 +278,7 @@ GATE_UNPINNED_DEV = (
     "tools/gitlab_sandbox.py",
     "tools/pptforge_kit.py",
     "tools/required_check_audit.py",
+    "tools/pptforge_activate.py",
     "tools/ruleset_plan.py",
     "tools/final_sandbox.py",
 

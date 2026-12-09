@@ -1,31 +1,38 @@
-"""Optional Remote UI auth, tenant, and read-route foundation.
+"""Optional Remote UI pages, auth, tenant, and read-only data layer.
 
-The module is the single-tenant, injectable browser foundation for the control
-plane.  It adds no real network I/O and no persistence: the GitHub code
-exchange is supplied by the caller, the tenant is one exact
-:class:`control_plane.tenants.TenantBinding`, config/evidence reads may use
-injected readers, and login audit events use the existing hash-chained
-:class:`control_plane.audit.AuditLog` when one is supplied.
+The module is the single-tenant, injectable browser UI for the control plane.
+It adds no real network I/O and no persistence: the GitHub code exchange is
+supplied by the caller, the tenant is one exact
+:class:`control_plane.tenants.TenantBinding`, dashboard/config/evidence data may
+come from an injected provider, and login audit events use the existing
+hash-chained :class:`control_plane.audit.AuditLog` when one is supplied.
 
 Routes are registered only when :func:`control_plane.app.create_app` receives a
-:class:`RemoteUI` (or a router factory), so an application without ``ui`` keeps
+:class:`RemoteUI` (or a router factory), or when the deployment explicitly
+enables the environment-built UI, so an application without ``ui`` keeps
 exactly its previous health and webhook routes.  The HTTP surface is a
 foundation, not the versioned ``/v1`` service contract:
 
-* ``GET /ui/login`` issues a single-use OAuth state and redirects to GitHub.
+* ``GET /ui/login`` renders the login landing page (a valid session redirects
+  to the dashboard).
+* ``GET /ui/login/start`` issues a single-use OAuth state and redirects to
+  GitHub.
 * ``GET /ui/callback`` verifies the state cookie and state token, exchanges the
   code through the injected callable, binds the session to the single tenant,
-  audits the login, and sets the session cookie.
+  audits the login, and sets the session cookie.  Failures render an HTML error
+  page with a fixed, non-secret message.
 * ``GET /ui/``, ``GET /ui/config``, and ``GET /ui/evidence`` require a valid
-  HMAC session for the bound tenant; a tenant mismatch is ``403``.
-* ``POST /ui/logout`` requires a session-derived CSRF token and clears the
-  session cookie.
+  HMAC session for the bound tenant; a tenant mismatch is ``403``.  They render
+  read-only HTML from the tenant binding plus the injected data provider.
+* ``POST /ui/logout`` requires a session-derived CSRF token (header, JSON body,
+  or HTML form field) and clears the session cookie.
+* ``GET /ui/assets/app.css`` serves the one inline stylesheet.
 
-Secrets, authorization codes, state values, session tokens, and CSRF tokens are
-never rendered in a response body, an error message, or a redirect URL.  The
-authorize URL necessarily carries the OAuth ``state``, as the protocol
-requires.  Cookies use the ``__Host-`` prefix with ``Secure``, ``HttpOnly``,
-``SameSite=Lax``, and ``Path=/``.
+Secrets, authorization codes, state values, session tokens, and filesystem
+paths are never rendered in a response body, an error message, or a redirect
+URL.  The authorize URL necessarily carries the OAuth ``state``, as the
+protocol requires.  Cookies use the ``__Host-`` prefix with ``Secure``,
+``HttpOnly``, ``SameSite=Lax``, and ``Path=/``.
 """
 
 from __future__ import annotations
@@ -34,12 +41,13 @@ import base64
 import hashlib
 import hmac
 import inspect
-import json
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+from . import web_assets
 from .audit import AuditError
 from .auth import (
     Callback,
@@ -68,12 +76,13 @@ from .tenants import (
 
 try:
     from fastapi import APIRouter, Request
-    from fastapi.responses import JSONResponse, RedirectResponse
+    from fastapi.responses import HTMLResponse, RedirectResponse, Response
 except ImportError:
     APIRouter = None  # type: ignore[assignment,misc]
     Request = None  # type: ignore[assignment,misc]
-    JSONResponse = None  # type: ignore[assignment,misc]
+    HTMLResponse = None  # type: ignore[assignment,misc]
     RedirectResponse = None  # type: ignore[assignment,misc]
+    Response = None  # type: ignore[assignment,misc]
     FASTAPI_AVAILABLE = False
 else:
     FASTAPI_AVAILABLE = True
@@ -81,6 +90,7 @@ else:
 SESSION_COOKIE_NAME = "__Host-ch_session"
 STATE_COOKIE_NAME = "__Host-ch_oauth_state"
 CSRF_HEADER_NAME = "X-CSRF-Token"
+LOGIN_PATH = "/ui/login"
 POST_LOGIN_PATH = "/ui/"
 CSRF_PURPOSE = b"change-harness/ui-csrf/v1"
 CSRF_TOKEN_VERSION = "v1"
@@ -89,12 +99,34 @@ _OPERATOR_KEYS = ("operator_id", "operator", "login", "sub", "user")
 _TENANT_KEYS = ("tenant_id", "tenant")
 _PROVIDER_KEYS = ("provider",)
 _TARGET_KEYS = ("repo", "repository", "project", "target")
+_REVIEWER_KEYS = ("reviewer_status", "reviewer", "review")
+_GRANT_KEYS = ("grant_status", "grant", "permit_status", "permit")
+_VERIFICATION_KEYS = (
+    "verification_status",
+    "verification",
+    "verified",
+)
+_CONFIG_KEYS = ("config", "configuration")
+_EVIDENCE_KEYS = ("evidence", "items", "evidence_items")
+_SECRET_KEY_MARKERS = (
+    "secret",
+    "token",
+    "password",
+    "credential",
+    "private_key",
+    "authorization",
+    "cookie",
+)
 _NO_STORE = "no-store"
 _CSP = (
-    "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; "
-    "form-action 'self'"
+    "default-src 'none'; style-src 'self'; img-src 'self'; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 )
 _GENERIC_ERROR = "the request could not be completed"
+_UNKNOWN = "unknown"
+_PATH_RE = re.compile(r"[A-Za-z]:[\\/]")
+_MAX_EVIDENCE = 50
+_MAX_CONFIG_ROWS = 100
 
 
 class WebUIError(RuntimeError):
@@ -129,17 +161,49 @@ class UICSRFError(WebUIError):
 class LoginResult:
     """The verified operator session and its browser-safe metadata."""
 
-    session_token: str = field(repr=False)
+    session_token: str
     operator_id: str
     tenant_id: str
     target: str
-    csrf_token: str = field(repr=False)
+    csrf_token: str
 
     def __repr__(self) -> str:
         return (
             f"LoginResult(operator_id={self.operator_id!r}, "
             f"tenant_id={self.tenant_id!r}, target={self.target!r})"
         )
+
+
+@dataclass(frozen=True)
+class UIEvidence:
+    """One read-only evidence link or record shown in the UI."""
+
+    title: str
+    href: str | None = None
+    status: str = _UNKNOWN
+    digest: str = ""
+
+
+@dataclass(frozen=True)
+class UISnapshot:
+    """The single-tenant status snapshot rendered by the UI."""
+
+    tenant_id: str
+    repo: str
+    reviewer_status: str = _UNKNOWN
+    grant_status: str = _UNKNOWN
+    verification_status: str = _UNKNOWN
+    evidence: tuple[UIEvidence, ...] = ()
+    config: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class UIView:
+    """One fully sanitized view for a dashboard, config, or evidence page."""
+
+    snapshot: UISnapshot
+    config: tuple[tuple[str, str], ...]
+    evidence: tuple[UIEvidence, ...]
 
 
 def _secret_bytes(value: object, label: str) -> bytes:
@@ -152,6 +216,17 @@ def _secret_bytes(value: object, label: str) -> bytes:
     if not data:
         raise WebUIConfigurationError(f"{label} is required")
     return data
+
+
+def _secret_text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        try:
+            return bytes(value).decode("utf-8")
+        except UnicodeDecodeError:
+            return ""
+    return ""
 
 
 def _identity_mapping(identity: object) -> Mapping[object, object] | None:
@@ -203,8 +278,268 @@ async def _resolve(value: object) -> object:
     return value
 
 
+def _raw_value(source: object, keys: tuple[str, ...]) -> object | None:
+    if isinstance(source, Mapping):
+        for key in keys:
+            if key in source and source[key] is not None:
+                return source[key]
+        return None
+    for key in keys:
+        try:
+            value = getattr(source, key)
+        except AttributeError:
+            continue
+        if value is not None:
+            return value
+    return None
+
+
+def _looks_like_path(value: str) -> bool:
+    if value.startswith(("/", "\\")):
+        return True
+    if value.casefold().startswith("file:"):
+        return True
+    if _PATH_RE.match(value):
+        return True
+    return "\\" in value
+
+
+def _safe_text(value: object, *, max_length: int = 200) -> str:
+    """Normalize one value into bounded, path-free HTML text."""
+
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        text = "yes" if value else "no"
+    elif isinstance(value, (int, float)):
+        text = str(value)
+    elif isinstance(value, str):
+        text = value
+    else:
+        return ""
+    text = "".join(
+        " " if ord(character) < 32 or ord(character) == 127 else character
+        for character in text
+    )
+    text = " ".join(text.split())
+    if len(text) > max_length:
+        text = text[: max_length - 1].rstrip() + "\u2026"
+    if _looks_like_path(text):
+        return "[redacted]"
+    return text
+
+
+def _status_text(value: object) -> str:
+    if isinstance(value, Mapping):
+        for key in ("status", "state", "result", "value"):
+            candidate = value.get(key)
+            if candidate is not None:
+                value = candidate
+                break
+        else:
+            return ""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (str, int, float)):
+        return str(value)
+    return ""
+
+
+def _safe_href(value: object) -> str | None:
+    """Accept only http(s) links or app-local ``/ui/`` links."""
+
+    if not isinstance(value, str):
+        return None
+    candidate = value.strip()
+    if not candidate or len(candidate) > 2048:
+        return None
+    if any(character in candidate for character in (" ", "\t", "\n", "\r", "\x00", "\\")):
+        return None
+    try:
+        parts = urlsplit(candidate)
+    except ValueError:
+        return None
+    if candidate.startswith("/"):
+        if not candidate.startswith("/ui/") or candidate.startswith("//"):
+            return None
+        if parts.scheme or parts.netloc or parts.query or parts.fragment:
+            return None
+        if any(segment in {".", ".."} for segment in parts.path.split("/")):
+            return None
+        return candidate
+    if parts.scheme.casefold() not in {"http", "https"} or not parts.netloc:
+        return None
+    if parts.username is not None or parts.password is not None:
+        return None
+    return candidate
+
+
+def _config_rows(
+    value: object,
+    text: Callable[..., str],
+) -> tuple[tuple[str, str], ...]:
+    if not isinstance(value, Mapping):
+        return ()
+    rows: list[tuple[str, str]] = []
+    for raw_key in sorted(value, key=lambda key: str(key)):
+        key = _safe_text(raw_key, max_length=100)
+        if not key or key == "[redacted]":
+            continue
+        lowered = key.casefold()
+        if any(marker in lowered for marker in _SECRET_KEY_MARKERS):
+            continue
+        item = value[raw_key]
+        if isinstance(item, Mapping) or isinstance(
+            item, (list, tuple, set, frozenset)
+        ):
+            continue
+        if isinstance(item, bool):
+            rendered = "true" if item else "false"
+        elif item is None:
+            rendered = "none"
+        elif isinstance(item, (int, float)):
+            rendered = str(item)
+        elif isinstance(item, str):
+            rendered = text(item, max_length=500)
+        else:
+            continue
+        rows.append((key, rendered or "none"))
+        if len(rows) >= _MAX_CONFIG_ROWS:
+            break
+    return tuple(rows)
+
+
+def _evidence_items(
+    value: object,
+    text: Callable[..., str],
+) -> tuple[UIEvidence, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, Mapping) or isinstance(value, str):
+        candidates: Sequence[object] = (value,)
+    elif isinstance(value, (list, tuple)):
+        candidates = value[:_MAX_EVIDENCE]
+    else:
+        return ()
+    items: list[UIEvidence] = []
+    for candidate in candidates:
+        if isinstance(candidate, str):
+            title = text(candidate, max_length=300)
+            href = _safe_href(candidate)
+            if not title and not href:
+                continue
+            items.append(
+                UIEvidence(title=title or "Evidence", href=href)
+            )
+            continue
+        if not isinstance(candidate, Mapping):
+            continue
+        title_raw = (
+            candidate.get("title")
+            or candidate.get("label")
+            or candidate.get("name")
+            or candidate.get("summary")
+        )
+        href_raw = (
+            candidate.get("href")
+            or candidate.get("url")
+            or candidate.get("link")
+        )
+        status_raw = (
+            candidate.get("status")
+            or candidate.get("result")
+            or candidate.get("state")
+        )
+        digest_raw = (
+            candidate.get("digest")
+            or candidate.get("sha256")
+            or candidate.get("evidence_digest")
+        )
+        items.append(
+            UIEvidence(
+                title=text(title_raw, max_length=300) or "Evidence",
+                href=_safe_href(href_raw),
+                status=text(_status_text(status_raw), max_length=120)
+                or _UNKNOWN,
+                digest=text(digest_raw, max_length=200),
+            )
+        )
+    return tuple(items)
+
+
+def _build_snapshot(
+    raw: object,
+    binding: TenantBinding,
+    text: Callable[..., str],
+) -> UISnapshot:
+    if isinstance(raw, UISnapshot):
+        source: object = {
+            "tenant_id": raw.tenant_id,
+            "repo": raw.repo,
+            "reviewer_status": raw.reviewer_status,
+            "grant_status": raw.grant_status,
+            "verification_status": raw.verification_status,
+            "evidence": [
+                {
+                    "title": item.title,
+                    "href": item.href,
+                    "status": item.status,
+                    "digest": item.digest,
+                }
+                for item in raw.evidence
+            ],
+            "config": dict(raw.config),
+        }
+    else:
+        source = {} if raw is None else raw
+    tenant_raw = _raw_value(source, _TENANT_KEYS)
+    if tenant_raw is not None and (
+        not isinstance(tenant_raw, str)
+        or tenant_raw != binding.tenant_id
+    ):
+        raise WebUIConfigurationError(
+            "UI data does not match the tenant binding"
+        )
+    target_raw = _raw_value(source, _TARGET_KEYS)
+    if target_raw is not None and (
+        not isinstance(target_raw, str) or target_raw != binding.target
+    ):
+        raise WebUIConfigurationError(
+            "UI data does not match the tenant binding"
+        )
+    reviewer = (
+        text(
+            _status_text(_raw_value(source, _REVIEWER_KEYS)),
+            max_length=120,
+        )
+        or _UNKNOWN
+    )
+    grant = (
+        text(_status_text(_raw_value(source, _GRANT_KEYS)), max_length=120)
+        or _UNKNOWN
+    )
+    verification = (
+        text(
+            _status_text(_raw_value(source, _VERIFICATION_KEYS)),
+            max_length=120,
+        )
+        or _UNKNOWN
+    )
+    return UISnapshot(
+        tenant_id=text(binding.tenant_id, max_length=120),
+        repo=text(binding.target, max_length=200),
+        reviewer_status=reviewer,
+        grant_status=grant,
+        verification_status=verification,
+        evidence=_evidence_items(
+            _raw_value(source, _EVIDENCE_KEYS), text
+        ),
+        config=_config_rows(_raw_value(source, _CONFIG_KEYS), text),
+    )
+
+
 class RemoteUI:
-    """Single-tenant Remote UI routes plus their pure auth/tenant helpers."""
+    """Single-tenant Remote UI pages plus their pure auth/tenant helpers."""
 
     def __init__(
         self,
@@ -213,6 +548,7 @@ class RemoteUI:
         *,
         audit: Any = None,
         exchange_code: Callable[[str], object] | None = None,
+        data_provider: object = None,
         config_reader: Callable[[Session], object] | None = None,
         evidence_reader: Callable[[Session], object] | None = None,
         post_login_path: str = POST_LOGIN_PATH,
@@ -227,6 +563,13 @@ class RemoteUI:
             )
         if audit is not None and not callable(getattr(audit, "append", None)):
             raise WebUIConfigurationError("audit must provide append()")
+        if data_provider is not None and not callable(data_provider):
+            if not callable(getattr(data_provider, "snapshot", None)) and not (
+                callable(getattr(data_provider, "view", None))
+            ):
+                raise WebUIConfigurationError(
+                    "data_provider must be callable or provide snapshot()"
+                )
         for label, value in (
             ("exchange_code", exchange_code),
             ("config_reader", config_reader),
@@ -246,15 +589,17 @@ class RemoteUI:
             raise WebUIConfigurationError(
                 "post_login_path must be an absolute local path"
             )
+        config = oauth.config
         secret = (
-            oauth.config.session_secret
-            if oauth.config.session_secret is not None
-            else oauth.config.state_secret
+            config.session_secret
+            if config.session_secret is not None
+            else config.state_secret
         )
         self.oauth = oauth
         self.tenant = tenant
         self.audit = audit
         self.exchange_code = exchange_code
+        self.data_provider = data_provider
         self.config_reader = config_reader
         self.evidence_reader = evidence_reader
         self.post_login_path = post_login_path
@@ -263,6 +608,15 @@ class RemoteUI:
             CSRF_PURPOSE,
             hashlib.sha256,
         ).digest()
+        self._redactions = tuple(
+            candidate
+            for candidate in (
+                _secret_text(config.client_secret),
+                _secret_text(config.state_secret),
+                _secret_text(config.session_secret),
+            )
+            if candidate
+        )
 
     def begin_login(self, *, now: object | None = None) -> LoginStart:
         """Issue a single-use OAuth state and build the authorize URL."""
@@ -304,7 +658,9 @@ class RemoteUI:
         except Exception:
             raise UIExchangeError("OAuth code exchange failed") from None
 
-    def complete_login(self, callback: Callback, identity: object) -> LoginResult:
+    def complete_login(
+        self, callback: Callback, identity: object
+    ) -> LoginResult:
         """Bind the exchanged identity to the tenant, issue a session, audit.
 
         ``callback`` has already passed state validation; ``identity`` must
@@ -474,17 +830,84 @@ class RemoteUI:
             "operator_id": self.tenant.operator_id,
         }
 
+    def _text(self, value: object, *, max_length: int = 200) -> str:
+        text = _safe_text(value, max_length=max_length)
+        for secret in self._redactions:
+            if secret in text:
+                text = text.replace(secret, "[redacted]")
+        return text
+
+    async def _provider_value(self, session: Session) -> object:
+        provider = self.data_provider
+        if provider is None:
+            return {}
+        if callable(provider):
+            value = provider(session)
+        else:
+            method = getattr(provider, "snapshot", None)
+            if not callable(method):
+                method = getattr(provider, "view", None)
+            if not callable(method):
+                raise WebUIConfigurationError(
+                    "data_provider must provide snapshot()"
+                )
+            value = method(session)
+        return await _resolve(value)
+
+    async def snapshot(self, session: Session) -> UISnapshot:
+        """Return the sanitized single-tenant status snapshot."""
+
+        self.authorize_session(session)
+        raw = await self._provider_value(session)
+        return _build_snapshot(raw, self.tenant, self._text)
+
+    async def page_view(self, session: Session) -> UIView:
+        """Return sanitized dashboard/config/evidence data in one pass."""
+
+        self.authorize_session(session)
+        raw = await self._provider_value(session)
+        snapshot = _build_snapshot(raw, self.tenant, self._text)
+        if self.config_reader is not None:
+            config = _config_rows(
+                await _resolve(self.config_reader(session)), self._text
+            )
+        elif snapshot.config:
+            config = snapshot.config
+        else:
+            config = _config_rows(self.default_config(), self._text)
+        if self.evidence_reader is not None:
+            evidence = _evidence_items(
+                await _resolve(self.evidence_reader(session)), self._text
+            )
+        elif snapshot.evidence:
+            evidence = snapshot.evidence
+        else:
+            evidence = ()
+        return UIView(snapshot=snapshot, config=config, evidence=evidence)
+
     async def read_config(self, session: Session) -> object:
         self.authorize_session(session)
-        if self.config_reader is None:
-            return self.default_config()
-        return await _resolve(self.config_reader(session))
+        if self.config_reader is not None:
+            return await _resolve(self.config_reader(session))
+        snapshot = await self.snapshot(session)
+        if snapshot.config:
+            return dict(snapshot.config)
+        return self.default_config()
 
     async def read_evidence(self, session: Session) -> object:
         self.authorize_session(session)
-        if self.evidence_reader is None:
-            return []
-        return await _resolve(self.evidence_reader(session))
+        if self.evidence_reader is not None:
+            return await _resolve(self.evidence_reader(session))
+        snapshot = await self.snapshot(session)
+        return [
+            {
+                "title": item.title,
+                "href": item.href,
+                "status": item.status,
+                "digest": item.digest,
+            }
+            for item in snapshot.evidence
+        ]
 
     def router(self) -> Any:
         """Build the optional FastAPI router with ``/ui`` routes."""
@@ -497,34 +920,62 @@ class RemoteUI:
         ui = self
         router = APIRouter()
 
+        @router.get("/ui/assets/app.css", include_in_schema=False)
+        async def ui_stylesheet() -> Any:
+            response = Response(web_assets.STYLESHEET, media_type="text/css")
+            _security_headers(response)
+            response.headers["Cache-Control"] = "public, max-age=300"
+            return response
+
         @router.get("/ui/login")
-        async def ui_login() -> Any:
+        async def ui_login(request: Request) -> Any:
+            token = request.cookies.get(SESSION_COOKIE_NAME)
+            if token:
+                try:
+                    session = ui.authenticate(token)
+                    ui.authorize_session(
+                        session, request.query_params.get("tenant")
+                    )
+                except SessionError:
+                    pass
+                else:
+                    return _redirect(ui.post_login_path)
+            return _html_page(
+                title="Sign in",
+                subtitle="Single-tenant control plane",
+                body=web_assets.login_body(),
+            )
+
+        @router.get("/ui/login/start")
+        async def ui_login_start() -> Any:
             try:
                 start = ui.begin_login()
                 _validate_authorize_url(start.authorize_url)
             except Exception:
-                return _json_error(
-                    500, "login_unavailable", "login could not be started"
+                return _html_error(
+                    500,
+                    "Sign-in unavailable",
+                    "Sign-in could not be started.",
+                    code="login_unavailable",
                 )
-            response = RedirectResponse(start.authorize_url, status_code=303)
+            response = _redirect(start.authorize_url)
             _set_state_cookie(
                 response,
                 start.state,
                 ui.oauth.config.state_ttl_seconds,
             )
-            _security_headers(response)
             return response
 
         @router.get("/ui/callback")
         async def ui_callback(request: Request) -> Any:
             try:
                 if request.query_params.get("error") is not None:
-                    return _state_cleared(
-                        _json_error(
-                            400,
-                            "oauth_denied",
-                            "OAuth login was not completed",
-                        )
+                    return _html_error(
+                        400,
+                        "Sign-in not completed",
+                        "OAuth login was not completed.",
+                        code="oauth_denied",
+                        clear_state=True,
                     )
                 code = request.query_params.get("code")
                 state = request.query_params.get("state")
@@ -535,164 +986,269 @@ class RemoteUI:
                 identity = await ui.exchange(callback)
                 result = ui.complete_login(callback, identity)
             except StateExpiredError:
-                return _state_cleared(
-                    _json_error(400, "state_expired", "OAuth state expired")
+                return _html_error(
+                    400,
+                    "Sign-in expired",
+                    "OAuth state expired. Start sign-in again.",
+                    code="state_expired",
+                    clear_state=True,
                 )
             except StateReplayError:
-                return _state_cleared(
-                    _json_error(400, "state_replayed", "OAuth state was used")
+                return _html_error(
+                    400,
+                    "Sign-in already used",
+                    "OAuth state was already used. Start sign-in again.",
+                    code="state_replayed",
+                    clear_state=True,
                 )
             except StateError:
-                return _state_cleared(
-                    _json_error(
-                        400, "state_mismatch", "OAuth state was rejected"
-                    )
+                return _html_error(
+                    400,
+                    "Sign-in rejected",
+                    "OAuth state was rejected. Start sign-in again.",
+                    code="state_mismatch",
+                    clear_state=True,
                 )
             except CallbackError:
-                return _state_cleared(
-                    _json_error(
-                        400, "callback_invalid", "OAuth callback is invalid"
-                    )
+                return _html_error(
+                    400,
+                    "Sign-in rejected",
+                    "OAuth callback is invalid.",
+                    code="callback_invalid",
+                    clear_state=True,
                 )
             except SessionError:
-                return _state_cleared(
-                    _json_error(
-                        500, "session_unavailable", "session was not issued"
-                    )
+                return _html_error(
+                    500,
+                    "Sign-in failed",
+                    "A session could not be issued.",
+                    code="session_unavailable",
+                    clear_state=True,
                 )
             except OAuthError:
-                return _state_cleared(
-                    _json_error(
-                        400, "callback_invalid", "OAuth callback is invalid"
-                    )
+                return _html_error(
+                    400,
+                    "Sign-in rejected",
+                    "OAuth callback is invalid.",
+                    code="callback_invalid",
+                    clear_state=True,
                 )
             except UIExchangeError:
-                return _state_cleared(
-                    _json_error(
-                        502, "exchange_failed", "OAuth code exchange failed"
-                    )
+                return _html_error(
+                    502,
+                    "Sign-in failed",
+                    "OAuth code exchange failed.",
+                    code="exchange_failed",
+                    clear_state=True,
                 )
             except UIIdentityError:
-                return _state_cleared(
-                    _json_error(
-                        502, "identity_invalid", "OAuth identity is invalid"
-                    )
+                return _html_error(
+                    502,
+                    "Sign-in failed",
+                    "OAuth identity is invalid.",
+                    code="identity_invalid",
+                    clear_state=True,
                 )
             except TenantAuthorizationError:
-                return _state_cleared(
-                    _json_error(
-                        403, "tenant_denied", "identity is not authorized"
-                    )
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This identity is not authorized for the deployment.",
+                    code="tenant_denied",
+                    clear_state=True,
                 )
             except TenantError:
-                return _state_cleared(
-                    _json_error(
-                        403, "tenant_denied", "identity is not authorized"
-                    )
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This identity is not authorized for the deployment.",
+                    code="tenant_denied",
+                    clear_state=True,
                 )
             except UIAuditError:
-                return _state_cleared(
-                    _json_error(
-                        500, "audit_unavailable", "login was not recorded"
-                    )
+                return _html_error(
+                    500,
+                    "Sign-in failed",
+                    "The login could not be recorded.",
+                    code="audit_unavailable",
+                    clear_state=True,
                 )
             except Exception:
-                return _state_cleared(
-                    _json_error(500, "internal_error", _GENERIC_ERROR)
+                return _html_error(
+                    500,
+                    "Sign-in failed",
+                    "The request could not be completed.",
+                    code="internal_error",
+                    clear_state=True,
                 )
-            response = RedirectResponse(
-                ui.post_login_path, status_code=303
-            )
+            response = _redirect(ui.post_login_path)
             _set_session_cookie(
                 response,
                 result.session_token,
                 ui.oauth.config.session_ttl_seconds,
             )
             _clear_state_cookie(response)
-            _security_headers(response)
             return response
 
         @router.get("/ui/")
         async def ui_dashboard(request: Request) -> Any:
-            token = request.cookies.get(SESSION_COOKIE_NAME)
             try:
-                session = ui.authenticate(token)
-                ui.authorize_session(
-                    session, request.query_params.get("tenant")
-                )
+                session, token = _session_for(ui, request)
+                view = await ui.page_view(session)
                 csrf = ui.csrf_token(token)
             except SessionMismatchError:
-                return _json_error(
-                    403, "tenant_denied", "session is not authorized"
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
                 )
             except SessionError:
-                return _json_error(
-                    401, "unauthenticated", "a session is required"
+                return _html_error(
+                    401,
+                    "Sign in required",
+                    "A valid session is required to view this page.",
+                    code="unauthenticated",
                 )
             except Exception:
-                return _json_error(500, "internal_error", _GENERIC_ERROR)
-            return _json_ok(
-                {
-                    "operator": session.operator_id,
-                    "operator_id": session.operator_id,
-                    "tenant": session.tenant_id,
-                    "tenant_id": session.tenant_id,
-                    "provider": ui.tenant.provider,
-                    "target": ui.tenant.target,
-                    "repo": ui.tenant.repo,
-                    "project": ui.tenant.project,
-                    "csrf_token": csrf,
-                    "expires_at": session.expires_at,
-                }
+                return _html_error(
+                    500,
+                    "Unavailable",
+                    "The request could not be completed.",
+                    code="internal_error",
+                )
+            snapshot = view.snapshot
+            body = (
+                web_assets.facts(
+                    (
+                        ("Tenant", snapshot.tenant_id),
+                        ("Repository", snapshot.repo),
+                        ("Operator", session.operator_id),
+                    )
+                )
+                + "<h2>Status</h2>"
+                + web_assets.badges(
+                    (
+                        ("Reviewer", snapshot.reviewer_status),
+                        ("Grant", snapshot.grant_status),
+                        ("Verification", snapshot.verification_status),
+                    )
+                )
+                + "<h2>Evidence</h2>"
+                + _evidence_html(
+                    view.evidence,
+                    empty_text="No evidence is recorded yet.",
+                )
+            )
+            return _html_page(
+                title="Dashboard",
+                body=body,
+                nav=True,
+                csrf_token=csrf,
             )
 
         @router.get("/ui/config")
         async def ui_config(request: Request) -> Any:
-            token = request.cookies.get(SESSION_COOKIE_NAME)
             try:
-                session = ui.authenticate(token)
-                ui.authorize_session(
-                    session, request.query_params.get("tenant")
-                )
-                config = await ui.read_config(session)
+                session, token = _session_for(ui, request)
+                view = await ui.page_view(session)
+                csrf = ui.csrf_token(token)
             except SessionMismatchError:
-                return _json_error(
-                    403, "tenant_denied", "session is not authorized"
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
                 )
             except SessionError:
-                return _json_error(
-                    401, "unauthenticated", "a session is required"
+                return _html_error(
+                    401,
+                    "Sign in required",
+                    "A valid session is required to view this page.",
+                    code="unauthenticated",
                 )
             except Exception:
-                return _json_error(500, "internal_error", _GENERIC_ERROR)
-            return _json_ok(
-                {"tenant": session.tenant_id, "config": config}
+                return _html_error(
+                    500,
+                    "Unavailable",
+                    "The request could not be completed.",
+                    code="internal_error",
+                )
+            snapshot = view.snapshot
+            body = (
+                web_assets.facts(
+                    (
+                        ("Tenant", snapshot.tenant_id),
+                        ("Repository", snapshot.repo),
+                        ("Operator", session.operator_id),
+                    )
+                )
+                + web_assets.readonly_note()
+                + "<h2>Configuration</h2>"
+                + web_assets.config_table(view.config)
+            )
+            return _html_page(
+                title="Configuration",
+                body=body,
+                nav=True,
+                csrf_token=csrf,
             )
 
         @router.get("/ui/evidence")
         async def ui_evidence(request: Request) -> Any:
-            token = request.cookies.get(SESSION_COOKIE_NAME)
             try:
-                session = ui.authenticate(token)
-                ui.authorize_session(
-                    session, request.query_params.get("tenant")
-                )
-                evidence = await ui.read_evidence(session)
+                session, token = _session_for(ui, request)
+                view = await ui.page_view(session)
+                csrf = ui.csrf_token(token)
             except SessionMismatchError:
-                return _json_error(
-                    403, "tenant_denied", "session is not authorized"
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
                 )
             except SessionError:
-                return _json_error(
-                    401, "unauthenticated", "a session is required"
+                return _html_error(
+                    401,
+                    "Sign in required",
+                    "A valid session is required to view this page.",
+                    code="unauthenticated",
                 )
             except Exception:
-                return _json_error(500, "internal_error", _GENERIC_ERROR)
-            return _json_ok(
-                {
-                    "tenant": session.tenant_id,
-                    "evidence": evidence,
-                }
+                return _html_error(
+                    500,
+                    "Unavailable",
+                    "The request could not be completed.",
+                    code="internal_error",
+                )
+            snapshot = view.snapshot
+            body = (
+                web_assets.facts(
+                    (
+                        ("Tenant", snapshot.tenant_id),
+                        ("Repository", snapshot.repo),
+                        ("Operator", session.operator_id),
+                    )
+                )
+                + "<h2>Verification</h2>"
+                + web_assets.badges(
+                    (
+                        ("Reviewer", snapshot.reviewer_status),
+                        ("Grant", snapshot.grant_status),
+                        ("Verification", snapshot.verification_status),
+                    )
+                )
+                + "<h2>Evidence</h2>"
+                + _evidence_html(
+                    view.evidence,
+                    empty_text="No evidence is recorded yet.",
+                )
+            )
+            return _html_page(
+                title="Evidence",
+                body=body,
+                nav=True,
+                csrf_token=csrf,
             )
 
         @router.post("/ui/logout")
@@ -702,20 +1258,34 @@ class RemoteUI:
             try:
                 ui.logout(token, csrf)
             except UICSRFError:
-                return _json_error(
-                    403, "csrf_invalid", "CSRF token is invalid"
+                return _html_error(
+                    403,
+                    "Sign-out rejected",
+                    "The CSRF token is invalid.",
+                    code="csrf_invalid",
                 )
             except SessionMismatchError:
-                return _json_error(
-                    403, "tenant_denied", "session is not authorized"
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
                 )
             except SessionError:
-                return _json_error(
-                    401, "unauthenticated", "a session is required"
+                return _html_error(
+                    401,
+                    "Sign in required",
+                    "A valid session is required to sign out.",
+                    code="unauthenticated",
                 )
             except Exception:
-                return _json_error(500, "internal_error", _GENERIC_ERROR)
-            response = _json_ok({"logged_out": True})
+                return _html_error(
+                    500,
+                    "Unavailable",
+                    "The request could not be completed.",
+                    code="internal_error",
+                )
+            response = _redirect(LOGIN_PATH)
             _clear_session_cookie(response)
             _clear_state_cookie(response)
             return response
@@ -754,52 +1324,101 @@ async def _csrf_from_request(request: Request) -> object:
         return None
     if media_type == "application/x-www-form-urlencoded":
         try:
-            form = await request.form()
-        except Exception:
+            body = await request.body()
+            if len(body) > 16384:
+                return None
+            form = parse_qs(
+                body.decode("utf-8"),
+                keep_blank_values=True,
+                strict_parsing=False,
+            )
+        except (UnicodeDecodeError, ValueError):
             return None
-        return form.get("csrf_token")
+        values = form.get("csrf_token")
+        return values[0] if values else None
     return None
+
+
+def _session_for(ui: RemoteUI, request: Request) -> tuple[Session, str]:
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    session = ui.authenticate(token)
+    ui.authorize_session(session, request.query_params.get("tenant"))
+    if not isinstance(token, str) or not token:
+        raise SessionInvalidError("session cookie is missing")
+    return session, token
+
+
+def _evidence_html(
+    evidence: Sequence[UIEvidence],
+    *,
+    empty_text: str,
+) -> str:
+    return web_assets.evidence_list(
+        [
+            (item.title, item.href, item.status, item.digest)
+            for item in evidence
+        ],
+        empty_text=empty_text,
+    )
 
 
 def _security_headers(response: Any) -> None:
     response.headers.setdefault("Cache-Control", _NO_STORE)
     response.headers.setdefault("Pragma", "no-cache")
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("Content-Security-Policy", _CSP)
 
 
-def _json_response(payload: Mapping[str, object], status_code: int) -> Any:
-    try:
-        body = dict(payload)
-        json.dumps(body, allow_nan=False)
-        response = JSONResponse(body, status_code=status_code)
-    except (TypeError, ValueError):
-        response = JSONResponse(
-            {
-                "ok": False,
-                "error": {
-                    "code": "internal_error",
-                    "message": _GENERIC_ERROR,
-                },
-            },
-            status_code=500,
-        )
+def _html_page(
+    *,
+    title: str,
+    body: str,
+    subtitle: str = "",
+    nav: bool = False,
+    csrf_token: str | None = None,
+    status_code: int = 200,
+) -> Any:
+    html = web_assets.page_shell(
+        title=title,
+        body=body,
+        subtitle=subtitle,
+        nav=nav,
+        csrf_token=csrf_token,
+    )
+    response = HTMLResponse(html, status_code=status_code)
     _security_headers(response)
     return response
 
 
-def _json_ok(payload: Mapping[str, object] | None = None) -> Any:
-    body = dict(payload or {})
-    body["ok"] = True
-    return _json_response(body, 200)
-
-
-def _json_error(status_code: int, code: str, message: str) -> Any:
-    return _json_response(
-        {"ok": False, "error": {"code": code, "message": message}},
-        status_code,
+def _html_error(
+    status_code: int,
+    title: str,
+    message: str,
+    *,
+    code: str = "",
+    clear_state: bool = False,
+    login_link: bool = True,
+) -> Any:
+    response = _html_page(
+        title=title,
+        body=web_assets.error_body(
+            message=message,
+            code=code,
+            login_link=login_link,
+        ),
+        status_code=status_code,
     )
+    if clear_state:
+        _clear_state_cookie(response)
+    return response
+
+
+def _redirect(location: str, status_code: int = 303) -> Any:
+    response = RedirectResponse(location, status_code=status_code)
+    _security_headers(response)
+    return response
 
 
 def _set_state_cookie(response: Any, state: str, ttl_seconds: int) -> None:
@@ -848,12 +1467,6 @@ def _clear_session_cookie(response: Any) -> None:
     )
 
 
-def _state_cleared(response: Any) -> Any:
-    _clear_state_cookie(response)
-    _security_headers(response)
-    return response
-
-
 def _validate_authorize_url(value: str) -> str:
     parts = urlsplit(value)
     if parts.scheme not in {"http", "https"} or not parts.netloc:
@@ -868,6 +1481,7 @@ __all__ = [
     "CSRF_PURPOSE",
     "ControlPlaneUI",
     "FASTAPI_AVAILABLE",
+    "LOGIN_PATH",
     "LoginResult",
     "POST_LOGIN_PATH",
     "RemoteUI",
@@ -876,8 +1490,11 @@ __all__ = [
     "UI",
     "UIAuditError",
     "UICSRFError",
+    "UIEvidence",
     "UIExchangeError",
     "UIIdentityError",
+    "UISnapshot",
+    "UIView",
     "WebUIError",
     "WebUIConfigurationError",
     "WebUIUnavailableError",

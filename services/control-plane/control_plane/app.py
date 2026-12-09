@@ -1,10 +1,11 @@
 """FastAPI server skeleton for the single-tenant control plane.
 
 The skeleton exposes ``GET /healthz`` and the three webhook receivers.  An
-optional Remote UI auth/tenant foundation from :mod:`control_plane.web` is
-registered only when :func:`create_app` receives a ``ui`` object or router
-factory; without it the routes are unchanged.  Handlers read the raw request
-bytes for signature verification and dispatch through
+optional Remote UI page layer from :mod:`control_plane.web` is registered only
+when :func:`create_app` receives a ``ui`` object or router factory, or when the
+deployment explicitly enables it with ``CHANGE_HARNESS_REMOTE_UI`` (and the
+OAuth/tenant environment).  Without either the routes are unchanged.  Handlers
+read the raw request bytes for signature verification and dispatch through
 :func:`control_plane.webhooks.dispatch_webhook`; they never call a host API,
 create a check/status/label, merge, or log secrets or request bodies.
 
@@ -15,11 +16,15 @@ the pure dispatch tests can run against the standard library alone.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Mapping
 from typing import Any
 
+from .audit import AuditLog
+from .auth import GitHubOAuth, GitHubOAuthConfig
 from .service import ControlPlaneService
 from .settings import ConfigurationError, Settings
+from .tenants import TenantBinding
 from .web import RemoteUI
 from .webhooks import dispatch_webhook
 
@@ -35,6 +40,17 @@ else:
     FASTAPI_AVAILABLE = True
 
 WEBHOOK_PROVIDERS = ("github", "gitlab", "gerrit")
+REMOTE_UI_ENV = (
+    "CHANGE_HARNESS_REMOTE_UI",
+    "CONTROL_PLANE_REMOTE_UI",
+)
+REMOTE_UI_AUDIT_LOG_ENV = (
+    "CHANGE_HARNESS_REMOTE_UI_AUDIT_LOG",
+    "CHANGE_HARNESS_AUDIT_LOG",
+    "CONTROL_PLANE_AUDIT_LOG",
+)
+_ENABLED_VALUES = frozenset({"1", "true", "yes", "on"})
+_DISABLED_VALUES = frozenset({"", "0", "false", "no", "off"})
 _HEALTH_STATUS = {"status": "ok"}
 _ERROR_STATUS = {
     "configuration_error": 500,
@@ -45,6 +61,80 @@ _ERROR_STATUS = {
 
 class FastAPIUnavailableError(RuntimeError):
     """FastAPI is not installed, so no application can be created."""
+
+
+def _lookup(environ: Mapping[str, str], names: tuple[str, ...]) -> str | None:
+    for name in names:
+        value = environ.get(name)
+        if isinstance(value, str) and value.strip():
+            return value
+    return None
+
+
+def remote_ui_enabled(
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """Return whether the deployment explicitly enabled the Remote UI.
+
+    An absent flag keeps the previous application surface.  Recognized true
+    and false values are accepted; any other value fails closed with a fixed
+    message that carries no configuration values.
+    """
+
+    env = os.environ if environ is None else environ
+    for name in REMOTE_UI_ENV:
+        value = env.get(name)
+        if value is None:
+            continue
+        normalized = value.strip().casefold()
+        if normalized in _ENABLED_VALUES:
+            return True
+        if normalized in _DISABLED_VALUES:
+            return False
+        raise ConfigurationError(
+            "the Remote UI enable flag must be one of "
+            "1/0, true/false, yes/no, or on/off"
+        )
+    return False
+
+
+def build_remote_ui(
+    environ: Mapping[str, str] | None = None,
+    *,
+    exchange_code: Callable[[str], object] | None = None,
+    data_provider: object = None,
+    audit: Any = None,
+) -> RemoteUI:
+    """Build the environment-configured single-tenant Remote UI.
+
+    The OAuth client id/redirect URI/state secret and the tenant binding come
+    from the same environment names that :mod:`control_plane.auth` and
+    :mod:`control_plane.tenants` already use.  No network exchange is installed
+    here; a deployment that wants a live callback supplies ``exchange_code``
+    (directly or through :func:`create_app`).  Errors are fixed messages and
+    never include a secret or a path.
+    """
+
+    env = os.environ if environ is None else environ
+    try:
+        oauth = GitHubOAuth(GitHubOAuthConfig.from_env(env))
+        tenant = TenantBinding.from_env(env)
+    except Exception:
+        raise ConfigurationError(
+            "Remote UI is enabled but its OAuth/tenant configuration is "
+            "incomplete or invalid"
+        ) from None
+    if audit is None:
+        audit_path = _lookup(env, REMOTE_UI_AUDIT_LOG_ENV)
+        if audit_path is not None:
+            audit = AuditLog(audit_path)
+    return RemoteUI(
+        oauth,
+        tenant,
+        audit=audit,
+        exchange_code=exchange_code,
+        data_provider=data_provider,
+    )
 
 
 def _error_status(result: dict[str, Any]) -> int:
@@ -85,8 +175,9 @@ def create_app(
     Without ``service`` the routes keep the pure dispatch behavior.  When a
     service is installed, each route delegates verification, gating, and
     outbound publication to it.  Without ``ui`` no Remote UI route is
-    registered; a :class:`RemoteUI` instance or a zero-argument router factory
-    adds the optional ``/ui`` foundation.
+    registered unless the deployment sets ``CHANGE_HARNESS_REMOTE_UI`` (or
+    ``CONTROL_PLANE_REMOTE_UI``) to a true value; a :class:`RemoteUI` instance
+    or a zero-argument router factory adds the optional ``/ui`` page layer.
     """
 
     if not FASTAPI_AVAILABLE:
@@ -108,6 +199,8 @@ def create_app(
     if ui is not None and not isinstance(ui, RemoteUI) and not callable(ui):
         raise ConfigurationError("ui must be a RemoteUI or a router factory")
     config.validate()
+    if ui is None and remote_ui_enabled():
+        ui = build_remote_ui()
 
     app = FastAPI(
         title="Change Harness control plane",
@@ -144,7 +237,11 @@ def create_app(
 __all__ = [
     "FASTAPI_AVAILABLE",
     "FastAPIUnavailableError",
+    "REMOTE_UI_AUDIT_LOG_ENV",
+    "REMOTE_UI_ENV",
     "WEBHOOK_PROVIDERS",
+    "build_remote_ui",
     "create_app",
     "dispatch_webhook",
+    "remote_ui_enabled",
 ]
