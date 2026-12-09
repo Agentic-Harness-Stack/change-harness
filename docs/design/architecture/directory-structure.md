@@ -93,7 +93,7 @@ Relevant facts:
    control-plane process.
 3. **Split the control plane into three layers, not "library vs service":**
    - **host-adapter library** — pure adapters, settings-independent parsing and
-     status payloads; target `src/change_harness/hosts/` in v0.2, no server
+     status payloads; lives in `src/change_harness/hosts/`, no server
      dependency;
    - **control-plane service skeleton** — the FastAPI app, webhook dispatch,
      settings, and injected clients; remains a separate, experimental,
@@ -133,8 +133,9 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
 
 - `src/change_harness/` is the hermetic core/CLI/gate; it never imports the
   service, FastAPI, or a forge SDK.
-- `src/change_harness/hosts/` is the pure host-adapter library (v0.2); it has
-  no FastAPI or network dependency and is not in the admission import closure.
+- `src/change_harness/hosts/` is the pure host-adapter library (hosts slice
+  landed); it has no FastAPI or network dependency and is not in the admission
+  import closure.
 - `services/control-plane/` is the server package target: FastAPI optional,
   single-tenant auth/tenant/credentials skeleton today; auth, tenancy, remote
   UI, and persistence grow here. It imports the core; the core never imports it.
@@ -206,11 +207,11 @@ Before any v0.2 move:
 
 After a root key and #672:
 
-1. **Control-plane split.** Move the pure host adapters from
-   `services/control-plane/src/control_plane/hosts/` into
-   `src/change_harness/hosts/` (or merge them with `host_contract`), leave the
-   FastAPI app/webhooks/settings/clients in `services/control-plane/`, and make
-   the service import the main library. Add import-boundary tests and pins. The
+1. **Control-plane split (hosts slice landed).** The pure host adapters live in
+   `src/change_harness/hosts/`; the service imports the main library and keeps
+   the FastAPI app/webhooks/settings/clients in `services/control-plane/`.
+   `control_plane.hosts.*` remains a re-exporting compatibility shim for the
+   documented service path. Add import-boundary tests and pins. The
    service package stays in this repository; core, service, and
    `deploy/control-plane` build as one release. Do not extract the service to a
    second repository. If the service is not on the roadmap, delete the service

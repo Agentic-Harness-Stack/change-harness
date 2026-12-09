@@ -18,9 +18,9 @@ for entry in (str(SERVICES), str(ROOT / "src")):
 
 host_contract = importlib.import_module("change_harness.host_contract")
 clients = importlib.import_module("control_plane.clients")
-github = importlib.import_module("control_plane.hosts.github")
-gitlab = importlib.import_module("control_plane.hosts.gitlab")
-gerrit = importlib.import_module("control_plane.hosts.gerrit")
+github = importlib.import_module("change_harness.hosts.github")
+gitlab = importlib.import_module("change_harness.hosts.gitlab")
+gerrit = importlib.import_module("change_harness.hosts.gerrit")
 
 HostEvent = host_contract.HostEvent
 Decision = host_contract.Decision

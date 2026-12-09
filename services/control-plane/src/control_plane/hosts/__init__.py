@@ -1,26 +1,24 @@
-"""Offline host adapters for the Change Harness control plane.
+"""Compatibility shims for the host adapters now in ``change_harness.hosts``.
 
-Each adapter verifies or accepts a host event, normalizes it to the
-provider-neutral :class:`~change_harness.host_contract.HostEvent`, and builds a
-provider-specific status request from
-:class:`~change_harness.host_contract.Decision`.  Every adapter requires an
-explicit expected repository/project binding and rejects events from any other
-host target.  Adapters are pure: they never call the host API.  Publishing a
-check, commit status, or label vote is a separate control-plane action that is
-not implemented yet.
+The pure adapters moved into the core ``change_harness.hosts`` package. Import
+that path for new code; this package keeps the historical service import paths
+working. Webhook dispatch, settings, and outbound clients stay in the service.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any, Protocol
+from change_harness.hosts import (
+    GerritHostAdapter,
+    GerritWebhookError,
+    GitHubHostAdapter,
+    GitHubWebhookError,
+    GitLabHostAdapter,
+    GitLabWebhookError,
+    HostAdapter,
+    WebhookVerificationError,
+)
 
-from change_harness.host_contract import Decision, HostEvent
-
-from .gerrit import GerritHostAdapter, GerritWebhookError
-from .github import GitHubHostAdapter, GitHubWebhookError
-from .gitlab import GitLabHostAdapter, GitLabWebhookError
-from .webhook import WebhookVerificationError
+from . import gerrit, github, gitlab, webhook
 
 __all__ = [
     "GerritHostAdapter",
@@ -31,20 +29,8 @@ __all__ = [
     "GitLabWebhookError",
     "HostAdapter",
     "WebhookVerificationError",
+    "gerrit",
+    "github",
+    "gitlab",
+    "webhook",
 ]
-
-
-class HostAdapter(Protocol):
-    """The small surface the control plane needs from every host adapter."""
-
-    provider: str
-
-    def parse_event(
-        self, headers: Mapping[str, str], body: Any
-    ) -> HostEvent:
-        ...
-
-    def build_status(
-        self, event: HostEvent, decision: Decision
-    ) -> dict[str, Any]:
-        ...

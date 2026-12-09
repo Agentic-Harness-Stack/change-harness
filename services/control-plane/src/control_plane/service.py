@@ -18,8 +18,8 @@ from dataclasses import replace
 from typing import Any
 
 from change_harness.host_contract import CHECK_NAME, Decision, HostEvent
+from change_harness.hosts import gerrit, github, gitlab
 
-from .hosts import gerrit, github, gitlab
 from .settings import ConfigurationError, Settings
 from .signer_client import (
     CredentialError,

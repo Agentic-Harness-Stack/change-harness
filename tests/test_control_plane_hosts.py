@@ -17,10 +17,10 @@ for entry in (str(SERVICES), str(ROOT / "src")):
         sys.path.insert(0, entry)
 
 host_contract = importlib.import_module("change_harness.host_contract")
-webhook = importlib.import_module("control_plane.hosts.webhook")
-github = importlib.import_module("control_plane.hosts.github")
-gitlab = importlib.import_module("control_plane.hosts.gitlab")
-gerrit = importlib.import_module("control_plane.hosts.gerrit")
+webhook = importlib.import_module("change_harness.hosts.webhook")
+github = importlib.import_module("change_harness.hosts.github")
+gitlab = importlib.import_module("change_harness.hosts.gitlab")
+gerrit = importlib.import_module("change_harness.hosts.gerrit")
 
 HostEvent = host_contract.HostEvent
 Decision = host_contract.Decision

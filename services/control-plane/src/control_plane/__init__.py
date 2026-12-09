@@ -16,8 +16,7 @@ from change_harness.host_contract import (
     body_digest,
     document_digest,
 )
-
-from .hosts import (
+from change_harness.hosts import (
     GerritHostAdapter,
     GerritWebhookError,
     GitHubHostAdapter,
@@ -27,6 +26,7 @@ from .hosts import (
     HostAdapter,
     WebhookVerificationError,
 )
+
 from .settings import ConfigurationError, Settings
 from .webhooks import dispatch_webhook
 

@@ -1,25 +1,27 @@
 # Change Harness control plane (skeleton)
 
-This package ships the provider-neutral control-plane path: offline host
-adapters, pure injectable outbound clients, and a single-tenant FastAPI
-skeleton.
+This package ships the provider-neutral control-plane path: pure injectable
+outbound clients and a single-tenant FastAPI skeleton. The pure host adapters
+live in the core `change_harness.hosts` package; `control_plane.hosts.*` remains
+a compatibility shim for the historical service path.
 
-- `control_plane.hosts.github` - verify `X-Hub-Signature-256`, parse
+- `change_harness.hosts.github` - verify `X-Hub-Signature-256`, parse
   `pull_request` and `merge_group` webhooks, build the
   `change-harness/verdict` check-run request.
-- `control_plane.hosts.gitlab` - verify `X-Gitlab-Token`, parse `merge_request`
+- `change_harness.hosts.gitlab` - verify `X-Gitlab-Token`, parse `merge_request`
   `open`/`update` webhooks, build the `change-harness/verdict` commit-status
   request with `target_url`. The private GitLab template and operations guide
   are [templates/hosts/gitlab](../../templates/hosts/gitlab/README.md) and
   [docs/operations/providers/gitlab-self-hosted.md](../../docs/operations/providers/gitlab-self-hosted.md).
-- `control_plane.hosts.gerrit` - parse `patchset-created` stream-event or hook
+- `change_harness.hosts.gerrit` - parse `patchset-created` stream-event or hook
   data, build a `Verified` review-label request. Authenticity is the caller's
   responsibility (see below).
-- `control_plane.hosts.webhook` - constant-time HMAC/token verification.
+- `change_harness.hosts.webhook` - constant-time HMAC/token verification.
 - `control_plane.settings` - required `Settings`/`ConfigurationError` read from
   the environment.
 - `control_plane.webhooks` - pure `dispatch_webhook` verification, parsing,
-  and status-payload building with structured fail-closed errors.
+  and status-payload building with structured fail-closed errors. Webhook
+  routing, settings, and outbound clients stay in the service.
 - `control_plane.signer_client` - `SignerClient` requests a short-lived GitHub
   installation token from the separate signer service;
   `InstallationTokenProvider` caches it until expiry minus a safety margin. The

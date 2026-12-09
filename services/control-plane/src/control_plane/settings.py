@@ -15,11 +15,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from change_harness.host_contract import CHECK_NAME, Decision
-
-from .hosts.gerrit import GerritHostAdapter
-from .hosts.github import GitHubHostAdapter
-from .hosts.gitlab import GitLabHostAdapter
-from .hosts.webhook import WebhookVerificationError
+from change_harness.hosts.gerrit import GerritHostAdapter
+from change_harness.hosts.github import GitHubHostAdapter
+from change_harness.hosts.gitlab import GitLabHostAdapter
+from change_harness.hosts.webhook import WebhookVerificationError
 
 GITHUB_WEBHOOK_SECRET_ENV = (
     "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET",

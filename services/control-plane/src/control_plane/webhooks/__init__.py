@@ -23,11 +23,11 @@ from change_harness.host_contract import (
     Decision,
     HostEvent,
 )
+from change_harness.hosts.gerrit import GerritWebhookError
+from change_harness.hosts.github import GitHubWebhookError
+from change_harness.hosts.gitlab import GitLabWebhookError
+from change_harness.hosts.webhook import WebhookVerificationError
 
-from ..hosts.gerrit import GerritWebhookError
-from ..hosts.github import GitHubWebhookError
-from ..hosts.gitlab import GitLabWebhookError
-from ..hosts.webhook import WebhookVerificationError
 from ..settings import ConfigurationError, Settings
 
 _DEFAULT_RISK = "C0"

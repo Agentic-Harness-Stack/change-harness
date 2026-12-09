@@ -25,8 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from change_harness.host_contract import Decision, HostEvent
-
-from .hosts import gerrit, github, gitlab
+from change_harness.hosts import gerrit, github, gitlab
 
 DEFAULT_GITHUB_API_BASE = "https://api.github.com"
 DEFAULT_GITLAB_API_BASE = "https://gitlab.com/api/v4"

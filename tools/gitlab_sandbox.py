@@ -145,8 +145,8 @@ def _load_modules() -> SimpleNamespace:
     _MODULES = SimpleNamespace(
         base_ref_sandbox=base_ref_sandbox,
         host_contract=importlib.import_module("change_harness.host_contract"),
-        gitlab=importlib.import_module("control_plane.hosts.gitlab"),
-        webhook=importlib.import_module("control_plane.hosts.webhook"),
+        gitlab=importlib.import_module("change_harness.hosts.gitlab"),
+        webhook=importlib.import_module("change_harness.hosts.webhook"),
     )
     return _MODULES
 
