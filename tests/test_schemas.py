@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_DIR = REPO_ROOT / "spec" / "v0.1"
+SCHEMA_DIR = REPO_ROOT / "spec" / "admission" / "schemas"
 for _path in (REPO_ROOT / "src", REPO_ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))

@@ -152,7 +152,7 @@ python3 tools/upstream_watch.py --root . --fail-on-issues
 `integration_readiness.py` is a **read-only** gap report for the OSS integration backlog. It scans
 workflow action references for mutable refs, and checks whether every P0
 candidate in `tools/oss_candidates.json` has a pin, an `integrations/*.json`
-manifest, and a `spec/conformance/<name>/` path. It never edits a workflow, a
+manifest, and a `spec/integrations/<name>/` path. It never edits a workflow, a
 pin, or a manifest, and never authorises a merge.
 
 ```bash

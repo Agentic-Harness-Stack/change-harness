@@ -279,7 +279,7 @@ class DelegationRefusesTests(unittest.TestCase):
     def test_grant_listing_protected_path_is_still_refused(self) -> None:
         grant = _grant(scopes=[{"paths": ["spec/**"], "risk": "C0-scoped"}])
         errors, _ = _run(
-            paths=["spec/v0.1/root-approval.schema.json"],
+            paths=["spec/admission/schemas/root-approval.schema.json"],
             policy=_policy(c0_delegation=_delegation(grant=grant)),
         )
         self._assert_refused(errors, "protected C0 path is not delegable")
@@ -386,7 +386,7 @@ class HardProtectedPathTests(unittest.TestCase):
     PROTECTED = (
         "root/trustees.yaml",
         ".github/workflows/verdict.yml",
-        "spec/v0.1/standing-grant.schema.json",
+        "spec/admission/schemas/standing-grant.schema.json",
         "policies/change-harness.policy.json",
         "src/change_harness/verify.py",
         "src/change_harness/grants.py",
@@ -546,7 +546,7 @@ class HardProtectedPathTests(unittest.TestCase):
             cases = (
                 "adapters/../root/trustees.yaml",
                 "docs/design/../../.github/workflows/ci.yml",
-                "./spec/v0.1/standing-grant.schema.json",
+                "./spec/admission/schemas/standing-grant.schema.json",
                 "src/x/../../src/change_harness/verify.py",
             )
             for path in cases:

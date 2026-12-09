@@ -14,7 +14,7 @@
   not modelled yet.
 - `policy_test.rego` adds OPA unit tests (`opa test policies/parity`).
 - `.regal/config.yaml` records the few Regal convention exceptions; `regal lint policies/parity` is clean.
-- `conftest.rego` + `spec/conformance/conftest/*.json` expose the decision through Conftest: the C0 fixture must deny, the R0 fixture must pass.
+- `conftest.rego` + `spec/admission/conformance/policy/conftest/*.json` expose the decision through Conftest: the C0 fixture must deny, the R0 fixture must pass.
 - CI runs the shadow, the OPA tests, and a bundle build + bundle parity in the
   read-only `review-security` job with OPA pinned by SHA-256.
 - `tools/opa_bundle.py` builds and (with a caller-supplied root/operator key)

@@ -11,7 +11,7 @@ things make a hand-written first policy go wrong, and both are decided here:
   from the repository as it is on disk, never left for the adopter to guess.
 * **It cannot be told apart from a policy that merely loads.** Loading only
   proves the shape. Before anything is written, the draft is validated against
-  ``spec/v0.1/policy-profile.schema.json`` and then actually loaded through
+  ``spec/admission/schemas/policy-profile.schema.json`` and then actually loaded through
   ``load_policy``; either failure aborts the run with the offending field
   named and nothing on disk. A draft that cannot be loaded is not written at
   all, rather than written and explained.
@@ -397,7 +397,7 @@ def _load_schema(schema_path: Path) -> dict[str, Any]:
 
 
 def find_schema() -> Path:
-    """Locate ``spec/v0.1/policy-profile.schema.json`` and prove it is there.
+    """Locate ``spec/admission/schemas/policy-profile.schema.json`` and prove it is there.
 
     The schema ships in a checkout beside ``src``, under ``<prefix>/share/
     change-harness`` after an install, and at the frozen bundle's runtime root.
@@ -408,7 +408,7 @@ def find_schema() -> Path:
     """
 
     found, tried = resources.locate_file(
-        f"spec/v0.1/{POLICY_SCHEMA_FILE}", module_file=__file__
+        f"spec/admission/schemas/{POLICY_SCHEMA_FILE}", module_file=__file__
     )
     if found is not None:
         return found

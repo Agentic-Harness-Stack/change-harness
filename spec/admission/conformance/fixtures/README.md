@@ -2,7 +2,7 @@
 
 This directory holds recorded, test-only JSON fixtures for the provider-neutral
 primitives exercised by `tests/test_conformance_fixtures.py`. The parent rules
-live in `spec/conformance/README.md`.
+live in `spec/admission/conformance/README.md`.
 
 ## What these files are
 

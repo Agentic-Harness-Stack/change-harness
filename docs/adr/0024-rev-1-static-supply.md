@@ -75,11 +75,11 @@ Plain B is "profile says `externally_satisfied: ["static","docs"]`, schema maxIt
 
 #### D8.2 `externally_satisfied` is a mapping, not a bare list (supersedes D2's shape)
 
-**Shipped state (413b09e) rejects this shape:** the final schema is an **array of strings with `maxItems: 1`**, not an object of `{job, step}` pointers. `spec/v0.1/verification-profile.schema.json` declares `externally_satisfied` as `{"type":"array","default":[],"items":{"type":"string",...,"not":{"const":"tests"}},"allOf":[{"type":"array","maxItems":1}]}`. The loader (`verification.py:82`, `externally_satisfied: tuple[str, ...] = ()`) parses a tuple of names. The pointer form proposed below was **not adopted** — the implementation kept the 0024 D2 named-list but bounded it to one. This is recorded, not relitigated: the code is merged and reviewed, and this ADR defers to it.
+**Shipped state (413b09e) rejects this shape:** the final schema is an **array of strings with `maxItems: 1`**, not an object of `{job, step}` pointers. `spec/admission/schemas/verification-profile.schema.json` declares `externally_satisfied` as `{"type":"array","default":[],"items":{"type":"string",...,"not":{"const":"tests"}},"allOf":[{"type":"array","maxItems":1}]}`. The loader (`verification.py:82`, `externally_satisfied: tuple[str, ...] = ()`) parses a tuple of names. The pointer form proposed below was **not adopted** — the implementation kept the 0024 D2 named-list but bounded it to one. This is recorded, not relitigated: the code is merged and reviewed, and this ADR defers to it.
 
 The proposed (unshipped) object form, kept for the record:
 
-> `spec/v0.1/verification-profile.schema.json` declares an object whose values have `required: ["job","step"]` and `additionalProperties: false`. This replaces D7's array form. `tests/test_schemas.py` gains valid/invalid cases; the old array form is refused by the loader (fail closed, not migrate-and-guess), so no half-shape profile can load.
+> `spec/admission/schemas/verification-profile.schema.json` declares an object whose values have `required: ["job","step"]` and `additionalProperties: false`. This replaces D7's array form. `tests/test_schemas.py` gains valid/invalid cases; the old array form is refused by the loader (fail closed, not migrate-and-guess), so no half-shape profile can load.
 
 Semantics that **did** ship: `authority = required − externally_satisfied`; `tests` can never be delegated; `evaluate()`/`validate_report` subtract the same set; `profile_digest` includes it.
 
@@ -260,7 +260,7 @@ Historical argument (at 92aba10, before `externally_satisfied` existed in the sc
 
 **This list is historical** — the implementation landed as #556/#557/#558 with several items dropped or changed. It is kept as the original ask; the "Verification against 413b09e" section below records what matched and what did not.
 
-1. `spec/v0.1/verification-profile.schema.json`: `externally_satisfied` as an object of `{job, step}`, `additionalProperties: false`, no default object with entries (default `{}`).
+1. `spec/admission/schemas/verification-profile.schema.json`: `externally_satisfied` as an object of `{job, step}`, `additionalProperties: false`, no default object with entries (default `{}`).
 2. `src/change_harness/verification.py`: `load_profile` parses the object, rejects `tests`, rejects unknown phases, rejects a delegated phase no risk requires; `authority = required − keys`; report gains `externally_satisfied: [...]` (names + pointers) and `profile_digest` includes it.
 3. `scripts/verification_report.py`: `validate_report` subtracts the same set; digest material extended.
 4. `profiles/change-harness.json`: `"externally_satisfied": {"static":{"job":"ci / test","step":"Compile"}, "docs":{"job":"ci / test","step":"Schema tests (explicit)"}}`; `root/gates.lock` `gate_scripts_digest` recomputed.

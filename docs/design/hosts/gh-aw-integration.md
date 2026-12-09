@@ -6,7 +6,7 @@
 - 状态：**Proposed；多角色评审已完成；Phase 0 scaffold 已实现；等待 ADR + C0/root 批准，未进入 Phase 1**
 - 日期：2026-11-25
 - 基线：`main 2ecd439`
-- 关联：`role-contract.md`、`runtime-contract.md`、`upstream-adoption.md`、`a1-evidence.md`、`c0-and-root.md`、`docs/operations/r1/r1-readiness.md`、`docs/operations/r1/r1-ceremony.md`
+- 关联：`role-contract.md`、`runtime-contract.md`、`upstream-adoption.md`、`a1-evidence.md`、`c0-and-root.md`、`docs/operations/r1-readiness.md`、`docs/operations/r1-ceremony.md`
 - 外部项目：`github/gh-aw`（MIT；研究 commit `8efe395`；已确认存在 security advisory，退役过版本）
 
 ## 0. 决策与边界
@@ -183,7 +183,7 @@ Do not approve or merge. Findings are claims, not authority.
 
 ## 5. Reviewer output schema（claim）
 
-`spec/gh-aw-reviewer-output.schema.json`：
+`spec/runtime/schemas/gh-aw-reviewer-output.schema.json`：
 
 ```json
 {
@@ -420,11 +420,11 @@ Signed attestation 必须包含：
 
 ### Phase 0 implementation status（2026-11-25）
 
-- 设计/ADR：`docs/design/hosts/gh-aw-integration.md`、`docs/adr/0008-gh-aw-agent-execution-adoption.md`（Proposed）
+- 设计/ADR：`docs/design/gh-aw-integration.md`、`docs/adr/0008-gh-aw-agent-execution-adoption.md`（Proposed）
 - Claim adapter：`951c4e2`，`src/change_harness/gh_aw.py`，52 tests
 - Signer template：`e879aa0`，`examples/gh-aw/gh-aw-attest.yml`、`tools/gh_aw/attest.py`，74 tests
-- Conformance：`9fddc60`，`spec/conformance/gh-aw/reviewer/`，7 tests
-- ECS guidance：`4edcc7c`，`docs/operations/pilots/gh-aw-ecs.md`，13 tests
+- Conformance：`9fddc60`，`spec/integrations/gh-aw/reviewer/`，7 tests
+- ECS guidance：`4edcc7c`，`docs/operations/gh-aw-ecs.md`，13 tests
 - Phase 0 integration：visible **1195 tests OK**；静态 checker `ok:true`
 - 仍无：签名 authority、quorum、permit、merge、R1 enforce、pinned active upstream
 - 多角色结论仍为 **REQUEST CHANGES/conditional**；Phase 0 只 advisory

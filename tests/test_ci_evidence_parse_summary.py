@@ -148,7 +148,7 @@ class ParseTestsSummaryTests(unittest.TestCase):
         import json
 
         schema = json.loads(
-            (REPO_ROOT / "spec" / "v0.1" / "evidence-bundle.schema.json").read_text(
+            (REPO_ROOT / "spec" / "admission" / "schemas" / "evidence-bundle.schema.json").read_text(
                 encoding="utf-8"
             )
         )

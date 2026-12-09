@@ -1,6 +1,6 @@
 """Replay tests for the recorded conformance fixtures.
 
-The tests load inert JSON from ``spec/conformance/fixtures`` and parse it with the
+The tests load inert JSON from ``spec/admission/conformance/fixtures`` and parse it with the
 existing ``change_harness`` modules. They use no network and perform no
 cryptography or signature verification; the DSSE signature is a fake test
 marker.
@@ -22,7 +22,7 @@ from change_harness.intoto import STATEMENT_TYPE, canonical_statement, statement
 from change_harness.merge_queue import QueueEntry, SerialMergeQueue
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_DIR = REPO_ROOT / "spec" / "conformance" / "fixtures"
+FIXTURE_DIR = REPO_ROOT / "spec" / "admission" / "conformance" / "fixtures"
 
 DSSE_FIXTURE = "dsse-envelope.json"
 INTOTO_FIXTURE = "intoto-statement.json"

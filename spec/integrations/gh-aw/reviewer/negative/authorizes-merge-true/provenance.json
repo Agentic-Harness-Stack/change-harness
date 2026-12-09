@@ -2,7 +2,7 @@
   "fixture": "gh-aw/reviewer/negative/authorizes-merge-true",
   "source": {
     "type": "schema-and-static-workflow-source",
-    "schema": "spec/gh-aw-reviewer-output.schema.json",
+    "schema": "spec/runtime/schemas/gh-aw-reviewer-output.schema.json",
     "schema_id": "https://change-harness.dev/spec/gh-aw-reviewer-output/v1",
     "schema_version": "change-harness/gh-aw-reviewer-output/v1",
     "schema_sha256": "sha256:213cf417e24fd06be517926eb171842f9cce04044a2c79bf94266dd0cd4dbc09",

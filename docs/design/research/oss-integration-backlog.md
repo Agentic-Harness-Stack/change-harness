@@ -31,7 +31,7 @@
 
 1. **Pin**：`upstream/pins.yaml` 有 active 条目（version/ref/commit 或 digest/license/owner/last_verified/expires/fallback/exit；API 用 version，binary 用 digest）。
 2. **Manifest**：`integrations/<name>.json`，`authority: "none"`，adapter/tool/conformance/examples/docs 路径齐全。
-3. **Conformance**：`spec/conformance/<name>/` 有正例、负例、fixture；升级时先跑它。
+3. **Conformance**：`spec/integrations/<name>/` 有正例、负例、fixture；升级时先跑它。
 4. **License**：在 `tools/oss_candidates.json` 的 allow/review/block 策略中有明确结论；AGPL/NOASSERTION/BSL 需法务或 ADR。
 5. **Trust boundary**：标清 trusted/untrusted；PR 侧无 secrets、无 merge/approve；trusted 侧 main-controlled、可回滚。
 6. **Evidence binding**：实际版本/digest/命令/bundle digest 写入 EvidenceBundle/MergePermit，可重放。
@@ -186,10 +186,10 @@
 - **OSS-020 已应用（2026-12-07）**：`policies/parity/policy.rego` + `tools/opa_shadow.py`，OPA `1.23.0` 在 parity corpus 上 **50/50**；CI 已下载并校验 OPA、跑 shadow。OPA 仍是 shadow，Python classifier 仍是 authority；OSS-021 才切 authority。
 - **OSS-014 部分应用（2026-12-07）**：SBOM 的 `purl` 包按 `tools/oss_candidates.json` 的 allow/review/block 策略检查；SSPL 会阻断，AGPL/NOASSERTION 只报 review。ORT/ScanCode 仍未接。
 - **OSS-002 zizmor 已接入（advisory, 2026-12-07）**：`zizmor-action@bd12...`（zizmor `1.33.1`，`advanced-security: false`、`min-severity: high`、`online-audits: false`）。本机 glibc 太旧无法本地验证，因此先 advisory，不阻塞；下一步在 runner 上收 findings 后再转 blocking。
-- **OSS-022 已应用（2026-12-07）**：`policies/parity/policy_test.rego` 9/9 通过；Regal `0.43.0` 已接（`.regal/config.yaml` 只忽略有注释的约定规则）；Conftest `0.71.1` 已接（`spec/conformance/conftest/` 的 C0 fixture 必须 deny，R0 fixture 必须 allow）。
+- **OSS-022 已应用（2026-12-07）**：`policies/parity/policy_test.rego` 9/9 通过；Regal `0.43.0` 已接（`.regal/config.yaml` 只忽略有注释的约定规则）；Conftest `0.71.1` 已接（`spec/admission/conformance/policy/conftest/` 的 C0 fixture 必须 deny，R0 fixture 必须 allow）。
 - **OSS-010/011 已应用（2026-12-07）**：`tools/supply_chain_audit.py` + Syft `1.57.2` + OSV-Scanner `2.7.1`；CI 生成 CycloneDX SBOM、跑 OSV，high/critical 会红；pins/manifests 已补。
 - **OSS-007 已应用（2026-12-07）**：cosign `3.1.4` → `3.1.6`；5 对 URL/sha256、pin、compatibility、`root/gates.lock` 已更新；本地用 3.1.6 验证了现有 trust-policy bundle 和新的 sign/verify 流程；待 CI canary。
-- **OSS-041/060/062 已起骨架**：`integrations/open-code-review.json`、`examples/open-code-review/`、`spec/conformance/open-code-review/`（JSON + SARIF fixtures），以及 `tests/test_open_code_review_connector.py`。OCR 仍是 advisory；pin 为 null，未进入 quorum。
+- **OSS-041/060/062 已起骨架**：`integrations/open-code-review.json`、`examples/open-code-review/`、`spec/integrations/open-code-review/`（JSON + SARIF fixtures），以及 `tests/test_open_code_review_connector.py`。OCR 仍是 advisory；pin 为 null，未进入 quorum。
 - **OSS-061 复用现有能力**：`ReviewerSpec`/`CommandReviewerAdapter`/`parse_reviewer_output` 已能消费 JSON/SARIF；live seat registry 与 per-agent key 仍需要 root/operator。
 - **OSS-001 已应用（2026-12-07）**：4 个 mutable action 的 tag SHA 已写入 workflow，`root/gates.lock` 已重算；`ci.yml` 新增 `integration_readiness.py --fail-on-workflow` guard，mutated action 会直接红。原解析值：
   - `actions/checkout@v7` → `3d3c42e5aac5ba805825da76410c181273ba90b1`

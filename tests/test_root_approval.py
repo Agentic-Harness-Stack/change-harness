@@ -35,7 +35,7 @@ from helpers import (  # noqa: E402
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_PATH = REPO_ROOT / "spec/v0.1/root-approval.schema.json"
+SCHEMA_PATH = REPO_ROOT / "spec/admission/schemas/root-approval.schema.json"
 POLICY_PATH = REPO_ROOT / "policies/universal.policy.json"
 KEY_ID = "root-2026-01"
 #: ``make_permit`` expires at 2026-11-22T00:12:00Z. The approval window must

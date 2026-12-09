@@ -13,7 +13,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "upstream" / "upstream_check.py"
-SCHEMA = REPO_ROOT / "spec" / "upstream.schema.json"
+SCHEMA = REPO_ROOT / "spec" / "upstream" / "schema.json"
 PINS = REPO_ROOT / "upstream" / "pins.yaml"
 COMPATIBILITY = REPO_ROOT / "upstream" / "compatibility.json"
 TODAY = date(2026, 11, 24)

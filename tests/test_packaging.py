@@ -62,9 +62,13 @@ class PackagingMetadataTests(unittest.TestCase):
                 "share/change-harness/policies/parity",
                 "share/change-harness/profiles",
                 "share/change-harness/spec",
-                "share/change-harness/spec/v0.1",
-                "share/change-harness/spec/conformance",
-                "share/change-harness/spec/conformance/fixtures",
+                "share/change-harness/spec/admission/schemas",
+                "share/change-harness/spec/admission/conformance",
+                "share/change-harness/spec/admission/conformance/fixtures",
+                "share/change-harness/spec/admission/conformance/policy",
+                "share/change-harness/spec/integrations",
+                "share/change-harness/spec/runtime/schemas",
+                "share/change-harness/spec/upstream",
                 "share/change-harness/scripts",
                 "share/change-harness/root",
             },
@@ -102,8 +106,12 @@ class PackagingMetadataTests(unittest.TestCase):
             "policies/change-harness.policy.json",
             "policies/parity/cases.json",
             "profiles/change-harness.json",
-            "spec/v0.1/merge-permit.schema.json",
-            "spec/conformance/fixtures/dsse-envelope.json",
+            "spec/admission/schemas/merge-permit.schema.json",
+            "spec/admission/conformance/fixtures/dsse-envelope.json",
+            "spec/admission/conformance/policy/conftest/c0.json",
+            "spec/integrations/open-code-review/findings.json",
+            "spec/runtime/schemas/consumer-config.schema.json",
+            "spec/upstream/schema.json",
             "scripts/init_consumer_root.py",
             "scripts/doctor.py",
             "root/trust-policy.example.json",
@@ -286,7 +294,7 @@ class InstalledDataTests(unittest.TestCase):
         for relative in (
             "policies/default.policy.json",
             "profiles/change-harness.json",
-            "spec/v0.1/merge-permit.schema.json",
+            "spec/admission/schemas/merge-permit.schema.json",
         ):
             self.assertTrue((REPO / relative).is_file(), relative)
         share = Path(sysconfig.get_path("data")) / "share" / "change-harness"
@@ -295,7 +303,7 @@ class InstalledDataTests(unittest.TestCase):
         for relative in (
             "policies/default.policy.json",
             "profiles/change-harness.json",
-            "spec/v0.1/merge-permit.schema.json",
+            "spec/admission/schemas/merge-permit.schema.json",
         ):
             self.assertTrue((share / relative).is_file(), relative)
 

@@ -387,7 +387,7 @@ class FullConfigTests(unittest.TestCase):
 
 class SchemaTests(unittest.TestCase):
     def test_consumer_config_schema_is_present_and_valid(self) -> None:
-        path = ROOT / "spec" / "consumer-config.schema.json"
+        path = ROOT / "spec" / "runtime" / "schemas" / "consumer-config.schema.json"
         self.assertTrue(path.is_file())
         document = json.loads(path.read_text(encoding="utf-8"))
 

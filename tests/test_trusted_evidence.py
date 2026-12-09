@@ -356,7 +356,7 @@ class TestEvidenceValidationTests(unittest.TestCase):
         """The carried ids must be schema-legal, or real bundles stop validating."""
 
         schema = json.loads(
-            (REPO_ROOT / "spec" / "v0.1" / "evidence-bundle.schema.json").read_text(
+            (REPO_ROOT / "spec" / "admission" / "schemas" / "evidence-bundle.schema.json").read_text(
                 encoding="utf-8"
             )
         )

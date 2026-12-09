@@ -1,8 +1,8 @@
 {
-  "fixture": "gh-aw/reviewer/negative/prose-only",
+  "fixture": "gh-aw/reviewer/negative/oversized-findings",
   "source": {
     "type": "schema-and-static-workflow-source",
-    "schema": "spec/gh-aw-reviewer-output.schema.json",
+    "schema": "spec/runtime/schemas/gh-aw-reviewer-output.schema.json",
     "schema_id": "https://change-harness.dev/spec/gh-aw-reviewer-output/v1",
     "schema_version": "change-harness/gh-aw-reviewer-output/v1",
     "schema_sha256": "sha256:213cf417e24fd06be517926eb171842f9cce04044a2c79bf94266dd0cd4dbc09",
@@ -14,9 +14,9 @@
   "capture_tool": "manual offline fixture authoring; no live gh-aw capture",
   "license": "Apache-2.0",
   "inputs": {
-    "input.txt": "sha256:48d9a92e9d4e6b197224476e99b404f128a10718860a3e27b129226a7f3d330e"
+    "input.json": "sha256:50d7a541fc452a6e4bd6d343ec23fa1d746403b00934c62a29fbf76263f4256a"
   },
-  "expected": {"result": "rejected", "reason_code": "prose_only_verdict"},
+  "expected": {"result": "rejected", "reason_code": "finding_message_too_long"},
   "sanitized": true,
-  "note": "Sanitized; no credential material. The input is deliberately non-JSON prose and must not be signed."
+  "note": "Sanitized; no credential material. The 4100-character message is synthetic padding and exceeds the schema cap."
 }

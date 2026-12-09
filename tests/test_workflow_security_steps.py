@@ -56,7 +56,7 @@ class WorkflowSecurityStepsTests(unittest.TestCase):
             "tools/opa_shadow.py",
             "opa\" test policies/parity",
             "regal\" lint policies/parity",
-            "conftest\" test spec/conformance/conftest/r0.json",
+            "conftest\" test spec/admission/conformance/policy/conftest/r0.json",
             "tools/supply_chain_audit.py",
         ):
             self.assertIn(token, self.ci)

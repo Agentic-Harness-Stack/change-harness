@@ -5,7 +5,7 @@
 - **Supersedes:** PR #367 draft of this file. That draft specified a new document
   schema, a new ref, a new serializer, and a new download step in the verdict
   workflow. This revision supersedes it because the schema it invented already
-  existed, unpinned but settled, in `spec/v0.1/root-approval.schema.json`.
+  existed, unpinned but settled, in `spec/admission/schemas/root-approval.schema.json`.
 - **Baseline:** every claim below was measured against `main` at
   `708c6c6` (`fix(ratchet): restore zero-tolerance no-assert rule after #361 (#363)`),
   synced 2026-11-28. Line numbers refer to that tree.
@@ -48,8 +48,8 @@ facts. What is missing is one function body and one `--root-approval` argument.
 
 | Piece | Where | State |
 |---|---|---|
-| Approval document schema | `spec/v0.1/root-approval.schema.json` | Complete, `additionalProperties: false`, 13 required fields |
-| Schema is a pinned gate artifact | `root/gates.lock` `schemas.root-approval` = `sha256:ea8ccd57… | Verified: equals CRLF-normalized `sha256(spec/v0.1/root-approval.schema.json)` |
+| Approval document schema | `spec/admission/schemas/root-approval.schema.json` | Complete, `additionalProperties: false`, 13 required fields |
+| Schema is a pinned gate artifact | `root/gates.lock` `schemas.root-approval` = `sha256:ea8ccd57… | Verified: equals CRLF-normalized `sha256(spec/admission/schemas/root-approval.schema.json)` |
 | Schema is enforced | `scripts/check_trust_policy.py:344` maps `root-approval` into `schema_pins` | Every CI run compares the pin to the file |
 | Root public key is pinned by digest | `root/gates.lock` `schemas.public-key` = `sha256:65b3f18b… | Verified: equals `sha256(root/trustees.public.pem)` |
 | Root key identity | `root/trustees.yaml`: `key_id: root-2026-01`, `key_custody: offline-encrypted-file`, `roles: [root, c0-approver, …` | Present |
@@ -69,7 +69,7 @@ content digest of that file, re-checked on every CI run.
 
 ## Decision
 
-### 1. The approval is `spec/v0.1/root-approval.schema.json`, unchanged
+### 1. The approval is `spec/admission/schemas/root-approval.schema.json`, unchanged
 
 Do not invent `change-approval/v0.1`. The existing schema is pinned, it is
 enforced, and it has exactly the right fields:
@@ -185,7 +185,7 @@ inspection report, so a red PR says *why*.
 The checks, in order, all deterministic:
 
 1. Document parses; the schema is validated by `jsonschema` against
-   `spec/v0.1/root-approval.schema.json`, read from the **base tree** (which
+   `spec/admission/schemas/root-approval.schema.json`, read from the **base tree** (which
    `gates.lock` has already pinned by digest through `check_trust_policy.py`).
    Unknown fields reject because the schema says `additionalProperties: false`.
 2. `repo`, `base_sha`, `head_sha`, `result_tree_sha` equal the permit's
@@ -584,7 +584,7 @@ this ADR.
 
 - `src/change_harness/verify.py:461-462` — the stub this ADR replaces
 - `tests/test_verify.py::test_c0_requires_root_approval` — the behavior to preserve
-- `spec/v0.1/root-approval.schema.json` — the document, unchanged
+- `spec/admission/schemas/root-approval.schema.json` — the document, unchanged
 - `root/gates.lock` `schemas.root-approval` (`ea8ccd57…), `schemas.public-key` (`65b3f18b…)
 - `root/trustees.yaml`, `root/trust-policy.json`, `root/revocations.json`
 - `scripts/check_trust_policy.py:344` — schema pin enforcement

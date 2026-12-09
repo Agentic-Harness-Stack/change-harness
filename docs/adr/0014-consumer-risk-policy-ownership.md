@@ -286,7 +286,7 @@ paths. The approval binds the floor digest, never the consumer file.
 |---|---|
 | Stops self-widening | **Yes**, strongest form — the consumer file cannot affect a digest the approval reads |
 | Consumer must know harness internals | Partly: they must accept that `.github/**`, `root/**` are C0 by floor and cannot be reclassified, which is reasonable, but the floor list becomes a second contract to version |
-| Fits existing machinery | Poorly: `c0_paths_digest` is `digest(policy["c0"])` from one policy (`root_approval.py:109-125`); two policies means two digests in the approval schema, which is pinned in `spec/v0.1/root-approval.schema.json` and enforced by `check_trust_policy.py:344` — a schema change, not a bug fix |
+| Fits existing machinery | Poorly: `c0_paths_digest` is `digest(policy["c0"])` from one policy (`root_approval.py:109-125`); two policies means two digests in the approval schema, which is pinned in `spec/admission/schemas/root-approval.schema.json` and enforced by `check_trust_policy.py:344` — a schema change, not a bug fix |
 | Residual risk | None of B's |
 | Cost | A schema change plus a second policy document plus parity cases for both; ADR 0013 §1's "one document, unchanged" property is lost |
 

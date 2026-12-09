@@ -36,7 +36,7 @@ from .policy import PolicyError, load_policy
 from .canonical import digest
 
 SCHEMA_NAME = "root-approval"
-SCHEMA_RELATIVE_PATH = Path("spec/v0.1/root-approval.schema.json")
+SCHEMA_RELATIVE_PATH = Path("spec/admission/schemas/root-approval.schema.json")
 #: The file name the owner must give the document. ``ch root sign`` writes
 #: ``<document>.bundle`` and the sidecar names the document; verification
 #: compares that name, so the two ends must agree on it.

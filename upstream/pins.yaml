@@ -2,7 +2,7 @@ version: 1
 updated_at: "2026-12-08"
 policy: >
   A pin is executable only when upstream/upstream_check.py can validate it
-  against spec/upstream.schema.json. Production pins fail on pending status,
+  against spec/upstream/schema.json. Production pins fail on pending status,
   missing commit/digest/license/owner/expiry, placeholder or fake values,
   expired review dates, or a missing compatibility entry. Canary and
   experimental channels are explicit non-production states: they are reported

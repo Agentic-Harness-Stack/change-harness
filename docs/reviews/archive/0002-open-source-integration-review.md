@@ -65,7 +65,7 @@
   - `github-rest-api`：`kind: api`，production。
 - `upstream/compatibility.json`：`opa: not-yet-in-gate`，`in_toto: not-yet-in-gate`。
 - `integrations/`：4 个 manifest（gh-aw、cosign、in-toto、junit）；后三个把已在代码中使用的组件正式登记，但仍需补 pin/conformance 的完整闭环。
-- `spec/upstream.schema.json`：pin 字段设计是合理的，但“pin 存在”不等于“组件已接”。
+- `spec/upstream/schema.json`：pin 字段设计是合理的，但“pin 存在”不等于“组件已接”。
 
 ### 2.3 具体缺陷（可在当前 HEAD 复现）
 
@@ -371,7 +371,7 @@ Ring 3  Operational backends (post-v0.1)
 
 **没有做**（需要 root/C0 或后续 PR）：修改 `.github/workflows/**`、`upstream/pins.yaml`、`root/gates.lock`、签名路径、OPA authority 切换。这些在本文中列为 P0/P1，并给出验收标准。
 
-**2026-12-07 后续推进**：新增只读 `tools/upstream_watch.py`（release/advisory/expiry/stale）；新增 `integrations/open-code-review.json`、`examples/open-code-review/`、`spec/conformance/open-code-review/`（advisory connector）；live watch 发现 cosign 3.1.4 受 4 个 GHSA 影响（patched 3.1.6）。**OSS-001/OSS-002/OSS-003/OSS-007/OSS-020 已应用**：4 个 action 已 SHA pin，cosign 升到 3.1.6，`ci.yml` 新增 actionlint + gitleaks job 和 `--fail-on-workflow` pin guard，新增 weekly `upstream-watch.yml`；OPA shadow `policy.rego` 在 corpus 上 50/50、OPA 单测 9/9、Regal/Conftest 已接、bundle build/sign/verify 工具已就绪，Syft/OSV SBOM+CVE 与 SBOM 许可证策略已接入，zizmor 以 advisory 接入；actionlint/gitleaks/zizmor 已补 pin/manifest/conformance；GitHub attestation 已 flag-gated 接入，Fulcio 走 Sigstore trust root，dependency-review/Grype 转 P2 defer，Scorecard 私有仓库 weekly report、harden-runner audit、CTRF validate/JUnit conversion 已接入，`merge_group` exact-tree workflow 已接入；`root/gates.lock` 已重算；本地 smoke 通过，待 CI canary。
+**2026-12-07 后续推进**：新增只读 `tools/upstream_watch.py`（release/advisory/expiry/stale）；新增 `integrations/open-code-review.json`、`examples/open-code-review/`、`spec/integrations/open-code-review/`（advisory connector）；live watch 发现 cosign 3.1.4 受 4 个 GHSA 影响（patched 3.1.6）。**OSS-001/OSS-002/OSS-003/OSS-007/OSS-020 已应用**：4 个 action 已 SHA pin，cosign 升到 3.1.6，`ci.yml` 新增 actionlint + gitleaks job 和 `--fail-on-workflow` pin guard，新增 weekly `upstream-watch.yml`；OPA shadow `policy.rego` 在 corpus 上 50/50、OPA 单测 9/9、Regal/Conftest 已接、bundle build/sign/verify 工具已就绪，Syft/OSV SBOM+CVE 与 SBOM 许可证策略已接入，zizmor 以 advisory 接入；actionlint/gitleaks/zizmor 已补 pin/manifest/conformance；GitHub attestation 已 flag-gated 接入，Fulcio 走 Sigstore trust root，dependency-review/Grype 转 P2 defer，Scorecard 私有仓库 weekly report、harden-runner audit、CTRF validate/JUnit conversion 已接入，`merge_group` exact-tree workflow 已接入；`root/gates.lock` 已重算；本地 smoke 通过，待 CI canary。
 
 ## 9. 风险与缓解
 

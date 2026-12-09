@@ -9,7 +9,7 @@ from change_harness.reviewer_config import load_reviewers_config
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLE = REPO / "examples" / "open-code-review" / "change-harness.yaml"
-CONFORMANCE = REPO / "spec" / "conformance" / "open-code-review"
+CONFORMANCE = REPO / "spec" / "integrations" / "open-code-review"
 
 
 class OpenCodeReviewConnectorTests(unittest.TestCase):

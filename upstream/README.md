@@ -10,7 +10,7 @@ wish: a pin that CI cannot validate is not a pin.
 | `compatibility.json` | Tested version tuple per profile. Active pins must have a matching entry. |
 | `upstream_check.py` | Fail-closed validator for both files. |
 
-The contract is `spec/upstream.schema.json` (JSON Schema draft 2020-12). The
+The contract is `spec/upstream/schema.json` (JSON Schema draft 2020-12). The
 schema and the checker are kept in sync by
 `tests/test_upstream_check.py::test_schema_contract_matches_checker`.
 

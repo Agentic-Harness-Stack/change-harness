@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://change-harness.dev/spec/upstream.schema.json",
+  "$id": "https://change-harness.dev/spec/upstream/schema.json",
   "title": "Change Harness upstream registry",
   "description": "Contracts for upstream/pins.yaml and upstream/compatibility.json. YAML pins are validated after parsing as YAML. This schema is executable documentation: upstream/upstream_check.py enforces the same enums and required-field sets (see tests/test_upstream_check.py).",
   "$defs": {

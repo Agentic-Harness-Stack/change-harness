@@ -1,8 +1,8 @@
 """Offline conformance replay for gh-aw reviewer claims and the static guard.
 
-Fixtures live in ``spec/conformance/gh-aw/reviewer`` as inert JSON or text.
+Fixtures live in ``spec/integrations/gh-aw/reviewer`` as inert JSON or text.
 This test is the verifier: it validates a claim against
-``spec/gh-aw-reviewer-output.schema.json``, checks signer-side subject binding
+``spec/runtime/schemas/gh-aw-reviewer-output.schema.json``, checks signer-side subject binding
 and the findings digest, and runs the static workflow guard. It uses no
 network, performs no signing, and grants no merge authority.
 """
@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_ROOT = ROOT / "spec" / "conformance" / "gh-aw" / "reviewer"
-SCHEMA_PATH = ROOT / "spec" / "gh-aw-reviewer-output.schema.json"
+FIXTURE_ROOT = ROOT / "spec" / "integrations" / "gh-aw" / "reviewer"
+SCHEMA_PATH = ROOT / "spec" / "runtime" / "schemas" / "gh-aw-reviewer-output.schema.json"
 WORKFLOW_EXAMPLE = ROOT / "examples" / "gh-aw" / "doc-harness-reviewer.md"
 GUARD_PATH = ROOT / "tools" / "gh_aw" / "check_workflow.py"
 

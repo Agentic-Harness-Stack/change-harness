@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/Agentic-Harness-Stack/change-harness/spec/consumer-config.schema.json",
+  "$id": "https://github.com/Agentic-Harness-Stack/change-harness/spec/runtime/schemas/consumer-config.schema.json",
   "title": "Change Harness consumer configuration",
   "description": "One validated view of change-harness.yaml. Bootstrap, GitHub settings, and reviewer loading share this document instead of maintaining independent subset parsers. The Python loader (change_harness.consumer_config) is authoritative for cross-field conflicts such as enforce/R1+ requiring reviewers, repository and repo agreeing, and policy_overlay and overlay agreeing.",
   "type": "object",

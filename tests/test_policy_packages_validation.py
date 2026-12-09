@@ -1,6 +1,6 @@
 """``load_policy`` must validate every schema-declared ``packages`` subfield.
 
-``spec/v0.1/policy-profile.schema.json`` and ``spec/policy-overlay.schema.json``
+``spec/admission/schemas/policy-profile.schema.json`` and ``spec/runtime/schemas/policy-overlay.schema.json``
 both declare ``packages.roots`` / ``*_globs`` as path lists and
 ``packages.{source,test,build_config,dependency,unknown}_risk`` as R-tier enums.
 The loader is the dependency-free authority the gate actually runs (it does not

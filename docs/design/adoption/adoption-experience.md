@@ -1163,7 +1163,7 @@ ch tools install cosign [--version V] [--sha256 HEX]
 - manifest 见 7.4。
 - state 见 7.3。
 - report 见 7.9。
-- 所有新 schema 应放在 `spec/v0.1/` 并在 `spec/` 索引中注册；本设计不预先
+- 所有新 schema 应放在 `spec/admission/schemas/` 并在 `spec/` 索引中注册；本设计不预先
   声称它们已存在。
 
 ## 附录 D：与现有文档的关系

@@ -412,11 +412,11 @@ jobs:
             https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz
           echo "c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985  $RUNNER_TEMP/conftest.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/conftest.tar.gz" -C "$RUNNER_TEMP" conftest
-          if "$RUNNER_TEMP/conftest" test spec/conformance/conftest/c0.json --policy policies/parity; then
+          if "$RUNNER_TEMP/conftest" test spec/admission/conformance/policy/conftest/c0.json --policy policies/parity; then
             echo "expected the C0 fixture to be denied"
             exit 1
           fi
-          "$RUNNER_TEMP/conftest" test spec/conformance/conftest/r0.json --policy policies/parity
+          "$RUNNER_TEMP/conftest" test spec/admission/conformance/policy/conftest/r0.json --policy policies/parity
       - name: SBOM and high/critical CVE audit
         run: |
           set -euo pipefail

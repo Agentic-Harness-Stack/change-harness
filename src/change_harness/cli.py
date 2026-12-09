@@ -2408,7 +2408,7 @@ def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
             "Draft the risk policy load_policy() needs, filling c0/r3/r2/r1/r0 "
             "and default_risk from the repository's own directories. The draft is "
             "only printed unless --apply is given. Before writing, it is validated "
-            "against spec/v0.1/policy-profile.schema.json and loaded through "
+            "against spec/admission/schemas/policy-profile.schema.json and loaded through "
             "load_policy(); a draft that fails either check is never written."
         ),
     )
@@ -2449,7 +2449,7 @@ def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
     root_policy.add_argument(
         "--schema",
         type=Path,
-        help="policy profile schema (default: spec/v0.1/policy-profile.schema.json beside the package)",
+        help="policy profile schema (default: spec/admission/schemas/policy-profile.schema.json beside the package)",
     )
     root_policy.add_argument("--json", action="store_true")
 

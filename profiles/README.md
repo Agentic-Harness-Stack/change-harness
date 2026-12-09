@@ -12,7 +12,7 @@ do not classify file paths.
 | `doc-harness.r1.example.json` | R1 tests-only adopter profile; R2/R3 keep the full phase set. |
 | `doc-harness.example.json` / `zeren.example.json` | Copyable adopter examples. |
 
-The contract is `spec/v0.1/verification-profile.schema.json`. Path risk is
+The contract is `spec/admission/schemas/verification-profile.schema.json`. Path risk is
 configured separately in `policies/`.
 
 `external_tests` is an optional list of test modules or case ids that need an

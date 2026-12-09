@@ -1,4 +1,4 @@
-"""Registry and schema coverage tests for ``spec/v0.1``.
+"""Registry and schema coverage tests for ``spec/admission/schemas``.
 
 The registry is the human-readable table in ``spec/README.md``. These tests keep
 it honest without adding a JSON Schema validation dependency.
@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SPEC_DIR = REPO_ROOT / "spec" / "v0.1"
+SPEC_DIR = REPO_ROOT / "spec" / "admission" / "schemas"
 REGISTRY_PATH = REPO_ROOT / "spec" / "README.md"
 
 EXPECTED_COLUMNS = (
@@ -28,7 +28,9 @@ EXPECTED_COLUMNS = (
 )
 ALLOWED_STATUSES = frozenset({"implemented", "input contract", "planned"})
 SEPARATOR = re.compile(r"^:?-{3,}:?$")
-SCHEMA_REFERENCE = re.compile(r"`(spec/v0\.1/[A-Za-z0-9._-]+\.schema\.json)`")
+SCHEMA_REFERENCE = re.compile(
+    r"`(spec/admission/schemas/[A-Za-z0-9._-]+\.schema\.json)`"
+)
 SCHEMA_GLOB = "*.schema.json"
 
 
@@ -85,7 +87,7 @@ def registered_paths(rows: list[list[str]]) -> list[str]:
         match = SCHEMA_REFERENCE.fullmatch(row[0])
         if match is None:
             raise AssertionError(
-                "first column must be one backticked spec/v0.1 schema path, "
+                "first column must be one backticked spec/admission/schemas schema path, "
                 f"got {row[0]!r}"
             )
         paths.append(match.group(1))
@@ -144,7 +146,7 @@ class SpecRegistryTests(unittest.TestCase):
         self.assertEqual(
             sorted(registered),
             actual,
-            "registry entries and spec/v0.1 schema files differ",
+            "registry entries and spec/admission/schemas schema files differ",
         )
 
     def test_no_registry_entry_points_to_a_missing_schema(self) -> None:

@@ -1,8 +1,8 @@
 {
-  "fixture": "gh-aw/reviewer/negative/extra-field",
+  "fixture": "gh-aw/reviewer/negative/subject-mismatch",
   "source": {
     "type": "schema-and-static-workflow-source",
-    "schema": "spec/gh-aw-reviewer-output.schema.json",
+    "schema": "spec/runtime/schemas/gh-aw-reviewer-output.schema.json",
     "schema_id": "https://change-harness.dev/spec/gh-aw-reviewer-output/v1",
     "schema_version": "change-harness/gh-aw-reviewer-output/v1",
     "schema_sha256": "sha256:213cf417e24fd06be517926eb171842f9cce04044a2c79bf94266dd0cd4dbc09",
@@ -14,9 +14,9 @@
   "capture_tool": "manual offline fixture authoring; no live gh-aw capture",
   "license": "Apache-2.0",
   "inputs": {
-    "input.json": "sha256:a275da8cf0003484ba9a2d03da9ef3a158cf23d4964b1b25c86075cad29fd1e5"
+    "input.json": "sha256:e742cd21fcbdea455557b479e26ab60a0c7253d3e6359ffa03aa1d6e3d8c0870"
   },
-  "expected": {"result": "rejected", "reason_code": "additional_property"},
+  "expected": {"result": "rejected", "reason_code": "subject_claim_mismatch"},
   "sanitized": true,
-  "note": "Sanitized; no credential material. The extra verdict field is synthetic and untrusted."
+  "note": "Sanitized; no credential material. Synthetic base/head/tree SHAs; the claimed head differs from the derived head."
 }

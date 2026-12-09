@@ -12,7 +12,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "check_trust_policy.py"
-FIXTURE_DIRS = ("root", "spec/v0.1")
+FIXTURE_DIRS = ("root", "spec/admission/schemas")
 VERIFIER = "src/change_harness/verify.py"
 SELF_HOSTED_MARKER = "root/self-hosted.json"
 

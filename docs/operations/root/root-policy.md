@@ -54,7 +54,7 @@ behalf. Three properties matter:
    is inferred from file contents, git history, or a network call, so the same
    tree always yields the same draft.
 2. **The draft is validated before it is shown.** It is checked against
-   `spec/v0.1/policy-profile.schema.json` and then actually loaded through
+   `spec/admission/schemas/policy-profile.schema.json` and then actually loaded through
    `load_policy()`. Either failure aborts with the offending field named and
    **nothing on disk**. A draft that cannot be loaded is not written at all,
    rather than written and explained.
@@ -71,7 +71,7 @@ The flags, and the defaults that matter:
 | `--profile NAME` | the repository directory name | the profile name recorded in the policy |
 | `--default-risk {R0,R1,R2,R3,C0}` | `R1` | the class of a path no rule matches |
 | `--force` | off | replace an existing policy file (refused by default) |
-| `--schema PATH` | the shipped `spec/v0.1/policy-profile.schema.json` | validate against a different schema |
+| `--schema PATH` | the shipped `spec/admission/schemas/policy-profile.schema.json` | validate against a different schema |
 | `--json` | off | print the draft and the paths as JSON |
 
 ### Why `default_risk` is `R1`

@@ -2,7 +2,7 @@
 
 The receipt is the only artefact that answers, months later, "was this exact change
 allowed to land, by which authority, on which tree, and can we check it now". The
-schema in ``spec/v0.1/receipt.schema.json`` describes the shape; this module checks
+schema in ``spec/admission/schemas/receipt.schema.json`` describes the shape; this module checks
 it. It is deliberately a verifier first: a verifier can be used against data that
 already exists, and it is the half an auditor actually needs. Issuing a receipt
 requires a real merge, which is a separate step.

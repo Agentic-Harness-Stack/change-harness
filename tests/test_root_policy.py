@@ -27,7 +27,7 @@ from change_harness import cli  # noqa: E402
 from change_harness import root_policy  # noqa: E402
 from change_harness.policy import classify, load_policy  # noqa: E402
 
-SCHEMA_PATH = REPO_ROOT / "spec" / "v0.1" / "policy-profile.schema.json"
+SCHEMA_PATH = REPO_ROOT / "spec" / "admission" / "schemas" / "policy-profile.schema.json"
 
 
 def make_repo(tmp: Path) -> Path:
@@ -194,7 +194,7 @@ class DraftPolicyTests(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            checkout = root / "spec" / "v0.1" / root_policy.POLICY_SCHEMA_FILE
+            checkout = root / "spec" / "admission" / "schemas" / root_policy.POLICY_SCHEMA_FILE
             checkout.parent.mkdir(parents=True)
             checkout.write_text("{}\n", encoding="utf-8")
             original = root_policy.__file__
@@ -246,7 +246,7 @@ class DraftPolicyTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             prefix = Path(tmp)
-            installed = prefix / "share" / "change-harness" / "spec" / "v0.1" / root_policy.POLICY_SCHEMA_FILE
+            installed = prefix / "share" / "change-harness" / "spec" / "admission" / "schemas" / root_policy.POLICY_SCHEMA_FILE
             installed.parent.mkdir(parents=True)
             installed.write_text("{}\n", encoding="utf-8")
             empty = prefix / "checkout" / "src" / "change_harness"

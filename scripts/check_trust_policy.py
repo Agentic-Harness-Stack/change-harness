@@ -781,12 +781,12 @@ def main() -> int:
     )
 
     schema_pins = {
-        "change-contract": repo / "spec/v0.1/change-contract.schema.json",
-        "evidence-bundle": repo / "spec/v0.1/evidence-bundle.schema.json",
-        "merge-permit": repo / "spec/v0.1/merge-permit.schema.json",
-        "policy-decision": repo / "spec/v0.1/policy-decision.schema.json",
-        "receipt": repo / "spec/v0.1/receipt.schema.json",
-        "root-approval": repo / "spec/v0.1/root-approval.schema.json",
+        "change-contract": repo / "spec/admission/schemas/change-contract.schema.json",
+        "evidence-bundle": repo / "spec/admission/schemas/evidence-bundle.schema.json",
+        "merge-permit": repo / "spec/admission/schemas/merge-permit.schema.json",
+        "policy-decision": repo / "spec/admission/schemas/policy-decision.schema.json",
+        "receipt": repo / "spec/admission/schemas/receipt.schema.json",
+        "root-approval": repo / "spec/admission/schemas/root-approval.schema.json",
     }
     checks = {
         "evidence-policy": evidence_digest == policy["evidence"]["digest"],

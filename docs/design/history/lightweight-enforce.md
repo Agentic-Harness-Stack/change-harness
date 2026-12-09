@@ -36,7 +36,7 @@ change-harness 要解决的本质问题始终没变：让写码者（且写码�
 - `change-harness-pr.yml`（reusable）已实现双 checkout：消费者树 + change-harness 到 `.change-harness/`，ref 用 `github.job_workflow_sha`，并以 `PYTHONPATH=.change-harness/src python3 .change-harness/scripts/...` 运行 gate 逻辑。机制远程加载的技术路径已被验证。
 - `change-harness-verdict.yml`（reusable）在 `mode == enforce` 时显式 `exit 1`（「Refuse the enforce preview」），shadow 用仓库 `GITHUB_TOKEN` 发布 advisory check。
 - 真正能自动合并的 `verdict.yml` 不是 reusable（`on workflow_run`），且硬依赖仓库根的 `scripts/`、`src/`、`gate/`、`root/gates.lock`、`policies/`。
-- `check_trust_policy.py` 要求 `GATE_SCRIPT_FILES`（70+ 项）、`GATE_WORKFLOW_FILES`、`spec/v0.1/*`、`src/change_harness/verify.py` 全部存在，消费者树天然不满足，无法在轻量路径运行。
+- `check_trust_policy.py` 要求 `GATE_SCRIPT_FILES`（70+ 项）、`GATE_WORKFLOW_FILES`、`spec/admission/schemas/*`、`src/change_harness/verify.py` 全部存在，消费者树天然不满足，无法在轻量路径运行。
 - 运行时真正从 `root/gates.lock` 读取的字段只有：`epoch`、`evidence_public_key_digest`、`permit_public_key_digest`，以及文件自身的 digest（`permit_issue.py` 的 `gate_digest`）。其余 pin 字段在 enforce 运行时不被读取。
 
 差距：轻量路径只建到 shadow（advisory）。能产生可合并 required verdict、并以独立 App 身份执行合并的 reusable 工作流尚不存在；配套的 root 签名轻量权威文档与轻量信任校验也不存在。

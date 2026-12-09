@@ -488,7 +488,7 @@ class RealCheckoutTests(unittest.TestCase):
                 "src/change_harness/cli.py",
                 "policies/change-harness.policy.json",
                 "profiles/change-harness.json",
-                "spec/v0.1/verification-profile.schema.json",
+                "spec/admission/schemas/verification-profile.schema.json",
                 "gate/github/check_run.mjs",
                 "root/authority.example.yaml",
                 "pyproject.toml",

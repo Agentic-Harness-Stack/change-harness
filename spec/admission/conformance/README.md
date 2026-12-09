@@ -56,10 +56,10 @@ must never be the only evidence for a conformance claim.
 ## Planned fixture layout
 
 The following layout is the target. A minimal corpus is committed at
-`spec/conformance/fixtures/README.md`; OPA and provider transcripts remain absent.
+`spec/admission/conformance/fixtures/README.md`; OPA and provider transcripts remain absent.
 
 ```text
-spec/conformance/
+spec/admission/conformance/
   README.md
   fixtures/
     dsse/<case>/input.json

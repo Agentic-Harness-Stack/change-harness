@@ -65,7 +65,7 @@ KEY_ID = "root-2026-01"
 #: The permit in ``helpers.make_permit`` expires at 2026-11-22T00:12:00Z; the
 #: approval window in ``helpers.make_c0_case`` sits inside it.
 NOW = datetime(2026, 11, 22, 0, 5, tzinfo=UTC)
-SCHEMA_PATH = REPO_ROOT / "spec/v0.1/root-approval.schema.json"
+SCHEMA_PATH = REPO_ROOT / "spec/admission/schemas/root-approval.schema.json"
 POLICY_PATH = REPO_ROOT / "policies/change-harness.policy.json"
 
 

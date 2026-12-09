@@ -132,7 +132,7 @@ python3 tools/opa_shadow.py --opa <opa>                          # 50/50
 opa test policies/parity                                        # 9/9
 python3 tools/opa_bundle.py build ... + opa_shadow --bundle ...  # 50/50 bundle parity
 regal lint policies/parity                                      # 0
-conftest test spec/conformance/conftest/{c0,r0}.json ...        # C0 deny, R0 allow
+conftest test spec/admission/conformance/policy/conftest/{c0,r0}.json ...        # C0 deny, R0 allow
 python3 tools/supply_chain_audit.py ...                         # 0 blocking CVE/license
 python3 -m unittest discover -s tests                           # clean commit: 3434 OK; pre-commit tree: 3487 OK
 ```
