@@ -58,7 +58,13 @@ def _live_trust_bindings(args: argparse.Namespace) -> tuple[dict | None, list[st
         if args.lightweight_policy is not None:
             return load_live_bindings_lightweight(args.lightweight_policy), []
         return load_live_bindings(args.gates, args.revocations), []
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, TypeError, AttributeError) as exc:
+        # A malformed lightweight policy fails closed in more ways than a
+        # missing file: `load_live_bindings_lightweight` raises TypeError for a
+        # non-int epoch and AttributeError when the JSON top level is not an
+        # object (`policy.get(...)`). Both are trust-anchor failures, so the
+        # report must carry them as a verification error rather than let the
+        # traceback escape before any report is written.
         return None, [f"live trust anchors unavailable: {exc}"]
 
 
@@ -1376,7 +1382,11 @@ def _root_approval_inputs(
                 args.lightweight_policy.read_text(encoding="utf-8-sig")
             )
             vote_epoch = policy_object.get("epoch")
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError, AttributeError):
+            # A malformed policy (non-object top level, or a value type that
+            # makes `.get` fail) must degrade to "no epoch" here, not crash
+            # the whole command. `_live_trust_bindings` already reports the
+            # binding failure; this only decides the root-approval epoch hint.
             vote_epoch = None
     else:
         vote_epoch = _gates_lock_value(args.gates, "epoch")
