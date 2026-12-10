@@ -1089,6 +1089,7 @@ def _activation_plan(
         "reviewers": entries,
         "grant": _fake_grant(),
         "root_principal": ROOT_PRINCIPAL,
+        "base_ref_check": "base-ref / base-ref",
         "apps": {
             "adjudicator": {
                 "app_id": ADJUDICATOR_APP_ID,
@@ -1149,7 +1150,10 @@ def _activation_stage(
         "verdict_required": isinstance(required_checks, list)
         and activation_module.VERDICT_CHECK in required_checks,
         "base_ref_required": isinstance(required_checks, list)
-        and activation_module.BASE_REF_CHECK in required_checks,
+        and activation_module._observed_base_ref_check(required_checks)
+        is not None,
+        "root_approval_required": isinstance(required_checks, list)
+        and activation_module.ROOT_APPROVAL_CHECK in required_checks,
         "quality_matrix": isinstance(required_checks, list)
         and all(name in required_checks for name in activation_module.QUALITY_CHECKS),
         "preview_mode": preview.get("mode") == "preview",
