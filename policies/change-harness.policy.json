@@ -96,6 +96,7 @@
     "src/change_harness/pin.py",
     "src/change_harness/pin_lines.py",
     "src/change_harness/policy/__init__.py",
+    "src/change_harness/policy/calibration.py",
     "src/change_harness/policy/identity.py",
     "src/change_harness/policy/policy.py",
     "src/change_harness/policy/roles.py",
