@@ -50,10 +50,7 @@ SERVICE_TESTS = REPO_ROOT / "services" / "control-plane" / "tests"
 SERVICE_MANIFEST = SERVICE_TESTS / "discovery-manifest.json"
 # These protect the core distribution or the one-image build, so they stay in
 # the root R1 tree. Every other test_control_plane_* file is a service test.
-ROOT_SERVICE_FILES = {
-    "test_control_plane_hosts.py",
-    "test_control_plane_import_boundary.py",
-}
+ROOT_SERVICE_FILES: set[str] = set()
 
 
 def _module_name(relative: str) -> str:
@@ -202,8 +199,8 @@ class ServiceTestPlacementTests(unittest.TestCase):
         self.assertEqual(
             remaining,
             ROOT_SERVICE_FILES,
-            "service tests belong under services/control-plane/tests; only the "
-            "packaging, import-boundary, and core host-adapter guards stay flat",
+            "service tests belong under services/control-plane/tests; the "
+            "packaging, import-boundary and host guards are now tiered",
         )
         self.assertTrue((SERVICE_TESTS / "__init__.py").is_file())
         self.assertTrue((SERVICE_TESTS / "service_support.py").is_file())

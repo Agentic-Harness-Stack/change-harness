@@ -8,6 +8,11 @@
 > R0-only-preview. R1-R3 are not enabled. #672 was closed without applying the
 > control: the ruleset still requires only test/test-311/ledger-integrity with
 > an `always` bypass and no verdict/root check; the gate is unmet.
+>
+> Product capability and consumer policy are separate. The product target
+> supports R3; a consumer may truthfully have no effective R3 path. PPTForge
+> Phase B may deploy at R2 with the Phase B kit, without claiming R3 and
+> without lifting the release freeze.
 
 Last updated 2026-12-10 against `origin/main` `2d54dc3`; test counts are reported by CI, not frozen here. See the release-channel note for what is current v0.1 versus target preview.
 
@@ -15,6 +20,13 @@ Last updated 2026-12-10 against `origin/main` `2d54dc3`; test counts are reporte
 
 - **Current authority remains ADR 0040**; ADR 0041-0044 are the target and are
   not live.
+- **Product R3 vs consumer policy:** the product supports R3; PPTForge Phase B
+  may deploy at an R2 ceiling with no effective R3 path. That is consumer
+  policy, not an R3 claim, and it does not lift the release freeze.
+- **Release exception:** the `v0.1.0.dev0` prerelease/tag was published on
+  2026-12-10T10:05:51Z before the freeze was recorded. It is experimental only;
+  no R3/production claim and no PyPI publication. Future releases remain frozen
+  until PPTForge has a real R3 change live plus the canary/rollback evidence.
 - **Implemented target preview**: single-tenant SQLite store, GitHub Remote UI
   OAuth/session wiring, control-plane wheel/image/compose/systemd/Helm, signer
   package plus container/compose/systemd assets, release dry run, Windows/Linux

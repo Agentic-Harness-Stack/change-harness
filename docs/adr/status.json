@@ -28,7 +28,11 @@
       "title": "Target layout and C0 migration",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Amended by ADR 0040: current flat tree authoritative; no moves; target sketch."
+      "note": "Amended by ADR 0040: current flat tree authoritative; no moves; target sketch.",
+      "scope": "target",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0002-agent-native-authority.md",
@@ -36,7 +40,11 @@
       "title": "Agent-native authority for R0-R3",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Accepted as target; current containment is R0-only (ADR 0040)."
+      "note": "Accepted as target; current containment is R0-only (ADR 0040).",
+      "scope": "target",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0003-reuse-proven-primitives.md",
@@ -65,18 +73,19 @@
       "title": "Human-minimal operating policy",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Accepted target policy; current containment R0-only; amended by ADR 0009/0040.",
+      "note": "Accepted target policy; current containment R0-only; amended by ADR 0040. ADR 0009 (Proposed) proposes author/fixer-agnostic admission and reviewer-only independence; base contract partially implemented, root/C0 acceptance pending.",
       "amended_by": [
-        "0009"
-      ]
+        "0040"
+      ],
+      "scope": "target"
     },
     {
       "file": "0006-local-agent-trust-boundary.md",
       "id": "0006",
       "title": "Local agent trust boundary",
       "status": "Accepted",
-      "implementation": "shipped",
-      "note": "Local agent and operator share a user; a file path is not a secret boundary."
+      "implementation": "partial",
+      "note": "Policy boundary accepted; implementation partial. The reference local agent shares the operator user and can read local key material. D-13 (custody outside the agent account) remains P0 open; bootstrap/root scripts still read/decrypt from the agent-writable checkout; the reference repo has no active root; R1 is blocked until environment migration, hidden tests, and real agent attestations exist."
     },
     {
       "file": "0007-root-is-per-deployment.md",
@@ -87,7 +96,8 @@
       "note": "Amended by ADR 0040: reference repo has no active root; consumer deployments own root; ADR 0035 rejected as written.",
       "amended_by": [
         "0041",
-        "0044"
+        "0044",
+        "0040"
       ],
       "scope": "current"
     },
@@ -116,7 +126,10 @@
       "title": "Managed Root Custody and Reviewer Connectors",
       "status": "Withdrawn",
       "implementation": "none",
-      "note": "Withdrawn by ADR 0040: managed root/keychain is not a v0.1 product."
+      "note": "Withdrawn by ADR 0040: managed root/keychain is not a v0.1 product.",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0011-third-party-integrations.md",
@@ -144,7 +157,10 @@
       "status": "Accepted",
       "implementation": "shipped",
       "note": "Implemented by #378; accepted but unexercised in the reference repo (ADR 0037/0040).",
-      "implemented_by": "#378"
+      "implemented_by": "#378",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0014-consumer-risk-policy-ownership.md",
@@ -163,7 +179,10 @@
       "title": "Structural skips are classified out of the zero-skip rule, and the classification is data a PR cannot edit",
       "status": "Rejected",
       "implementation": "none",
-      "note": "Rejected by ADR 0040; premise false; ADR 0018 adopted the partition invariant."
+      "note": "Rejected by ADR 0040; premise false; ADR 0018 adopted the partition invariant.",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0018-authorized-test-removals.md",
@@ -171,7 +190,10 @@
       "title": "A test removal is a C0 decision with evidence, not a silent gate failure",
       "status": "Deferred",
       "implementation": "none",
-      "note": "Deferred by ADR 0040; no authorized_removed_ids implementation."
+      "note": "Deferred by ADR 0040; no authorized_removed_ids implementation.",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0019-new-module-gate-registration.md",
@@ -179,7 +201,14 @@
       "title": "Registering a new `src/change_harness/*.py` module in the gate lists",
       "status": "Superseded",
       "implementation": "none",
-      "note": "Superseded by ADR 0036/0040; the static allowlist is authoritative."
+      "note": "Superseded by ADR 0036/0040; the static allowlist is authoritative.",
+      "amended_by": [
+        "0040"
+      ],
+      "superseded_by": [
+        "0036",
+        "0040"
+      ]
     },
     {
       "file": "0020-receipt-trust-model.md",
@@ -187,7 +216,10 @@
       "title": "A receipt names the signature it relies on, and never carries one",
       "status": "Accepted",
       "implementation": "shipped",
-      "note": "Accepted by ADR 0040; shipped receipt schema/code."
+      "note": "Accepted by ADR 0040; shipped receipt schema/code.",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0022-do-not-gate-the-ruler.md",
@@ -195,7 +227,10 @@
       "title": "CI on main is required; infrastructure must not masquerade as a verdict",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Accepted; settings change not applied; #672 was closed without applying the control (ADR 0040)."
+      "note": "Accepted; settings change not applied; #672 was closed without applying the control (ADR 0040).",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0023-live-root-placeholder-scope.md",
@@ -211,7 +246,10 @@
       "title": "A phase the gate cannot run must be declared externally satisfied; the verdict never executes it",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "ADR 0040: 0024-rev-1 is its amendment; D8.3/D8.4 open."
+      "note": "ADR 0040: 0024-rev-1 is its amendment; D8.3/D8.4 open.",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0024-rev-1-static-supply.md",
@@ -229,7 +267,10 @@
       "status": "Accepted",
       "implementation": "shipped",
       "note": "Accepted by ADR 0040; shipped #558.",
-      "implemented_by": "#558"
+      "implemented_by": "#558",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0028-root-recovery.md",
@@ -238,7 +279,11 @@
       "status": "Deferred",
       "implementation": "shipped",
       "note": "Deferred/experimental by ADR 0040; code is not a v0.1 authority claim; quarantine/delete pending.",
-      "implemented_by": "#599"
+      "implemented_by": "#599",
+      "amended_by": [
+        "0040",
+        "0033"
+      ]
     },
     {
       "file": "0029-genesis-for-a-deployment-that-never-had-a-root.md",
@@ -247,7 +292,11 @@
       "status": "Deferred",
       "implementation": "shipped",
       "note": "Deferred/experimental by ADR 0040; code is not a v0.1 authority claim; quarantine/delete pending.",
-      "implemented_by": "#622"
+      "implemented_by": "#622",
+      "amended_by": [
+        "0040",
+        "0033"
+      ]
     },
     {
       "file": "0030-reuse-ref-is-a-floor.md",
@@ -259,6 +308,9 @@
       "implemented_by": "#628",
       "amends": [
         "0014"
+      ],
+      "amended_by": [
+        "0040"
       ]
     },
     {
@@ -269,7 +321,8 @@
       "implementation": "none",
       "note": "Deferred by ADR 0040; amended by ADR 0033; rescue chain not accepted.",
       "amended_by": [
-        "0033"
+        "0033",
+        "0040"
       ]
     },
     {
@@ -279,7 +332,10 @@
       "status": "Deferred",
       "implementation": "partial",
       "note": "Consumer-root layout, not repo layout; deferred by ADR 0040; partial #638.",
-      "implemented_by": "#638"
+      "implemented_by": "#638",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0033-establishment-only-from-an-external-establishment-record.md",
@@ -293,6 +349,10 @@
         "0031",
         "0028",
         "0029"
+      ],
+      "amended_by": [
+        "0040",
+        "0034"
       ]
     },
     {
@@ -305,6 +365,9 @@
       "implemented_by": "#643",
       "amends": [
         "0033"
+      ],
+      "amended_by": [
+        "0040"
       ]
     },
     {
@@ -313,7 +376,10 @@
       "title": "This repository carries no consumer's name",
       "status": "Rejected",
       "implementation": "none",
-      "note": "Rejected as written by ADR 0040; root/apps.yaml and establishments/ name Zeren/doc-harness."
+      "note": "Rejected as written by ADR 0040; root/apps.yaml and establishments/ name Zeren/doc-harness.",
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0036-minimal-c0-trust-base.md",
@@ -338,7 +404,8 @@
       "note": "Accepted time-boxed exception per ADR 0040; #672 was closed without applying the ruleset control.",
       "scope": "transitional",
       "amended_by": [
-        "0042"
+        "0042",
+        "0040"
       ]
     },
     {
@@ -350,7 +417,8 @@
       "note": "Owner direction ADR 0040: experimental service boundary; 18 files with auth/tenant/credentials; not shipped, not a gate dependency; quarantine or delete pending. Amended by ADR 0041/0043 for the final-state hosted service package/runtime target in this same repository (one version/release/SBOM/manifest/chart).",
       "amended_by": [
         "0041",
-        "0043"
+        "0043",
+        "0042"
       ],
       "scope": "current"
     },
@@ -406,7 +474,7 @@
       "title": "Final-state hosted control plane, Managed App, Remote UI, and private GitLab",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Owner direction for the final-state target; amends ADR 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service is a separate package/runtime target in this repository (one version/release/SBOM/manifest/chart) with security review; open-source base includes core+service, enterprise is a license overlay in the same build.",
+      "note": "Owner direction for the final-state target; amends ADR 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service is a separate package/runtime target in this repository (one version/release/SBOM/manifest/chart) with security review; open-source base includes core+service, enterprise is a license overlay in the same build. The 2026-12-10 owner clarification keeps R3 as a product capability while allowing a consumer with no R3 path to deploy at R2.",
       "amends": [
         "0007",
         "0038",
@@ -425,7 +493,7 @@
       "title": "Final-state authority, target/current reconciliation, and rollout",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Target authority: final-state target vs current v0.1; service package/runtime target stays in this repository (one version/release/SBOM/manifest/chart); offline root; first live PPTForge R3 under final policy; R0/R1/R2 later canaries; owner accepts R3-first risk; root/pin gates.",
+      "note": "Target authority: final-state target vs current v0.1; service package/runtime target stays in this repository (one version/release/SBOM/manifest/chart); offline root; product supports R3; 2026-12-10 owner clarification allows a consumer with no R3 path to deploy at R2 (PPTForge Phase B), without claiming R3 and without lifting the release freeze; a real PPTForge R3 change live remains the release condition; root/pin gates.",
       "scope": "target",
       "amends": [
         "0041",

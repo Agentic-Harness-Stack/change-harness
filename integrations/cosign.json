@@ -10,7 +10,7 @@
   "authority": "none",
   "adapter": "src/change_harness/signature.py",
   "tool": null,
-  "conformance": "tests/test_signature_characterization.py",
+  "conformance": "tests/unit/evidence/test_signature_characterization.py",
   "examples": null,
   "docs": [
     "docs/design/history/a1-evidence.md",

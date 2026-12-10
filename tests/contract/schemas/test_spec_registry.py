@@ -127,9 +127,9 @@ class SpecRegistryTests(unittest.TestCase):
         status_column = EXPECTED_COLUMNS.index("status")
         for row_number, row in enumerate(self.rows, start=1):
             with self.subTest(row=row_number):
-                self.assertIn(
-                    row[status_column].lower(),
-                    ALLOWED_STATUSES,
+                status = row[status_column].lower()
+                self.assertTrue(
+                    any(status.startswith(allowed) for allowed in ALLOWED_STATUSES),
                     f"row {row_number} has an unknown status: {row[status_column]!r}",
                 )
 

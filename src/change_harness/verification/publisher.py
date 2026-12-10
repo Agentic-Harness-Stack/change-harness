@@ -66,6 +66,9 @@ from .verify import canonical_bytes, digest
 
 PUBLISHER_SCHEMA = "change-harness/publisher-verification/v0.1"
 PERMIT_SCHEMA = "change-harness/merge-permit/v0.1"
+PERMIT_SCHEMAS = frozenset(
+    {"change-harness/merge-permit/v0.1", "change-harness/merge-permit/v0.2"}
+)
 EVIDENCE_SCHEMA = "change-harness/evidence-bundle/v0.1"
 GATE_SIGNATURE_SCHEMA = "change-harness/publisher-gate-signature/v0.1"
 TRUST_POLICY_SCHEMA = "change-harness/publisher-trust-policy/v0.1"
@@ -982,8 +985,14 @@ def _permit_structure_errors(permit: dict[str, Any]) -> list[str]:
     missing = sorted(name for name in _PERMIT_REQUIRED if name not in permit)
     if missing:
         errors.append("permit is missing required fields: " + ", ".join(missing))
-    if "schema" in permit and permit.get("schema") != PERMIT_SCHEMA:
+    if "schema" in permit and permit.get("schema") not in PERMIT_SCHEMAS:
         errors.append("permit schema is not supported")
+    if permit.get("schema") == "change-harness/merge-permit/v0.2":
+        candidate = permit.get("candidate_tree_sha")
+        if not isinstance(candidate, str) or not _is_sha(candidate):
+            errors.append("permit candidate_tree_sha is malformed")
+        elif candidate != permit.get("result_tree_sha"):
+            errors.append("permit result_tree_sha does not match candidate_tree_sha")
     if "phase" in permit and permit.get("phase") not in {"admission", "consumption"}:
         errors.append("permit phase is malformed")
     for name in ("permit_id", "change_id", "merge_group_ref", "consumption_slot"):
@@ -1004,7 +1013,13 @@ def _permit_structure_errors(permit: dict[str, Any]) -> list[str]:
     ):
         if name in permit and not _is_digest(permit.get(name)):
             errors.append(f"permit {name} is malformed")
-    for name in ("base_sha", "head_sha", "head_tree_sha", "result_tree_sha"):
+    for name in (
+        "base_sha",
+        "head_sha",
+        "head_tree_sha",
+        "result_tree_sha",
+        "candidate_tree_sha",
+    ):
         if name in permit and not _is_sha(permit.get(name)):
             errors.append(f"permit {name} is malformed")
     if "risk_class" in permit and permit.get("risk_class") not in _RISKS:

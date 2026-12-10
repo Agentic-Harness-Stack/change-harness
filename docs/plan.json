@@ -55,7 +55,7 @@
       "status": "done",
       "depends_on": ["A0", "V0"],
       "exit": ["structural-only maps to action_required", "no success without PASS and consumption", "dry-run verified"],
-      "evidence": ["src/change_harness/report.py", "gate/github/check_run.mjs", "tests/test_report.py", "PR #7"]
+      "evidence": ["src/change_harness/report.py", "gate/github/check_run.mjs", "tests/unit/reporting/test_report.py", "PR #7"]
     },
     {
       "id": "L1",
@@ -73,7 +73,7 @@
         "src/change_harness/report.py",
         "src/change_harness/cli/main.py",
         "tests/unit/admission/test_ledger.py",
-        "tests/test_report.py"
+        "tests/unit/reporting/test_report.py"
       ]
     },
     {

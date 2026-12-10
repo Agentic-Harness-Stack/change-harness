@@ -2,14 +2,19 @@
 """Dry-run PPTForge consumer-config activation planner.
 
 The planner sits on top of :mod:`scripts.ops.pptforge_kit`: it accepts the same kit
-plan (or a plan that wraps an already built kit) and derives the final-state
-consumer ``change-harness.yaml`` and ``profiles/r3.json`` candidates. It
-validates both documents with the existing
-:mod:`change_harness.consumer_config` and :mod:`change_harness.verification`
-loaders, requires the R3 enforce policy, the preserved
-``quality (3.11/3.12/3.13)`` matrix, a base-ref check,
-``change-harness/verdict``, an advisory-only ``render-preview``, and a base-ref
-verification provider with the hidden suite disabled.
+plan (or a plan that wraps an already built kit) and derives the consumer
+``change-harness.yaml`` and target verification-profile candidates. The target
+is derived from the plan's explicit ``target_risk`` or the config's
+``autonomy`` and must be ``R2`` or ``R3``. An R2 activation writes
+``profiles/r2.json`` and never activates an R3 profile path. It validates both
+documents with the existing :mod:`change_harness.consumer_config` and
+:mod:`change_harness.verification` loaders, requires the target enforce policy,
+the preserved ``quality (3.11/3.12/3.13)`` matrix, an explicit observed
+base-ref check name, ``change-harness/verdict``,
+``change-harness/root-approval``, an advisory-only ``render-preview``, and a
+base-ref verification provider with the hidden suite disabled. The bare
+``base-ref`` name and missing App IDs, observed base-ref names, or signed
+registry are refused rather than invented.
 
 Activation readiness is mandatory: the plan must carry an explicit root
 principal, a root-signed seat-registry candidate with a consistent signature
@@ -23,7 +28,8 @@ workflow, or policy is ever written.
 ``build_activation`` is pure data construction. ``preview_activation`` describes
 the exact candidate bytes and touches no filesystem path under the caller root.
 ``write_activation`` is opt-in (``confirm=True``) and writes only
-``change-harness.candidate.yaml`` and ``profiles/r3.candidate.json`` below the
+``change-harness.candidate.yaml`` and the target profile candidate
+(``profiles/r2.candidate.json`` or ``profiles/r3.candidate.json``) below the
 caller root. Live consumer files, ``root/`` documents, key material, workflows,
 and policies are never written. Existing non-empty candidates are refused
 unless ``force=True``. The write is atomic with rollback. No network access is
@@ -67,6 +73,12 @@ ROOT_PLAN_SCHEMA = "change-harness/pptforge-root-activation-plan/v0.1"
 READINESS_SCHEMA = "change-harness/pptforge-activation-readiness/v0.1"
 
 APP_ROLES = ("adjudicator", "merger")
+TARGETS = ("R2", "R3")
+DEFAULT_TARGET = "R3"
+PROFILE_FILES = {
+    "R2": "profiles/r2.json",
+    "R3": "profiles/r3.json",
+}
 _CHECKLIST_IDS = (
     "root",
     "reviewers",
@@ -77,7 +89,7 @@ _CHECKLIST_IDS = (
 )
 
 LIVE_CONFIG_FILE = "change-harness.yaml"
-LIVE_PROFILE_FILE = "profiles/r3.json"
+LIVE_PROFILE_FILE = PROFILE_FILES[DEFAULT_TARGET]
 CONFIG_FILE = "change-harness.candidate.yaml"
 PROFILE_FILE = "profiles/r3.candidate.json"
 
@@ -89,8 +101,14 @@ ACTIVATION_FILES: tuple[tuple[str, str], ...] = (
 QUALITY_CHECKS = ("quality (3.11)", "quality (3.12)", "quality (3.13)")
 BASE_REF_CHECK = "base-ref"
 VERDICT_CHECK = "change-harness/verdict"
+ROOT_APPROVAL_CHECK = "change-harness/root-approval"
 ADVISORY_CHECK = "render-preview"
-REQUIRED_CHECKS = (*QUALITY_CHECKS, BASE_REF_CHECK, VERDICT_CHECK)
+REQUIRED_CHECKS = (
+    *QUALITY_CHECKS,
+    BASE_REF_CHECK,
+    VERDICT_CHECK,
+    ROOT_APPROVAL_CHECK,
+)
 BASE_REF_WORKFLOW = ".github/workflows/base-ref.yml"
 DEFAULT_ROOT_PRINCIPAL = "human:root"
 
@@ -105,14 +123,15 @@ READINESS_CHECK_IDS = (
     "quality-matrix",
     "base-ref",
     "verdict",
-    "r3-first",
+    "root-approval",
+    "target-first",
     "c0-root-only",
     "auto-merge",
     "merge-queue",
     "break-glass",
 )
 
-EXTERNAL_ACTION_IDS = (
+_R3_EXTERNAL_ACTION_IDS = (
     "root-registry-signing",
     "root-verification",
     "reviewer-keys",
@@ -123,6 +142,15 @@ EXTERNAL_ACTION_IDS = (
     "break-glass",
     "first-live-r3",
 )
+
+
+def external_action_ids(target: str) -> tuple[str, ...]:
+    """Return the external action ids for an activation target."""
+
+    return (*_R3_EXTERNAL_ACTION_IDS[:-1], f"first-live-{target.lower()}")
+
+
+EXTERNAL_ACTION_IDS = external_action_ids(DEFAULT_TARGET)
 
 _EXTERNAL_ACTION_FIELDS = frozenset({"id", "action", "evidence"})
 _REGISTRY_BINDING_FIELDS = (
@@ -183,6 +211,7 @@ _PLAN_FIELDS = frozenset(
         "required_checks",
         "quality_versions",
         "base_ref_check",
+        "target_risk",
         "live_config_path",
         "live_profile_path",
         "root",
@@ -199,6 +228,7 @@ _ACTIVATION_FIELDS = frozenset(
     {
         "schema",
         "repo",
+        "target_risk",
         "status",
         "candidate_only",
         "live_writes",
@@ -231,12 +261,14 @@ _ACTIVATION_CHECK_FIELDS = frozenset(
     {
         "mode",
         "autonomy",
+        "target_first",
         "r3_first",
         "quality_matrix",
         "verification_provider",
         "hidden_suite",
         "render_preview",
         "verdict",
+        "root_approval",
     }
 )
 _ROOT_PLAN_FIELDS = frozenset({"principal", "actions"})
@@ -252,7 +284,7 @@ _APP_PLAN_FIELDS = frozenset(
     }
 )
 _AUTO_MERGE_FIELDS = frozenset(
-    {"enabled", "merge_method", "merger_app", "r3_first"}
+    {"enabled", "merge_method", "merger_app", "target_risk", "r3_first"}
 )
 _BREAK_GLASS_FIELDS = frozenset(
     {"owner", "app_bypass", "requires_record", "requires_rehearsal"}
@@ -393,6 +425,15 @@ _DEFAULT_PROFILE: dict[str, Any] = {
     "autonomy_ceiling": "R3",
 }
 
+
+def _default_profile(target: str) -> dict[str, Any]:
+    document = copy.deepcopy(_DEFAULT_PROFILE)
+    document["autonomy_ceiling"] = target
+    if target == "R2":
+        document["risks"].pop("R3", None)
+    return document
+
+
 _KIT_MODULE: Any | None = None
 
 
@@ -405,6 +446,64 @@ ActivationError = PPTForgeActivationError
 
 def _fail(message: str) -> NoReturn:
     raise PPTForgeActivationError(message)
+
+
+def _target_value(value: object, name: str) -> str:
+    if value not in TARGETS:
+        _fail(f"{name} must be R2 or R3")
+    return str(value)
+
+
+_R3_PATH = re.compile(r"(?:^|[/_.-])r3(?:$|[/_.-])", re.IGNORECASE)
+
+
+def _r3_path(value: str) -> bool:
+    return _R3_PATH.search(value.replace("\\", "/")) is not None
+
+
+def _kit_present(plan: Mapping[str, Any]) -> bool:
+    kit = _load_kit_module()
+    if plan.get("schema") == kit.KIT_SCHEMA or "kit" in plan:
+        return True
+    return plan.get("reviewers") is not None and plan.get("grant") is not None
+
+
+def _declared_target(
+    plan: Mapping[str, Any],
+    config: Mapping[str, Any] | None,
+    profile: Mapping[str, Any] | None,
+    kit_present: bool,
+) -> str:
+    sources: list[tuple[str, str]] = []
+    if plan.get("target_risk") is not None:
+        sources.append(
+            ("plan.target_risk", _target_value(plan["target_risk"], "plan.target_risk"))
+        )
+    if config is not None and config.get("autonomy") is not None:
+        sources.append(
+            ("config.autonomy", _target_value(config["autonomy"], "config.autonomy"))
+        )
+    if profile is not None and profile.get("autonomy_ceiling") is not None:
+        sources.append(
+            (
+                "profile.autonomy_ceiling",
+                _target_value(
+                    profile["autonomy_ceiling"], "profile.autonomy_ceiling"
+                ),
+            )
+        )
+    if kit_present:
+        sources.append(("kit authority", "R3"))
+    if not sources:
+        return DEFAULT_TARGET
+    first_name, first = sources[0]
+    for name, value in sources[1:]:
+        if value != first:
+            _fail(
+                "target risk sources conflict: "
+                f"{first_name}={first}, {name}={value}"
+            )
+    return first
 
 
 def _placeholder_text(value: object, name: str) -> str:
@@ -638,17 +737,18 @@ def _explicit_required_checks(plan: Mapping[str, Any]) -> list[str] | None:
     base_ref = plan.get("base_ref_check")
     if quality is None and base_ref is None:
         return None
+    if base_ref is None:
+        _fail(
+            "base_ref_check is required: use the exact observed base-ref check "
+            "name; the bare 'base-ref' name is a guess"
+        )
     if quality is None:
         versions = ["3.11", "3.12", "3.13"]
     else:
         versions = _text_list(quality, "plan.quality_versions")
     checks = [f"quality ({version})" for version in versions]
-    checks.append(
-        _single_check(base_ref, "plan.base_ref_check")
-        if base_ref is not None
-        else BASE_REF_CHECK
-    )
-    checks.append(VERDICT_CHECK)
+    checks.append(_single_check(base_ref, "plan.base_ref_check"))
+    checks.extend((VERDICT_CHECK, ROOT_APPROVAL_CHECK))
     return checks
 
 
@@ -686,6 +786,13 @@ def _base_ref_check(name: str) -> bool:
     return name == BASE_REF_CHECK or name.startswith(BASE_REF_CHECK + " ")
 
 
+def _observed_base_ref_check(checks: Sequence[str]) -> str | None:
+    for name in checks:
+        if _base_ref_check(name):
+            return name
+    return None
+
+
 def _render_preview_check(name: str) -> bool:
     return name == ADVISORY_CHECK or name.startswith(ADVISORY_CHECK + " ")
 
@@ -704,10 +811,18 @@ def _validate_required_checks(checks: object) -> list[str]:
     for name in names:
         if name.startswith("quality (") and name not in QUALITY_CHECKS:
             _fail(f"unexpected quality check: {name}")
-    if not any(_base_ref_check(name) for name in names):
-        _fail("required_checks must include the base-ref check")
+    base_ref = _observed_base_ref_check(names)
+    if base_ref is None:
+        _fail("required_checks must include the observed base-ref check")
+    if base_ref == BASE_REF_CHECK:
+        _fail(
+            "required_checks must use the observed base-ref check name, not the "
+            "bare 'base-ref' guess"
+        )
     if VERDICT_CHECK not in checked:
         _fail(f"required_checks must include {VERDICT_CHECK!r}")
+    if ROOT_APPROVAL_CHECK not in checked:
+        _fail(f"required_checks must include {ROOT_APPROVAL_CHECK!r}")
     for name in names:
         if _render_preview_check(name):
             _fail("render-preview must stay advisory, not required")
@@ -731,7 +846,7 @@ def _verification_document(value: object) -> dict[str, Any]:
 
 
 def _live_profile_path(
-    plan: Mapping[str, Any], config: object
+    plan: Mapping[str, Any], config: object, target: str
 ) -> str:
     explicit = plan.get("profile_path", plan.get("live_profile_path"))
     configured = config.get("profile") if isinstance(config, Mapping) else None
@@ -743,9 +858,11 @@ def _live_profile_path(
         configured = _relative_path(configured, "config profile")
     if explicit is not None and configured is not None and explicit != configured:
         _fail("profile_path and config profile conflict")
-    resolved = str(explicit or configured or LIVE_PROFILE_FILE)
+    resolved = str(explicit or configured or PROFILE_FILES[target])
     if resolved == consumer_config.DEFAULT_PROFILE:
         _fail("profile must name a concrete activation profile, not 'auto'")
+    if target == "R2" and _r3_path(resolved):
+        _fail(f"R2 activation must not target the R3 path {resolved!r}")
     return resolved
 
 
@@ -1287,6 +1404,7 @@ def _external_actions(
     apps: Mapping[str, Any],
     checks: Sequence[str],
     registry: Mapping[str, Any],
+    target: str,
 ) -> list[dict[str, str]]:
     reviewer_details = ", ".join(
         f"{reviewer['seat']}={reviewer['principal']} ({reviewer['key_id']})"
@@ -1358,8 +1476,9 @@ def _external_actions(
             ),
             "evidence": (
                 "The ruleset export or API response showing each required "
-                "check name, the verdict check bound to the adjudicator App, "
-                "and render-preview still advisory."
+                "check name, the verdict and root-approval checks bound to the "
+                "adjudicator App, no bypass actors, and render-preview still "
+                "advisory."
             ),
         },
         {
@@ -1367,11 +1486,11 @@ def _external_actions(
             "action": (
                 "Enable repository auto-merge and the merge queue; only the "
                 f"merger App {merger['app_id']} may merge, starting with the "
-                f"first live R3 pull request in {repo}."
+                f"first live {target} pull request in {repo}."
             ),
             "evidence": (
-                "Repository settings export, the first R3 merge-queue run, "
-                "and the ledger CONSUMED then MERGED sequence."
+                f"Repository settings export, the first {target} merge-queue "
+                "run, and the ledger CONSUMED then MERGED sequence."
             ),
         },
         {
@@ -1398,10 +1517,11 @@ def _external_actions(
             ),
         },
         {
-            "id": "first-live-r3",
+            "id": f"first-live-{target.lower()}",
             "action": (
-                f"Open the first live R3 pull request in {repo} and verify the "
-                "quality matrix, base-ref, verdict, auto-merge, and ledger."
+                f"Open the first live {target} pull request in {repo} and "
+                "verify the quality matrix, observed base-ref, verdict, "
+                "root-approval, auto-merge, and ledger."
             ),
             "evidence": (
                 "Workflow run ids and conclusions, check-run identities, the "
@@ -1421,6 +1541,7 @@ def _checklist_lines(actions: Sequence[Mapping[str, str]]) -> list[str]:
 
 def _readiness_document(
     repo: str,
+    target: str,
     root_principal: str,
     registry: Mapping[str, Any],
     reviewers: Sequence[Mapping[str, Any]],
@@ -1462,9 +1583,12 @@ def _readiness_document(
         "quality-matrix": (
             "the 3.11/3.12/3.13 quality matrix is preserved"
         ),
-        "base-ref": "a base-ref required check is present",
+        "base-ref": "the observed base-ref required check is present",
         "verdict": f"{VERDICT_CHECK} is required",
-        "r3-first": "R3 is the first live path and auto-merge is R3-first",
+        "root-approval": f"{ROOT_APPROVAL_CHECK} is required",
+        "target-first": (
+            f"{target} is the first live path and auto-merge is {target}-first"
+        ),
         "c0-root-only": "C0 requires the root principal and never auto-merges",
         "auto-merge": "repository auto-merge is enabled",
         "merge-queue": "the merge queue is enabled",
@@ -1473,6 +1597,7 @@ def _readiness_document(
     return {
         "schema": READINESS_SCHEMA,
         "repo": repo,
+        "target_risk": target,
         "status": "ready",
         "ready": True,
         "live_writes": False,
@@ -1498,9 +1623,11 @@ def _readiness_document(
         },
         "required_checks": list(checks),
         "quality_matrix": list(QUALITY_CHECKS),
-        "base_ref": BASE_REF_CHECK,
+        "base_ref": _observed_base_ref_check(checks),
         "verdict": VERDICT_CHECK,
-        "r3_first": True,
+        "root_approval": ROOT_APPROVAL_CHECK,
+        "target_first": True,
+        "r3_first": target == "R3",
         "auto_merge": {
             "enabled": True,
             "merge_queue": True,
@@ -1522,6 +1649,7 @@ def _readiness_document(
 
 def _activation_plan_document(
     repo: str,
+    target: str,
     root_principal: str,
     reviewers: Sequence[Mapping[str, Any]],
     apps: Mapping[str, Any],
@@ -1545,7 +1673,8 @@ def _activation_plan_document(
     app_entries: dict[str, Any] = {}
     capabilities = {
         "adjudicator": [
-            f"publish {VERDICT_CHECK} and no contents write",
+            f"publish {VERDICT_CHECK} and {ROOT_APPROVAL_CHECK} with no "
+            "contents write",
         ],
         "merger": [
             "merge only after a consumed permit and a passing verdict",
@@ -1592,8 +1721,9 @@ def _activation_plan_document(
             "id": "required-checks",
             "status": "pending",
             "detail": (
-                "require the quality matrix, the observed base-ref check, and "
-                f"{VERDICT_CHECK}; keep render-preview advisory"
+                "require the quality matrix, the observed base-ref check, "
+                f"{VERDICT_CHECK}, and {ROOT_APPROVAL_CHECK}; keep "
+                "render-preview advisory and add no bypass actor"
             ),
         },
         {
@@ -1601,7 +1731,8 @@ def _activation_plan_document(
             "status": "pending",
             "detail": (
                 "enable repository auto-merge and the merge queue; only the "
-                "merger identity merges, starting with the first live R3 PR"
+                f"merger identity merges, starting with the first live {target} "
+                "PR"
             ),
         },
         {
@@ -1632,7 +1763,8 @@ def _activation_plan_document(
             "enabled": True,
             "merge_method": merge_method,
             "merger_app": "merger",
-            "r3_first": True,
+            "target_risk": target,
+            "r3_first": target == "R3",
         },
         "break_glass": {
             "owner": "root",
@@ -1705,6 +1837,7 @@ def _config_document(
     repo: str,
     live_profile: str,
     explicit: Mapping[str, Any] | None,
+    target: str,
 ) -> dict[str, Any]:
     config: dict[str, Any] = (
         copy.deepcopy(dict(explicit)) if explicit is not None else {}
@@ -1713,7 +1846,7 @@ def _config_document(
     if "repo" not in config and "repository" not in config:
         config["repo"] = repo
     config.setdefault("mode", "enforce")
-    config.setdefault("autonomy", "R3")
+    config.setdefault("autonomy", target)
     config.setdefault("profile", live_profile)
     if "reviewers" not in config:
         reviewers = _default_reviewers(kit)
@@ -1722,7 +1855,13 @@ def _config_document(
         config["reviewers"] = reviewers
     explicit_checks = _explicit_required_checks(plan)
     if "required_checks" not in config:
-        config["required_checks"] = explicit_checks or list(REQUIRED_CHECKS)
+        if explicit_checks is None:
+            _fail(
+                "base_ref_check or required_checks is required: use the exact "
+                "observed base-ref check name; the bare 'base-ref' name is a "
+                "guess"
+            )
+        config["required_checks"] = explicit_checks
     elif explicit_checks is not None:
         configured = _check_list(config["required_checks"], "config.required_checks")
         if configured != explicit_checks:
@@ -1747,13 +1886,15 @@ def _config_document(
     return _canonical_config(config)
 
 
-def _profile_document(plan: Mapping[str, Any], repo: str) -> dict[str, Any]:
+def _profile_input_document(
+    plan: Mapping[str, Any],
+) -> dict[str, Any] | None:
     raw = plan.get("profile")
     if raw is None:
-        document = copy.deepcopy(_DEFAULT_PROFILE)
-    elif isinstance(raw, Mapping):
-        document = copy.deepcopy(dict(raw))
-    elif isinstance(raw, (str, Path)):
+        return None
+    if isinstance(raw, Mapping):
+        return copy.deepcopy(dict(raw))
+    if isinstance(raw, (str, Path)):
         try:
             text = Path(raw).read_text(encoding="utf-8-sig")
         except OSError as exc:
@@ -1768,13 +1909,21 @@ def _profile_document(plan: Mapping[str, Any], repo: str) -> dict[str, Any]:
             ) from exc
         if not isinstance(loaded, Mapping):
             _fail("profile must be an object")
-        document = copy.deepcopy(dict(loaded))
+        return copy.deepcopy(dict(loaded))
+    _fail("plan.profile must be an object or a local JSON path")
+
+
+def _profile_document(
+    raw: Mapping[str, Any] | None, repo: str, target: str
+) -> dict[str, Any]:
+    if raw is None:
+        document = _default_profile(target)
     else:
-        _fail("plan.profile must be an object or a local JSON path")
+        document = copy.deepcopy(dict(raw))
     document.setdefault("schema", verification.SCHEMA)
     if not document.get("project"):
         document["project"] = repo.split("/", 1)[1]
-    document.setdefault("autonomy_ceiling", "R3")
+    document.setdefault("autonomy_ceiling", target)
     return document
 
 
@@ -1782,6 +1931,7 @@ def _validate_config_document(
     config: object,
     live_profile: str,
     verification_document: Mapping[str, Any],
+    target: str,
 ) -> consumer_config.ConsumerConfig:
     if not isinstance(config, Mapping):
         _fail("activation config must be an object")
@@ -1800,8 +1950,8 @@ def _validate_config_document(
         raise PPTForgeActivationError(str(exc)) from exc
     if loaded.mode != "enforce":
         _fail("activation config must use mode: enforce")
-    if loaded.autonomy != "R3":
-        _fail("activation config must use autonomy: R3")
+    if loaded.autonomy != target:
+        _fail(f"activation config must use autonomy: {target}")
     if loaded.profile != live_profile:
         _fail(f"activation config profile must be {live_profile!r}")
     if len(loaded.reviewers) != 3:
@@ -1816,7 +1966,9 @@ def _validate_config_document(
 
 
 def _validate_profile_document(
-    profile: object, verification_document: Mapping[str, Any]
+    profile: object,
+    verification_document: Mapping[str, Any],
+    target: str,
 ) -> verification.VerificationProfile:
     if not isinstance(profile, Mapping):
         _fail("activation profile must be an object")
@@ -1836,21 +1988,26 @@ def _validate_profile_document(
     text = _profile_text(profile)
     try:
         with tempfile.TemporaryDirectory(prefix="pptforge-activate-") as name:
-            path = Path(name) / "r3.json"
+            path = Path(name) / f"{target.lower()}.json"
             path.write_text(text, encoding="utf-8")
             loaded = _call(verification.load_profile, path)
     except OSError as exc:
         raise PPTForgeActivationError(str(exc)) from exc
-    if loaded.autonomy_ceiling != "R3":
-        _fail("activation profile must declare autonomy_ceiling R3")
-    r3 = loaded.risks.get("R3")
-    if not r3:
-        _fail("activation profile must define the R3 risk map")
-    if "tests" not in r3:
-        _fail("activation profile R3 map must include the tests phase")
-    planned = _call(verification.plan, loaded, "merge", "R3")
+    if loaded.autonomy_ceiling != target:
+        _fail(f"activation profile must declare autonomy_ceiling {target}")
+    if target == "R2" and "R3" in loaded.risks:
+        _fail(
+            "R2 activation profile must not define an R3 risk path; "
+            "lower the profile ceiling and remove the R3 map"
+        )
+    target_risk = loaded.risks.get(target)
+    if not target_risk:
+        _fail(f"activation profile must define the {target} risk map")
+    if "tests" not in target_risk:
+        _fail(f"activation profile {target} map must include the tests phase")
+    planned = _call(verification.plan, loaded, "merge", target)
     if not planned.ok:
-        _fail("activation profile merge/R3 plan is not executable")
+        _fail(f"activation profile merge/{target} plan is not executable")
     _validate_verification_document(verification_document)
     if "tests" not in loaded.phases:
         _fail("activation profile must define the tests phase")
@@ -1874,7 +2031,6 @@ def build_activation(plan: object) -> dict[str, Any]:
     """Build and validate one deterministic PPTForge activation candidate."""
 
     document = _plan_document(plan)
-    kit = _kit_document(document)
     if document.get("config") is not None and document.get("config_path") is not None:
         _fail("plan must not set both config and config_path")
     raw_config = document.get("config", document.get("config_path"))
@@ -1883,6 +2039,12 @@ def build_activation(plan: object) -> dict[str, Any]:
         if raw_config is not None
         else None
     )
+    profile_input = _profile_input_document(document)
+    kit_present = _kit_present(document)
+    target = _declared_target(
+        document, config_input, profile_input, kit_present
+    )
+    kit = _kit_document(document)
     if kit is None and config_input is None:
         _fail(
             "plan must be a kit plan with reviewers and grant, a built kit, "
@@ -1895,13 +2057,13 @@ def build_activation(plan: object) -> dict[str, Any]:
     verification_document = _verification_document(
         kit["verification"] if kit is not None else document.get("verification")
     )
-    live_profile = _live_profile_path(document, config_input)
+    live_profile = _live_profile_path(document, config_input, target)
     config = _config_document(
-        document, kit, repo, live_profile, config_input
+        document, kit, repo, live_profile, config_input, target
     )
-    profile = _profile_document(document, repo)
-    _validate_config_document(config, live_profile, verification_document)
-    _validate_profile_document(profile, verification_document)
+    profile = _profile_document(profile_input, repo, target)
+    _validate_config_document(config, live_profile, verification_document, target)
+    _validate_profile_document(profile, verification_document, target)
     checks = _validate_required_checks(config["required_checks"])
     live_config = _relative_path(
         document.get("live_config_path", LIVE_CONFIG_FILE),
@@ -1926,9 +2088,11 @@ def build_activation(plan: object) -> dict[str, Any]:
         apps,
         checks,
         registry,
+        target,
     )
     readiness = _readiness_document(
         repo,
+        target,
         root_principal,
         registry,
         planners,
@@ -1938,12 +2102,14 @@ def build_activation(plan: object) -> dict[str, Any]:
             "root registry signature envelope is structurally consistent",
             "reviewer principals and public key ids are distinct",
             "adjudicator and merger identities are installed and distinct",
-            "required checks, R3-first, C0 root-only, and break-glass are set",
+            f"required checks, {target}-first, C0 root-only, and break-glass "
+            "are set",
         ],
         actions,
     )
     activation_plan = _activation_plan_document(
         repo,
+        target,
         root_principal,
         planners,
         apps,
@@ -1954,6 +2120,7 @@ def build_activation(plan: object) -> dict[str, Any]:
     activation: dict[str, Any] = {
         "schema": ACTIVATION_SCHEMA,
         "repo": repo,
+        "target_risk": target,
         "status": "unsigned-candidate",
         "candidate_only": True,
         "live_writes": False,
@@ -1975,13 +2142,15 @@ def build_activation(plan: object) -> dict[str, Any]:
         "activation_plan": activation_plan,
         "checks": {
             "mode": "enforce",
-            "autonomy": "R3",
-            "r3_first": True,
+            "autonomy": target,
+            "target_first": True,
+            "r3_first": target == "R3",
             "quality_matrix": list(QUALITY_CHECKS),
             "verification_provider": "base-ref",
             "hidden_suite": "disabled",
             "render_preview": "advisory",
             "verdict": VERDICT_CHECK,
+            "root_approval": ROOT_APPROVAL_CHECK,
         },
         "readiness": readiness,
         "checklist": _checklist_lines(actions),
@@ -2121,6 +2290,7 @@ def _validate_activation_plan_document(
     checks: Sequence[str],
     config: Mapping[str, Any],
     repo: str,
+    target: str,
 ) -> None:
     if not isinstance(value, Mapping):
         _fail("activation.activation_plan must be an object")
@@ -2266,8 +2436,15 @@ def _validate_activation_plan_document(
         _fail("activation_plan.auto_merge.merge_method must match the config")
     if auto_merge.get("merger_app") != "merger":
         _fail("activation_plan.auto_merge.merger_app must be 'merger'")
-    if auto_merge.get("r3_first") is not True:
-        _fail("activation_plan.auto_merge.r3_first must be true")
+    if auto_merge.get("target_risk") != target:
+        _fail(
+            f"activation_plan.auto_merge.target_risk must be {target}"
+        )
+    if auto_merge.get("r3_first") is not (target == "R3"):
+        _fail(
+            "activation_plan.auto_merge.r3_first must be "
+            f"{target == 'R3'}"
+        )
 
     break_glass = value["break_glass"]
     if not isinstance(break_glass, Mapping):
@@ -2321,22 +2498,27 @@ def _validate_activation_plan_document(
 
 
 def _validate_activation_checks(
-    value: object, checks: Sequence[str], config: Mapping[str, Any]
+    value: object,
+    checks: Sequence[str],
+    config: Mapping[str, Any],
+    target: str,
 ) -> None:
     if not isinstance(value, Mapping):
         _fail("activation.checks must be an object")
     if set(value) != _ACTIVATION_CHECK_FIELDS:
         _fail(
-            "activation.checks must carry mode, autonomy, r3_first, "
-            "quality_matrix, verification_provider, hidden_suite, "
-            "render_preview, and verdict"
+            "activation.checks must carry mode, autonomy, target_first, "
+            "r3_first, quality_matrix, verification_provider, hidden_suite, "
+            "render_preview, verdict, and root_approval"
         )
     if value.get("mode") != "enforce":
         _fail("activation.checks.mode must be enforce")
-    if value.get("autonomy") != "R3":
-        _fail("activation.checks.autonomy must be R3")
-    if value.get("r3_first") is not True:
-        _fail("activation.checks.r3_first must be true")
+    if value.get("autonomy") != target:
+        _fail(f"activation.checks.autonomy must be {target}")
+    if value.get("target_first") is not True:
+        _fail("activation.checks.target_first must be true")
+    if value.get("r3_first") is not (target == "R3"):
+        _fail(f"activation.checks.r3_first must be {target == 'R3'}")
     if list(value.get("quality_matrix", [])) != list(QUALITY_CHECKS):
         _fail("activation.checks must preserve the quality matrix")
     if value.get("verification_provider") != "base-ref":
@@ -2347,6 +2529,11 @@ def _validate_activation_checks(
         _fail("activation.checks.render_preview must stay advisory")
     if value.get("verdict") != VERDICT_CHECK:
         _fail("activation.checks.verdict must be change-harness/verdict")
+    if value.get("root_approval") != ROOT_APPROVAL_CHECK:
+        _fail(
+            "activation.checks.root_approval must be "
+            "change-harness/root-approval"
+        )
     merge_queue = config.get("merge_queue")
     if not isinstance(merge_queue, Mapping) or merge_queue.get("enabled") is not True:
         _fail("activation readiness requires the merge queue")
@@ -2357,11 +2544,14 @@ def _validate_readiness_document(
     value: object,
     activation: Mapping[str, Any],
     checks: Sequence[str],
+    target: str,
 ) -> None:
     if not isinstance(value, Mapping):
         _fail("activation.readiness must be an object")
     if value.get("schema") != READINESS_SCHEMA:
         _fail(f"activation.readiness schema must be {READINESS_SCHEMA}")
+    if value.get("target_risk") != target:
+        _fail(f"activation.readiness.target_risk must be {target}")
     if value.get("status") != "ready":
         _fail("activation.readiness status must be 'ready'")
     if value.get("ready") is not True:
@@ -2504,12 +2694,30 @@ def _validate_readiness_document(
         _fail("activation.readiness required checks must match the activation")
     if list(value.get("quality_matrix", [])) != list(QUALITY_CHECKS):
         _fail("activation.readiness must preserve the quality matrix")
-    if value.get("base_ref") != BASE_REF_CHECK:
-        _fail("activation.readiness.base_ref must be base-ref")
+    base_ref = value.get("base_ref")
+    if (
+        not isinstance(base_ref, str)
+        or base_ref not in checks
+        or not _base_ref_check(base_ref)
+        or base_ref == BASE_REF_CHECK
+    ):
+        _fail(
+            "activation.readiness.base_ref must name the observed base-ref "
+            "required check"
+        )
     if value.get("verdict") != VERDICT_CHECK:
         _fail("activation.readiness.verdict must be change-harness/verdict")
-    if value.get("r3_first") is not True:
-        _fail("activation.readiness must declare R3-first")
+    if value.get("root_approval") != ROOT_APPROVAL_CHECK:
+        _fail(
+            "activation.readiness.root_approval must be "
+            "change-harness/root-approval"
+        )
+    if value.get("target_first") is not True:
+        _fail("activation.readiness must declare target-first")
+    if value.get("r3_first") is not (target == "R3"):
+        _fail(
+            f"activation.readiness must declare r3_first {target == 'R3'}"
+        )
     auto_merge = value.get("auto_merge")
     if not isinstance(auto_merge, Mapping):
         _fail("activation.readiness.auto_merge must be an object")
@@ -2572,7 +2780,7 @@ def _validate_readiness_document(
                 f"activation.readiness.external_actions[{index}].{field}",
             )
         action_ids.append(str(entry["id"]))
-    if tuple(action_ids) != EXTERNAL_ACTION_IDS:
+    if tuple(action_ids) != external_action_ids(target):
         _fail(
             "activation.readiness must list the exact remaining external "
             "actions in order"
@@ -2611,6 +2819,7 @@ def validate_activation(activation: object) -> None:
         _fail("activation must be marked as containing no private keys")
     if activation.get("live_writes") is not False:
         _fail("activation must declare live_writes false")
+    target = _target_value(activation.get("target_risk"), "activation.target_risk")
     repo = _repo_text(activation["repo"], "activation.repo")
     config = activation["config"]
     profile = activation["profile"]
@@ -2631,13 +2840,17 @@ def validate_activation(activation: object) -> None:
         _fail("activation.candidate_paths.config does not match the live path")
     if _candidate_path(live_profile) != candidate_paths["profile"]:
         _fail("activation.candidate_paths.profile does not match the live path")
+    if target == "R2":
+        for path in (live_profile, str(candidate_paths["profile"])):
+            if _r3_path(path):
+                _fail(f"R2 activation must not activate the R3 path {path!r}")
     _assert_candidate_path(candidate_paths["config"])
     _assert_candidate_path(candidate_paths["profile"])
     _validate_verification_document(verification_document)
     loaded_config = _validate_config_document(
-        config, live_profile, verification_document
+        config, live_profile, verification_document, target
     )
-    _validate_profile_document(profile, verification_document)
+    _validate_profile_document(profile, verification_document, target)
     checks = _validate_required_checks(activation["required_checks"])
     if list(loaded_config.required_checks) != checks:
         _fail("activation.required_checks must match the config required checks")
@@ -2648,11 +2861,13 @@ def validate_activation(activation: object) -> None:
     _validate_apps_document(apps)
     if not isinstance(config, Mapping):
         _fail("activation config must be an object")
-    _validate_activation_checks(activation["checks"], checks, config)
+    _validate_activation_checks(activation["checks"], checks, config, target)
     _validate_activation_plan_document(
-        activation["activation_plan"], apps, checks, config, repo
+        activation["activation_plan"], apps, checks, config, repo, target
     )
-    _validate_readiness_document(activation["readiness"], activation, checks)
+    _validate_readiness_document(
+        activation["readiness"], activation, checks, target
+    )
     readiness = activation["readiness"]
     plan_readiness = activation["activation_plan"].get("readiness")
     if plan_readiness != readiness:
@@ -2804,6 +3019,7 @@ def preview_activation(root: object, activation: object) -> dict[str, Any]:
         "dry_run": True,
         "candidate_only": True,
         "repo": activation["repo"],
+        "target_risk": activation["target_risk"],
         "files": files,
         "writes": writes,
         "digests": digests,
@@ -3004,6 +3220,7 @@ def write_activation(
         "dry_run": False,
         "candidate_only": True,
         "repo": activation["repo"],
+        "target_risk": activation["target_risk"],
         "written": written,
         "files": written,
         "digests": {
@@ -3032,6 +3249,7 @@ def human_checklist(activation: object) -> str:
     lines = [
         "PPTForge activation readiness checklist",
         f"repo: {activation['repo']}",
+        f"target risk: {activation['target_risk']}",
         "status: ready for the external root, App, and live steps below",
         f"root registry signing key: {readiness['root']['signature_key_id']}",
         f"root registry digest: {readiness['root']['registry_digest']}",
@@ -3049,6 +3267,7 @@ def _human_preview(document: Mapping[str, Any]) -> str:
     lines = [
         "PPTForge activation candidate (dry run; nothing written)",
         f"repo: {document.get('repo')}",
+        f"target risk: {document.get('target_risk')}",
         "candidate files:",
     ]
     for item in document.get("files", []):
@@ -3066,14 +3285,15 @@ def _human_write(document: Mapping[str, Any]) -> str:
     lines = [
         "PPTForge activation candidates written (unsigned only)",
         f"repo: {document.get('repo')}",
+        f"target risk: {document.get('target_risk')}",
         "written files:",
     ]
     for relative in document.get("written", []):
         lines.append(f"  {relative}")
     lines.append(f"activation digest: {document.get('digest')}")
     lines.append(
-        "root review, App installation, ruleset changes, and the first live R3 "
-        "PR remain required"
+        "root review, App installation, ruleset changes, and the first live "
+        f"{document.get('target_risk')} PR remain required"
     )
     return "\n".join(lines)
 
@@ -3082,9 +3302,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="pptforge-activate",
         description=(
-            "Build, preview, or write the PPTForge consumer config and profile "
-            "candidates. The default is a dry run; nothing is written without "
-            "--write."
+            "Build, preview, or write the PPTForge consumer config and target "
+            "profile candidates. The target is R2 or R3, derived from "
+            "plan.target_risk or config.autonomy; R2 plans produce "
+            "profiles/r2.candidate.json and never an R3 path. Required checks "
+            "must include the observed base-ref name, change-harness/verdict, "
+            "and change-harness/root-approval, with App IDs and a signed "
+            "registry present. The default is a dry run; nothing is written "
+            "without --write."
         ),
     )
     parser.add_argument(
@@ -3096,7 +3321,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--plan",
         required=True,
         metavar="FILE",
-        help="kit/activation plan document (JSON or the supported YAML subset)",
+        help=(
+            "kit/activation plan document (JSON or the supported YAML subset); "
+            "set target_risk to R2 or R3, and base_ref_check to the exact "
+            "observed base-ref check name"
+        ),
+    )
+    parser.add_argument(
+        "--target",
+        choices=TARGETS,
+        default=None,
+        help=(
+            "explicit R2 or R3 target; must match plan.target_risk, "
+            "config.autonomy, and the profile ceiling"
+        ),
     )
     parser.add_argument(
         "--write",
@@ -3121,7 +3359,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--checklist cannot be combined with --write")
 
     try:
-        activation = build_activation(args.plan)
+        input_plan: object = args.plan
+        if args.target is not None:
+            loaded = _load_plan_document(args.plan)
+            kit = _load_kit_module()
+            if loaded.get("schema") == kit.KIT_SCHEMA:
+                if args.target != "R3":
+                    _fail(
+                        "R2 activation cannot use the R3 final-state kit; "
+                        "provide a config and profile instead"
+                    )
+                input_plan = loaded
+            else:
+                target_plan = copy.deepcopy(dict(loaded))
+                declared = target_plan.get("target_risk")
+                if declared is not None and declared != args.target:
+                    _fail(
+                        f"plan.target_risk={declared} conflicts with "
+                        f"--target {args.target}"
+                    )
+                target_plan["target_risk"] = args.target
+                input_plan = target_plan
+        activation = build_activation(input_plan)
         if args.checklist:
             print(human_checklist(activation))
             return 0
@@ -3165,16 +3424,20 @@ __all__ = [
     "PPTForgeActivationError",
     "PREVIEW_SCHEMA",
     "PROFILE_FILE",
+    "PROFILE_FILES",
     "QUALITY_CHECKS",
     "READINESS_CHECK_IDS",
     "READINESS_SCHEMA",
     "REQUIRED_CHECKS",
+    "ROOT_APPROVAL_CHECK",
     "ROOT_PLAN_SCHEMA",
+    "TARGETS",
     "VERDICT_CHECK",
     "WRITE_SCHEMA",
     "build_activation",
     "build_readiness",
     "checklist",
+    "external_action_ids",
     "human_checklist",
     "main",
     "plan",
