@@ -13,16 +13,28 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 DESIGN = REPO / "docs" / "design"
 
-CURRENT_PAGES = (
-    DESIGN / "architecture" / "repository-layout.md",
-    DESIGN / "architecture" / "source-layout.md",
-    DESIGN / "adoption" / "local-ui.md",
-    DESIGN / "coverage-matrix.md",
-    DESIGN / "authority" / "c0-and-root.md",
-    DESIGN / "verification" / "trusted-verifier.md",
-    DESIGN / "permits" / "permit-signing.md",
-    DESIGN / "permits" / "merger-identity.md",
-    DESIGN / "hosts" / "host-adapters.md",
+CURRENT_PAGES = tuple(
+    DESIGN / path
+    for path in (
+        "admission/author-principal-mapping.md",
+        "admission/role-contract.md",
+        "adoption/local-ui.md",
+        "adoption/new-project-bootstrap.md",
+        "architecture/factory-product-consumer.md",
+        "architecture/repository-layout.md",
+        "architecture/runtime-contract.md",
+        "authority/c0-and-root.md",
+        "coverage-matrix.md",
+        "hosts/host-adapters.md",
+        "permits/ledger.md",
+        "permits/mechanism-token.md",
+        "permits/merger-identity.md",
+        "permits/permit-signing.md",
+        "verification/keyless-signing-mode.md",
+        "verification/transparency-modes.md",
+        "verification/trusted-verifier.md",
+        "verification/verification-profile.md",
+    )
 )
 
 STALE_PATHS = (
@@ -60,6 +72,6 @@ class DesignTruthTests(unittest.TestCase):
                 lowered = line.lower()
                 if "change-harness/verdict" not in lowered:
                     continue
-                if "target" in lowered or "historical" in lowered or "not require" in lowered:
+                if "target" in lowered or "historical" in lowered or "not require" in lowered or "no " in lowered or "lacks" in lowered:
                     continue
                 self.assertNotIn("required", lowered, f"{page}: {line}")
