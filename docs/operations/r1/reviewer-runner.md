@@ -177,6 +177,30 @@ It must write:
 - `reviewer-output/attestation.json`, using the same `agent_attest.py` producer
   and the reviewer key.
 
+For an HTTP/JSON reviewer that returns both findings and a signed attestation,
+use the external-signer form:
+
+```bash
+ch reviewer test --root . --seat adversarial_reviewer \
+  --url "$WORKBUDDY_REVIEW_URL" \
+  --token-env WORKBUDDY_API_KEY
+```
+
+The endpoint receives the fixture repo/base/head/tree/policy/evidence and
+reviewer metadata, and must return:
+
+```json
+{
+  "findings": { "schema": "change-harness/reviewer-result/v0.1", "...": "..." },
+  "attestation": { "envelope": { "payloadType": "...", "payload": "...", "signatures": [] } }
+}
+```
+
+The HTTP adapter is an external-signer mode: the endpoint owns the signing key.
+The tool only validates the returned findings and DSSE envelope; it never sends
+a private key. A command wrapper is still the fallback for a service that only
+returns findings.
+
 The test verifies the findings binding, the attestation statement, the DSSE
 signature, and the registered key id. It writes only local
 `.change-harness/state/reviewer-tests.json`; that file is test-only, is ignored
