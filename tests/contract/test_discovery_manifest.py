@@ -53,7 +53,6 @@ SERVICE_MANIFEST = SERVICE_TESTS / "discovery-manifest.json"
 ROOT_SERVICE_FILES = {
     "test_control_plane_hosts.py",
     "test_control_plane_import_boundary.py",
-    "test_control_plane_packaging.py",
 }
 
 
