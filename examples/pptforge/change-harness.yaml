@@ -1,9 +1,12 @@
-# PPTForge final-state consumer example. This is a template, not a live
+# PPTForge final-state R3 consumer example. This is a template, not a live
 # deployment.
 #
-# This is the final R3 policy in enforce mode. The first live pull request is
-# R3 under this policy; R0/R1/R2/R3 are risk classes, not rollout stages. The
-# R3-first risk acceptance is recorded in ADR 0042.
+# The product supports R3; this is the R3 enforce policy. The 2026-12-09 plan
+# set the first live PPTForge PR at R3; the 2026-12-10 owner clarification keeps
+# R3 as a product capability but allows a consumer with no R3 path to deploy at
+# R2. That R2 deployment uses examples/pptforge/change-harness.r2.yaml and the
+# Phase B kit, makes no R3 claim, and does not lift the release freeze. A real
+# R3 change remains the release-freeze condition (ADR 0042).
 # Activation and evidence: docs/operations/pilots/pptforge-pilot.md
 #
 # The existing quality matrix is preserved, base-ref is the trusted verification

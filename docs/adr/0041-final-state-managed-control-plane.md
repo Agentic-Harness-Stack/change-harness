@@ -1,6 +1,9 @@
 # ADR 0041: Final-state hosted control plane, Managed App, Remote UI, and private GitLab
 
-- Status: Accepted (owner direction), **Target**, 2026-12-09; amended by ADR 0042/0043/0044.
+- Status: Accepted (owner direction), **Target**, 2026-12-09; amended by ADR
+  0042/0043/0044 and by the 2026-12-10 owner clarification that keeps R3 as a
+  product capability while allowing a consumer without an R3 path to deploy at
+  R2.
 - Implementation: none. v0.1 ADR 0040 remains the current repository authority
   until the gates in this decision are met.
 - Amends: ADR 0007 (per-deployment App qualification), ADR 0038 (experimental
@@ -11,11 +14,14 @@
 ## Context
 
 The owner has chosen a final-state target rather than a shadow/advisory product
-phase: GitHub Managed + Remote UI + private GitLab, with the first live PPTForge
-PR planned against the final policy at **R3**, after sandbox rehearsal is run
-twice; R0/R1/R2 are risk classes and later canaries, not rollout gates (ADR
-0042). The target is not live. The existing accepted ADRs describe a different
-v0.1 boundary:
+phase: GitHub Managed + Remote UI + private GitLab. The product target supports
+**R3**, and the 2026-12-09 rollout plan set the first live PPTForge PR at R3
+after sandbox rehearsal is run twice. The owner clarified on 2026-12-10 that R3
+is a product capability, not a mandatory consumer path: a consumer may
+truthfully have no R3 path and may deploy at an **R2** ceiling. R0/R1/R2/R3 are
+risk classes, not rollout gates (ADR 0042). The target is not live, and no
+consumer R3 claim follows from this ADR. The existing accepted ADRs describe a
+different v0.1 boundary:
 
 - ADR 0040 makes v0.1 a no-root preview and quarantines
   `services/control-plane` as experimental.
@@ -42,9 +48,13 @@ gate core and the service.
 
 1. **Final target.** The final architecture supports GitHub Managed (public),
    self-hosted GitLab (private), Remote UI, user-owned reviewers, and a
-   hermetic gate. The first live PPTForge PR runs the final policy at **R3**;
-   R0/R1/R2 are risk classes and later canaries, not rollout gates. No shadow
-   advisory phase; sandbox rehearsal and rollback/break-glass remain mandatory.
+   hermetic gate. The product supports **R3** and defines the final R3 policy
+   and profile. A consumer may truthfully have no R3 path and may deploy at an
+   **R2** ceiling; PPTForge Phase B is such a consumer deployment. That choice
+   is consumer policy, not a product limitation and not an R3 claim. A real
+   PPTForge R3 change live remains the release-freeze condition (ADR 0042).
+   R0/R1/R2/R3 are risk classes, not rollout gates. No shadow advisory phase;
+   sandbox rehearsal and rollback/break-glass remain mandatory.
 2. **Gate remains hermetic.** `verify`, admission, permit, receipt, and root code
    must not import the control plane, FastAPI, a forge SDK, or any server
    dependency. The gate remains usable offline and in CI without a control-plane
@@ -92,8 +102,9 @@ gate core and the service.
    replayable. `r3.py` presence checks are not cryptographic authority.
 9. **No shadow product.** All pre-live rehearsal happens in disposable/sandbox
    repos. PPTForge is not put into an advisory/shadow period. The first live PR
-   is enforced. If final-state evidence is not ready, do not enable PPTForge;
-   do not substitute a shadow phase.
+   at the deployment's declared ceiling is enforced. If final-state R3 evidence
+   is not ready, do not enable the R3 path and do not substitute a shadow
+   phase; a consumer with no R3 path may still enforce its declared R2 ceiling.
 10. **Authority precondition.** #672 (required verdict/root-approval check) is a
     hard acceptance gate. The v0.1 no-root preview is not evidence that the
     root-backed path was exercised.
@@ -120,8 +131,10 @@ gate core and the service.
   skew, while allowing core, service, and deploy changes to land atomically.
 - A project-owned Managed App introduces a vendor trust domain for public
   GitHub; enterprise/private deployments retain their own App/bot identities.
-- PPTForge cannot claim R3 or enforce until the sandbox and final acceptance
-  gates in the final-state plan are complete.
+- PPTForge cannot claim R3 or enforce the R3 path until the sandbox and final
+  acceptance gates in the final-state plan are complete. An R2 Phase B
+  deployment makes no R3 claim and does not satisfy the release-freeze
+  condition.
 - Directory moves and production service creation require their own security
   review and, where they touch pins, a C0 lock update.
 
