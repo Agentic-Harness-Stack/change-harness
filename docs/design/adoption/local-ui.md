@@ -35,7 +35,7 @@
 2. 两个 App 已安装且权限正确
 3. `admission` environment + 10 个 secret 名称存在
 4. root/证据/许可公钥与策略验证通过
-5. required check `change-harness/verdict` 生效
+5. **target:** required check `change-harness/verdict` 生效；当前 live ruleset 尚未强制该 check，因此当前 v1 不得把“已受保护”建立在它之上。
 6. 正 canary 已合并
 7. 反 canary 被拒绝
 8. 保护快照未过期

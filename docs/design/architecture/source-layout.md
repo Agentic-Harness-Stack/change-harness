@@ -1,25 +1,22 @@
 # Source and test layout — Slice 0 and the domain framework
 
-Status: **Proposed** for ADR 0039. Final-state target: ADR 0041-0044; Slice 0 remains the only
-normative work here, and no directory moves are authorized. Basis: a snapshot of main around `9cd160a`
+Status: **Proposed/transitional** for ADR 0039. Slice 0 and owner-authorized domain/test/service moves landed; ADR 0039 remains Proposed, so those moves are experimental and the candidate map is non-normative. No **further** directory moves are authorized by this document. Basis: a snapshot of main around `9cd160a`
 (238 tests, 18 service files, 33 tools; current counts differ). Only the Slice 0 work described here
 is proposed as executable; the package layout beyond it is a **candidate
 framework** to be decided per domain, not a normative 56-module map. The
 current tree and [repository-layout.md](repository-layout.md) remain
-authoritative. No directory moves are authorized by this document.
+authoritative. No further directory moves are authorized by this document.
 
 Implementation note (2026-12-09): the service-test move is complete because the
 hosted `service-authority` job installs `-e . -e
 services/control-plane[server]`, runs the service discovery/count guard, and
-gates the required `test` check. No source, `scripts/`, or `tools/` move is
-authorized by that change.
+gates the required `test` check. Later owner-authorized slices moved the domains and split `scripts/`/`tools/`; this note records the original Slice 0 boundary, not a current prohibition.
 
 Implementation note (2026-12-10): the local console package is now
 `src/change_harness/local_ui/`; wheel/clean-install CI and release dry runs
-exist, so this page's pre-move packaging claims are historical. The Slice 0
-authorization and the no-move rule are unchanged.
+exist, so this page's pre-move packaging claims are historical. Slice 0 itself was a no-move change; later domain/test/service moves are owner-authorized/experimental.
 
-The program-level plan is [directory-structure.md](directory-structure.md);
+The historical program-level plan is [directory-structure.md](directory-structure.md);
 the control-plane boundary is [ADR 0038](../../adr/0038-control-plane-boundary.md).
 ADR 0001 is a target sketch, not the detailed refactor plan.
 
@@ -42,7 +39,7 @@ draft mattered because it exposed the real blockers:
 - Service tests and packaging tests were coupled to root discovery. The
   `test_control_plane_*` suite now lives in `services/control-plane/tests`;
   packaging, core import-boundary, and the core host-adapter tests stay flat.
-- `GATE_SCRIPT_FILES` is ~165 entries. Every source/script/tool move is a pin
+- At the 2026-12-09 snapshot `GATE_SCRIPT_FILES` was ~165 entries; current main has a larger set. Every source/script/tool move is a pin
   and C0 change; no root key (ADR 0037) and #672 mean many owner-bootstrap
   changes. A 56-module + 238-test big-bang is not a v0.1 deliverable.
 - ADR 0001 remains Accepted with five layers; ADR 0039 must not quietly create
@@ -122,7 +119,7 @@ Remaining flat-module decisions (evidence at this HEAD):
 | Module | Evidence | Decision |
 | --- | --- | --- |
 | `admission_cli.py` | `.github/workflows/verdict.yml` invokes `python3 -m change_harness.admission_cli`; `GATE_SCRIPT_FILES`; admission-closure root | top-level trusted entrypoint |
-| `report.py` | imported by `admission_cli`; `GATE_SCRIPT_FILES`; `tests/test_gate_import_closure.py` asserts the flat path is in the closure | top-level admission-closure module |
+| `report.py` | imported by `admission_cli`; `GATE_SCRIPT_FILES`; `tests/contract/pins/test_gate_import_closure.py` asserts the flat path is in the closure | top-level admission-closure module |
 | `resources.py` | imported by the pinned lowest-domain `policy/policy.py` and by `cli`, `custody`, `local_ui`, and `hosts/protection`; `GATE_SCRIPT_FILES` | top-level shared runtime path resolver |
 | `protection.py` | `review/r3.py` needs the read model; `refresh` calls `cli.onboard`; `tests/test_protection.py` covers both halves | split: `hosts/protection.py` read/derive, `cli/protection.py` refresh |
 | `publisher.py` | used by `services/publisher`; imports only `evidence`, `trust_policy`, and `verification.verify`; outside the admission closure | moved to `verification/publisher.py` |
@@ -195,7 +192,7 @@ package tree. It is the prerequisite for any candidate move.
 
 - Add one repo-root helper and replace the `parents[1]`/`parents[2]`
   assumptions; add `tests/__init__.py`-style layer support only when tests
-  move. Fix `tests/test_packaging.py` so it discovers `_load_script` callers
+  move. Fix `tests/package/test_packaging.py` so it discovers `_load_script` callers
   recursively, not only flat modules.
 - Add a hosted wheel smoke: build, clean venv install, run outside the checkout
   with no `PYTHONPATH`: `ch --version`, `ch onboard --apply`, policy/schema
@@ -237,7 +234,7 @@ would be a candidate, not an authorization.
 
 ## 4. Gates and per-domain adoption
 
-Do not start source/scripts/tools/service moves until:
+Historical gate sequence (the moves have since landed as owner-authorized/experimental changes):
 
 1. Slice 0 is merged; the SCC/import graph test is green.
 2. A root key exists (or the owner records a scoped bootstrap for each move),
@@ -266,7 +263,7 @@ ADR 0001 remains the accepted target sketch. ADR 0039 does not replace its
 `src` decision by implication: it records Slice 0 and the per-domain framework,
 and can amend ADR 0001 explicitly when accepted. Until then:
 
-- no directory moves are authorized;
+- no further directory moves are authorized; completed moves are owner-authorized/experimental;
 - the current contract and tree are authoritative;
 - ADR 0001's five-layer names are not a move plan;
 - the candidate package table above is a direction, not a commitment.
@@ -282,7 +279,7 @@ Slice 0:
 - Repo-root helper + wheel smoke + discovered-count assertions + service CI are
   in place; the required `test` check fails when `service-authority` fails, so
   the moved service tests remain covered.
-- No directory move; `GATE_SCRIPT_FILES`/lock changes only for the pinned
+- Slice 0 was a no-move change; later domain moves are owner-authorized/experimental; `GATE_SCRIPT_FILES`/lock changes only for the pinned
   files touched; ADR 0037 bootstrap recorded; #672/#675 status reported.
 
 Per-domain (later):
@@ -299,10 +296,10 @@ Per-domain (later):
 | --- | --- |
 | SCC break changes verification behavior | Move only canonical helpers; keep approval/ledger checks; snapshot tests; full suite/trust checks. |
 | Treating this as a 56-module plan | Slice 0 is normative only; candidate map is per-domain. |
-| Pin/C0 churn with no root | One slice; owner bootstrap record; no scripts/tools moves; #672. |
+| Pin/C0 churn with no root | One slice; owner bootstrap record; the scripts/tools split landed separately; #672. |
 | Test discovery silently skips | `__init__`, repo-root helper, count assertion, service CI. |
 | Installed CLI breaks | Wheel smoke; keep flat scripts/data-files. |
-| Two competing targets | ADR 0039 explicitly amends ADR 0001 only when accepted; no moves before. |
+| Two competing targets | ADR 0039 remains Proposed; completed moves are owner-authorized/experimental, not an accepted normative target. |
 | Service creep into gate | Import-boundary test; service stays experimental. |
 
 The earlier 683-line candidate map was a review artifact; it is not part of

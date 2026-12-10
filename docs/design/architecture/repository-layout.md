@@ -2,12 +2,12 @@
 
 Change Harness uses directory boundaries to make authority visible. This note is
 the **current, machine-checked contract** for the polyglot tree; ADR 0001
-remains the long-term target. `tests/test_layout_contract.py` enforces the two
+remains the long-term target. `tests/contract/architecture/test_layout_contract.py` enforces the two
 tables below, so a new top-level directory or a new workflow cannot land
 without a contract row. Structural gate invariants (admission-test location,
-C0 classification) live separately in `tests/test_repository_layout.py`.
+C0 classification) live separately in `tests/contract/architecture/test_repository_layout.py`.
 
-The staged target and migration are in
+The historical migration rationale is in
 [directory-structure.md](directory-structure.md); the control-plane boundary is
 recorded in [ADR 0038](../../adr/0038-control-plane-boundary.md); the module-level
 mapping and cycle-breaking plan are in [source-layout.md](source-layout.md) and
@@ -136,7 +136,7 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   `peerDependencies`.
 - `gate/github/package.json` has a single `test` script:
   `node --test tests/merge_pr.test.mjs tests/verify_oidc.test.mjs`. Both
-  targets exist. `tests/test_layout_contract.py` locks all three facts.
+  targets exist. `tests/contract/architecture/test_layout_contract.py` locks all three facts.
 - Therefore **no lockfile is correct here**. `package-lock.json`,
   `pnpm-lock.yaml` and `yarn.lock` are C0 + `dependency_paths` in the policy;
   committing an empty one would enlarge the C0 surface and add a digest-pinned
@@ -191,7 +191,7 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   silently disappears and a broken invariant becomes a `None` value instead of
   an error. Use an ordinary `if ... is None: raise <ModuleError>(...)` branch,
   a narrowing helper such as `consumer_config._require_text`, or `typing.cast`
-  for pure static type narrowing. `tests/test_no_runtime_asserts.py` is a
+  for pure static type narrowing. `tests/contract/architecture/test_no_runtime_asserts.py` is a
   zero-tolerance ratchet (no exception set) and exercises the guards under
   `-O`. ``assert`` inside ``tests/`` is fine: unittest assertions are method
   calls, not statements guarded by the optimizer.

@@ -33,7 +33,11 @@ merge job (separate)
   -> merge only if report conclusion is success
 ```
 
-## P0 remediation
+## Historical P0 remediation (pre-#672)
+
+> These auto-merge results predate the current ruleset. The live ruleset does
+> not require `change-harness/verdict`; see Gate below. They are historical
+> evidence, not a current enforcement claim.
 
 - PR code no longer runs in a job with secrets.
 - Verifier runs from `main`, not PR head.
