@@ -201,6 +201,20 @@ The tool only validates the returned findings and DSSE envelope; it never sends
 a private key. A command wrapper is still the fallback for a service that only
 returns findings.
 
+For a human reviewer or any producer that already has a signed attestation,
+use the import-attestation form:
+
+```bash
+ch reviewer test --root . --seat adversarial_reviewer \
+  --attestation ./reviewer-output/adversarial_reviewer.attestation.json \
+  --findings ./reviewer-output/adversarial_reviewer.findings.json
+```
+
+The human path is not a browser/WeChat authority: the human reviews the exact
+diff, runs `scripts/agent_attest.py` with their own key, and supplies the two
+files. The tool validates the same binding, statement, signature, key id, and
+expiry as the command and HTTP paths.
+
 The test verifies the findings binding, the attestation statement, the DSSE
 signature, and the registered key id. It writes only local
 `.change-harness/state/reviewer-tests.json`; that file is test-only, is ignored
@@ -209,8 +223,8 @@ by git, and is never admission evidence or a registry input.
 `ch reviewer status --check` exits 0 only when every required seat has a
 root-signed registry entry and a passed live canary. Without `--check`, the
 existing status command still reports roster/registry readiness separately.
-HTTP, human, and pre-signed adapters are target; the command adapter is the
-first implemented path.
+The command, HTTP/JSON, human, and import-attestation paths are implemented as
+fixture tests; live canary remains target.
 
 ## User-owned reviewer runner
 

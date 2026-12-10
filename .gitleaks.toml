@@ -19,5 +19,6 @@ paths = [
   '''tests/test_reviewer_onboarding\.py''',
   '''tests/unit/review/test_reviewer_onboarding\.py''',
   '''tests/test_check_admission_inputs\.py''',
+  '''tests/integration/cli/test_check_admission_inputs\.py''',
   '''tests/.*__pycache__/.*''',
 ]

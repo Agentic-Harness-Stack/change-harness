@@ -1168,8 +1168,32 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
         plan_display = plan_path.relative_to(context.root).as_posix()
     except ValueError:
         plan_display = plan_path.name
+    plan_seats: dict[str, dict[str, str]] = {}
+    plan_error: str | None = None
+    if plan_path.is_file() and not plan_path.is_symlink():
+        try:
+            plan_document = json.loads(plan_path.read_text(encoding="utf-8-sig"))
+            if (
+                isinstance(plan_document, dict)
+                and plan_document.get("schema") == reviewer_onboarding.PLAN_SCHEMA
+                and isinstance(plan_document.get("seats"), list)
+            ):
+                for item in plan_document["seats"]:
+                    if not isinstance(item, dict):
+                        continue
+                    seat = item.get("seat")
+                    if not isinstance(seat, str):
+                        continue
+                    plan_seats[seat] = {
+                        "owner": str(item.get("owner") or ""),
+                        "execution": str(item.get("execution") or ""),
+                        "signing": str(item.get("signing") or ""),
+                    }
+        except (OSError, ValueError):
+            plan_error = "reviewer plan is not valid JSON; ignored"
     seats = []
     for row in status.get("seats", []):
+        plan_row = plan_seats.get(str(row.get("seat")), {})
         seats.append(
             {
                 "seat": row.get("seat"),
@@ -1178,6 +1202,9 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
                 "state": row.get("state"),
                 "next_action": row.get("next_action"),
                 "key_present": bool(row.get("key_path")),
+                "execution": plan_row.get("execution"),
+                "signing": plan_row.get("signing"),
+                "owner": plan_row.get("owner"),
                 "errors": [_redact(item, context.root) for item in (row.get("errors") or [])],
             }
         )
@@ -1188,6 +1215,7 @@ def _reviewer_summary(context: UiContext) -> dict[str, Any]:
         "valid": bool(status.get("valid")),
         "plan_present": plan_path.is_file(),
         "plan_path": plan_display,
+        "plan_error": plan_error,
         "state_path": status.get("state_path"),
         "seats": seats,
         "error": None,
