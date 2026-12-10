@@ -34,6 +34,11 @@ Isolation discipline (same as #374 / #379 / #390):
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import contextlib
 import importlib.util
 import io
@@ -46,7 +51,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
+_REPO_ROOT = repo_root()
 _POLICY_PATH = _REPO_ROOT / "policies" / "change-harness.policy.json"
 #: The consumer floor. Code paths are C0 here (explicit list or fail-closed
 #: default), so tests that need a real-classifier C0 path select this explicitly.

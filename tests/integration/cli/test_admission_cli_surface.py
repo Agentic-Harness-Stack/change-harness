@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import subprocess
 import sys
 import unittest
@@ -8,7 +13,7 @@ from pathlib import Path
 from change_harness.admission_cli import build_parser
 
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 
 
 class AdmissionCliSurfaceTests(unittest.TestCase):

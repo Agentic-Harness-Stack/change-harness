@@ -21,6 +21,11 @@ This file adds zero production changes:
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import contextlib
 import importlib.util
 import io
@@ -39,7 +44,7 @@ from unittest import mock
 from change_harness.policy import PolicyError, classify, load_policy
 from change_harness.verification.verify import digest
 
-_REPO = Path(__file__).resolve().parents[1]
+_REPO = repo_root()
 _FILES_SCRIPT = _REPO / "scripts" / "policy_report.py"
 _VERIFY_SCRIPT = _REPO / "scripts" / "policy_verify_report.py"
 

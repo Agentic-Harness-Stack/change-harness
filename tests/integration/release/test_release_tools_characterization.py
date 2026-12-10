@@ -8,6 +8,11 @@ deterministic and never reaches GitHub or a real repository.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import contextlib
 import importlib.util
 import io
@@ -24,7 +29,7 @@ from unittest import mock
 
 from change_harness.policy import PolicyError
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SCRIPTS = REPO_ROOT / "scripts"
 
 HEAD_SHA = "a" * 40
