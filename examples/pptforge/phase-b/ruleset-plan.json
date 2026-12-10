@@ -1,0 +1,20 @@
+{
+  "name": "main protection",
+  "branch": "main",
+  "required_checks": [
+    "quality (3.11)",
+    "quality (3.12)",
+    "quality (3.13)",
+    "DEPLOYMENT_INPUT_BASE_REF_OBSERVED_CHECK_NAME",
+    "change-harness/verdict",
+    "change-harness/root-approval"
+  ],
+  "required_apps": {
+    "change-harness/verdict": "DEPLOYMENT_INPUT_ADJUDICATOR_APP_ID",
+    "change-harness/root-approval": "DEPLOYMENT_INPUT_ADJUDICATOR_APP_ID"
+  },
+  "remove_bypass_actors": true,
+  "merge_queue": true,
+  "strict": true,
+  "bypass_actors": []
+}

@@ -1,0 +1,42 @@
+{
+  "schema": "change-harness/reviewer-plan/v0.1",
+  "target_risk": "R2",
+  "seats": [
+    {
+      "seat": "primary_reviewer",
+      "owner": "independent-primary-team",
+      "agent": "primary-reviewer",
+      "principal": "agent:primary-reviewer",
+      "vendor": "independent-vendor-a",
+      "model_family": "review-model-a",
+      "framework": "command-adapter-a",
+      "context": "isolated-primary",
+      "execution": "command",
+      "signing": "runtime"
+    },
+    {
+      "seat": "adversarial_reviewer",
+      "owner": "workbuddy-team",
+      "agent": "adversarial-workbuddy",
+      "principal": "agent:workbuddy",
+      "vendor": "workbuddy",
+      "model_family": "workbuddy-managed",
+      "framework": "workbuddy-managed-agents",
+      "context": "workbuddy-prod",
+      "execution": "http-json",
+      "signing": "external-signer"
+    },
+    {
+      "seat": "contracts_reviewer",
+      "owner": "independent-contracts-team",
+      "agent": "contracts-reviewer",
+      "principal": "agent:contracts-reviewer",
+      "vendor": "independent-vendor-b",
+      "model_family": "review-model-b",
+      "framework": "command-adapter-b",
+      "context": "isolated-contracts",
+      "execution": "command",
+      "signing": "runtime"
+    }
+  ]
+}
