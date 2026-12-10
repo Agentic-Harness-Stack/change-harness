@@ -13,7 +13,12 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-REPO = Path(__file__).resolve().parents[1]
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import repo_root
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import repo_root
+
+REPO = repo_root()
 SCRIPT = REPO / "scripts" / "ops" / "public_release.py"
 DISTRIBUTION_REPO = "public-org/change-harness"
 DISTRIBUTION_REF = "0123456789abcdef0123456789abcdef01234567"
