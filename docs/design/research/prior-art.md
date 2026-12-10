@@ -14,8 +14,8 @@ Change Harness must not rebuild proven primitives. This workstream decides what 
 | Merge queue / candidate tree | Bors-ng, Zuul, Prow Tide, GitHub merge queue | **Adapt** | provider-neutral queue port; candidate tree rebind; stale head rejection |
 | Provenance / attestations | in-toto, SLSA, Sigstore cosign, Rekor, Tekton Chains | **Adopt formats, adapt semantics** | SLSA/in-toto predicate shape; cosign verification; agent quorum predicate |
 | Policy | OPA, Conftest, Gatekeeper, Kyverno | **Adapt** | policy bundle digest; deterministic local fallback; path/risk parity tests |
-| Service/agent identity | SPIFFE/SPIRE, OIDC | **Adopt** | workload identity; short-lived credentials; no static agent key in PR jobs |
-| Root trust / updates | TUF | **Adapt** | signed root metadata; key rotation and revocation; offline root |
+| Service/agent identity | OIDC first; SPIFFE/SPIRE reference only | **Adopt OIDC; defer SPIFFE** | OIDC workload identity + short-lived credentials now; SPIFFE/SPIRE only with a consumer |
+| Root trust / updates | TUF (model), RootManifest | **Adapt concept; no TUF runtime** | signed root metadata; thresholds/rotation/revocation; offline root; no snapshot/targets claim in v0.1 |
 | Supply chain | Syft, OSV-Scanner, Grype, OpenSSF Scorecard | **Adopt now / defer alternatives** | Syft + OSV + license gate and Scorecard are wired; Grype deferred for image coverage |
 | Test evidence | JUnit, Bazel, Nix, TestGrid/Prow | **Adopt JUnit; adapt reproducibility** | JUnit freshness; expected IDs; reproducible build digest |
 | Agent orchestration | LangGraph, AutoGen, CrewAI, MCP | **Do not use as authority** | orchestration may propose work; it cannot approve/merge |
@@ -42,7 +42,7 @@ Change Harness must not rebuild proven primitives. This workstream decides what 
 1. Map the existing evidence bundle to an SLSA/in-toto predicate and test cross-verification.
 2. Add an OPA/Conftest policy parity test against the local classifier before replacing it.
 3. Use cosign-attested agent attestations rather than ad-hoc signatures.
-4. Add SPIFFE/SPIRE/ OIDC identity binding for agent/service principals.
+4. Add OIDC identity binding for agent/service principals; SPIFFE/SPIRE is deferred until a consumer exists.
 5. Adopt TUF-style signed root metadata for gates, policies, revocations.
 6. Add SBOM/CVE/Scorecard to daily/weekly cadence.
 7. Compare candidate-tree behavior with Bors/Zuul/Prow before implementing merge queue.
@@ -66,14 +66,14 @@ Decision: **OPA is the only policy authority; Conftest is the policy test/lint h
 - SPIRE OIDC federation: https://spiffe.io/docs/latest/keyless/oidc-federation-aws/
 - GitLab OIDC: https://docs.gitlab.com/ci/secrets/id_token_authentication/
 
-Decision: **adopt SPIFFE IDs and short-lived SVIDs; adapt the OIDC verifier into an IdentityPort.** GitHub/GitLab OIDC is a bootstrap/normalization path, not the universal identity model. No static PR secrets or App keys in agent-visible jobs. Cache/pin JWKS for air-gapped environments; fail closed when identity is unavailable.
+Decision: **adopt OIDC workload identity and short-lived credentials now; treat SPIFFE IDs/SVIDs as a deferred reference.** GitHub/GitLab OIDC is the v0.1 identity path. SPIFFE/SPIRE requires a concrete consumer and a new ADR; it is not a v0.1 dependency. No static PR secrets or App keys in agent-visible jobs. Cache/pin JWKS for air-gapped environments; fail closed when identity is unavailable.
 
 ### Root trust
 
 - TUF spec: https://theupdateframework.github.io/specification/latest/
 - python-tuf: https://github.com/theupdateframework/python-tuf
 
-Decision: **adopt TUF-shaped root/targets/snapshot/timestamp metadata** for gates, policies, and revocations. Root stays offline with a threshold; timestamp is online and short-lived. Bind root/targets/snapshot/timestamp versions and revocation epoch into permits. Do not invent a signature format or rely on a single mutable trust-policy bundle. OPA bundle signatures are defense in depth, not a substitute for TUF freshness/rollback protection.
+Decision: **adopt TUF's root/timestamp lifecycle as a model, not a runtime.** The target is a RootManifest with profiles, thresholds, two-sided rotation, revocation, checkpoint/freshness, and an offline root (ADR 0046). Do not claim TUF targets/delegations/snapshot protection in v0.1; cross-artifact consistency is handled by epoch + policy/evidence digests. Do not invent a signature format or rely on a single mutable trust-policy bundle.
 
 ### Merge queue
 
@@ -88,13 +88,13 @@ Decision: **build a provider-neutral MergeQueuePort; adapt proven semantics.** T
 ## Adoption order
 
 1. Policy parity (OPA/Conftest) with signed bundle and shadow classifier.
-2. Identity normalization and offline JWKS; then SPIFFE/SPIRE workload identity.
-3. TUF-shaped root metadata and version/revocation binding.
-4. MergeQueuePort with serial candidate fallback, then speculative/batch behavior.
+2. OIDC identity normalization and offline JWKS; SPIFFE/SPIRE remains deferred.
+3. RootManifest lite (version/epoch/expiry/rotation/revocation) with a signed checkpoint.
+4. MergeQueuePort with candidate-tree binding; wire it into the permit before speculative/batch behavior.
 
 ## Current status
 
-In-toto Statement v1 wrapper is implemented. OPA/SPIFFE/TUF/merge-queue decisions are recorded in ADR 0003; integrations remain backlog, not implemented. This workstream is required before claiming provider-neutral or production-grade supply-chain guarantees.
+In-toto Statement v1 wrapper and a provider-neutral merge-queue primitive are implemented. ADR 0046-0048 are target designs; OIDC/SPIFFE/TUF/merge-queue integrations remain backlog. The permit still binds the head tree (`verification/permit.py`), so exact-tree landing authority is not live.
 
 ## 2026-12 review addendum
 
@@ -140,7 +140,8 @@ trusted_evidence.
    mapping + Sigstore bundle; GitHub-native attestations; registry truth.
 2. **P1**: OPA authority; Rekor/timestamp; `merge_group`; CTRF/SARIF; OpenVEX;
    Renovate/Dependabot; harden-runner.
-3. **P2**: TUF, SPIFFE/SPIRE, Trillian/Tessera/immudb, GUAC/Chainloop,
+3. **P2 (deferred/reference; see external-design-register.md)**: TUF runtime,
+   SPIFFE/SPIRE, Trillian/Tessera/immudb, GUAC/Chainloop,
    ORT/ScanCode, ORAS/notation, OpenTelemetry, reproducible builds, multi-forge.
 
 **Rule added by the review:** every gate-critical component named in a design or
@@ -174,3 +175,4 @@ The full source-reuse register, including exact files and license modes, lives i
 - [Competitor design adoption](competitor-design-adoption.md) — the resulting observe/enforce split, decision receipt, ACA predicate, agent hooks, and source reuse register (ADR 0045).
 - [Authority philosophy](authority-philosophy.md) — the reviewed vision, competitor philosophies, "exact authority, separated power, honest proof", and the multi-role review synthesis.
 - [Landing authority](../admission/landing-authority.md) — the reviewed target design for landing objects, LandingPort, the state machine, and the authoritative ledger.
+- [External design reference register](external-design-register.md) — what is adopted, borrowed, referenced, deferred, or rejected; no runtime dependency.

@@ -84,7 +84,7 @@ ADR 0003/0011). The table below records what is worth reusing and **how**.
 | Microsoft AGT `agentmesh/governance/approval.py` (MIT) | `ApprovalHandler`, auto-reject, callback, timeout | **Adapt small module** | Clean approval abstraction | Bind approver identity/tree; no ignored config |
 | Microsoft AGT `agentmesh/governance/audit.py` (MIT) | Merkle audit chain, inclusion proofs, anchoring threat model | **Adapt design** | Ledger vocabulary | Change Harness signs events; add external anchor; do not treat chain as completeness proof |
 | Microsoft AGT `agentmesh/governance/policy.py` (MIT) | priority, conflict strategy, actions, backends (OPA/Cedar) | **Adopt vocabulary, not parser** | Useful rule semantics | OPA/CEL authority; generate schema/validator from one source |
-| Microsoft AGT identity specs (MIT) | Ed25519 DID, JWK, sponsor/delegation, SPIFFE interop | **Adopt spec shape** | Agent identity vocabulary | Use maintained libraries; pin and conformance-test |
+| Microsoft AGT identity specs (MIT) | Ed25519/JWK/key-id, sponsor/delegation vocabulary | **Borrow vocabulary only** | Agent identity vocabulary; no DID/VC/SPIFFE runtime | Use OIDC/certificate constraints in v0.1; external register rejects full VC/DID/SPIFFE |
 | Bernstein `core/security/receipts`, `core/verify`, `core/lineage` (Apache-2.0) | signed run receipt, offline verify, coverage-gap receipt, lineage spine | **Adopt design/UX; adapter for receipts** | Best epistemic honesty and zero-key demo | Use DSSE/Sigstore, not Bernstein's custom envelope; no orchestration scope |
 | Bernstein ADR-012/017 (Apache-2.0) | governed vs observed, coverage gap, model-drafts-human-signs | **Adopt principles** | Direct upgrade to our receipt philosophy | Do not claim coverage we did not observe |
 | Cordum `core/execgrant`, `core/policysign`, `DESIGN.md` (BUSL-1.1) | budgeted job contract, policy constraints, signed grants, audit chain, pointer state | **Design only; no code or close paraphrase** | Contract/approval vocabulary | BUSL-1.1 is not compatible with copying; interface/design only |
@@ -105,7 +105,7 @@ ADR 0003/0011). The table below records what is worth reusing and **how**.
 | AGT `agentmesh/governance/approval.py` | **Adapt small module** | `ApprovalHandler`, auto-reject, callback, timeout | ~200 lines, MIT, clean abstraction; easy to align with our identity/tree binding |
 | AGT `agentmesh/governance/audit.py` | **Adapt design, not vendor** | Merkle chain, inclusion proof, anchoring threat model | Our ledger needs signatures/anchoring; a direct copy brings AGT's quality issues |
 | AGT `agentmesh/governance/policy.py` | **Vocabulary only** | priority, conflict strategy, actions, backends | Hand-rolled expression parser is not the authority; OPA/CEL is |
-| AGT identity modules | **Use maintained libraries** | Ed25519 DID/JWK/SPIFFE shape | Broad, fast-moving; prefer standards libraries and conformance tests |
+| AGT identity modules | **Borrow vocabulary only** | Ed25519/JWK/key-id + delegation vocabulary | No DID/VC/SPIFFE runtime; OIDC is the v0.1 identity path |
 | Bernstein receipt/verify/coverage (Apache-2.0) | **Adopt design; adapter** | receipt UX, offline verify, coverage statement | Custom envelope and orchestration scope are not a base |
 | Cordum contracts/grants/audit (BUSL-1.1) | **Design only** | budget/constraint vocabulary, approval state machine, pointer evidence | License forbids copying; no close paraphrase |
 | git-ai standard v3 (Apache-2.0) | **Adopt standard; adapter** | `refs/notes/ai`, `authorship/3.0.0`, session/prompt metadata | Notes are unsigned; use as observed material |
@@ -347,8 +347,9 @@ experience. Generate schema and validator from one source; the AGT
 
 ### P2 — moat
 
-13. Agent identity (DID/SPIFFE/OIDC), sponsor/delegation, short-lived
-    credentials; agent principal registry projected from the ledger.
+13. OIDC/short-lived credentials and an agent principal registry projected from
+    the ledger. DID/SPIFFE/VC remains deferred for a concrete consumer; see
+    [external-design-register.md](external-design-register.md).
 14. Signed ledger events, Rekor inclusion proofs, offline trusted root,
     amendment/succession/revocation runbooks.
 15. Public launch-gates dashboard, external review, adversarial benchmark.
@@ -472,3 +473,12 @@ above incorporates the required changes.
 Deferred: public "constitutional" claim, blanket "no model in the loop",
 "agents as principals" as a current claim, "every landing" coverage, budgeted
 contract as core authority, wholesale source reuse.
+
+## 11. External design references
+
+The explicit adopt/borrow/reference/defer/reject decisions for C2SP/Rekor/SCITT,
+SPIFFE/VC/DID, FROST, Temporal/Restate, Cedar/OpenFGA, GUAC/Archivista,
+Nix/Bazel, TLA+/Alloy, OTel GenAI, MCP/A2A, compliance frameworks, and agent
+benchmarks are in [external-design-register.md](external-design-register.md).
+No row in that register grants a runtime dependency; it is a design-only
+decision record.
