@@ -15,6 +15,10 @@ Last updated 2026-12-10 against `origin/main` `2d54dc3`; test counts are reporte
 
 - **Current authority remains ADR 0040**; ADR 0041-0044 are the target and are
   not live.
+- **Release exception:** the `v0.1.0.dev0` prerelease/tag was published on
+  2026-12-10T10:05:51Z before the freeze was recorded. It is experimental only;
+  no R3/production claim and no PyPI publication. Future releases remain frozen
+  until PPTForge R3 live + canary.
 - **Implemented target preview**: single-tenant SQLite store, GitHub Remote UI
   OAuth/session wiring, control-plane wheel/image/compose/systemd/Helm, signer
   package plus container/compose/systemd assets, release dry run, Windows/Linux
