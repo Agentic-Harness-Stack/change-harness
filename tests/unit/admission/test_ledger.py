@@ -10,7 +10,6 @@ from pathlib import Path
 from change_harness.root.root_custody import HAVE_NACL, generate_root_key
 from change_harness.verification.ledger import (
     LocalLedger,
-    sign_ledger_record,
     verify_ledger_record,
 )
 
