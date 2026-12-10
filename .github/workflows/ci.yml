@@ -104,9 +104,9 @@ jobs:
           PYTHONPATH=src python3 -m compileall -q src
           PYTHONPATH=src python3 -m unittest -q \
             tests.e2e.test_runtime \
-            tests.test_gate_import_closure \
+            tests.contract.pins.test_gate_import_closure \
             tests.test_control_plane_import_boundary \
-            tests.test_layout_contract
+            tests.contract.architecture.test_layout_contract
 
   service-authority:
     timeout-minutes: 15
