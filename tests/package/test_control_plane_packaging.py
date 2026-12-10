@@ -395,6 +395,42 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("PYPI_API_TOKEN", self.text)
         self.assertNotIn("twine upload", self.text)
 
+    def test_release_is_published_only_after_image_and_native_evidence(self) -> None:
+        self.assertIn("publish-release:", self.text)
+        self.assertIn(
+            "needs: [build, image, native-evidence]", self.text
+        )
+        self.assertIn("publish-pypi:\n    needs: publish-release", self.text)
+        self.assertIn("name: native-evidence", self.text)
+        self.assertNotIn(
+            "gh release upload \"$GITHUB_REF_NAME\" dist/*", self.text
+        )
+
+    def test_image_job_scans_the_filesystem_for_secrets(self) -> None:
+        for needle in (
+            "gitleaks",
+            "docker create --name ch-image-scan",
+            "docker export ch-image-scan",
+            "image.gitleaks.json",
+            "--report-path",
+        ):
+            self.assertIn(needle, self.text)
+
+    def test_verifies_all_five_pypi_distributions(self) -> None:
+        for name in (
+            "change-harness-control-plane[server]",
+            "change-harness-signer",
+            "change-harness-publisher",
+            "change-harness-merger",
+        ):
+            self.assertIn(f'"{name}==${{version}}"', self.text)
+        self.assertIn('change-harness-signer" --check', self.text)
+
+    def test_chart_uses_the_mapped_product_version(self) -> None:
+        self.assertIn("chart_version=${version/.dev/-dev.}", self.text)
+        self.assertIn('--version "$chart_version"', self.text)
+        self.assertIn('--app-version "$version"', self.text)
+
     def test_manual_dispatch_is_a_non_publishing_dry_run(self) -> None:
         self.assertIn("workflow_dispatch:", self.text)
         self.assertIn(

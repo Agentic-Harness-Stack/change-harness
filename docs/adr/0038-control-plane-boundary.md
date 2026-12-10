@@ -8,6 +8,11 @@
   signing to `services/signer`; the control plane imports only
   `control_plane.signer_client` and `control_plane.api.app` is the canonical API
   module.
+- Implementation note (2026-12-10, owner direction): the v0.1.0.dev0 release may
+  include the experimental target service package/image/Helm/signer assets.
+  This does not remove the quarantine from the gate/admission boundary or
+  promote the service to production; publisher/merger live behavior, HA,
+  multi-tenant, and Managed HSM/KMS remain unimplemented.
 - Implementation note (2026-12-09, hosts slice): the pure host adapters moved
   to `src/change_harness/hosts/`; the service keeps webhook dispatch, settings,
   and clients, and retains `control_plane.hosts.*` as a compatibility shim.
