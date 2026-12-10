@@ -206,8 +206,8 @@ Remaining work before calling the image supported:
 
 1. Run the first tagged release and record the actual digest and evidence
    links in the release notes.
-2. Add an image secret scan (for example gitleaks/trivy); OSV covers package
-   CVEs, not embedded secrets.
+2. Record the image secret-scan report (`image.gitleaks.json`) with the digest
+   and SBOM; OSV covers package CVEs, not embedded secrets.
 3. Verify the evidence from a clean host with the documented `cosign verify`
    identity and issuer.
 

@@ -104,7 +104,7 @@ Onboarding scaffolds the root authority and runs the readiness check. Creating t
 
 ### Not another CI
 
-Change Harness is not an agent framework, not a test runner, and not a replacement for your code host. It sits between these tools and handles exactly two things — authorization and evidence: tests still run in your existing CI, and admission rules still live in your platform, while Change Harness proves what was verified on the tree that will land and who authorized it.
+For platform, DevEx, and security teams, Change Harness is not an agent framework, not a test runner, and not a replacement for your code host. It sits between these tools and handles exactly two things — authorization and evidence: tests still run in your existing CI, and admission rules still live in your platform, while Change Harness proves what was verified on the tree that will land and who authorized it.
 
 ## How it fits with other tools
 
@@ -120,7 +120,7 @@ Rulesets, merge queues, merge trains, submit requirements, provenance, and polic
 
 Unlike heavyweight agent-safety platforms bound to specific trusted hardware, Change Harness depends on no dedicated CPU, DPU, or trusted hardware. It ships CLI-first and vendor-neutral, runs on any code host, and composes with hardware trust-root approaches.
 
-The comparison reflects native default capabilities as of December 2026; configuration and add-ons can change the outcome. It is not recommended when you do not use agents to author changes and have no audit requirement, when you cannot control the platform's administration layer, or when you only need candidate-tree testing that a native merge queue already covers.
+The comparison reflects native/default capabilities as of December 2026; configuration and add-ons can change the outcome. It is not recommended when you do not use agents to author changes and have no audit requirement, when you cannot control the platform's administration layer, or when you only need candidate-tree testing that a native merge queue already covers.
 
 ## Trust model
 
@@ -145,7 +145,7 @@ The comparison reflects native default capabilities as of December 2026; configu
 | R3 | Security, auth, release, infrastructure | Two independent reviewers plus a root-signed standing grant |
 | C0 | Root, spec, workflows, version-pinned inputs | Root approval; never auto-merges |
 
-Risk levels are computed by the gate from the real diff and policy; a change cannot choose its own. C0 is the highest controlled set rather than an ordinary risk level, and it follows the same admission path.
+Risk levels R0–R3 apply, with C0 reserved for controlled root/workflow inputs. Risk levels are computed by the gate from the real diff and policy; a change cannot choose its own. C0 is the highest controlled set rather than an ordinary risk level, and it follows the same admission path.
 
 **Threat boundary:** Change Harness is designed to stop agent self-approval, self-generated evidence, check-name forgery, drift between the approved head and the landing tree, and permit replay. It does not defend against a malicious code-host administrator, a compromised root key, or a compromised privileged runner; these are explicitly drawn trust boundaries, not silent assumptions. See [RFC 0001](docs/rfc/0001-change-harness.md), [C0 and root](docs/design/authority/c0-and-root.md), and [permit and ledger semantics](docs/operations/gate/permit-and-ledger.md).
 
