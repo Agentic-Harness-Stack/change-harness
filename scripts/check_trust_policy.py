@@ -342,6 +342,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/root_custody.py",
     "src/change_harness/runtime.py",
     "src/change_harness/policy/identity.py",
+    "src/change_harness/policy/calibration.py",
     "src/change_harness/protection.py",
     "src/change_harness/r3_provision.py",
     "src/change_harness/roles.py",

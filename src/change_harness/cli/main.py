@@ -2159,6 +2159,49 @@ def _run_reviewer(args: argparse.Namespace) -> int:
     return 2
 
 
+def _run_policy_calibrate(args: argparse.Namespace) -> int:
+    """Validate a risk-policy plan, preview it, and optionally write the overlay.
+
+    This path deliberately has no key or signing input: the plan is the only
+    file it reads, and the overlay is the only file it may write. Every failure
+    is reported before a write, so a refused plan leaves the tree untouched.
+    """
+
+    from ..policy import calibration
+
+    if args.policy_command != "calibrate":
+        print(f"unknown policy command: {args.policy_command}", file=sys.stderr)
+        return 2
+    try:
+        if str(args.plan) == "-":
+            document: object = json.loads(sys.stdin.read())
+        else:
+            document = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+        result = calibration.calibrate(
+            document,
+            write=args.write,
+            out=args.out,
+            force=args.force,
+        )
+    except (OSError, ValueError, PolicyError) as exc:
+        if args.json:
+            print(
+                json.dumps(
+                    {"ok": False, "error": str(exc)}, indent=2, sort_keys=True
+                ),
+                file=sys.stderr,
+            )
+        else:
+            print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(calibration.render_human(result), end="")
+    return 0
+
+
 def _add_onboard_parser(sub: argparse._SubParsersAction) -> None:
     # Steps 2-4 of the new-adopter path in one staged, re-entrant command. It
     # plans by default, like ``plan``/``apply``: nothing is written without
@@ -2265,6 +2308,54 @@ def _add_r3_parser(sub: argparse._SubParsersAction) -> None:
     evidence.add_argument("--results", type=Path, default=None)
     evidence.add_argument("--pinned-digest", default=None)
     evidence.add_argument("--json", action="store_true")
+
+
+def _add_policy_parser(sub: argparse._SubParsersAction) -> None:
+    # Calibration is a plan/apply command like bootstrap: the plan is read and
+    # validated, the merged classification is previewed, and nothing is written
+    # without --write. It never reads key material and never signs a document.
+    policy = sub.add_parser(
+        "policy",
+        help="calibrate a consumer risk policy overlay (never reads keys or signs)",
+    )
+    commands = policy.add_subparsers(dest="policy_command", required=True)
+    calibrate = commands.add_parser(
+        "calibrate",
+        help=(
+            "turn a JSON plan into policies/consumer.policy.json; preview by "
+            "default, write only with --write"
+        ),
+        description=(
+            "Validate a calibration plan (profile, risk_overrides, demotions), "
+            "preview representative path classifications against the universal "
+            "floor, and with --write emit a policy-overlay/v0.1 document. "
+            "Unknown paths stay C0, universal C0 paths cannot be demoted, and "
+            "the command never reads private keys or signs root documents."
+        ),
+    )
+    calibrate.add_argument(
+        "--plan",
+        required=True,
+        type=Path,
+        help="JSON plan with profile, risk_overrides, and demotions",
+    )
+    calibrate.add_argument(
+        "--out",
+        type=Path,
+        default=Path("policies/consumer.policy.json"),
+        help="overlay path to write with --write (default: ./policies/consumer.policy.json)",
+    )
+    calibrate.add_argument(
+        "--write",
+        action="store_true",
+        help="write the overlay; without it the plan is previewed only",
+    )
+    calibrate.add_argument(
+        "--force",
+        action="store_true",
+        help="with --write, replace an existing overlay",
+    )
+    calibrate.add_argument("--json", action="store_true", help="print JSON")
 
 
 def _add_adopt_parser(sub: argparse._SubParsersAction) -> None:
@@ -2682,6 +2773,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ui_parser(sub)
     _add_server_parser(sub)
     _add_protection_parser(sub)
+    _add_policy_parser(sub)
     _add_adopt_parser(sub)
     _add_r3_parser(sub)
     sub.add_parser("version", help="print the version")
@@ -3831,6 +3923,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "protection":
         return _run_protection(args)
+
+    if args.command == "policy":
+        return _run_policy_calibrate(args)
 
     if args.command == "adopt":
         return _run_adopt(args)

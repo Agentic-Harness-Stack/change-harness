@@ -83,6 +83,7 @@ change_harness = ["py.typed", "local_ui/assets/*"]
 "share/change-harness/policies" = [
     "policies/change-harness.policy.json",
     "policies/default.policy.json",
+    "policies/universal.policy.json",
 ]
 "share/change-harness/policies/parity" = ["policies/parity/*.json"]
 "share/change-harness/profiles" = [
