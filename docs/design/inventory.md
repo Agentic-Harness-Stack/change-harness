@@ -5,6 +5,7 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | Page | Status | Evidence / disposition |
 |---|---|---|
 | [README.md](README.md) | index | Directory/index navigation. |
+| [audit-2026-12-10.md](audit-2026-12-10.md) | governance | Semantic audit record and page disposition matrix. |
 | [admission/README.md](admission/README.md) | index | Directory/index navigation. |
 | [admission/author-principal-mapping.md](admission/author-principal-mapping.md) | current | Current implementation contract; code/tests win over prose. |
 | [admission/c0-standing-grants.md](admission/c0-standing-grants.md) | target | Target design; not live in v0.1. |

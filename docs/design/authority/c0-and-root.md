@@ -32,10 +32,11 @@ trusted scripts, tools, build inputs (`Makefile`, `pyproject.toml`,
 `.gitattributes`), and the trusted CLI/evidence closure are R2 in the policy but
 pinned in `GATE_SCRIPT_FILES`; changing one moves `root/gates.lock`, which is
 C0, so the change is C0 by composition. Pinning is integrity, not
-classification. Trusted Python/Node entrypoints must be pinned or explicitly allowlisted;
-ceremony `.ps1` and some non-Python scripts are in `GATE_UNPINNED_DEV`, and
-the broad `scripts/**` R2 glob does not by itself prove pin coverage. Closing
-that executable-pin gap is a design/implementation task, not a solved claim.
+classification. Trusted Python/Node entrypoints must be pinned or explicitly allowlisted.
+Ceremony `.ps1` files are currently **neither pinned nor listed in
+`GATE_UNPINNED_DEV`**, and the broad `scripts/**` R2 glob does not by itself
+prove pin coverage. Closing that executable-pin gap is a design/implementation
+task, not a solved claim.
 
 Truth documents (`README.md`, `README.zh-CN.md`, `docs/design/**`,
 `docs/plan.json`, `docs/reviews/**`, `docs/roadmap.md`, `docs/status.md`) are
@@ -131,7 +132,7 @@ The gate must not execute from the PR head.
 
 ## Forge protection
 
-Rulesets:
+**Target rulesets (not live):**
 
 - `root/**`: required code-owner review, no force-push, no deletion.
 - `.github/workflows/**`: no agent write; root approval.
@@ -139,7 +140,7 @@ Rulesets:
 - one human break-glass identity; no App bypass actor.
 - linear history; signed commits where supported.
 
-`root/forge.lock` and a scheduled drift job are **target-only**; no tracked forge lock or drift enforcement exists today. The live main ruleset has an `always` user bypass and no verdict/root-approval check, and the ledger ruleset is empty.
+`root/forge.lock` and a scheduled drift job are **target-only**; no tracked forge lock or drift enforcement exists today. The live main ruleset has an `always` user bypass and no verdict/root-approval check; the ledger ruleset `27869340` had no rules on 2026-12-10, and the live ledger branch has an App bypass. Re-query before relying on these live facts.
 
 ## Freeze and incident
 

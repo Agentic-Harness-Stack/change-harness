@@ -1,12 +1,12 @@
 # `mechanism_token`: when it is required
 
-The reusable workflows authenticate the upstream checkout in this precedence:
-optional onboarding App token → `secrets.mechanism_token` → `github.token`:
+The reusable workflows authenticate the upstream checkout differently:
 
-- `.github/workflows/change-harness-pr.yml`
-- `.github/workflows/change-harness-enforce.yml`
-- `.github/workflows/change-harness-verify.yml`
-- `.github/workflows/change-harness-verdict.yml`
+- `change-harness-pr.yml`, `change-harness-enforce.yml`, and
+  `change-harness-verify.yml`: optional onboarding App token →
+  `secrets.mechanism_token` → `github.token`.
+- `change-harness-verdict.yml`: `secrets.mechanism_token` → `github.token`;
+  it has no onboarding App token input.
 
 The secret is declared `required: false` because that fallback is real for a
 public upstream: `github.token` can read the workflow repository when it is

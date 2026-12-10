@@ -11,7 +11,8 @@
 - **Gap**: no complete design/runbook exists yet.
 - **Research/mixed/index**: reference material, current-plus-target pages, or navigation.
 
-See the complete [design status inventory](inventory.md).
+See the complete [design status inventory](inventory.md) and the
+[2026-12-10 semantic audit](audit-2026-12-10.md).
 
 The current v0.1 authority is ADR 0040. The final-state target is ADR 0041-0044
 and is **not live**. Start with the [design coverage matrix](coverage-matrix.md)
