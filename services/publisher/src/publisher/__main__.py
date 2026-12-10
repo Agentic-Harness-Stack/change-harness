@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from change_harness.publisher import STATUS_SUCCESS, verify_publisher_input
+from change_harness.verification.publisher import STATUS_SUCCESS, verify_publisher_input
 
 from . import (
     PublicationRequest,

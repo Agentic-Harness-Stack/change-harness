@@ -732,8 +732,8 @@ Nothing in this document authorizes a shadow/advisory product phase (ADR 0041
 
 ## 8. Publisher verification trust status (2026-12-09)
 
-The hermetic publisher core (`src/change_harness/publisher.py`) now loads and
-verifies a root-signed trust policy (`src/change_harness/trust_policy.py`)
+The hermetic publisher core (`src/change_harness/verification/publisher.py`) now loads and
+verifies a root-signed trust policy (`src/change_harness/verification/trust_policy.py`)
 before selecting a publisher anchor. It is still a verifier only: it does not
 decide policy, merge, hold private keys, or perform network I/O.
 
@@ -787,12 +787,12 @@ decide policy, merge, hold private keys, or perform network I/O.
   accepted only when it matches the pin. The tool never signs, writes a file,
   or calls the network. Its structural mode binds a policy by digest for
   rotation review; `require_signature=True` delegates root-signature and
-  active-key verification to `change_harness.trust_policy`. Recording the pin
+  active-key verification to `change_harness.verification.trust_policy`. Recording the pin
   in the root-owned allowlist/deployment record, rotating it, and publishing a
   revoked policy are separate root/operator actions, and the HSM/root ceremony
   stays external (§1.3, §5.3, §6.3 G2/G4/G5/G11).
 - **Rotation/revocation batch (preview only):** `TrustPolicyRotation`
-  (with `TrustPolicyRotationState`) in `src/change_harness/trust_policy.py`
+  (with `TrustPolicyRotationState`) in `src/change_harness/verification/trust_policy.py`
   builds a deterministic, unsigned batch from the current/next epoch, added
   publisher keys, revoked key ids, batch expiry, and repository/tenant scope.
   Its canonical signed payload is compact key-sorted JSON with signature
@@ -810,7 +810,7 @@ decide policy, merge, hold private keys, or perform network I/O.
   both raw source digests, root key/fingerprint, epoch transition, expiry, and
   added/revoked key ids. `verify_rotation_pin` requires both policy digests,
   binds policy content by digest in structural mode, and can delegate both
-  root signatures to `change_harness.trust_policy`; it never signs, writes, or
+  root signatures to `change_harness.verification.trust_policy`; it never signs, writes, or
   uses the network.
 - **Fail closed:** a missing or bad root signature, an unsigned or tampered
   DSSE/sidecar envelope, unsupported/malformed schema, expired or not-yet-valid
@@ -864,7 +864,7 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
   signed bytes. A local Ed25519 fallback proves the same possession, not
   hardware custody or ceremony provenance.
 - Root-owned pins were not changed in this implementation, so
-  `src/change_harness/trust_policy.py` still needs a root pin/allowlist update
+  `src/change_harness/verification/trust_policy.py` still needs a root pin/allowlist update
   before the gate pin check treats it as an accepted module; that is a
   separate C0/root-owned change.
 

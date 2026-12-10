@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and verify an immutable publisher trust-policy pin (preview only).
 
-The publisher trust boundary in :mod:`change_harness.trust_policy` accepts a
+The publisher trust boundary in :mod:`change_harness.verification.trust_policy` accepts a
 root-signed policy plus a caller-pinned :class:`TrustPolicySource`. This tool
 prepares that pin from a local policy file and verifies a candidate policy
 against an existing pin. It is deliberately a preparation/review tool:
@@ -52,7 +52,7 @@ from typing import Any
 sys.dont_write_bytecode = True
 
 try:
-    from change_harness.trust_policy import (
+    from change_harness.verification.trust_policy import (
         TRUST_POLICY_SCHEMAS,
         TrustPolicyError,
         TrustPolicyKey,
@@ -66,7 +66,7 @@ try:
     )
 except ModuleNotFoundError:  # pragma: no cover - source-tree fallback
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-    from change_harness.trust_policy import (  # noqa: E402
+    from change_harness.verification.trust_policy import (  # noqa: E402
         TRUST_POLICY_SCHEMAS,
         TrustPolicyError,
         TrustPolicyKey,

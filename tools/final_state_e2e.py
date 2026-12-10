@@ -11,7 +11,7 @@ The harness runs one deterministic, offline chain with fakes:
    and the trusted seat registry are checked by
    :func:`change_harness.attestation.verify_quorum`.
 3. ``publisher``: a deterministic evidence bundle and merge permit are verified
-   by :func:`change_harness.publisher.verify_publisher_input` with a fake
+   by :func:`change_harness.verification.publisher.verify_publisher_input` with a fake
    public-key verifier. No private key or real signature is involved.
 4. ``verdict``: a ``change-harness/verdict`` decision is built only when the
    base-ref, reviewer, and publisher stages all pass.
@@ -66,7 +66,7 @@ from change_harness.verification.attestation import (  # noqa: E402
     verify_quorum,
 )
 from change_harness.host_contract import CHECK_NAME, Decision  # noqa: E402
-from change_harness.publisher import (  # noqa: E402
+from change_harness.verification.publisher import (  # noqa: E402
     gate_signing_payload,
     verify_publisher_input,
 )

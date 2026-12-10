@@ -69,11 +69,11 @@ root `__init__`):
 | `policy` | `identity`, `policy`, `roles` |
 | `evidence` | `artifact`, `dsse`, `intoto`, `junit`, `test_manifest`, `canonical` (new) |
 | `root` | `root_sign`, `root_establishment`, `establishment_records`, `grants`, `pin`, `pin_lines`, `root_custody` |
-| `verification` | `verify`, `verification`, `verify_profile`, `admission`, `attestation`, `signature`, `receipt`, `ledger`, `keyless`, `permit`, `runtime`, `hidden_tests`, `hidden_evidence`, `verification_report`, `root_approval` |
+| `verification` | `verify`, `verification`, `verify_profile`, `admission`, `attestation`, `signature`, `receipt`, `ledger`, `keyless`, `permit`, `runtime`, `hidden_tests`, `hidden_evidence`, `verification_report`, `root_approval`, `publisher`, `trust_policy` |
 | `custody` | `root_approval_upload`, `root_policy`, `registry` |
-| `hosts` | `host_contract`, `forge`, `github_forge`, `gitlab_forge`, `github_settings`, `gh_aw`, `consumer_config`, `protection` |
-| `review` | `reviewers`, `reviewer_config`, `review_policy`, `self_review`, `r3`, `r3_seats`, `r3_provision`, `merge_queue` |
-| `cli` | `cli`, `onboard`, `adoption`, `repo_root`, `audit`, `report` |
+| `hosts` | `host_contract`, `forge`, `github_forge`, `gitlab_forge`, `github_settings`, `gh_aw`, `consumer_config`, `protection` (read/derive) |
+| `review` | `reviewers`, `reviewer_config`, `reviewer_onboarding`, `review_policy`, `self_review`, `r3`, `r3_seats`, `r3_provision`, `merge_queue` |
+| `cli` | `cli`, `onboard`, `adoption`, `repo_root`, `audit`, `protection` (refresh) |
 | `ui` | existing `ui/{__init__,api,server,workspace}.py` + assets |
 
 Implementation note (2026-12-09): the `hosts`, `evidence`, `review`,
@@ -86,11 +86,37 @@ packages. `policy` contains `identity`, `policy`, and `roles`; `root` contains
 `hidden_evidence`, `verification_report`, and `root_approval`; `custody`
 contains `root_approval_upload`, `root_policy`, and `registry`; `hosts` also
 contains the pure `forge`, `github_forge`, and `gitlab_forge` adapters; `cli`
-contains `main` and `__main__` with the historical `change_harness.cli:main`
-entry preserved by the package shim. Historical flat module paths remain
-re-exporting compatibility shims. Onboarding, adoption, repo-root, audit, and
-report modules remain flat for their own decomposition. The table above remains
-the candidate direction, not a claim that every row is complete.
+contains `main`, `__main__`, and the command-support modules with the
+historical `change_harness.cli:main` entry preserved by the package shim.
+
+Implementation note (2026-12-10): the last flat modules are resolved.
+`protection` is split by ownership: the snapshot format, storage path, and
+read/derive state are canonical in `change_harness.hosts.protection` so
+`review.r3` can read a snapshot without an edge into `cli`; the observation and
+refresh half is canonical in `change_harness.cli.protection` because it calls
+`cli.onboard` for the remote doctor check. The flat shim forwards to the `cli`
+module, which re-exports the read surface.
+`reviewer_onboarding` moved to `review`. `publisher` and `trust_policy` moved
+to `verification` (hermetic publication verification; both remain pinned C0
+both at the canonical path and at the flat shim). Three modules stay
+top-level intentionally: `admission_cli` is the pinned gate entrypoint,
+`report` is inside its pinned admission closure, and the pinned lowest-domain
+`policy.policy` imports `resources`, so moving `resources` would make policy
+import a higher domain's package initializer. Historical flat module paths
+remain re-exporting compatibility shims. The table above remains the candidate
+direction, not a claim that every row is complete.
+
+Remaining flat-module decisions (evidence at this HEAD):
+
+| Module | Evidence | Decision |
+| --- | --- | --- |
+| `admission_cli.py` | `.github/workflows/verdict.yml` invokes `python3 -m change_harness.admission_cli`; `GATE_SCRIPT_FILES`; admission-closure root | top-level trusted entrypoint |
+| `report.py` | imported by `admission_cli`; `GATE_SCRIPT_FILES`; `tests/test_gate_import_closure.py` asserts the flat path is in the closure | top-level admission-closure module |
+| `resources.py` | imported by the pinned lowest-domain `policy/policy.py` and by `cli`, `custody`, `local_ui`, and `hosts/protection`; `GATE_SCRIPT_FILES` | top-level shared runtime path resolver |
+| `protection.py` | `review/r3.py` needs the read model; `refresh` calls `cli.onboard`; `tests/test_protection.py` covers both halves | split: `hosts/protection.py` read/derive, `cli/protection.py` refresh |
+| `publisher.py` | used by `services/publisher`; imports only `evidence`, `trust_policy`, and `verification.verify`; outside the admission closure | moved to `verification/publisher.py` |
+| `trust_policy.py` | root-signed publisher policy boundary; imports only `evidence` and lazy `root` primitives; outside the admission closure | moved to `verification/trust_policy.py` |
+| `reviewer_onboarding.py` | reviewer-seat wizard; imports `review.reviewer_config` and the shared `resources` resolver; `GATE_SCRIPT_FILES` | moved to `review/reviewer_onboarding.py` |
 
 Dependency direction (a package may import only packages to its left):
 

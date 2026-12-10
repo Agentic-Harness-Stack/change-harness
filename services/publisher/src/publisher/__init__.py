@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 
-from change_harness.publisher import (
+from change_harness.verification.publisher import (
     STATUS_ACTION_REQUIRED,
     STATUS_BLOCKING,
     STATUS_SUCCESS,

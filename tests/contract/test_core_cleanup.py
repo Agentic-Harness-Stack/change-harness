@@ -2,8 +2,8 @@
 
 This locks the residue cleanup in place:
 
-* the moved implementations live in ``change_harness.hosts``,
-  ``change_harness.cli``, and ``change_harness.evidence``;
+* the moved implementations live in their domain package (``hosts``,
+  ``cli``, ``evidence``, ``review``, and ``verification``);
 * the historical flat import paths keep returning the same objects through
   compatibility shims, so the public surface does not change;
 * moved modules import canonical siblings, never their own flat shims, so the
@@ -37,10 +37,42 @@ CANONICAL = {
     "adoption": ("cli", ("AdoptionInput", "plan")),
     "repo_root": ("cli", ("resolve_root", "RepoRootError")),
     "audit": ("cli", ("explain_decision", "observe_repo")),
+    "protection": ("cli", ("ProtectionError", "derive_state", "refresh", "state_for")),
     "canonical": ("evidence", ("canonical_bytes", "digest")),
+    "reviewer_onboarding": (
+        "review",
+        ("ReviewerOnboardingError", "add_reviewer", "reviewer_status", "render_status"),
+    ),
+    "publisher": (
+        "verification",
+        ("PublisherResult", "TrustAnchorError", "select_trust_anchor", "verify_publisher_input"),
+    ),
+    "trust_policy": (
+        "verification",
+        ("TrustPolicySource", "canonical_trust_policy_bytes", "load_trust_policy"),
+    ),
 }
 
 FLAT_MODULES = tuple(CANONICAL)
+
+# Pinned C0 modules under the change policy's ``default_risk``. Their canonical
+# path must join GATE_SCRIPT_FILES; their flat shim stays pinned too, so neither
+# path becomes unclassified gate surface.
+PINNED_C0 = ("publisher", "trust_policy")
+
+# Canonical modules that are R2 but whose flat shim is C0 by the default policy:
+# the shim cannot join GATE_R2_ALLOWLIST, so it stays pinned with the canonical
+# module.
+PINNED_FLAT_SHIM = ("reviewer_onboarding",)
+
+# Deliberately top-level: see test_intentional_top_level_modules.
+TOP_LEVEL = ("admission_cli", "report", "resources")
+
+# ``protection`` is split by ownership: the read/derive snapshot is canonical
+# in ``hosts`` (so ``review`` can read it without importing ``cli``) and the
+# refresh/apply half is canonical in ``cli``. The flat shim forwards to the
+# ``cli`` module, which re-exports the read surface.
+SPLIT_READ = ("hosts", "protection")
 
 
 def _gate_module():
@@ -151,8 +183,69 @@ class CoreCleanupTests(unittest.TestCase):
         for name, (domain, _symbols) in CANONICAL.items():
             relative = f"src/change_harness/{domain}/{name}.py"
             with self.subTest(module=name):
-                self.assertIn(relative, policy["r2"])
-                self.assertTrue({relative} & (allowlist | pins), relative)
+                if name in PINNED_C0:
+                    # Authority-bearing verifiers stay C0 by the default policy;
+                    # both the canonical module and its flat shim are pinned.
+                    self.assertIn(relative, pins)
+                    self.assertNotIn(relative, allowlist)
+                    self.assertNotIn(relative, policy["r2"])
+                    self.assertIn(f"src/change_harness/{name}.py", pins)
+                else:
+                    self.assertIn(relative, policy["r2"])
+                    self.assertTrue({relative} & (allowlist | pins), relative)
+                    if name in PINNED_FLAT_SHIM:
+                        self.assertIn(f"src/change_harness/{name}.py", pins)
+                        self.assertNotIn(f"src/change_harness/{name}.py", allowlist)
+        read_domain, read_name = SPLIT_READ
+        read_relative = f"src/change_harness/{read_domain}/{read_name}.py"
+        self.assertIn(read_relative, policy["r2"])
+        self.assertIn(read_relative, allowlist)
+
+    def test_protection_split_keeps_read_model_in_hosts(self) -> None:
+        host = importlib.import_module("change_harness.hosts.protection")
+        cli = importlib.import_module("change_harness.cli.protection")
+        self.assertEqual(Path(host.__file__).resolve().parent, PACKAGE / "hosts")
+        for symbol in (
+            "SCHEMA",
+            "ProtectionError",
+            "derive_state",
+            "read_snapshot",
+            "repo_key",
+            "state_for",
+            "state_root",
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertIs(getattr(cli, symbol), getattr(host, symbol))
+
+    def test_intentional_top_level_modules_stay_flat(self) -> None:
+        """``admission_cli``, ``report``, and ``resources`` keep their path.
+
+        * ``admission_cli`` is the admission entrypoint pinned by the gate
+          workflows; moving it would change ``python -m
+          change_harness.admission_cli`` and the trusted closure path.
+        * ``report`` is imported by that entrypoint and is pinned in the
+          admission closure.
+        * ``resources`` is imported by the pinned, lowest-domain
+          ``policy.policy`` module; moving it under a higher domain would make
+          policy import that domain's package initializer.
+        """
+
+        for name in TOP_LEVEL:
+            with self.subTest(module=name):
+                self.assertTrue((PACKAGE / f"{name}.py").is_file())
+                self.assertFalse((PACKAGE / "cli" / f"{name}.py").exists())
+
+    def test_intentional_top_level_modules_are_pinned(self) -> None:
+        pins = set(_gate_module().GATE_SCRIPT_FILES)
+        for name in ("admission_cli", "report", "resources"):
+            with self.subTest(module=name):
+                self.assertIn(f"src/change_harness/{name}.py", pins)
+
+    def test_resources_stays_below_the_policy_domain(self) -> None:
+        """The pinned classifier imports ``change_harness.resources``."""
+
+        policy = importlib.import_module("change_harness.policy.policy")
+        self.assertIs(importlib.import_module("change_harness.resources"), policy.resources)
 
     def test_admission_report_stays_outside_the_product_cli_package(self) -> None:
         """``report`` is in the trusted admission closure, not the CLI package.
