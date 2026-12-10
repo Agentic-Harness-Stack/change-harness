@@ -109,6 +109,26 @@ class CoreCleanupTests(unittest.TestCase):
                         f"{path.relative_to(REPO).as_posix()} imports its flat shim",
                     )
 
+    def test_internal_code_imports_canonical_paths_not_flat_shims(self) -> None:
+        """Only the flat shims themselves may import a flat shim path.
+
+        The flat shims resolve moved attributes through module ``__getattr__``,
+        so internal code that imports one sees ``object`` and loses the
+        canonical types. That ambiguity is what the #731 quality mypy run
+        caught; new code must import the domain package instead.
+        """
+
+        shims = {PACKAGE / f"{name}.py" for name in FLAT_MODULES}
+        flat = {f"change_harness.{name}" for name in FLAT_MODULES}
+        offenders = []
+        for path in sorted(PACKAGE.rglob("*.py")):
+            if path in shims:
+                continue
+            for imported in sorted(_imports(path)):
+                if imported in flat:
+                    offenders.append(f"{path.relative_to(REPO).as_posix()}: {imported}")
+        self.assertEqual(offenders, [], f"internal code imports flat shims: {offenders}")
+
     def test_retired_ui_package_stays_gone(self) -> None:
         self.assertFalse((PACKAGE / "ui").exists())
         self.assertFalse((PACKAGE / "ui.py").exists())
