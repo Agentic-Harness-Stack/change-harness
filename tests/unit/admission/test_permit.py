@@ -9,7 +9,6 @@ import json
 import sys
 import unittest
 from datetime import UTC, datetime
-from pathlib import Path
 
 from change_harness.verification.permit import build_permit
 from change_harness.verification.verify import digest
