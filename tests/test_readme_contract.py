@@ -9,7 +9,7 @@ README = REPO / "README.md"
 README_ZH = REPO / "README.zh-CN.md"
 
 EN_SECTIONS = [
-    "The bottleneck moved",
+    "Why",
     "How it works",
     "Quickstart",
     "What you get",
@@ -17,13 +17,12 @@ EN_SECTIONS = [
     "Trust model",
     "Status",
     "Documentation",
-    "The stack",
     "Community",
     "License",
 ]
 
 ZH_SECTIONS = [
-    "瓶颈已经转移",
+    "为什么",
     "如何工作",
     "快速开始",
     "你得到什么",
@@ -31,7 +30,6 @@ ZH_SECTIONS = [
     "信任模型",
     "现状",
     "文档",
-    "技术栈",
     "社区",
     "许可",
 ]
