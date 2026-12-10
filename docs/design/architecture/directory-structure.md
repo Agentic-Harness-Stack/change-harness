@@ -35,7 +35,7 @@ At `origin/main` around `6ad3e74`, the tracked tree has 18 contract rows plus
 the `.regal` tool config:
 
 ```text
-.github/  templates/hosts/  deploy/  docs/  establishments/  examples/  gate/
+.github/  templates/hosts/  deploy/  docs/  examples/  gate/
 integrations/  policies/  profiles/  root/  scripts/  services/  spec/
 src/  tests/  tools/  upstream/
 ```
@@ -130,7 +130,7 @@ This is the destination once the phases land; it is not a forced top-level
 count:
 
 ```text
-.github/  templates/hosts/  deploy/{control-plane,systemd}/  docs/  establishments/
+.github/  templates/hosts/  deploy/{control-plane,systemd}/  docs/
 examples/  gate/  integrations/  policies/  profiles/  root/  scripts/
 services/control-plane/  spec/  src/  tests/  tools/  upstream/
 ```

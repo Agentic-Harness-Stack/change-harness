@@ -53,7 +53,7 @@ files under the path are digest-pinned by `root/gates.lock` — pinning is
 tuples in `scripts/check_trust_policy.py`, not a blanket directory rule. The
 `Risk` column follows `policies/change-harness.policy.json`; unmatched paths
 fall back to `default_risk: C0`.
-The C0 entries for `adapters/`, `deploy/`, `establishments/`, and `services/` are
+The C0 entries for `deploy/` and `services/` are
 the current fallback, not the ADR 0040 target; ADR 0040 requires an explicit
 R2/R3 classification before treating them as non-C0. The final multi-tenant
 service/Remote UI is a separate package/runtime target in this same product
@@ -65,7 +65,6 @@ repository (ADR 0041/0043).
 | `templates/` | Copyable host templates under `templates/hosts/` (GitHub base-ref reusable workflow, PPTForge caller, GitLab CI, reviewer workflows); templates are not active workflows. | YAML / Markdown | C0; host adapter owner | Yes — all template files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest tests.test_github_adapters` |
 | `deploy/` | Deployment assets: systemd units, offline bundle, control-plane image/compose, and the native PyInstaller/deb/rpm build (`deploy/native/`). | Config / Markdown / Docker / native packaging | C0 by default | No (the packaging workflows are pinned as workflows) | `native-build.yml`; `container-smoke.yml`; manual review |
 | `docs/` | Design contracts, ADRs, RFCs, reviews, reports, operations notes, plan, and repository-local images. | Markdown / JSON / PNG | R0 by default; R3 for `docs/design/**`, `docs/reviews/**`, `docs/plan.json`, `docs/roadmap.md`, `docs/status.md`; R2 for `docs/rfc/**` | No | `tests.test_docs_layout` (zero broken links, no duplicate dirs) |
-| `establishments/` | One reviewed record per deployment whose root key existed, signed a policy seal once, and is gone (ADR 0033). A record is a *credential*, never a claim the admitted pull request can write. | JSON / Markdown | C0; root principal | Yes — digests are pinned in `AUDITED_ESTABLISHMENT_REFS` | `scripts/check_establishment_record.py` (adoption review) |
 | `examples/` | Example consumer configs and manifests; documentation only, never authority. | JSON / YAML / Markdown | R0 for Markdown | No | No CI entrypoint; consumed by hand |
 | `gate/` | Main-controlled gate: `gate/admission-tests/` (Python hidden oracle) and `gate/github/` (Node merge/verdict gate + tests). | Python + Node ESM | R2; pinned | Yes — every file under `gate/` is in `GATE_SCRIPT_FILES` | `node --test gate/github/tests/*.test.mjs` (manual; see Node gate boundaries) |
 | `integrations/` | One manifest per third-party project; indexes adapter, upstream pin, conformance, tools, examples, docs. Never code, never authority. | JSON / Markdown | R2 metadata; authority `none` | No | Schema tests in `tests/` |

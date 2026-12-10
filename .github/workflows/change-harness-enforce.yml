@@ -864,7 +864,7 @@ jobs:
           fi
           if [ "${#MISSING[@]}" -gt 0 ]; then
             echo "$RISK needs a signed seat registry, its bundle, its public key, the reviewer attestations, the quorum policy, and the attestation public-keys directory; missing: ${MISSING[*]}" >&2
-            echo "Set these repository variables (Settings -> Secrets and variables -> Actions -> Variables): ${MISSING[*]}. See docs/operations/r1-canary.md." >&2
+            echo "Set these repository variables (Settings -> Secrets and variables -> Actions -> Variables): ${MISSING[*]}. See docs/operations/r1/r1-canary.md." >&2
             # A quorum size is the one value with no path to check, so it is
             # named in the same report rather than in a second run that would
             # cost the author another round trip.

@@ -1183,6 +1183,57 @@ class RootDeploymentChecksTests(unittest.TestCase):
                 status, reason = check(REPO_ROOT)
                 self.assertEqual(status, "PASS", reason)
 
+    def test_this_repository_passes_the_local_doctor_layer(self) -> None:
+        """Run the real doctor over this checkout, with no token."""
+        result = self.module.run_doctor(
+            "Agentic-Harness-Stack/change-harness",
+            "admission",
+            REPO_ROOT / "profiles" / "change-harness.json",
+            token=None,
+        )
+
+        self.assertEqual(result["local_status"], "PASS", result["checks"])
+        self.assertEqual(result["remote_status"], "SKIP")
+        self.assertTrue(result["local_ok"])
+        self.assertTrue(result["ok"])
+
+    def test_this_repository_root_metadata_paths_exist(self) -> None:
+        """Every repository path named by root metadata must resolve here.
+
+        A self-hosting marker or trustee ceremony pointer to a path that no
+        longer exists is not a cosmetic docs bug: doctor's root-instance check
+        fails the tree, and an operator following the pointer finds nothing.
+        """
+
+        marker = json.loads(
+            (REPO_ROOT / "root" / "self-hosted.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(marker.get("schema"), self.module.SELF_HOSTED_SCHEMA)
+        self.assertEqual(marker.get("kind"), "self-hosting")
+        for key in ("decision", "onboarding"):
+            with self.subTest(marker_key=key):
+                relative = marker.get(key)
+                self.assertIsInstance(relative, str)
+                self.assertTrue(
+                    (REPO_ROOT / relative).is_file(),
+                    f"root/self-hosted.json {key} names a missing path: {relative}",
+                )
+        for pattern in marker.get("templates", []):
+            with self.subTest(template=pattern):
+                self.assertTrue(
+                    list(REPO_ROOT.glob(pattern)),
+                    f"root/self-hosted.json template names no files: {pattern}",
+                )
+
+        trustees = (REPO_ROOT / "root" / "trustees.yaml").read_text(encoding="utf-8")
+        match = re.search(r"^ceremony:\s*(\S+)\s*$", trustees, re.MULTILINE)
+        self.assertIsNotNone(match, "root/trustees.yaml must name its ceremony document")
+        ceremony = match.group(1)
+        self.assertTrue(
+            (REPO_ROOT / ceremony).is_file(),
+            f"root/trustees.yaml ceremony names a missing path: {ceremony}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -70,7 +70,22 @@ def _broken_images() -> list[tuple[str, str]]:
     return broken
 
 
+_WORKFLOW_DOC_REF = re.compile(r"\bdocs/[A-Za-z0-9_./-]+\.md\b")
+
+
 class DocsLayoutTests(unittest.TestCase):
+    def test_workflow_doc_references_resolve(self) -> None:
+        """A pinned workflow's operator message must point at a real doc."""
+
+        broken: list[tuple[str, str]] = []
+        for path in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for match in _WORKFLOW_DOC_REF.finditer(text):
+                target = match.group(0)
+                if not (REPO / target).is_file():
+                    broken.append((path.name, target))
+        self.assertEqual(broken, [], "workflow references to missing docs: %s" % broken)
+
     def test_no_duplicate_ops_or_review_directories(self) -> None:
         for name in ("ops", "review"):
             with self.subTest(name=name):

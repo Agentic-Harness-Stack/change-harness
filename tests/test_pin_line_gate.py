@@ -84,14 +84,17 @@ class PinLineGateTests(unittest.TestCase):
 
     def test_an_audited_pointer_to_a_present_record_passes(self) -> None:
         digest = self._put_record(a_record())
-        # Drive the branch by substituting a one-member audited set for this call
-        # only; the module literal stays empty until a record is reviewed.
-        original = self.module.AUDITED_PIN_LINES
+        # Drive the branch by substituting one-member audited sets for this call
+        # only; both module literals stay empty under the v0.1 quarantine.
+        original_lines = self.module.AUDITED_PIN_LINES
+        original_establishments = self.module.pin_lines_mod.AUDITED_ESTABLISHMENT_REFS
         self.module.AUDITED_PIN_LINES = frozenset({digest})
+        self.module.pin_lines_mod.AUDITED_ESTABLISHMENT_REFS = frozenset({EST})
         try:
             errors = self.module._validate_pin_line(self.root, {"pin_line": digest})
         finally:
-            self.module.AUDITED_PIN_LINES = original
+            self.module.AUDITED_PIN_LINES = original_lines
+            self.module.pin_lines_mod.AUDITED_ESTABLISHMENT_REFS = original_establishments
         self.assertEqual(errors, [], errors)
 
     def test_an_audited_pointer_to_an_absent_record_is_refused(self) -> None:
@@ -108,12 +111,15 @@ class PinLineGateTests(unittest.TestCase):
         bad = a_record()
         bad["to"] = "f" * 40  # unaudited target
         digest = self._put_record(bad)
-        original = self.module.AUDITED_PIN_LINES
+        original_lines = self.module.AUDITED_PIN_LINES
+        original_establishments = self.module.pin_lines_mod.AUDITED_ESTABLISHMENT_REFS
         self.module.AUDITED_PIN_LINES = frozenset({digest})
+        self.module.pin_lines_mod.AUDITED_ESTABLISHMENT_REFS = frozenset({EST})
         try:
             errors = self.module._validate_pin_line(self.root, {"pin_line": digest})
         finally:
-            self.module.AUDITED_PIN_LINES = original
+            self.module.AUDITED_PIN_LINES = original_lines
+            self.module.pin_lines_mod.AUDITED_ESTABLISHMENT_REFS = original_establishments
         self.assertTrue(any("audited harness commit" in e for e in errors), errors)
 
     def test_a_consumer_without_a_record_carries_no_pointer(self) -> None:
