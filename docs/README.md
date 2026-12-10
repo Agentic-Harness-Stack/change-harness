@@ -42,4 +42,4 @@ The root is reserved for this index, the glossary, the roadmap/plan, and the two
 status documents named by the integrity baseline. Do not invent parallel
 `ops/` or `review/` directories.
 
-Current boundary: R0-only preview (`root/authority.yaml`), while the policy declares R3 as the target ceiling. R1-R3 are not enabled until admission/quorum/verification and the secret boundary land; #672 is closed without the ruleset verdict/root-approval control.
+Current boundary: R0-only preview (`root/authority.yaml`), while the policy declares R3 as the target ceiling. R1-R3 are not enabled until admission/quorum/verification and the secret boundary land; The live `main protection` ruleset now also requires the App-owned `change-harness/verdict` check; an always owner bypass remains.

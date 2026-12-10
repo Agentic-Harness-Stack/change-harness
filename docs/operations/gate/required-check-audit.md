@@ -6,10 +6,10 @@ GitHub ruleset or branch-protection JSON makes the verdict/root-approval check a
 real required check.
 
 Issue #672 recorded that the reference `main protection` ruleset did not require
-the C0 verdict/root-approval check and still allowed an `always` bypass. The
-issue was closed by the Phase 0 documentation index, not by a live ruleset
-change. The enforcement gap is still measurable; this page records what must be
-true before PPTForge runs in enforce mode and how to audit the snapshot offline.
+the C0 verdict/root-approval check and still allowed an `always` bypass. On
+2026-12-10 the ruleset added the App-owned `change-harness/verdict` required
+check; the always owner bypass remains. This page records the audit procedure
+and the remaining bypass/negative-test gate.
 
 ## What must be true before PPTForge enforce
 

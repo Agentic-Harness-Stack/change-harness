@@ -76,7 +76,7 @@ refreshes state.
 > Final-state target defaults, not current reference-repo enforcement. The live
 > `main protection` ruleset requires only `test`, `test-311`, and
 > `ledger-integrity`, with an `always` bypass and no `change-harness/verdict`
-> check (#672 was closed without applying the control).
+> check; an always owner bypass remains.
 
 - Required checks: `quality (3.11/3.12/3.13)`, `base-ref`, and
   `change-harness/verdict`; `render-preview` stays advisory.

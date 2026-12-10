@@ -67,4 +67,4 @@ Negative checks:
 - Permit audit fields are only partly derived: `app`/`installation`/`epoch`/`gate_digest` come from `root/gates.lock` and `revocation_digest` from `root/revocations.json` at issue time; `authority_set_hash` and issued-time `ledger_seq` remain placeholders, and report/ledger events are not cryptographically chained (D-07).
 - A1 uses `--insecure-ignore-tlog=true`; there is no transparency-log audit.
 - The reference repository carries committed preview evidence/permit public keys and a signed v0.1 trust policy, but it has no active root private key (ADR 0037/0040); production key custody and consumer root signing are target.
-- The v0.1 preview reported a required verdict and signed-report auto-merge. The live ruleset now requires only `test`, `test-311`, and `ledger-integrity`, with an `always` bypass and no `change-harness/verdict`/root-approval check (#672 closed without applying it); the required verdict remains target.
+- The v0.1 preview reported a required verdict and signed-report auto-merge. The live ruleset now requires `test`, `test-311`, `ledger-integrity`, and the App-owned `change-harness/verdict`; an always owner bypass remains.

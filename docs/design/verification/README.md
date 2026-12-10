@@ -1,6 +1,6 @@
 # Verification Design
 
-Status: current v0.1 verifier path; no required verdict/root approval in the live
+Status: current v0.1 verifier path; the live ruleset now requires `change-harness/verdict` (root approval is evaluated inside it), with an always owner bypass.
 ruleset.
 
 - [Trusted verifier](trusted-verifier.md) — current path and target caveats.

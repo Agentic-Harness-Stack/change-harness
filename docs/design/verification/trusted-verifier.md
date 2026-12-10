@@ -1,7 +1,7 @@
 # Trusted Verifier — 2026-11-22
 
 > Current implementation notes for the v0.1 trusted-verifier path. The live
-> ruleset does not require `change-harness/verdict`/root approval, and
+> ruleset now requires `change-harness/verdict` (root approval inside it); an owner bypass remains, and
 > required-check/ledger items below are target; see Gate and Remaining limits.
 
 ## Architecture
@@ -73,7 +73,7 @@ gate work tracked separately.
 
 ## Gate
 
-- target: `test` + `change-harness/verdict` required; live ruleset currently lacks the verdict/root-approval check and keeps an always bypass (#672 closed without applying)
+- live: `test` + `change-harness/verdict` required; an always owner bypass remains
 - adjudicator creates verdict
 - merger performs merge
 - C0 requires root bypass

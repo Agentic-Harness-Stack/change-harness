@@ -39,7 +39,7 @@ R1 quorum is reviewer-only. Author and fixer identity, vendor, model, framework,
 | Verification report as required CI | wired: `verdict.yml` builds and signs the report, and `trusted_evidence --require-verification-report-signature` consumes it for non-R0 changes | engineering |
 | R1 tests-only gate | wired: `verdict.yml` runs the main-controlled admission tests and `trusted_evidence` enforces `validate_r1_oracle`; evidence still needs a live canary | engineering |
 | Merge queue candidate tree | `merge_group` exact-tree workflow + `scripts/merge_group_check.py` added; required-check and post-merge auto-revert remain | engineering |
-| Required CI checks | live ruleset `main protection` requires only `test`, `test-311` (actually the full suite on the runner's Python 3.12), and `ledger-integrity`; `change-harness/verdict`/root-approval is **not** required, strict up-to-date is off, and an `always` bypass actor exists. #672 was closed without applying the control. Target: add the verdict/root-approval check, remove the bypass, and prove a C0-without-approval PR is BLOCKED. | target / #672 |
+| Required CI checks | live ruleset `main protection` requires `test`, `test-311`, `ledger-integrity`, and the App-owned `change-harness/verdict`; strict up-to-date is off and an `always` owner bypass remains. Target: remove the bypass and prove a C0-without-approval PR is BLOCKED. | target / #672 |
 | Packaging | CI installs the package into a clean venv with `pip install .`, runs the `ch` console script, and requires `import change_harness` to resolve inside `site-packages` rather than the checkout | done |
 
 ## One-time root/admin actions

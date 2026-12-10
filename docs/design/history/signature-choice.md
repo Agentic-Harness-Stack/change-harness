@@ -42,4 +42,4 @@ Adopt **A**: Sigstore/cosign with the root public key, in-toto Statement + DSSE 
 
 - Do not set `signatures_verified: true` without cryptographic verification.
 - Do not map policy-only or structural-only reports to `success`.
-- G2 is implemented; required verdict is **target**. The live ruleset does not require `change-harness/verdict`/root approval; #672 was closed without applying the control.
+- G2 is implemented; required verdict is **target**. The live ruleset requires `change-harness/verdict`; an always owner bypass remains.
