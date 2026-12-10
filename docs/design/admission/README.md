@@ -8,5 +8,6 @@ Status: current R0/shadow path; R1+ and standing grants are target.
 - [R1 live admission](r1-live-admission.md) — target.
 - [Reviewer onboarding](reviewer-onboarding.md) — target guided BYO reviewer integration.
 - [C0 standing grants](c0-standing-grants.md) — target.
+- [Landing authority](landing-authority.md) — target: landing object, LandingPort, state machine, authoritative ledger.
 
 See [ADR 0009](../../adr/0009-author-agnostic-admission.md).

@@ -1,0 +1,286 @@
+# Root lifecycle
+
+Status: **target design**, 2026-12-10. This page incorporates the TUF teardown
+and ADR 0046. It is **enforce-mode only** and not a current implementation claim:
+the reference repository has no active root, and #672's verdict/root-approval
+control is not live. Observe mode does not use a RootManifest or any object on
+this page.
+
+Related: [C0 and root](../authority/c0-and-root.md),
+[ADR 0002](../../adr/0002-agent-native-authority.md),
+[ADR 0007](../../adr/0007-root-is-per-deployment.md),
+[ADR 0013](../../adr/0013-c0-change-approval-path.md),
+[ADR 0033](../../adr/0033-establishment-only-from-an-external-establishment-record.md),
+[ADR 0040](../../adr/0040-v0-1-authority-decisions.md),
+[ADR 0045](../../adr/0045-local-first-evidence-observation.md),
+[ADR 0046](../../adr/0046-root-lifecycle.md).
+
+## 1. The problem
+
+"Human-held root" is not a key; it is a lifecycle. Without a lifecycle,
+rotation, revocation, freeze, loss, compromise, and operator succession become
+ad-hoc ceremonies or silent bypasses. TUF's core insight applies directly:
+
+- the root is metadata that delegates trust to role keys;
+- the root itself is versioned, thresholded, and expiring;
+- a rotation is signed by a threshold of the **old** root and a threshold of the
+  **new** root;
+- revocation is removing a key from a role, not asking holders to forget it;
+- freshness (timestamp/expiry) is what makes freeze and rollback detectable.
+
+Change Harness borrows the root/timestamp model, not TUF's targets/delegation
+machinery. Cross-artifact mix-and-match is handled by the epoch plus policy/
+evidence digests, not by a full TUF snapshot/targets role in v0.1. That limit is
+stated in §9.
+
+## 2. Deployment profiles
+
+A single 2-of-3 matrix for every role is a regulated profile, not a default. The
+supported profiles are:
+
+| Profile | Root/policy/spec | Gate/verifier/merger/ledger | Checkpoint | Intended use |
+|---|---|---|---|---|
+| **Basic** | 1-of-1 offline key, annual rotation, documented risk acceptance | 1-of-1 protected key or workload identity | 1-of-1 online, Git-tag anchor | Small team, local/self-hosted pilot; no strong separation claim |
+| **Standard** | 2-of-3 offline root, 2-of-3 policy/spec | 2-of-3 gate/verifier; merger/ledger separate | 2-of-2 online, release/Git-tag anchor | Production team; default for enforce |
+| **Regulated** | 3-of-5 offline root; 2-of-3 policy/spec | 2-of-3 gate/verifier/merger/ledger, separate custody | 2-of-3 online + external anchor | C0/high-assurance deployments |
+
+Rules:
+
+- Basic must record a risk acceptance; it must not claim "verified separation"
+  or "constitutional" authority.
+- Root/policy/spec thresholds cannot be lowered from Standard/Regulated without
+  a C0 out-of-band change.
+- Thresholds may vary by risk class: R0 can use a single gate key under Basic;
+  C0-critical always requires the profile's root threshold, never a singleton.
+- A 1-of-1 offline root is a single point of sovereignty. It is allowed only as
+  Basic, with a successor/recovery plan.
+
+## 3. RootManifest
+
+The root of trust is a signed, versioned manifest:
+
+```
+schema: change-harness/root-manifest/v1
+deployment: <opaque deployment id>
+profile: basic | standard | regulated
+version: <monotonic integer>
+epoch: <monotonic authority epoch>
+expires: <ISO-8601>
+previous: <digest of previous manifest, or null at genesis>
+keys: { <key_id>: <JWK + keytype/scheme> }
+roles:
+  root:       { keyids: [...], threshold: N }
+  policy:     { keyids: [...], threshold: N }
+  spec:       { keyids: [...], threshold: N }
+  gate:       { keyids: [...], threshold: N }
+  verifier:   { keyids: [...], threshold: N }
+  merger:     { keyids: [...], threshold: N }
+  ledger:     { keyids: [...], threshold: N }
+  checkpoint: { keyids: [...], threshold: N }
+revocations: [ { key_id, reason, effective_epoch } ]
+successor: { keyids: [...], threshold: N, proof_of_possession, acceptance }
+checkpoint_seq: <last checkpoint sequence this manifest is bound to>
+activation_epoch: <epoch at which this manifest becomes authoritative>
+```
+
+Rules:
+
+- `key_id` is the SHA-256 of the RFC 7638 JWK thumbprint. The key object states
+  `keytype`/`scheme`; the verifier recomputes the id and rejects a mismatch.
+- One public key cannot appear under multiple key ids or roles, except an
+  explicitly declared shared role approved by C0. Distinct **public keys** count
+  toward a threshold, not distinct key-id strings.
+- A revoked key id/key material is never re-added under the same id. Revocation
+  is permanent for the deployment.
+- `version` is strictly increasing; a lower version is a rollback and is refused.
+- `expires` bounds freeze attacks; an expired manifest is not trusted.
+- `previous` chains rotations; a missing/invalid previous digest fails closed
+  **except** an explicit recovery/establishment manifest (§8), which is accepted
+  only with the ADR 0033 external record and a pinned fingerprint.
+- `epoch` increments on every root/policy/spec/trust-root/gate/verifier/merger/
+  ledger/checkpoint authority change. A routine policy content edit that does
+  not change keys/roles/thresholds is a policy-digest change, not an epoch bump.
+- `activation_epoch` pre-publishes the next manifest; it is not active before
+  that epoch, and the ledger records the activation.
+- `checkpoint_seq` is the last checkpoint sequence this manifest is bound to. It
+  is **not** a checkpoint digest; the checkpoint is a separate signed object
+  (§7), avoiding a circular digest.
+- `successor` includes proof-of-possession and a signed acceptance at
+  commitment; an unproven successor is not a recovery path.
+
+## 4. Checkpoint object
+
+Checkpoints are a separate signed object, not embedded in the manifest:
+
+```
+schema: change-harness/checkpoint/v1
+seq: <monotonic>
+issued_at: <ISO-8601>
+expires: <ISO-8601>
+manifest_digest: <digest of the current RootManifest>
+manifest_version: <integer>
+epoch: <integer>
+ledger_anchor: {seq, digest}
+signer_key_ids: [...]
+signature: <detached DSSE/PAF bundle digest>
+```
+
+Rules:
+
+- The checkpoint signs the manifest digest; the manifest only references the
+  last checkpoint seq, so there is no circular digest.
+- Checkpoint `expires`/`max_age` is the freshness bound. A missing, expired, or
+  non-monotonic checkpoint is INCOMPLETE/freeze, never a pass.
+- Basic may use a 1-of-1 online checkpoint with a recorded risk acceptance;
+  Standard/Regulated use 2-of-2 or 2-of-3 and an external anchor.
+- The merger must not consume a permit after the checkpoint freshness bound
+  without a new checkpoint.
+
+## 5. Roles and key handling
+
+- Root/policy/spec keys are offline; gate/verifier/merger/ledger keys are
+  protected online/HSM/workload identity; checkpoint is online and short-lived.
+- The same key cannot hold root and gate/merger/verifier/ledger roles in
+  Standard/Regulated. Basic must still keep root offline and separate from the
+  merger.
+- Signing algorithms are allowlisted (Ed25519, ECDSA P-256/P-384; RSA only with a
+  documented exception). Unknown algorithms are refused.
+- Private keys never enter the repository, control plane, agent context, logs,
+  or CI cache. The root ceremony uses offline media and a recorded transcript.
+
+## 6. Lifecycle
+
+```
+GENESIS -> ACTIVE -> ROTATING -> ACTIVE
+                    \-> FROZEN -> ACTIVE (after review)
+                    \-> RECOVERING -> ACTIVE (new root)
+                    \-> SUPERSEDED
+```
+
+- **GENESIS**: root manifest + keys created offline; public manifest/fingerprint
+  published; no permits exist.
+- **ACTIVE**: normal operation; checkpoint signs freshness; root signs policy/
+  spec/authority changes.
+- **ROTATING**: manifest N+1 is pre-published with `activation_epoch`; old and
+  new thresholds sign; the ledger records `ROOT_ACTIVATED`; open permits/leases
+  are drained and re-verified/re-permitted under the new epoch.
+- **FROZEN**: `ROOT_FROZEN` ledger/checkpoint event; no new permits; existing
+  permits are not consumed; the merger stops.
+- **RECOVERING**: threshold loss/compromise or operator change; a recovery
+  manifest is established via the ADR 0033 external record and pinned
+  fingerprint; old approvals are invalid.
+- **SUPERSEDED**: a new deployment root/authority model replaces this root; old
+  manifests are archived and never accepted.
+
+## 7. Rotation
+
+1. Generate new keys for affected roles in approved custody.
+2. Create manifest N+1: `previous = digest(N)`, `epoch + 1`,
+   `activation_epoch > current`, `expires` in the future; add new keys, update
+   roles.
+3. Verify **two sides separately**:
+   - signatures from the old manifest's `root` role meet its threshold;
+   - signatures from the new manifest's `root` role meet its threshold;
+   - keys outside each side do not count; count unique public keys.
+   A reduction of threshold/key set requires a C0 out-of-band digest and is not
+   a normal rotation.
+4. Publish N+1 and the checkpoint/activation event to the pinned channel.
+5. At `activation_epoch`: ledger `ROOT_ACTIVATED`; old permits/approvals/leases
+   are invalid; drain open leases; permits TTL is capped by manifest expiry and
+   checkpoint freshness.
+6. Re-sign policy/spec/gates/trust-root artifacts under the new epoch.
+7. Revoke removed keys with an effective epoch; record the ceremony.
+
+If both thresholds cannot be met, this is recovery/establishment, not rotation.
+
+## 8. Revocation, freeze, recovery, succession
+
+- **Revocation**: remove the key from the role, append revocation, bump the
+  epoch. Permits/approvals signed under the old epoch are invalid.
+- **Freeze**: emit `ROOT_FROZEN` in the ledger/checkpoint; stop issuance and
+  merger consumption; require review before `ROOT_UNFROZEN`. A partitioned
+  consumer that missed the event is caught by the checkpoint/epoch check.
+- **Rollback/freeze detection**: compare version/epoch/previous/expires and the
+  checkpoint seq with the last trusted values; older/expired is refused.
+- **Recovery**: a recovery manifest has no valid old-threshold chain; it is
+  accepted only with the ADR 0033 external record, a pinned fingerprint, and the
+  C0 path. It bumps the epoch and invalidates all old approvals.
+- **Succession**: successor keys prove possession and accept at commitment;
+  activation requires the old threshold plus the external record digest.
+- **Operator change**: signed handoff with old and new operators; rotate keys;
+  revoke old keys; record the ceremony.
+
+## 9. Bootstrap, distribution, and scope limits
+
+- The root manifest and fingerprint are pinned in signed releases/Git tags and
+  the offline bundle; clients never fetch a root from the change or an
+  untrusted mirror.
+- Bootstrap requires explicit operator fingerprint confirmation, deployment-id
+  pinning, and a **contiguous chain walk** from the pinned root; a version gap is
+  refused (except the documented recovery path).
+- Archived manifests are retained for audit; only the current manifest is
+  accepted for new permits.
+- **Scope limit:** Change Harness does not implement TUF targets/delegations or
+  a full snapshot role. Policy/spec/gate artifact consistency is protected by
+  the epoch, policy digest, and evidence collection; the residual mix-and-match
+  risk is stated, not claimed as TUF-equivalent.
+
+## 10. Integration
+
+- **C0 approval**: carries a threshold proof `{manifest_digest, epoch, key_ids,
+  signatures >= threshold}`, C0 paths digest, policy digest, candidate/result
+  tree, TTL, nonce. A singleton root approval is rejected.
+- **Standing grants**: root-signed, carry epoch/scope; invalid after rotation.
+- **Permit**: carries `root_manifest_digest`, `epoch`, `checkpoint_seq`,
+  `threshold_proof`, `verifier_provenance_digest`,
+  `evidence_collection_digest`; TTL ≤ manifest expiry/checkpoint freshness.
+- **Ledger**: events carry root manifest digest/version/epoch/checkpoint seq and
+  threshold proof; `CONSUMED` checks them atomically.
+- **DecisionReceipt/ACA**: coverage states whether root/epoch/checkpoint were
+  verified; `verified` is not claimed for an expired/unknown root.
+- **Verifier provenance**: builder identity and root/policy digests are inputs;
+  a missing root/epoch binding is INCOMPLETE.
+
+## 11. Failure modes
+
+| Condition | Result |
+|---|---|
+| Root manifest missing/expired/unknown schema | INCOMPLETE; no permit |
+| Version lower than last seen / non-contiguous chain | Rollback; refused |
+| `previous` mismatch | Refused; incident (except recovery path) |
+| Old/new threshold not met / duplicate public key | Refused |
+| Revoked key signs | Refused; incident |
+| Singleton root approval for C0 | Refused |
+| Epoch mismatch on approval/permit | Refused; re-verify/re-permit |
+| `activation_epoch` not reached | N+1 not active |
+| Frozen gate / missed freeze | Checkpoint/epoch check stops consumption |
+| Checkpoint missing/expired/stale | INCOMPLETE; no pass |
+| Successor not proven/accepted | Refused; recovery required |
+
+## 12. Current / target boundary
+
+- **Current**: no active root; C0 approval exists as a design/runbook but #672 is
+  closed without the live ruleset control.
+- **Target**: RootManifest profiles, thresholds, two-sided rotation,
+  revocation/freeze/checkpoint, successor/recovery, epoch-bound permits.
+- Do not call this live until the root ceremony, #672, a C0 drill, and a
+  rotation/revocation drill have evidence.
+
+## 13. Open questions
+
+1. Basic/Standard/Regulated thresholds and custody defaults per deployment type.
+2. Whether a TUF-backed root is worth it after the RootManifest lite works.
+3. Checkpoint cadence, max-staleness, and external anchor (signed Git tag vs
+   Rekor).
+4. Successor activation: time-locked, quorum-signed, or ceremony-only.
+5. Managed/BYOK root: assurance differences and risk acceptance wording.
+6. Artifact snapshot analogue for policy/spec/gate consistency, or rely on epoch
+   + policy/evidence digests.
+
+## 14. References
+
+- [TUF teardown](../../reports/audits/2026-12-10-tuf-tekton-witness-teardown.md)
+- [ADR 0046](../../adr/0046-root-lifecycle.md)
+- TUF specification v1.0.37: roles, root/snapshot/timestamp, key management,
+  client update workflow.
+- python-tuf v7.0.1 `manual_repo/basic_repo.py` (threshold/rotation example).

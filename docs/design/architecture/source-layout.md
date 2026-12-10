@@ -1,6 +1,6 @@
 # Source and test layout — Slice 0 and the domain framework
 
-Status: **Proposed/transitional** for ADR 0039. Slice 0 and owner-authorized domain/test/service moves landed; ADR 0039 remains Proposed, so those moves are experimental and the candidate map is non-normative. No **further** directory moves are authorized by this document. Basis: a snapshot of main around `9cd160a`
+Status: **Proposed/transitional** for ADR 0039. Reviewed targets: ADR 0045-0048 (evidence/landing/root/provenance); see the design index. This page remains historical/transitional and does not authorize moves. Slice 0 and owner-authorized domain/test/service moves landed; ADR 0039 remains Proposed, so those moves are experimental and the candidate map is non-normative. No **further** directory moves are authorized by this document. Basis: a snapshot of main around `9cd160a`
 (238 tests, 18 service files, 33 tools; current counts differ). Only the Slice 0 work described here
 is proposed as executable; the package layout beyond it is a **candidate
 framework** to be decided per domain, not a normative 56-module map. The

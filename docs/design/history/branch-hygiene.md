@@ -1,6 +1,6 @@
 # Branch Hygiene
 
-> Historical/design snapshot. Not current enforcement; see ADR 0040/0041-0044 and the ADR index.
+> Historical/design snapshot. Not current enforcement; see ADR 0040/0041-0045 and the ADR index.
 
 
 ## 2026-11-23 retrospective

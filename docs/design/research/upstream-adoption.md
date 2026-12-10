@@ -1,6 +1,6 @@
 # Change Harness 开源第三方组件引入设计
 
-> Target design, not current enforcement. The target sections supersede the earlier current-state framing; see ADR 0040/0041-0044.
+> Target design, not current enforcement. The target sections supersede the earlier current-state framing; see ADR 0040/0041-0045.
 
 
 - 状态：Machine-validated；`upstream/upstream_check.py` 在 CI 中校验 pins（schema、status 字段、digest、license、owner、expiry、fallback），`spec/upstream/schema.json` 是契约
@@ -100,11 +100,12 @@
 |---|---|---|
 | R0 | 0 | verifier + adjudicator + merger |
 | R1 | 1 registered reviewer + hidden/verification | verifier + adjudicator + merger |
-| R2 | 2 independent reviewers | verifier + adjudicator + merger |
-| R3 | 2 independent reviewers | root-signed standing grant; per-change root only for C0-critical |
-| C0 | 0 | root approval；never auto-merge |
+| R2 | 2 reviewer seats (independence claimed; verified only with supporting evidence) | verifier + adjudicator + merger |
+| R3 | 2 reviewer seats (independence claimed; verified only with supporting evidence) | root-signed standing grant; per-change root only for C0-critical |
+| C0-scoped | 2 reviewer seats (claimed independence) | root-signed standing grant；no per-PR human |
+| C0-critical | 0 | per-change root approval；never auto-merge |
 
-`role-contract.md` 要求 reviewer 之间在 principal/seat/credential/trust domain 上独立，vendor/model family/framework/context 的差异按 provenance 计入；author 的身份/框架/model/context 不是 admission 输入，self-review 不在范围内（ADR 0009）。`role-contract.md` 还指出一个 blocking P0：**repo-scoped Actions secrets 必须移到 protected environment 或 external signer，才能让 untrusted collaborators/agents 安全运行 PR workflows**。
+`role-contract.md` 的 base contract 只检查 distinct claimed principal/seat；vendor/model family/framework/context 的差异按 provenance 计入；credential/trust domain 不是当前 `Attestation` 字段，不能声称已验证。author 的身份/框架/model/context 不是 admission 输入，self-review 不在 base contract 范围内（ADR 0009）。`role-contract.md` 还指出一个 blocking P0：**repo-scoped Actions secrets 必须移到 protected environment 或 external signer，才能让 untrusted collaborators/agents 安全运行 PR workflows**。
 
 这与本文直接相关：
 
@@ -309,7 +310,7 @@
 - `ChangeContract`：repo/base/head/tree/patch/change_id/risk claim；risk 由 gate 计算，contract 不能降级。
 - `EvidenceBundle`：subject/policy/tests/attestations/OIDC/upstream versions；必须记录每个 upstream 版本（`docs/rfc:409`）。
 - `PolicyDecision`：allow/deny/escalate + risk + policy_digest + grant/quorum。
-- `MergePermit`：permit_id/subject/result_tree/expires/nonce/evidence/policy/grant digests；placeholder 字段在 production 前必须真实。
+- `MergePermit`：permit_id/subject/candidate（result）tree/expires/nonce/evidence/policy/grant digests；ADR 0045 要求绑定 landing object，`result_tree` 是 candidate/result tree，不是 PR head；placeholder 字段在 production 前必须真实。
 - `Receipt`：actual landed_tree/merge_commit/ledger_seq/signatures。
 - `RuntimeManifest`：seat/principal/vendor/framework/runtime_image_digest/model_claim/context_digest。
 - `UpstreamPin`：见 §7。
@@ -457,7 +458,7 @@ upstream-watch opens task/PR
   -> update pin + compatibility + SBOM + license
   -> run conformance/canary (profile cadence)
   -> sign evidence
-  -> independent reviewer attestations (role-contract routing)
+  -> reviewer attestations in distinct seats (independence claimed/verified per role contract)
   -> C0 gate: standing grant/quorum or root
   -> admission/merge
   -> post-merge canary
@@ -470,7 +471,7 @@ upstream-watch opens task/PR
 
 ### 9.3 Model family 与独立性
 
-`role-contract.md` 要求 reviewer 之间在 principal/seat/credential/trust domain 上独立；vendor/model family/framework/context 的差异按 provenance 计入，author 不参与该判断（ADR 0009）。第三方框架可能隐藏 model。设计上必须：
+`role-contract.md` 的 base contract 只要求 distinct claimed principal/seat；vendor/model family/framework/context 的差异按 provenance 计入；credential/trust domain 不是当前 schema 字段，不能声称已验证。author 不参与该判断（ADR 0009）。第三方框架可能隐藏 model。设计上必须：
 
 - `RuntimeManifest.model_claim` 带 provenance：
   - `provider_signed` / `gateway_signed`：可作强证据；

@@ -7,3 +7,7 @@ ruleset.
 - [Verification profiles](verification-profile.md) — adopter-owned profile contract.
 - [Keyless signing mode](keyless-signing-mode.md) — implemented Sigstore mode.
 - [Transparency modes](transparency-modes.md) — evidence trust modes.
+- [Verifier provenance](verifier-provenance.md) — **target**: SLSA v1
+  verifier-run provenance (ADR 0047).
+- [Evidence collection](evidence-collection.md) — **target**: signed
+  EvidencePolicy over functionary-mapped attestations (ADR 0048).

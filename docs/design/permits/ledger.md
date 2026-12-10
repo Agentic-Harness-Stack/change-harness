@@ -45,9 +45,39 @@ Applying that ruleset is the first item under "Remaining for stable" below.
 {"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"root_key_id":"...","repo":"...","pr":1,"permit_id":"...","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
 ```
 
+`result_tree_sha` in this current schema is the candidate/result tree per ADR
+0045, not the PR head. The target schema adds `candidate_tree`, `landed_tree`,
+slot/attempt, signature, and checkpoint fields.
+
 ## Remaining for stable
 
 - Apply a ruleset to `ledger`: no deletion, no force-push, merger App bypass only.
 - The pre-merge `CONSUMED` event is now written; the remaining risk is ledger write protection and receipt chaining.
 - `merge_pr.mjs` now requires PR base == current main head and head/result tree match before merge.
 - Move from a growing JSONL file to Tessera/Postgres when volume grows.
+
+## Reviewed target: authoritative ledger (ADR 0045)
+
+The current branch/local ledgers are a v0.1 preview. The reviewed target is one
+authoritative ledger on the gate/merge path; a local ledger is observation-only.
+
+- Event envelope: schema, `seq`, `prev` over exact prior bytes, type, repo,
+  change ref, `permit_id`, `consumption_slot`, `attempt`, base/head/head_tree/
+  candidate_tree/landed_tree/merge_commit, policy/evidence/report digests,
+  authority set, `root_key_id`, actor role, timestamp.
+- Ed25519 signature over canonical event bytes; key pinned in the root
+  registry; verify on read and in CI. A shape-checked signature is not enough.
+- Events: `CONSUMED`, `LANDED`, `VERIFIED_LANDING`, `FAILED`, `ABANDONED`,
+  `REVERTED`, `CHECKPOINT`. `CONSUMED` is a lease `(permit_id, slot, attempt)`,
+  not a one-shot irreversible write.
+- Signed checkpoints every N events and at day boundaries, pinned externally
+  (Git tag, release asset, transparency log) for truncation/reorder detection.
+- Pointer-based evidence: events carry `{uri, digest, media_type,
+  retention_class}`; raw evidence lives in CAS/object store, never inline.
+  Expired evidence verifies as `incomplete`, never `PASS`.
+- The ledger proves inclusion and order, not completeness. Every receipt must
+  say so.
+
+See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md). The current
+`MERGED`-only schema above remains a preview until signed pre-merge events,
+slot/attempt leases, checkpoints, and the landed-tree verification exist.

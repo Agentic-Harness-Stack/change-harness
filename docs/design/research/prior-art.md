@@ -21,6 +21,14 @@ Change Harness must not rebuild proven primitives. This workstream decides what 
 | Agent orchestration | LangGraph, AutoGen, CrewAI, MCP | **Do not use as authority** | orchestration may propose work; it cannot approve/merge |
 | AI code review (external CLI) | Alibaba Open Code Review (`alibaba/open-code-review`, Go, Apache-2.0) | **Adapt, advisory** | pluggable through `ReviewerAdapter`; JSON/SARIF parsed to `ReviewerOutput`; never authority; a quorum entry only after a mode A/C content signature |
 | Secrets / KMS | Vault, cloud KMS, OIDC federation | **Adapt** | no repo-scoped secrets in PR workflows; short-lived signing |
+| Agent session evidence | Chainloop Trace, git-ai, agentdiff | **Adopt/adapt** | local in-toto material; commit/tree binding; redaction metadata; missing session => incomplete, never pass |
+| Decision receipt UX | Skylos `done` receipt, AGT audit entries | **Adopt shape, add signing** | stable schema; per-check status/evidence; base/head; history; `incomplete` never allows |
+| Policy developer loop | Chainloop `policy develop`, AGT `lint-policy`/`test` | **Adopt** | `init/lint/eval/test`; OPA authority in enforce mode; runtime/schema parity test |
+| Agent hooks | Skylos hooks, Chainloop trace hooks | **Adopt capture; block only C0** | session provenance; no generic secret/package firewall; consume other scanners as evidence |
+| Coverage-gap receipts | Bernstein ADR-012/017 | **Adopt principle** | executed/observed/unobserved + verified/claimed/unverified; `incomplete` never passes; state what the receipt does not prove |
+| Budgeted contract | Cordum CAP `JobRequest`/constraints | **Design only (BUSL-1.1)** | permit may bind paths/diff/runtime/remediation; not authority; no code reuse |
+| Line attribution | git-ai standard v3 (`refs/notes/ai`) | **Adopt standard** | optional observed material in ACA; notes are unsigned; not review/authority |
+| Landing authority | GitHub merge queue, GitLab trains, Gerrit submit | **Adopt/own** | candidate/landing-group tree, provider-neutral LandingPort, real queue binding, ledger lease |
 
 ## Non-goals
 
@@ -139,3 +147,30 @@ trusted_evidence.
 status document must either have an active pin and a conformance path, or be
 explicitly marked `design-only`. Documentation must not imply that a component
 is in the trusted path before that is true.
+
+### 2026-12 competitor/spec adoption decisions
+
+| Source | Decision | Guardrail |
+|---|---|---|
+| Chainloop | Adopt local trace/policy-dev UX and in-toto material shape via adapter | Do not vendor the Go control plane; local evidence is observation-only |
+| Bernstein | Adopt coverage-gap receipts, deterministic adjudication boundary, model-drafts-human-signs, zero-key demo | Use DSSE/Sigstore, not its custom receipt envelope; no orchestration scope |
+| Microsoft AGT | Adopt policy vocabulary, approval-handler pattern, Merkle/anchoring threat model | No package sprawl, schema/runtime drift, or 100% badge; OPA/CEL is authority |
+| Skylos | Adopt receipt schema, risk classes, hook protocol, doctor self-test | Capture-only hooks; no analyzer scope; unsigned receipt is not authority |
+| Cordum | Design-only: budgeted change contract, constraints, approvals, pointer evidence | **BUSL-1.1: no code or close paraphrase** |
+| git-ai | Adopt Git AI standard v3 (`refs/notes/ai`) as observed line attribution | Notes are unsigned; never review or authority |
+| in-toto / DSSE / Sigstore / SLSA | Use in-toto v1 + DSSE + Sigstore bundle v0.3; add SLSA provenance for verifier runs | No custom envelope; verify certificate/tlog before calling it proof |
+| CycloneDX / SPDX | Map ACA materials to AIBOM fields where known | Hosted weights may be unknown; not a complete AIBOM |
+| MCP / A2A | Record server/tool-definition/agent-card digests or `unobserved` | Not an MCP gateway or agent orchestrator; no conformance claim |
+| TUF | Adopt root metadata lifecycle: role thresholds, version/expiry, two-sided rotation, revocation, freeze/rollback | Model only for v0.1; no TUF runtime and no snapshot/targets claim |
+| Tekton Chains | Adopt observer-style verifier-run SLSA v1 provenance: builder id, inputs, run details, byproducts, signing/storage ports | No Kubernetes/Tekton dependency; emit from the trusted runner |
+| in-toto Witness | Adopt signed evidence policy, functionary mapping, artifact consistency, Rego `deny`, expiry | No Witness dependency; consume its DSSE collections where useful |
+
+The full source-reuse register, including exact files and license modes, lives in
+[competitor-design-adoption.md](competitor-design-adoption.md).
+
+## Recent teardowns
+
+- [2026-12-10 competitor teardown](../../reports/audits/2026-12-10-competitor-teardown.md) — Chainloop, Microsoft AGT, and Skylos: code reading plus local trials, with the borrow/avoid list for the exact-tree admission design.
+- [Competitor design adoption](competitor-design-adoption.md) — the resulting observe/enforce split, decision receipt, ACA predicate, agent hooks, and source reuse register (ADR 0045).
+- [Authority philosophy](authority-philosophy.md) — the reviewed vision, competitor philosophies, "exact authority, separated power, honest proof", and the multi-role review synthesis.
+- [Landing authority](../admission/landing-authority.md) — the reviewed target design for landing objects, LandingPort, the state machine, and the authoritative ledger.

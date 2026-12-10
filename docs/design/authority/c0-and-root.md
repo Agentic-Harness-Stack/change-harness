@@ -4,7 +4,10 @@
 
 At L5, agents may merge product changes without human approval. C0 is the set of changes that can alter what agents may do or how the system decides. If an agent can change C0, it can authorize itself; the rest of the controls become decorative.
 
-C0 is not a risk class. It is a constitutional class.
+C0 is not a risk class. It is the authority class (internal "constitutional"
+framing; public language is gated by ADR 0045 until the root ceremony, #672, and
+a C0 drill exist). Target root lifecycle:
+[Root lifecycle](root-manifest-lifecycle.md) (ADR 0046).
 
 > **Declared vs effective (2026-12-09).** The policy declares
 > `autonomy: R3-unrestricted`/`risk_ceiling: R3` as the target architecture, but
@@ -91,11 +94,14 @@ check and keeps an `always` bypass.
 
 ## Root approval
 
-A C0 change requires a signed root approval:
+A C0-critical change requires a per-change signed root approval. A C0-scoped
+change may satisfy root authority with a root-signed standing grant plus
+reviewer quorum (ADR 0005/0041); "root approval" below means per-change unless a
+valid grant covers the scope:
 
 ```text
 root_approval = DSSE({
-  repo, base_sha, head_sha, result_tree_sha,
+  repo, base_sha, head_sha, result_tree_sha,  # candidate/landing tree, not PR head
   c0_paths_digest, policy_digest, epoch,
   nonce, approved_at, expires_at, root_key_id
 })
@@ -167,3 +173,19 @@ Freeze is not C0: it is the emergency stop. Re-enabling requires root.
 ## Residual risk
 
 Embedded root is a logical separation, not physical. A ruleset/admin compromise or App key leak yields total control. Daily drift detection and an external signed digest of the C0 set are mandatory. If the project grows beyond solo, split `root/` into a separate repository.
+
+## Reviewed target: root lifecycle and public language (ADR 0045)
+
+- **Public language:** until the root ceremony, #672's verdict/root check, and a
+  C0 drill exist, say **"entrenched human-held policy root"**, not
+  "constitutional". The word is an internal philosophy, not a current claim.
+- **Root lifecycle:** amendment, succession, rotation, revocation, break-glass,
+  and freeze must be explicit. A 1-of-1 offline key is a single point of
+  sovereignty, not a constitution; define what happens on loss, compromise, and
+  operator change before using the stronger word.
+- **C0 binding:** a root approval binds the candidate/landing tree, policy, C0
+  set, epoch, nonce, expiry, and root key id; `result_tree_sha` must be the
+  candidate tree, not the PR head. The approval is an input to the permit, not
+  a substitute for it.
+- **Current state:** the reference repository has no active root and the live
+  ruleset lacks the verdict/root check; do not present the C0 path as exercised.

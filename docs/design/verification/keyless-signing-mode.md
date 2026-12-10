@@ -4,6 +4,10 @@
 日期：2026-11-25
 
 ## 结论
+> ADR 0045 note: ACA/evidence envelopes must use this Sigstore bundle v0.3 and
+> PAE convention, or an embedded DSSE envelope only when the verifier enforces
+> its type/PAE. Do not add a second crypto verifier or a custom envelope.
+
 
 mode C 的外部签名能力优先采用 Sigstore keyless，不自建 SoftHSM + thin HTTP signer。reviewer 身份锚定在稳定的 OIDC 工作负载身份上，签名材料是标准 Sigstore bundle。该模式已在独立测试仓库端到端跑通（签名、identity 验证、篡改拒绝、错误身份拒绝）。
 

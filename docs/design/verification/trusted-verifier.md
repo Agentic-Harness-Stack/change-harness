@@ -92,3 +92,21 @@ gate work tracked separately.
 - merger performs merge
 - C0 requires root bypass
 - v0.1 is an experimental trusted-verifier preview, not production-safe
+
+## Reviewed target: landing and coverage (ADR 0045)
+
+- Re-gate on the candidate/landing tree, not only the PR head. A `merge_group`
+  event must recompute the candidate tree and bind it to the permit; a base
+  advance invalidates the permit and requires re-verification.
+- The verifier emits coverage (`executed/observed/unobserved`,
+  `verified/claimed/unverified`) and `incomplete_reasons`. Missing required
+  evidence is `incomplete`, never PASS.
+- Models may produce review attestations or risk suggestions; they are signed
+  inputs. Deterministic code counts quorum, evaluates policy, builds the
+  permit, and derives the receipt.
+- A decision receipt with a detached signature bundle is not merge authority;
+  the merger verifies a separate permit and ledger consumption.
+
+The current limits above remain: no `merge_group` re-gating, no receipt,
+no hidden-test oracle. Do not claim exact-tree/queue binding until the
+LandingPort and re-gating exist.
