@@ -33,9 +33,9 @@ trust:
 
 pins:
 <<<<<<< HEAD
-  gate_scripts_digest: sha256:5f38d7114f69c513b876abbe3e6c28ae41e9ca064db40eebdaa0a7a690197bf1
+  gate_scripts_digest: sha256:6e548b21817f406aa7998f1e7ac81dba95f4c015f49e7ecb6fcc059dcebed4fd
   gate_workflows_digest: sha256:ee73d401221a0b8ed0a5f011c23cb5ec98c777de72503e6ac714e996e671c446
 =======
-  gate_scripts_digest: sha256:5f38d7114f69c513b876abbe3e6c28ae41e9ca064db40eebdaa0a7a690197bf1
+  gate_scripts_digest: sha256:6e548b21817f406aa7998f1e7ac81dba95f4c015f49e7ecb6fcc059dcebed4fd
   gate_workflows_digest: sha256:ee73d401221a0b8ed0a5f011c23cb5ec98c777de72503e6ac714e996e671c446
 >>>>>>> b59b856... ci(release): scope image secret scanning to shipped project content
