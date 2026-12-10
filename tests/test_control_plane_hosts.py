@@ -11,16 +11,16 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVICES = ROOT / "services" / "control-plane"
+SERVICES = ROOT / "services" / "control-plane" / "src"
 for entry in (str(SERVICES), str(ROOT / "src")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
 host_contract = importlib.import_module("change_harness.host_contract")
-webhook = importlib.import_module("control_plane.hosts.webhook")
-github = importlib.import_module("control_plane.hosts.github")
-gitlab = importlib.import_module("control_plane.hosts.gitlab")
-gerrit = importlib.import_module("control_plane.hosts.gerrit")
+webhook = importlib.import_module("change_harness.hosts.webhook")
+github = importlib.import_module("change_harness.hosts.github")
+gitlab = importlib.import_module("change_harness.hosts.gitlab")
+gerrit = importlib.import_module("change_harness.hosts.gerrit")
 
 HostEvent = host_contract.HostEvent
 Decision = host_contract.Decision
@@ -662,7 +662,7 @@ class GitLabWebhookTests(unittest.TestCase):
 class GitLabAdapterTemplateTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        templates = ROOT / "adapters" / "gitlab"
+        templates = ROOT / "templates" / "hosts" / "gitlab"
         cls.template = (templates / "gitlab-ci.yml").read_text(
             encoding="utf-8"
         )

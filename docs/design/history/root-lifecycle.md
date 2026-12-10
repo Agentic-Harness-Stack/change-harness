@@ -141,7 +141,7 @@ root-approval.json
 
 ### 顺序不能反
 
-`spec/v0.1/ledger-event.schema.json:14` 是 `additionalProperties: false`。
+`spec/admission/schemas/ledger-event.schema.json:14` 是 `additionalProperties: false`。
 
 **所以：**
 

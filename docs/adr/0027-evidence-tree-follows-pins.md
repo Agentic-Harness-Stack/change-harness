@@ -41,7 +41,7 @@ change is correct; the tree that judges it is not.**
 
 The audited tree takes the head's copies of every pinned file and the head's
 `root/gates.lock`. Every other file under judgement stays on the base tree: `tests/`,
-and `src/` except the pinned verifier (`src/change_harness/verify.py`).
+and `src/` except the pinned verifier (`src/change_harness/verification/verify.py`).
 
 The file list is not hardcoded. It is read from `tools/live_pins.py
 --list-inputs --json`, so a file added to `GATE_SCRIPT_FILES` or

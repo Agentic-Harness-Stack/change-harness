@@ -27,18 +27,18 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness import registry as _registry  # noqa: E402
+from change_harness.custody import registry as _registry  # noqa: E402
 from change_harness import review_policy as _review_policy  # noqa: E402
-from change_harness.attestation import (  # noqa: E402
+from change_harness.verification.attestation import (  # noqa: E402
     Attestation,
     QuorumPolicy,
     Rejection,
     attestation_lifetime_seconds,
     verify_quorum,
 )
-from change_harness.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
-from change_harness.dsse import pae  # noqa: E402
-from change_harness.keyless import KeylessVerifier  # noqa: E402
+from change_harness.evidence.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
+from change_harness.evidence.dsse import pae  # noqa: E402
+from change_harness.verification.keyless import KeylessVerifier  # noqa: E402
 
 SCHEMA = "change-harness/admission-inputs/v0.1"
 ATTESTATION_SCHEMA = "change-harness/attestation/v0.1"

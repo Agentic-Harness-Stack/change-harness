@@ -11,18 +11,18 @@ report is asserted to keep ``authorizes_merge`` false.
 import unittest
 from datetime import UTC, datetime
 
-from change_harness.admission import admit_with_policy
-from change_harness.artifact import Artifact, ArtifactManifest
-from change_harness.attestation import (
+from change_harness.verification.admission import admit_with_policy
+from change_harness.evidence.artifact import Artifact, ArtifactManifest
+from change_harness.verification.attestation import (
     APPROVE,
     Attestation,
     QuorumPolicy,
     SeatBinding,
     SeatRegistry,
 )
-from change_harness.permit import build_permit
+from change_harness.verification.permit import build_permit
 from change_harness.report import build_report, conclusion_for
-from change_harness.roles import Reviewer
+from change_harness.policy.roles import Reviewer
 from change_harness.verification import (
     Phase,
     PhaseResult,
@@ -30,7 +30,7 @@ from change_harness.verification import (
     evaluate,
     plan,
 )
-from change_harness.verify import digest, verify_documents
+from change_harness.verification.verify import digest, verify_documents
 
 BASE = "a" * 40
 HEAD = "b" * 40
@@ -180,7 +180,7 @@ def make_request(
     artifact_digest: str | None,
     policy_digest: str = POLICY_DIGEST,
 ) -> "AdmissionRequest":
-    from change_harness.admission import AdmissionRequest
+    from change_harness.verification.admission import AdmissionRequest
 
     return AdmissionRequest(
         risk=risk,

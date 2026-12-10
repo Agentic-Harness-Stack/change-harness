@@ -10,7 +10,7 @@
   "authority": "none",
   "adapter": "policies/parity/conftest.rego",
   "tool": null,
-  "conformance": "spec/conformance/conftest",
+  "conformance": "spec/admission/conformance/policy/conftest",
   "examples": null,
   "docs": [
     "policies/parity/README.md",

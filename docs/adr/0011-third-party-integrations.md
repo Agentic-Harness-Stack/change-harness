@@ -25,7 +25,7 @@ and docs. It never contains code and never grants authority:
   `src/change_harness/adapters/<id>/`); third-party source is not vendored
   without a separate ADR recording license, provenance, digest, and boundary.
 - Upstream pins, licenses, and compatibility stay in `upstream/`.
-- Contracts and conformance fixtures stay in `spec/conformance/<id>/`.
+- Contracts and conformance fixtures stay in `spec/integrations/<id>/`.
 - Developer/operator helpers stay in `tools/<id>/`; gate code stays in `gate/`.
 - Examples stay in `examples/<id>/`; design and operations stay in `docs/`.
 

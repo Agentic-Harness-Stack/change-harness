@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "tools" / "build_action_bundle.py"
+SCRIPT = REPO / "scripts" / "ops" / "build_action_bundle.py"
 
 PRIVATE_PEM = (
     "-----BEGIN PRIVATE KEY-----\n"
@@ -485,10 +485,10 @@ class RealCheckoutTests(unittest.TestCase):
                 ".github/workflows/change-harness-enforce.yml",
                 "scripts/ci/prepare_test_deps.sh",
                 "scripts/trusted_tests.py",
-                "src/change_harness/cli.py",
+                "src/change_harness/cli/main.py",
                 "policies/change-harness.policy.json",
                 "profiles/change-harness.json",
-                "spec/v0.1/verification-profile.schema.json",
+                "spec/admission/schemas/verification-profile.schema.json",
                 "gate/github/check_run.mjs",
                 "root/authority.example.yaml",
                 "pyproject.toml",

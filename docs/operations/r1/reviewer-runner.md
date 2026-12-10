@@ -113,7 +113,7 @@ JSON document includes:
 - `registry_candidate`: readiness, path, whether a registry already exists, and
   whether that registry is signed.
 
-Independence follows `change_harness.reviewer_config.INDEPENDENCE_DIMENSIONS`:
+Independence follows `change_harness.review.reviewer_config.INDEPENDENCE_DIMENSIONS`:
 `vendor`, `model_family`, `framework`, and `context`. A duplicate dimension is
 invalid unless the `R3` rule in `root/review-policy.json` lists it under
 `waivers`; a waived duplicate is reported as a warning, not silently dropped.
@@ -164,8 +164,8 @@ Cost and token ownership stay explicit:
 
 Templates are provided as starting points, not active workflows:
 
-- `adapters/reviewers/github-reviewer.yml`
-- `adapters/reviewers/gitlab-reviewer.yml`
+- `templates/hosts/reviewers/github-reviewer.yml`
+- `templates/hosts/reviewers/gitlab-reviewer.yml`
 
 Copy one into the consumer repository's CI configuration, replace the
 placeholders, and keep the key/password in a protected environment. The

@@ -12,8 +12,8 @@
 # The image installs the core `change-harness` wheel and the separate
 # `change-harness-control-plane` distribution (with its `server` extra) into
 # one virtual environment. The core wheel does not contain `control_plane`.
-# The default command starts `ch server` on 0.0.0.0:8765; CLI commands remain
-# available by overriding the command.
+# The default command starts the service entrypoint on 0.0.0.0:8765; CLI
+# commands remain available by overriding the command.
 # No key material or secret is copied into the image; mount credentials at
 # run time instead.
 
@@ -42,7 +42,7 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY services/control-plane/pyproject.toml ./services/control-plane/pyproject.toml
 COPY services/control-plane/README.md ./services/control-plane/README.md
-COPY services/control-plane/control_plane ./services/control-plane/control_plane
+COPY services/control-plane/src/control_plane ./services/control-plane/src/control_plane
 
 # The root package ships these paths as data files, and setuptools fails when a
 # declared data-file is absent. They also give the installed CLI its reference
@@ -76,11 +76,12 @@ USER controlplane
 
 EXPOSE 8765
 
-# The image runs `ch server` by default, so the probe is meaningful for a
-# running control plane. A CLI-only invocation exits before this probe matters.
+# The image runs the service entrypoint by default, so the probe is meaningful
+# for a running control plane. A CLI-only invocation exits before this probe
+# matters.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=2)"]
 
-# No ENTRYPOINT: `ch` and the server command share the image. The default is the
-# service; run `ch <command>` to use the CLI in the same image.
-CMD ["ch", "server", "--host", "0.0.0.0"]
+# `ch` and the service entrypoint share the image but remain separate
+# processes. The default is the service; run `ch <command>` to use the CLI.
+CMD ["change-harness-control-plane"]

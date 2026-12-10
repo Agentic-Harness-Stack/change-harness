@@ -6,9 +6,9 @@ docs are visible from one place. Manifests never grant admission authority.
 
 | Surface | Home |
 |---|---|
-| Our adapter to the external project | `src/change_harness/` now; `src/change_harness/adapters/<name>/` after ADR 0001 extraction |
+| Our adapter to the external project | `src/change_harness/` now; `src/change_harness/hosts/<name>/` after ADR 0001 extraction |
 | Upstream pin, license, provenance | `upstream/pins.yaml` |
-| Contract and conformance fixtures | `spec/conformance/<name>/` |
+| Contract and conformance fixtures | `spec/integrations/<name>/` |
 | Developer/operator helpers | `tools/<name>/` (never gate code) |
 | Adopter example | `examples/<name>/` |
 | Design and operations docs | `docs/design/` and `docs/operations/` |
@@ -27,5 +27,5 @@ docs are visible from one place. Manifests never grant admission authority.
 5. Unknown paths still fail closed to C0; the manifest does not classify paths.
 
 The manifest contract is
-[`spec/v0.1/integration-manifest.schema.json`](../spec/v0.1/integration-manifest.schema.json).
+[`spec/admission/schemas/integration-manifest.schema.json`](../spec/admission/schemas/integration-manifest.schema.json).
 See ADR 0011 for the decision record.

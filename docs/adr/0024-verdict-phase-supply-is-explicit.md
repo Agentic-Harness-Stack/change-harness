@@ -169,7 +169,7 @@ Removing a phase from the *authority* set does not remove it from the *observed*
 
 ### D7 — schema impact
 
-`spec/v0.1/verification-profile.schema.json` has `"additionalProperties": false` at the root (line 9). Any profile carrying `externally_satisfied` fails every consumer's `assert_valid` (and #554/#553-era profile copies would too) until the schema declares it.
+`spec/admission/schemas/verification-profile.schema.json` has `"additionalProperties": false` at the root (line 9). Any profile carrying `externally_satisfied` fails every consumer's `assert_valid` (and #554/#553-era profile copies would too) until the schema declares it.
 
 **Verified against 413b09e:** the schema now declares `externally_satisfied` as an **array of phase-name strings**, `default: []`, `items.type: string`, `items.not.const: "tests"`, and `allOf: [{type: array, maxItems: 1}]` — i.e. **at most one** delegated phase, and the loader, not the JSON schema, owns the "not tests" rule (the schema also restates it via `not.const`). This is the **array** form (0024-rev-1's D8.2 object form was not adopted; see the rev-1 revision note). The originally proposed shape was:
 
@@ -205,7 +205,7 @@ An `externally_satisfied` field that made R2 merge-able for the first time would
 
 **Costs / risks.**
 1. **The delegation set is a policy decision, and it is one word wide.** A reviewer approving `profiles/**` is approving a claim about a CI job elsewhere in the tree. The ADR's mitigation is the coverage table in D3 and the "required, not just present" caveat; it is not a proof. This is the same trade ADR 0016 accepted for `external_tests` — data that a PR cannot edit says which tests the gate does not judge.
-2. **Field name.** `externally_satisfied` is chosen to mirror `external_tests` (`spec/v0.1/verification-profile.schema.json:26-40`, `docs/design/verification/verification-profile.md:195-260`). A name that sounds like "excluded from verification" would invite exactly the misuse D2.2 forbids; this one names *where* the phase is satisfied, not *whether* it matters.
+2. **Field name.** `externally_satisfied` is chosen to mirror `external_tests` (`spec/admission/schemas/verification-profile.schema.json:26-40`, `docs/design/verification/verification-profile.md:195-260`). A name that sounds like "excluded from verification" would invite exactly the misuse D2.2 forbids; this one names *where* the phase is satisfied, not *whether* it matters.
 3. **`docs` has no *visible* covering step as of 92aba10.** The `Schema tests` step ran `discover -s tests`, not the phase command. **Verified against 413b09e:** the step is still `Schema tests` → `PYTHONPATH=src python3 -m unittest discover -s tests -v` (`ci.yml:45-46`); the explicit `unittest tests.test_schemas` step D3 asked for was **not** added. What changed is that the shipped schema now explains the delegation as "`discover -s tests` runs a superset of `make validate`", i.e. the implementation chose to accept `discover` as the covering step rather than pay for an explicit one. That is a real softening of D3 caveat 1, not its fulfilment — recorded as a code/doc gap in this file's open items and in rev-1.
 
 ## Alternatives considered and rejected
@@ -219,7 +219,7 @@ An `externally_satisfied` field that made R2 merge-able for the first time would
 
 1. `verification.py`: `externally_satisfied` parsed in `load_profile` (D2.2 two ValueErrors), `authority` computed in `plan()` or a helper, `evaluate()` uses it, report gains `externally_satisfied: [...]`.
 2. `verification_report.py`: `validate_report` iterates the same authority helper (`:162-166`); `profile_digest` (`:24-48`) includes the new field.
-3. `spec/v0.1/verification-profile.schema.json`: `externally_satisfied` declared (D7), and the report schema gains the additive field.
+3. `spec/admission/schemas/verification-profile.schema.json`: `externally_satisfied` declared (D7), and the report schema gains the additive field.
 4. **`profiles/change-harness.json`: `"externally_satisfied": ["static","docs"]`** — **landed narrower:** the shipped value is `["docs"]` and `static` stays local (`static` is still in R2/R3's required set and is not delegated). The `root/gates.lock` `gate_scripts_digest` was recomputed as part of #556.
 5. `ci.yml`: add a step that runs the `docs` phase command itself — `PYTHONPATH=src python3 -m unittest tests.test_schemas -v` — and rename the existing `Schema tests` step to what it actually runs. The `externally_satisfied` entry for `docs` is only true once that step exists and is required (D3 caveat 1).
 6. Tests: **Verified against 413b09e:** `tests/test_verification_externally_satisfied.py` now covers the shipped-profile assertion, `tests` never delegatable, unknown phase rejected, a risk fully delegated being refused, an empty required set plus a declaration being refused, digest changes when the declaration changes, and an external phase that ran and failed still failing. The four-risk matrix test asserts the *actual* shipped outcome (`R0/R1/R2/R3` passable at the R3 ceiling, `C0` blocked), not the 92aba10 `R3 blocked` row.

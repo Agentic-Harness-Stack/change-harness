@@ -10,7 +10,7 @@
       "status": "done",
       "depends_on": [],
       "exit": ["RFC published", "schemas parse", "review findings recorded"],
-      "evidence": ["docs/rfc/0001-change-harness.md", "docs/reviews/archive/0001-findings.md", "spec/v0.1", "PR #3"]
+      "evidence": ["docs/rfc/0001-change-harness.md", "docs/reviews/archive/0001-findings.md", "spec/admission/schemas", "PR #3"]
     },
     {
       "id": "T0",
@@ -39,7 +39,7 @@
       "status": "done",
       "depends_on": ["D0"],
       "exit": ["head/tree/digest bindings checked", "negative tests pass"],
-      "evidence": ["src/change_harness/verify.py", "tests/test_verify.py", "PR #2"]
+      "evidence": ["src/change_harness/verification/verify.py", "tests/test_verify.py", "PR #2"]
     },
     {
       "id": "L0",
@@ -47,7 +47,7 @@
       "status": "done",
       "depends_on": ["D0"],
       "exit": ["atomic consume", "replay rejected", "concurrency test passes"],
-      "evidence": ["src/change_harness/ledger.py", "tests/test_ledger.py", "PR #6"]
+      "evidence": ["src/change_harness/verification/ledger.py", "tests/test_ledger.py", "PR #6"]
     },
     {
       "id": "C0",
@@ -69,9 +69,9 @@
         "tests pass"
       ],
       "evidence": [
-        "src/change_harness/ledger.py",
+        "src/change_harness/verification/ledger.py",
         "src/change_harness/report.py",
-        "src/change_harness/cli.py",
+        "src/change_harness/cli/main.py",
         "tests/test_ledger.py",
         "tests/test_report.py"
       ]
@@ -124,7 +124,7 @@
       "evidence": [
         "docs/design/history/signature-choice.md",
         "docs/design/history/a1-evidence.md",
-        "src/change_harness/signature.py",
+        "src/change_harness/verification/signature.py",
         "ch verify --signature-bundle end-to-end success"
       ]
     },
@@ -135,7 +135,7 @@
       "depends_on": ["G2", "T0"],
       "exit": ["issue permit", "sign permit", "single-use binding", "negative tests"],
       "evidence": [
-        "src/change_harness/permit.py",
+        "src/change_harness/verification/permit.py",
         "scripts/permit_issue.py",
         "scripts/permit_sign.py",
         "scripts/permit_verify.py",
@@ -183,7 +183,7 @@
       "status": "active",
       "depends_on": ["REL"],
       "exit": ["persistent ledger", "merge_group re-gating", "RootApproval automation", "independent test evidence", "pilot rollout"],
-      "evidence": ["v0.1.0-preview.2 tag", "2026-11-22-trusted-verifier-p0.md (removed from HEAD; see docs/reports/README.md)", "docs/design/permits/ledger.md", "docs/design/admission/c0-standing-grants.md", "src/change_harness/grants.py", "scripts/ceremony/root_sign_grants.ps1"]
+      "evidence": ["v0.1.0-preview.2 tag", "2026-11-22-trusted-verifier-p0.md (removed from HEAD; see docs/reports/README.md)", "docs/design/permits/ledger.md", "docs/design/admission/c0-standing-grants.md", "src/change_harness/root/grants.py", "scripts/ceremony/root_sign_grants.ps1"]
     },
     {
       "id": "REL",
@@ -239,7 +239,7 @@
       "status": "planned",
       "depends_on": ["U0"],
       "exit": ["Open Code Review/PR-Agent/SARIF findings are parsed as advisory evidence", "gh-aw has a production pin, weekly watch and keyless canary", "no reviewer connector can merge, approve or become authority"],
-      "evidence": ["docs/design/admission/r1-live-admission.md", "docs/design/hosts/gh-aw-integration.md", "docs/design/research/oss-integration-backlog.md", "integrations/open-code-review.json", "examples/open-code-review", "spec/conformance/open-code-review"]
+      "evidence": ["docs/design/admission/r1-live-admission.md", "docs/design/hosts/gh-aw-integration.md", "docs/design/research/oss-integration-backlog.md", "integrations/open-code-review.json", "examples/open-code-review", "spec/integrations/open-code-review"]
     },
     {
       "id": "U6",
@@ -247,7 +247,7 @@
       "status": "planned",
       "depends_on": ["U0", "U5"],
       "exit": ["deterministic SAST, LLM review and optional human seats produce head/tree-bound evidence", "quorum is risk-based and requires independent signed reviewers", "no reviewer can merge, approve or become authority"],
-      "evidence": ["docs/design/admission/r1-live-admission.md", "docs/design/research/oss-integration-backlog.md", "spec/conformance/open-code-review", "tests/test_open_code_review_connector.py"]
+      "evidence": ["docs/design/admission/r1-live-admission.md", "docs/design/research/oss-integration-backlog.md", "spec/integrations/open-code-review", "tests/test_open_code_review_connector.py"]
     }
   ]
 }

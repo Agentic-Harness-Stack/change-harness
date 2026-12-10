@@ -31,7 +31,7 @@
 
 1. **Pin**：`upstream/pins.yaml` 有 active 条目（version/ref/commit 或 digest/license/owner/last_verified/expires/fallback/exit；API 用 version，binary 用 digest）。
 2. **Manifest**：`integrations/<name>.json`，`authority: "none"`，adapter/tool/conformance/examples/docs 路径齐全。
-3. **Conformance**：`spec/conformance/<name>/` 有正例、负例、fixture；升级时先跑它。
+3. **Conformance**：`spec/integrations/<name>/` 有正例、负例、fixture；升级时先跑它。
 4. **License**：在 `tools/oss_candidates.json` 的 allow/review/block 策略中有明确结论；AGPL/NOASSERTION/BSL 需法务或 ADR。
 5. **Trust boundary**：标清 trusted/untrusted；PR 侧无 secrets、无 merge/approve；trusted 侧 main-controlled、可回滚。
 6. **Evidence binding**：实际版本/digest/命令/bundle digest 写入 EvidenceBundle/MergePermit，可重放。
@@ -177,19 +177,19 @@
 - **OSS-046 harden-runner deferred（2026-12-08）**：org Actions allowlist 导致 `ci` startup_failure；PR 未接线，pin/manifest 作为准备保留。：review-security 第一步运行 `step-security/harden-runner` v2.24.0，`egress-policy: audit`、`disable-sudo: true`；只记录 egress，不阻塞。pin/manifest/conformance 已补。
 - **OSS-044 Scorecard 已接入（2026-12-07）**：`.github/workflows/scorecard.yml` weekly + push main + dispatch；私有仓库 `publish_results: false`，SARIF 只作 artifact，不上传 code scanning；`ossf/scorecard-action` v2.6.0 pin/manifest/conformance 已补。
 - **Promotion gate（2026-12-08）**：新增 `make promotion-check`（readiness/pins/upstream/trust/workflow boundaries/docs/encoding/plan）和只读 CI `promotion-check` job；`tools/check_trust_policy.py` 包装器避免 Makefile 依赖 `PYTHONPATH`。
-- **R1 机制验证（2026-12-08）**：`tools/r1/r1_e2e.py` 用 ephemeral keys 跑通两席 registry/attestation/quorum 正例，并拒绝 unsigned registry、wrong key、duplicate seat、self-review、stale head、duplicate principal。生产 root-signed registry 仍是 blocker。
+- **R1 机制验证（2026-12-08）**：`scripts/ops/r1/r1_e2e.py` 用 ephemeral keys 跑通两席 registry/attestation/quorum 正例，并拒绝 unsigned registry、wrong key、duplicate seat、self-review、stale head、duplicate principal。生产 root-signed registry 仍是 blocker。
 - **P0 收口（2026-12-07）**：GitHub `actions/attest-build-provenance` v4.2.2 以 `vars.ENABLE_ATTESTATIONS` flag-gated 接入并补 pin/manifest；Fulcio 以 `keyless.py` + `tests/test_keyless.py` 登记，trust root 走 Sigstore；dependency-review/Grype 明确转 P2 defer。P0 缺口从 4 降到 **0**。
 - **OSS-002/003 已应用（2026-12-07）**：actionlint `1.7.12`、gitleaks `8.30.1`、zizmor `1.33.1` 已补 experimental pin + manifest + `tests/test_workflow_security_steps.py` conformance；三者都只是 review evidence。：`ci.yml` 新增只读 `review-security` job；actionlint `1.7.12` 与 gitleaks `8.30.1` 以 SHA-256 校验后运行；gitleaks 用 `.gitleaks.toml` 只 allowlist 测试 fixture。zizmor 暂缓：本机 glibc 太旧，CI runner 可跑，但还没做本地 conformance，避免盲接。
 - **OSS-005 CI 已应用（2026-12-07）**：新增 `.github/workflows/upstream-watch.yml`（weekly + workflow_dispatch，只读、job summary + artifact）；已加入 `GATE_WORKFLOW_FILES` 并重算 `root/gates.lock`。
 - **OSS-040 部分应用（2026-12-07）**：新增 `merge_group` workflow + `scripts/merge_group_check.py`；用 three-way `read-tree` 重建 expected tree，和 `head_sha^{tree}` 精确比较；C0/conflict/stale ref 均 fail-closed。仍需在 ruleset 把 `exact-tree` 设为 required，并补 auto-revert。
-- **OSS-021 准备（2026-12-07）**：`tools/opa_bundle.py` 可 build/sign/verify bundle；CI 跑 bundle build + bundle parity。authority switch 仍未启用，等待 root 签名材料与 rollback 演练。
+- **OSS-021 准备（2026-12-07）**：`scripts/ops/opa_bundle.py` 可 build/sign/verify bundle；CI 跑 bundle build + bundle parity。authority switch 仍未启用，等待 root 签名材料与 rollback 演练。
 - **OSS-020 已应用（2026-12-07）**：`policies/parity/policy.rego` + `tools/opa_shadow.py`，OPA `1.23.0` 在 parity corpus 上 **50/50**；CI 已下载并校验 OPA、跑 shadow。OPA 仍是 shadow，Python classifier 仍是 authority；OSS-021 才切 authority。
 - **OSS-014 部分应用（2026-12-07）**：SBOM 的 `purl` 包按 `tools/oss_candidates.json` 的 allow/review/block 策略检查；SSPL 会阻断，AGPL/NOASSERTION 只报 review。ORT/ScanCode 仍未接。
 - **OSS-002 zizmor 已接入（advisory, 2026-12-07）**：`zizmor-action@bd12...`（zizmor `1.33.1`，`advanced-security: false`、`min-severity: high`、`online-audits: false`）。本机 glibc 太旧无法本地验证，因此先 advisory，不阻塞；下一步在 runner 上收 findings 后再转 blocking。
-- **OSS-022 已应用（2026-12-07）**：`policies/parity/policy_test.rego` 9/9 通过；Regal `0.43.0` 已接（`.regal/config.yaml` 只忽略有注释的约定规则）；Conftest `0.71.1` 已接（`spec/conformance/conftest/` 的 C0 fixture 必须 deny，R0 fixture 必须 allow）。
+- **OSS-022 已应用（2026-12-07）**：`policies/parity/policy_test.rego` 9/9 通过；Regal `0.43.0` 已接（`.regal/config.yaml` 只忽略有注释的约定规则）；Conftest `0.71.1` 已接（`spec/admission/conformance/policy/conftest/` 的 C0 fixture 必须 deny，R0 fixture 必须 allow）。
 - **OSS-010/011 已应用（2026-12-07）**：`tools/supply_chain_audit.py` + Syft `1.57.2` + OSV-Scanner `2.7.1`；CI 生成 CycloneDX SBOM、跑 OSV，high/critical 会红；pins/manifests 已补。
 - **OSS-007 已应用（2026-12-07）**：cosign `3.1.4` → `3.1.6`；5 对 URL/sha256、pin、compatibility、`root/gates.lock` 已更新；本地用 3.1.6 验证了现有 trust-policy bundle 和新的 sign/verify 流程；待 CI canary。
-- **OSS-041/060/062 已起骨架**：`integrations/open-code-review.json`、`examples/open-code-review/`、`spec/conformance/open-code-review/`（JSON + SARIF fixtures），以及 `tests/test_open_code_review_connector.py`。OCR 仍是 advisory；pin 为 null，未进入 quorum。
+- **OSS-041/060/062 已起骨架**：`integrations/open-code-review.json`、`examples/open-code-review/`、`spec/integrations/open-code-review/`（JSON + SARIF fixtures），以及 `tests/test_open_code_review_connector.py`。OCR 仍是 advisory；pin 为 null，未进入 quorum。
 - **OSS-061 复用现有能力**：`ReviewerSpec`/`CommandReviewerAdapter`/`parse_reviewer_output` 已能消费 JSON/SARIF；live seat registry 与 per-agent key 仍需要 root/operator。
 - **OSS-001 已应用（2026-12-07）**：4 个 mutable action 的 tag SHA 已写入 workflow，`root/gates.lock` 已重算；`ci.yml` 新增 `integration_readiness.py --fail-on-workflow` guard，mutated action 会直接红。原解析值：
   - `actions/checkout@v7` → `3d3c42e5aac5ba805825da76410c181273ba90b1`

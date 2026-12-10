@@ -51,8 +51,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 
-from . import dsse
-from .dsse import envelope_statement
+from .evidence import dsse
+from .evidence.dsse import envelope_statement
 from .trust_policy import (
     TrustPolicy,
     TrustPolicyError,
@@ -62,7 +62,7 @@ from .trust_policy import (
     coerce_trust_policy_source,
     load_trust_policy,
 )
-from .verify import canonical_bytes, digest
+from .verification.verify import canonical_bytes, digest
 
 PUBLISHER_SCHEMA = "change-harness/publisher-verification/v0.1"
 PERMIT_SCHEMA = "change-harness/merge-permit/v0.1"
@@ -471,7 +471,7 @@ def _default_verify_signature(
     """Verify base64 Ed25519 material with the existing custody primitive."""
 
     try:
-        from .root_custody import verify_payload
+        from .root.root_custody import verify_payload
 
         return verify_payload(public_key, payload, signature) is True
     except Exception:

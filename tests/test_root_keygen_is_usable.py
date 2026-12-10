@@ -25,7 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from change_harness import root_sign  # noqa: E402
+from change_harness.root import root_sign  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 KEYGEN = REPO / "scripts" / "ceremony" / "root_keygen.mjs"

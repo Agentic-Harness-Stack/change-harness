@@ -294,7 +294,7 @@ Code:
 - [ ] `src/change_harness/policy.py`: monotone overlay merge — refuse an overlay
   that lowers `default_risk` or deletes a `c0` entry its base declared
   (closes ADR 0030's known gap; required by §4).
-- [ ] `src/change_harness/cli.py` (`ch pin apply`): read record, refuse
+- [ ] `src/change_harness/cli/main.py` (`ch pin apply`): read record, refuse
   non-matching `from`/`to`, refuse unaudited `to`, refuse actor mismatch,
   write the marker, print the commit sha for write-back.
 - [ ] `src/change_harness/root_establishment.py`: `ESTABLISHMENT_PATHS`

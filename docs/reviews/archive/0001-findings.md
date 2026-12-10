@@ -26,7 +26,7 @@ The fixes below are part of v0.1, not optional polish.
 
 ### 1. Root approval is an artifact
 
-Add `spec/v0.1/root-approval.schema.json`.
+Add `spec/admission/schemas/root-approval.schema.json`.
 
 C0 changes require:
 

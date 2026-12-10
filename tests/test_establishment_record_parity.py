@@ -1,6 +1,6 @@
 """ADR 0033: ``AUDITED_ESTABLISHMENT_REFS`` has exactly one source.
 
-The set is a literal in ``src/change_harness/establishment_records.py`` because
+The set is a literal in ``src/change_harness/root/establishment_records.py`` because
 the verifier has to import it; ``scripts/check_lightweight_trust.py`` imports
 that same object instead of keeping a second copy. This module is the guard:
 if the two ever became separate literals, a record could be reviewed for the
@@ -33,7 +33,7 @@ for extra in (str(SRC), str(SCRIPTS)):
     if extra not in sys.path:
         sys.path.insert(0, extra)
 
-from change_harness import establishment_records as records_mod  # noqa: E402
+from change_harness.root import establishment_records as records_mod  # noqa: E402
 import check_lightweight_trust  # noqa: E402
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")

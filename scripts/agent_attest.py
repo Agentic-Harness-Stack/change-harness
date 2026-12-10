@@ -22,7 +22,7 @@ and verify the envelope signature; they must not verify the raw payload.
 
 ``key_id`` is the lowercase hex SHA-256 of the raw public-key bytes
 (``--public-key``, ``--key-id``, or a sibling ``<key>.pub`` file), matching the
-seat-registry convention in ``docs/operations/root-registry.md``. The private
+seat-registry convention in ``docs/operations/root/root-registry.md``. The private
 key is only passed to cosign; this tool never reads it and never writes it to
 the attestation, stdout, stderr, or logs.
 
@@ -57,8 +57,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from change_harness.attestation import VERDICTS, Attestation
-from change_harness.dsse import (
+from change_harness.verification.attestation import VERDICTS, Attestation
+from change_harness.evidence.dsse import (
     PAYLOAD_TYPE,
     create_envelope,
     envelope_digest,

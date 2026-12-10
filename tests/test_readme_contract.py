@@ -198,7 +198,7 @@ class ReadmeContractTest(unittest.TestCase):
     def test_status_and_launch_gates_links_present(self) -> None:
         for name, text in (("README.md", self.en), ("README.zh-CN.md", self.zh)):
             self.assertIn("docs/program-status.md", text, name)
-            self.assertIn("docs/operations/launch-gates.md", text, name)
+            self.assertIn("docs/operations/gate/launch-gates.md", text, name)
 
     def test_language_switch_present(self) -> None:
         self.assertIn("README.zh-CN.md", self.en)

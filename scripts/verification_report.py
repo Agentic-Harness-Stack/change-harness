@@ -20,7 +20,7 @@ if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
 from change_harness.verification import PhaseResult, evaluate, load_profile, plan
-from change_harness.verification_report import (
+from change_harness.verification.verification_report import (
     REPORT_SCHEMA,
     load_report,
     profile_digest,

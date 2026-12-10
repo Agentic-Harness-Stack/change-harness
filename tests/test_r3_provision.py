@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from change_harness import r3_provision
-from change_harness.review_policy import SCHEMA as REVIEW_POLICY_SCHEMA
-from change_harness.r3_provision import (
+from change_harness.review import r3_provision
+from change_harness.review.review_policy import SCHEMA as REVIEW_POLICY_SCHEMA
+from change_harness.review.r3_provision import (
     DEFAULT_VERIFICATION,
     KIT_SCHEMA,
     REVIEW_POLICY_FILE,
@@ -29,7 +29,7 @@ from change_harness.r3_provision import (
     validate_verification_provider,
     write_kit,
 )
-from change_harness.r3_seats import (
+from change_harness.review.r3_seats import (
     SEAT_REGISTRY_SCHEMA,
     STANDING_GRANT_SCHEMA,
     R3SeatsError,
@@ -40,7 +40,7 @@ VALID_FROM = "2099-01-01T00:00:00Z"
 VALID_UNTIL = "2100-01-01T00:00:00Z"
 SCOPES = [
     {
-        "paths": ["docs/design/**", "adapters/**"],
+        "paths": ["docs/design/**", "templates/hosts/**"],
         "risk": "R1",
         "required_seats": SEATS[:2],
     }

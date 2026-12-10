@@ -6,11 +6,10 @@ cosign-compatible agent keys, build and root-sign a
 verify the quorum verdict. Production root signing remains offline and manual;
 this runbook does not create or move the production root key.
 
-The tooling lives in [`tools/r1/`](../../../tools/r1) rather than `scripts/` on
-purpose: `scripts/**` and `root/**` are C0 gate paths, so adding a script there
-requires a `GATE_SCRIPT_FILES` update and a root-owned `root/gates.lock`
-regeneration. These tools need neither. Do not copy them into `scripts/` without
-that ceremony.
+The authority-bearing R1 tooling lives in
+[`scripts/ops/r1/`](../../../scripts/ops/r1/), the operator tree. It is pinned in
+`GATE_SCRIPT_FILES`, so a change requires a root-owned `root/gates.lock`
+regeneration. Read-only R1 evidence helpers stay in `tools/`.
 
 ## Prerequisites
 
@@ -23,7 +22,7 @@ that ceremony.
 ## One command: prove the whole path
 
 ```bash
-python tools/r1/r1_e2e.py
+python scripts/ops/r1/r1_e2e.py
 ```
 
 Exit 0 prints a JSON report and means every case below held. Exit 1 means a case
@@ -61,7 +60,7 @@ PowerShell:
 ```powershell
 # One operator-managed password file outside the repo; do not commit it.
 $passwordFile = "C:\secure\r1-key-password.txt"
-python tools/r1/agent_keygen.py `
+python scripts/ops/r1/agent_keygen.py `
   --out-dir C:\secure\r1-keys `
   --agent root `
   --agent kilo `
@@ -74,7 +73,7 @@ POSIX shell:
 
 ```bash
 # One operator-managed password file outside the repo; do not commit it.
-python tools/r1/agent_keygen.py \
+python scripts/ops/r1/agent_keygen.py \
   --out-dir /secure/r1-keys \
   --agent root --agent kilo --agent workbuddy \
   --password-file /secure/r1-key-password.txt \
@@ -148,7 +147,7 @@ For a throwaway test root (as in the one-command path), pass the test key path a
 its password source.
 
 ```bash
-python tools/r1/sign_registry.py \
+python scripts/ops/r1/sign_registry.py \
   --registry /secure/seat-registry.unsigned.json \
   --key /secure/r1-keys/root.key \
   --key-id root-test-2026-11 \
@@ -164,7 +163,7 @@ For a cosign root key, use `--backend cosign`; the tool invokes
 Verify with the public key only:
 
 ```bash
-python tools/r1/sign_registry.py \
+python scripts/ops/r1/sign_registry.py \
   --registry /secure/seat-registry.json \
   --verify \
   --public-key /secure/r1-keys/root.pub \
@@ -267,6 +266,6 @@ recovery path for test keys.
 
 ```bash
 PYTHONPATH=src python -m unittest tests.test_r1_root_agent -v
-python tools/r1/r1_e2e.py
+python scripts/ops/r1/r1_e2e.py
 make test
 ```

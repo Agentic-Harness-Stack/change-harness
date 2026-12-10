@@ -14,7 +14,7 @@ SCRIPT = REPO / "scripts" / "root_sign_registry.py"
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
 
-from change_harness import registry as registry_mod  # noqa: E402
+from change_harness.custody import registry as registry_mod  # noqa: E402
 
 
 def load_module():

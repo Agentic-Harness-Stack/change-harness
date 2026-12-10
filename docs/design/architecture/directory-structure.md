@@ -35,7 +35,7 @@ At `origin/main` around `6ad3e74`, the tracked tree has 18 contract rows plus
 the `.regal` tool config:
 
 ```text
-.github/  adapters/  deploy/  docs/  establishments/  examples/  gate/
+.github/  templates/hosts/  deploy/  docs/  establishments/  examples/  gate/
 integrations/  policies/  profiles/  root/  scripts/  services/  spec/
 src/  tests/  tools/  upstream/
 ```
@@ -43,8 +43,9 @@ src/  tests/  tools/  upstream/
 Relevant facts:
 
 - `src/` has 56 top-level modules plus `ui/`; `tests/` has 238 top-level test
-  files (245 tracked test paths including `fixtures/`); `scripts/` has 56 files
-  in `ceremony/`, `ci/`, and the root; `tools/` has 33 files. ADR 0001's
+  files (245 tracked test paths including `fixtures/`); `scripts/` has 71
+  tracked files in `ceremony/`, `ci/`, `ops/`, and the root; `tools/` has 30
+  files. ADR 0001's
   five-layer target and `tests/{unit,contract,integration,workflows,...}` are
   not implemented.
 - `services/control-plane` now has 18 files: pure host adapters, webhook
@@ -57,18 +58,27 @@ Relevant facts:
   credentials, tenant, service, and audit modules exist, but there is no
   multi-tenant routing, persistence, remote UI, HA, or host mutation from the
   routes, and no dedicated CI/Docker build.
-- At this snapshot, `services/control-plane` 18 files, `adapters/github` 3
-  files, and `tools/` 28 Python files were pinned in `GATE_SCRIPT_FILES` (about
-  154 entries). Since #696 the current split is different: `GATE_SCRIPT_FILES`
-  has 113 entries, 11 `tools/` files are pinned, and 18 `tools/` files are in
-  `GATE_UNPINNED_DEV`. Moving a pinned entry still changes `root/gates.lock`
-  and is C0 by composition (ADR 0036).
-- `adapters/github/base-ref.yml` and `pptforge-caller.yml` are pinned consumer
+- Service-authority slice (2026-12-09): App-key signing and installation-token
+  minting moved to `services/signer`; `services/publisher` and
+  `services/merger` are separate verification/host-interface packages. The
+  control plane keeps only `signer_client/` (short-lived token cache) and its
+  package boundaries are `api/`, `remote_ui/`, `auth/`, `tenancy/`, `audit/`,
+  `webhooks/`, `persistence/`, and `publication_requests/`. The Helm skeleton
+  is `deploy/control-plane/helm/change-harness/`.
+- The scripts/tools authority split moved 14 write/sign/merge/release tools
+  from `tools/` to `scripts/ops/`. Thirteen were previously unpinned and are
+  now pinned; `opa_bundle.py` moved with its pin. `GATE_SCRIPT_FILES` now has
+  159 entries: 11 read-only `tools/` helpers, 14 `scripts/ops/` operator tools,
+  and 16 remaining read-only `tools/` helpers in `GATE_UNPINNED_DEV`. Moving a
+  pinned entry still changes `root/gates.lock` and is C0 by composition
+  (ADR 0036).
+- `templates/hosts/github/base-ref.yml` and `pptforge-caller.yml` are pinned consumer
   templates; they are not active workflows.
 - `tests/` has no `__init__.py`; `unittest discover -s tests` will run zero
   tests from new subdirectories unless one is added. 182 sites compute
-  `parents[1]`; `cli.py`, `onboard.py`, `policy.py`, and `root_policy.py` compute
-  `parents[2]` to reach the repository. `pyproject.toml` `data-files` and
+  `parents[1]`; `onboard.py`, the moved `cli/main.py`, `policy/policy.py`, and
+  `custody/root_policy.py` (the last three through a resource anchor) reach the
+  repository with `parents[2]`-style math. `pyproject.toml` `data-files` and
   `_scripts_dir()` ship/read flat script paths, so a script move can pass
   checkout tests and break the installed CLI.
 - The layout target in ADR prose or a docs table is R0/R3; a PR can change the
@@ -86,7 +96,7 @@ Relevant facts:
    control-plane process.
 3. **Split the control plane into three layers, not "library vs service":**
    - **host-adapter library** — pure adapters, settings-independent parsing and
-     status payloads; target `src/change_harness/hosts/` in v0.2, no server
+     status payloads; lives in `src/change_harness/hosts/`, no server
      dependency;
    - **control-plane service skeleton** — the FastAPI app, webhook dispatch,
      settings, and injected clients; remains a separate, experimental,
@@ -100,10 +110,11 @@ Relevant facts:
 4. **Top-level count is a result, not a KPI.** The service is now a real
    skeleton; deleting it is a product decision, not directory cleanup. Do not
    move pinned files merely to reduce the count.
-5. **`adapters/`, `tools/`, and `scripts/` stay for v0.1.** They are pinned
+5. **`templates/hosts/`, `tools/`, and `scripts/` stay for v0.1.** They are pinned
    consumer/gate surfaces; their moves are v0.2 work with path/package
-   preconditions. `tools/` is not dev-only today: nine tools are invoked by
-   workflows.
+   preconditions. `tools/` is now the read-only dev/evidence tree; authority
+   operator tools live in `scripts/ops/`. Nine read-only tools are workflow
+   invoked and remain pinned.
 6. **One gate distribution; one product build.** In v0.1 the control-plane
    service remains a separate experimental package in this repository because
    it has FastAPI/Docker and independent dependencies; the host-adapter library
@@ -119,15 +130,25 @@ This is the destination once the phases land; it is not a forced top-level
 count:
 
 ```text
-.github/  adapters/  deploy/{control-plane,systemd}/  docs/  establishments/
+.github/  templates/hosts/  deploy/{control-plane,systemd}/  docs/  establishments/
 examples/  gate/  integrations/  policies/  profiles/  root/  scripts/
 services/control-plane/  spec/  src/  tests/  tools/  upstream/
 ```
 
 - `src/change_harness/` is the hermetic core/CLI/gate; it never imports the
   service, FastAPI, or a forge SDK.
-- `src/change_harness/hosts/` is the pure host-adapter library (v0.2); it has
-  no FastAPI or network dependency and is not in the admission import closure.
+- `src/change_harness/hosts/` is the pure host-adapter library (hosts slice
+  landed); it has no FastAPI or network dependency and is not in the admission
+  import closure.
+- Domain slices landed so far: `hosts/` (host adapters plus forge ports and
+  GitHub/GitLab forge adapters), `evidence/`, `review/`, `policy/`
+  (classifier, identity, roles), `root/` (root signing, custody, establishment
+  records, grants, pin lines), `verification/` (verifier, admission, permit,
+  ledger, profile, runtime, hidden evidence, root-approval evaluation),
+  `custody/` (root-approval upload, root policy, seat registry), and `cli/`
+  (the `ch` command implementation with `main`/`__main__`; onboarding,
+  adoption, repo-root, audit, and report modules remain flat). Historical flat
+  module paths remain re-exporting compatibility shims.
 - `services/control-plane/` is the server package target: FastAPI optional,
   single-tenant auth/tenant/credentials skeleton today; auth, tenancy, remote
   UI, and persistence grow here. It imports the core; the core never imports it.
@@ -135,10 +156,10 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
   target for that package. One `ch`/server image may contain both the CLI and
   the server, but they run as separate processes. One
   version/release/SBOM/manifest/chart covers core + service.
-- `adapters/` stays pinned consumer templates or moves to
+- `templates/hosts/` stays pinned consumer templates or moves to
   `gate/github/templates/` with pins; it does not move to unpinned `examples/`.
-- `tools/` is either removed or explicitly the pinned dev/gate tree; production
-  gate code lives in `gate/` or `src/`.
+- `tools/` is the read-only dev/evidence tree; authority-bearing operator tools
+  live in `scripts/ops/`; production gate code lives in `gate/` or `src/`.
 - `src/` follows an accepted layering ADR (ADR 0001's five layers or a new
   domain ADR). `custody/` is C0 and pinned; there is no generic `core/` junk
   drawer. Import boundaries are explicit: domain must not import `cli`/`ui`;
@@ -156,11 +177,11 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
   the honest decision is the three-layer split above; do not call it a library
   with no server, and do not fold the server into the gate.
 - Correct the contract rows where they overstate or understate the boundary:
-  `adapters`/`services` are already pinned; `tools/` is a pinned
-  dev/gate-adjacent tree with nine workflow-invoked tools. The Pinned column is
-  right; the role text for `tools/` should say new production gate code belongs
-  in `gate/`/`src/`, not that the current tree contains none.
-- Keep `adapters/` top-level for v0.1; it is pinned and consumer-facing.
+  `adapters`/`services` are already pinned; `tools/` is the read-only
+  dev/evidence tree with nine workflow-invoked tools, while `scripts/ops/` is
+  the pinned authority/operator tree. The Pinned column is right; new
+  production gate code belongs in `gate/`/`src/`.
+- Keep `templates/hosts/` top-level for v0.1; it is pinned and consumer-facing.
 - Do not move `root/`, `spec/`, `gate/`, `policies/`, `profiles/`, or the docs
   truth files.
 
@@ -181,7 +202,7 @@ Before any v0.2 move:
 - Replace `parents[1]` path math with one repo-root helper; fix the installed
   `parents[2]` sites; verify `data-files` and `_scripts_dir()` in a
   non-editable wheel.
-- Fix hardcoded `src/change_harness/verify.py` and pin-list constants before
+- Fix hardcoded verifier paths and pin-list constants before
   moving those files.
 - Add an import-boundary test: `change_harness` and the admission closure must
   not import `control_plane`, FastAPI, or a forge SDK.
@@ -199,11 +220,11 @@ Before any v0.2 move:
 
 After a root key and #672:
 
-1. **Control-plane split.** Move the pure host adapters from
-   `services/control-plane/control_plane/hosts/` into
-   `src/change_harness/hosts/` (or merge them with `host_contract`), leave the
-   FastAPI app/webhooks/settings/clients in `services/control-plane/`, and make
-   the service import the main library. Add import-boundary tests and pins. The
+1. **Control-plane split (hosts slice landed).** The pure host adapters live in
+   `src/change_harness/hosts/`; the service imports the main library and keeps
+   the FastAPI app/webhooks/settings/clients in `services/control-plane/`.
+   `control_plane.hosts.*` remains a re-exporting compatibility shim for the
+   documented service path. Add import-boundary tests and pins. The
    service package stays in this repository; core, service, and
    `deploy/control-plane` build as one release. Do not extract the service to a
    second repository. If the service is not on the roadmap, delete the service
@@ -220,9 +241,10 @@ After a root key and #672:
    a same-named `.py` and package cannot coexist. No shims for dev0 unless a
    module is documented public.
 5. **Scripts/tools last.** Fix `data-files`, `_scripts_dir`, flat sibling
-   imports, and workflow call sites; then split `scripts/{ci,gate,ops/root,
-   dev}`. Keep the pin machinery (`check_trust_policy`, `live_pins`,
-   `gate_digest`, `check_encoding`, `check_docs_integrity`) until last.
+   imports, and workflow call sites; then split `scripts/{ci,gate,ops,dev}`.
+   The `scripts/ops/` authority split has landed; keep the pin machinery
+   (`check_trust_policy`, `live_pins`, `gate_digest`, `check_encoding`,
+   `check_docs_integrity`) in `tools/` until last.
 6. **Docs last.** Leave `docs/plan.json`, `status.md`, and `roadmap.md` in
    place; moving them changes R3 policy paths and the docs-integrity baseline.
    Update ADR 0001 and this document only after the moves land.
@@ -283,7 +305,7 @@ plane as a **three-layer boundary**, not "library vs service":
   second service repository.
 - The gate never imports any of it.
 
-Other corrections retained from the review: `services/`, `adapters/`, and
+Other corrections retained from the review: `services/`, `templates/hosts/`, and
 `tools/` are already pinned; test subdirectories discover zero tests without
 `__init__.py`; installed `parents[2]`/`data-files`/`_scripts_dir` paths break
 silently; a docs-only target is self-certifying, so a real target must be C0

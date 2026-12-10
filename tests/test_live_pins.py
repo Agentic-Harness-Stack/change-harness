@@ -24,7 +24,7 @@ GATES = REPO / "root" / "gates.lock"
 DIRECTORY_KEYS = ("gate_scripts_digest", "gate_workflows_digest")
 # Single-file pins: a single file has no members, so --list-inputs does not report it
 # and the fixture has to create it explicitly.
-FILE_PINS = {"verifier_digest": "src/change_harness/verify.py"}
+FILE_PINS = {"verifier_digest": "src/change_harness/verification/verify.py"}
 # Every pin the tool computes: what a report must contain.
 KEYS = DIRECTORY_KEYS + tuple(FILE_PINS)
 FAKE = "sha256:" + "0" * 64

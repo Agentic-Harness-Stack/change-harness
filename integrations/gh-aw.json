@@ -10,7 +10,7 @@
   "authority": "none",
   "adapter": "src/change_harness/gh_aw.py",
   "tool": "tools/gh_aw",
-  "conformance": "spec/conformance/gh-aw/reviewer",
+  "conformance": "spec/integrations/gh-aw/reviewer",
   "examples": "examples/gh-aw",
   "docs": [
     "docs/adr/0008-gh-aw-agent-execution-adoption.md",

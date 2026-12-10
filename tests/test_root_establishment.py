@@ -28,8 +28,8 @@ if str(SRC) not in sys.path:
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from change_harness import root_establishment as re_est  # noqa: E402
-from change_harness.root_establishment import _policy_digest, _recovery_signing_body  # noqa: E402
+from change_harness.root import root_establishment as re_est  # noqa: E402
+from change_harness.root.root_establishment import _policy_digest, _recovery_signing_body  # noqa: E402
 
 from helpers import (  # noqa: E402
     FP_OLD,
@@ -524,7 +524,7 @@ class EstablishmentTestCase(unittest.TestCase):
         this was `recovery`, admitted. It must be `tampering`.
         """
 
-        from change_harness import verify as verify_mod
+        from change_harness.verification import verify as verify_mod
 
         base = self.tree("base").trustees(_REAL_FP, _KEYS[FP_OLD]).policy(_REAL_FP)
         head = self.tree("head").trustees(_OTHER_FP, _OTHER_PEM).policy(_OTHER_FP)

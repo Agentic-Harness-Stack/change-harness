@@ -1,7 +1,7 @@
 # OPA shadow parity
 
 `policy.rego` is a **shadow** implementation of the path classification in
-`src/change_harness/policy.py`. It is not the admission authority.
+`src/change_harness/policy/policy.py`. It is not the admission authority.
 
 - `cases.json` is the pinned observable corpus.
 - `tools/opa_shadow.py --opa <path>` runs every case through `opa eval` and
@@ -14,9 +14,9 @@
   not modelled yet.
 - `policy_test.rego` adds OPA unit tests (`opa test policies/parity`).
 - `.regal/config.yaml` records the few Regal convention exceptions; `regal lint policies/parity` is clean.
-- `conftest.rego` + `spec/conformance/conftest/*.json` expose the decision through Conftest: the C0 fixture must deny, the R0 fixture must pass.
+- `conftest.rego` + `spec/admission/conformance/policy/conftest/*.json` expose the decision through Conftest: the C0 fixture must deny, the R0 fixture must pass.
 - CI runs the shadow, the OPA tests, and a bundle build + bundle parity in the
   read-only `review-security` job with OPA pinned by SHA-256.
-- `tools/opa_bundle.py` builds and (with a caller-supplied root/operator key)
+- `scripts/ops/opa_bundle.py` builds and (with a caller-supplied root/operator key)
   signs the bundle. The authority switch remains blocked until that signed
   bundle is reviewed and pinned.

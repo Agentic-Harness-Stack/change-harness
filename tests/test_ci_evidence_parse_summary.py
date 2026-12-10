@@ -148,7 +148,7 @@ class ParseTestsSummaryTests(unittest.TestCase):
         import json
 
         schema = json.loads(
-            (REPO_ROOT / "spec" / "v0.1" / "evidence-bundle.schema.json").read_text(
+            (REPO_ROOT / "spec" / "admission" / "schemas" / "evidence-bundle.schema.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -194,7 +194,7 @@ class ParseTestsSummaryTests(unittest.TestCase):
         Measured before the fix: 'unsupported operand type(s) for +: NoneType'.
         """
 
-        from change_harness.verify import verify_documents
+        from change_harness.verification.verify import verify_documents
 
         bundle = {
             "schema": "change-harness/evidence-bundle/v0.1",

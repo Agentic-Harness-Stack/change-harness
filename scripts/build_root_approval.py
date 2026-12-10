@@ -41,7 +41,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
-from change_harness.root_approval import (  # noqa: E402
+from change_harness.verification.root_approval import (  # noqa: E402
     DOCUMENT_NAME,
     MAX_TTL,
     RootApprovalError,

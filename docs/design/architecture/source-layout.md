@@ -76,6 +76,22 @@ root `__init__`):
 | `cli` | `cli`, `onboard`, `adoption`, `repo_root`, `audit`, `report` |
 | `ui` | existing `ui/{__init__,api,server,workspace}.py` + assets |
 
+Implementation note (2026-12-09): the `hosts`, `evidence`, `review`,
+`policy`, `root`, `verification`, `custody`, and `cli` slices have landed as
+packages. `policy` contains `identity`, `policy`, and `roles`; `root` contains
+`root_sign`, `root_custody`, `root_establishment`, `establishment_records`,
+`grants`, `pin`, and `pin_lines`; `verification` contains `verify`,
+`verification`, `verify_profile`, `admission`, `attestation`, `signature`,
+`receipt`, `ledger`, `keyless`, `permit`, `runtime`, `hidden_tests`,
+`hidden_evidence`, `verification_report`, and `root_approval`; `custody`
+contains `root_approval_upload`, `root_policy`, and `registry`; `hosts` also
+contains the pure `forge`, `github_forge`, and `gitlab_forge` adapters; `cli`
+contains `main` and `__main__` with the historical `change_harness.cli:main`
+entry preserved by the package shim. Historical flat module paths remain
+re-exporting compatibility shims. Onboarding, adoption, repo-root, audit, and
+report modules remain flat for their own decomposition. The table above remains
+the candidate direction, not a claim that every row is complete.
+
 Dependency direction (a package may import only packages to its left):
 
 ```text
@@ -107,9 +123,9 @@ Cycle rules that must hold:
   and ledger single-use checks stay in `verification`.
 - `custody` may import `verification`/`root`; `registry` verification stays in
   custody, but its attestation primitive is in verification.
-- `root` is lower than `verification`; move `root_sign`,
-  `root_establishment`, `establishment_records`, `grants`, pin lines, and
-  `root_custody` there, not the 1,965-line `root_establishment` wholesale
+- `root` is lower than `verification`; `root_sign`, `root_custody`,
+  `root_establishment`, `establishment_records`, `grants`, and pin lines live
+  there. Do not move the 1,965-line `root_establishment` wholesale again
   without tests.
 - `protection` in `hosts` is a read/derive snapshot; any `refresh`/apply action
   moves to `cli`, so `hosts` never imports `cli`.
@@ -196,10 +212,12 @@ First wave after the gates (lowest coupling): `evidence` (5 modules/8 tests),
 Second wave: `root`/`verification`/`custody` only after a verifier/root
 decomposition ADR. `cli`/`ui` last.
 
-`scripts/` and `tools/` stay flat for v0.1. Pin machinery
-(`check_trust_policy`, `live_pins`, `gate_digest`), the four shipped flat
-scripts, and `data-files`/`_scripts_dir` paths do not move until a pinned,
-path-agnostic bootstrap exists. The service remains experimental and separate;
+`scripts/` and `tools/` stay otherwise flat for v0.1. The authority split has
+landed: write/sign/merge/release/activation tools moved from `tools/` to
+`scripts/ops/` and are pinned, while `tools/` keeps only read-only dev/evidence
+helpers. Pin machinery (`check_trust_policy`, `live_pins`, `gate_digest`), the
+four shipped flat scripts, and `data-files`/`_scripts_dir` paths do not move
+until a pinned, path-agnostic bootstrap exists. The service remains experimental and separate;
 it moves only with a required CI/Docker job.
 
 ## 5. ADR 0001 relationship

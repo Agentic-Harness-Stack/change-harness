@@ -249,7 +249,7 @@ deliberate: we do not ask you to run a gate we have not run ourselves.
 
 Current implementation status and open findings are tracked in
 [program status](docs/program-status.md); launch gates are tracked in
-[launch gates](docs/operations/launch-gates.md).
+[launch gates](docs/operations/gate/launch-gates.md).
 
 | Dimension | Target state |
 | --- | --- |
@@ -260,7 +260,7 @@ Current implementation status and open findings are tracked in
 | **Control** | Root per deployment; C0 constitution; signed evidence and ledger |
 
 `Day one` means launch scope, not current availability. Current gate status is
-tracked in [launch gates](docs/operations/launch-gates.md).
+tracked in [launch gates](docs/operations/gate/launch-gates.md).
 
 ### Forge support
 
@@ -277,7 +277,7 @@ tracked in [launch gates](docs/operations/launch-gates.md).
 
 - [Documentation index](docs/README.md)
 - [Project status](docs/program-status.md)
-- [Launch gates](docs/operations/launch-gates.md)
+- [Launch gates](docs/operations/gate/launch-gates.md)
 - [RFC 0001: Change Harness](docs/rfc/0001-change-harness.md)
 - [C0, embedded root, and trusted gate](docs/design/authority/c0-and-root.md)
 - [Roles and separation of duties](docs/design/admission/role-contract.md)

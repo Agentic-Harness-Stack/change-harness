@@ -1,7 +1,7 @@
 """Traversal through a delegable path must not reach a protected one.
 
 `hard_protected_reason` and the scope/forbidden matchers all run on the raw
-string. "adapters/../root/x" does not *start* with "root/", so the protected
+string. "templates/hosts/../../root/x" does not *start* with "root/", so the protected
 table misses it, and "docs/design/../../.github/w" is still inside scope
 "docs/design/**" by prefix. Either half alone would be survivable; together
 they are a standing grant that admits paths it explicitly forbids.
@@ -15,14 +15,14 @@ from __future__ import annotations
 
 import unittest
 
-from change_harness import grants as grants_module
+from change_harness.root import grants as grants_module
 
 BASE_GRANT: dict[str, object] = {
     "schema": "change-harness/standing-grant/v0.1",
     "grant_id": "traversal-probe",
     "valid_from": "2026-11-01T00:00:00Z",
     "valid_until": "2027-02-28T23:59:59Z",
-    "scopes": [{"paths": ["docs/design/**", "adapters/**"], "risk": "C0-scoped"}],
+    "scopes": [{"paths": ["docs/design/**", "templates/hosts/**"], "risk": "C0-scoped"}],
     "forbidden_paths": ["root/**", ".github/**", "scripts/**"],
     "signature": "detached",
     "required_seats": ["qianwen", "workbuddy"],
@@ -49,7 +49,7 @@ def _authorize(paths: list[str], scopes: list[str] | None = None) -> tuple[bool,
 
 class TraversalTests(unittest.TestCase):
     def test_escape_from_delegable_prefix_into_root_is_refused(self) -> None:
-        ok, reason = _authorize(["adapters/../root/trustees.yaml"])
+        ok, reason = _authorize(["templates/hosts/../../root/trustees.yaml"])
         self.assertFalse(ok)
         self.assertIn("protected C0 path is not delegable", reason)
 
@@ -77,7 +77,7 @@ class TraversalTests(unittest.TestCase):
         # A fix must not turn every ".." into a refusal: a path that resolves
         # back inside its own scope is a legitimate C0 change and the normal
         # spelling of it must keep working.
-        ok, reason = _authorize(["adapters/../adapters/renderer.py"])
+        ok, reason = _authorize(["templates/hosts/../hosts/renderer.py"])
         self.assertTrue(ok, reason)
 
 

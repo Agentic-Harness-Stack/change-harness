@@ -54,8 +54,8 @@ if str(SRC) not in sys.path:
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from change_harness import root_establishment as re_est  # noqa: E402
-from change_harness import verify as verify_mod  # noqa: E402
+from change_harness.root import root_establishment as re_est  # noqa: E402
+from change_harness.verification import verify as verify_mod  # noqa: E402
 
 from helpers import (  # noqa: E402
     FP_OLD,
@@ -884,7 +884,7 @@ class HistoryWalkTests(_NeverHeldCase):
         def real_verifier(_cosign, _key):
             return lambda body, signature: bool(signature) and body == payload
 
-        with mock.patch("change_harness.root_sign.cosign_verifier", real_verifier):
+        with mock.patch("change_harness.root.root_sign.cosign_verifier", real_verifier):
             verdict = self.admit(
                 Tree(repo), self.head_with(_OTHER_FP, _OTHER_PEM), CHANGED)
         self.assertFalse(verdict.admitted, verdict.reason)
@@ -1047,7 +1047,7 @@ class ForgedEvidenceTests(unittest.TestCase):
 
     def test_no_entry_point_takes_history(self) -> None:
         import inspect
-        from change_harness import verify as verify_mod
+        from change_harness.verification import verify as verify_mod
 
         for fn in (re_est.classify, re_est.classify_for_actor,
                    re_est.never_held_verdict, verify_mod._never_held_admission):
@@ -1419,7 +1419,7 @@ class G3AnyProductTests(_WalkFixture, _NeverHeldCase):
         # accounts for them) and none verifies, so the walk concludes. Deleting
         # the G3 verification admits a deployment that signed.
         nothing = lambda body, signature: False  # noqa: E731
-        with mock.patch("change_harness.root_sign.cosign_verifier",
+        with mock.patch("change_harness.root.root_sign.cosign_verifier",
                         lambda _c, _k: nothing):
             outcome = self.walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
         self.assertTrue(outcome.concluded, outcome.detail())
@@ -1429,7 +1429,7 @@ class G3AnyProductTests(_WalkFixture, _NeverHeldCase):
         def accepting(_cosign, _key):
             return lambda body, signature: bool(signature)
 
-        with mock.patch("change_harness.root_sign.cosign_verifier", accepting):
+        with mock.patch("change_harness.root.root_sign.cosign_verifier", accepting):
             refused = self.walk(repo, self.head_with(_OTHER_FP, _OTHER_PEM))
         self.assertFalse(refused.concluded, refused.detail())
         self.assertIn("G3", refused.detail())

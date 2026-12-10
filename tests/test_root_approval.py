@@ -19,9 +19,9 @@ import unittest
 from datetime import UTC, datetime
 from pathlib import Path
 
-from change_harness import root_approval
+from change_harness.verification import root_approval
 from change_harness.policy import load_policy
-from change_harness.verify import (
+from change_harness.verification.verify import (
     C0_APPROVAL_ERROR,
     digest,
     verify_documents,
@@ -35,7 +35,7 @@ from helpers import (  # noqa: E402
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_PATH = REPO_ROOT / "spec/v0.1/root-approval.schema.json"
+SCHEMA_PATH = REPO_ROOT / "spec/admission/schemas/root-approval.schema.json"
 POLICY_PATH = REPO_ROOT / "policies/universal.policy.json"
 KEY_ID = "root-2026-01"
 #: ``make_permit`` expires at 2026-11-22T00:12:00Z. The approval window must
@@ -411,7 +411,7 @@ class RootApprovalModuleTests(unittest.TestCase):
     def test_verify_result_for_a_missing_cosign_is_still_unavailable(self) -> None:
         """`ch root verify` path: FileNotFoundError becomes an explained unavailable."""
 
-        from change_harness import root_sign
+        from change_harness.root import root_sign
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

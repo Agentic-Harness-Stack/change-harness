@@ -1,6 +1,6 @@
 # Operations Runbooks
 
-Status: active index (2026-12-09). Scope: operational entry point for this repository.
+Status: active index (2026-11-23). Scope: operational entry point for this repository.
 This index links existing documents. It does not replace design contracts, release
 notes, or the active findings registry.
 
@@ -9,9 +9,8 @@ required or planned capability that is not implemented; no target item below sho
 be read as available automation.
 
 **Before you rely on anything here, read [known-gaps.md](known-gaps.md).** It lists
-places where this deployment does not yet match what the runbooks describe.
-They are observed gaps; resolved entries are retained and dated where the
-history prevents a repeat discovery.
+places where this deployment does not yet match what the runbooks describe. Those
+are open, observed gaps, not historical notes.
 
 ## Domain indexes
 
@@ -58,22 +57,24 @@ command needs `ch`. Step 4 last, because it checks the output of 1–3.
 | Root key ceremony | [Root key ceremony (T0)](root/root-ceremony.md); [root_ceremony.ps1](../../scripts/ceremony/root_ceremony.ps1); public trust in [root/trustees.yaml](../../root/trustees.yaml) | Manual solo 1-of-1 offline ceremony. The script generates the encrypted private key and public key; backup/recovery, rotation, and freeze remain prose. | Pre-published successor key, scheduled restore drill, and revocation publication remain manual processes. |
 | R1 admission inputs | [R1 readiness](r1/r1-readiness.md); [check_admission_inputs.py](../../scripts/check_admission_inputs.py) | Verifies a root-signed seat registry and one signed attestation per seat, then runs registry-bound quorum and prints a deterministic JSON verdict. `trusted_evidence --admission-inputs` validates the verdict's subject, signature verification, and digests, and binds them into the evidence bundle. It does not sign, mint permits, or merge. | Producing the verdict inside a main-controlled CI job is target, not wired at this HEAD. |
 | Consumer root onboarding | [Consumer root onboarding](start/consumer-root.md); [init_consumer_root.py](../../scripts/init_consumer_root.py); templates in [root/README.md](../../root/README.md); decision in [ADR 0007](../adr/0007-root-is-per-deployment.md) | Manual, template-based. `init_consumer_root.py` scaffolds placeholders and never touches key material; `check_trust_policy.py` takes an explicit `--root-dir` and fails closed without it. The root of trust is per deployment; this repository's `root/` is its own self-hosting instance. | Automated per-deployment validation and a generated acceptance report; both are target, not implemented at this HEAD. |
-| Consumer risk classification | [Root policy](root/root-policy.md); [ADR 0014](../adr/0014-consumer-risk-policy-ownership.md); [ADR 0023](../adr/0023-live-root-placeholder-scope.md) | `ch root policy` drafts a policy from the repository's own directories, validates it against `spec/v0.1/policy-profile.schema.json`, loads it through `load_policy()`, and writes nothing unless `--apply` is given. The gate discovers `policies/change-harness.policy.json` or the single `policies/*.policy.json`; `ch bootstrap` writes the latter as an overlay on the universal floor. | Inventing classification for paths the repository has not created; the command reports `default_risk` instead and leaves the choice to the root principal. |
+| Consumer risk classification | [Root policy](root/root-policy.md); [ADR 0014](../adr/0014-consumer-risk-policy-ownership.md); [ADR 0023](../adr/0023-live-root-placeholder-scope.md) | `ch root policy` drafts a policy from the repository's own directories, validates it against `spec/admission/schemas/policy-profile.schema.json`, loads it through `load_policy()`, and writes nothing unless `--apply` is given. The gate discovers `policies/change-harness.policy.json` or the single `policies/*.policy.json`; `ch bootstrap` writes the latter as an overlay on the universal floor. | Inventing classification for paths the repository has not created; the command reports `default_risk` instead and leaves the choice to the root principal. |
 | Root adoption (lost key) | [Root adoption](root/root-adoption.md); [check_establishment_record.py](../../scripts/check_establishment_record.py); decision in [ADR 0033](../adr/0033-establishment-only-from-an-external-establishment-record.md) | The adoption-side procedure and PR template for a deployment whose root key is gone: `establishments/<slug>.json`, the three PR fields, and steps 1–5. Review-side only; it admits nothing by itself (the verifier's R1-R7 does). | Automated record generation; the checker does not yet compare `policy_sha` against the base tree's sealed policy by itself |
 | Pilot adoption | [Pilot adoption](start/pilot.md); [pilot_preflight.py](../../scripts/pilot_preflight.py) | One repository, R0-only containment: scaffold, replace placeholders, root ceremony, environment secrets and Apps, ruleset, `pilot_preflight.py`, then two docs-only canaries. R1+ stays blocked until a root-signed seat registry and a standing grant exist. | Running two pilots (zeren, doc-harness) in parallel; each needs its own root ceremony and App identities. |
-| PPTForge pilot activation | [PPTForge pilot activation](pilots/pptforge-pilot.md); [base-ref template](../../adapters/github/base-ref.yml); [PPTForge caller](../../adapters/github/pptforge-caller.yml) | Activation checklist only. The final profile is the target, not enforced live; the first live PR is R3 (ADR 0042 revision), with R0/R1/R2 as later risk classes/canaries. Templates are not active until copied and pinned. | Run the sandbox matrix twice; no live claim until the first enforced R3 PR, C0 evidence, and rollback drill pass. |
+| PPTForge pilot activation | [PPTForge pilot activation](pilots/pptforge-pilot.md); [base-ref template](../../templates/hosts/github/base-ref.yml); [PPTForge caller](../../templates/hosts/github/pptforge-caller.yml) | Activation checklist only. The final profile is the target, not enforced live; the first live PR is R3 (ADR 0042 revision), with R0/R1/R2 as later risk classes/canaries. Templates are not active until copied and pinned. | Run the sandbox matrix twice; no live claim until the first enforced R3 PR, C0 evidence, and rollback drill pass. |
 | Base-ref sandbox | [Base-ref sandbox](pilots/base-ref-sandbox.md); `tools/base_ref_sandbox.py` | Local evidence rehearsal for base/head overlay, test tamper/deletion, timeout, replay, digests. Not OS-isolated and not merge authority. | Run before PPTForge activation; collect the negative matrix. |
 | Final sandbox | [Final sandbox](pilots/final-sandbox.md); `tools/final_sandbox.py` | Combines the base-ref and GitLab matrices; requires R3/C0/negative cases and digest parity. Evidence only, not live or merge authority. | Run before the first PPTForge R3 PR. |
-| Final E2E | [Final E2E](final-e2e.md); `tools/final_state_e2e.py` | Fake-port end-to-end base-ref → reviewers → publisher → verdict → ruleset → PPTForge readiness. Not live evidence. | Run before the first PPTForge R3 PR. |
+| Final E2E | [Final E2E](final-e2e.md); `tools/final_state_e2e.py` | Fake-port end-to-end base-ref → reviewers → publisher → verdict → ruleset → PPTForge readiness. Not live evidence. | Run the matrix before the first PPTForge R3 PR. |
 | Required-check audit | [Required-check audit](gate/required-check-audit.md); `tools/required_check_audit.py` | Offline audit of ruleset required checks, app binding, bypass actors and enforcement for #672. It does not write rulesets. | Audit the live ruleset before enforcement. |
+
 | Control-plane Remote UI | [Control-plane Remote UI](control-plane-remote-ui.md); [compose](../../deploy/control-plane/compose.yaml); [env example](../../deploy/control-plane/control-plane.env.example) | Single-tenant, read-only pages over SQLite with GitHub OAuth login, durable OAuth state/session logout revocation, and a `__Host-` cookie boundary. HTTPS, one instance per tenant; no multi-tenant authorization or HA. | Run the live OAuth/TLS drill in the runbook; no managed service or multi-tenant claim. |
 | Control-plane backup/upgrade | [Backup, upgrade, rollback](control-plane-upgrade.md) | SQLite backup via the backup API, image-digest rollback, schema v1→v2 support, and a drill checklist. The service store is a read model; the ledger remains the authority. | Execute and record the drill on a clean host before a production upgrade. |
-| Private GitLab | [Private GitLab](providers/gitlab-self-hosted.md); [GitLab adapter template](../../adapters/gitlab/gitlab-ci.yml) | Self-hosted bot/token, MR webhook, commit status/MWPS; no GitHub App; token in protected variables. | Validate sandbox MR positive/C0/timeout; no live claim until private runner and rules are configured. |
-| Reviewer onboarding/runner | [Reviewer onboarding and runner](r1/reviewer-runner.md); [reviewer templates](../../adapters/reviewers); `ch reviewer add/status` | User-owned 3 reviewer seats, cosign keys, protected GitHub/GitLab reviewer workflows and model tokens; change-harness only enrolls, verifies attestations and displays status. | Build/validate reviewer runner examples and collect a 2-of-3 sandbox attestation; no managed reviewer pool. |
+| Private GitLab | [Private GitLab](providers/gitlab-self-hosted.md); [GitLab adapter template](../../templates/hosts/gitlab/gitlab-ci.yml) | Self-hosted bot/token, MR webhook, commit status/MWPS; no GitHub App; token in protected variables. | Validate sandbox MR positive/C0/timeout; no live claim until private runner and rules are configured. |
+| Reviewer onboarding/runner | [Reviewer onboarding and runner](r1/reviewer-runner.md); [reviewer templates](../../templates/hosts/reviewers/); `ch reviewer add/status` | User-owned 3 reviewer seats, cosign keys, protected GitHub/GitLab reviewer workflows and model tokens; change-harness only enrolls, verifies attestations and displays status. | Build/validate reviewer runner examples and collect a 2-of-3 sandbox attestation; no managed reviewer pool. |
 | Permit and ledger semantics | [Permit and ledger semantics](gate/permit-and-ledger.md) | What each permit audit field means, how the ledger assigns sequence numbers (a permit's `ledger_seq` is advisory; `CONSUMED.seq`/`MERGED.consumed_seq` are the trail), and where the tree is compared. | — |
-| Secret and environment policy | [SECURITY.md](../../SECURITY.md); [Trusted verifier](../design/verification/trusted-verifier.md); [Production secrets for R0](../design/history/production-secrets.md) (historical pre-R0 checklist) | PR jobs are keyless; App/evidence/permit keys live in the protected `admission` environment, and matching repository-scoped copies are removed. `production-secrets.md` records the historical R0 checklist, not a new policy. | External signer and secret scanning/rotation automation. Tracked as D-08 in the [active findings registry](../reviews/README.md). |
+| Secret and environment policy | [SECURITY.md](../../SECURITY.md); [Trusted verifier](../design/verification/trusted-verifier.md); [Production secrets for R0](../design/history/production-secrets.md) (historical pre-R0 checklist) | PR jobs are keyless; App/evidence/permit keys are provisioned as repo-scoped Actions secrets. `production-secrets.md` records the historical R0 checklist, not a new policy. | Protected environment or external signer; secret scanning/rotation automation. Tracked as D-08 in the [active findings registry](../reviews/README.md). |
 | Branch hygiene | [Branch hygiene](../design/history/branch-hygiene.md) | Manual rules. `delete_branch_on_merge` is enabled, but there is no CI enforcement or stale-branch reclamation job. | Automated stale-branch detection and same-session cleanup verification. |
-| Release | [Change Harness v0.1 release notes](../releases/v0.1.md); [release workflow](../../.github/workflows/release.yml); [native build](../../.github/workflows/native-build.yml) | A `v*` tag builds the core and service wheels/sdists plus the Windows portable ZIP and Linux deb/rpm from one frozen one-folder payload, verifies version parity and clean install smokes, and publishes a GitHub release with checksums, a native SBOM, and cosign signatures. The same tag pushes the image to GHCR by digest and signs the image evidence. PyPI upload is opt-in via `vars.PYPI_PUBLISH` and uses trusted publishing with PEP 740 attestations; there is no long-lived token and no auto-deploy. A follow-up job verifies the published core through `uvx`. | An image secret scan, the first tagged evidence record, and an upgrade/rollback drill. |
+| Launch gates | [Launch gates](gate/launch-gates.md) | Maps each material target-state README claim to an executable gate and status (`verified`, `partial`, `open`, `blocked`). It is a checklist, not evidence that a gate passed. | Every P0 gate verified before launch. |
+| Release | [Change Harness v0.1 release notes](../releases/v0.1.md); [release workflow](../../.github/workflows/release.yml); [native build](../../.github/workflows/native-build.yml) | A `v*` tag builds the core and service wheels/sdists plus the Windows portable ZIP and Linux deb/rpm from one frozen one-folder payload, verifies version parity and clean install smokes, and publishes a GitHub release with checksums, a native SBOM, and cosign signatures. The same tag pushes the image to GHCR by digest, packages the one Helm chart with that digest in a release values file, and signs the image evidence. PyPI upload is opt-in via `vars.PYPI_PUBLISH` and uses trusted publishing with PEP 740 attestations; there is no long-lived token and no auto-deploy. A follow-up job verifies the published core through `uvx`. | An image secret scan, the first tagged evidence record, and an upgrade/rollback drill. |
 | Platform smoke | [Platform smoke workflow](../../.github/workflows/platform-smoke.yml) | CI installs the core wheel and runs `ch version`, `ch --help`, the UI asset check, and the runtime/UI/CLI server tests on Ubuntu, Windows, and macOS with Python 3.12. | Python 3.11 support remains a decision; more platform-specific tests can be added as failures are fixed. |
 | Deployment profiles | [Deploy assets](../../deploy/README.md); [native packages](../../deploy/native/README.md) | Matrix of Windows portable, Linux package, local console, GitHub Action, self-hosted runner, control-plane, and offline profiles. The control-plane image and native artifacts are built in CI; the recorded release digests remain the acceptance gate. | Clean-host verification and recorded artifact digests for every profile. |
 | Known gaps | [Known gaps](known-gaps.md) | Open: two self-hosted runners serve every job, so one hanging checkout stalls the queue; `ecs-runner.md` names `trusted_evidence.py` as forbidden on the ECS runner while `evidence.yml` runs the differently-named `ci_evidence.py` there, which reads as a contradiction; the process publishing `change-harness/verdict` has no `cosign`; the package needs Python 3.11+ (50 `datetime.UTC` imports) and only `ubuntu-latest` and the self-hosted runners happening to be new enough keeps it running. Each entry names the run or measurement that showed it. | Close them and replace the entry with what changed and what proved it. |
@@ -87,7 +88,7 @@ command needs `ch`. Step 4 last, because it checks the output of 1–3.
 
 The repository does not currently provide:
 
-- automatic deploy, rollback, or upgrade execution (tagged release artifacts are built and signed, but deployment remains manual);
+- release, deploy, or rollback automation;
 - a scheduled ruleset/App drift job or automatic freeze;
 - automatic secret rotation or a protected-environment secret broker;
 - alerting, on-call, or cost/budget circuit breaking;
@@ -104,8 +105,8 @@ Do not describe these as operational until a runbook and executable evidence exi
 ## Complete operations page index
 
 The runbook table above is the short entry path. This index is the completeness
-check: `tests/test_docs_index.py` requires every page in this directory to be
-linked here. Status follows the document's own banner; **target** pages are not
+check: `tests/test_docs_index.py` requires every page in this operations tree to
+be linked from the README of its domain, and every domain to be linked here. Status follows the document's own banner; **target** pages are not
 live automation.
 
 ### Current runbooks
@@ -122,15 +123,15 @@ live automation.
 - [Root adoption after key loss](root/root-adoption.md)
 - [C0 root-approval runbook](root/c0-approval-runbook.md)
 - [Workflow boundary guard](gate/workflow-boundaries.md)
+- [Launch gates](gate/launch-gates.md)
 - [Permit and ledger semantics](gate/permit-and-ledger.md)
 - [Known gaps](known-gaps.md)
 - [Base-ref sandbox](pilots/base-ref-sandbox.md)
 - [Final sandbox](pilots/final-sandbox.md)
 - [Promotion checklist](gate/promotion-checklist.md)
-- [Required-check audit](gate/required-check-audit.md)
 - [Merge-group exact-tree check](gate/merge-group.md)
+- [Required-check audit](gate/required-check-audit.md)
 - [ECS self-hosted runner](gate/ecs-runner.md)
-- [Launch gates](launch-gates.md)
 
 ### R1, target, and final-state runbooks
 
@@ -139,17 +140,11 @@ live automation.
 - [R1 root-signed registry](r1/r1-root-agent.md)
 - [R1 canary](r1/r1-canary.md)
 - [Reviewer onboarding and runner](r1/reviewer-runner.md)
-- [Final-state sandbox](pilots/final-sandbox.md)
 - [PPTForge pilot activation](pilots/pptforge-pilot.md)
 - [Private GitLab self-hosted operation](providers/gitlab-self-hosted.md)
 - [gh-aw adoption](pilots/gh-aw-adoption.md)
 - [gh-aw ECS guidance](pilots/gh-aw-ecs.md)
 - [Root seat registry candidate](root/root-registry.md)
-
-### Control plane and final state
-
-- [Control-plane and Remote UI](control-plane-remote-ui.md)
-- [Control-plane upgrade](control-plane-upgrade.md)
 
 ### Point-in-time and historical records
 

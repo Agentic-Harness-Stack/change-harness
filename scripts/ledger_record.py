@@ -29,7 +29,7 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness.ledger import check_ledger_text, parse_events  # noqa: E402
+from change_harness.verification.ledger import check_ledger_text, parse_events  # noqa: E402
 
 SCHEMA = "change-harness/ledger-event/v0.1"
 _SHA1 = re.compile(r"^[0-9a-f]{40}$")

@@ -167,7 +167,7 @@ class ReviewerConnector:
 ```
 
 `review` returns the signed `change-harness/attestation/v0.1` document defined
-in `spec/v0.1/attestation.schema.json`, including base/head, tree, policy digest,
+in `spec/admission/schemas/attestation.schema.json`, including base/head, tree, policy digest,
 evidence digest, grant, verdict, expiry, and key id. The signature is a DSSE
 envelope over the canonical payload, exactly what `verify_quorum` expects.
 
@@ -291,7 +291,7 @@ glue. It maps each risk to the seats and independence constraints the existing
 
 ```json
 {
-  "schema": "change-harness/quorum-spec/v0.1",
+  "schema": "change-harness/quorum-spec/admission/schemas",
   "seats": [
     {
       "name": "primary_reviewer",

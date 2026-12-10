@@ -4,29 +4,38 @@
 - Amended by ADR 0041 and ADR 0043 for the final-state hosted service target;
   this v0.1 experimental/quarantine classification remains current until the
   same-repository service package/runtime target and its security review exist.
+- Implementation note (2026-12-09): the service-authority slice moved App JWT
+  signing to `services/signer`; the control plane imports only
+  `control_plane.signer_client` and `control_plane.api.app` is the canonical API
+  module.
+- Implementation note (2026-12-09, hosts slice): the pure host adapters moved
+  to `src/change_harness/hosts/`; the service keeps webhook dispatch, settings,
+  and clients, and retains `control_plane.hosts.*` as a compatibility shim.
 - Related: ADR 0001 (target layout), ADR 0036 (minimal C0), ADR 0037
   (no-root reference bootstrap), `docs/design/architecture/directory-structure.md`,
   `docs/design/hosts/host-adapters.md`, #672.
 
 ## Context
 
-`services/control-plane` is now an 18-file experimental service package:
+`services/control-plane` is now an experimental service package:
 
-- pure host adapters for GitHub, GitLab, Gerrit, and webhook verification;
+- the pure host adapters for GitHub, GitLab, Gerrit, and webhook verification
+  now live in the core `src/change_harness/hosts/` package, with
+  `control_plane.hosts.*` kept as a compatibility shim;
 - a pure webhook dispatch/settings layer;
 - injectable outbound clients for check-run/commit-status/label publication;
 - a single-tenant FastAPI skeleton with `GET /healthz` and three webhook
   receivers;
 - auth, credentials, tenant-binding, service-orchestration, and audit modules.
 
-FastAPI is optional: `control_plane.app` imports without it, and `create_app`
+FastAPI is optional: `control_plane.api.app` imports without it, and `create_app`
 raises `FastAPIUnavailableError` when the `server` extra is absent. The package
 has its own `pyproject.toml`, a Dockerfile, and a dependency on
 `change-harness`. It has single-tenant auth/tenant/credentials and no
 multi-tenant routing, persistence, remote UI, HA, or host mutation from the
-routes, and no dedicated CI/Docker build. All 18 files are
-already pinned in `GATE_SCRIPT_FILES`; moving them changes `root/gates.lock`
-and is a C0 change by composition (ADR 0036).
+routes, and no dedicated CI/Docker build. The service files are already pinned
+in `GATE_SCRIPT_FILES`; moving them changes `root/gates.lock` and is a C0
+change by composition (ADR 0036).
 
 The product is a hermetic change-admission gate: verifier, permit, receipt, and
 root code must work offline and in CI without a network service. The control
@@ -49,8 +58,8 @@ service.
    network and no control-plane process.
 2. **Split the control plane into three layers:**
    - **host-adapter library** — pure adapters, parsing, and status payload
-     construction; no server dependency. Target: `src/change_harness/hosts/`
-     (or merged with `host_contract`) in v0.2.
+     construction; no server dependency. Target (now implemented):
+     `src/change_harness/hosts/` (or merged with `host_contract`).
    - **experimental service skeleton** — the FastAPI app, webhook dispatch,
      settings, and injectable clients; remains a separate, single-tenant,
      optional package in `services/control-plane/`. It consumes the host

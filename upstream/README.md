@@ -10,7 +10,7 @@ wish: a pin that CI cannot validate is not a pin.
 | `compatibility.json` | Tested version tuple per profile. Active pins must have a matching entry. |
 | `upstream_check.py` | Fail-closed validator for both files. |
 
-The contract is `spec/upstream.schema.json` (JSON Schema draft 2020-12). The
+The contract is `spec/upstream/schema.json` (JSON Schema draft 2020-12). The
 schema and the checker are kept in sync by
 `tests/test_upstream_check.py::test_schema_contract_matches_checker`.
 
@@ -26,11 +26,7 @@ python upstream/upstream_check.py
 tests. The command exits `1` on any validation error and `2` when a file cannot
 be read or parsed.
 
-The checker lives under `upstream/` rather than `scripts/` on purpose:
-`scripts/**` is a pinned C0 gate path (`GATE_SCRIPT_FILES` in
-`scripts/check_trust_policy.py` plus `root/gates.lock`). Adding a new file there
-requires a root-approved gate-lock regeneration, which is outside this
-registry's scope. `upstream/` is already the C0 home of these documents.
+The checker lives under `upstream/` because `scripts/**` is a pinned gate path. The checker is pinned; `upstream/pins.yaml` and `compatibility.json` are R2 data today, so changing a pin does not move `root/gates.lock` unless a pinned file changes. A lock-affecting change is C0 by composition.
 
 ## Channels, statuses, and required fields
 
@@ -97,7 +93,4 @@ is wired, and never re-add a `pending` placeholder.
 2. Update the matching key in `compatibility.json`.
 3. Run `make upstream-check`.
 4. Keep `notes` honest about what is verified and what is not.
-5. Request root review. `upstream/**`, `spec/**`, and `.github/workflows/ci.yml`
-   are C0 paths. This change wires `upstream-check` into CI, which is a C0 edit
-   and needs the documented root approval path; the checker itself adds no
-   secrets and performs no network access.
+5. Request root review. `upstream/upstream_check.py` and `spec/**` are pinned/C0 inputs. Pin data is R2 today; a lock-affecting change is C0 by composition. This wiring adds no secrets and performs no network access.

@@ -24,8 +24,8 @@ sys.path.insert(0, str(REPO / "scripts"))
 import check_admission_inputs as inputs  # noqa: E402
 import root_registry  # noqa: E402
 import root_sign_registry  # noqa: E402
-from change_harness import registry as registry_mod  # noqa: E402
-from change_harness.attestation import Attestation  # noqa: E402
+from change_harness.custody import registry as registry_mod  # noqa: E402
+from change_harness.verification.attestation import Attestation  # noqa: E402
 
 BASE = "a" * 40
 HEAD = "b" * 40

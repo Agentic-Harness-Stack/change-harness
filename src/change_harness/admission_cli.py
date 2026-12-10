@@ -13,10 +13,10 @@ import urllib.request
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from .ledger import LocalLedger
+from .verification.ledger import LocalLedger
 from .report import build_report, write_report
-from .signature import CosignVerifier
-from .verify import (
+from .verification.signature import CosignVerifier
+from .verification.verify import (
     load_live_bindings,
     load_live_bindings_lightweight,
     verify_documents,
@@ -330,7 +330,7 @@ def _root_approval_inputs(
     if str(permit.get("risk_class") or "").strip().upper() != "C0":
         return {}
 
-    from . import root_approval as approval_module
+    from .verification import root_approval as approval_module
 
     lightweight = args.lightweight_policy is not None
     if lightweight:
@@ -377,7 +377,7 @@ def _root_approval_inputs(
 
     # A C0 permit carries the anchor comparison itself; if we cannot see the
     # live anchor, the C0 branch must report that rather than pass.
-    from . import root_sign
+    from .root import root_sign
 
     verifier = None
     cosign_ready = shutil.which(args.cosign) is not None or Path(args.cosign).exists()

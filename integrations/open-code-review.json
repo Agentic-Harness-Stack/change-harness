@@ -8,9 +8,9 @@
     "channel": "experimental"
   },
   "authority": "none",
-  "adapter": "src/change_harness/reviewers.py",
+  "adapter": "src/change_harness/review/reviewers.py",
   "tool": null,
-  "conformance": "spec/conformance/open-code-review",
+  "conformance": "spec/integrations/open-code-review",
   "examples": "examples/open-code-review",
   "docs": [
     "docs/design/admission/r1-live-admission.md",

@@ -2,10 +2,10 @@
 
 ## 2026-12-08 update
 
-- **R1 registry/attestation machinery**: `tools/r1/r1_e2e.py` passed with ephemeral keys; two seats, signed registry, per-agent attestations, and all fail-closed negatives. Production root-signed registry/per-agent keys are still missing.
+- **R1 registry/attestation machinery**: `scripts/ops/r1/r1_e2e.py` passed with ephemeral keys; two seats, signed registry, per-agent attestations, and all fail-closed negatives. Production root-signed registry/per-agent keys are still missing.
 - **Merge queue**: `change-harness-merge-group.yml` + `scripts/merge_group_check.py` now check the synthetic candidate tree with a three-way rebuild; ruleset required-check and auto-revert remain open.
 - **Transparency**: `tools/verify_sigstore_bundle.py` makes offline/online explicit; online Rekor inclusion and timestamp remain open.
-- **OPA**: shadow is 50/50 and `tools/opa_bundle.py` can build/sign/verify; authority switch and rollback rehearsal remain root-owned.
+- **OPA**: shadow is 50/50 and `scripts/ops/opa_bundle.py` can build/sign/verify; authority switch and rollback rehearsal remain root-owned.
 - Full readiness evidence: [`docs/reports/audits/2026-12-08-overnight-readiness.md`](../../reports/audits/2026-12-08-overnight-readiness.md).
 
 ## Current state

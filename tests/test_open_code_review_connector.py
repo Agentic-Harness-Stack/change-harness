@@ -4,12 +4,12 @@ import json
 import unittest
 from pathlib import Path
 
-from change_harness.reviewers import REJECT, parse_reviewer_output
-from change_harness.reviewer_config import load_reviewers_config
+from change_harness.review.reviewers import REJECT, parse_reviewer_output
+from change_harness.review.reviewer_config import load_reviewers_config
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLE = REPO / "examples" / "open-code-review" / "change-harness.yaml"
-CONFORMANCE = REPO / "spec" / "conformance" / "open-code-review"
+CONFORMANCE = REPO / "spec" / "integrations" / "open-code-review"
 
 
 class OpenCodeReviewConnectorTests(unittest.TestCase):
@@ -37,7 +37,7 @@ class OpenCodeReviewConnectorTests(unittest.TestCase):
         self.assertEqual(output.findings[0].rule_id, "OCR-SQL-001")
 
     def test_prose_only_is_rejected(self) -> None:
-        from change_harness.reviewers import ReviewerOutputError
+        from change_harness.review.reviewers import ReviewerOutputError
 
         with self.assertRaises(ReviewerOutputError):
             parse_reviewer_output("LGTM, thanks")

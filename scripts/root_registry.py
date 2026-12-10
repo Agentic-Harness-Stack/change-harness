@@ -29,7 +29,7 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness import registry as _registry  # noqa: E402
+from change_harness.custody import registry as _registry  # noqa: E402
 
 SCHEMA = "change-harness/seat-registry/v0.1"
 DEFAULT_VERSION = _registry.DEFAULT_VERSION

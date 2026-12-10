@@ -22,7 +22,7 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness.ledger import check_ledger_text, parse_events  # noqa: E402
+from change_harness.verification.ledger import check_ledger_text, parse_events  # noqa: E402
 
 # Ledger lines written before the merge_style rule existed. Each is pinned by the
 # sha256 of its serialised line, so the exemption covers exactly the events that

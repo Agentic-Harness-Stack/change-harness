@@ -7,7 +7,7 @@ The harness runs one deterministic, offline chain with fakes:
    :mod:`tools.base_ref_sandbox`, which overlays the trusted base-owned tests,
    runs the trusted command in a temporary workspace, and removes it.
 2. ``reviewers``: three fake reviewer seats produce attestations through
-   :func:`change_harness.reviewers.orchestrate_review`; a fake signature port
+   :func:`change_harness.review.reviewers.orchestrate_review`; a fake signature port
    and the trusted seat registry are checked by
    :func:`change_harness.attestation.verify_quorum`.
 3. ``publisher``: a deterministic evidence bundle and merge permit are verified
@@ -58,8 +58,8 @@ _SOURCE = _REPOSITORY / "src"
 if str(_SOURCE) not in sys.path:
     sys.path.insert(0, str(_SOURCE))
 
-from change_harness import registry as seat_registry  # noqa: E402
-from change_harness.attestation import (  # noqa: E402
+from change_harness.custody import registry as seat_registry  # noqa: E402
+from change_harness.verification.attestation import (  # noqa: E402
     Attestation,
     QuorumPolicy,
     SeatRegistry,
@@ -70,13 +70,13 @@ from change_harness.publisher import (  # noqa: E402
     gate_signing_payload,
     verify_publisher_input,
 )
-from change_harness.reviewer_config import ReviewersConfig  # noqa: E402
-from change_harness.reviewers import (  # noqa: E402
+from change_harness.review.reviewer_config import ReviewersConfig  # noqa: E402
+from change_harness.review.reviewers import (  # noqa: E402
     FakeReviewerAdapter,
     ReviewRequest,
     orchestrate_review,
 )
-from change_harness.verify import digest  # noqa: E402
+from change_harness.verification.verify import digest  # noqa: E402
 
 SCHEMA = "change-harness/final-state-e2e/v0.1"
 PROVIDER = "final-state-e2e"
@@ -231,19 +231,26 @@ def _now(inputs: FinalStateInputs) -> datetime:
 
 
 def _load_tool(name: str, filename: str) -> ModuleType:
-    path = Path(__file__).resolve().with_name(filename)
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise FinalStateE2EError(f"{filename} cannot be loaded")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    previous = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.dont_write_bytecode = previous
-    return module
+    candidates = (
+        Path(__file__).resolve().with_name(filename),
+        _REPOSITORY / "scripts" / "ops" / filename,
+    )
+    for path in candidates:
+        if not path.is_file():
+            continue
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            break
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        previous = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = previous
+        return module
+    raise FinalStateE2EError(f"{filename} cannot be loaded")
 
 
 @lru_cache(maxsize=1)
@@ -1051,7 +1058,7 @@ def _fake_grant() -> dict[str, Any]:
         "valid_until": GRANT_VALID_UNTIL,
         "scopes": [
             {
-                "paths": ["docs/**", "adapters/**"],
+                "paths": ["docs/**", "templates/hosts/**"],
                 "risk": "R1",
                 "required_seats": list(SEATS[:2]),
             }

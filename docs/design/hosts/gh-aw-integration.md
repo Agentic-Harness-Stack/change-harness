@@ -183,7 +183,7 @@ Do not approve or merge. Findings are claims, not authority.
 
 ## 5. Reviewer output schema（claim）
 
-`spec/gh-aw-reviewer-output.schema.json`：
+`spec/runtime/schemas/gh-aw-reviewer-output.schema.json`：
 
 ```json
 {
@@ -352,7 +352,7 @@ Signed attestation 必须包含：
   compatibility_key: "gh_aw"
   conformance: "tests/upstream/gh_aw"
   fallback: "previous pinned gh-aw (N-1) rollback drill"
-  exit: "reviewers.py adapter preserving attestation schema"
+  exit: "review/reviewers.py adapter preserving attestation schema"
 ```
 
 - 不 vendor Go 源码、不 fork；
@@ -422,8 +422,8 @@ Signed attestation 必须包含：
 
 - 设计/ADR：`docs/design/hosts/gh-aw-integration.md`、`docs/adr/0008-gh-aw-agent-execution-adoption.md`（Proposed）
 - Claim adapter：`951c4e2`，`src/change_harness/gh_aw.py`，52 tests
-- Signer template：`e879aa0`，`examples/gh-aw/gh-aw-attest.yml`、`tools/gh_aw/attest.py`，74 tests
-- Conformance：`9fddc60`，`spec/conformance/gh-aw/reviewer/`，7 tests
+- Signer template：`e879aa0`，`examples/gh-aw/gh-aw-attest.yml`、`scripts/ops/gh_aw/attest.py`，74 tests
+- Conformance：`9fddc60`，`spec/integrations/gh-aw/reviewer/`，7 tests
 - ECS guidance：`4edcc7c`，`docs/operations/pilots/gh-aw-ecs.md`，13 tests
 - Phase 0 integration：visible **1195 tests OK**；静态 checker `ok:true`
 - 仍无：签名 authority、quorum、permit、merge、R1 enforce、pinned active upstream
@@ -454,5 +454,5 @@ Signed attestation 必须包含：
 6. generated lock C0；compile root approval。
 7. detection 非 authority。
 8. cost/token 预算。
-9. `reviewers.py` 与 gh-aw adapter 只能一个 canonical authority；fallback 需 conformance。
+9. `review/reviewers.py` 与 gh-aw adapter 只能一个 canonical authority；fallback 需 conformance。
 10. R1 仍受 `r1-readiness` blockers 限制；本设计不是恢复 R1 的捷径。

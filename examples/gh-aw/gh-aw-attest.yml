@@ -88,7 +88,7 @@ jobs:
           CHANGE_HARNESS_TEST_SIGNING_KEY: ${{ runner.temp }}/gh-aw-attest.seed
           PYTHONPATH: src
         run: |
-          python3 tools/gh_aw/attest.py \
+          python3 scripts/ops/gh_aw/attest.py \
             --claim "$RUNNER_TEMP/gh-aw-claim/reports/reviewer-output.json" \
             --out "$RUNNER_TEMP/gh-aw-attestation.json" \
             --test-key-env CHANGE_HARNESS_TEST_SIGNING_KEY \

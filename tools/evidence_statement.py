@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import Sequence
 
 try:
-    from change_harness import intoto
+    from change_harness.evidence import intoto
 except ModuleNotFoundError:  # pragma: no cover - source-tree fallback
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-    from change_harness import intoto
+    from change_harness.evidence import intoto
 
 
 def main(argv: Sequence[str] | None = None) -> int:

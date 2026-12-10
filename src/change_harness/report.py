@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .verify import digest
+from .verification.verify import digest
 
 REPORT_SCHEMA = "change-harness/verify-report/v0.1"
 

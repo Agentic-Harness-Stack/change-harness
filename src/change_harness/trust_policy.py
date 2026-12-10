@@ -15,7 +15,7 @@ The loader is injectable, in both directions:
   policy bytes, the signature, and the root public key (when known), and
   returns ``True`` only for that exact combination. Without an injected
   verifier the module falls back to the local public-key-only Ed25519
-  primitive (:func:`change_harness.root_custody.verify_payload`); it never
+  primitive (:func:`change_harness.root.root_custody.verify_payload`); it never
   reads or accepts private key material.
 
 Publisher use adds a pinned source: :class:`TrustPolicySource` names the
@@ -85,7 +85,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol, cast, runtime_checkable
 
-from . import dsse
+from .evidence import dsse
 
 TRUST_POLICY_SCHEMA = "change-harness/publisher-trust-policy/v0.1"
 TRUST_POLICY_SCHEMAS = frozenset(
@@ -629,7 +629,7 @@ def _trust_policy_revoked(view: Mapping[str, Any]) -> frozenset[str]:
 
 def _derived_key_id(public_key: str) -> str:
     try:
-        from .root_custody import key_id_for_public_key
+        from .root.root_custody import key_id_for_public_key
 
         return key_id_for_public_key(public_key)
     except Exception:
@@ -640,7 +640,7 @@ def _default_verify_signature(
     payload: bytes, signature: str, public_key: str
 ) -> bool:
     try:
-        from .root_custody import verify_payload
+        from .root.root_custody import verify_payload
 
         return verify_payload(public_key, payload, signature) is True
     except Exception:

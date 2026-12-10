@@ -100,7 +100,7 @@ class StrictnessIsPreserved(unittest.TestCase):
         # `maxItems: 1` is a JSON-Schema constraint; `load_profile` does not run
         # the schema, so this pins the documented contract where it lives.
         schema = json.loads(
-            (REPO_ROOT / "spec" / "v0.1" / "verification-profile.schema.json")
+            (REPO_ROOT / "spec" / "admission" / "schemas" / "verification-profile.schema.json")
             .read_text(encoding="utf-8")
         )
         cap = schema["properties"]["externally_satisfied"]["allOf"][0]

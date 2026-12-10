@@ -72,7 +72,7 @@ where = ["src"]
 include = ["change_harness*"]
 
 [tool.setuptools.package-data]
-change_harness = ["py.typed", "ui/assets/*"]
+change_harness = ["py.typed", "local_ui/assets/*"]
 
 # Ship the reference policies, profiles, and schemas with the installed
 # distribution. They remain source-of-truth files in the repository checkout;
@@ -89,16 +89,22 @@ change_harness = ["py.typed", "ui/assets/*"]
     "profiles/doc-harness.json",
     "profiles/doc-harness.r1.example.json",
 ]
-"share/change-harness/spec" = [
-  "spec/*.md",
-  "spec/*.json",
+"share/change-harness/spec" = ["spec/*.md"]
+"share/change-harness/spec/admission/schemas" = ["spec/admission/schemas/*.json"]
+"share/change-harness/spec/admission/conformance" = ["spec/admission/conformance/*.md"]
+"share/change-harness/spec/admission/conformance/fixtures" = [
+  "spec/admission/conformance/fixtures/*.json",
+  "spec/admission/conformance/fixtures/*.md",
 ]
-"share/change-harness/spec/v0.1" = ["spec/v0.1/*.json"]
-"share/change-harness/spec/conformance" = ["spec/conformance/*.md"]
-"share/change-harness/spec/conformance/fixtures" = [
-  "spec/conformance/fixtures/*.json",
-  "spec/conformance/fixtures/*.md",
+"share/change-harness/spec/admission/conformance/policy" = [
+  "spec/admission/conformance/policy/conftest/*.json",
 ]
+"share/change-harness/spec/integrations" = [
+  "spec/integrations/open-code-review/*.json",
+  "spec/integrations/open-code-review/*.md",
+]
+"share/change-harness/spec/runtime/schemas" = ["spec/runtime/schemas/*.json"]
+"share/change-harness/spec/upstream" = ["spec/upstream/schema.json"]
 # ``ch onboard`` loads these scripts by path and scaffolds from the root
 # templates, so an installed CLI (no checkout) needs them too. Only the files
 # onboard actually reads are shipped: ``init_consumer_root`` + ``doctor`` (the

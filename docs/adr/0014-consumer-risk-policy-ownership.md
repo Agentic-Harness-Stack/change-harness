@@ -40,8 +40,8 @@ the harness's — and who is allowed to write it?**
 | The permit carries a `policy_digest`, already computed from the base tree | `src/change_harness/permit.py:186` (`policy["bundle_digest"]`), produced at `scripts/trusted_evidence.py:1592` from `digest(policy)` |
 | The consumer gate classifies with its **own** classification policy | `.github/workflows/change-harness-enforce.yml:200` → `classify(paths, load_policy(policy_path))`, path from `inputs.risk_policy` or the mechanism's `policies/change-harness.policy.json` |
 | `risk_policy` is already a first-class consumer input | `change-harness-pr.yml:44`, `change-harness-enforce.yml:63`, `consumer_init.py:1932` (`--risk-policy`), rendered into both caller workflows at `consumer_init.py:1262,1351` |
-| Overlays are **add-only on safety**: `c0`, `protected_paths`, `truth_paths`, `r0`-`r3`, `source_paths`, `test_paths`, `dependency_paths` union; explicit C0 wins over any override | `src/change_harness/policy.py:36-46`, `:145-175`, `:335-340` |
-| But `default_risk` and `risk_overrides` are **last-writer-wins** | `src/change_harness/policy.py:164-185` |
+| Overlays are **add-only on safety**: `c0`, `protected_paths`, `truth_paths`, `r0`-`r3`, `source_paths`, `test_paths`, `dependency_paths` union; explicit C0 wins over any override | `src/change_harness/policy/policy.py:36-46`, `:145-175`, `:335-340` |
+| But `default_risk` and `risk_overrides` are **last-writer-wins** | `src/change_harness/policy/policy.py:164-185` |
 | The consumer's root authority already exists and is signed: `lightweight-policy.json` | `root/lightweight-policy.example.json`, checked by `scripts/check_lightweight_trust.py` in the consumer's `verify` job (`change-harness-enforce.yml:328-338`) |
 | That document has no risk classification in it at all | `root/lightweight-policy.example.json` keys: `schema, epoch, root_fingerprint, valid_from, valid_until, reuse, apps, evidence, permit, constraints, external_tests, boundary_allowlist` |
 | A stale ADR note says `zeren.policy.json` exists under `policies/` | `policies/README.md`; it is actually only `tests/fixtures/policies/zeren.policy.json` |
@@ -286,7 +286,7 @@ paths. The approval binds the floor digest, never the consumer file.
 |---|---|
 | Stops self-widening | **Yes**, strongest form — the consumer file cannot affect a digest the approval reads |
 | Consumer must know harness internals | Partly: they must accept that `.github/**`, `root/**` are C0 by floor and cannot be reclassified, which is reasonable, but the floor list becomes a second contract to version |
-| Fits existing machinery | Poorly: `c0_paths_digest` is `digest(policy["c0"])` from one policy (`root_approval.py:109-125`); two policies means two digests in the approval schema, which is pinned in `spec/v0.1/root-approval.schema.json` and enforced by `check_trust_policy.py:344` — a schema change, not a bug fix |
+| Fits existing machinery | Poorly: `c0_paths_digest` is `digest(policy["c0"])` from one policy (`root_approval.py:109-125`); two policies means two digests in the approval schema, which is pinned in `spec/admission/schemas/root-approval.schema.json` and enforced by `check_trust_policy.py:344` — a schema change, not a bug fix |
 | Residual risk | None of B's |
 | Cost | A schema change plus a second policy document plus parity cases for both; ADR 0013 §1's "one document, unchanged" property is lost |
 
@@ -355,7 +355,7 @@ Seven steps. Nothing under `root/` changes; §7 is the only pinned-file edit.
 
 | # | Who | File | Change | Risk |
 |---|---|---|---|---|
-| 1 | implementer | `src/change_harness/policy.py` | `default_risk` and `packages.*_risk` merge with `max()` by `RISK_RANK`; `risk_overrides` merges per-pattern with `max()`. Comment each site with the ADR reference | R2 |
+| 1 | implementer | `src/change_harness/policy/policy.py` | `default_risk` and `packages.*_risk` merge with `max()` by `RISK_RANK`; `risk_overrides` merges per-pattern with `max()`. Comment each site with the ADR reference | R2 |
 | 2 | implementer | `tests/test_policy_overlay.py` | Three new vectors: overlay cannot lower `default_risk`; overlay `risk_overrides` cannot lower a base entry; unknown path under a lowering overlay is still C0. The existing `test_overlay_extends_default_and_applies_precedence` uses `risk_overrides` to *raise* (`src/legacy/**`→R0 over R2) — that still passes; the vector that lowers must be added | R1 |
 | 3 | implementer | `src/change_harness/root_approval.py` | Replace `load_policy_from_tree(base_tree)` with `resolve_policy(base_tree, risk_policy)` per §3; the "missing" error names the resolved path **and** the `--risk-policy` remedy. Keep the message stable elsewhere | C0 |
 | 4 | implementer | `src/change_harness/verify.py` (`_c0_approval_errors`, `:628-635`) | Thread `risk_policy` into the resolution; the permit's `policy_digest` becomes the comparison baseline, and the approval's value is compared to it (see note below) | C0 |
@@ -492,7 +492,7 @@ defect is closed rather than moved.
 - `src/change_harness/verify.py:628-635` — where the verifier loads the base policy
 - `src/change_harness/permit.py:186` — `policy_digest` in the permit
 - `scripts/trusted_evidence.py:1592` — where that digest is produced
-- `src/change_harness/policy.py:36-46, :145-185, :311-318` — additive lists, last-writer-wins scalars, `risk_overrides` max-merge
+- `src/change_harness/policy/policy.py:36-46, :145-185, :311-318` — additive lists, last-writer-wins scalars, `risk_overrides` max-merge
 - `scripts/consumer_init.py:88` (`ROOT_OWNED_PATHS`), `:1029` (root principal), `:1663-1690` (`next_steps`), `:1932` (`--risk-policy`)
 - `.github/workflows/change-harness-enforce.yml:63, :200, :311-315, :328-338, :435`
 - `.github/workflows/change-harness-pr.yml:44, :151`

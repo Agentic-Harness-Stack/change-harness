@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "change-harness-control-plane"
 version = "0.1.0.dev0"
-description = "Host-neutral webhook and status foundation for a Change Harness control plane"
+description = "Webhook, publication intake, and Remote UI foundation for a Change Harness control plane"
 readme = "README.md"
 requires-python = ">=3.12"
 license = {text = "Apache-2.0"}
@@ -29,7 +29,11 @@ classifiers = [
 ]
 # The pure adapters use only the standard library and change-harness.  Server
 # and forge-SDK packages stay optional so the unit tests run without them.
-dependencies = ["change-harness>=0.1.0.dev0"]
+dependencies = ["change-harness==0.1.0.dev0"]
+
+[project.scripts]
+change-harness-control-plane = "control_plane.__main__:main"
+change-harness-control-plane-migrate = "control_plane.migration:main"
 
 [project.optional-dependencies]
 server = [
@@ -38,9 +42,8 @@ server = [
   "httpx>=0.27",
   "githubkit>=0.11",
   "python-gitlab>=4.4",
-  "PyJWT[crypto]>=2.8",
 ]
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = ["src"]
 include = ["control_plane*"]

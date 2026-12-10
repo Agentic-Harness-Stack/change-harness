@@ -20,7 +20,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from change_harness.verification import load_profile
-from change_harness.verification_report import (
+from change_harness.verification.verification_report import (
     REPORT_SCHEMA,
     profile_digest,
     validate_report,

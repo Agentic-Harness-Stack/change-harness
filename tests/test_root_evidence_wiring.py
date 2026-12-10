@@ -36,9 +36,9 @@ if str(SRC) not in sys.path:
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from change_harness import ledger as ledger_module  # noqa: E402
-from change_harness import root_establishment as re_est  # noqa: E402
-from change_harness import verify  # noqa: E402
+from change_harness.verification import ledger as ledger_module  # noqa: E402
+from change_harness.root import root_establishment as re_est  # noqa: E402
+from change_harness.verification import verify  # noqa: E402
 
 from helpers import (  # noqa: E402
     FP_OLD,
@@ -50,7 +50,7 @@ from helpers import (  # noqa: E402
     recovery_envelope,
     token_verifier,
 )
-from change_harness.root_establishment import (  # noqa: E402
+from change_harness.root.root_establishment import (  # noqa: E402
     _policy_digest,
     _recovery_signing_body,
 )

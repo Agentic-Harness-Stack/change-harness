@@ -135,7 +135,7 @@ class PermitIssueAuditTests(unittest.TestCase):
         self.assertEqual(permit["gate_digest"], "sha256:" + "d" * 64)
 
     def test_revocation_digest_comes_from_the_list(self) -> None:
-        from change_harness.verify import digest
+        from change_harness.verification.verify import digest
 
         self.write_bundle(self.r0_bundle())
         result = self.issue()

@@ -2,7 +2,7 @@
 
 Status: active (2026-12-07). The command is `ch root policy`; this page is its
 runbook. Verified against commit `25c3e1a` of this repository; the CLI flags and
-defaults below are read from `src/change_harness/root_policy.py` at that commit. Background: [ADR 0014](../../adr/0014-consumer-risk-policy-ownership.md)
+defaults below are read from `src/change_harness/custody/root_policy.py` at that commit. Background: [ADR 0014](../../adr/0014-consumer-risk-policy-ownership.md)
 (the consumer owns its classification) and
 [ADR 0023](../../adr/0023-live-root-placeholder-scope.md) decision 3
 (`root/policy.json` is not a scaffold placeholder, and its absence is not a
@@ -54,7 +54,7 @@ behalf. Three properties matter:
    is inferred from file contents, git history, or a network call, so the same
    tree always yields the same draft.
 2. **The draft is validated before it is shown.** It is checked against
-   `spec/v0.1/policy-profile.schema.json` and then actually loaded through
+   `spec/admission/schemas/policy-profile.schema.json` and then actually loaded through
    `load_policy()`. Either failure aborts with the offending field named and
    **nothing on disk**. A draft that cannot be loaded is not written at all,
    rather than written and explained.
@@ -71,7 +71,7 @@ The flags, and the defaults that matter:
 | `--profile NAME` | the repository directory name | the profile name recorded in the policy |
 | `--default-risk {R0,R1,R2,R3,C0}` | `R1` | the class of a path no rule matches |
 | `--force` | off | replace an existing policy file (refused by default) |
-| `--schema PATH` | the shipped `spec/v0.1/policy-profile.schema.json` | validate against a different schema |
+| `--schema PATH` | the shipped `spec/admission/schemas/policy-profile.schema.json` | validate against a different schema |
 | `--json` | off | print the draft and the paths as JSON |
 
 ### Why `default_risk` is `R1`

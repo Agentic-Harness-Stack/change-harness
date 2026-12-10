@@ -12,8 +12,8 @@ REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "check_ledger.py"
 sys.path.insert(0, str(REPO / "src"))
 
-from change_harness.ledger import check_ledger_text  # noqa: E402
-from change_harness import ledger  # noqa: E402
+from change_harness.verification.ledger import check_ledger_text  # noqa: E402
+from change_harness.verification import ledger  # noqa: E402
 
 sys.path.insert(0, str(REPO / "scripts"))
 import check_ledger  # noqa: E402
@@ -503,7 +503,7 @@ class LedgerIntegrityTests(unittest.TestCase):
 
     def test_forged_signature_is_rejected_by_the_chain_check(self) -> None:
         """A claimed signature with alg=none must not become a trust path."""
-        from change_harness.ledger import signature_shape_errors
+        from change_harness.verification.ledger import signature_shape_errors
 
         self.assertEqual(
             signature_shape_errors(
@@ -553,7 +553,7 @@ class PreMergeStyleExemptionTests(unittest.TestCase):
     def test_the_exemption_is_keyed_on_line_content(self) -> None:
         """Changing one byte must lose the exemption."""
 
-        from change_harness.ledger import parse_events
+        from change_harness.verification.ledger import parse_events
 
         # The sample lives on the `ledger` branch, the same ref CI feeds the
         # checker (ci.yml: `git show origin/ledger:ledger/events.jsonl`). It is

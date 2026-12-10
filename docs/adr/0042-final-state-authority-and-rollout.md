@@ -5,6 +5,10 @@
   ADR 0038 (current experimental service), ADR 0037 (no-root exception).
 - Related: ADR 0043 (hosted service), ADR 0044 (Managed App key custody),
   #672, ADR 0036 (C0/pins).
+- Implementation note (2026-12-09): the App-JWT/installation-token path is now
+  split into `services/signer`; the control plane receives only short-lived
+  installation tokens, and `services/publisher`/`services/merger` are separate
+  verification/host interfaces.
 
 ## Context
 

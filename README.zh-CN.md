@@ -228,7 +228,7 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 后才开放。这是刻意的：我们不请你运行一个我们自己还没跑过的门禁。
 
 当前实现状态和开放发现见[项目状态](docs/program-status.md)；发布门槛见
-[发布门槛](docs/operations/launch-gates.md)。
+[发布门槛](docs/operations/gate/launch-gates.md)。
 
 | 维度 | 目标态 |
 | --- | --- |
@@ -239,7 +239,7 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 | **控制** | 每部署一个 root；C0 宪法；签名证据与账本 |
 
 “首日”指发布范围，不是当前可用性；当前 gate 状态见
-[发布门槛](docs/operations/launch-gates.md)。
+[发布门槛](docs/operations/gate/launch-gates.md)。
 
 ### 平台支持
 
@@ -256,7 +256,7 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 
 - [文档索引](docs/README.md)
 - [项目状态](docs/program-status.md)
-- [发布门槛](docs/operations/launch-gates.md)
+- [发布门槛](docs/operations/gate/launch-gates.md)
 - [RFC 0001：Change Harness](docs/rfc/0001-change-harness.md)
 - [C0、内嵌 root 与可信门禁](docs/design/authority/c0-and-root.md)
 - [角色与职责分离](docs/design/admission/role-contract.md)

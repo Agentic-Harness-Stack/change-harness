@@ -29,7 +29,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from change_harness.signature import SignatureResult
+from change_harness.verification.signature import SignatureResult
 
 _REPO = Path(__file__).resolve().parents[1]
 

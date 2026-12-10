@@ -19,9 +19,9 @@ SRC = REPO / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from change_harness import registry as seat_registry  # noqa: E402
-from change_harness.attestation import Attestation  # noqa: E402
-from change_harness.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
+from change_harness.custody import registry as seat_registry  # noqa: E402
+from change_harness.verification.attestation import Attestation  # noqa: E402
+from change_harness.evidence.dsse import PAYLOAD_TYPE as DSSE_PAYLOAD_TYPE  # noqa: E402
 
 BASE = "a" * 40
 HEAD = "b" * 40

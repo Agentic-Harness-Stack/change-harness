@@ -4,7 +4,7 @@
 # This is the final R3 policy in enforce mode. The first live pull request is
 # R3 under this policy; R0/R1/R2/R3 are risk classes, not rollout stages. The
 # R3-first risk acceptance is recorded in ADR 0042.
-# Activation and evidence: docs/operations/pptforge-pilot.md
+# Activation and evidence: docs/operations/pilots/pptforge-pilot.md
 #
 # The existing quality matrix is preserved, base-ref is the trusted verification
 # provider, and change-harness/verdict is the merge authority. render-preview

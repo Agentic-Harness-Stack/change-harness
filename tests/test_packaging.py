@@ -62,9 +62,13 @@ class PackagingMetadataTests(unittest.TestCase):
                 "share/change-harness/policies/parity",
                 "share/change-harness/profiles",
                 "share/change-harness/spec",
-                "share/change-harness/spec/v0.1",
-                "share/change-harness/spec/conformance",
-                "share/change-harness/spec/conformance/fixtures",
+                "share/change-harness/spec/admission/schemas",
+                "share/change-harness/spec/admission/conformance",
+                "share/change-harness/spec/admission/conformance/fixtures",
+                "share/change-harness/spec/admission/conformance/policy",
+                "share/change-harness/spec/integrations",
+                "share/change-harness/spec/runtime/schemas",
+                "share/change-harness/spec/upstream",
                 "share/change-harness/scripts",
                 "share/change-harness/root",
             },
@@ -102,8 +106,12 @@ class PackagingMetadataTests(unittest.TestCase):
             "policies/change-harness.policy.json",
             "policies/parity/cases.json",
             "profiles/change-harness.json",
-            "spec/v0.1/merge-permit.schema.json",
-            "spec/conformance/fixtures/dsse-envelope.json",
+            "spec/admission/schemas/merge-permit.schema.json",
+            "spec/admission/conformance/fixtures/dsse-envelope.json",
+            "spec/admission/conformance/policy/conftest/c0.json",
+            "spec/integrations/open-code-review/findings.json",
+            "spec/runtime/schemas/consumer-config.schema.json",
+            "spec/upstream/schema.json",
             "scripts/init_consumer_root.py",
             "scripts/doctor.py",
             "root/trust-policy.example.json",
@@ -126,10 +134,12 @@ class PackagingMetadataTests(unittest.TestCase):
         # Derive the expected set from the code rather than restating it: every
         # name the CLI loads through ``_load_script`` is a file ``ch`` reads at
         # run time, so each one must ship. Restating the set here is how
-        # ``consumer_init.py`` was missed while the test stayed green.
+        # ``consumer_init.py`` was missed while the test stayed green. Scan
+        # recursively because the command implementation now lives in the
+        # ``cli`` package and the local UI also loads scripts.
         loaded = set()
         pattern = re.compile(r'_load_script\(\s*["\']([a-z0-9_]+)["\']\s*\)')
-        for source in (REPO / "src" / "change_harness").glob("*.py"):
+        for source in (REPO / "src" / "change_harness").rglob("*.py"):
             loaded.update(pattern.findall(source.read_text(encoding="utf-8")))
         self.assertTrue(loaded, "no _load_script call found; the probe itself is broken")
 
@@ -286,7 +296,7 @@ class InstalledDataTests(unittest.TestCase):
         for relative in (
             "policies/default.policy.json",
             "profiles/change-harness.json",
-            "spec/v0.1/merge-permit.schema.json",
+            "spec/admission/schemas/merge-permit.schema.json",
         ):
             self.assertTrue((REPO / relative).is_file(), relative)
         share = Path(sysconfig.get_path("data")) / "share" / "change-harness"
@@ -295,7 +305,7 @@ class InstalledDataTests(unittest.TestCase):
         for relative in (
             "policies/default.policy.json",
             "profiles/change-harness.json",
-            "spec/v0.1/merge-permit.schema.json",
+            "spec/admission/schemas/merge-permit.schema.json",
         ):
             self.assertTrue((share / relative).is_file(), relative)
 

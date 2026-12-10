@@ -1,0 +1,22 @@
+{
+  "fixture": "gh-aw/reviewer/negative/prose-only",
+  "source": {
+    "type": "schema-and-static-workflow-source",
+    "schema": "spec/runtime/schemas/gh-aw-reviewer-output.schema.json",
+    "schema_id": "https://change-harness.dev/spec/gh-aw-reviewer-output/v1",
+    "schema_version": "change-harness/gh-aw-reviewer-output/v1",
+    "schema_sha256": "sha256:213cf417e24fd06be517926eb171842f9cce04044a2c79bf94266dd0cd4dbc09",
+    "upstream": "github/gh-aw",
+    "upstream_minimum_version": "0.85.4",
+    "upstream_pin": "pending-ADR-0008"
+  },
+  "captured_at": "2026-11-25T00:00:00Z",
+  "capture_tool": "manual offline fixture authoring; no live gh-aw capture",
+  "license": "Apache-2.0",
+  "inputs": {
+    "input.txt": "sha256:48d9a92e9d4e6b197224476e99b404f128a10718860a3e27b129226a7f3d330e"
+  },
+  "expected": {"result": "rejected", "reason_code": "prose_only_verdict"},
+  "sanitized": true,
+  "note": "Sanitized; no credential material. The input is deliberately non-JSON prose and must not be signed."
+}

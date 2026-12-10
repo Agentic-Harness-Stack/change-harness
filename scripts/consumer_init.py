@@ -307,7 +307,7 @@ def _existing_ref(root: Path) -> str | None:
 
 
 def _source_head_ref() -> str | None:
-    if not (HARNESS_REPO_ROOT / "src" / "change_harness" / "cli.py").is_file():
+    if not (HARNESS_REPO_ROOT / "src" / "change_harness" / "cli" / "__init__.py").is_file():
         return None
     try:
         result = _git(HARNESS_REPO_ROOT, "rev-parse", "HEAD")

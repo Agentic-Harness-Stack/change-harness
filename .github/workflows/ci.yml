@@ -50,7 +50,7 @@ jobs:
       - name: Schema tests
         run: PYTHONPATH=src python3 -m unittest discover -s tests -v
       - name: Runtime smoke
-        run: PYTHONPATH=src python3 -m unittest tests.test_runtime -v
+        run: PYTHONPATH=src python3 -m unittest tests.e2e.test_runtime -v
       - name: Upstream registry check
         run: python3 upstream/upstream_check.py
       - name: Plan check
@@ -91,10 +91,81 @@ jobs:
           set -euo pipefail
           PYTHONPATH=src python3 -m compileall -q src
           PYTHONPATH=src python3 -m unittest -q \
-            tests.test_runtime \
+            tests.e2e.test_runtime \
             tests.test_gate_import_closure \
             tests.test_control_plane_import_boundary \
             tests.test_layout_contract
+
+  service-authority:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Install pinned Helm
+        run: |
+          set -euo pipefail
+          version=3.16.4
+          curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 10 --max-time 300 \
+            -o "$RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" \
+            "https://get.helm.sh/helm-v${version}-linux-amd64.tar.gz"
+          echo "fc307327959aa38ed8f9f7e66d45492bb022a66c3e5da6063958254b9767d179  $RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/helm-v${version}-linux-amd64.tar.gz" -C "$RUNNER_TEMP" linux-amd64/helm
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 0755 "$RUNNER_TEMP/linux-amd64/helm" "$RUNNER_TEMP/bin/helm"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/helm" version
+      - name: Install service test tooling
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet -e . PyYAML cryptography
+          rm -rf change_harness.egg-info src/change_harness.egg-info
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Compile service packages
+        run: |
+          set -euo pipefail
+          python3 -m compileall -q \
+            services/control-plane/src \
+            services/signer/src \
+            services/publisher/src \
+            services/merger/src
+      - name: Service authority tests
+        run: |
+          set -euo pipefail
+          PYTHONPATH=src:services/control-plane/src:services/signer/src:services/publisher/src:services/merger/src \
+            python3 -m unittest -q \
+              tests.test_service_signer \
+              tests.test_service_publisher \
+              tests.test_service_merger \
+              tests.test_control_plane_api_surface \
+              tests.test_control_plane_credentials \
+              tests.test_control_plane_service \
+              tests.test_control_plane_import_boundary \
+              tests.test_control_plane_helm
+      - name: Build service distributions
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet build
+          python3 -m build --sdist --wheel --outdir dist services/signer
+          python3 -m build --sdist --wheel --outdir dist services/publisher
+          python3 -m build --sdist --wheel --outdir dist services/merger
+      - name: Entrypoint checks
+        run: |
+          set -euo pipefail
+          key="$(mktemp)"
+          openssl genrsa -out "$key" 2048 2>/dev/null
+          chmod 600 "$key"
+          CHANGE_HARNESS_SIGNER_APP_ID=1 \
+          CHANGE_HARNESS_SIGNER_APP_PRIVATE_KEY_FILE="$key" \
+          CHANGE_HARNESS_SIGNER_SERVICE_TOKEN=ci-signer-service-token \
+            PYTHONPATH=src:services/signer/src python3 -m signer --check
+          rm -f "$key"
+          PYTHONPATH=src:services/publisher/src python3 -m publisher --check
+          PYTHONPATH=src:services/merger/src python3 -m merger --check
 
   node-gate:
     timeout-minutes: 10
@@ -393,7 +464,7 @@ jobs:
           "$RUNNER_TEMP/opa" test policies/parity
       - name: OPA bundle build and parity
         run: |
-          python3 tools/opa_bundle.py build --opa "$RUNNER_TEMP/opa" \
+          python3 scripts/ops/opa_bundle.py build --opa "$RUNNER_TEMP/opa" \
             --out "$RUNNER_TEMP/policy-bundle.tar.gz" --revision "$GITHUB_SHA"
           python3 tools/opa_shadow.py --opa "$RUNNER_TEMP/opa" \
             --bundle "$RUNNER_TEMP/policy-bundle.tar.gz"
@@ -412,11 +483,11 @@ jobs:
             https://github.com/open-policy-agent/conftest/releases/download/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz
           echo "c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985  $RUNNER_TEMP/conftest.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/conftest.tar.gz" -C "$RUNNER_TEMP" conftest
-          if "$RUNNER_TEMP/conftest" test spec/conformance/conftest/c0.json --policy policies/parity; then
+          if "$RUNNER_TEMP/conftest" test spec/admission/conformance/policy/conftest/c0.json --policy policies/parity; then
             echo "expected the C0 fixture to be denied"
             exit 1
           fi
-          "$RUNNER_TEMP/conftest" test spec/conformance/conftest/r0.json --policy policies/parity
+          "$RUNNER_TEMP/conftest" test spec/admission/conformance/policy/conftest/r0.json --policy policies/parity
       - name: SBOM and high/critical CVE audit
         run: |
           set -euo pipefail

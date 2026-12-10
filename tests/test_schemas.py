@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_DIR = REPO_ROOT / "spec" / "v0.1"
+SCHEMA_DIR = REPO_ROOT / "spec" / "admission" / "schemas"
 for _path in (REPO_ROOT / "src", REPO_ROOT / "scripts"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
@@ -298,7 +298,7 @@ class AttestationSchemaTests(unittest.TestCase):
 
 class StandingGrantSchemaTests(unittest.TestCase):
     def test_root_example_grant_validates_and_loads(self) -> None:
-        from change_harness.grants import load_grants
+        from change_harness.root.grants import load_grants
 
         path = REPO_ROOT / "root" / "standing-grants.example.json"
         document = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -311,7 +311,7 @@ class StandingGrantSchemaTests(unittest.TestCase):
             "grant_id": "test",
             "valid_from": "2026-11-23T00:00:00Z",
             "valid_until": "2027-02-28T00:00:00Z",
-            "scopes": [{"paths": ["docs/design/**", "adapters/**"]}],
+            "scopes": [{"paths": ["docs/design/**", "templates/hosts/**"]}],
             "forbidden_paths": ["root/**", ".github/**", "scripts/**"],
             "signature": "detached",
             "required_seats": ["qianwen", "workbuddy"],
@@ -354,7 +354,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
         return f'"{sys.executable}" "{script}"'
 
     def test_runtime_producer_output_validates(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -370,7 +370,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
             )
 
     def test_junit_detail_object_validates(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -391,7 +391,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
             assert_valid("runtime-evidence.schema.json", result)
 
     def test_merge_authorization_flag_is_rejected(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -402,7 +402,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
         assert_invalid("runtime-evidence.schema.json", result)
 
     def test_missing_duration_is_rejected(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -413,7 +413,7 @@ class RuntimeEvidenceSchemaTests(unittest.TestCase):
         assert_invalid("runtime-evidence.schema.json", result)
 
     def test_empty_junit_error_is_rejected(self) -> None:
-        from change_harness.runtime import run_runtime
+        from change_harness.verification.runtime import run_runtime
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

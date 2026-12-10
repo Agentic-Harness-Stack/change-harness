@@ -10,11 +10,11 @@ fakes:
 | Stage | What runs | What it produces |
 |---|---|---|
 | `base-ref` | A temporary base/head fixture through `tools/base_ref_sandbox.py` | Trusted-base overlay result and the six sandbox digests |
-| `reviewers` | Three fake reviewer seats through `change_harness.reviewers.orchestrate_review`, then `verify_quorum` with a fake signature port and the trusted seat registry | Attestation digest, quorum digest, accepted seats, and authority-set hash |
+| `reviewers` | Three fake reviewer seats through `change_harness.review.reviewers.orchestrate_review`, then `verify_quorum` with a fake signature port and the trusted seat registry | Attestation digest, quorum digest, accepted seats, and authority-set hash |
 | `publisher` | A deterministic evidence bundle and merge permit through `change_harness.publisher.verify_publisher_input` with a fake public-key verifier | Permit, evidence-bundle, gate-signature, and idempotency digests; `signature_verification: verified` from the fake port |
 | `verdict` | The host-neutral `change-harness/verdict` `Decision` contract | Trusted verdict digest bound to the base-ref, quorum, and publisher evidence digests |
-| `ruleset` | `tools/ruleset_plan.py` plus the offline `tools/ruleset_apply.py` check/audit/diff path | Current, desired, audit, diff, and update-request digests |
-| `activation` | `tools/pptforge_activate.py` build, validate, and preview | Activation candidate digest, config/profile digests, and PPTForge readiness |
+| `ruleset` | `tools/ruleset_plan.py` plus the offline `scripts/ops/ruleset_apply.py` check/audit/diff path | Current, desired, audit, diff, and update-request digests |
+| `activation` | `scripts/ops/pptforge_activate.py` build, validate, and preview | Activation candidate digest, config/profile digests, and PPTForge readiness |
 
 The combined report is `ok: true` only when every stage passes. Each stage
 carries its own `status`, `ok`, `reasons`, `evidence`, `digests`, and a stage

@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 from types import MappingProxyType
 
-from change_harness.attestation import SeatBinding, SeatRegistry
-from change_harness.registry import (
+from change_harness.verification.attestation import SeatBinding, SeatRegistry
+from change_harness.custody.registry import (
     DEFAULT_EPOCH,
     DEFAULT_VERSION,
     SEAT_REGISTRY_SCHEMA,

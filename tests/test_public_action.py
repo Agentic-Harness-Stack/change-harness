@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "tools" / "public_action.py"
+SCRIPT = REPO / "scripts" / "ops" / "public_action.py"
 
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))

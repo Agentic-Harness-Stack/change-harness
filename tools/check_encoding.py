@@ -35,14 +35,15 @@ UTF16_LE_BOM = b"\xff\xfe"
 UTF16_BE_BOM = b"\xfe\xff"
 
 # Declared BOM exceptions ----------------------------------------------------
-# 'src/change_harness/test_manifest.py' is listed in GATE_SCRIPT_FILES. Its
-# bytes feed gate_scripts_digest in root/gates.lock, so stripping the BOM needs
-# a root principal to regenerate that C0 file. Track in #319.
+# 'src/change_harness/evidence/test_manifest.py' is listed in
+# GATE_SCRIPT_FILES. Its bytes feed gate_scripts_digest in root/gates.lock, so
+# stripping the BOM needs a root principal to regenerate that C0 file. Track in
+# #319.
 #
 # '.github/workflows/change-harness-verdict.yml' lives under .github/workflows
 # and cannot be pushed without the 'workflow' OAuth scope. Track in #319.
 KNOWN_BOM_EXCEPTIONS: frozenset[str] = frozenset({
-    "src/change_harness/test_manifest.py",
+    "src/change_harness/evidence/test_manifest.py",
     ".github/workflows/change-harness-verdict.yml",
 })
 

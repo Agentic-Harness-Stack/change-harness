@@ -15,10 +15,11 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from change_harness import consumer_config, registry, verification
+from change_harness import consumer_config, verification
+from change_harness.custody import registry
 
 REPO = Path(__file__).resolve().parents[1]
-TOOL = REPO / "tools" / "pptforge_activate.py"
+TOOL = REPO / "scripts" / "ops" / "pptforge_activate.py"
 SEATS = ("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
 VALID_FROM = "2099-01-01T00:00:00Z"
 VALID_UNTIL = "2100-01-01T00:00:00Z"
@@ -88,7 +89,7 @@ def make_grant() -> dict[str, Any]:
         "valid_until": VALID_UNTIL,
         "scopes": [
             {
-                "paths": ["docs/**", "adapters/**"],
+                "paths": ["docs/**", "templates/hosts/**"],
                 "risk": "R1",
                 "required_seats": list(SEATS[:2]),
             }

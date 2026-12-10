@@ -44,8 +44,8 @@ def run_python(script: str, *, optimize: bool = True) -> subprocess.CompletedPro
 def src_asserts() -> list[tuple[str, int]]:
     found: list[tuple[str, int]] = []
     for path in sorted(SRC.rglob("*.py")):
-        # utf-8-sig tolerates src/change_harness/test_manifest.py, the one
-        # declared BOM exception in the encoding baseline.
+        # utf-8-sig tolerates src/change_harness/evidence/test_manifest.py, the
+        # one declared BOM exception in the encoding baseline.
         tree = ast.parse(path.read_text(encoding="utf-8-sig"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Assert):
@@ -69,7 +69,7 @@ class NoRuntimeAssertsTests(unittest.TestCase):
         # also guards the later typing.cast refinement of the same function.
         completed = run_python(
             "from types import SimpleNamespace\n"
-            "from change_harness import admission as a\n"
+            "from change_harness.verification import admission as a\n"
             "req = SimpleNamespace(risk='R1')\n"
             "res, failures = a._run_quorum(\n"
             "    req, None, (), None, None, None, '2026-01-01')\n"

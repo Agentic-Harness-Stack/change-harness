@@ -12,4 +12,4 @@ advisory only.
 - OCR findings are evidence, never approval. `can_sign()` is false unless a
   mode A wrapper or mode C external KMS/HSM supplies a content signature.
 - The same adapter accepts JSON findings or SARIF; see
-  `spec/conformance/open-code-review/`.
+  `spec/integrations/open-code-review/`.

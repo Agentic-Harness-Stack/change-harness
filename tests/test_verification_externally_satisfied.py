@@ -38,7 +38,7 @@ from change_harness.verification import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REPO_PROFILE = REPO_ROOT / "profiles" / "change-harness.json"
-SCHEMA_PATH = REPO_ROOT / "spec" / "v0.1" / "verification-profile.schema.json"
+SCHEMA_PATH = REPO_ROOT / "spec" / "admission" / "schemas" / "verification-profile.schema.json"
 
 # The shape the shipped profile uses for R0/R2/R3: three phases, of which only
 # ``tests`` is supplied by the trusted gate today.

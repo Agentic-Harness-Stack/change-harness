@@ -20,6 +20,7 @@ DEPLOY_README = REPO / "deploy" / "control-plane" / "README.md"
 INSTALL_DOC = REPO / "docs" / "operations" / "start" / "install.md"
 OPERATIONS_INDEX = REPO / "docs" / "operations" / "README.md"
 CONTAINER_WORKFLOW = REPO / ".github" / "workflows" / "container-smoke.yml"
+CI_WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
 RELEASE_WORKFLOW = REPO / ".github" / "workflows" / "release.yml"
 PLATFORM_WORKFLOW = REPO / ".github" / "workflows" / "platform-smoke.yml"
 COMPOSE_FILE = REPO / "deploy" / "control-plane" / "compose.yaml"
@@ -76,7 +77,7 @@ class DockerfileTests(unittest.TestCase):
             self.text,
         )
         self.assertIn(
-            "COPY services/control-plane/control_plane ./services/control-plane/control_plane",
+            "COPY services/control-plane/src/control_plane ./services/control-plane/src/control_plane",
             self.text,
         )
         # The root context is required; a services-only context would not have
@@ -175,7 +176,43 @@ class DockerfileTests(unittest.TestCase):
         self.assertIn("COPY docs ./docs", self.text)
         self.assertIn("chown -R root:root /opt/change-harness/docs", self.text)
         self.assertIn("chmod -R a-w /opt/change-harness/docs", self.text)
-        self.assertIn('CMD ["ch", "server", "--host", "0.0.0.0"]', self.text)
+        self.assertIn('CMD ["change-harness-control-plane"]', self.text)
+
+    def test_service_has_a_standalone_entrypoint(self) -> None:
+        service = tomllib.loads(read(SERVICE_PYPROJECT))
+        self.assertEqual(
+            service["project"]["scripts"]["change-harness-control-plane"],
+            "control_plane.__main__:main",
+        )
+        self.assertTrue(
+            (REPO / "services/control-plane/src/control_plane/__main__.py").is_file()
+        )
+
+    def test_service_has_a_migration_entrypoint(self) -> None:
+        service = tomllib.loads(read(SERVICE_PYPROJECT))
+        self.assertEqual(
+            service["project"]["scripts"][
+                "change-harness-control-plane-migrate"
+            ],
+            "control_plane.migration:main",
+        )
+        self.assertTrue(
+            (
+                REPO
+                / "services/control-plane/src/control_plane/migration.py"
+            ).is_file()
+        )
+
+    def test_control_plane_does_not_ship_an_app_key_signer(self) -> None:
+        service = tomllib.loads(read(SERVICE_PYPROJECT))
+        dependencies = " ".join(service["project"].get("dependencies") or ())
+        dependencies += " ".join(
+            item
+            for group in (service["project"].get("optional-dependencies") or {}).values()
+            for item in group
+        )
+        self.assertNotIn("PyJWT", dependencies)
+        self.assertNotIn("cryptography", dependencies)
 
 
 class MakefileTests(unittest.TestCase):
@@ -291,6 +328,22 @@ class ContainerWorkflowTests(unittest.TestCase):
         self.assertIn(".github/workflows/container-smoke.yml", gate)
 
 
+class ServiceWorkflowTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = read(CI_WORKFLOW)
+
+    def test_runs_the_helm_chart_tests_with_pinned_helm(self) -> None:
+        self.assertIn("tests.test_control_plane_helm", self.text)
+        self.assertIn("Install pinned Helm", self.text)
+        self.assertIn("helm-v${version}-linux-amd64.tar.gz", self.text)
+        self.assertIn("sha256sum -c -", self.text)
+
+    def test_is_gate_pinned(self) -> None:
+        gate = read(REPO / "scripts" / "check_trust_policy.py")
+        self.assertIn(".github/workflows/ci.yml", gate)
+
+
 class ReleaseWorkflowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -327,6 +380,22 @@ class ReleaseWorkflowTests(unittest.TestCase):
             "cosign\" verify",
             "image.sigstore.json",
             "ghcr.io/",
+        ):
+            self.assertIn(needle, self.text)
+        self.assertIn("gh release upload", self.text)
+
+    def test_packages_the_one_chart_with_the_image_digest(self) -> None:
+        for needle in (
+            "Install pinned Helm",
+            "helm-v${version}-linux-amd64.tar.gz",
+            "sha256sum -c -",
+            "helm lint",
+            "helm package",
+            "values.release.yaml",
+            "@${digest}",
+            "*.tgz",
+            "SHA256SUMS",
+            "--tag \"$IMAGE:${version}\"",
         ):
             self.assertIn(needle, self.text)
         self.assertIn("gh release upload", self.text)
@@ -432,7 +501,7 @@ class PlatformWorkflowTests(unittest.TestCase):
         for needle in (
             "python -m pip install .",
             "ch version",
-            "change_harness.ui.server",
+            "change_harness.local_ui.server",
             "test_runtime.py",
             "test_ui_server.py",
             "test_cli_server.py",

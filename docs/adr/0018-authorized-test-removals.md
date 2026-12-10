@@ -177,7 +177,7 @@ Concretely, six rules:
 
 ### Why not a new schema
 
-ADR 0013 §1 chose `spec/v0.1/root-approval.schema.json` as the one approval
+ADR 0013 §1 chose `spec/admission/schemas/root-approval.schema.json` as the one approval
 shape. This ADR adds one field to it, `removed_test_ids: [str]`, with
 `minItems: 0`, and **does not** create `change-approval/v0.2`. One schema, one
 verifier, one guard (ADR 0003: reuse proven primitives). An approval that names
@@ -248,7 +248,7 @@ This section is specification. The actual change touches `scripts/**`,
 `spec/**`, and `tests/**`, which recomputes `root/gates.lock` pins; it must be
 a separate C0 PR after this ADR is accepted (ADR 0004, ADR 0012).
 
-### 1. `spec/v0.1/root-approval.schema.json`
+### 1. `spec/admission/schemas/root-approval.schema.json`
 
 Add to `properties` and to `required`:
 
@@ -422,7 +422,7 @@ that deletes a test file is a C0 change in practice and takes the C0 door.
 - `verdict.yml` resolves the approval artifact once, next to where it already
   resolves the C0 approval, and passes the same directory to the trusted-test
   producer. No new job, no new secret, no new service.
-- `spec/v0.1/evidence-bundle.schema.json` (or wherever the test block is
+- `spec/admission/schemas/evidence-bundle.schema.json` (or wherever the test block is
   pinned) gains `authorized_removed_ids`, `removal_approval`. `removed_test_ids`
   keeps its type and shrinks its meaning to "unauthorized".
 
@@ -611,7 +611,7 @@ Negative:
 ## Landing steps
 
 1. **This ADR** — R0, `docs/**` only. Land on `main` first.
-2. **PR 2 (C0)** — `spec/v0.1/root-approval.schema.json` grows
+2. **PR 2 (C0)** — `spec/admission/schemas/root-approval.schema.json` grows
    `removed_test_ids`. `root_approval._value_errors` grows an `array` branch
    (`items` recursion, `minItems`), with tests for element type, `minItems`,
    and a crash-free refusal. `build_root_approval.py --removed-test` (ID-pattern

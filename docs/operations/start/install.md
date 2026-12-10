@@ -230,7 +230,7 @@ instead of setting `PYTHONPATH`:
 ```bash
 make install    # python3 -m pip install -e ".[test]"
 make test       # install, then run the full stdlib unittest suite
-make runtime    # install, then run tests.test_runtime
+make runtime    # install, then run tests.e2e.test_runtime
 make validate   # install, then run tests.test_schemas
 make check      # dependency-free compileall over src tests scripts gate tools
 make lint       # ruff over src/change_harness (requires: python -m pip install ruff)
@@ -355,8 +355,8 @@ docker build -f deploy/control-plane/Dockerfile \
 ```
 
 Override the tag with `make control-plane-image CONTROL_PLANE_IMAGE=<tag>`.
-The image starts `ch server` on `0.0.0.0:8765` by default; run a CLI command by
-overriding the command:
+The image starts the standalone `change-harness-control-plane` entrypoint on
+`0.0.0.0:8765` by default; run a CLI command by overriding the command:
 
 ```bash
 docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
@@ -368,10 +368,11 @@ docker run --rm -p 8765:8765 \
 ```
 
 The image runs as non-root UID 10001, copies no secret or private key, and keeps
-its bundled docs read-only. Pass credentials at run time only. The image has
-not been built in this checkout; see
+its bundled docs read-only. Pass credentials at run time only.
+`.github/workflows/container-smoke.yml` builds and probes the image on PRs and
+main; the digest, SBOM, vulnerability scan, and signature remain open. See
 [deploy/control-plane/README.md](../../../deploy/control-plane/README.md) for the
-remaining build, smoke-test, SBOM, and scan steps.
+remaining steps.
 
 ## Start the control plane with `ch server`
 

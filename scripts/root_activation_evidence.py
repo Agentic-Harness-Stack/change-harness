@@ -127,7 +127,7 @@ def main() -> int:
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     args = ap.parse_args()
 
-    from change_harness import ledger as L
+    from change_harness.verification import ledger as L
 
     token = credentials()
     facts: dict[str, object] = {"repo": args.repo, "key_id": args.key_id}

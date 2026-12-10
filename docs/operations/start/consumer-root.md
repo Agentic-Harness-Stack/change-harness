@@ -22,7 +22,7 @@ the working directory.
 This validator's **code pins** - `verifier-pin`, `gate-scripts*`,
 `gate-workflows*` and `schema-*` - describe the tree the gate code runs from, so they
 are checked only where that tree is `--root-dir` itself: a deployment carrying
-`root/self-hosted.json` and the harness's own `scripts/`, `spec/v0.1/*` and
+`root/self-hosted.json` and the harness's own `scripts/`, `spec/admission/schemas/*` and
 `src/change_harness/`. On an ordinary consumer tree those pins are out of scope and
 the report says `"code_pins_checked": false`; everything that describes *your*
 deployment (evidence and permit keys, root fingerprint, permit TTL) is still
@@ -378,7 +378,7 @@ bug in the check.
 
 `root/gates.lock` must describe **your** tree. `scripts/check_trust_policy.py` is
 shaped for a **self-hosted** tree, meaning one that carries `root/self-hosted.json`
-and the harness's own `scripts/`, `spec/v0.1/*` and `src/change_harness/` alongside
+and the harness's own `scripts/`, `spec/admission/schemas/*` and `src/change_harness/` alongside
 `root/`. It resolves every pinned file **relative to `--root-dir`**.
 
 On a tree without `root/self-hosted.json` the code pins (`verifier-pin`,
@@ -406,7 +406,7 @@ Copy the reported `gate_scripts`, `gate_workflows`, `verifier_digest`, and schem
 digests into `root/gates.lock`, together with your evidence and permit public key
 digests. It fails until every value matches; that failure is the check working.
 
-`verifier_digest` pins `src/change_harness/verify.py` in the tree the gate runs from.
+`verifier_digest` pins `src/change_harness/verification/verify.py` in the tree the gate runs from.
 On the lightweight path the gate runs from the reusable workflow's `.change-harness/`
 checkout, not from your repository, so this pin is the harness's, not yours: take it
 from the pinned reusable workflow rather than computing it against your own tree.
@@ -518,8 +518,8 @@ from *your* checkout so their digests can be bound into every permit.
 
 - [ ] `python3 scripts/check_trust_policy.py --root-dir . ...` exits 0. On a
   **self-hosted** deployment (a tree carrying `root/self-hosted.json`) that includes
-  the code pins: `GATE_SCRIPT_FILES`, `spec/v0.1/*` and
-  `src/change_harness/verify.py` are resolved under `--root-dir`. On an ordinary
+  the code pins: `GATE_SCRIPT_FILES`, `spec/admission/schemas/*` and
+  `src/change_harness/verification/verify.py` are resolved under `--root-dir`. On an ordinary
   consumer tree the output carries `"code_pins_checked": false` and only the identity
   checks run (see step 7) - read it as "my keys and fingerprint agree", not as
   "gate code verified" (one more reason to read

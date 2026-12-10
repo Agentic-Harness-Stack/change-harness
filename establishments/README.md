@@ -7,7 +7,7 @@ A record is how a deployment whose root key **existed, signed a policy seal
 once, and is gone** gets a new root admitted. It is read from the executing
 commit's tree by `verify._attested_admission`, and only if its SHA-256 is a
 member of `AUDITED_ESTABLISHMENT_REFS` in
-`src/change_harness/establishment_records.py`. Adding a record is therefore a C0
+`src/change_harness/root/establishment_records.py`. Adding a record is therefore a C0
 change to *this* repository, under *this* repository's root approval.
 
 The record is the claim; the pull request it admits is only a pointer. Nothing

@@ -11,15 +11,15 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from change_harness import hidden_tests  # noqa: E402
-from change_harness.hidden_evidence import (  # noqa: E402
+from change_harness.verification import hidden_tests  # noqa: E402
+from change_harness.verification.hidden_evidence import (  # noqa: E402
     RESULTS_SCHEMA,
     SCHEMA,
     binding_digest,
     load_binding_and_results,
     verify_evidence,
 )
-from change_harness.verify import digest  # noqa: E402
+from change_harness.verification.verify import digest  # noqa: E402
 
 TEST_IDS = [
     "hidden.suite.Alpha.test_one",

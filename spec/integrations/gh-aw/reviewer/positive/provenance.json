@@ -1,0 +1,31 @@
+{
+  "fixture": "gh-aw/reviewer/positive",
+  "source": {
+    "type": "schema-and-static-workflow-source",
+    "schema": "spec/runtime/schemas/gh-aw-reviewer-output.schema.json",
+    "schema_id": "https://change-harness.dev/spec/gh-aw-reviewer-output/v1",
+    "schema_version": "change-harness/gh-aw-reviewer-output/v1",
+    "schema_sha256": "sha256:213cf417e24fd06be517926eb171842f9cce04044a2c79bf94266dd0cd4dbc09",
+    "upstream": "github/gh-aw",
+    "upstream_minimum_version": "0.85.4",
+    "upstream_pin": "pending-ADR-0008"
+  },
+  "captured_at": "2026-11-25T00:00:00Z",
+  "capture_tool": "manual offline fixture authoring; no live gh-aw capture",
+  "license": "Apache-2.0",
+  "pins": {
+    "workflow_source": "examples/gh-aw/doc-harness-reviewer.md",
+    "workflow_source_sha256": "sha256:3233565179bace76937e3e6bd90091738d1149cbf08b86772c683e3198b7ec16",
+    "expected_claim": "expected-claim.json",
+    "expected_claim_sha256": "sha256:16a67326a9e36c0bbb4cbaf7cc1c7222c5e79f7418661c2bdee8f6e613d6a115"
+  },
+  "inputs": {
+    "input.json": "sha256:16a67326a9e36c0bbb4cbaf7cc1c7222c5e79f7418661c2bdee8f6e613d6a115"
+  },
+  "expected": {
+    "result": "accepted",
+    "reason_code": "accepted"
+  },
+  "sanitized": true,
+  "note": "Sanitized; no credential material. Synthetic SHAs and findings. The upstream gh-aw pin is pending ADR-0008, so this is a local claim-schema fixture, not an upstream conformance claim."
+}

@@ -19,3 +19,12 @@ node --test gate/github/tests/merge_pr.test.mjs
 
 `tests/fixtures/` holds shared fixture data. `test_repository_layout.py` guards
 the `gate/` versus `tests/` boundary; do not weaken it to make a move pass.
+
+## Moving tests into tiers
+
+A new subdirectory needs an `__init__.py` or `unittest discover -s tests` skips
+it without an error. `test_discovery_manifest.py` derives the expected IDs from
+the source tree and fails if discovery finds fewer, so a move cannot silently
+shrink the suite; update `discovery-manifest.json` only for an intentional
+removal. Use `tests.paths.repo_root()` instead of `Path(__file__).parents[N]`
+for repository paths so a test keeps working one directory deeper.

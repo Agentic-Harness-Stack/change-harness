@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "tools" / "public_release.py"
+SCRIPT = REPO / "scripts" / "ops" / "public_release.py"
 DISTRIBUTION_REPO = "public-org/change-harness"
 DISTRIBUTION_REF = "0123456789abcdef0123456789abcdef01234567"
 GENERATED_AT = "2026-01-01T00:00:00Z"
@@ -134,11 +134,11 @@ def build_source(root: Path) -> None:
     )
     write(root / "src/change_harness/__init__.py", "__version__ = 'test'\n")
     write(
-        root / "src/change_harness/ui/assets/index.html",
+        root / "src/change_harness/local_ui/assets/index.html",
         '<input id="repo-path" placeholder="/home/you/src/repo">\n',
     )
     write(
-        root / "src/change_harness/ui/api.py",
+        root / "src/change_harness/local_ui/api.py",
         'DOCS = "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/README.md"\n',
     )
     write(root / "policies/default.policy.json", "{}\n")
@@ -202,7 +202,7 @@ class SanitizedBundleTests(PublicReleaseFixture):
         )
 
         index = (
-            self.out / "src/change_harness/ui/assets/index.html"
+            self.out / "src/change_harness/local_ui/assets/index.html"
         ).read_text(encoding="utf-8")
         self.assertIn("./path/to/repo", index)
         self.assertNotIn("/home/you/src/repo", index)

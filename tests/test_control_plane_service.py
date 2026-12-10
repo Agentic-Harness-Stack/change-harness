@@ -7,10 +7,9 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVICES = ROOT / "services" / "control-plane"
+SERVICES = ROOT / "services" / "control-plane" / "src"
 for entry in (str(SERVICES), str(ROOT / "src")):
     if entry not in sys.path:
         sys.path.insert(0, entry)
@@ -36,11 +35,8 @@ GERRIT_USERNAME = "change-harness-bot"
 GERRIT_PASSWORD = "gerrit-http-password-value"
 APP_ID = 12345
 INSTALLATION_ID = 77
-PRIVATE_KEY = (
-    "-----BEGIN RSA PRIVATE KEY-----\n"
-    "app-private-key-marker\n"
-    "-----END RSA PRIVATE KEY-----\n"
-)
+SIGNER_URL = "https://signer.internal.example"
+SIGNER_TOKEN = "signer-service-token-value"
 INSTALLATION_TOKEN = "ghs_installation_token_marker"
 BASE = "a" * 40
 HEAD = "b" * 40
@@ -148,7 +144,8 @@ def make_settings(**overrides: object) -> Settings:
         "expected_project": PROJECT,
         "publish_enabled": True,
         "github_app_id": APP_ID,
-        "github_app_private_key": PRIVATE_KEY,
+        "signer_url": SIGNER_URL,
+        "signer_token": SIGNER_TOKEN,
         "github_installation_id": INSTALLATION_ID,
         "gitlab_api_token": GITLAB_API_TOKEN,
         "gerrit_username": GERRIT_USERNAME,
@@ -377,46 +374,46 @@ class GitHubServiceTests(unittest.TestCase):
 
         self.assertEqual(host.calls[0]["kwargs"]["check_run_id"], 99)
 
-    def test_configured_credentials_mint_through_host_transport(self) -> None:
-        transport = RecordingTransport(
+    def test_configured_signer_returns_an_installation_token(self) -> None:
+        signer_transport = RecordingTransport(
             [
                 clients.Response(
-                    status=201,
+                    status=200,
                     body=(
-                        b'{"token":"ghs_from_transport",'
+                        b'{"token":"ghs_from_signer",'
                         b'"expires_at":"2030-01-01T00:00:00Z"}'
                     ),
                 )
             ]
         )
-        host = FakeHostClient(transport=transport)
+        host = FakeHostClient()
+        signer_client = credentials.SignerClient(
+            SIGNER_URL, SIGNER_TOKEN, transport=signer_transport
+        )
         service = ControlPlaneService(
             make_settings(),
             gate=Gate(),
             host_client=host,
+            github_credentials=signer_client,
         )
         body = json_body(pull_request_payload())
 
-        with mock.patch.object(
-            credentials,
-            "_default_signer",
-            return_value="signed.jwt.token",
-        ):
-            result = service.handle_webhook(
-                "github", github_headers(body), body
-            )
+        result = service.handle_webhook(
+            "github", github_headers(body), body
+        )
 
         self.assertTrue(result["ok"])
-        self.assertEqual(len(transport.calls), 1)
+        self.assertEqual(len(signer_transport.calls), 1)
         self.assertTrue(
-            str(transport.calls[0]["url"]).endswith(
-                f"/app/installations/{INSTALLATION_ID}/access_tokens"
+            str(signer_transport.calls[0]["url"]).endswith(
+                "/v1/installation-token"
             )
         )
         self.assertEqual(
             host.calls[0]["kwargs"]["installation_token"],
-            "ghs_from_transport",
+            "ghs_from_signer",
         )
+        self.assertEqual(host.calls[0]["decision"].verdict, "pass")
 
 
 class OtherProviderServiceTests(unittest.TestCase):
@@ -566,7 +563,8 @@ class FailureModeTests(unittest.TestCase):
     def test_missing_outbound_credentials_is_blocking(self) -> None:
         settings = make_settings(
             github_app_id=None,
-            github_app_private_key=None,
+            signer_url=None,
+            signer_token=None,
             github_installation_id=None,
         )
         service = ControlPlaneService(
@@ -645,8 +643,7 @@ class FailureModeTests(unittest.TestCase):
                     WEBHOOK_TOKEN,
                     GITLAB_API_TOKEN,
                     GERRIT_PASSWORD,
-                    PRIVATE_KEY,
-                    "app-private-key-marker",
+                    SIGNER_TOKEN,
                     INSTALLATION_TOKEN,
                 ):
                     self.assertNotIn(secret, rendered)
@@ -673,13 +670,14 @@ class SettingsPublishingTests(unittest.TestCase):
                 {**ENV, "CHANGE_HARNESS_PUBLISH_ENABLED": "1"}
             )
 
-    def test_publishing_validation_accepts_complete_github_config(self) -> None:
+    def test_publishing_validation_accepts_complete_signer_config(self) -> None:
         config = Settings.from_env(
             {
                 **ENV,
                 "CHANGE_HARNESS_PUBLISH_ENABLED": "true",
                 "CHANGE_HARNESS_APP_ID": str(APP_ID),
-                "CHANGE_HARNESS_APP_PRIVATE_KEY": PRIVATE_KEY,
+                "CHANGE_HARNESS_SIGNER_URL": SIGNER_URL,
+                "CHANGE_HARNESS_SIGNER_TOKEN": SIGNER_TOKEN,
                 "CHANGE_HARNESS_INSTALLATION_ID": str(INSTALLATION_ID),
             }
         )
@@ -687,8 +685,40 @@ class SettingsPublishingTests(unittest.TestCase):
         self.assertTrue(config.publish_enabled)
         self.assertEqual(config.github_app_id, APP_ID)
         self.assertEqual(config.github_installation_id, INSTALLATION_ID)
-        self.assertEqual(config.github_private_key_pem(), PRIVATE_KEY)
+        self.assertEqual(
+            config.signer_publish_config(),
+            (APP_ID, INSTALLATION_ID, SIGNER_URL, SIGNER_TOKEN),
+        )
         config.validate()
+
+    def test_publishing_validation_refuses_app_private_keys(self) -> None:
+        with self.assertRaises(ConfigurationError):
+            Settings.from_env(
+                {
+                    **ENV,
+                    "CHANGE_HARNESS_PUBLISH_ENABLED": "1",
+                    "CHANGE_HARNESS_APP_ID": str(APP_ID),
+                    "CHANGE_HARNESS_APP_PRIVATE_KEY": "not-accepted",
+                    "CHANGE_HARNESS_INSTALLATION_ID": str(INSTALLATION_ID),
+                }
+            )
+
+    def test_in_process_app_key_signer_is_removed(self) -> None:
+        with self.assertRaises(CredentialError):
+            credentials.GitHubAppCredentials(APP_ID, "not-accepted")
+
+    def test_publishing_validation_rejects_insecure_signer_url(self) -> None:
+        with self.assertRaises(ConfigurationError):
+            Settings.from_env(
+                {
+                    **ENV,
+                    "CHANGE_HARNESS_PUBLISH_ENABLED": "1",
+                    "CHANGE_HARNESS_APP_ID": str(APP_ID),
+                    "CHANGE_HARNESS_SIGNER_URL": "http://signer.example",
+                    "CHANGE_HARNESS_SIGNER_TOKEN": SIGNER_TOKEN,
+                    "CHANGE_HARNESS_INSTALLATION_ID": str(INSTALLATION_ID),
+                }
+            )
 
     def test_publishing_validation_rejects_partial_github_config(self) -> None:
         with self.assertRaises(ConfigurationError):
@@ -697,6 +727,7 @@ class SettingsPublishingTests(unittest.TestCase):
                     **ENV,
                     "CHANGE_HARNESS_PUBLISH_ENABLED": "1",
                     "CHANGE_HARNESS_APP_ID": str(APP_ID),
+                    "CHANGE_HARNESS_SIGNER_URL": SIGNER_URL,
                 }
             )
 
@@ -723,25 +754,11 @@ class SettingsPublishingTests(unittest.TestCase):
         self.assertEqual(config.gitlab_publish_token(), GITLAB_API_TOKEN)
         config.validate_publishing()
 
-    def test_private_key_reference_can_be_a_file(self) -> None:
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "app.pem"
-            path.write_text(PRIVATE_KEY, encoding="utf-8")
-            config = Settings(
-                github_app_id=APP_ID,
-                github_app_private_key_ref=str(path),
-                github_installation_id=INSTALLATION_ID,
-            )
-
-            self.assertEqual(config.github_private_key_pem(), PRIVATE_KEY)
-
     def test_settings_repr_hides_new_secrets(self) -> None:
         config = make_settings()
         rendered = repr(config)
 
-        self.assertNotIn(PRIVATE_KEY, rendered)
+        self.assertNotIn(SIGNER_TOKEN, rendered)
         self.assertNotIn(GITLAB_API_TOKEN, rendered)
         self.assertNotIn(GERRIT_PASSWORD, rendered)
         self.assertIn(str(APP_ID), rendered)

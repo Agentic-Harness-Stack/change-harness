@@ -127,13 +127,13 @@ def make_repo(root: Path, *, clean: bool = False):
                 "id": "tool-a",
                 "upstream": {"repo": "example/tool-a"},
                 "authority": "none",
-                "conformance": "spec/conformance/tool-a",
+                "conformance": "spec/integrations/tool-a",
             }
         ),
         encoding="utf-8",
     )
-    (root / "spec" / "conformance" / "tool-a").mkdir(parents=True)
-    (root / "spec" / "conformance" / "tool-a" / "README.md").write_text(
+    (root / "spec" / "integrations" / "tool-a").mkdir(parents=True)
+    (root / "spec" / "integrations" / "tool-a" / "README.md").write_text(
         "# tool-a conformance\n", encoding="utf-8"
     )
 
@@ -190,8 +190,8 @@ class IntegrationGapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_repo(root)
-            (root / "spec" / "conformance" / "tool-a" / "README.md").unlink()
-            (root / "spec" / "conformance" / "tool-a").rmdir()
+            (root / "spec" / "integrations" / "tool-a" / "README.md").unlink()
+            (root / "spec" / "integrations" / "tool-a").rmdir()
             candidates = self.module._load_p0_candidates(
                 root / "tools" / "oss_candidates.json"
             )
@@ -229,12 +229,12 @@ class CliTests(unittest.TestCase):
                     {
                         "id": "tool-b",
                         "upstream": {"repo": "example/tool-b"},
-                        "conformance": "spec/conformance/tool-b",
+                        "conformance": "spec/integrations/tool-b",
                     }
                 ),
                 encoding="utf-8",
             )
-            (root / "spec" / "conformance" / "tool-b").mkdir(parents=True)
+            (root / "spec" / "integrations" / "tool-b").mkdir(parents=True)
             code = self.module.main(["--root", str(root), "--fail-on-p0", "--out", str(root / "r.md")])
         self.assertEqual(code, 0)
 

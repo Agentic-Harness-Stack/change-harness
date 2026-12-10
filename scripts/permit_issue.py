@@ -6,8 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from change_harness.permit import build_permit
-from change_harness.verify import admission_quorum_errors, digest
+from change_harness.verification.permit import build_permit
+from change_harness.verification.verify import admission_quorum_errors, digest
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 REVOCATIONS_SCHEMA = "change-harness/revocations/v0.1"

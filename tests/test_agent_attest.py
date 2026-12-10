@@ -18,8 +18,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from change_harness.attestation import APPROVE, REJECT, Attestation  # noqa: E402
-from change_harness.dsse import (  # noqa: E402
+from change_harness.verification.attestation import APPROVE, REJECT, Attestation  # noqa: E402
+from change_harness.evidence.dsse import (  # noqa: E402
     PAYLOAD_TYPE,
     envelope_digest,
     envelope_statement,

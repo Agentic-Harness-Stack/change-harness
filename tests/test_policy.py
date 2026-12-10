@@ -14,15 +14,15 @@ UNIVERSAL_POLICY = (Path(__file__).resolve().parents[1]
                     / "policies" / "universal.policy.json")
 SRC = Path(__file__).resolve().parents[1] / "src" / "change_harness"
 ENFORCEMENT_MODULES = (
-    "admission.py",
-    "attestation.py",
-    "merge_queue.py",
-    "permit.py",
-    "policy.py",
-    "receipt.py",
-    "registry.py",
-    "signature.py",
-    "verify.py",
+    "verification/admission.py",
+    "verification/attestation.py",
+    "review/merge_queue.py",
+    "verification/permit.py",
+    "policy/policy.py",
+    "verification/receipt.py",
+    "custody/registry.py",
+    "verification/signature.py",
+    "verification/verify.py",
 )
 
 
@@ -193,9 +193,9 @@ class PolicyTests(unittest.TestCase):
             "pyproject.toml",
             ".gitattributes",
             "src/change_harness/__init__.py",
-            "src/change_harness/admission.py",
+            "src/change_harness/verification/admission.py",
             "src/change_harness/report.py",
-            "src/change_harness/verification_report.py",
+            "src/change_harness/verification/verification_report.py",
         ):
             with self.subTest(path=path):
                 self.assertIn(path, pinned)
@@ -243,7 +243,10 @@ class PolicyTests(unittest.TestCase):
             "forge",
             "github_forge",
             "gitlab_forge",
-            "cli",
+            "hosts/forge",
+            "hosts/github_forge",
+            "hosts/gitlab_forge",
+            "cli/main",
             "report",
         ):
             with self.subTest(module=module):
@@ -252,7 +255,7 @@ class PolicyTests(unittest.TestCase):
                 self.assertFalse(result["c0"])
 
     def test_change_merge_queue_is_c0(self) -> None:
-        result = classify(["src/change_harness/merge_queue.py"], load_policy(UNIVERSAL_POLICY))
+        result = classify(["src/change_harness/review/merge_queue.py"], load_policy(UNIVERSAL_POLICY))
         self.assertEqual(result["risk"], "C0")
 
     def test_floor_c0_critical_paths_are_c0(self) -> None:
@@ -263,11 +266,11 @@ class PolicyTests(unittest.TestCase):
             "gate/admission-tests/test_invariants.py",
             "gate/github/merge_pr.mjs",
             "spec/schemas/v1/policy.json",
-            "src/change_harness/permit.py",
-            "src/change_harness/admission.py",
-            "src/change_harness/verify.py",
-            "src/change_harness/signature.py",
-            "src/change_harness/receipt.py",
+            "src/change_harness/verification/permit.py",
+            "src/change_harness/verification/admission.py",
+            "src/change_harness/verification/verify.py",
+            "src/change_harness/verification/signature.py",
+            "src/change_harness/verification/receipt.py",
         )
         for path in paths:
             with self.subTest(path=path):

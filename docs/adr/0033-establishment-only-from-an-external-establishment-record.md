@@ -15,7 +15,7 @@ Measured against this baseline (see *What was measured* at the end):
 
 | ADR 0031 candidate | Measured state at `e6bedf0` |
 |---|---|
-| 1. Permit-lineage evidence | Dead. Neither the ledger events (`spec/v0.1/ledger-event.schema.json`, `additionalProperties: false`) nor the permit carries `root_key_id`, `root_approval` or `root_fingerprint`. There is no second record to consult. |
+| 1. Permit-lineage evidence | Dead. Neither the ledger events (`spec/admission/schemas/ledger-event.schema.json`, `additionalProperties: false`) nor the permit carries `root_key_id`, `root_approval` or `root_fingerprint`. There is no second record to consult. |
 | 2. Declared dated epoch boundary | Implementable; the claimant picks the date. Unguarded it becomes "any deployment whose ledger is old is `not-involved`", which is every deployment (ADR 0031 Consequences). |
 | 3. Owner-attested establishment | Implementable; it reduces to "the owner said so" unless the attestation is a fact the deployment cannot write. |
 
@@ -340,4 +340,4 @@ Until all six hold, this ADR stays Proposed and Zeren stays blocked. That is the
 - `src/change_harness/verify.py:392` (`_establishment_verdict`), `:608` (`_walk_never_held`), `:764` (`_never_held_admission`), `:1327` (the C0 call site)
 - `src/change_harness/ledger.py:169` (`parse_events`), `:213` (`check_ledger_text`), `:328` (`root_authorization`)
 - `scripts/check_lightweight_trust.py:44-56` (`AUDITED_REUSE_REFS`, the shape this ADR copies), `:438-442` (where `reuse-sha` is enforced)
-- `spec/v0.1/ledger-event.schema.json` (`additionalProperties: false`; `root_key_id` absent from the required set)
+- `spec/admission/schemas/ledger-event.schema.json` (`additionalProperties: false`; `root_key_id` absent from the required set)

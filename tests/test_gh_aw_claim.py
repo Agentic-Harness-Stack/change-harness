@@ -28,7 +28,7 @@ from change_harness.gh_aw import (
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "gh_aw"
-SCHEMA_PATH = ROOT / "spec" / "gh-aw-reviewer-output.schema.json"
+SCHEMA_PATH = ROOT / "spec" / "runtime" / "schemas" / "gh-aw-reviewer-output.schema.json"
 
 SHA_A = "a" * 40
 SHA_B = "b" * 40

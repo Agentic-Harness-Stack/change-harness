@@ -11,7 +11,8 @@
 今天，一个用户要看见 Change Harness 的价值，最短路径并不是 60 秒：
 
 - 先克隆仓库，创建 Python 3.12 虚拟环境，`pip install .`；包不在 PyPI，
-  `Dockerfile` 自述“从未构建”（[Dockerfile](../../../Dockerfile) 第 10–19 行）。
+  根 `Dockerfile` 的未构建 proposal 已移除；唯一产品镜像是
+  [deploy/control-plane/Dockerfile](../../../deploy/control-plane/Dockerfile)。
 - `ch observe` 能在任意仓库上只读地重算风险，但它输出的是风险摘要，不是
   “许可 → 消费 → 合并 → 回执”的完整故事（`src/change_harness/audit.py`）。
 - 想看见回执与拒绝，要读 `examples/offline-receipt/`，装 cosign，再手工拼
@@ -65,7 +66,7 @@
 |---|---|---|
 | 包不在 PyPI，必须先有源码 checkout | [README](../../../README.md) 第 81–91 行；[pyproject.toml](../../../pyproject.toml) 第 7 行版本仍是 `0.1.0.dev0` | 想试之前先做环境工程 |
 | 要求 Python 3.12+ | [install.md](../../operations/start/install.md) 第 7–9 行；`pyproject.toml` 第 10 行 | 老系统/常见发行版直接卡住 |
-| Dockerfile 从未构建 | [Dockerfile](../../../Dockerfile) 第 10–19 行自述 “STATUS: NOT BUILT” | 不能把容器当作可信安装路径 |
+| root Dockerfile 曾是未构建 proposal | 已移除；唯一产品镜像是 [deploy/control-plane/Dockerfile](../../../deploy/control-plane/Dockerfile) | 不能把容器当作可信安装路径，除非 CI 真实构建 |
 | 没有 release/deploy/rollback 自动化 | [operations/README.md](../../operations/README.md) 第 57–64 行 | 没有可复现的试用版本 |
 | 没有 `uvx`/`pipx`/devcontainer/Codespaces 路径 | 仓库内无 `.devcontainer/`；无 publish workflow | 每个用户自己发明安装方式 |
 
@@ -73,7 +74,7 @@
 
 | 摩擦 | 证据 | 用户感受 |
 |---|---|---|
-| 没有 `ch demo` | `cli.py` 的子命令表：`verify/why/observe/self-review/runtime/profile/verify-profile/consume/consumer-apply/bootstrap/plan/apply/doctor/onboard/version/root`（`src/change_harness/cli.py:1028-1450`） | 没有“先看见再决定”的入口 |
+| 没有 `ch demo` | `cli.py` 的子命令表：`verify/why/observe/self-review/runtime/profile/verify-profile/consume/consumer-apply/bootstrap/plan/apply/doctor/onboard/version/root`（`src/change_harness/cli/main.py`） | 没有“先看见再决定”的入口 |
 | `ch observe` 只给风险摘要 | `src/change_harness/audit.py`；在本仓库输出 `BLOCKED` + `risk C0` | 不知道 permits/ledger 长什么样 |
 | 离线回执需要 checkout + cosign + 手拼 digest | `examples/offline-receipt/README.md` 第 8–13、20–30 行 | 试用门槛高于理解收益 |
 | 现有 shadow 发布的是 `change-harness/verdict` success | `.github/workflows/change-harness-verdict.yml` 第 195–207 行 | 容易被误读为“已经批准” |
@@ -106,7 +107,7 @@
 | 7 个入口：README → install → bootstrap → github-app-setup → consumer-root → doctor → pilot | [operations/README.md](../../operations/README.md) 第 20–34 行 | 不知道该读哪一篇 |
 | required check 名字不一致：代码是 `change-harness/verdict`，部分文档写 `<adjudicator-slug>/verdict` | `gate/github/check_run.mjs:7`、`src/change_harness/github_settings.py` 的 `REQUIRED_CHECK` 对比 [consumer-root.md](../../operations/start/consumer-root.md) 第 319–327 行 | 配置了错误的 required check |
 | 北向目标没有对应命令 | [provisioning-and-onboarding.md](provisioning-and-onboarding.md) 第 173–184 行 | 设计读起来对，做起来无路 |
-| 声明与观测有差距 | Dockerfile 未构建；release 未自动化；[known-gaps.md](../../operations/known-gaps.md) | 项目自己的可信度被削弱 |
+| 声明与观测有差距 | root Dockerfile 已移除；deploy image 仍需真实构建证据；release 未自动化；[known-gaps.md](../../operations/known-gaps.md) | 项目自己的可信度被削弱 |
 
 ### 1.6 四个断点
 
@@ -220,7 +221,7 @@ Tier 0 只演示裁决链，不产生任何真实授权。
 ### 4.3 场景脚本
 
 1. 在临时目录 `git init`，写一个最小 Python 项目、一个 R0 docs 文件、一个
-   C0 路径（例如 `src/change_harness/permit.py` 的同名占位文件）、一个
+   C0 路径（例如 `src/change_harness/verification/permit.py` 的同名占位文件）、一个
    verification profile、一个 policy overlay。
 2. 提交 base。
 3. 场景 A：修改 docs 文件；运行 profile；生成 evidence；issue permit；
@@ -237,7 +238,7 @@ Change Harness demo (local, no network)
 ────────────────────────────────────────────────────────────────────
 [1/4] docs/guide.md              R0   verify PASS   permit issued
                                        consumed once   merge (local)   receipt PASS
-[2/4] src/change_harness/permit.py C0 REFUSED: root approval required
+[2/4] src/change_harness/verification/permit.py C0 REFUSED: root approval required
 [3/4] tampered evidence bundle        FAIL: digest mismatch + signature failure
 [4/4] permit replay                  REFUSED: already consumed
 ────────────────────────────────────────────────────────────────────
@@ -820,9 +821,9 @@ GitHub adapter 实现它；测试用 fake HTTP server；离线用 `NullOnboardin
 | `scripts/bootstrap.py` | secret 上传的封印/校验逻辑；包一层 |
 | `scripts/pilot_preflight.py` | 本地验收检查 |
 | `scripts/doctor.py` | 本地/远程就绪检查 |
-| `src/change_harness/root_sign.py` | root 签名/验证 |
+| `src/change_harness/root/root_sign.py` | root 签名/验证 |
 | `examples/offline-receipt/make_demo.py` | Tier 0 的生成器，移入 `demo.py` |
-| `src/change_harness/verify.py` / `permit.py` / `ledger.py` | Tier 0 的真实裁决链 |
+| `src/change_harness/verification/verify.py` / `permit.py` / `ledger.py` | Tier 0 的真实裁决链 |
 
 ### 8.4 退出码与错误
 
@@ -910,7 +911,7 @@ tag `v*` 触发：
 
 ### 9.3 容器、devcontainer、Codespaces
 
-- `Dockerfile` 必须在 CI 真正构建；删除/更新 “NOT BUILT” 注释，改成
+- `deploy/control-plane/Dockerfile` 必须在 CI 真正构建；删除/更新 “NOT BUILT” 注释，改成
   CI 链接和 digest。
 - OCI labels：`source`、`revision`、`version`、`licenses`。
 - `.devcontainer/devcontainer.json`：Python 3.12、cosign、gh、`ch`，
@@ -1040,7 +1041,7 @@ Tier 3；记录实际耗时、失败阶段、手工动作数。验收不是“�
 | 阶段 | 交付物 | 主要文件 | 风险/依赖 | 验收 |
 |---|---|---|---|---|
 | **P0.1** | `ch demo` | `src/change_harness/demo.py`、`cli.py`、`tests/test_demo.py`、README、`policies/change-harness.policy.json` 的 r2 登记 | 需要把 `examples/offline-receipt/make_demo.py` 的生产逻辑移入包；cosign 可选；新模块默认 C0，必须登记 | 三种分发方式 60 秒通过 |
-| **P0.2** | 发布工程 | `.github/workflows/release.yml`、`Dockerfile`、`.devcontainer/`、GHCR | 需要 PyPI 名称/凭据；必须先公开仓库 | wheel/镜像/devcontainer 均跑 demo；Dockerfile 真构建 |
+| **P0.2** | 发布工程 | `.github/workflows/release.yml`、`deploy/control-plane/Dockerfile`、`.devcontainer/`、GHCR | 需要 PyPI 名称/凭据；必须先公开仓库 | wheel/镜像/devcontainer 均跑 demo；deploy Dockerfile 真构建 |
 | **P0.3** | `START.md` + 文档命令测试 | `START.md`、README、`tests/test_docs_commands.py` | README/`docs/design/**` 在 self-policy 是 C0；`START.md` 与新测试按路径可能落在 R0/R2，拆分提交 | 所有命令有 `--help` 观测 |
 | **P0.4** | `ch status` + doctor explain | `src/change_harness/status.py`、`scripts/doctor.py` | 只读，低风险 | 任意仓库输出恰好一条 next |
 | **P0.5** | Tier 2 shadow | `.github/workflows/change-harness-shadow.yml`、`scripts/shadow_report.py`、`onboard.py` | 公开上游或 read token | fork PR 报告；无 verdict |
@@ -1059,7 +1060,7 @@ Tier 3；记录实际耗时、失败阶段、手工动作数。验收不是“�
 一个不依赖 App manifest flow、不依赖 root 自动化的可发布切片：
 
 - [ ] `ch demo` 可从 wheel/`uvx`/镜像运行，60 秒、零网络、四个场景。
-- [ ] release workflow 产出签名 wheel/sdist、SBOM、GHCR 镜像；Dockerfile 在 CI
+- [ ] release workflow 产出签名 wheel/sdist、SBOM、GHCR 镜像；deploy Dockerfile 在 CI
       真实构建并跑 demo。
 - [ ] `START.md` 四级矩阵；Tier 0/1 的命令在干净环境可执行。
 - [ ] `ch status` + `ch doctor --explain`；每个失败有一条 next。
@@ -1074,7 +1075,7 @@ Tier 3；记录实际耗时、失败阶段、手工动作数。验收不是“�
 **先做这五件事**（不需要改裁决核心，收益最大）：
 
 1. `ch demo` + 测试 + README hero。
-2. Release workflow + PyPI + GHCR；让 Dockerfile 真的被构建。
+2. Release workflow + PyPI + GHCR；让 deploy Dockerfile 真的被构建。
 3. `START.md` + 四级矩阵；把 operations 降为参考手册。
 4. `ch status` + `ch doctor --explain`；让每个失败都有 next。
 5. 零 secret shadow + 正确的名字/结论；让真实 PR 先产生价值。
@@ -1162,7 +1163,7 @@ ch tools install cosign [--version V] [--sha256 HEX]
 - manifest 见 7.4。
 - state 见 7.3。
 - report 见 7.9。
-- 所有新 schema 应放在 `spec/v0.1/` 并在 `spec/` 索引中注册；本设计不预先
+- 所有新 schema 应放在 `spec/admission/schemas/` 并在 `spec/` 索引中注册；本设计不预先
   声称它们已存在。
 
 ## 附录 D：与现有文档的关系

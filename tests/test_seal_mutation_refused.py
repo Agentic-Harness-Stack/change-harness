@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from change_harness import root_establishment as re_est  # noqa: E402
+from change_harness.root import root_establishment as re_est  # noqa: E402
 from helpers import (  # noqa: E402
     FP_OLD,
     _KEYS,
@@ -75,7 +75,7 @@ def _sign_recovery(tree: Tree, outcome_verifier):
 def _bind_signature_digest(tree, document):
     """After the outgoing root signs the commitment, record what it signed."""
 
-    from change_harness import root_sign
+    from change_harness.root import root_sign
 
     path = tree.root / "root" / "recovery.json"
     declaration = json.loads(path.read_text(encoding="utf-8"))

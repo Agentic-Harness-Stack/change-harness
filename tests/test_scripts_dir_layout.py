@@ -13,6 +13,7 @@ patching ``sysconfig.get_path`` at a temp prefix (the same technique
 
 from __future__ import annotations
 
+import importlib
 import os
 import sysconfig
 import tempfile
@@ -21,6 +22,8 @@ from pathlib import Path
 from unittest import mock
 
 from change_harness import cli, onboard
+
+CLI_MAIN = importlib.import_module("change_harness.cli.main")
 
 
 class _FakeInstall:
@@ -36,10 +39,12 @@ class _FakeInstall:
         path.write_text("# fake shipped script\n", encoding="utf-8")
         return path
 
-    def fake_module_file(self, module_name: str) -> str:
+    def fake_module_file(self, module_name: str, *, package: str | None = None) -> str:
         # A ``site-packages``-shaped location with no ``scripts/`` sibling, so
         # ``parents[2]/scripts`` is ``<prefix>/Lib/scripts`` and does not exist.
         fake_module = self.prefix / "Lib" / "site-packages" / "change_harness"
+        if package is not None:
+            fake_module = fake_module / package
         fake_module.mkdir(parents=True, exist_ok=True)
         path = fake_module / f"{module_name}.py"
         path.write_text("", encoding="utf-8")
@@ -90,9 +95,9 @@ class CliScriptsDirTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             install = _FakeInstall(tmp)
             install.install_script("doctor")
-            fake_file = install.fake_module_file("cli")
+            fake_file = install.fake_module_file("main", package="cli")
             env = {k: v for k, v in os.environ.items() if k != "CHANGE_HARNESS_SCRIPTS"}
-            with mock.patch.object(cli, "__file__", fake_file), \
+            with mock.patch.object(CLI_MAIN, "__file__", fake_file), \
                     mock.patch.dict(os.environ, env, clear=True), \
                     _patched_get_path(install.prefix):
                 self.assertEqual(cli._scripts_dir("doctor"), install.share / "scripts")
@@ -100,9 +105,9 @@ class CliScriptsDirTests(unittest.TestCase):
     def test_error_names_every_path_it_tried(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             install = _FakeInstall(tmp)
-            fake_file = install.fake_module_file("cli")
+            fake_file = install.fake_module_file("main", package="cli")
             override = install.prefix / "override"
-            with mock.patch.object(cli, "__file__", fake_file), \
+            with mock.patch.object(CLI_MAIN, "__file__", fake_file), \
                     mock.patch.dict(os.environ, {"CHANGE_HARNESS_SCRIPTS": str(override)}), \
                     _patched_get_path(install.prefix):
                 with self.assertRaises(FileNotFoundError) as raised:

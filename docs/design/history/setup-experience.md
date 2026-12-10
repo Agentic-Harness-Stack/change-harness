@@ -366,7 +366,7 @@ ch credentials status|verify|rotate  # 元数据/验证/轮换
 
 ### P0 的具体改动（下一步）
 
-1. `src/change_harness/ui/api.py`：
+1. `src/change_harness/local_ui/api.py`：
    - `build_setup_plan(context)`：分类 new/existing/partial/self-hosted；
      返回 stages、next、reconcile 摘要、credential metadata（本地可读部分）。
    - `build_credentials(context)`：只读元数据；不调用 GitHub。

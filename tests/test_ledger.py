@@ -7,7 +7,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from change_harness.ledger import LocalLedger
+from change_harness.verification.ledger import LocalLedger
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
 

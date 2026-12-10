@@ -8,11 +8,14 @@ Canonical current status: [`program-status.md`](program-status.md). `status.md` 
 - [Plan](plan.json)
 - [ADRs](adr/README.md)
 - [Design contracts and coverage](design/README.md)
-- [RFCs](rfc)
+- [Product](product/README.md)
+- [Security](security/README.md)
+- [Service](service/README.md)
+- [RFCs](rfc/)
 - [Review registry](reviews/README.md)
 - [Operational runbooks](operations/README.md)
 - [Reports and historical snapshots](reports/README.md)
-- [Release notes](releases)
+- [Release notes](releases/)
 - [Shadow reports](reports/shadow/)
 - [Repository assets](assets/README.md)
 
@@ -21,6 +24,9 @@ Canonical current status: [`program-status.md`](program-status.md). `status.md` 
 - `design/` is organized by domain (`authority`, `architecture`, `admission`,
   `verification`, `permits`, `hosts`, `control-plane`, `adoption`, `research`,
   `history`); each domain has its own `README.md`.
+- `product/`, `security/`, and `service/` hold the final-state product, security,
+  and service domain indexes. They link target designs; they are not evidence
+  that the target capability is live.
 - `operations/` is organized by reader task (`start`, `root`, `r1`, `gate`,
   `pilots`, `providers`, `history`) with `known-gaps.md` at the root.
 - `reviews/` holds findings; `reviews/README.md` is the only active registry and

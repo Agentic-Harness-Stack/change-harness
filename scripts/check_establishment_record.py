@@ -40,8 +40,8 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness import establishment_records as records_mod  # noqa: E402
-from change_harness import root_establishment  # noqa: E402
+from change_harness.root import establishment_records as records_mod  # noqa: E402
+from change_harness.root import root_establishment  # noqa: E402
 
 _RECORD_SCHEMA = records_mod.RECORD_SCHEMA
 
@@ -234,7 +234,7 @@ def check_record(
 
     # R5's falsifier, read from the caller's ledger.
     if ledger is not None and ledger.is_file():
-        from change_harness import ledger as ledger_mod
+        from change_harness.verification import ledger as ledger_mod
         text = ledger.read_text(encoding="utf-8")
         chain_errors, _legacy = ledger_mod.check_ledger_text(text)
         if chain_errors:

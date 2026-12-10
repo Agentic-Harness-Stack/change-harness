@@ -26,7 +26,7 @@ for entry in (str(_HERE), str(_REPO_SRC)):
         sys.path.insert(0, entry)
 
 import root_registry  # noqa: E402
-from change_harness import registry as registry_mod  # noqa: E402
+from change_harness.custody import registry as registry_mod  # noqa: E402
 
 Signer = Callable[[bytes], str]
 

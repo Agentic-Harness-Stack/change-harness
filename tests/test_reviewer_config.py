@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from change_harness.reviewer_config import (
+from change_harness.review.reviewer_config import (
     INDEPENDENCE_DIMENSIONS,
     ReviewerConfigError,
     ReviewersConfig,

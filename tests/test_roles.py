@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from dataclasses import FrozenInstanceError
 
-from change_harness.roles import Reviewer, RolePlan, route_change
+from change_harness.policy.roles import Reviewer, RolePlan, route_change
 
 
 def make_reviewer(

@@ -8,8 +8,8 @@ same virtual environment. Both packages share one product version and one
 image manifest.
 
 This is a packaging target only. It does not grant the control plane authority.
-The image starts `ch server` on `0.0.0.0:8765` by default; run `ch <command>`
-to use the CLI instead.
+The image starts the standalone `change-harness-control-plane` entrypoint on
+`0.0.0.0:8765` by default; run `ch <command>` to use the CLI instead.
 
 ## Build
 
@@ -40,8 +40,8 @@ dependency from local source.
 
 ## Run the CLI
 
-The image's default command is the control plane. Run a CLI command by
-overriding it:
+The image's default command is the standalone control-plane entrypoint. Run a
+CLI command by overriding it:
 
 ```bash
 docker run --rm change-harness-control-plane:0.1.0.dev0 ch --help
@@ -66,9 +66,9 @@ import FastAPI or uvicorn, so it also works as a CLI-only check.
 
 ## Run the server
 
-The image starts `ch server --host 0.0.0.0` (port `8765`) by default. The
-service requires its bindings from the environment and fails closed when they
-are missing. A GitHub-only deployment needs only the GitHub secret and expected
+The image starts `change-harness-control-plane` (host `0.0.0.0`, port `8765`)
+by default. The service requires its bindings from the environment and fails
+closed when they are missing. A GitHub-only deployment needs only the GitHub secret and expected
 repository; `CHANGE_HARNESS_PROVIDERS=github` makes that selection explicit:
 
 ```bash
@@ -86,7 +86,14 @@ explicitly in the provider list.
 Pass secret values by reference (environment file, secret manager, or mounted
 file) rather than baking them into a derived image. The `HEALTHCHECK` probes
 `http://127.0.0.1:8765/healthz`; `/readyz` additionally probes an attached
-store, and `/metrics` exposes per-process request/5xx/readiness counters.
+store, `/version` reports the service and API version, and `/metrics` exposes
+per-process request/5xx/readiness counters. The API surface is documented in
+[`services/control-plane/api/openapi.yaml`](../../services/control-plane/api/openapi.yaml).
+
+GitHub publication requires `CHANGE_HARNESS_SIGNER_URL` and
+`CHANGE_HARNESS_SIGNER_TOKEN`; the App private key stays in the separate
+`services/signer` process and is never mounted into this image. See
+[services/signer/README.md](../../services/signer/README.md).
 
 ## Compose, TLS, and the Remote UI
 
@@ -102,6 +109,43 @@ prefix, so HTTPS is required. Follow
 for the OAuth App, store ownership, verification, and single-instance
 boundary. Backup, upgrade, and rollback are in
 [control-plane-upgrade.md](../../docs/operations/control-plane-upgrade.md).
+
+## Helm chart
+
+[`helm/change-harness`](helm/change-harness/Chart.yaml) is the one chart for
+the control plane. It runs the same image as a non-root, read-only pod, probes
+`/healthz` and `/readyz`, and expects webhook/OAuth/signer secrets in an
+existing Secret. It does not deploy the signer, publisher, or merger, and it
+has no merge or App-key signing capability.
+
+Pin a release by digest so the Deployment and the migration Job run exactly one
+image manifest. `image.tag` and `image.digest` are mutually exclusive; without
+either the chart uses `appVersion`. Set `persistence.enabled=true` to create a
+claim (or pass `persistence.existingClaim`) and share it between the pod and
+the pre-upgrade Job.
+
+```bash
+helm lint deploy/control-plane/helm/change-harness
+helm template change-harness deploy/control-plane/helm/change-harness \
+  --set image.digest=sha256:<64 hex characters> \
+  --set persistence.enabled=true \
+  --set existingSecret.name=change-harness-control-plane
+```
+
+An upgrade runs `templates/migration-job.yaml` as a `pre-upgrade` hook before
+the new Deployment rolls out. The Job uses the same image, service account,
+security context, secret reference, and store volume, and calls the
+`change-harness-control-plane-migrate` entrypoint. When
+`persistence.existingClaim` is set, the hook also runs on install so an adopted
+store is migrated; a first install without an existing claim has no store to
+migrate, so the service initializes the empty store itself.
+
+`helm lint` and `helm template` are exercised by the repository tests when Helm
+is available; the static tests always validate the chart values, digest
+handling, secret exclusion, migration Job, and one-chart layout. CI installs a
+pinned Helm before the service tests. A tagged release packages the chart with
+the image digest in a release values file and attaches both to the GitHub
+release.
 
 ## systemd (no container)
 
@@ -141,14 +185,19 @@ front of the loopback bind.
 
 `tests/test_control_plane_packaging.py` checks the Dockerfile statically
 (build context, both installs, non-root user, no key copies, Makefile target,
-and documentation links). `.github/workflows/container-smoke.yml` builds the
-image on every PR and main push, runs the CLI and `control_plane` import inside
-it, confirms a missing binding fails closed, and probes `GET /healthz`.
+and documentation links). `tests/test_control_plane_helm.py` validates the
+chart values, digest pinning, no-secret boundary, migration Job, one-chart
+layout, and the migration entrypoint; it also runs `helm lint` and
+`helm template` when Helm is installed. `.github/workflows/container-smoke.yml`
+builds the image on every PR and main push, runs the CLI and `control_plane`
+import inside it, confirms a missing binding fails closed, and probes
+`GET /healthz`.
 
 `.github/workflows/release.yml` pushes the tagged image to GHCR, records the
-manifest digest, generates a Syft CycloneDX SBOM, fails on high/critical OSV
-findings, signs the digest keylessly with cosign, verifies the signature, and
-attaches the digest/SBOM/OSV/signature bundle to the GitHub release.
+manifest digest, packages the Helm chart with that digest in a release values
+file, generates a Syft CycloneDX SBOM, fails on high/critical OSV findings,
+signs the digest keylessly with cosign, verifies the signature, and attaches
+the chart, digest/SBOM/OSV/signature bundle to the GitHub release.
 
 Remaining work before calling the image supported:
 

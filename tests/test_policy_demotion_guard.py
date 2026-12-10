@@ -28,7 +28,7 @@ import unittest
 from pathlib import Path
 
 from change_harness.policy import RISK_RANK, classify, load_policy
-from change_harness.root_policy import RootPolicyError, validate_draft
+from change_harness.custody.root_policy import RootPolicyError, validate_draft
 
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_POLICY = REPO / "policies" / "default.policy.json"

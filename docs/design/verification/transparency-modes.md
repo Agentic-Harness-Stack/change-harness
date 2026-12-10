@@ -11,7 +11,7 @@ a cosmetic flag.
 - This is acceptable only when the deployment explicitly accepts an offline
   trust root and records that choice. It does **not** provide a transparency-log
   inclusion proof or a trusted timestamp.
-- `tools/opa_bundle.py` and the existing workflow evidence path use this mode.
+- `scripts/ops/opa_bundle.py` and the existing workflow evidence path use this mode.
 - `tools/verify_sigstore_bundle.py --mode offline` makes the choice explicit.
 
 ## Online / transparency mode

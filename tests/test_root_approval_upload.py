@@ -43,7 +43,7 @@ except ModuleNotFoundError:  # pragma: no cover - exercised on a bare runner
 
 from change_harness import cli
 from change_harness.policy import load_policy
-from change_harness.root_approval_upload import (
+from change_harness.custody.root_approval_upload import (
     ARTIFACT_NAME,
     BUNDLE_NAME,
     DEFAULT_REF,
@@ -51,8 +51,8 @@ from change_harness.root_approval_upload import (
     UploadError,
     dispatch_plan,
 )
-from change_harness.root_approval import PR_BINDING_NAME
-from change_harness.verify import C0_APPROVAL_ERROR, digest, verify_documents
+from change_harness.verification.root_approval import PR_BINDING_NAME
+from change_harness.verification.verify import C0_APPROVAL_ERROR, digest, verify_documents
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import make_c0_case  # noqa: E402
@@ -65,7 +65,7 @@ KEY_ID = "root-2026-01"
 #: The permit in ``helpers.make_permit`` expires at 2026-11-22T00:12:00Z; the
 #: approval window in ``helpers.make_c0_case`` sits inside it.
 NOW = datetime(2026, 11, 22, 0, 5, tzinfo=UTC)
-SCHEMA_PATH = REPO_ROOT / "spec/v0.1/root-approval.schema.json"
+SCHEMA_PATH = REPO_ROOT / "spec/admission/schemas/root-approval.schema.json"
 POLICY_PATH = REPO_ROOT / "policies/change-harness.policy.json"
 
 
@@ -94,7 +94,7 @@ def _write_pair(directory: Path, document: dict, envelope: dict) -> tuple[Path, 
     # ``ch root sign`` fingerprints the signed payload, not the whole file: the
     # document carries its own ``signature`` field, so the sidecar binds the
     # ``signature``-stripped canonical bytes the verifier re-computes.
-    from change_harness import root_approval as _ra
+    from change_harness.verification import root_approval as _ra
 
     loaded = json.loads(document_path.read_text(encoding="utf-8"))
     bound = dict(
@@ -173,7 +173,7 @@ class UploadPathTests(unittest.TestCase):
         # The upload step writes the binding file next to the pair; reproduce it
         # here rather than hand-building the number, so an input/artifact
         # disagreement is a test failure.
-        from change_harness import root_approval_upload
+        from change_harness.custody import root_approval_upload
 
         (artifact_dir / PR_BINDING_NAME).write_bytes(
             root_approval_upload.pr_binding_bytes(int(inputs["pr"]))
@@ -183,7 +183,7 @@ class UploadPathTests(unittest.TestCase):
     def _verify(self, artifact_dir: Path, *, override=None, expected_pr=None):
         loaded = json.loads((artifact_dir / "root-approval.json").read_text(encoding="utf-8"))
         sidecar = json.loads((artifact_dir / BUNDLE_NAME).read_text(encoding="utf-8"))
-        from change_harness import root_approval
+        from change_harness.verification import root_approval
 
         return verify_documents(
             self.bundle,
@@ -230,7 +230,7 @@ class UploadPathTests(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["ok"], True)
 
         # 2. The payload the module builds, captured rather than sent.
-        from change_harness import root_approval_upload
+        from change_harness.custody import root_approval_upload
 
         calls, transport = _dispatch_capture()
         plan = root_approval_upload.upload(
@@ -324,7 +324,7 @@ class UploadPathTests(unittest.TestCase):
         self.assertIn(C0_APPROVAL_ERROR, errors)
 
     def test_wrong_head_sha_fails_closed_through_the_same_pipeline(self) -> None:
-        from change_harness import root_approval_upload
+        from change_harness.custody import root_approval_upload
 
         calls, transport = _dispatch_capture()
         root_approval_upload.upload(
@@ -357,7 +357,7 @@ class UploadRefusalTests(unittest.TestCase):
         )
 
     def _upload(self, **kwargs):
-        from change_harness import root_approval_upload
+        from change_harness.custody import root_approval_upload
 
         calls, transport = _dispatch_capture()
         with self.assertRaises(root_approval_upload.UploadError):
@@ -569,7 +569,7 @@ class FailClosedInvariantTests(unittest.TestCase):
     def _pair_for_pr(self, directory: Path, pr: int) -> Path:
         """Write the pair plus the binding an upload for ``pr`` would produce."""
 
-        from change_harness import root_approval_upload
+        from change_harness.custody import root_approval_upload
 
         directory.mkdir(parents=True, exist_ok=True)
         bundle, permit, document, envelope = make_c0_case()
@@ -583,7 +583,7 @@ class FailClosedInvariantTests(unittest.TestCase):
         return directory
 
     def _verdict_for(self, directory: Path, *, expected_pr, artifact_pr=None):
-        from change_harness import root_approval
+        from change_harness.verification import root_approval
 
         bundle, permit, paths = self._last
         if artifact_pr is None:
@@ -655,7 +655,7 @@ class FailClosedInvariantTests(unittest.TestCase):
     def test_upload_refuses_a_pair_for_a_stale_head(self) -> None:
         """The PR moved after the approval was built: refuse before dispatch."""
 
-        from change_harness import root_approval_upload
+        from change_harness.custody import root_approval_upload
 
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -723,8 +723,8 @@ class BundleNameAgreementTests(unittest.TestCase):
     """
 
     def test_sign_and_upload_agree_on_the_sidecar_name(self) -> None:
-        from change_harness import root_approval_upload as upload_module
-        from change_harness.root_sign import default_bundle_path
+        from change_harness.custody import root_approval_upload as upload_module
+        from change_harness.root.root_sign import default_bundle_path
 
         document = Path(upload_module.DOCUMENT_NAME)
         self.assertEqual(
@@ -737,6 +737,6 @@ class BundleNameAgreementTests(unittest.TestCase):
 
     def test_the_workflow_artifact_name_is_unchanged(self) -> None:
         # The alignment must not move the name the workflow downloads by.
-        from change_harness import root_approval_upload as upload_module
+        from change_harness.custody import root_approval_upload as upload_module
 
         self.assertEqual(upload_module.ARTIFACT_NAME, "root-approval")

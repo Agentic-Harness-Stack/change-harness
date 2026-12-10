@@ -10,3 +10,4 @@ target unless the page says otherwise.
 - [Independent verification](independent-verification.md)
 - [ECS self-hosted runner](ecs-runner.md)
 - [Required-check audit](required-check-audit.md)
+- [Launch gates](launch-gates.md)

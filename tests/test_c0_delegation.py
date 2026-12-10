@@ -14,9 +14,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import change_harness.verify as verify_module
-from change_harness import grants as grants_module
-from change_harness.verify import C0_APPROVAL_ERROR, verify_documents
+import change_harness.verification.verify as verify_module
+from change_harness.root import grants as grants_module
+from change_harness.verification.verify import C0_APPROVAL_ERROR, verify_documents
 
 #: ``verify_documents`` may record a delegation on the permit; the callable
 #: form of the signature port must never be reachable from on-disk policy
@@ -32,7 +32,7 @@ def _policy(**overrides: object) -> dict[str, object]:
     policy: dict[str, object] = {
         "schema": "change-harness/policy/v0.1",
         "profile": "test",
-        "c0": ["docs/design/**", "adapters/**"],
+        "c0": ["docs/design/**", "templates/hosts/**"],
         "r3": [],
         "r2": [],
         "r1": [],
@@ -50,7 +50,7 @@ def _grant(**overrides: object) -> dict[str, object]:
         "valid_from": "2026-11-01T00:00:00Z",
         "valid_until": "2027-02-28T23:59:59Z",
         "scopes": [
-            {"paths": ["docs/design/**", "adapters/**"], "risk": "C0-scoped"},
+            {"paths": ["docs/design/**", "templates/hosts/**"], "risk": "C0-scoped"},
         ],
         "forbidden_paths": ["root/**", ".github/**", "scripts/**"],
         "signature": "detached",
@@ -110,7 +110,7 @@ def _bundle() -> dict[str, object]:
 
 
 def _permit(bundle: dict[str, object]) -> dict[str, object]:
-    from change_harness.verify import digest
+    from change_harness.verification.verify import digest
 
     ci_oidc = {
         "verified": True,
@@ -198,7 +198,7 @@ class DelegationAdmitsTests(unittest.TestCase):
 
     def test_every_path_must_be_covered(self) -> None:
         errors, _ = _run(
-            paths=["docs/design/a.md", "adapters/b.py"],
+            paths=["docs/design/a.md", "templates/hosts/b.py"],
             policy=_policy(c0_delegation=_delegation()),
         )
         self.assertEqual(errors, [])
@@ -279,7 +279,7 @@ class DelegationRefusesTests(unittest.TestCase):
     def test_grant_listing_protected_path_is_still_refused(self) -> None:
         grant = _grant(scopes=[{"paths": ["spec/**"], "risk": "C0-scoped"}])
         errors, _ = _run(
-            paths=["spec/v0.1/root-approval.schema.json"],
+            paths=["spec/admission/schemas/root-approval.schema.json"],
             policy=_policy(c0_delegation=_delegation(grant=grant)),
         )
         self._assert_refused(errors, "protected C0 path is not delegable")
@@ -386,15 +386,20 @@ class HardProtectedPathTests(unittest.TestCase):
     PROTECTED = (
         "root/trustees.yaml",
         ".github/workflows/verdict.yml",
-        "spec/v0.1/standing-grant.schema.json",
+        "spec/admission/schemas/standing-grant.schema.json",
         "policies/change-harness.policy.json",
         "src/change_harness/verify.py",
+        "src/change_harness/verification/verify.py",
         "src/change_harness/grants.py",
+        "src/change_harness/root/grants.py",
         "src/change_harness/r3_seats.py",
+        "src/change_harness/review/r3_seats.py",
         "src/change_harness/hidden_tests.py",
+        "src/change_harness/verification/hidden_tests.py",
         "src/change_harness/review_policy.py",
+        "src/change_harness/review/review_policy.py",
         "gate/github/merge_pr.mjs",
-        "tools/build_action_bundle.py",
+        "scripts/ops/build_action_bundle.py",
     )
 
     def test_each_protected_path_has_a_reason(self) -> None:
@@ -404,7 +409,7 @@ class HardProtectedPathTests(unittest.TestCase):
             )
 
     def test_delegable_paths_have_no_reason(self) -> None:
-        for path in ("docs/design/a.md", "adapters/b.py", "README.md",
+        for path in ("docs/design/a.md", "templates/hosts/b.py", "README.md",
                      "src/change_harness/audit.py"):
             self.assertIsNone(grants_module.hard_protected_reason(path), path)
 
@@ -434,7 +439,7 @@ class HardProtectedPathTests(unittest.TestCase):
             forbidden_paths=[],
         )
         for path in (
-            "adapters/consumer.policy.json",
+            "templates/hosts/consumer.policy.json",
             "nested/deep/thing.policy.json",
             "change-harness.policy.json",
         ):
@@ -452,7 +457,7 @@ class HardProtectedPathTests(unittest.TestCase):
         )
         ok, reason = grants_module.authorize_c0(
             grant,
-            ["adapters/consumer.policy.json"],
+            ["templates/hosts/consumer.policy.json"],
             now=NOW,
             signature_verified=True,
             quorum_ok=True,
@@ -544,9 +549,9 @@ class HardProtectedPathTests(unittest.TestCase):
         shared.hard_protected_reason = lambda _path: None
         try:
             cases = (
-                "adapters/../root/trustees.yaml",
+                "templates/hosts/../../root/trustees.yaml",
                 "docs/design/../../.github/workflows/ci.yml",
-                "./spec/v0.1/standing-grant.schema.json",
+                "./spec/admission/schemas/standing-grant.schema.json",
                 "src/x/../../src/change_harness/verify.py",
             )
             for path in cases:

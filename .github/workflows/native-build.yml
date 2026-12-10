@@ -4,8 +4,9 @@ on:
   pull_request:
     paths:
       - "src/change_harness/**"
-      - "services/control-plane/control_plane/**"
+      - "services/control-plane/src/control_plane/**"
       - "services/control-plane/pyproject.toml"
+      - "services/control-plane/api/openapi.yaml"
       - "deploy/native/**"
       - "tools/build_native.py"
       - "pyproject.toml"

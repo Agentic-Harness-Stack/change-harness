@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TEMPLATES = REPO_ROOT / "adapters" / "github"
+TEMPLATES = REPO_ROOT / "templates" / "hosts" / "github"
 BASE_REF = TEMPLATES / "base-ref.yml"
 CALLER = TEMPLATES / "pptforge-caller.yml"
 README = TEMPLATES / "README.md"

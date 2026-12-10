@@ -22,7 +22,7 @@ from unittest import mock
 from change_harness import __version__, cli
 
 REPO = Path(__file__).resolve().parents[1]
-SERVICES = REPO / "services" / "control-plane"
+SERVICES = REPO / "services" / "control-plane" / "src"
 if str(SERVICES) not in sys.path:
     sys.path.insert(0, str(SERVICES))
 SECRET = "server-test-secret-value"

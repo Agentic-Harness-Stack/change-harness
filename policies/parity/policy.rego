@@ -1,7 +1,7 @@
 # OPA shadow policy for the change-harness parity corpus.
 #
 # This is deliberately a shadow, not the authority. It mirrors the observable
-# path classification of src/change_harness/policy.py for the checked-in corpus
+# path classification of src/change_harness/policy/policy.py for the checked-in corpus
 # so a future authority switch has a tested reference. The Python classifier
 # remains the gate until the shadow has been green long enough and the bundle is
 # signed and pinned.

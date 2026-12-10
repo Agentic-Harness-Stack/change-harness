@@ -105,7 +105,7 @@ end-to-end signing leg nobody can run without the offline root key.
 
 ## When GitHub cannot be the gate
 
-`tools/merge_pr.py --accept-unstarted` reads the actions jobs API and accepts a
+`scripts/ops/merge_pr.py --accept-unstarted` reads the actions jobs API and accepts a
 failing check only when its step list is empty, printing each one accepted. A check
 that executed steps and failed still refuses the merge, and so does a check whose job
 detail cannot be fetched - "cannot tell" must never be read as "ran nothing".

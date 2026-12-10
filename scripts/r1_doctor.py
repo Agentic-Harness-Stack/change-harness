@@ -29,9 +29,9 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from change_harness import registry as seat_registry  # noqa: E402
+from change_harness.custody import registry as seat_registry  # noqa: E402
 from change_harness.consumer_config import load_document  # noqa: E402
-from change_harness.test_manifest import build_manifest  # noqa: E402
+from change_harness.evidence.test_manifest import build_manifest  # noqa: E402
 from change_harness.verification import load_profile  # noqa: E402
 
 SCHEMA = "change-harness/r1-doctor/v0.1"

@@ -5,12 +5,12 @@
     "repo": "junit-team/junit-framework",
     "pin": null,
     "license": "EPL-2.0",
-    "channel": "production"
+    "channel": "experimental"
   },
   "authority": "none",
-  "adapter": "src/change_harness/junit.py",
+  "adapter": "src/change_harness/evidence/junit.py",
   "tool": null,
-  "conformance": "tests/test_junit.py",
+  "conformance": "tests/unit/test_junit.py",
   "examples": null,
   "docs": [
     "docs/design/architecture/runtime-contract.md",

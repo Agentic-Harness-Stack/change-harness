@@ -1,0 +1,325 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Agentic-Harness-Stack/change-harness/spec/runtime/schemas/consumer-config.schema.json",
+  "title": "Change Harness consumer configuration",
+  "description": "One validated view of change-harness.yaml. Bootstrap, GitHub settings, and reviewer loading share this document instead of maintaining independent subset parsers. The Python loader (change_harness.consumer_config) is authoritative for cross-field conflicts such as enforce/R1+ requiring reviewers, repository and repo agreeing, and policy_overlay and overlay agreeing.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "type": "string",
+      "enum": [
+        "change-harness/consumer/v0.1",
+        "change-harness/consumer/v1",
+        "change-harness/config/v0.1"
+      ]
+    },
+    "repository": {
+      "$ref": "#/$defs/repository"
+    },
+    "repo": {
+      "$ref": "#/$defs/repository"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["shadow", "enforce"],
+      "default": "shadow",
+      "description": "shadow is advisory; enforce can block."
+    },
+    "autonomy": {
+      "type": "string",
+      "enum": ["R0", "R1", "R2", "R3"],
+      "default": "R0",
+      "description": "Autonomy ceiling. R1+ requires reviewers; R2/R3 require at least two."
+    },
+    "author": {
+      "type": ["string", "null"],
+      "description": "Optional author agent identity. Omit to use the PR principal at runtime."
+    },
+    "reviewers": {
+      "$ref": "#/$defs/reviewers"
+    },
+    "profile": {
+      "type": "string",
+      "default": "auto",
+      "description": "auto derives the phase set; otherwise a repository-relative profile path."
+    },
+    "root": {
+      "type": "string",
+      "enum": ["existing", "create"],
+      "default": "create"
+    },
+    "app": {
+      "$ref": "#/$defs/app"
+    },
+    "runner": {
+      "type": "string",
+      "pattern": "^(github-hosted|self-hosted:[^\\s,]+)$",
+      "default": "github-hosted"
+    },
+    "ownership": {
+      "$ref": "#/$defs/documentOrPath"
+    },
+    "protected_paths": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "policy": {
+      "$ref": "#/$defs/documentOrPath"
+    },
+    "policy_overlay": {
+      "$ref": "#/$defs/documentOrPath"
+    },
+    "overlay": {
+      "$ref": "#/$defs/documentOrPath",
+      "description": "Alias for policy_overlay; both may not disagree."
+    },
+    "reuse": {
+      "type": "object"
+    },
+    "detected": {
+      "type": "object",
+      "description": "Bootstrap detection output; informational only."
+    },
+    "branch": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+      "default": "main"
+    },
+    "required_checks": {
+      "type": "array",
+      "minItems": 1,
+      "contains": {
+        "const": "change-harness/verdict"
+      },
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "environment": {
+      "$ref": "#/$defs/environment"
+    },
+    "merge_queue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "merge_method": {
+          "type": "string",
+          "enum": ["MERGE", "SQUASH", "REBASE"],
+          "default": "SQUASH"
+        }
+      }
+    },
+    "protections": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "block_force_push": {
+          "type": "boolean",
+          "default": true
+        },
+        "block_deletion": {
+          "type": "boolean",
+          "default": true
+        },
+        "require_linear_history": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "autonomy": {
+            "enum": ["R2", "R3"]
+          }
+        },
+        "required": ["autonomy"]
+      },
+      "then": {
+        "properties": {
+          "reviewers": {
+            "type": "array",
+            "minItems": 2
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "repository": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "documentOrPath": {
+      "oneOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reviewers": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/reviewer"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/reviewer"
+          }
+        }
+      ]
+    },
+    "reviewer": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "object",
+          "description": "A list entry needs a seat; a mapping-keyed entry may omit it because the key is the seat.",
+          "additionalProperties": false,
+          "properties": {
+            "seat": {
+              "type": "string",
+              "minLength": 1
+            },
+            "principal": {
+              "type": "string",
+              "minLength": 1
+            },
+            "command": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              ]
+            },
+            "run": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cmd": {
+              "type": "string",
+              "minLength": 1
+            },
+            "adapter": {
+              "type": "string"
+            },
+            "vendor": {
+              "type": "string"
+            },
+            "model_family": {
+              "type": "string"
+            },
+            "framework": {
+              "type": "string"
+            },
+            "context": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "model_version": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "app": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["existing", "create"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": ["existing", "create"]
+            },
+            "slug": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            },
+            "app_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "installation_id": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "client_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "environment": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            },
+            "deployment_branch": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            },
+            "can_admins_bypass": {
+              "const": false,
+              "description": "Admin bypass is rejected; it defeats the protected environment."
+            }
+          }
+        }
+      ]
+    }
+  }
+}

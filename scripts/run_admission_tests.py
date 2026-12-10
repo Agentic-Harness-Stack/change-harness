@@ -19,7 +19,8 @@ interpreter state could tamper with the reporter.  Closing that residual gap
 requires a sandbox or a separate non-head execution boundary; both are recorded
 as explicit limits in the report.
 
-The expected test IDs come from :func:`change_harness.test_manifest.build_manifest`
+The expected test IDs come from
+:func:`change_harness.evidence.test_manifest.build_manifest`
 over the main-controlled hidden test files; the run must report exactly those
 IDs.  Any missing, unexpected, empty, ambiguous, timed-out, failed, or skipped
 run is reported as non-passing and never authorizes a merge.  Hidden tests must
@@ -46,7 +47,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from change_harness.test_manifest import (
+from change_harness.evidence.test_manifest import (
     TestManifest,
     build_manifest,
     manifest_digest,

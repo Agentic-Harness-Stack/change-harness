@@ -37,7 +37,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from change_harness.policy import PolicyError, classify, load_policy
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 _REPO = Path(__file__).resolve().parents[1]
 _FILES_SCRIPT = _REPO / "scripts" / "policy_report.py"
@@ -92,7 +92,7 @@ _POLICY_REPORT = {
     "c0": False,
     "decision": "ALLOW_POLICY_ONLY",
     "policy_digest": _POLICY_DIGEST,
-    "paths": ["src/change_harness/policy.py"],
+    "paths": ["src/change_harness/policy/policy.py"],
     "verdict": "INCOMPLETE",
     "conclusion": "action_required",
     "authorizes_merge": False,
@@ -104,7 +104,7 @@ _POLICY_REPORT = {
 _DEFAULT_FILES = [
     {"filename": "docs/guide.md"},
     {"filename": "tests/test_probe.py"},
-    {"filename": "src/change_harness/policy.py"},
+    {"filename": "src/change_harness/policy/policy.py"},
 ]
 
 _ABSENT = object()
@@ -236,7 +236,7 @@ class PolicyReportShapeTests(_ReportCase):
             [
                 "docs/guide.md",
                 "tests/test_probe.py",
-                "src/change_harness/policy.py",
+                "src/change_harness/policy/policy.py",
             ],
         )
         self.assertEqual(report["verdict"], "INCOMPLETE")
@@ -300,7 +300,7 @@ class PolicyReportClassificationTests(_ReportCase):
         cases = {
             "docs/guide.md": ("R0", False, "ALLOW_POLICY_ONLY"),
             "tests/test_probe.py": ("R1", False, "ALLOW_POLICY_ONLY"),
-            "src/change_harness/policy.py": ("R2", False, "ALLOW_POLICY_ONLY"),
+            "src/change_harness/policy/policy.py": ("R2", False, "ALLOW_POLICY_ONLY"),
             "infra/main.tf": ("R3", False, "ALLOW_POLICY_ONLY"),
             "root/gates.lock": ("C0", True, "ESCALATE"),
             "unclassified.txt": ("C0", True, "ESCALATE"),

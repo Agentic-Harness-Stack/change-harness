@@ -29,7 +29,7 @@ test: install
 	$(PYTHON) -m unittest discover -s tests -v
 
 runtime: install
-	$(PYTHON) -m unittest tests.test_runtime -v
+	$(PYTHON) -m unittest tests.e2e.test_runtime -v
 
 validate: install
 	$(PYTHON) -m unittest tests.test_schemas -v

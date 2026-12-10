@@ -4,6 +4,12 @@
 - Amends/supersedes: ADR 0038 (experimental service boundary) and refines
   ADR 0041 (final-state target) at cutover.
 - Related: ADR 0041, ADR 0042, ADR 0044, #672.
+- Implementation note (2026-12-09): the service-authority slice adds
+  `services/{signer,publisher,merger}` and the control-plane package boundaries
+  `api/`, `remote_ui/`, `auth/`, `tenancy/`, `audit/`, `webhooks/`,
+  `persistence/`, `signer_client/`, and `publication_requests/`. The App key is
+  no longer in the control plane. The hosted multi-tenant service, live OAuth
+  traffic, HA, and acceptance gates remain unimplemented.
 
 ## Context
 

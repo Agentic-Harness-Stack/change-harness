@@ -41,9 +41,8 @@ GATE_SCRIPT_FILES = (
     # (C0) instead of silently altering the judge.
     "src/change_harness/__init__.py",
     "src/change_harness/admission_cli.py",
-    "src/change_harness/canonical.py",
     "src/change_harness/report.py",
-    "src/change_harness/verification_report.py",
+    "src/change_harness/verification/verification_report.py",
     # ADR 0028: decides whether a root may be installed without a root's
     # signature. It carries admission authority, so it is pinned rather than
     # allowlisted; the policy floors it at C0 and gate-r2-allowlist-safe
@@ -51,16 +50,23 @@ GATE_SCRIPT_FILES = (
     # ADR 0033: the establishment records and their audited set decide whether
     # a root may be installed from an external record. Same authority as
     # root_establishment.py, so it is pinned for the same reason.
-    "src/change_harness/establishment_records.py",
+    "src/change_harness/root/establishment_records.py",
     # ADR 0034: the pin-line records and their audited set decide whether a
     # pin move was reviewed; the same audited-set authority as the record
     # sets above, so it is pinned for the same reason.
-    "src/change_harness/pin_lines.py",
+    "src/change_harness/root/pin_lines.py",
     # ADR 0034: `ch pin apply` performs the one principal action a rootless
     # deployment has. It refuses any move the reviewed pin line does not name,
     # so it carries admission authority and belongs in the pinned set.
-    "src/change_harness/pin.py",
-    "src/change_harness/root_establishment.py",
+    "src/change_harness/root/pin.py",
+    "src/change_harness/root/root_establishment.py",
+    "src/change_harness/root/root_sign.py",
+    # The root package initializer is the import surface the verifier uses for
+    # every root primitive; pin it with the modules it re-exports.
+    "src/change_harness/root/__init__.py",
+    # Standing grants are the second legitimate C0 path; pin the canonical
+    # module so editing the grant evaluator moves the lock (C0 by composition).
+    "src/change_harness/root/grants.py",
     "scripts/agent_attest.py",
     # ADR 0013 §5: builds the C0 root-approval document. It reads git and the
     # trust anchors, so it is gate-adjacent and belongs in the pinned set.
@@ -86,6 +92,25 @@ GATE_SCRIPT_FILES = (
     "scripts/trusted_tests.py",
     "scripts/merge_group_check.py",
     "scripts/merge_tree_check.py",
+    # Authority-bearing operator tools. They merge, apply repository
+    # protection, sign authority artifacts, or stage/activate a release. The
+    # corresponding read-only audit/evidence helpers stay in `tools/` and in
+    # `GATE_UNPINNED_DEV`; moving one of these back to `tools/` would blur the
+    # authority boundary.
+    "scripts/ops/build_action_bundle.py",
+    "scripts/ops/github_ruleset_adapter.py",
+    "scripts/ops/merge_pr.py",
+    "scripts/ops/opa_bundle.py",
+    "scripts/ops/pptforge_activate.py",
+    "scripts/ops/pptforge_kit.py",
+    "scripts/ops/public_action.py",
+    "scripts/ops/public_release.py",
+    "scripts/ops/ruleset_apply.py",
+    "scripts/ops/gh_aw/attest.py",
+    "scripts/ops/r1/agent_keygen.py",
+    "scripts/ops/r1/node_keys.py",
+    "scripts/ops/r1/r1_e2e.py",
+    "scripts/ops/r1/sign_registry.py",
     "scripts/root_registry.py",
     "scripts/subject_evidence.py",
     "gate/github/check_run.mjs",
@@ -102,81 +127,110 @@ GATE_SCRIPT_FILES = (
     "gate/github/verify_oidc.mjs",
     "gate/admission-tests/test_invariants.py",
     "gate/admission-tests/test_r1_guards.py",
-    "src/change_harness/admission.py",
-    "src/change_harness/artifact.py",
-    "src/change_harness/attestation.py",
-    "src/change_harness/dsse.py",
-    "src/change_harness/keyless.py",
-    "src/change_harness/ledger.py",
-    "src/change_harness/merge_queue.py",
-    "src/change_harness/permit.py",
-    "src/change_harness/policy.py",
+    "src/change_harness/verification/admission.py",
+    "src/change_harness/canonical.py",
+    "src/change_harness/evidence/artifact.py",
+    "src/change_harness/verification/attestation.py",
+    "src/change_harness/evidence/dsse.py",
+    "src/change_harness/verification/keyless.py",
+    "src/change_harness/verification/ledger.py",
+    "src/change_harness/review/merge_queue.py",
+    "src/change_harness/verification/permit.py",
+    "src/change_harness/policy/__init__.py",
+    "src/change_harness/policy/policy.py",
     "src/change_harness/resources.py",
-    "services/control-plane/control_plane/tenants.py",
-    "services/control-plane/control_plane/service.py",
-    "services/control-plane/control_plane/credentials.py",
-    "services/control-plane/control_plane/auth.py",
-    "services/control-plane/control_plane/audit.py",
-    "services/control-plane/control_plane/webhooks.py",
-    "services/control-plane/control_plane/web.py",
-    "services/control-plane/control_plane/oauth.py",
-    "services/control-plane/control_plane/store.py",
-    "services/control-plane/control_plane/web_assets.py",
-    "services/control-plane/control_plane/settings.py",
-    "services/control-plane/control_plane/clients.py",
-    "services/control-plane/control_plane/app.py",
+    "services/control-plane/src/control_plane/api/__init__.py",
+    "services/control-plane/src/control_plane/api/app.py",
+    "services/control-plane/api/openapi.yaml",
+    "services/control-plane/src/control_plane/app.py",
+    "services/control-plane/src/control_plane/audit/__init__.py",
+    "services/control-plane/src/control_plane/auth/__init__.py",
+    "services/control-plane/src/control_plane/credentials.py",
+    "services/control-plane/src/control_plane/persistence/__init__.py",
+    "services/control-plane/src/control_plane/persistence/store.py",
+    "services/control-plane/src/control_plane/store.py",
+    "services/control-plane/src/control_plane/tenancy/__init__.py",
+    "services/control-plane/src/control_plane/tenants.py",
+    "services/control-plane/src/control_plane/remote_ui/__init__.py",
+    "services/control-plane/src/control_plane/remote_ui/assets.py",
+    "services/control-plane/src/control_plane/remote_ui/web.py",
+    "services/control-plane/src/control_plane/web.py",
+    "services/control-plane/src/control_plane/web_assets.py",
+    "services/control-plane/src/control_plane/webhooks/__init__.py",
+    "services/control-plane/src/control_plane/signer_client/__init__.py",
+    "services/control-plane/src/control_plane/signer_client/client.py",
+    "services/control-plane/src/control_plane/signer_client/credentials.py",
+    "services/control-plane/src/control_plane/publication_requests/__init__.py",
+    "services/control-plane/src/control_plane/service.py",
+    "services/control-plane/src/control_plane/oauth.py",
+    "services/control-plane/src/control_plane/settings.py",
+    "services/control-plane/src/control_plane/clients.py",
     "services/control-plane/pyproject.toml",
     "services/control-plane/README.md",
-    "adapters/github/README.md",
-    "services/control-plane/control_plane/hosts/webhook.py",
-    "services/control-plane/control_plane/hosts/gitlab.py",
-    "services/control-plane/control_plane/hosts/github.py",
-    "services/control-plane/control_plane/hosts/gerrit.py",
-    "services/control-plane/control_plane/hosts/__init__.py",
-    "services/control-plane/control_plane/__init__.py",
-    "adapters/github/pptforge-caller.yml",
-    "adapters/github/base-ref.yml",
-    "adapters/gitlab/gitlab-ci.yml",
-    "adapters/gitlab/README.md",
-    "src/change_harness/root_custody.py",
+    "templates/hosts/github/README.md",
+    "services/control-plane/src/control_plane/hosts/webhook.py",
+    "services/control-plane/src/control_plane/hosts/gitlab.py",
+    "services/control-plane/src/control_plane/hosts/github.py",
+    "services/control-plane/src/control_plane/hosts/gerrit.py",
+    "services/control-plane/src/control_plane/hosts/__init__.py",
+    "services/control-plane/src/control_plane/__init__.py",
+    "services/control-plane/src/control_plane/__main__.py",
+    "services/control-plane/src/control_plane/migration.py",
+    "services/signer/pyproject.toml",
+    "services/signer/README.md",
+    "services/signer/src/signer/__init__.py",
+    "services/signer/src/signer/__main__.py",
+    "services/publisher/pyproject.toml",
+    "services/publisher/README.md",
+    "services/publisher/src/publisher/__init__.py",
+    "services/publisher/src/publisher/__main__.py",
+    "services/merger/pyproject.toml",
+    "services/merger/README.md",
+    "services/merger/src/merger/__init__.py",
+    "services/merger/src/merger/__main__.py",
+    "templates/hosts/github/pptforge-caller.yml",
+    "templates/hosts/github/base-ref.yml",
+    "templates/hosts/gitlab/gitlab-ci.yml",
+    "templates/hosts/gitlab/README.md",
+    "src/change_harness/root/root_custody.py",
     "src/change_harness/publisher.py",
     "src/change_harness/trust_policy.py",
-    # Every Python tool under tools/ is pinned. The change policy files no
-    # tools path at R2 and keeps default_risk at C0, so a tool that runs inside
-    # a workflow (or produces an artifact the gate consumes) is gate-relevant
-    # until the policy says otherwise. The tools patterns in
+    # Read-only workflow-invoked tools under tools/ are pinned. The change
+    # policy files the tools path at R2, so a helper that runs inside a
+    # workflow (or produces an artifact the gate consumes) is gate-relevant
+    # until the policy says otherwise. The tools and scripts/ops patterns in
     # GATE_SCRIPT_PATTERNS are broad enough to catch non-Python scripts and
     # extensionless executables, so a new tracked tool fails closed until it is
-    # either listed here or classified non-C0 by the policy.
+    # either listed here or in GATE_UNPINNED_DEV.
     "tools/build_native.py",
     "tools/check_docs_integrity.py",
     "tools/check_encoding.py",
     "tools/integration_readiness.py",
     "tools/live_pins.py",
-    "tools/opa_bundle.py",
     "tools/opa_shadow.py",
     "tools/retry_cmd.py",
     "tools/supply_chain_audit.py",
     "tools/upstream_watch.py",
     "upstream/upstream_check.py",
-    "src/change_harness/roles.py",
-    "src/change_harness/runtime.py",
-    "src/change_harness/signature.py",
-    "src/change_harness/registry.py",
-    "src/change_harness/root_sign.py",
+    "src/change_harness/policy/roles.py",
+    "src/change_harness/verification/runtime.py",
+    "src/change_harness/verification/signature.py",
+    "src/change_harness/custody/registry.py",
     # ADR 0013 §5: the C0 approval evaluator, called from verify.py's C0 branch.
-    "src/change_harness/root_approval.py",
+    "src/change_harness/verification/root_approval.py",
     # The upload half of the C0 approval path (#382). It mints the artifact
     # the verifier reads, so it is gate-critical for the same reason
     # root_approval.py is: changing it changes what an approval can carry.
-    "src/change_harness/root_approval_upload.py",
+    "src/change_harness/custody/root_approval_upload.py",
     # The receipt verifier decides whether a landed change's receipt matches the
     # schema, the pins and the recorded tree, so it is gate-critical for the same
     # reason verify.py is: changing it changes what a receipt is allowed to prove.
-    "src/change_harness/receipt.py",
-    "src/change_harness/test_manifest.py",
-    "src/change_harness/verification.py",
-    "src/change_harness/verify.py",
+    "src/change_harness/verification/receipt.py",
+    "src/change_harness/evidence/test_manifest.py",
+    "src/change_harness/verification/__init__.py",
+    "src/change_harness/verification/verification.py",
+    "src/change_harness/verification/verify.py",
+    "src/change_harness/custody/__init__.py",
     "profiles/change-harness.json",
     "scripts/reconcile_ledger.py",
     "scripts/check_ledger.py",
@@ -184,8 +238,8 @@ GATE_SCRIPT_FILES = (
     "tools/check_trust_policy.py",
     "tools/gate_digest.py",
     "src/change_harness/reviewer_onboarding.py",
-    "adapters/reviewers/gitlab-reviewer.yml",
-    "adapters/reviewers/github-reviewer.yml",
+    "templates/hosts/reviewers/gitlab-reviewer.yml",
+    "templates/hosts/reviewers/github-reviewer.yml",
 )
 
 # Ordinary product modules under `src/change_harness/` that are tracked source
@@ -196,39 +250,89 @@ GATE_SCRIPT_FILES = (
 # promotes it to C0.
 GATE_R2_ALLOWLIST = (
     "src/change_harness/__main__.py",
+    "src/change_harness/admission.py",
     "src/change_harness/adoption.py",
+    "src/change_harness/artifact.py",
+    "src/change_harness/attestation.py",
     "src/change_harness/consumer_config.py",
+    "src/change_harness/dsse.py",
+    "src/change_harness/establishment_records.py",
+    "src/change_harness/evidence/__init__.py",
+    "src/change_harness/evidence/intoto.py",
+    "src/change_harness/evidence/junit.py",
     "src/change_harness/forge.py",
     "src/change_harness/gh_aw.py",
     "src/change_harness/github_forge.py",
     "src/change_harness/gitlab_forge.py",
     "src/change_harness/onboard.py",
     "src/change_harness/host_contract.py",
+    "src/change_harness/hosts/__init__.py",
+    "src/change_harness/hosts/forge.py",
+    "src/change_harness/hosts/gerrit.py",
+    "src/change_harness/hosts/github.py",
+    "src/change_harness/hosts/github_forge.py",
+    "src/change_harness/hosts/gitlab.py",
+    "src/change_harness/hosts/gitlab_forge.py",
+    "src/change_harness/hosts/webhook.py",
+    "src/change_harness/merge_queue.py",
+    "src/change_harness/review/__init__.py",
+    "src/change_harness/review/r3.py",
+    "src/change_harness/review/r3_provision.py",
+    "src/change_harness/review/r3_seats.py",
+    "src/change_harness/review/review_policy.py",
+    "src/change_harness/review/reviewer_config.py",
+    "src/change_harness/review/reviewers.py",
+    "src/change_harness/review/self_review.py",
     "src/change_harness/r3.py",
     "src/change_harness/reviewer_config.py",
     "src/change_harness/reviewers.py",
+    "src/change_harness/custody/root_policy.py",
     "src/change_harness/root_policy.py",
-    "src/change_harness/grants.py",
+    "src/change_harness/verification/hidden_evidence.py",
     "src/change_harness/hidden_evidence.py",
+    "src/change_harness/verification/hidden_tests.py",
     "src/change_harness/hidden_tests.py",
+    "src/change_harness/grants.py",
     "src/change_harness/identity.py",
     "src/change_harness/intoto.py",
     "src/change_harness/junit.py",
+    "src/change_harness/keyless.py",
+    "src/change_harness/ledger.py",
+    "src/change_harness/permit.py",
+    "src/change_harness/pin.py",
+    "src/change_harness/pin_lines.py",
+    "src/change_harness/receipt.py",
+    "src/change_harness/registry.py",
+    "src/change_harness/root_approval.py",
+    "src/change_harness/root_approval_upload.py",
+    "src/change_harness/root_custody.py",
+    "src/change_harness/runtime.py",
+    "src/change_harness/policy/identity.py",
     "src/change_harness/protection.py",
     "src/change_harness/r3_provision.py",
+    "src/change_harness/roles.py",
+    "src/change_harness/root_establishment.py",
+    "src/change_harness/root_sign.py",
+    "src/change_harness/signature.py",
     "src/change_harness/audit.py",
-    "src/change_harness/cli.py",
+    "src/change_harness/cli/__init__.py",
+    "src/change_harness/cli/__main__.py",
+    "src/change_harness/cli/main.py",
     "src/change_harness/repo_root.py",
     "src/change_harness/self_review.py",
     "src/change_harness/github_settings.py",
     "src/change_harness/r3_seats.py",
     "src/change_harness/review_policy.py",
+    "src/change_harness/test_manifest.py",
+    "src/change_harness/verification_report.py",
+    "src/change_harness/verify.py",
 
+    "src/change_harness/verification/verify_profile.py",
     "src/change_harness/verify_profile.py",
-    "src/change_harness/ui/__init__.py",
-    "src/change_harness/ui/api.py",
-    "src/change_harness/ui/server.py",
-    "src/change_harness/ui/workspace.py",
+    "src/change_harness/local_ui/__init__.py",
+    "src/change_harness/local_ui/api.py",
+    "src/change_harness/local_ui/server.py",
+    "src/change_harness/local_ui/workspace.py",
 )
 
 # Explicitly unpinned development/operations utilities. They are tracked
@@ -263,33 +367,18 @@ GATE_UNPINNED_DEV = (
     "scripts/shadow_compare.py",
     "scripts/shadow_github.py",
     "tools/base_ref_sandbox.py",
-    "tools/build_action_bundle.py",
     "tools/ctrf_report.py",
     "tools/evidence_statement.py",
-    "tools/gitlab_sandbox.py",
-    "tools/gh_aw/attest.py",
     "tools/gh_aw/check_workflow.py",
-    "tools/merge_pr.py",
     "tools/oss_landscape.py",
-    "tools/pptforge_kit.py",
     "tools/pptforge_pilot.py",
     "tools/preflight.py",
-    "tools/public_action.py",
-    "tools/public_release.py",
-    "tools/r1/agent_keygen.py",
-    "tools/r1/node_keys.py",
-    "tools/r1/r1_e2e.py",
-    "tools/r1/sign_registry.py",
     "tools/verify_sigstore_bundle.py",
     "tools/worktree_audit.py",
     "tools/gitlab_sandbox.py",
-    "tools/pptforge_kit.py",
     "tools/required_check_audit.py",
-    "tools/pptforge_activate.py",
     "tools/ruleset_plan.py",
-    "tools/ruleset_apply.py",
     "tools/final_state_e2e.py",
-    "tools/github_ruleset_adapter.py",
     "tools/trust_policy_pin.py",
     "tools/ruleset_diff.py",
     "tools/final_sandbox.py",
@@ -324,14 +413,16 @@ GATE_WORKFLOW_FILES = (
 # `/` but `**` then requires at least one nested directory, while
 # `pathlib.Path.glob` `*` stops at `/` and `**` covers zero or more
 # directories. Listing both keeps tracked-file discovery (CI) and the non-git
-# fallback fail-closed as ADR 0001 introduces scripts/{ci,dev,ops/root}, layered
-# src/change_harness packages, tools/{gh_aw,r1}, and gate/github.
-# Tool extensions that carry executable behaviour under `tools/`. A tracked
-# `tools/foo.sh` or `tools/foo` is gate-relevant just like `tools/foo.py`: it can
-# run inside a workflow or produce an artifact the gate consumes. Ordinary data
-# and documentation (`tools/README.md`, `tools/*.json` fixtures) must not join
-# the gate set by accident, so `extra_gate_files` keeps only suffixless files or
-# files with one of these extensions for paths under `tools/`.
+# fallback fail-closed as ADR 0001 introduces scripts/{ci,dev,ops}, layered
+# src/change_harness packages, tools/ helpers, and gate/github.
+# Tool extensions that carry executable behaviour under `tools/` or
+# `scripts/ops/`. A tracked `tools/foo.sh` or `tools/foo` is gate-relevant just
+# like `tools/foo.py`: it can run inside a workflow or produce an artifact the
+# gate consumes. The same is true for `scripts/ops/`, which holds
+# authority-bearing operator tools. Ordinary data and documentation
+# (`tools/README.md`, `tools/*.json` fixtures, `scripts/ops/README.md`) must not
+# join the gate set by accident, so `extra_gate_files` keeps only suffixless
+# files or files with one of these extensions in those trees.
 GATE_TOOL_SCRIPT_EXTENSIONS = (
     ".py",
     ".pyc",
@@ -368,18 +459,31 @@ GATE_TOOL_SCRIPT_PATTERNS = tuple(
     "tools/**/*",
 )
 
+GATE_OPS_SCRIPT_PATTERNS = tuple(
+    f"scripts/ops/{directory}{extension}"
+    for directory in ("*", "**/*")
+    for extension in GATE_TOOL_SCRIPT_EXTENSIONS
+) + (
+    # Extensionless operator executables are authority surface too. Discover
+    # everything under scripts/ops/ and let the candidate filter drop ordinary
+    # data/docs by extension.
+    "scripts/ops/*",
+    "scripts/ops/**/*",
+)
+
 GATE_SCRIPT_PATTERNS = (
     "scripts/*.py",
     "scripts/**/*.py",
     "scripts/*.mjs",
     "scripts/**/*.mjs",
+    *GATE_OPS_SCRIPT_PATTERNS,
     "src/change_harness/*.py",
     "src/change_harness/**/*.py",
     *GATE_TOOL_SCRIPT_PATTERNS,
     "gate/*",
     "gate/**/*",
     "services/**/*",
-    "adapters/**/*",
+    "templates/**/*",
     # Policy material is a pin set, not a broad R2 tier. A new policy file must
     # be pinned in GATE_SCRIPT_FILES or explicitly allowlisted; otherwise it
     # would change the classifier without moving root/gates.lock.
@@ -495,7 +599,11 @@ def _policy_risk_is_c0(risk: object) -> bool:
 
 
 def _tool_script_candidate(path: str) -> bool:
-    """Whether a path under `tools/` is executable/tool material, not data/docs."""
+    """Whether a path under `tools/` or `scripts/ops/` is executable material.
+
+    Documentation and data fixtures in those trees are not gate surface; a
+    Python/Node/shell script or an extensionless executable is.
+    """
     suffix = Path(path.rsplit("/", 1)[-1]).suffix.lower()
     return not suffix or suffix in GATE_TOOL_SCRIPT_EXTENSIONS
 
@@ -562,13 +670,16 @@ def extra_gate_files(
             if path.is_file()
         }
     extras = tracked - allowed
-    # The `tools/` globs are deliberately broad so extensionless executables are
-    # discovered. Keep only tool-shaped paths there: documentation and data
-    # (`tools/README.md`, `tools/oss_candidates.json`) stay out of the gate set.
+    # The `tools/` and `scripts/ops/` globs are deliberately broad so
+    # extensionless executables are discovered. Keep only executable-shaped
+    # paths there: documentation and data (`tools/README.md`,
+    # `tools/oss_candidates.json`, `scripts/ops/README.md`) stay out of the gate
+    # set.
     extras = {
         path
         for path in extras
-        if not path.startswith("tools/") or _tool_script_candidate(path)
+        if not path.startswith(("tools/", "scripts/ops/"))
+        or _tool_script_candidate(path)
     }
     if policy is None:
         return sorted(extras)
@@ -645,7 +756,7 @@ def stale_code_pins(repo: Path, gates_text: str) -> list[str]:
     still printed, they are just not allowed to decide the verdict.
     """
     stale = []
-    verifier = repo / "src/change_harness/verify.py"
+    verifier = repo / "src/change_harness/verification/verify.py"
     pairs = [
         ("verifier_digest", verifier),
         ("gate_scripts_digest", None),
@@ -780,12 +891,12 @@ def main() -> int:
     )
 
     schema_pins = {
-        "change-contract": repo / "spec/v0.1/change-contract.schema.json",
-        "evidence-bundle": repo / "spec/v0.1/evidence-bundle.schema.json",
-        "merge-permit": repo / "spec/v0.1/merge-permit.schema.json",
-        "policy-decision": repo / "spec/v0.1/policy-decision.schema.json",
-        "receipt": repo / "spec/v0.1/receipt.schema.json",
-        "root-approval": repo / "spec/v0.1/root-approval.schema.json",
+        "change-contract": repo / "spec/admission/schemas/change-contract.schema.json",
+        "evidence-bundle": repo / "spec/admission/schemas/evidence-bundle.schema.json",
+        "merge-permit": repo / "spec/admission/schemas/merge-permit.schema.json",
+        "policy-decision": repo / "spec/admission/schemas/policy-decision.schema.json",
+        "receipt": repo / "spec/admission/schemas/receipt.schema.json",
+        "root-approval": repo / "spec/admission/schemas/root-approval.schema.json",
     }
     checks = {
         "evidence-policy": evidence_digest == policy["evidence"]["digest"],
@@ -800,7 +911,7 @@ def main() -> int:
         "self-hosted-marker": not marker_gaps,
     }
     if code_pins:
-        verifier_path = repo / "src/change_harness/verify.py"
+        verifier_path = repo / "src/change_harness/verification/verify.py"
         checks["verifier-pin"] = verifier_path.is_file() and gate_digest(
             gates, "verifier_digest"
         ) == file_digest(verifier_path)

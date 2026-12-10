@@ -7,9 +7,9 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from change_harness import dsse
+from change_harness.evidence import dsse
 from change_harness import root_custody
-from change_harness.permit import build_permit
+from change_harness.verification.permit import build_permit
 from change_harness.publisher import (
     PublisherResult,
     TrustAnchorError,
@@ -21,7 +21,7 @@ from change_harness.trust_policy import (
     TrustPolicySource,
     canonical_trust_policy_bytes,
 )
-from change_harness.verify import digest
+from change_harness.verification.verify import digest
 
 # `python -m unittest tests.test_<name>` loads this module as part of the
 # `tests` package, where `tests/` is not on sys.path. This bounded bootstrap

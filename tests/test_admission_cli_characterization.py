@@ -30,8 +30,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from change_harness import admission_cli
-from change_harness.ledger import LedgerResult
-from change_harness.signature import SignatureResult
+from change_harness.verification.ledger import LedgerResult
+from change_harness.verification.signature import SignatureResult
 
 BUNDLE = {"schema": "change-harness/evidence-bundle/v0.1", "risk_class": "R1"}
 PERMIT = {

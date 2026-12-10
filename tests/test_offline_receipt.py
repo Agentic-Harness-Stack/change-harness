@@ -24,8 +24,8 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from change_harness.signature import CosignVerifier, public_key_digest
-from change_harness.verify import digest, load_live_bindings_lightweight, verify_documents
+from change_harness.verification.signature import CosignVerifier, public_key_digest
+from change_harness.verification.verify import digest, load_live_bindings_lightweight, verify_documents
 
 REPO = Path(__file__).resolve().parents[1]
 DEMO = REPO / "examples" / "offline-receipt"

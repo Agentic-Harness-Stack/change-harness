@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SCHEMA = REPO / "spec" / "v0.1" / "integration-manifest.schema.json"
+SCHEMA = REPO / "spec" / "admission" / "schemas" / "integration-manifest.schema.json"
 INTEGRATIONS = REPO / "integrations"
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 PATHS = ("adapter", "tool", "conformance", "examples")

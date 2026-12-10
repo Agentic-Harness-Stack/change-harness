@@ -57,10 +57,12 @@ compromise could write every installed repository. The choice must be explicit.
   their own security review.
 - One image may contain the `ch` CLI and the server, but neither process holds
   the App private key; only the signer/HSM path signs.
-- The current skeleton's `GitHubAppCredentials` (app JWT + installation token)
-  must move behind the service/signer boundary; the production path must not
-  keep a private key in the control-plane package or this repository. One
-  product repository changes build/deploy, not key custody.
+- The service-authority slice moved App JWT signing and installation-token
+  minting into `services/signer`; the control plane now receives only a
+  short-lived installation token through `control_plane.signer_client`. The
+  production path must not keep a private key in the control-plane package or
+  this repository. One product repository changes build/deploy, not key
+  custody.
 
 ## Alternatives
 

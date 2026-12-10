@@ -402,14 +402,14 @@
       "id": "r2-src-policy",
       "description": "The enforcement core is C0 under this repository's policy: these modules compute the verdict, so an R3 tier (which this repository never signs) would leave them effectively unguarded. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/policy.py"
+        "src/change_harness/policy/policy.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/policy.py"
+          "src/change_harness/policy/policy.py"
         ]
       }
     },
@@ -417,14 +417,14 @@
       "id": "r2-windows-src",
       "description": "Windows-separated source paths normalize and remain C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        ".\\src\\change_harness\\policy.py"
+        ".\\src\\change_harness\\policy\\policy.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/policy.py"
+          "src/change_harness/policy/policy.py"
         ]
       }
     },
@@ -508,14 +508,14 @@
       "description": "The strictest C0 path wins over an R0 docs path and only C0 matches are reported. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
         "docs/guide/intro.md",
-        "src/change_harness/policy.py"
+        "src/change_harness/policy/policy.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/policy.py"
+          "src/change_harness/policy/policy.py"
         ]
       }
     },
@@ -606,9 +606,9 @@
     },
     {
       "id": "rename-old-src",
-      "description": "With --no-renames, an unmatched new path still forces a fail-closed C0 via the default. The matched half is cli.py, which this policy files under R2: naming a C0 path here would let the case pass because the path legitimately matches, not because the default caught the unknown one.",
+      "description": "With --no-renames, an unmatched new path still forces a fail-closed C0 via the default. The matched half is cli/main.py, which this policy files under R2: naming a C0 path here would let the case pass because the path legitimately matches, not because the default caught the unknown one.",
       "paths": [
-        "src/change_harness/cli.py",
+        "src/change_harness/cli/main.py",
         "lib/policy.py"
       ],
       "expected": {
@@ -680,16 +680,16 @@
     },
     {
       "id": "r2-core-merge-queue",
-      "description": "Engine-core file src/change_harness/merge_queue.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
+      "description": "Engine-core file src/change_harness/review/merge_queue.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/merge_queue.py"
+        "src/change_harness/review/merge_queue.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/merge_queue.py"
+          "src/change_harness/review/merge_queue.py"
         ]
       }
     },
@@ -740,16 +740,16 @@
     },
     {
       "id": "r2-core-review-policy",
-      "description": "Engine-core file src/change_harness/review_policy.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
+      "description": "Engine-core file src/change_harness/review/review_policy.py is C0 under this repository's self-restraint policy. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/review_policy.py"
+        "src/change_harness/review/review_policy.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/review_policy.py"
+          "src/change_harness/review/review_policy.py"
         ]
       }
     },
@@ -757,14 +757,14 @@
       "id": "r2-r3-seats",
       "description": "R3 seat and grant provisioning is C0 because it defines the reviewer quorum and grant candidate. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/r3_seats.py"
+        "src/change_harness/review/r3_seats.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/r3_seats.py"
+          "src/change_harness/review/r3_seats.py"
         ]
       }
     },
@@ -787,14 +787,14 @@
       "id": "r2-action-bundle",
       "description": "The public distribution bundler is C0 because it selects what leaves the private tree. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "tools/build_action_bundle.py"
+        "scripts/ops/build_action_bundle.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "tools/build_action_bundle.py"
+          "scripts/ops/build_action_bundle.py"
         ]
       }
     },
@@ -847,14 +847,14 @@
       "id": "r2-r3-provision",
       "description": "R3 provisioning writes candidate seat/grant policy artifacts and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "src/change_harness/r3_provision.py"
+        "src/change_harness/review/r3_provision.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "src/change_harness/r3_provision.py"
+          "src/change_harness/review/r3_provision.py"
         ]
       }
     },
@@ -877,14 +877,14 @@
       "id": "r2-public-action",
       "description": "The public Action release gate decides what may leave the private tree and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "tools/public_action.py"
+        "scripts/ops/public_action.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "tools/public_action.py"
+          "scripts/ops/public_action.py"
         ]
       }
     },
@@ -892,14 +892,14 @@
       "id": "r2-public-release",
       "description": "The public release sanitizer decides what may leave the private tree and is C0. Pinned gate input; R2 classification, C0 change when its pin moves.",
       "paths": [
-        "tools/public_release.py"
+        "scripts/ops/public_release.py"
       ],
       "expected": {
         "risk": "R2",
         "c0": false,
         "match": true,
         "matched_paths": [
-          "tools/public_release.py"
+          "scripts/ops/public_release.py"
         ]
       }
     },

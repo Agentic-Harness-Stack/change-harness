@@ -5,26 +5,26 @@ keys, and must not mark these steps complete without the signed artifacts.
 
 ## 1. Signed OPA bundle
 
-The shadow is already 50/50 on the parity corpus; `tools/opa_bundle.py` builds,
+The shadow is already 50/50 on the parity corpus; `scripts/ops/opa_bundle.py` builds,
 signs, and verifies a bundle. The Python classifier remains the authority until
 this artifact is reviewed and the switch is deliberate.
 
 ```bash
 # Build (any operator can do this; CI does it too)
-python3 tools/opa_bundle.py build \
+python3 scripts/ops/opa_bundle.py build \
   --opa /path/to/opa \
   --out /tmp/policy-bundle.tar.gz \
   --revision "$(git rev-parse HEAD)"
 
 # Sign on the root machine; never pass the key to an agent
-COSIGN_PASSWORD='...' python3 tools/opa_bundle.py sign \
+COSIGN_PASSWORD='...' python3 scripts/ops/opa_bundle.py sign \
   --cosign /path/to/cosign \
   --key /root/keys/opa-bundle.key \
   --bundle /tmp/policy-bundle.tar.gz \
   --out /tmp/policy-bundle.tar.gz.bundle
 
 # Verify with the public key
-python3 tools/opa_bundle.py verify \
+python3 scripts/ops/opa_bundle.py verify \
   --cosign /path/to/cosign \
   --key /root/keys/opa-bundle.pub \
   --bundle /tmp/policy-bundle.tar.gz \

@@ -13,7 +13,7 @@
 
 ## 0.0 早期 v0.1 多栏原型（历史）
 
-- 本地 workspace registry（`src/change_harness/ui/workspace.py`）：多 repo/checkout、去重、原子写、路径脱敏。
+- 本地 workspace registry（`src/change_harness/local_ui/workspace.py`）：多 repo/checkout、去重、原子写、路径脱敏。
 - 左/中/右三栏 shell：repo switcher、Portfolio、Repo Home、Admissions、Readiness、Trust、Setup、Help。
 - 只读 API：`/api/v1/workspace`、`/api/v1/repos/{id}/home|status|setup|readiness|trust|admissions|config`。
 - Add repo：只写 workspace registry；`POST /api/v1/workspace/repos` 有 token/Origin/JSON/大小校验。

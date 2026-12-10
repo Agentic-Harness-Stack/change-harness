@@ -6,7 +6,7 @@ The registry has two machine-readable documents:
 * ``upstream/pins.yaml``: one entry per upstream that the repository consumes.
 * ``upstream/compatibility.json``: the tested version tuple for a profile.
 
-Both documents follow ``spec/upstream.schema.json``. The schema is the
+Both documents follow ``spec/upstream/schema.json``. The schema is the
 contract; this script is the executable check. It intentionally uses only the
 standard library (plus a conservative YAML subset parser) so CI can run it
 without installing dependencies.
@@ -33,7 +33,7 @@ from typing import Any, NamedTuple
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PINS = REPO_ROOT / "upstream" / "pins.yaml"
 DEFAULT_COMPATIBILITY = REPO_ROOT / "upstream" / "compatibility.json"
-DEFAULT_SCHEMA = REPO_ROOT / "spec" / "upstream.schema.json"
+DEFAULT_SCHEMA = REPO_ROOT / "spec" / "upstream" / "schema.json"
 DEFAULT_PROFILE = "v0.1"
 
 PIN_KINDS = frozenset({"git", "binary", "api"})

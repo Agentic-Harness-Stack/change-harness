@@ -27,7 +27,7 @@ _CROSS_IMPORT = re.compile(
 # still required. Match the exact form so the ratchet cannot be satisfied by
 # one of the unrelated `src/`/`scripts/` path tweaks those modules also carry.
 _TESTS_BOOTSTRAP = re.compile(
-    r"sys\.path\.insert\(0,\s*str\(Path\(__file__\)\.resolve\(\)\.parent\)\)"
+    r"sys\.path\.insert\(0,\s*str\((?:Path\(__file__\)\.resolve\(\)\.parent|TESTS_ROOT)\)\)"
 )
 
 _EXPECTED_FIXTURES = (
@@ -64,10 +64,10 @@ class HelpersContractTests(unittest.TestCase):
         # `from tests.test_X import ...` load another module's TestCase classes
         # and regress #322; the package spelling must not bypass the ratchet.
         violations: list[tuple[str, str]] = []
-        for path in sorted(TESTS.glob("*.py")):
+        for path in sorted(TESTS.rglob("*.py")):
             text = path.read_text(encoding="utf-8", errors="replace")
             for module in set(_CROSS_IMPORT.findall(text)):
-                violations.append((path.name, module))
+                violations.append((path.relative_to(TESTS).as_posix(), module))
         self.assertEqual(
             violations, [], "test-to-test imports: %s" % violations
         )
@@ -75,12 +75,13 @@ class HelpersContractTests(unittest.TestCase):
     def test_evidence_fixtures_are_not_redefined_in_test_modules(self) -> None:
         # Phase 2 removed the private copies from test_trusted_evidence.py.
         # Ratchet against reintroducing duplicate builders in a test module.
-        for path in sorted(TESTS.glob("test_*.py")):
-            with self.subTest(name=path.name):
+        for path in sorted(TESTS.rglob("test_*.py")):
+            name = path.relative_to(TESTS).as_posix()
+            with self.subTest(name=name):
                 text = path.read_text(encoding="utf-8", errors="replace")
                 self.assertIsNone(
                     _DUPLICATE_FIXTURE.search(text),
-                    "%s redefines a shared evidence fixture" % path.name,
+                    "%s redefines a shared evidence fixture" % name,
                 )
 
     def test_former_importers_no_longer_import_test_verify(self) -> None:
@@ -91,7 +92,7 @@ class HelpersContractTests(unittest.TestCase):
             "test_permit_issue_audit.py",
             "test_permit.py",
             "test_report.py",
-            "test_runtime.py",
+            "e2e/test_runtime.py",
             "test_verify.py",
         ):
             with self.subTest(name=name):
@@ -101,10 +102,10 @@ class HelpersContractTests(unittest.TestCase):
 
     def _helpers_importers(self) -> list[tuple[str, str]]:
         importers: list[tuple[str, str]] = []
-        for path in sorted(TESTS.glob("test_*.py")):
+        for path in sorted(TESTS.rglob("test_*.py")):
             text = path.read_text(encoding="utf-8")
             if re.search(r"^\s*from helpers import", text, re.MULTILINE):
-                importers.append((path.name, text))
+                importers.append((path.relative_to(TESTS).as_posix(), text))
         return importers
 
     def test_every_helpers_importer_has_one_bounded_bootstrap(self) -> None:
@@ -128,15 +129,15 @@ class HelpersContractTests(unittest.TestCase):
 
     def test_helpers_importers_are_importable_as_package_modules(self) -> None:
         # Static shape checks are not enough: prove the package-style import
-        # that CI uses (`python -m unittest tests.test_runtime -v`) also works
-        # for every other helpers consumer. A missing bootstrap surfaces here
-        # as a real ModuleNotFoundError instead of a silent gap.
+        # that CI uses (`python -m unittest tests.e2e.test_runtime -v`) also
+        # works for every other helpers consumer. A missing bootstrap surfaces
+        # here as a real ModuleNotFoundError instead of a silent gap.
         env = dict(os.environ)
         env["PYTHONPATH"] = (
             str(REPO / "src") + os.pathsep + env.get("PYTHONPATH", "")
         )
         for name, _text in self._helpers_importers():
-            module = "tests." + name[: -len(".py")]
+            module = "tests." + name[: -len(".py")].replace("/", ".")
             with self.subTest(module=module):
                 result = subprocess.run(
                     [sys.executable, "-c",

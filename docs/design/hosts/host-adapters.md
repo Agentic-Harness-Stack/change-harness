@@ -5,21 +5,23 @@ Status: v0.1 experimental skeleton; the final server/Remote UI is a separate hos
 > See [ADR 0038](../../adr/0038-control-plane-boundary.md) and
 > [directory-structure.md](../architecture/directory-structure.md): the host adapters are a
 > pure library boundary; the FastAPI skeleton in `services/control-plane` is an
-> experimental, optional service and not a gate dependency. The
-> `services/control-plane` path below is the current experimental source until
-> the separate service parity/migration; server/UI parts are not v0.1.
+> experimental, optional service and not a gate dependency. The pure adapters
+> now live in `src/change_harness/hosts/`; the service keeps webhook dispatch
+> and settings and retains `control_plane.hosts.*` as a compatibility shim.
+> Server/UI parts are not v0.1.
 
 ## Boundary
 
 ```text
 ch core (host-neutral)
   policy / verify / evidence / r3 / root contract
+  hosts/github.py, hosts/gitlab.py, hosts/gerrit.py, hosts/webhook.py
 
 services/control-plane
-  webhook verification / host adapters / status payloads / auth+tenant+credentials / future remote UI
-  hosts/github.py, hosts/gitlab.py, hosts/gerrit.py
+  webhook dispatch / settings / status payloads / auth+tenant+credentials / future remote UI
+  webhooks/__init__.py, settings.py, clients.py
 
-adapters/
+templates/hosts/
   host-specific templates (GitHub base-ref reusable workflow/caller)
 ```
 
@@ -51,8 +53,8 @@ default execution path is host CI, not a duplicate control-plane test run:
    before publishing the verdict. The control plane never creates a green
    verdict from an injected decision (ADR 0042/0043/0044).
 
-The template for this is `adapters/github/base-ref.yml`; the PPTForge caller is
-`adapters/github/pptforge-caller.yml`. Both are templates until copied to an
+The template for this is `templates/hosts/github/base-ref.yml`; the PPTForge caller is
+`templates/hosts/github/pptforge-caller.yml`. Both are templates until copied to an
 active workflow and pinned to an audited SHA.
 
 ## Remote UI and local root helper

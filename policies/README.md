@@ -1,7 +1,7 @@
 # Policies
 
 `policies/*.policy.json` are path-to-risk policy inputs consumed by
-`src/change_harness/policy.py`. They are configuration, not a policy decision.
+`src/change_harness/policy/policy.py`. They are configuration, not a policy decision.
 This directory is R2, but the policy JSON, parity corpus, and rego files are
 pinned in `GATE_SCRIPT_FILES`; changing one moves `root/gates.lock`, which is
 C0, so it is a pin-coupled C0 change, not ordinary cleanup.
@@ -17,12 +17,12 @@ The policy file, not this README, lists the tiers. The enforcement-core modules
 (`admission`, `attestation`, `merge_queue`, `permit`, `policy`, `receipt`,
 `registry`, `signature`, `verify`) are R2 in this repository's self-policy but
 pinned in `GATE_SCRIPT_FILES`; a change moves `root/gates.lock` (C0). The
-trusted CLI/evidence closure is pinned the same way. Non-closure `scripts/` and
-`tools/` utilities are listed in `GATE_UNPINNED_DEV`; a new executable is not
-accepted by a broad `r2` glob and must be classified into one of the three
-explicit sets. `tests/test_policy.py`
-walks the tree, and a new module falls to `default_risk: C0` until it is
-classified.
+trusted CLI/evidence closure is pinned the same way. Authority-bearing operator
+tools live under `scripts/ops/` and are pinned; read-only `tools/` helpers and
+non-closure `scripts/` utilities are listed in `GATE_UNPINNED_DEV`. A new
+executable is not accepted by a broad `r2` glob and must be classified into one
+of the three explicit sets. `tests/test_policy.py` walks the tree, and a new
+module falls to `default_risk: C0` until it is classified.
 
 `universal.policy.json` is the floor adopters inherit; `default.policy.json` is
 an adopter-oriented template and does not rate `src/change_harness/**` (ADR
