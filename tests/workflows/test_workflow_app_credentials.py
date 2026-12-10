@@ -18,7 +18,11 @@ from __future__ import annotations
 
 import re
 import unittest
-from pathlib import Path
+
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import repo_root
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import repo_root
 
 WORKFLOWS = (
     "change-harness-pr.yml",
@@ -26,7 +30,7 @@ WORKFLOWS = (
     "change-harness-verify.yml",
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repo_root()
 APP_TOKEN_ACTION = "create-github-app-token"
 CREDENTIALS = ("onboard_app_id", "onboard_app_private_key")
 

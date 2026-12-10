@@ -3,8 +3,12 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import repo_root
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import repo_root
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 CI = REPO / ".github" / "workflows" / "ci.yml"
 ADMISSION_WORKFLOWS = {
     "verdict": REPO / ".github" / "workflows" / "verdict.yml",
