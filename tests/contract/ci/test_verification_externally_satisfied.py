@@ -22,6 +22,11 @@ back door, and each has its own test here:
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import tempfile
 import unittest
@@ -36,7 +41,7 @@ from change_harness.verification import (
     plan,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 REPO_PROFILE = REPO_ROOT / "profiles" / "change-harness.json"
 SCHEMA_PATH = REPO_ROOT / "spec" / "admission" / "schemas" / "verification-profile.schema.json"
 

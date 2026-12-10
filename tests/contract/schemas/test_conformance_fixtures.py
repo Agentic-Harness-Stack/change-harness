@@ -8,6 +8,11 @@ marker.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import base64
 import json
 import re
@@ -21,7 +26,7 @@ from change_harness.policy.identity import Principal, normalize_oidc_claims
 from change_harness.evidence.intoto import STATEMENT_TYPE, canonical_statement, statement_digest
 from change_harness.review.merge_queue import QueueEntry, SerialMergeQueue
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 FIXTURE_DIR = REPO_ROOT / "spec" / "admission" / "conformance" / "fixtures"
 
 DSSE_FIXTURE = "dsse-envelope.json"

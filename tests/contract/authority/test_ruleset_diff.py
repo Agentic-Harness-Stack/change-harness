@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import contextlib
 import importlib.util
 import io
@@ -10,7 +15,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 DIFF_TOOL = REPO / "tools" / "ruleset_diff.py"
 PLAN_TOOL = REPO / "tools" / "ruleset_plan.py"
 AUDIT_TOOL = REPO / "tools" / "required_check_audit.py"

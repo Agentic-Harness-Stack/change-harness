@@ -6,13 +6,18 @@ it honest without adding a JSON Schema validation dependency.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import re
 import unittest
 from collections import Counter
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SPEC_DIR = REPO_ROOT / "spec" / "admission" / "schemas"
 REGISTRY_PATH = REPO_ROOT / "spec" / "README.md"
 

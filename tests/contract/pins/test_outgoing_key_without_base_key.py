@@ -9,17 +9,22 @@ supplied, and a base tree that has no copy to compare against.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root, TESTS_ROOT
+except ImportError:
+    from paths import repo_root, TESTS_ROOT
+
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SRC = REPO_ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 if str(Path(__file__).resolve().parent) not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(TESTS_ROOT))
 
 from change_harness.root import root_establishment as re_est  # noqa: E402
 from helpers import FP_OLD, _KEYS, _OTHER_FP, _OTHER_PEM, _REAL_FP  # noqa: E402

@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import re
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 README = REPO / "README.md"
 README_ZH = REPO / "README.zh-CN.md"
 

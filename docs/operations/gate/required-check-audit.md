@@ -134,7 +134,7 @@ The tests cover a complete ruleset, missing verdict and root-approval checks,
 wrong or missing App bindings, bypass actors, missing enforcement, malformed and
 empty input, duplicate names, pending/neutral checks, branch-protection input,
 and a deterministic path-free JSON report. See
-[`tests/test_required_check_audit.py`](../../../tests/test_required_check_audit.py).
+[`tests/test_required_check_audit.py`](../../../tests/contract/ci/test_required_check_audit.py).
 
 ## Offline ruleset plan generator (#672)
 
@@ -236,7 +236,7 @@ They cover a plan that passes the audit, missing verdict and root-approval
 checks, wrong and missing App bindings, retained bypass actors, missing merge
 queue and strict policy, missing pull-request/linear-history rules,
 deterministic output, CLI input forms, and path-free/no-secret output. See
-[`tests/test_ruleset_plan.py`](../../../tests/test_ruleset_plan.py).
+[`tests/test_ruleset_plan.py`](../../../tests/contract/authority/test_ruleset_plan.py).
 
 ## Offline ruleset diff (#672)
 
@@ -291,7 +291,7 @@ a desired plan that passes the audit, removal of the mandatory checks, added
 bypass actors, App binding drift, disabled strict checks, a removed merge
 queue, an enforcement regression, plan-spec desired input, malformed and missing
 input, and deterministic path-free/no-secret output. See
-[`tests/test_ruleset_diff.py`](../../../tests/test_ruleset_diff.py).
+[`tests/test_ruleset_diff.py`](../../../tests/contract/authority/test_ruleset_diff.py).
 
 ## Reviewed ruleset apply/rehearsal (#672)
 
@@ -413,4 +413,4 @@ plan, an unsafe or weakened plan, no network calls, no token leakage, an
 explicitly injected adapter, deterministic path-free/no-secret output, and the
 review package's digests, diff, audit, and rollback plan. See
 [`tests/test_github_ruleset_adapter.py`](../../../tests/unit/hosts/test_github_ruleset_adapter.py)
-and [`tests/test_ruleset_apply.py`](../../../tests/test_ruleset_apply.py).
+and [`tests/test_ruleset_apply.py`](../../../tests/contract/authority/test_ruleset_apply.py).
