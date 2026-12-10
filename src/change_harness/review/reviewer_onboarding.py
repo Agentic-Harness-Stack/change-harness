@@ -697,8 +697,8 @@ def build_reviewer_plan(document: Mapping[str, Any]) -> dict[str, Any]:
         _fail(f"reviewer plan schema must be {PLAN_SCHEMA}")
     _plan_secret_scan(document)
     target_risk = document.get("target_risk", "R3")
-    if target_risk != "R3":
-        _fail("reviewer plan target_risk must be R3 for the three-seat deployment")
+    if target_risk not in {"R2", "R3"}:
+        _fail("reviewer plan target_risk must be R2 or R3")
     raw_seats = document.get("seats")
     if not isinstance(raw_seats, list):
         _fail("reviewer plan seats must be a list")

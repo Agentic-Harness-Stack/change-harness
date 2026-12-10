@@ -663,6 +663,20 @@ out = Path(os.environ["CH_REVIEW_OUTPUT_DIR"])
             self.assertNotIn("private", json.dumps(row).lower())
         self.assertNotIn("token", json.dumps(written).lower())
 
+    def test_setup_accepts_r2_plan_for_a_future_r3_capable_consumer(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        plan = self.valid_plan()
+        plan["target_risk"] = "R2"
+        document = reviewer_onboarding.reviewer_setup(
+            self.repo,
+            plan=plan,
+            write_plan=False,
+        )
+        self.assertTrue(document["ok"])
+        self.assertEqual(document["plan"]["target_risk"], "R2")
+        self.assertEqual(len(document["handoff"]), 3)
+
     def test_setup_rejects_duplicate_seat_and_secret_fields(self) -> None:
         from change_harness.review import reviewer_onboarding
 
