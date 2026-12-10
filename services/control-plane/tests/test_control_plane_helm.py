@@ -99,6 +99,7 @@ class HelmChartTests(unittest.TestCase):
         self.assertEqual(chart["apiVersion"], "v2")
         self.assertEqual(chart["name"], "change-harness-control-plane")
         self.assertEqual(chart["type"], "application")
+        self.assertEqual(chart["version"], "0.1.0-dev.0")
         self.assertEqual(chart["appVersion"], "0.1.0.dev0")
         self.assertEqual(chart["kubeVersion"], ">=1.27.0-0")
         self.assertEqual(

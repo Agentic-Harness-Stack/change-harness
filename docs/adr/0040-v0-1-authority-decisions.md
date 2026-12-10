@@ -6,6 +6,11 @@
 - Related: ADR 0001, 0002, 0004, 0005, 0007, 0010, 0013, 0016, 0018, 0019,
   0020, 0022, 0024, 0027, 0028, 0029, 0030, 0031, 0032, 0033, 0034, 0035,
   0036, 0037; Phase 0 index PR #693; ADR 0038/0039 accepted via #689/#692.
+- Implementation note (2026-12-10, owner direction): the v0.1.0.dev0 release may
+  publish the target service artifacts as **experimental**. This does not
+  promote ADR 0041-0044 to current, does not make the service production-ready,
+  and does not satisfy the ADR 0043 §6.3 gates. The no-root preview and
+  control-plane quarantine remain current until an explicit cutover.
 
 ## Context
 
