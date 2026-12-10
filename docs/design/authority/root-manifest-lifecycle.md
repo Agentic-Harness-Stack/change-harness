@@ -329,3 +329,5 @@ duplicate the open-decision list.
 - TUF specification v1.0.37: roles, root/snapshot/timestamp, key management,
   client update workflow.
 - python-tuf v7.0.1 `manual_repo/basic_repo.py` (threshold/rotation example).
+
+- [Root lifecycle runbook](../../operations/root/root-lifecycle-runbook.md) — P1 implementation checklist and drills.
