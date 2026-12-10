@@ -14,28 +14,26 @@ README = REPO / "README.md"
 README_ZH = REPO / "README.zh-CN.md"
 
 EN_SECTIONS = [
-    "Why",
+    "Why it is needed",
     "How it works",
     "Quickstart",
-    "What you get",
-    "Compare",
+    "Capabilities",
+    "How it fits with other tools",
     "Trust model",
-    "Status",
     "Documentation",
-    "Community",
+    "Community and contributing",
     "License",
 ]
 
 ZH_SECTIONS = [
-    "为什么",
+    "为什么需要",
     "如何工作",
     "快速开始",
-    "你得到什么",
-    "对比",
+    "核心能力",
+    "与其他方案的关系",
     "信任模型",
-    "现状",
     "文档",
-    "社区",
+    "社区与贡献",
     "许可",
 ]
 
@@ -44,13 +42,12 @@ STALE_PHRASES = [
 ]
 
 REQUIRED_EN = [
-    "merge gate",
-    "change control plane",
+    "authorization",
+    "evidence",
     "github",
     "gitlab",
     "gerrit",
-    "managed",
-    "day one",
+    "pre-release",
     "permit",
     "ledger",
     "adjudicator",
@@ -59,13 +56,12 @@ REQUIRED_EN = [
 ]
 
 REQUIRED_ZH = [
-    "合并门禁",
-    "控制平面",
+    "授权",
+    "证据",
     "github",
     "gitlab",
     "gerrit",
-    "托管",
-    "首日",
+    "预发布",
     "许可",
     "账本",
     "adjudicator",
@@ -157,35 +153,33 @@ class ReadmeContractTest(unittest.TestCase):
         for name, text in (("README.md", self.en), ("README.zh-CN.md", self.zh)):
             self.assertEqual(0, text.count("```") % 2, name)
 
-    def test_target_state_marker_above_fold(self) -> None:
-        en_top = "\n".join(self.en.splitlines()[:25]).lower()
-        zh_top = "\n".join(self.zh.splitlines()[:25])
-        self.assertIn("pre-release · target state", en_top)
-        self.assertIn("预发布 · 目标态", zh_top)
+    def test_prerelease_marker_above_fold(self) -> None:
+        en_top = "\n".join(self.en.splitlines()[:30]).lower()
+        zh_top = "\n".join(self.zh.splitlines()[:30])
+        self.assertIn("pre-alpha", en_top)
+        self.assertIn("pre-alpha", zh_top)
 
     def test_no_old_today_table(self) -> None:
         lowered = (self.en + "\n" + self.zh).lower()
         present = [phrase for phrase in STALE_PHRASES if phrase in lowered]
         self.assertEqual([], present)
 
-    def test_day_one_scope_is_explicit(self) -> None:
+    def test_release_scope_is_explicit(self) -> None:
         en = self.en.lower()
         zh = self.zh.lower()
-        for term in ("github", "gitlab", "gerrit", "managed"):
+        for term in ("github", "gitlab", "gerrit", "pre-release"):
             self.assertIn(term, en, term)
-        for term in ("github", "gitlab", "gerrit", "托管", "首日"):
+        for term in ("github", "gitlab", "gerrit", "预发布"):
             self.assertIn(term, zh, term)
-        self.assertGreaterEqual(en.count("day one"), 2)
-        self.assertGreaterEqual(zh.count("首日"), 2)
-        self.assertIn("launch scope", en)
-        self.assertIn("发布范围", zh)
+        self.assertIn("not recommended", en)
+        self.assertIn("不建议使用", zh)
 
     def test_audience_and_comparison_scope_present(self) -> None:
         en = re.sub(r"\s+", " ", self.en.lower())
         zh = re.sub(r"\s+", " ", self.zh).lower()
         self.assertIn("platform, devex, and security teams", en)
         self.assertIn("平台、devex 和安全团队", zh)
-        self.assertIn("native/default capability", en)
+        self.assertIn("native/default capabilities", en)
         self.assertIn("原生/默认能力", zh)
 
     def test_core_contract_terms_present(self) -> None:
