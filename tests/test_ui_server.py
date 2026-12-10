@@ -547,6 +547,15 @@ class UiServerTests(unittest.TestCase):
         self.assertIn("refresh_command", document)
         self.assertIn("scaffold", document["safe_actions"])
         self.assertEqual(document["phases"][0]["id"], "prepare")
+        self.assertEqual(document["reviewers"]["schema"], "change-harness/ui-reviewers/v0.1")
+        self.assertEqual(len(document["reviewers"]["seats"]), 3)
+        self.assertEqual(document["reviewers"]["overall_state"], "identity_pending")
+        reviewer_tasks = [
+            task
+            for task in document["phases"][1]["tasks"]
+            if task["id"].startswith("reviewer_")
+        ]
+        self.assertEqual(len(reviewer_tasks), 3)
         self.assertNotIn("PRIVATE KEY", body.decode("utf-8"))
 
     def test_trust_metadata_never_contains_secret_values(self) -> None:

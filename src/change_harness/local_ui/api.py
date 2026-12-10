@@ -24,6 +24,7 @@ from ..cli import adoption as adoption_module
 from ..hosts import consumer_config, protection as protection_module
 from ..cli import onboard as onboard_module
 from ..review import r3 as r3_module
+from ..review import reviewer_onboarding
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
 from . import workspace as workspace_module
@@ -1144,6 +1145,94 @@ def build_overview(entry: workspace_module.RepoEntry) -> dict[str, Any]:
     }
 
 
+REVIEWER_SEAT_TITLES = {
+    "primary_reviewer": "主 reviewer",
+    "adversarial_reviewer": "对抗 reviewer",
+    "contracts_reviewer": "契约 reviewer",
+}
+
+
+def _reviewer_summary(context: UiContext) -> dict[str, Any]:
+    """Return reviewer seat state without keys, tokens, or private material."""
+
+    try:
+        status = reviewer_onboarding.reviewer_status(context.root)
+    except reviewer_onboarding.ReviewerOnboardingError as exc:
+        return {
+            "schema": "change-harness/ui-reviewers/v0.1",
+            "error": _redact(exc, context.root),
+            "seats": [],
+        }
+    plan_path = context.root / reviewer_onboarding.PLAN_RELATIVE
+    try:
+        plan_display = plan_path.relative_to(context.root).as_posix()
+    except ValueError:
+        plan_display = plan_path.name
+    seats = []
+    for row in status.get("seats", []):
+        seats.append(
+            {
+                "seat": row.get("seat"),
+                "agent": row.get("agent"),
+                "principal": row.get("principal"),
+                "state": row.get("state"),
+                "next_action": row.get("next_action"),
+                "key_present": bool(row.get("key_path")),
+                "errors": [_redact(item, context.root) for item in (row.get("errors") or [])],
+            }
+        )
+    return {
+        "schema": "change-harness/ui-reviewers/v0.1",
+        "overall_state": status.get("overall_state"),
+        "ready": bool(status.get("ready")),
+        "valid": bool(status.get("valid")),
+        "plan_present": plan_path.is_file(),
+        "plan_path": plan_display,
+        "state_path": status.get("state_path"),
+        "seats": seats,
+        "error": None,
+    }
+
+
+def _reviewer_task(row: Mapping[str, Any]) -> dict[str, Any]:
+    state = str(row.get("state") or "identity_pending")
+    seat = str(row.get("seat") or "reviewer")
+    if state == "ready":
+        status = "done"
+        action = {"kind": "none", "label": "已完成"}
+    elif state in {"blocked", "test_failed", "canary_failed"}:
+        status = "blocked"
+        action = {
+            "kind": "terminal",
+            "label": "复制检查命令",
+            "command": f"ch reviewer test --seat {seat}",
+        }
+    else:
+        status = "needs_operator"
+        command = row.get("next_action") or "ch reviewer status"
+        action = (
+            {
+                "kind": "docs",
+                "label": "打开 reviewer 文档",
+                "docs": "https://github.com/Agentic-Harness-Stack/change-harness/blob/main/docs/operations/r1/reviewer-runner.md",
+            }
+            if state == "identity_pending"
+            else {"kind": "terminal", "label": "复制命令", "command": str(command)}
+        )
+    detail = f"{state}"
+    errors = row.get("errors") or []
+    if errors:
+        detail += "：" + "; ".join(str(item) for item in errors)
+    return _phase_task(
+        f"reviewer_{seat}",
+        REVIEWER_SEAT_TITLES.get(seat, seat),
+        "每个 seat 需要独立公钥、签名 attestation 和测试通过；页面不接收私钥。",
+        status,
+        action,
+        detail=detail,
+    )
+
+
 def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
     context, protection = _protection_context(entry)
     checks = protection.get("checks", {})
@@ -1240,6 +1329,20 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
             local_present=setup_ready,
         ),
     ]
+    reviewers = _reviewer_summary(context)
+    if reviewers.get("error"):
+        identity_tasks.append(
+            _phase_task(
+                "reviewer_status",
+                "Reviewer 状态",
+                "读取 reviewer roster/default 或测试状态失败。",
+                "blocked",
+                {"kind": "terminal", "label": "复制检查命令", "command": "ch reviewer status --json"},
+                detail=str(reviewers["error"]),
+            )
+        )
+    else:
+        identity_tasks.extend(_reviewer_task(row) for row in reviewers.get("seats", []))
     if apps_count < 2:
         identity_tasks[0]["detail"] = f"当前只有 {apps_count}/2 个 App；按文档创建并安装后重新检查。"
         identity_tasks[0]["action"] = {
@@ -1335,6 +1438,7 @@ def build_setup(entry: workspace_module.RepoEntry) -> dict[str, Any]:
             "manual": [],
         },
         "would_write": would_write,
+        "reviewers": reviewers,
         "protection": protection,
         "refresh_command": "ch protection refresh",
         "safe_actions": ["scaffold"],

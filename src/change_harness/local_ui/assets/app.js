@@ -608,6 +608,89 @@
     return textValue;
   }
 
+  function reviewerStateLabel(value) {
+    const labels = {
+      ready: "已就绪",
+      identity_pending: "待公钥",
+      test_pending: "待测试",
+      test_failed: "测试失败",
+      registry_pending: "待 root 签名",
+      canary_pending: "待 live canary",
+      canary_failed: "canary 失败",
+      blocked: "受阻",
+    };
+    return labels[value] || "未配置";
+  }
+
+  function reviewerStateTone(value) {
+    if (value === "ready") return "ok";
+    if (value === "test_failed" || value === "canary_failed" || value === "blocked") return "fail";
+    if (value === "identity_pending") return "skip";
+    return "warn";
+  }
+
+  function reviewerCard(document) {
+    if (!document) return null;
+    const seats = array(document.seats);
+    return el(
+      "section",
+      { class: "section card" },
+      el(
+        "div",
+        { class: "section-head" },
+        el(
+          "div",
+          {},
+          el("h3", { text: "Reviewer 三席" }),
+          el("p", { text: "只读状态；公钥导入、测试和 root 签名都在终端完成。页面不接收私钥或 token。" })
+        ),
+        badge(reviewerStateLabel(document.overall_state), reviewerStateTone(document.overall_state))
+      ),
+      document.error
+        ? notice("reviewer 状态不可用", document.error, "danger")
+        : null,
+      !document.plan_present && !document.error
+        ? notice(
+            "还没有 reviewer plan",
+            "先运行：ch reviewer setup --plan reviewer-plan.json；再按每个 seat 的交接命令导入 .pub。",
+            "info"
+          )
+        : null,
+      seats.length
+        ? el(
+            "div",
+            { class: "reviewer-grid" },
+            ...seats.map((row) =>
+              el(
+                "div",
+                { class: "reviewer-seat" },
+                el(
+                  "div",
+                  { class: "reviewer-seat-head" },
+                  el("strong", { text: row.seat || "reviewer" }),
+                  badge(reviewerStateLabel(row.state), reviewerStateTone(row.state))
+                ),
+                el("p", { text: row.principal || "未注册 principal" }),
+                el("p", { class: "muted", text: row.key_present ? "公钥已导入" : "公钥未导入" }),
+                row.errors?.length ? el("p", { class: "muted", text: row.errors.join("; ") }) : null,
+                row.next_action && row.next_action !== "none"
+                  ? commandBlock(row.next_action)
+                  : null
+              )
+            )
+          )
+        : null,
+      el(
+        "div",
+        { class: "reviewer-footer" },
+        commandBlock("ch reviewer status --json"),
+        document.plan_present
+          ? el("span", { class: "muted", text: `plan: ${document.plan_path}` })
+          : null
+      )
+    );
+  }
+
   function r3Card(document) {
     const title = "R3 就绪";
     if (isErrorDocument(document)) {
@@ -806,6 +889,7 @@
         el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "四阶段" }), el("p", { text: "已完成的阶段折叠；当前阶段默认展开。" }))),
         ...phaseNodes
       ),
+      reviewerCard(document.reviewers),
       r3Card(r3),
       adoptionCard(adoption),
     );
