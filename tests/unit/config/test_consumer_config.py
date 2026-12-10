@@ -6,6 +6,11 @@ pin the contract shared by bootstrap, GitHub settings, and reviewer loading.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import subprocess
 import tempfile
@@ -31,7 +36,7 @@ from change_harness.consumer_config import (
     parse_yaml,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repo_root()
 REPO = "owner/doc-harness"
 CONSUMER_SCHEMA = "change-harness/consumer/v0.1"
 

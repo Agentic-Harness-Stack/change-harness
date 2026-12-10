@@ -14,6 +14,11 @@ guard's subprocess shape and require it to have run, not skipped.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import os
 import shutil
 import subprocess
@@ -22,14 +27,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 RUFF = "ruff"
 
 
 def resolve_tool(name: str) -> str | None:
     """Find an executable on ``PATH``, else in ``CH_DEPS_PATH_EXTRA``.
 
-    Kept in step with ``tests/test_tooling_baseline.py`` on purpose: the two
+    Kept in step with ``tests/contract/tooling/test_tooling_baseline.py`` on purpose: the two
     copies answer the same question for different readers, and the real-guard
     test below fails if they ever diverge.
     """
@@ -117,7 +122,7 @@ class RealGuardTests(unittest.TestCase):
                 "-m",
                 "unittest",
                 "-v",
-                "tests.test_tooling_baseline.ToolingBaselineTests"
+                "tests.contract.tooling.test_tooling_baseline.ToolingBaselineTests"
                 ".test_enforced_scope_is_lint_clean",
             ],
             cwd=REPO,

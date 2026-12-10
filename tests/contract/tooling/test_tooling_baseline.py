@@ -15,6 +15,11 @@ searches ``PATH`` first, then the explicitly named dependency directories.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import configparser
 import os
 import shutil
@@ -23,7 +28,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 
 RUFF = "ruff"
 MYPY = "mypy"

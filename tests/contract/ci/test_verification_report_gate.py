@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root, TESTS_ROOT
+except ImportError:
+    from paths import repo_root, TESTS_ROOT
+
 import contextlib
 import io
 import json
@@ -9,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 # `python -m unittest tests.test_<name>` loads this module as part of the
@@ -17,7 +22,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 # bootstrap lets the shared `helpers` module resolve in BOTH discovery
 # and package-style runs. See #317 for the layering change that would
 # remove it entirely.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(TESTS_ROOT))
 
 from change_harness.verification import load_profile
 from change_harness.verification.verification_report import (

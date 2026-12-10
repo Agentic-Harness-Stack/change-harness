@@ -18,6 +18,11 @@ dependency.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import importlib.util
 import json
 import re
@@ -26,7 +31,7 @@ import unittest
 from pathlib import Path
 from types import ModuleType
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 MJS = REPO / "gate" / "github" / "merge_pr.mjs"
 TRUST_POLICY = REPO / "root" / "trust-policy.json"
 TRUST_POLICY_SCRIPT = REPO / "scripts" / "check_trust_policy.py"

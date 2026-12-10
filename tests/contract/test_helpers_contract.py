@@ -95,7 +95,7 @@ class HelpersContractTests(unittest.TestCase):
             "test_cli_why_observe.py",
             "test_permit_issue_audit.py",
             "unit/admission/test_permit.py",
-            "test_report.py",
+            "unit/reporting/test_report.py",
             "e2e/test_runtime.py",
             "unit/admission/test_verify.py",
         ):

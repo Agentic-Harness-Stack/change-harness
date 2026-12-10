@@ -17,6 +17,11 @@ depends on another test file.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import os
 import subprocess
@@ -31,7 +36,7 @@ from change_harness.audit import (
     observe_repo,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repo_root()
 POLICY = ROOT / "policies" / "change-harness.policy.json"
 
 GIT_ENV = {

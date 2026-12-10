@@ -32,7 +32,7 @@ runtime: install
 	$(PYTHON) -m unittest tests.e2e.test_runtime -v
 
 validate: install
-	$(PYTHON) -m unittest tests.test_schemas -v
+	$(PYTHON) -m unittest tests.contract.schemas.test_schemas -v
 
 check:
 	$(PYTHON) -m compileall -q src tests scripts gate tools

@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import importlib.util
 import json
 import re
@@ -10,7 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 SCRIPT = REPO / "scripts" / "check_trust_policy.py"
 FIXTURE_DIRS = ("root", "spec/admission/schemas")
 VERIFIER = "src/change_harness/verification/verify.py"

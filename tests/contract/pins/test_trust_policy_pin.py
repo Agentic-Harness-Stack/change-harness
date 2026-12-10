@@ -7,6 +7,11 @@ verifier so the suite does not need a private key or an HSM ceremony.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import base64
 import hashlib
 import importlib.util
@@ -27,7 +32,7 @@ from change_harness.trust_policy import (
     canonical_trust_policy_bytes,
 )
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 TOOL = REPO / "tools" / "trust_policy_pin.py"
 
 ROOT_PUBLIC_KEY = "root-public-key"

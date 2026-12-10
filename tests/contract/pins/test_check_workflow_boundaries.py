@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import subprocess
 import sys
 import tempfile
@@ -7,7 +12,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'check_workflow_boundaries.py'
+SCRIPT = repo_root() / 'scripts' / 'check_workflow_boundaries.py'
 
 VALID = '''\
 name: valid

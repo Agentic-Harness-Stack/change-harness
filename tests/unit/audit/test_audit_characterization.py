@@ -14,6 +14,11 @@ these tests pin CURRENT behaviour on purpose:
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root, TESTS_ROOT
+except ImportError:
+    from paths import repo_root, TESTS_ROOT
+
 import json
 import os
 import shutil
@@ -28,7 +33,7 @@ from pathlib import Path
 # `tests` package, where `tests/` is not on sys.path. This bounded bootstrap
 # keeps the shared `helpers` module importable in BOTH discovery and
 # package-style runs (same pattern as tests/test_cli_why_observe.py).
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(TESTS_ROOT))
 from helpers import make_bundle, make_permit  # noqa: E402
 
 from change_harness.audit import (  # noqa: E402
@@ -48,7 +53,7 @@ from change_harness.audit import (  # noqa: E402
 )
 from change_harness.verification import load_profile  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repo_root()
 POLICY = ROOT / "policies" / "change-harness.policy.json"
 PROFILE = ROOT / "profiles" / "change-harness.json"
 

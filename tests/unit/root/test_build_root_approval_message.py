@@ -6,12 +6,17 @@ the next person should learn the same thing without redoing the drill.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 SCRIPT = REPO / "scripts" / "build_root_approval.py"
 
 

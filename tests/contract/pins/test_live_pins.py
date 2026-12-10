@@ -8,6 +8,11 @@ preflight itself cannot hide behind an in-process import.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import re
 import subprocess
@@ -16,7 +21,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 TOOL = REPO / "tools" / "live_pins.py"
 GATES = REPO / "root" / "gates.lock"
 # Directory pins: the groups --list-inputs returns, and what the fixture materialises

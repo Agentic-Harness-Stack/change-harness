@@ -29,6 +29,11 @@ guard.  Nothing here asserts that the behaviour is desirable.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import argparse
 import contextlib
 import importlib.util
@@ -43,7 +48,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-_REPO = Path(__file__).resolve().parents[1]
+_REPO = repo_root()
 _SCRIPT = _REPO / "scripts" / "build_root_approval.py"
 
 _SPEC = importlib.util.spec_from_file_location("_ch_build_root_approval_characterization", _SCRIPT)
