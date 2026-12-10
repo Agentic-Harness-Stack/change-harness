@@ -60,7 +60,7 @@ RUN python -m venv /opt/venv \
     && /opt/venv/bin/python -m pip install --no-cache-dir . \
     && /opt/venv/bin/python -m pip install --no-cache-dir "./services/control-plane[server]" \
     && /opt/venv/bin/python -m pip uninstall -y pip \
-    && python -m pip uninstall -y pip
+    && /usr/local/bin/python -m pip uninstall -y pip
 
 # Documentation is bundled read-only. It is a separate layer from the installed
 # packages and stays owned by root so the runtime user cannot rewrite it.
