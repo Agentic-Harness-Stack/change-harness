@@ -997,6 +997,28 @@ def reviewer_status(
             "reason": "; ".join(reasons) if reasons else "ready",
         },
         "state_path": _display(state_path, base),
+        "root_handoff": {
+            "candidate": _display(registry_path, base),
+            "signed": registry_signed,
+            "cosign_command": (
+                "python scripts/root_sign_registry.py "
+                f"--registry {_display(registry_path, base)} "
+                f"--out {_display(registry_path, base)} "
+                "--key <offline-root.key> --key-id <root-key-id>"
+            ),
+            "local_envelope_command": (
+                "ch root sign-registry --store file "
+                "--path <offline-root.enc> "
+                f"--registry {_display(registry_path, base)} "
+                f"--out {_display(registry_path.with_name('seat-registry.signed.json'), base)}"
+                f" && mv {_display(registry_path.with_name('seat-registry.signed.json'), base)} "
+                f"{_display(registry_path, base)}"
+            ),
+            "note": (
+                "root signs offline; status only reports candidate presence and "
+                "never reads a private key or verifies a root signature"
+            ),
+        },
         "overall_state": overall_state,
         "ready": ready,
         "check": {
