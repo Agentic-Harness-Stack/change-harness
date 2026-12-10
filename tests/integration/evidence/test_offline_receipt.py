@@ -11,6 +11,11 @@ permit's ten-minute window.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import contextlib
 import hashlib
 import importlib.util
@@ -27,7 +32,7 @@ from pathlib import Path
 from change_harness.verification.signature import CosignVerifier, public_key_digest
 from change_harness.verification.verify import digest, load_live_bindings_lightweight, verify_documents
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 DEMO = REPO / "examples" / "offline-receipt"
 SCRIPT = DEMO / "make_demo.py"
 COSIGN_TIMEOUT_SECONDS = 120

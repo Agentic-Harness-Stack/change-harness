@@ -18,6 +18,11 @@ the only filesystem activity is a per-test ``TemporaryDirectory`` for paths.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import contextlib
 import importlib.util
 import io
@@ -31,7 +36,7 @@ from unittest import mock
 
 from change_harness.verification.signature import SignatureResult
 
-_REPO = Path(__file__).resolve().parents[1]
+_REPO = repo_root()
 
 
 def _load_private(name: str, path: Path):

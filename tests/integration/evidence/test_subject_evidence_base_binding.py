@@ -23,6 +23,11 @@ evidence the script produced, and require the forged case to be rejected.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import subprocess
 import sys
@@ -30,7 +35,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SCRIPT = REPO_ROOT / "scripts" / "subject_evidence.py"
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 

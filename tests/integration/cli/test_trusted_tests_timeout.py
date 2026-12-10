@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import os
 import subprocess
 import sys
@@ -11,7 +16,7 @@ from unittest import mock
 from trusted_tests import run_trusted_tests
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "trusted_tests.py"
+SCRIPT = repo_root() / "scripts" / "trusted_tests.py"
 
 
 def run_cli(argv: list[str], *, cwd: Path):
