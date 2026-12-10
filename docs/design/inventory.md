@@ -24,6 +24,7 @@ in the ADR index/status JSON.
 | [admission/seat-registry.md](admission/seat-registry.md) | target | Target design; root-signed seat/identity registry; not live in v0.1. |
 | [adoption/README.md](adoption/README.md) | index | Directory/index navigation. |
 | [adoption/adoption-experience.md](adoption/adoption-experience.md) | target | Target design; not live in v0.1. |
+| [adoption/first-value.md](adoption/first-value.md) | target | Tier 0–2 first-value flow, metrics, and upgrade boundaries; not live. |
 | [adoption/local-ui.md](adoption/local-ui.md) | current | Current implementation contract; code/tests win over prose. |
 | [adoption/new-project-bootstrap.md](adoption/new-project-bootstrap.md) | current | Current implementation contract; code/tests win over prose. |
 | [adoption/provisioning-and-onboarding.md](adoption/provisioning-and-onboarding.md) | target | Target design; not live in v0.1. |

@@ -28,7 +28,8 @@
   明确不联网、不创建 App、不碰 key（`src/change_harness/onboard.py:1-33`）。
 
 本文设计一条 **四级信任阶梯**，每一级独立可用、独立可验证，且绝不把低一级
-误称为高一级：
+误称为高一级。Tier 0–2 的 first-value 流程、指标和升级边界见
+[first-value.md](first-value.md)。
 
 | 层级 | 一句话 | 时间 | 凭证 | 命令 |
 |---|---|---|---|---|
