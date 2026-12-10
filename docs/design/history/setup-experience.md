@@ -3,7 +3,7 @@
 > Historical/duplicate design snapshot. Current v0.1 setup is in the Local UI / quickstart; not enforcement.
 
 
-> 状态：历史/重复设计。这里描述的 `ch setup` 向导并未落地；当前 `ch setup` 是 reviewer plan 命令，Setup 页面在 [Local console](../adoption/local-ui.md) 与 `local_ui/assets/`。
+> 状态：历史/重复设计。这里描述的 `ch setup` 向导并未落地；当前 `ch reviewer setup` 是 reviewer plan 命令，Setup 页面在 [Local console](../adoption/local-ui.md) 与 `local_ui/assets/`。
 > 关系：补足 [Local console](../adoption/local-ui.md) 只读观察面的缺口。`ch ui` 回答
 > “现在是什么状态”；本文回答“用户如何把它配置起来”。
 >
