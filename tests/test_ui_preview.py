@@ -21,7 +21,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from change_harness import onboard as onboard_module
+from change_harness.cli import onboard as onboard_module
 from change_harness.local_ui import api as ui_api
 from change_harness.local_ui import server as ui_server
 from change_harness.local_ui import workspace as workspace_module

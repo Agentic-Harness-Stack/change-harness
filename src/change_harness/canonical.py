@@ -1,25 +1,11 @@
-"""Canonical JSON bytes and SHA-256 digests.
+"""Compatibility shim for :mod:`change_harness.evidence.canonical`.
 
-This module is the single pure home for the canonical serialization used by
-policy, ledger, root approval, and verification. Keeping it below `verify`
-breaks the import cycle without weakening the approval or ledger checks.
+The canonical module moved into the ``evidence`` domain package. Import that
+path for new code; this module keeps the historical import path working.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
-from typing import Any
+from .evidence.canonical import canonical_bytes, digest
 
-
-def canonical_bytes(value: Any) -> bytes:
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-    ).encode("utf-8")
-
-
-def digest(value: Any) -> str:
-    return "sha256:" + hashlib.sha256(canonical_bytes(value)).hexdigest()
+__all__ = ["canonical_bytes", "digest"]

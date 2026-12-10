@@ -22,6 +22,10 @@ PACKAGE = REPO / "src" / "change_harness"
 EVIDENCE = PACKAGE / "evidence"
 
 PUBLIC = {
+    "canonical": (
+        "canonical_bytes",
+        "digest",
+    ),
     "artifact": (
         "Artifact",
         "ArtifactManifest",

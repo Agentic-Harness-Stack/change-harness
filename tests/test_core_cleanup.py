@@ -1,0 +1,152 @@
+"""Contract for the flat-module cleanup into the core domain packages.
+
+This locks the residue cleanup in place:
+
+* the moved implementations live in ``change_harness.hosts``,
+  ``change_harness.cli``, and ``change_harness.evidence``;
+* the historical flat import paths keep returning the same objects through
+  compatibility shims, so the public surface does not change;
+* moved modules import canonical siblings, never their own flat shims, so the
+  shims cannot re-enter the dependency graph;
+* the retired ``change_harness.ui`` package stays gone (``local_ui`` is the
+  canonical local console) and no source or test imports it again;
+* the policy and gate lists name the new canonical paths, so a future change
+  to a moved module is still classified and discovered.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import importlib.util
+import json
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+PACKAGE = REPO / "src" / "change_harness"
+POLICY = REPO / "policies" / "change-harness.policy.json"
+GATE = REPO / "scripts" / "check_trust_policy.py"
+
+CANONICAL = {
+    "host_contract": ("hosts", ("HostEvent", "Decision")),
+    "consumer_config": ("hosts", ("ConsumerConfig", "load_document")),
+    "github_settings": ("hosts", ("GitHubSettingsClient", "parse_yaml")),
+    "gh_aw": ("hosts", ("ReviewerClaim", "parse_reviewer_claim")),
+    "onboard": ("cli", ("Stage", "run")),
+    "adoption": ("cli", ("AdoptionInput", "plan")),
+    "repo_root": ("cli", ("resolve_root", "RepoRootError")),
+    "audit": ("cli", ("explain_decision", "observe_repo")),
+    "canonical": ("evidence", ("canonical_bytes", "digest")),
+}
+
+FLAT_MODULES = tuple(CANONICAL)
+
+
+def _gate_module():
+    spec = importlib.util.spec_from_file_location("check_trust_policy_cleanup", GATE)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _imports(path: Path) -> set[str]:
+    """Canonical ``change_harness`` module names imported by ``path``.
+
+    Relative imports are resolved against the file's package so a check for
+    ``change_harness.host_contract`` catches both a relative ``..host_contract``
+    and an absolute ``change_harness.host_contract`` import.
+    """
+
+    names: set[str] = set()
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = path.parent
+            for _ in range(max(0, node.level - 1)):
+                base = base.parent
+            try:
+                relative = base.relative_to(PACKAGE.parent)
+            except ValueError:
+                relative = base.relative_to(REPO)
+            package = ".".join(relative.with_suffix("").parts)
+            target = package if node.module is None else f"{package}.{node.module}"
+            names.add(target)
+            names.update(f"{target}.{alias.name}" for alias in node.names)
+    return names
+
+
+class CoreCleanupTests(unittest.TestCase):
+    def test_moved_modules_live_in_their_domain_package(self) -> None:
+        for name, (domain, _symbols) in CANONICAL.items():
+            module = importlib.import_module(f"change_harness.{domain}.{name}")
+            with self.subTest(module=name):
+                self.assertEqual(
+                    Path(module.__file__).resolve().parent,
+                    PACKAGE / domain,
+                )
+
+    def test_flat_import_paths_reuse_the_canonical_objects(self) -> None:
+        for name, (domain, symbols) in CANONICAL.items():
+            canonical = importlib.import_module(f"change_harness.{domain}.{name}")
+            legacy = importlib.import_module(f"change_harness.{name}")
+            for symbol in symbols:
+                with self.subTest(module=name, symbol=symbol):
+                    self.assertIs(getattr(legacy, symbol), getattr(canonical, symbol))
+
+    def test_moved_modules_do_not_import_their_flat_shims(self) -> None:
+        flat = {f"change_harness.{name}" for name in FLAT_MODULES}
+        for name, (domain, _symbols) in CANONICAL.items():
+            path = PACKAGE / domain / f"{name}.py"
+            for imported in sorted(_imports(path)):
+                with self.subTest(module=name, import_=imported):
+                    self.assertNotIn(
+                        imported,
+                        flat,
+                        f"{path.relative_to(REPO).as_posix()} imports its flat shim",
+                    )
+
+    def test_retired_ui_package_stays_gone(self) -> None:
+        self.assertFalse((PACKAGE / "ui").exists())
+        self.assertFalse((PACKAGE / "ui.py").exists())
+        offenders = []
+        for path in sorted((REPO / "src").rglob("*.py")) + sorted(
+            (REPO / "tests").rglob("*.py")
+        ):
+            for imported in _imports(path):
+                if imported == "change_harness.ui" or imported.startswith(
+                    "change_harness.ui."
+                ):
+                    offenders.append(f"{path.relative_to(REPO).as_posix()}: {imported}")
+        self.assertEqual(offenders, [], f"stale change_harness.ui imports: {offenders}")
+
+    def test_moved_modules_are_registered_in_policy_and_gate_lists(self) -> None:
+        policy = json.loads(POLICY.read_text(encoding="utf-8-sig"))
+        gate = _gate_module()
+        allowlist = set(gate.GATE_R2_ALLOWLIST)
+        pins = set(gate.GATE_SCRIPT_FILES)
+        for name, (domain, _symbols) in CANONICAL.items():
+            relative = f"src/change_harness/{domain}/{name}.py"
+            with self.subTest(module=name):
+                self.assertIn(relative, policy["r2"])
+                self.assertTrue({relative} & (allowlist | pins), relative)
+
+    def test_admission_report_stays_outside_the_product_cli_package(self) -> None:
+        """``report`` is in the trusted admission closure, not the CLI package.
+
+        Moving it under ``change_harness.cli`` would make the admission entry
+        point execute the product CLI package initializer (and its dispatch
+        imports) unless the package were made lazy. It stays flat until the
+        admission CLI has its own decomposition.
+        """
+
+        self.assertTrue((PACKAGE / "report.py").is_file())
+        self.assertFalse((PACKAGE / "cli" / "report.py").exists())
+        self.assertIn("src/change_harness/report.py", set(_gate_module().GATE_SCRIPT_FILES))
+
+
+if __name__ == "__main__":
+    unittest.main()

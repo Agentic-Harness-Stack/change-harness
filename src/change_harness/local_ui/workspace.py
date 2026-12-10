@@ -18,7 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Mapping
 
-from .. import consumer_config, resources
+from .. import resources
+from ..hosts import consumer_config
 
 SCHEMA = "change-harness/workspace/v0.1"
 WORKSPACE_ENV = "CHANGE_HARNESS_WORKSPACE"

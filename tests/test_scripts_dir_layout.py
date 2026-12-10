@@ -21,7 +21,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from change_harness import cli, onboard
+from change_harness import cli
+from change_harness.cli import onboard
 
 CLI_MAIN = importlib.import_module("change_harness.cli.main")
 
@@ -67,7 +68,7 @@ class OnboardScriptsDirTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             install = _FakeInstall(tmp)
             install.install_script("init_consumer_root")
-            fake_file = install.fake_module_file("onboard")
+            fake_file = install.fake_module_file("onboard", package="cli")
             env = {k: v for k, v in os.environ.items() if k != "CHANGE_HARNESS_SCRIPTS"}
             with mock.patch.object(onboard, "__file__", fake_file), \
                     mock.patch.dict(os.environ, env, clear=True), \
@@ -77,7 +78,7 @@ class OnboardScriptsDirTests(unittest.TestCase):
     def test_error_names_every_path_it_tried(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             install = _FakeInstall(tmp)  # no scripts written
-            fake_file = install.fake_module_file("onboard")
+            fake_file = install.fake_module_file("onboard", package="cli")
             override = install.prefix / "override"
             with mock.patch.object(onboard, "__file__", fake_file), \
                     mock.patch.dict(os.environ, {"CHANGE_HARNESS_SCRIPTS": str(override)}), \

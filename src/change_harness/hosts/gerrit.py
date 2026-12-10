@@ -2,7 +2,7 @@
 
 The adapter is offline and deterministic.  It parses Gerrit stream-event or
 hook ``patchset-created`` data into
-:class:`~change_harness.host_contract.HostEvent` and builds a review input that
+:class:`~change_harness.hosts.host_contract.HostEvent` and builds a review input that
 sets the ``Verified`` label.  It never calls Gerrit and never submits a change.
 
 Authenticity boundary: Gerrit provides no webhook HMAC or shared-token header
@@ -19,7 +19,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from change_harness.host_contract import (
+from .host_contract import (
     CHECK_NAME,
     Decision,
     HostEvent,

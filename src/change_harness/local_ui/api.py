@@ -20,12 +20,12 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from .. import __version__
-from .. import adoption as adoption_module
-from .. import consumer_config
-from .. import onboard as onboard_module
+from ..cli import adoption as adoption_module
+from ..hosts import consumer_config
+from ..cli import onboard as onboard_module
 from .. import protection as protection_module
 from ..review import r3 as r3_module
-from ..audit import AuditError, observe_repo
+from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError
 from . import workspace as workspace_module
 

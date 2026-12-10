@@ -25,8 +25,8 @@ from unittest.mock import patch
 
 from change_harness.audit import _profile_plan, _reason
 
-PLAN = "change_harness.audit._plan"
-SUMMARY = "change_harness.audit._profile_summary"
+PLAN = "change_harness.cli.audit._plan"
+SUMMARY = "change_harness.cli.audit._profile_summary"
 
 
 def profile() -> SimpleNamespace:

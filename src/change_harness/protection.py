@@ -21,7 +21,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
-from . import consumer_config, github_settings, onboard, resources
+from . import resources
+from .cli import onboard
+from .hosts import consumer_config, github_settings
 from .root import root_sign
 
 SCHEMA = "change-harness/protection-snapshot/v0.1"

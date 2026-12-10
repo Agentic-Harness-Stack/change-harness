@@ -226,7 +226,7 @@ class OnboardingCliTests(unittest.TestCase):
         fake = FakeSettingsServer()
         with mock.patch.dict(os.environ, {"CH_TOKEN": TOKEN}, clear=False):
             with mock.patch(
-                "change_harness.github_settings.UrllibHttpTransport",
+                "change_harness.hosts.github_settings.UrllibHttpTransport",
                 return_value=fake,
             ):
                 plan_out = io.StringIO()
@@ -241,7 +241,7 @@ class OnboardingCliTests(unittest.TestCase):
         before = len(fake.writes())
         with mock.patch.dict(os.environ, {"CH_TOKEN": TOKEN}, clear=False):
             with mock.patch(
-                "change_harness.github_settings.UrllibHttpTransport",
+                "change_harness.hosts.github_settings.UrllibHttpTransport",
                 return_value=fake,
             ):
                 apply_out = io.StringIO()
@@ -256,7 +256,7 @@ class OnboardingCliTests(unittest.TestCase):
         writes_after_first = fake.writes()
         with mock.patch.dict(os.environ, {"CH_TOKEN": TOKEN}, clear=False):
             with mock.patch(
-                "change_harness.github_settings.UrllibHttpTransport",
+                "change_harness.hosts.github_settings.UrllibHttpTransport",
                 return_value=fake,
             ):
                 second_out = io.StringIO()
