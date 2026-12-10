@@ -144,6 +144,36 @@ Promotion remains the manual offline path in
 An unsigned candidate is not a live registry. Do not sign it on a networked
 host and do not describe it as admission evidence.
 
+## Fixture test before root signing
+
+After all three public keys are registered, run the command adapter against the
+deterministic fixture before requesting a registry candidate:
+
+```bash
+ch reviewer test --root . --seat adversarial_reviewer \
+  --command './scripts/review-workbuddy.sh'
+ch reviewer status --root . --check
+```
+
+The command receives `CH_REVIEW_*` variables (repo, change id, base/head/tree,
+policy/evidence digests, public key, key id, output paths, and the fixture diff).
+It must write:
+
+- `reviewer-output/findings.json` with the `reviewer-result/v0.1` shape;
+- `reviewer-output/attestation.json`, using the same `agent_attest.py` producer
+  and the reviewer key.
+
+The test verifies the findings binding, the attestation statement, the DSSE
+signature, and the registered key id. It writes only local
+`.change-harness/state/reviewer-tests.json`; that file is test-only, is ignored
+by git, and is never admission evidence or a registry input.
+
+`ch reviewer status --check` exits 0 only when every required seat has a
+root-signed registry entry and a passed live canary. Without `--check`, the
+existing status command still reports roster/registry readiness separately.
+HTTP, human, and pre-signed adapters are target; the command adapter is the
+first implemented path.
+
 ## User-owned reviewer runner
 
 There is no managed reviewer pool. The reviewer owner supplies the runner,

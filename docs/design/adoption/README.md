@@ -7,3 +7,4 @@ are target.
 - [Local console (`ch ui`)](local-ui.md)
 - [Adoption experience](adoption-experience.md) — target.
 - [Provisioning and onboarding](provisioning-and-onboarding.md) — target.
+- [Reviewer onboarding](../admission/reviewer-onboarding.md) — target guided BYO reviewer integration.

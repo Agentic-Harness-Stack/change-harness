@@ -62,7 +62,7 @@ repository (ADR 0041/0043).
 | Path | Role | Runtime | Risk / owner | Pinned | Verification entrypoint |
 |---|---|---|---|---|---|
 | `.github/` | CI workflows, issue/PR templates, `CODEOWNERS`, dependabot config. | YAML | C0 for `.github/workflows/**`; R2 for metadata | Yes — every workflow via `gate_workflows_digest` | `python3 scripts/check_workflow_boundaries.py --root . --environment admission` |
-| `templates/` | Copyable host templates under `templates/hosts/` (GitHub base-ref reusable workflow, PPTForge caller, GitLab CI, reviewer workflows); templates are not active workflows. | YAML / Markdown | C0; host adapter owner | Yes — all template files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest tests.test_github_adapters` |
+| `templates/` | Copyable host templates under `templates/hosts/` (GitHub base-ref reusable workflow and its active copy, PPTForge caller, GitLab CI, reviewer workflows); only `.github/workflows/base-ref.yml` is active. | YAML / Markdown | C0; host adapter owner | Yes — all template files are in `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -m unittest tests.test_github_adapters` |
 | `deploy/` | Deployment assets: systemd units, offline bundle, control-plane image/compose, and the native PyInstaller/deb/rpm build (`deploy/native/`). | Config / Markdown / Docker / native packaging | C0 by default | No (the packaging workflows are pinned as workflows) | `native-build.yml`; `container-smoke.yml`; manual review |
 | `docs/` | Design contracts, ADRs, RFCs, reviews, reports, operations notes, plan, and repository-local images. | Markdown / JSON / PNG | R0 by default; R3 for `docs/design/**`, `docs/reviews/**`, `docs/plan.json`, `docs/roadmap.md`, `docs/status.md`; R2 for `docs/rfc/**` | No | `tests.test_docs_layout` (zero broken links, no duplicate dirs) |
 | `examples/` | Example consumer configs and manifests; documentation only, never authority. | JSON / YAML / Markdown | R0 for Markdown | No | No CI entrypoint; consumed by hand |
@@ -111,6 +111,7 @@ the only `workflow_run` workflow and is triggered by a completed
 | `evidence.yml` | `pull_request` | No | Builds the raw evidence artifact consumed by `verdict.yml` |
 | `policy-shadow.yml` | `pull_request` | No | Advisory policy shadow / parity comparison |
 | `verdict.yml` | `workflow_run` (`evidence` completed) | Publishes `change-harness/verdict` | Privileged adjudication: `inspect` -> `test` -> `verify` -> `merge`; publishes the check via `gate/github/check_run.mjs` |
+| `base-ref.yml` | `workflow_call` | No | Harness-owned trusted base-ref reusable workflow; consumer caller pins a full SHA and the result remains advisory |
 | `change-harness-pr.yml` | `workflow_call` | No | Reusable preflight for consumer PRs |
 | `change-harness-verify.yml` | `workflow_call` | No | Reusable verification stage |
 | `change-harness-verdict.yml` | `workflow_call` | No | Reusable verdict stage (also publishes the advisory `change-harness/verdict`) |

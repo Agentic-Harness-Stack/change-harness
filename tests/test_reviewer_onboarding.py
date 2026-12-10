@@ -9,6 +9,7 @@ import io
 import json
 import os
 import stat
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -300,6 +301,111 @@ class ReviewerOnboardingTests(unittest.TestCase):
         )
         self.assertTrue(any("waived" in warning for warning in document["warnings"]))
 
+    def write_reviewer_state(
+        self,
+        *,
+        fixture_status: str = "passed",
+        canary_status: str | None = None,
+        key_ids: dict[str, str] | None = None,
+    ) -> None:
+        ids = key_ids or {
+            "primary_reviewer": key_id(PUBLIC_KEY_A),
+            "adversarial_reviewer": key_id(PUBLIC_KEY_B),
+            "contracts_reviewer": key_id(PUBLIC_KEY_C),
+        }
+        document: dict = {
+            "schema": "change-harness/reviewer-state/v0.1",
+            "fixture": {
+                seat: {"status": fixture_status, "key_id": identifier}
+                for seat, identifier in ids.items()
+            },
+        }
+        if canary_status is not None:
+            document["canary"] = {
+                seat: {"status": canary_status, "key_id": identifier}
+                for seat, identifier in ids.items()
+            }
+        state_path = self.repo / ".change-harness" / "state" / "reviewer-tests.json"
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(json.dumps(document), encoding="utf-8")
+
+    def test_status_distinguishes_registered_test_and_ready_states(self) -> None:
+        self.add_three()
+
+        code, document, stderr = self.status()
+
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(document["overall_state"], "test_pending")
+        self.assertTrue(document["valid"])
+        self.assertFalse(document["ready"])
+        self.assertTrue(
+            all(row["state"] == "test_pending" for row in document["seats"])
+        )
+
+        code, document, stderr = self.status("--check")
+        self.assertEqual(code, 1)
+        self.assertFalse(document["check"]["passed"])
+
+        self.write_reviewer_state()
+        code, document, _stderr = self.status()
+        self.assertEqual(document["overall_state"], "ready_for_root")
+        self.assertFalse(document["ready"])
+        self.assertTrue(
+            all(row["state"] == "registry_pending" for row in document["seats"])
+        )
+
+        (self.repo / "root" / "seat-registry.json").write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/seat-registry/v0.1",
+                    "bindings": [],
+                    "signature": {
+                        "key_id": "root",
+                        "payload": "eA==",
+                        "digest": "sha256:" + "0" * 64,
+                        "value": "c2ln",
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, document, _stderr = self.status()
+        self.assertEqual(document["overall_state"], "canary_pending")
+        self.assertFalse(document["ready"])
+
+        self.write_reviewer_state(canary_status="passed")
+        code, document, stderr = self.status("--check")
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(document["overall_state"], "ready")
+        self.assertTrue(document["ready"])
+        self.assertTrue(document["check"]["passed"])
+        self.assertTrue(all(row["state"] == "ready" for row in document["seats"]))
+
+    def test_failed_or_stale_reviewer_state_blocks_readiness(self) -> None:
+        self.add_three()
+        self.write_reviewer_state(fixture_status="failed")
+
+        code, document, stderr = self.status("--check")
+
+        self.assertEqual(code, 1, stderr)
+        self.assertEqual(document["overall_state"], "blocked")
+        self.assertTrue(
+            all(row["state"] == "test_failed" for row in document["seats"])
+        )
+
+        self.write_reviewer_state(
+            key_ids={
+                "primary_reviewer": "0" * 64,
+                "adversarial_reviewer": key_id(PUBLIC_KEY_B),
+                "contracts_reviewer": key_id(PUBLIC_KEY_C),
+            }
+        )
+        code, document, _stderr = self.status()
+        self.assertEqual(document["overall_state"], "test_pending")
+        self.assertTrue(
+            any("key changed" in warning for warning in document["warnings"])
+        )
+
     def test_incomplete_status_exits_one(self) -> None:
         code, _stdout, stderr = self.add(
             "primary", "primary_reviewer", public_key=self.key_a
@@ -439,6 +545,119 @@ class ReviewerOnboardingTests(unittest.TestCase):
             json.loads(candidate_path.read_text("utf-8"))["signature"]["key_id"],
             "root",
         )
+
+    def reviewer_command(self, *, bad: bool = False) -> str:
+        script = self.tmp / "reviewer-command.py"
+        script.write_text(
+            f"""#!/usr/bin/env python3
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from change_harness.evidence.dsse import create_envelope
+
+head = "2" * 40
+if {bad!r}:
+    head = "9" * 40
+findings = {{
+    "schema": "change-harness/reviewer-result/v0.1",
+    "verdict": "APPROVE",
+    "repo": "change-harness/reviewer-fixture",
+    "base_sha": "1" * 40,
+    "head_sha": head,
+    "tree_sha": "3" * 40,
+    "findings": [],
+}}
+statement = {{
+    "attestation_id": "att-fixture",
+    "change_id": "reviewer-fixture",
+    "repo": "change-harness/reviewer-fixture",
+    "base_sha": "1" * 40,
+    "head_sha": head,
+    "tree_sha": "3" * 40,
+    "seat": os.environ["CH_REVIEW_SEAT"],
+    "principal": os.environ["CH_REVIEW_PRINCIPAL"],
+    "vendor": os.environ["CH_REVIEW_VENDOR"],
+    "model_family": os.environ["CH_REVIEW_MODEL_FAMILY"],
+    "framework": os.environ["CH_REVIEW_FRAMEWORK"],
+    "context": os.environ["CH_REVIEW_CONTEXT"],
+    "verdict": "APPROVE",
+    "issued_at": (datetime.now(UTC) - timedelta(seconds=1)).isoformat().replace("+00:00", "Z"),
+    "expires_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+    "policy_digest": os.environ["CH_REVIEW_POLICY_DIGEST"],
+    "evidence_bundle_digest": os.environ["CH_REVIEW_EVIDENCE_DIGEST"],
+}}
+envelope = create_envelope(
+    statement,
+    lambda pae: (os.environ["CH_REVIEW_KEY_ID"], b"fixture-signature"),
+)
+out = Path(os.environ["CH_REVIEW_OUTPUT_DIR"])
+(out / "findings.json").write_text(json.dumps(findings), encoding="utf-8")
+(out / "attestation.json").write_text(json.dumps({{"envelope": envelope}}), encoding="utf-8")
+""",
+            encoding="utf-8",
+        )
+        return f"{sys.executable} {script}" + (" bad" if bad else "")
+
+    def test_fixture_test_passes_and_updates_local_state(self) -> None:
+        from change_harness.review import reviewer_testing
+
+        self.add_three()
+        result = None
+        for seat in SEATS:
+            result = reviewer_testing.run_fixture_test(
+                self.repo,
+                seat=seat,
+                command=self.reviewer_command(),
+                verifier=lambda _payload, _keyid, _signature: True,
+            )
+            self.assertTrue(result["ok"], result["errors"])
+
+        assert result is not None
+        self.assertEqual(result["seat"], "contracts_reviewer")
+        self.assertTrue(result["test_only"])
+        self.assertEqual(
+            result["fixture"]["base_sha"],
+            reviewer_testing.FIXTURE_BASE,
+        )
+        state = json.loads(
+            (self.repo / ".change-harness" / "state" / "reviewer-tests.json").read_text(
+                "utf-8"
+            )
+        )
+        for seat in SEATS:
+            self.assertEqual(state["fixture"][seat]["status"], "passed")
+            self.assertTrue(state["fixture"][seat]["test_only"])
+
+        code, document, _stderr = self.status()
+        self.assertEqual(code, 0)
+        self.assertEqual(document["overall_state"], "ready_for_root")
+        for row in document["seats"]:
+            self.assertEqual(row["state"], "registry_pending")
+
+    def test_fixture_test_fails_closed_on_binding_mismatch(self) -> None:
+        from change_harness.review import reviewer_testing
+
+        self.add_three()
+        result = reviewer_testing.run_fixture_test(
+            self.repo,
+            seat="adversarial_reviewer",
+            command=self.reviewer_command(bad=True),
+            verifier=lambda _payload, _keyid, _signature: True,
+        )
+
+        self.assertFalse(result["ok"])
+        self.assertTrue(any("findings.head_sha" in error for error in result["errors"]))
+        state = json.loads(
+            (self.repo / ".change-harness" / "state" / "reviewer-tests.json").read_text(
+                "utf-8"
+            )
+        )
+        self.assertEqual(state["fixture"]["adversarial_reviewer"]["status"], "failed")
+        code, document, _stderr = self.status()
+        self.assertEqual(code, 0)  # status remains valid; test state is separate
+        self.assertEqual(document["overall_state"], "blocked")
 
     def fake_cosign(self) -> Path:
         path = self.tmp / "fake-cosign"

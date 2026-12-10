@@ -219,6 +219,22 @@ ch root verify-doc --public-key <public_key> \
 Exit `0` means valid, `1` invalid, `2` usage (for example a missing flag) —
 verification uses only the public key.
 
+If the deployment also needs the local key to sign the seat registry or a
+root-signature sidecar, the same ceremony applies:
+
+```bash
+ch root sign-registry --store file --path /secure/offline/root-key.enc \
+  --registry root/seat-registry.json --out root/seat-registry.signed.json
+mv root/seat-registry.signed.json root/seat-registry.json
+ch root sign-bundle --store file --path /secure/offline/root-key.enc \
+  --document root/standing-grants.json --out root/standing-grants.bundle
+```
+
+Both commands refuse non-interactive stdin and are only for a root document
+whose verifier accepts this local sidecar; the lightweight policy bundle is
+cosign-specific. The registry output must be a new path; move it into place only
+after the signature exists.
+
 Record the three printed values in `root/trustees.yaml`:
 
 - `trustees[].id`: your trustee id;

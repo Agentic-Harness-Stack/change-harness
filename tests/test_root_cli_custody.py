@@ -549,5 +549,194 @@ class SignAndVerifyDocTests(RootCustodyCliCase):
         self.assertIn("error:", err)
 
 
+class LocalRootSigningTests(RootCustodyCliCase):
+    """Local-key signing for the two documents that do not use sign-doc."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertEqual(self.keygen()[0], 0)
+        self.public_key = self.load_stored_key().public_key_b64
+        self.registry = self.root / "seat-registry.candidate.json"
+        self.registry.write_text(
+            json.dumps(
+                {
+                    "schema": "change-harness/seat-registry/v0.1",
+                    "version": 1,
+                    "epoch": 0,
+                    "bindings": [
+                        {
+                            "seat": "primary_reviewer",
+                            "principal": "agent:primary",
+                            "vendor": "vendor-a",
+                            "model_family": "model-a",
+                            "framework": "framework-a",
+                            "context": "context-a",
+                            "key_id": "key-primary",
+                        },
+                        {
+                            "seat": "adversarial_reviewer",
+                            "principal": "agent:adversarial",
+                            "vendor": "vendor-b",
+                            "model_family": "model-b",
+                            "framework": "framework-b",
+                            "context": "context-b",
+                            "key_id": "key-adversarial",
+                        },
+                        {
+                            "seat": "contracts_reviewer",
+                            "principal": "agent:contracts",
+                            "vendor": "vendor-c",
+                            "model_family": "model-c",
+                            "framework": "framework-c",
+                            "context": "context-c",
+                            "key_id": "key-contracts",
+                        },
+                    ],
+                },
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+    def sign_registry(self, out: Path, *extra: str) -> tuple[int, str, str]:
+        with mock.patch.object(sys.stdin, "isatty", return_value=True), mock.patch.object(
+            sys.stdin, "readline", return_value="y\n"
+        ):
+            return self.run_cli(
+                [
+                    "root",
+                    "sign-registry",
+                    "--store",
+                    "file",
+                    "--path",
+                    str(self.key_path),
+                    "--passphrase-env",
+                    PASSPHRASE_ENV,
+                    "--registry",
+                    str(self.registry),
+                    "--out",
+                    str(out),
+                    *extra,
+                ]
+            )
+
+    def sign_bundle(self, out: Path, *extra: str) -> tuple[int, str, str]:
+        with mock.patch.object(sys.stdin, "isatty", return_value=True), mock.patch.object(
+            sys.stdin, "readline", return_value="y\n"
+        ):
+            return self.run_cli(
+                [
+                    "root",
+                    "sign-bundle",
+                    "--store",
+                    "file",
+                    "--path",
+                    str(self.key_path),
+                    "--passphrase-env",
+                    PASSPHRASE_ENV,
+                    "--document",
+                    str(self.document),
+                    "--out",
+                    str(out),
+                    *extra,
+                ]
+            )
+
+    def test_sign_registry_roundtrip(self) -> None:
+        from change_harness.custody import registry as registry_mod
+
+        out = self.root / "seat-registry.json"
+        code, stdout, err = self.sign_registry(out)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(stdout)
+        self.assertEqual(payload["signature_key_id"], self.load_stored_key().key_id)
+        signed = json.loads(out.read_text(encoding="utf-8"))
+        self.assertIn("signature", signed)
+        loaded = registry_mod.verify_registry(
+            signed,
+            lambda value, signature, key_id: root_custody.verify_payload(
+                self.public_key, value, signature
+            ),
+        )
+        self.assertTrue(loaded.signature_verified)
+        self.assertEqual(loaded.signature_key_id, self.load_stored_key().key_id)
+
+    def test_sign_registry_refuses_noninteractive(self) -> None:
+        out = self.root / "seat-registry.json"
+        with mock.patch.object(sys.stdin, "isatty", return_value=False):
+            code, stdout, err = self.run_cli(
+                [
+                    "root",
+                    "sign-registry",
+                    "--store",
+                    "file",
+                    "--path",
+                    str(self.key_path),
+                    "--passphrase-env",
+                    PASSPHRASE_ENV,
+                    "--registry",
+                    str(self.registry),
+                    "--out",
+                    str(out),
+                ]
+            )
+        self.assertEqual(code, 3)
+        self.assertIn("not a terminal", err)
+        self.assertEqual(stdout, "")
+        self.assertFalse(out.exists())
+
+    def test_sign_registry_refuses_to_overwrite_the_candidate(self) -> None:
+        before = self.registry.read_text(encoding="utf-8")
+        code, _stdout, err = self.sign_registry(self.registry, "--force")
+        self.assertEqual(code, 2)
+        self.assertIn("overwrite the document", err)
+        self.assertEqual(self.registry.read_text(encoding="utf-8"), before)
+
+    def test_sign_bundle_writes_a_verifiable_sidecar(self) -> None:
+        from change_harness import root_sign
+
+        out = self.root / "trust-policy.bundle"
+        code, stdout, err = self.sign_bundle(out)
+        self.assertEqual(code, 0, err)
+        payload = json.loads(stdout)
+        self.assertEqual(payload["key_id"], self.load_stored_key().key_id)
+        raw_bundle = json.loads(out.read_text(encoding="utf-8"))
+        self.assertEqual(raw_bundle["schema"], "change-harness/root-signature/v0.1")
+        bundle = root_sign.parse_bundle(raw_bundle)
+        self.assertEqual(bundle["document"], self.document.name)
+        result = root_sign.verify_root_document(
+            self.document,
+            out,
+            verifier=lambda value, signature: root_custody.verify_payload(
+                self.public_key, value, signature
+            ),
+        )
+        self.assertEqual(result.verdict, "ok")
+
+    def test_sign_bundle_refuses_noninteractive(self) -> None:
+        out = self.root / "trust-policy.bundle"
+        with mock.patch.object(sys.stdin, "isatty", return_value=False):
+            code, stdout, err = self.run_cli(
+                [
+                    "root",
+                    "sign-bundle",
+                    "--store",
+                    "file",
+                    "--path",
+                    str(self.key_path),
+                    "--passphrase-env",
+                    PASSPHRASE_ENV,
+                    "--document",
+                    str(self.document),
+                    "--out",
+                    str(out),
+                ]
+            )
+        self.assertEqual(code, 3)
+        self.assertIn("not a terminal", err)
+        self.assertEqual(stdout, "")
+        self.assertFalse(out.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

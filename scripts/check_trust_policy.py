@@ -266,6 +266,7 @@ GATE_SCRIPT_FILES = (
     # shim stays pinned too because its path is C0 under the default policy.
     "src/change_harness/reviewer_onboarding.py",
     "src/change_harness/review/reviewer_onboarding.py",
+    "src/change_harness/review/reviewer_testing.py",
     "templates/hosts/reviewers/gitlab-reviewer.yml",
     "templates/hosts/reviewers/github-reviewer.yml",
 )
@@ -424,6 +425,7 @@ GATE_UNPINNED_DEV = (
 )
 
 GATE_WORKFLOW_FILES = (
+    ".github/workflows/base-ref.yml",
     ".github/workflows/change-harness-merge-group.yml",
     ".github/workflows/change-harness-pr.yml",
     ".github/workflows/change-harness-verify.yml",

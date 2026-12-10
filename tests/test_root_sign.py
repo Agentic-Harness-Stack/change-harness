@@ -398,6 +398,22 @@ class PrivateMaterialGuardTests(unittest.TestCase):
         with self.assertRaises(root_sign.RootSignError):
             root_sign._reject_private_material(blob, "key_id")
 
+    def test_ed25519_signature_shape_is_allowed_only_in_the_signature_slot(self) -> None:
+        import base64
+
+        signature = base64.b64encode(b"\x02" * 64).decode()
+        root_sign._reject_private_material(
+            signature, "signature", allow_ed25519_signature=True
+        )
+        with self.assertRaises(root_sign.RootSignError):
+            root_sign._reject_private_material(
+                signature, "signature", allow_ed25519_signature=False
+            )
+        with self.assertRaises(root_sign.RootSignError):
+            root_sign._reject_private_material(
+                signature, "key_id", allow_ed25519_signature=True
+            )
+
     def test_pem_text_is_rejected_as_before(self) -> None:
         with self.assertRaises(root_sign.RootSignError):
             root_sign._reject_private_material(

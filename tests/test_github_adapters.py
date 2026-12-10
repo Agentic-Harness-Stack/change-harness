@@ -1,8 +1,9 @@
-"""Contract tests for the GitHub base-ref trusted workflow templates.
+"""Contract tests for the GitHub base-ref trusted workflow.
 
-These are static tests. The templates are not active workflows and must not be
-executed by GitHub Actions. The assertions read the YAML as text and locate
-top-level blocks by indentation, so they need no YAML dependency.
+These are static tests. The template under ``templates/`` is the source, and
+``.github/workflows/base-ref.yml`` is the deliberate active copy. The
+assertions read the YAML as text and locate top-level blocks by indentation, so
+they need no YAML dependency.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = REPO_ROOT / "templates" / "hosts" / "github"
 BASE_REF = TEMPLATES / "base-ref.yml"
+ACTIVE_BASE_REF = REPO_ROOT / ".github" / "workflows" / "base-ref.yml"
 CALLER = TEMPLATES / "pptforge-caller.yml"
 README = TEMPLATES / "README.md"
 
@@ -66,6 +68,13 @@ class GitHubAdapterTemplateTests(unittest.TestCase):
         cls.caller = CALLER.read_text(encoding="utf-8")
         cls.readme = README.read_text(encoding="utf-8")
         cls.yaml = cls.base + "\n" + cls.caller
+
+    def test_active_base_ref_is_the_deliberate_template_copy(self) -> None:
+        self.assertTrue(ACTIVE_BASE_REF.is_file())
+        self.assertEqual(
+            ACTIVE_BASE_REF.read_text(encoding="utf-8"),
+            self.base,
+        )
 
     def test_base_ref_is_a_reusable_workflow(self) -> None:
         self.assertRegex(self.base, r"(?m)^on:\s*$")
@@ -290,7 +299,8 @@ class GitHubAdapterTemplateTests(unittest.TestCase):
         lowered = self.base.lower()
         self.assertIn("advisory", lowered)
         self.assertNotIn("check_run", lowered)
-        self.assertIn("not an active workflow", self.readme.lower())
+        self.assertIn("template + one active copy", self.readme.lower())
+        self.assertIn(".github/workflows/base-ref.yml", self.readme.lower())
         self.assertIn("advisory", self.readme.lower())
         self.assertIn("not a required check", self.readme.lower())
         self.assertIn("not a sandbox", self.readme.lower())

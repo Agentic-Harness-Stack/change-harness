@@ -89,9 +89,10 @@ _BASE64_ALPHABET = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=\n\r \t"
 )
 
-# Ed25519 signatures are 64 bytes and public keys 32; a raw private key is 32
-# bytes of seed material. Any of these pasted as bare base64 in a signature or
-# key_id field is a leak even though the text contains no PEM marker.
+# Ed25519 signatures and private-key blobs are both 64 bytes, and a raw private
+# seed is 32 bytes. A 32-byte base64 value is rejected in every slot; the
+# 64-byte shape is rejected in key_id and allowed only in the signature slot,
+# where a real Ed25519 signature has the same length.
 _PRIVATE_MATERIAL_LENGTHS = frozenset({32, 64})
 
 
@@ -117,15 +118,35 @@ def _looks_like_bare_key_body(value: str) -> bool:
     return len(decoded) in _PRIVATE_MATERIAL_LENGTHS
 
 
-def _reject_private_material(value: str, name: str) -> None:
+def _reject_private_material(
+    value: str, name: str, *, allow_ed25519_signature: bool = False
+) -> None:
     upper = value.upper()
     if "PRIVATE" in upper or "BEGIN " in upper:
         raise RootSignError(f"{name} must not contain private key material")
-    if _looks_like_bare_key_body(value):
-        raise RootSignError(
-            f"{name} looks like raw key material: it is pure base64 that decodes "
-            "to a key-sized blob"
-        )
+    if not _looks_like_bare_key_body(value):
+        return
+    if allow_ed25519_signature and name == "signature":
+        # A raw Ed25519 signature is 64 bytes and therefore indistinguishable
+        # from a 64-byte private-key blob by length alone. The signer already
+        # produced this value, and verification still has to accept it, so the
+        # signature slot permits the 64-byte shape while the key_id slot keeps
+        # rejecting it. A 32-byte seed is still rejected everywhere.
+        compact = "".join(value.split())
+        try:
+            decoded = base64.b64decode(compact + "=" * (-len(compact) % 4), validate=True)
+        except (ValueError, binascii.Error):
+            decoded = b""
+        if len(decoded) != 64:
+            raise RootSignError(
+                f"{name} looks like raw key material: it is pure base64 that decodes "
+                "to a key-sized blob"
+            )
+        return
+    raise RootSignError(
+        f"{name} looks like raw key material: it is pure base64 that decodes "
+        "to a key-sized blob"
+    )
 
 
 def _signer_value(signer: Signer, payload: bytes) -> str:
@@ -134,7 +155,7 @@ def _signer_value(signer: Signer, payload: bytes) -> str:
         value = value.signature
     if not isinstance(value, str) or not value.strip():
         raise RootSignError("signer must return a non-empty signature string")
-    _reject_private_material(value, "signature")
+    _reject_private_material(value, "signature", allow_ed25519_signature=True)
     return value
 
 
@@ -197,7 +218,9 @@ def parse_bundle(payload: object) -> dict[str, str]:
         raise RootSignError("unexpected signature bundle schema")
     envelope = {name: _text(payload[name], name) for name in expected - {"schema"}}
     _reject_private_material(envelope["key_id"], "key_id")
-    _reject_private_material(envelope["signature"], "signature")
+    _reject_private_material(
+        envelope["signature"], "signature", allow_ed25519_signature=True
+    )
     if not envelope["fingerprint"].startswith("sha256:"):
         raise RootSignError("fingerprint must be sha256:<hex>")
     return envelope

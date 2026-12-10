@@ -1,8 +1,10 @@
 # GitHub base-ref trusted workflow templates
 
-Status: **template**. This directory is not an active workflow and nothing here
-runs on its own. GitHub Actions only executes files under `.github/workflows/`;
-these files do nothing until a maintainer copies and wires them deliberately.
+Status: **template + one active copy**. The source stays here; the deliberate
+active copy is `.github/workflows/base-ref.yml`. The PPTForge caller remains a
+template until a merged harness commit is audited and pinned. GitHub Actions only
+executes files under `.github/workflows/`; files in this directory still do
+nothing on their own.
 
 ## What base-ref means
 
@@ -142,5 +144,7 @@ Activating a trusted workflow is a separate reviewed change:
 - copy the caller into PPTForge and replace the placeholder SHA;
 - decide whether the status is advisory or required in the ruleset.
 
-Until all of those steps happen, this directory is a template only. No branch
-protection, check run, or merge behavior changes.
+Until all of those steps happen, the PPTForge caller remains a template and no
+protection, check run, or merge behavior changes. The harness active copy
+exists, but it is not usable by a consumer until a merged commit is audited and
+pinned.

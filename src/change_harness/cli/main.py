@@ -1937,6 +1937,14 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
     )
     status_parser.add_argument("--json", action="store_true")
     status_parser.add_argument(
+        "--check",
+        action="store_true",
+        help=(
+            "exit 0 only when all required seats are live-ready "
+            "(root-signed registry plus passed live canaries)"
+        ),
+    )
+    status_parser.add_argument(
         "--write-registry",
         action="store_true",
         help=(
@@ -1949,6 +1957,45 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
         action="store_true",
         help="with --write-registry, replace a differing unsigned candidate",
     )
+
+    test_parser = commands.add_parser(
+        "test",
+        help=(
+            "run one reviewer command against a deterministic fixture and "
+            "verify findings, binding, and DSSE signature (test-only, not evidence)"
+        ),
+    )
+    test_parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="repository root holding the roster and public keys (default: the cwd)",
+    )
+    test_parser.add_argument(
+        "--seat",
+        required=True,
+        choices=("primary_reviewer", "adversarial_reviewer", "contracts_reviewer"),
+    )
+    test_parser.add_argument(
+        "--command",
+        required=True,
+        help=(
+            "reviewer-owned shell command; it receives CH_REVIEW_* and must "
+            "write reviewer-output/findings.json and reviewer-output/attestation.json"
+        ),
+    )
+    test_parser.add_argument(
+        "--timeout",
+        type=float,
+        default=180.0,
+        help="maximum reviewer command runtime in seconds (default: 180)",
+    )
+    test_parser.add_argument(
+        "--cosign",
+        default="cosign",
+        help="cosign executable used to verify the reviewer attestation",
+    )
+    test_parser.add_argument("--json", action="store_true")
 
 
 def _run_reviewer(args: argparse.Namespace) -> int:
@@ -1988,6 +2035,7 @@ def _run_reviewer(args: argparse.Namespace) -> int:
                 keys_dir=args.keys_dir,
                 write_registry=args.write_registry,
                 force=args.force,
+                check_only=args.check,
             )
         except reviewer_onboarding.ReviewerOnboardingError as exc:
             print(
@@ -2000,6 +2048,29 @@ def _run_reviewer(args: argparse.Namespace) -> int:
         else:
             print(reviewer_onboarding.render_status(document))
         return int(document["exit_code"])
+
+    if args.reviewer_command == "test":
+        from ..review import reviewer_testing
+
+        try:
+            document = reviewer_testing.run_fixture_test(
+                args.root,
+                seat=args.seat,
+                command=args.command,
+                timeout=args.timeout,
+                cosign=args.cosign,
+            )
+        except (
+            reviewer_testing.ReviewerTestError,
+            reviewer_onboarding.ReviewerOnboardingError,
+        ) as exc:
+            print(
+                json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True),
+                file=sys.stderr,
+            )
+            return exc.exit_code
+        print(json.dumps(document, indent=2, sort_keys=True))
+        return 0 if document.get("ok") else 1
 
     print(f"unknown reviewer command: {args.reviewer_command}", file=sys.stderr)
     return 2
@@ -2337,6 +2408,45 @@ def _add_root_parsers(sub: argparse._SubParsersAction) -> None:
         help="write the signature JSON here (atomically); stdout always gets it too",
     )
     root_sign_doc.add_argument(
+        "--force",
+        action="store_true",
+        help="replace an existing --out file",
+    )
+    root_sign_bundle = root_sub.add_parser(
+        "sign-bundle",
+        help=(
+            "write a root-signature/v0.1 sidecar bundle with a locally stored "
+            "root key (interactive only; no cosign required)"
+        ),
+    )
+    _add_root_store_arguments(root_sign_bundle)
+    root_sign_bundle.add_argument("--document", required=True, type=Path)
+    root_sign_bundle.add_argument(
+        "--out",
+        type=Path,
+        help="bundle path (default: <document>.bundle)",
+    )
+    root_sign_bundle.add_argument(
+        "--force",
+        action="store_true",
+        help="replace an existing bundle",
+    )
+    root_sign_registry = root_sub.add_parser(
+        "sign-registry",
+        help=(
+            "attach an inline root signature to a seat-registry candidate with "
+            "a locally stored root key (interactive only; no cosign required)"
+        ),
+    )
+    _add_root_store_arguments(root_sign_registry)
+    root_sign_registry.add_argument("--registry", required=True, type=Path)
+    root_sign_registry.add_argument(
+        "--out",
+        required=True,
+        type=Path,
+        help="signed registry output (must differ from --registry)",
+    )
+    root_sign_registry.add_argument(
         "--force",
         action="store_true",
         help="replace an existing --out file",
@@ -2871,6 +2981,119 @@ def _run_root_sign_doc(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_root_sign_bundle(args: argparse.Namespace) -> int:
+    from ..root import root_custody
+    from ..root import root_sign
+
+    try:
+        if args.out is not None and args.out.resolve() == args.document.resolve():
+            print(
+                "error: --out must not replace the document",
+                file=sys.stderr,
+            )
+            return 2
+        if not root_sign.operator_confirmed(
+            "Sign this document with the locally stored root key? [y/N] ",
+            out=sys.stderr,
+        ):
+            print("refused: no confirmation given", file=sys.stderr)
+            return root_sign.EXIT_CODES[root_sign.VERDICT_UNAVAILABLE]
+        store, kind = _root_store(args)
+        key = store.load()
+        result = root_sign.sign_document(
+            args.document,
+            key_id=key.key_id,
+            signer=lambda payload: root_custody.sign_payload(key, payload),
+            out=args.out,
+            confirm=None,
+            force=args.force,
+        )
+    except root_sign.RootSignRefused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return root_sign.EXIT_CODES[root_sign.VERDICT_UNAVAILABLE]
+    except (root_custody.CustodyError, root_sign.RootSignError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "store": kind,
+                "public_key": key.public_key_b64,
+                **result,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+def _run_root_sign_registry(args: argparse.Namespace) -> int:
+    from ..custody import registry as registry_mod
+    from ..root import root_custody
+    from ..root import root_sign
+
+    try:
+        try:
+            document = json.loads(
+                args.registry.read_text(encoding="utf-8-sig")
+            )
+        except (OSError, ValueError) as exc:
+            print(f"error: cannot read registry: {exc}", file=sys.stderr)
+            return 2
+        if not isinstance(document, dict):
+            print("error: registry must be a JSON object", file=sys.stderr)
+            return 2
+        if not root_sign.operator_confirmed(
+            "Sign this seat registry with the locally stored root key? [y/N] ",
+            out=sys.stderr,
+        ):
+            print("refused: no confirmation given", file=sys.stderr)
+            return root_sign.EXIT_CODES[root_sign.VERDICT_UNAVAILABLE]
+        store, kind = _root_store(args)
+        key = store.load()
+        signed = registry_mod.sign_registry(
+            document,
+            key_id=key.key_id,
+            signer=lambda payload: root_custody.sign_payload(key, payload),
+        )
+        _write_atomic_json(
+            args.out,
+            signed,
+            force=args.force,
+            document=args.registry,
+        )
+    except root_sign.RootSignRefused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return root_sign.EXIT_CODES[root_sign.VERDICT_UNAVAILABLE]
+    except (
+        root_custody.CustodyError,
+        root_sign.RootSignError,
+        registry_mod.SeatRegistryError,
+        OSError,
+    ) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "store": kind,
+                "public_key": key.public_key_b64,
+                "key_id": key.key_id,
+                "registry": str(args.registry),
+                "out": str(args.out),
+                "digest": registry_mod.registry_digest(signed),
+                "signature_key_id": key.key_id,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
 def _run_root_verify_doc(args: argparse.Namespace) -> int:
     from ..root import root_custody
     from ..root import root_sign
@@ -2945,6 +3168,12 @@ def _run_root(args: argparse.Namespace) -> int:
 
     if args.root_command == "sign-doc":
         return _run_root_sign_doc(args)
+
+    if args.root_command == "sign-bundle":
+        return _run_root_sign_bundle(args)
+
+    if args.root_command == "sign-registry":
+        return _run_root_sign_registry(args)
 
     if args.root_command == "verify-doc":
         return _run_root_verify_doc(args)

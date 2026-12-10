@@ -37,6 +37,8 @@ REGISTRY_RELATIVE = Path("root") / "seat-registry.json"
 DEFAULT_KEYS_DIR = Path("root") / "reviewer-pubkeys"
 ADD_SCHEMA = "change-harness/reviewer-add/v0.1"
 STATUS_SCHEMA = "change-harness/reviewer-status/v0.1"
+STATE_SCHEMA = "change-harness/reviewer-state/v0.1"
+STATE_RELATIVE = Path(".change-harness") / "state" / "reviewer-tests.json"
 
 MAX_KEY_BYTES = 64 * 1024
 MIN_DER_BYTES = 32
@@ -500,12 +502,152 @@ def _row(
     return record
 
 
+def _load_state(base: Path, warnings: list[str]) -> dict[str, dict[str, dict[str, str]]]:
+    path = base / STATE_RELATIVE
+    empty: dict[str, dict[str, dict[str, str]]] = {"fixture": {}, "canary": {}}
+    if not path.exists():
+        return empty
+    if path.is_symlink() or not path.is_file():
+        warnings.append(f"reviewer test state is not a regular file; ignored: {path}")
+        return empty
+    try:
+        document = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        warnings.append(f"reviewer test state could not be read; ignored: {exc}")
+        return empty
+    if not isinstance(document, dict) or document.get("schema") != STATE_SCHEMA:
+        warnings.append("reviewer test state has an unknown schema; ignored")
+        return empty
+    result = empty
+    for section in ("fixture", "canary"):
+        raw_section = document.get(section, {})
+        if not isinstance(raw_section, dict):
+            warnings.append(f"reviewer test state section {section!r} ignored")
+            continue
+        for seat, raw in raw_section.items():
+            if seat not in SEATS or not isinstance(raw, dict):
+                continue
+            status = raw.get("status")
+            identifier = raw.get("key_id")
+            if status not in {"passed", "failed"} or not isinstance(identifier, str):
+                continue
+            record = {
+                "status": status,
+                "key_id": identifier,
+            }
+            tested_at = raw.get("tested_at")
+            if isinstance(tested_at, str) and tested_at:
+                record["tested_at"] = tested_at
+            result[section][seat] = record
+    return result
+
+
+def _state_status(
+    state: Mapping[str, Mapping[str, Mapping[str, str]]],
+    section: str,
+    row: Mapping[str, Any],
+) -> tuple[str | None, bool]:
+    record = state.get(section, {}).get(str(row.get("seat")))
+    if not isinstance(record, Mapping):
+        return None, False
+    if record.get("key_id") != row.get("key_id"):
+        return None, True
+    status = record.get("status")
+    if status in {"passed", "failed"}:
+        return status, False
+    return None, True
+
+
+def _next_action(seat: str, state: str, row: Mapping[str, Any]) -> str:
+    if state == "identity_pending":
+        return f"ch reviewer add --seat {seat} ..."
+    if state == "test_pending":
+        return f"ch reviewer test --seat {seat}"
+    if state == "test_failed":
+        return f"fix the reviewer wiring and rerun ch reviewer test --seat {seat}"
+    if state == "registry_pending":
+        return "ch reviewer status --write-registry, then root-sign the candidate"
+    if state == "canary_pending":
+        return f"ch reviewer test --live --seat {seat}"
+    if state == "canary_failed":
+        return f"fix the live reviewer and rerun ch reviewer test --live --seat {seat}"
+    if state == "blocked":
+        errors = row.get("errors") or []
+        return str(errors[0]) if errors else "resolve the reviewer identity or independence error"
+    return "none"
+
+
+def _apply_states(
+    rows: list[dict[str, Any]],
+    *,
+    registry_signed: bool,
+    state: Mapping[str, Mapping[str, Mapping[str, str]]],
+    errors: Sequence[str],
+    warnings: list[str],
+) -> str:
+    for row in rows:
+        seat = str(row["seat"])
+        if not row.get("present"):
+            row["state"] = "identity_pending"
+        elif not row.get("valid") or row.get("errors"):
+            row["state"] = "blocked"
+        else:
+            fixture_status, stale_fixture = _state_status(state, "fixture", row)
+            if stale_fixture:
+                warnings.append(
+                    f"fixture test for {seat} was ignored because the key changed"
+                )
+            if fixture_status is None:
+                row["state"] = "test_pending"
+            elif fixture_status == "failed":
+                row["state"] = "test_failed"
+            elif not registry_signed:
+                row["state"] = "registry_pending"
+            else:
+                canary_status, stale_canary = _state_status(state, "canary", row)
+                if stale_canary:
+                    warnings.append(
+                        f"live canary for {seat} was ignored because the key changed"
+                    )
+                if canary_status is None:
+                    row["state"] = "canary_pending"
+                elif canary_status == "failed":
+                    row["state"] = "canary_failed"
+                else:
+                    row["state"] = "ready"
+        row["next_action"] = _next_action(seat, str(row["state"]), row)
+
+    states = [str(row["state"]) for row in rows]
+    if any(item in {"blocked", "test_failed", "canary_failed"} for item in states):
+        return "blocked"
+    if any(item == "identity_pending" for item in states):
+        return "identity_pending"
+    if any(item == "test_pending" for item in states):
+        return "test_pending"
+    if states and all(item == "ready" for item in states):
+        return "ready"
+    if (
+        states
+        and all(item == "registry_pending" for item in states)
+        and all(row.get("valid") for row in rows)
+    ):
+        return "ready_for_root"
+    if (
+        registry_signed
+        and states
+        and all(item in {"canary_pending", "ready"} for item in states)
+    ):
+        return "canary_pending"
+    return "not_ready"
+
+
 def reviewer_status(
     root: Path | str | None = None,
     *,
     keys_dir: Path | str | None = None,
     write_registry: bool = False,
     force: bool = False,
+    check_only: bool = False,
 ) -> dict[str, Any]:
     """Return the three-seat status document without reading private keys."""
 
@@ -513,6 +655,7 @@ def reviewer_status(
     roster_path = base / ROSTER_RELATIVE
     keys_path = _keys_dir(base, keys_dir)
     registry_path = base / REGISTRY_RELATIVE
+    state_path = base / STATE_RELATIVE
 
     errors: list[str] = []
     warnings: list[str] = []
@@ -624,7 +767,17 @@ def reviewer_status(
         )
 
     script = _registry_script()
-    ready = valid and not orphan_keys and script is not None
+    registry_signed = _registry_signed(registry_path)
+    local_state = _load_state(base, warnings)
+    overall_state = _apply_states(
+        rows,
+        registry_signed=registry_signed,
+        state=local_state,
+        errors=errors,
+        warnings=warnings,
+    )
+    ready = overall_state == "ready"
+    candidate_ready = valid and not orphan_keys and script is not None
     reasons: list[str] = []
     if not valid:
         reasons.append("three complete, valid reviewer seats are required")
@@ -656,19 +809,42 @@ def reviewer_status(
         "warnings": warnings,
         "errors": errors,
         "registry_candidate": {
-            "ready": ready,
+            "ready": candidate_ready,
             "path": _display(registry_path, base),
             "present": registry_path.exists(),
-            "signed": _registry_signed(registry_path),
+            "signed": registry_signed,
             "script": _display(script, base) if script is not None else None,
             "written": False,
             "reason": "; ".join(reasons) if reasons else "ready",
         },
-        "exit_code": 0 if valid else 1,
+        "state_path": _display(state_path, base),
+        "overall_state": overall_state,
+        "ready": ready,
+        "check": {
+            "requested": check_only,
+            "passed": ready if check_only else None,
+        },
+        "exit_code": 0 if (valid and (ready or not check_only)) else 1,
     }
 
     if write_registry:
         _write_candidate(document, base, roster_path, keys_path, registry_path, force=force)
+        if registry_path.is_file():
+            registry_signed = _registry_signed(registry_path)
+            overall_state = _apply_states(
+                rows,
+                registry_signed=registry_signed,
+                state=local_state,
+                errors=errors,
+                warnings=warnings,
+            )
+            document["overall_state"] = overall_state
+            document["ready"] = overall_state == "ready"
+            document["registry_candidate"]["signed"] = registry_signed
+            if document["exit_code"] != 2:
+                document["exit_code"] = (
+                    0 if (valid and (document["ready"] or not check_only)) else 1
+                )
 
     return document
 
@@ -916,16 +1092,24 @@ def add_reviewer(
 def render_status(document: Mapping[str, Any]) -> str:
     lines = [
         f"reviewer seats: {'complete' if document.get('valid') else 'incomplete'}",
+        f"overall: {document.get('overall_state', 'unknown')}",
         f"roster: {document.get('roster')}",
     ]
     for row in document.get("seats", []):
         if row.get("present"):
             lines.append(
                 f"  {row['seat']}: {row['agent']} ({row['principal']}) "
-                f"key_id={row.get('key_id') or 'missing'}"
+                f"key_id={row.get('key_id') or 'missing'} "
+                f"state={row.get('state', 'unknown')}"
             )
+            action = row.get("next_action")
+            if action and action != "none":
+                lines.append(f"    next: {action}")
         else:
-            lines.append(f"  {row['seat']}: missing")
+            lines.append(
+                f"  {row['seat']}: missing "
+                f"state={row.get('state', 'unknown')}"
+            )
     for warning in document.get("warnings", []):
         lines.append(f"warning: {warning}")
     for error in document.get("errors", []):
