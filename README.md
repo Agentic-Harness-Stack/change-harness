@@ -30,6 +30,10 @@ CLI, for self-hosted and managed deployments.
 
 </div>
 
+<div align="center">
+  <img src="docs/assets/agentic-harness-stack-hero.jpg" alt="An agent at work inside a locked, policy-controlled enclosure" width="720" />
+</div>
+
 ## The bottleneck moved
 
 **The bottleneck is no longer code generation. It is trust.**

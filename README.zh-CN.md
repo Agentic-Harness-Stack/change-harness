@@ -29,6 +29,10 @@ Change Harness 是面向平台、DevEx 和安全团队的控制平面，服务�
 
 </div>
 
+<div align="center">
+  <img src="docs/assets/agentic-harness-stack-hero.jpg" alt="智能体在带锁、受策略约束的封闭空间内工作" width="720" />
+</div>
+
 ## 瓶颈已经转移
 
 **瓶颈已经不是写代码，而是信任。**
