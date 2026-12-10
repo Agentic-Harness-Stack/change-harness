@@ -13,11 +13,13 @@
 
 **English** · [**简体中文**](README.zh-CN.md)
 
+<p><strong>Pre-release · target state.</strong> This page describes the target state; the <a href="#day-one-launch-scope">day one launch scope</a> records what the first release actually ships.</p>
+
 [Why](#why-it-is-needed) · [How it works](#how-it-works) · [Quickstart](#quickstart) · [Capabilities](#capabilities) · [How it fits](#how-it-fits-with-other-tools) · [Trust model](#trust-model) · [Docs](#documentation)
 
 </div>
 
-Concretely, Change Harness is an **authorization and evidence layer for code changes**. As agents take on a growing share of software development, it answers one question at the point of merge: is this exact code tree authorized, who authorized it, on what evidence, and can that be verified again later?
+Concretely, Change Harness is an **authorization and evidence layer for code changes**, built for platform, devex, and security teams. As agents take on a growing share of software development, it answers one question at the merge gate: is this exact code tree authorized, who authorized it, on what evidence, and can that be verified again later?
 
 A change lands not because of who the agent is or what status check it reports, but because of evidence collected independently of the change, a single-use authorization bound to the exact code, and human-held top-level authority. Every decision is signed and recorded.
 
@@ -102,6 +104,10 @@ Onboarding scaffolds the root authority and runs the readiness check. Creating t
 | Humans keep final control | Offline root, highest-risk paths, revocation, freeze, and budget stay with the deployment owner. |
 | No vendor lock-in | Composes with existing CI, rules, and signing tools; one admission model across GitHub, GitLab, and Gerrit. |
 
+### Day one launch scope
+
+The launch scope is deliberately narrow. On day one, Change Harness ships as a CLI-first change control plane for a single repository, with GitHub as the managed code host and the hosted GitLab and Gerrit adapters following. Self-managed and air-gapped deployments use the same binaries against an internal mirror; nothing in the admission path requires a hosted service.
+
 ### Not another CI
 
 Change Harness is not an agent framework, not a test runner, and not a replacement for your code host. It sits between these tools and handles exactly two things — authorization and evidence: tests still run in your existing CI, and admission rules still live in your platform, while Change Harness proves what was verified on the tree that will land and who authorized it.
@@ -120,7 +126,7 @@ Rulesets, merge queues, merge trains, submit requirements, provenance, and polic
 
 Unlike heavyweight agent-safety platforms bound to specific trusted hardware, Change Harness depends on no dedicated CPU, DPU, or trusted hardware. It ships CLI-first and vendor-neutral, runs on any code host, and composes with hardware trust-root approaches.
 
-The comparison reflects native default capabilities as of December 2026; configuration and add-ons can change the outcome. It is not recommended when you do not use agents to author changes and have no audit requirement, when you cannot control the platform's administration layer, or when you only need candidate-tree testing that a native merge queue already covers.
+The comparison reflects each host's native/default capability as of December 2026; configuration and add-ons can change the outcome. It is not recommended when you do not use agents to author changes and have no audit requirement, when you cannot control the platform's administration layer, or when you only need candidate-tree testing that a native merge queue already covers.
 
 ## Trust model
 
@@ -145,7 +151,7 @@ The comparison reflects native default capabilities as of December 2026; configu
 | R3 | Security, auth, release, infrastructure | Two independent reviewers plus a root-signed standing grant |
 | C0 | Root, spec, workflows, version-pinned inputs | Root approval; never auto-merges |
 
-Risk levels are computed by the gate from the real diff and policy; a change cannot choose its own. C0 is the highest controlled set rather than an ordinary risk level, and it follows the same admission path.
+Risk covers R0–R3 and then the controlled C0 set. Risk levels are computed by the gate from the real diff and policy; a change cannot choose its own. C0 is the highest controlled set rather than an ordinary risk level, and it follows the same admission path.
 
 **Threat boundary:** Change Harness is designed to stop agent self-approval, self-generated evidence, check-name forgery, drift between the approved head and the landing tree, and permit replay. It does not defend against a malicious code-host administrator, a compromised root key, or a compromised privileged runner; these are explicitly drawn trust boundaries, not silent assumptions. See [RFC 0001](docs/rfc/0001-change-harness.md), [C0 and root](docs/design/authority/c0-and-root.md), and [permit and ledger semantics](docs/operations/gate/permit-and-ledger.md).
 

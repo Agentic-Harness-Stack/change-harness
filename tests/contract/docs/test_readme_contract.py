@@ -13,29 +13,35 @@ REPO = repo_root()
 README = REPO / "README.md"
 README_ZH = REPO / "README.zh-CN.md"
 
+# The section names follow the positioning rewrite (#761): ``What you get``
+# became ``Capabilities``, ``Compare`` became ``How it fits with other tools``,
+# ``Community`` became ``Community and contributing``, and the standalone
+# ``Status`` section folded into the above-the-fold ``Pre-release · target
+# state`` marker plus the ``program-status`` badge. The information those
+# sections used to carry is still asserted by
+# ``test_target_state_marker_above_fold`` and ``test_day_one_scope_is_explicit``;
+# only the heading wording moved.
 EN_SECTIONS = [
-    "Why",
+    "Why it is needed",
     "How it works",
     "Quickstart",
-    "What you get",
-    "Compare",
+    "Capabilities",
+    "How it fits with other tools",
     "Trust model",
-    "Status",
     "Documentation",
-    "Community",
+    "Community and contributing",
     "License",
 ]
 
 ZH_SECTIONS = [
-    "为什么",
+    "为什么需要",
     "如何工作",
     "快速开始",
-    "你得到什么",
-    "对比",
+    "核心能力",
+    "与其他方案的关系",
     "信任模型",
-    "现状",
     "文档",
-    "社区",
+    "社区与贡献",
     "许可",
 ]
 
