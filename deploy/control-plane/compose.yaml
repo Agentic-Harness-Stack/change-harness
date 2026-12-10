@@ -33,3 +33,38 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  signer:
+    profiles: [signer]
+    build:
+      context: ../..
+      dockerfile: deploy/signer/Dockerfile
+    image: change-harness-signer:local
+    env_file:
+      - path: ../signer/.env.signer
+        required: false
+    environment:
+      CHANGE_HARNESS_SIGNER_HOST: 0.0.0.0
+      CHANGE_HARNESS_SIGNER_PORT: "8770"
+    volumes:
+      - ../signer/secrets/app-key.pem:/run/secrets/github-app-key.pem:ro
+    user: "10002:10002"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/healthz', timeout=2)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

@@ -92,8 +92,10 @@ per-process request/5xx/readiness counters. The API surface is documented in
 
 GitHub publication requires `CHANGE_HARNESS_SIGNER_URL` and
 `CHANGE_HARNESS_SIGNER_TOKEN`; the App private key stays in the separate
-`services/signer` process and is never mounted into this image. See
-[services/signer/README.md](../../services/signer/README.md).
+signer process and is never mounted into this image. See
+[deploy/signer](../signer/README.md) for the image, compose profile, and
+systemd unit, or [services/signer/README.md](../../services/signer/README.md)
+for the package contract.
 
 ## Compose, TLS, and the Remote UI
 

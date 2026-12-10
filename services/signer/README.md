@@ -37,5 +37,8 @@ change-harness-signer --check
 change-harness-signer
 ```
 
+For the container, compose profile, and hardened systemd unit, see
+[deploy/signer](../../deploy/signer/README.md).
+
 Tests use generated keys and fake transports; no test opens a socket or uses a
 committed private key.
