@@ -1005,6 +1005,51 @@ td code {
   transform: translateY(0);
 }
 
+.reviewer-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.reviewer-seat {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.reviewer-seat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reviewer-seat p {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+}
+
+.reviewer-seat .command {
+  margin-top: 10px;
+}
+
+.reviewer-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+@media (max-width: 880px) {
+  .reviewer-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .muted {
   color: var(--muted);
 }

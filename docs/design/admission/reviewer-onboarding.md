@@ -3,10 +3,10 @@
 Status: target design with first slices implemented (2026-12-10). The current
 implementation provides the reviewer primitives, plan-based
 `ch reviewer setup --plan`, `ch reviewer status --check`, the local reviewer
-state file, and a command-adapter `ch reviewer test` that checks fixture
-findings, binding, and a DSSE signature. The interactive setup, HTTP/human/import
-adapters, UI seat cards, root handoff automation, and live canary are still
-target.
+state file, a command-adapter `ch reviewer test` that checks fixture findings,
+binding, and a DSSE signature, and setup-page reviewer cards backed by the same
+status. The interactive setup, HTTP/human/import adapters, root handoff
+automation, and live canary are still target.
 
 Scope: make it easy for an adopter to bring an existing reviewer (an agent, a
 hosted API, a human, or an already signing producer) into the three-seat
@@ -123,7 +123,7 @@ workspace.
 | Root signature | manual offline ceremony | unchanged; no tool signing |
 | Runner template | GitHub/GitLab templates | generated from an adapter recipe with minimal placeholders |
 | Reviewer execution | user-supplied command | four adapter contracts: HTTP, command, human, import |
-| Seat plan | plan-based `ch reviewer setup --plan` validates and emits handoff | interactive/UI setup |
+| Seat plan | plan-based `ch reviewer setup --plan` validates and emits handoff; setup UI shows three reviewer cards | interactive setup flow |
 | Fixture test | command-adapter `ch reviewer test` writes local state and verifies findings/binding/signature | HTTP/human/import adapters and richer diagnostics |
 | Live canary | manual pilot | `ch reviewer test --live` after registry signing |
 | UI | no reviewer setup flow | three seat cards with status and copyable commands |
@@ -580,7 +580,8 @@ A deployment is reviewer-onboarding-ready only when:
 3. **Fixture test** — command adapter implemented; HTTP/human/import adapters
    and richer diagnostics remain target. The test is test-only and writes no
    admission evidence.
-4. **UI seat cards** — copy commands, recheck, statuses, no secret fields.
+4. **UI seat cards** — implemented: three read-only cards in setup with state,
+   next command, and no secret fields; richer recheck/actions remain target.
 5. **Root handoff** — candidate digest, exact `ch root sign-registry` command,
    signed-registry detection.
 6. **Live canary** — after root signing, one canary per seat; readiness only on
