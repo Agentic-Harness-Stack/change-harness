@@ -40,6 +40,11 @@ discover, and that discover demonstrably yields the phase's tests.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import re
 import shlex
@@ -48,7 +53,7 @@ from pathlib import Path
 
 from change_harness import verification as V
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SHIPPED_PROFILE = REPO_ROOT / "profiles" / "change-harness.json"
 MAKEFILE = REPO_ROOT / "Makefile"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
@@ -267,7 +272,8 @@ def _module_matches(test_type: type, module: str, wanted: Path) -> bool:
     true supply, so the file is the tie-breaker.
     """
     source = getattr(test_type, "__module__", "") or ""
-    if source in {module, module.rsplit(".", 1)[-1]}:
+    unprefixed = module[6:] if module.startswith("tests.") else module
+    if source in {module, unprefixed, module.rsplit(".", 1)[-1]}:
         return True
     target = Path(getattr(test_type, "__file__", "") or "")
     if not target.name:
@@ -318,7 +324,7 @@ class MakefileIsReadable(unittest.TestCase):
     def test_validate_recipe_runs_test_schemas(self) -> None:
         self.assertEqual(
             _module_of_command("make validate"),
-            "tests.test_schemas",
+            "tests.contract.schemas.test_schemas",
             "Makefile target `validate` must still run the schema tests; the "
             "`docs` phase command is `make validate` and this test reads it",
         )

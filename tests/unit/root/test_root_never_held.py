@@ -38,6 +38,11 @@ because G1-G3 *are* statements about history and a stub would test the stub.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root, TESTS_ROOT
+except ImportError:
+    from paths import repo_root, TESTS_ROOT
+
 import json
 import os
 import subprocess
@@ -47,12 +52,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SRC = REPO_ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 if str(Path(__file__).resolve().parent) not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(TESTS_ROOT))
 
 from change_harness.root import root_establishment as re_est  # noqa: E402
 from change_harness.verification import verify as verify_mod  # noqa: E402

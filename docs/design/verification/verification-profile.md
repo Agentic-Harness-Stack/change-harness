@@ -250,10 +250,10 @@ does *not* by itself prove the covering step still covers the phase — see the 
 other still covers the phase: narrowing the `discover` step and then recomputing `gates.lock`
 (which is a legitimate step, not a bypass) would leave `docs` delegated to a step that no longer runs
 `tests.test_schemas`, and nothing would report it. A second, closer drift surface: `docs` and the
-supplying step both run the *same* `tests/test_schemas.py` module, and `tests/` is not in
+supplying step both run the *same* `tests/contract/schemas/test_schemas.py` module, and `tests/` is not in
 `GATE_SCRIPT_FILES` — so an edit to that file moves both paths at once, without touching any digest.
 
-That supply check now exists in `tests/test_externally_satisfied_is_supplied.py`: it parses the profile, resolves the supplying command, parses every `unittest discover` step, and requires each to collect `tests.test_schemas`. A narrowed discover is a negative control. The remaining residual is that `tests/test_schemas.py` itself is not in `GATE_SCRIPT_FILES`.
+That supply check now exists in `tests/contract/ci/test_externally_satisfied_is_supplied.py`: it parses the profile, resolves the supplying command, parses every `unittest discover` step, and requires each to collect `tests.test_schemas`. A narrowed discover is a negative control. The remaining residual is that `tests/contract/schemas/test_schemas.py` itself is not in `GATE_SCRIPT_FILES`.
 
 **How to re-measure (the command is part of the claim).** `discover` ids carry no `tests.` prefix,
 so compare by id, not by `set` of differently-prefixed names:

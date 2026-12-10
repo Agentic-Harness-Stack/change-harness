@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root, TESTS_ROOT
+except ImportError:
+    from paths import repo_root, TESTS_ROOT
+
 import sys
 import unittest
 from datetime import UTC, datetime
@@ -11,7 +16,7 @@ from change_harness.report import build_report, conclusion_for
 # bootstrap lets the shared `helpers` module resolve in BOTH discovery
 # and package-style runs. See #317 for the layering change that would
 # remove it entirely.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(TESTS_ROOT))
 from helpers import make_bundle, make_permit  # noqa: E402
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)

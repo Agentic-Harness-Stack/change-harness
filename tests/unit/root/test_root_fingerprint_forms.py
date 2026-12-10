@@ -16,8 +16,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+try:
+    from tests.paths import TESTS_ROOT, repo_root
+except ImportError:
+    from paths import TESTS_ROOT, repo_root
+
 if str(Path(__file__).resolve().parent) not in sys.path:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(TESTS_ROOT))
 
 from helpers import FP_OLD, Tree, _KEYS, _fingerprint_of  # noqa: E402
 from change_harness.root import root_establishment as re_est  # noqa: E402
