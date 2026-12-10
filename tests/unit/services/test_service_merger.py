@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import importlib
 import json
 import sys
@@ -10,7 +15,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repo_root()
 MERGER_SRC = ROOT / "services" / "merger" / "src"
 if str(MERGER_SRC) not in sys.path:
     sys.path.insert(0, str(MERGER_SRC))
