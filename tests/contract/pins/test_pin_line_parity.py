@@ -14,13 +14,18 @@ pin-line record - the only thing a reviewed entry can be.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import re
 import sys
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SRC = REPO_ROOT / "src"
 SCRIPTS = REPO_ROOT / "scripts"
 for extra in (str(SRC), str(SCRIPTS)):

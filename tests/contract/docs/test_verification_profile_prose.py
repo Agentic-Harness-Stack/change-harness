@@ -31,11 +31,16 @@ Do not delete the test to make the document pass.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import re
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 DOC = REPO_ROOT / "docs" / "design" / "verification" / "verification-profile.md"
 
 
