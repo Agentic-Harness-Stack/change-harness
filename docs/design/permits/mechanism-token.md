@@ -1,7 +1,7 @@
 # `mechanism_token`: when it is required
 
-Four reusable workflows check out the private `change-harness` repository and
-authenticate the read with `secrets.mechanism_token || github.token`:
+The reusable workflows authenticate the upstream checkout in this precedence:
+optional onboarding App token → `secrets.mechanism_token` → `github.token`:
 
 - `.github/workflows/change-harness-pr.yml`
 - `.github/workflows/change-harness-enforce.yml`
@@ -12,8 +12,8 @@ The secret is declared `required: false` because that fallback is real for a
 public upstream: `github.token` can read the workflow repository when it is
 visible to the caller.
 
-**In a consumer whose upstream is private, `github.token` cannot read
-`job.workflow_repository`.** It is scoped to the calling repository and has no
+**When no onboarding App token is configured and the upstream is private,
+`github.token` cannot read `job.workflow_repository`.** It is scoped to the calling repository and has no
 permission there, so the fallback fails at the `.change-harness` checkout and
 the gate cannot start. Passing the secret is then a precondition, not an
 option -- and nothing in the current code detects the difference, because a

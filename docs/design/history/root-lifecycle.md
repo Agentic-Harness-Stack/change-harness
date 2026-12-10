@@ -3,7 +3,7 @@
 > Historical/design snapshot. It predates ADR 0040 and the final-state root model (ADR 0042/0044).
 
 
-Status: 设计提案，待 ADR 化
+Status: historical design. Current code implements compromised epoch advance; ADR 0040 keeps the recovery/establishment path deferred.
 Date: 2026-12-05
 Baseline: `8868809` (2026-12-05 07:46 +0800)
 

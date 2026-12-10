@@ -23,8 +23,9 @@ python -m change_harness.cli runtime \
 
 ## Not yet implemented
 
-- YAML contract loading and `ch init/ch doctor` generation.
+- YAML contract loading and an `ch init` command (`ch bootstrap` is the current
+  consumer scaffold entrypoint; `ch doctor` already exists).
 - Container/image digest binding.
-- Provider adapters for GitLab/Gerrit.
-- Hidden tests and expected test-ID checks.
 - Runtime evidence integration into the signed evidence bundle and permit.
+- The GitLab/Gerrit host adapters, `ch doctor`, and hidden-test expected-ID
+  checks are implemented; they are not remaining gaps.

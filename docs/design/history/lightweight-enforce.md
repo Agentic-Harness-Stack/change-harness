@@ -3,7 +3,7 @@
 > Historical/design snapshot. Not current enforcement; see ADR 0040 and the gate scripts.
 
 
-状态：设计提案（未实现）
+状态：历史设计；后续已在 `change-harness-enforce.yml` / `check_lightweight_trust.py` 落地，但仍受 ADR 0040 约束。
 日期：2026-11-26
 
 ## 结论

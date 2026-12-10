@@ -21,11 +21,11 @@ The scaffold never writes reviewer authority, merge logic, root keys, or secrets
 
 ## Current verify scope
 
-The reusable verify workflow executes non-test profile phases and uploads
-`change-harness-verification`. It fails closed when the selected profile plans
-the `tests` phase: generic trusted-test evidence is still unittest-specific.
-R0/docs bootstrap is usable; R1 still requires the trusted admission-test path
-and root artifacts.
+The reusable verify workflow executes all planned profile phases, including
+`tests` when a JUnit report is declared; it uploads
+`change-harness-verification`. R0/docs bootstrap is usable. R1 still requires the
+trusted admission-test path and root artifacts; the generic trusted-test
+evidence remains unittest-specific.
 
 ## Boundary
 

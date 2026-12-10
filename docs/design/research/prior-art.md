@@ -95,15 +95,16 @@ The detailed review, community snapshot, and acceptance criteria live in
 The machine-readable candidate list is `tools/oss_candidates.json`; refresh the
 landscape with `python3 tools/oss_landscape.py`.
 
-**Precise implementation status at `b90f071`.** The in-toto
+**Historical implementation snapshot (2026-12-10 review; earlier `b90f071`).** The in-toto
 Statement wrapper, DSSE PAE, cosign blob signing, keyless reviewer bundles,
 JUnit/CTRF parsing, `merge_group` exact-tree workflow, OPA shadow + bundle
 build/parity, SBOM/CVE/license audit, Scorecard, and weekly upstream-watch exist.
 OPA is **still not** the authority, SLSA provenance is **not** mapped, online
 Sigstore transparency is **off** (`--insecure-ignore-tlog=true`), and TUF/SPIFFE
-are **design only**. Gate classification (`.github/**`/`scripts/**`/`policies/**` as R2 while
-the design says C0) remains an open must-fix; the admission base now uses the
-PR base `$BASE`, matching trusted_evidence.
+are **design only**. The earlier gate-classification finding is superseded: ADR 0040 defines C0
+as `root/**`, `spec/**`, and `.github/workflows/**`; `scripts/**` and
+`policies/**` are R2. The admission base uses the PR base `$BASE`, matching
+trusted_evidence.
 
 ### Additional adopt/adapt decisions
 

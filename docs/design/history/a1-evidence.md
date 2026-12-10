@@ -1,6 +1,6 @@
 # A1 Evidence Signing
 
-> Historical evidence-model snapshot. Key roles below are annotated; current authority is ADR 0042/0044.
+> Historical evidence-model snapshot. Current v0.1 authority is ADR 0040; ADR 0042/0044 are the final-state target.
 
 
 ## Decision

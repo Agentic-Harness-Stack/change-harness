@@ -37,6 +37,16 @@ CURRENT_PAGES = tuple(
     )
 )
 
+STALE_CLAIMS = (
+    "ch onboarding",
+    "Auto-merge is enabled after a successful verdict",
+    "Ledger is a protected `ledger` branch",
+    "Both are templates until copied",
+    "control plane never creates a green verdict from an injected decision",
+    "18-file skeleton",
+    "single-use in-memory store",
+)
+
 STALE_PATHS = (
     "src/change_harness/ui",
     "tests/test_packaging.py",
@@ -55,6 +65,13 @@ class DesignTruthTests(unittest.TestCase):
             text = page.read_text(encoding="utf-8")
             for stale in STALE_PATHS:
                 with self.subTest(page=str(page.relative_to(REPO)), path=stale):
+                    self.assertNotIn(stale, text)
+
+    def test_current_pages_do_not_repeat_superseded_claims(self) -> None:
+        for page in CURRENT_PAGES:
+            text = page.read_text(encoding="utf-8")
+            for stale in STALE_CLAIMS:
+                with self.subTest(page=str(page.relative_to(REPO)), claim=stale):
                     self.assertNotIn(stale, text)
 
     def test_current_page_test_references_exist(self) -> None:

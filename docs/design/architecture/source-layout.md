@@ -205,9 +205,10 @@ package tree. It is the prerequisite for any candidate move.
   and the service manifest are separate static floors. Do not make a
   dynamically rebuilt manifest the oracle.
 
-Slice 0 has no `evidence/`, `root/`, or other directory moves and no
-`scripts/`/`tools/` split. The service test move is complete only because the
-service job exists and installs both distributions.
+Slice 0 itself made no `evidence/`, `root/`, or other directory moves and no
+`scripts/`/`tools/` split. Later owner-authored/merged PRs landed those moves
+and the service test move; ADR 0039 remains Proposed, so they are experimental.
+The current tree is authoritative; this page authorizes no further moves.
 
 ## 3. Tests
 

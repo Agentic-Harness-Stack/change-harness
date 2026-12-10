@@ -50,12 +50,14 @@ default execution path is host CI, not a duplicate control-plane test run:
 3. The trusted test command runs against head code without secrets.
 4. The trusted workflow publishes evidence; the **gate/trusted publisher**
    verifies a gate-signed permit/evidence for the exact repo/base/head/tree
-   before publishing the verdict. The control plane never creates a green
-   verdict from an injected decision (ADR 0042/0043/0044).
+   before publishing the verdict. The **target** control plane never creates a
+   green verdict from an injected decision; the current experimental
+   `ControlPlaneService` still trusts the injected gate and is not allowed to
+   publish production verdicts (ADR 0042/0043/0044).
 
-The template for this is `templates/hosts/github/base-ref.yml`; the PPTForge caller is
-`templates/hosts/github/pptforge-caller.yml`. Both are templates until copied to an
-active workflow and pinned to an audited SHA.
+`templates/hosts/github/base-ref.yml` has an active harness copy; the PPTForge
+caller remains a template. Copyable templates are not the active workflow until
+copied and pinned to an audited SHA.
 
 ## Remote UI and local root helper
 

@@ -174,7 +174,7 @@
 - **OSS-033 文档收口（2026-12-07）**：新增 `docs/design/verification/transparency-modes.md`，明确 offline/no-inclusion 与 online/Rekor 两种模式；online 仍未启用。
 - **OSS-030 部分应用（2026-12-07）**：`tools/evidence_statement.py` 输出标准 in-toto Statement v1；SLSA predicate 映射和 Sigstore bundle 统一仍未完成。
 - **OSS-043 CTRF 已接入（2026-12-07）**：`tools/ctrf_report.py` 支持 CTRF validate 与 JUnit→CTRF 转换；JUnit 仍是 gate baseline；CTRF 0.3.0 pin/manifest/conformance 已补。
-- **OSS-046 harden-runner deferred（2026-12-08）**：org Actions allowlist 导致 `ci` startup_failure；PR 未接线，pin/manifest 作为准备保留。：review-security 第一步运行 `step-security/harden-runner` v2.24.0，`egress-policy: audit`、`disable-sudo: true`；只记录 egress，不阻塞。pin/manifest/conformance 已补。
+- **OSS-046 harden-runner（2026-12-08）**：review-security 第一步运行 `step-security/harden-runner` v2.24.0，`egress-policy: audit`、`disable-sudo: true`；只记录 egress，不阻塞。此前 org Actions allowlist 导致的 startup_failure 已不再作为当前状态；pin/manifest/conformance 已补。
 - **OSS-044 Scorecard 已接入（2026-12-07）**：`.github/workflows/scorecard.yml` weekly + push main + dispatch；私有仓库 `publish_results: false`，SARIF 只作 artifact，不上传 code scanning；`ossf/scorecard-action` v2.6.0 pin/manifest/conformance 已补。
 - **Promotion gate（2026-12-08）**：新增 `make promotion-check`（readiness/pins/upstream/trust/workflow boundaries/docs/encoding/plan）和只读 CI `promotion-check` job；`tools/check_trust_policy.py` 包装器避免 Makefile 依赖 `PYTHONPATH`。
 - **R1 机制验证（2026-12-08）**：`scripts/ops/r1/r1_e2e.py` 用 ephemeral keys 跑通两席 registry/attestation/quorum 正例，并拒绝 unsigned registry、wrong key、duplicate seat、self-review、stale head、duplicate principal。生产 root-signed registry 仍是 blocker。
@@ -196,4 +196,4 @@
   - `actions/setup-python@v7` → `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`
   - `actions/upload-artifact@v7` → `cf430e030ddbb5b0abf93d22962f4752f3646cd9`
   - 改 `.github/workflows/change-harness-verify.yml` 会改变 `GATE_WORKFLOW_FILES` digest，必须由 root 在同一变更里重签/重算 `root/gates.lock`；agent 不单独改 C0。
-- **未开始**：OSS-002/003（CI）、OSS-010/011（CI）、OSS-020（OPA shadow）、OSS-030/032（evidence/workflow）。
+- **2026-12-10 复核**：`tools/integration_readiness.py --root .` 当前为 12 个 P0 candidate、0 个 P0 inventory gap、无 workflow finding；不要使用本节早期的“未开始”快照。
