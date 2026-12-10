@@ -8,7 +8,7 @@
     "channel": "experimental"
   },
   "authority": "none",
-  "adapter": "src/change_harness/gh_aw.py",
+  "adapter": "src/change_harness/hosts/gh_aw.py",
   "tool": "tools/gh_aw",
   "conformance": "spec/integrations/gh-aw/reviewer",
   "examples": "examples/gh-aw",

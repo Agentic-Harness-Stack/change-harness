@@ -34,8 +34,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
-from .. import consumer_config, protection
+from .. import protection
 from ..custody import registry
+from ..hosts import consumer_config
 from ..root import grants
 from ..verification import hidden_evidence, hidden_tests
 from . import review_policy

@@ -32,7 +32,7 @@ from change_harness.audit import (
 )
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
-VERIFY = "change_harness.audit.verify_documents"
+VERIFY = "change_harness.cli.audit.verify_documents"
 SEVERITY_ORDER = {"error": 0, "warning": 1, "info": 2}
 
 

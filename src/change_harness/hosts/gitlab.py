@@ -2,7 +2,7 @@
 
 The adapter is offline and deterministic.  It verifies ``X-Gitlab-Token``,
 normalizes merge-request webhooks into
-:class:`~change_harness.host_contract.HostEvent`, and builds the
+:class:`~change_harness.hosts.host_contract.HostEvent`, and builds the
 ``change-harness/verdict`` commit-status request.  It never calls GitLab.
 """
 
@@ -14,7 +14,7 @@ import urllib.parse
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from change_harness.host_contract import (
+from .host_contract import (
     CHECK_NAME,
     Decision,
     HostEvent,

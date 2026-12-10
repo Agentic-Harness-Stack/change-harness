@@ -1,7 +1,7 @@
 """Dependency-free reader for the ``reviewers`` section of change-harness.yaml.
 
 The document loader is shared with the rest of the project through
-``change_harness.consumer_config``; this module keeps only the reviewer
+``change_harness.hosts.consumer_config``; this module keeps only the reviewer
 execution semantics (seat, principal, command, claims). It reads only the
 top-level ``reviewers`` block, so unrelated sections of ``change-harness.yaml``
 cannot break reviewer loading.
@@ -32,7 +32,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from .. import consumer_config
+from ..hosts import consumer_config
 
 INDEPENDENCE_DIMENSIONS = ("vendor", "model_family", "framework", "context")
 _CLAIM_ALIASES = {"model": "model_family", "model_version": "model_family"}

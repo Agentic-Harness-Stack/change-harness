@@ -23,9 +23,9 @@ from types import ModuleType
 from typing import Any, cast
 
 from .. import __version__
-from .. import repo_root
+from . import repo_root
 from .. import resources
-from ..audit import AuditError, error_document, explain_decision, observe_repo
+from .audit import AuditError, error_document, explain_decision, observe_repo
 from ..verification.ledger import LocalLedger
 from ..policy import PolicyError
 from ..report import build_report, write_report
@@ -193,7 +193,7 @@ def _bootstrap_argv(args: argparse.Namespace) -> list[str]:
 
 
 def _settings_config_from_file(path: Path):
-    from ..github_settings import (
+    from ..hosts.github_settings import (
         REQUIRED_CHECK,
         ConfigError,
         SettingsConfig,
@@ -240,7 +240,7 @@ def _settings_argv(mode: str, args: argparse.Namespace) -> list[str]:
 
 
 def _consumer_config(root: Path) -> Mapping[str, object]:
-    from ..github_settings import ConfigError, parse_yaml
+    from ..hosts.github_settings import ConfigError, parse_yaml
 
     path = root / "change-harness.yaml"
     try:
@@ -457,8 +457,8 @@ def _resolve_onboard_repo(root: Path, raw: Mapping[str, object]) -> tuple[str, s
 
 def _run_onboard(args: argparse.Namespace) -> int:
     """Run ``ch onboard``; plan by default, write only with ``--apply``."""
-    from .. import onboard as onboard_module
-    from .. import repo_root
+    from . import onboard as onboard_module
+    from . import repo_root
 
     try:
         root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
@@ -758,8 +758,8 @@ def _run_protection(args: argparse.Namespace) -> int:
 
 
 def _run_adopt(args: argparse.Namespace) -> int:
-    from .. import adoption
-    from .. import consumer_config
+    from . import adoption
+    from ..hosts import consumer_config
 
     if args.adopt_command != "plan":
         print("ch adopt: error: unsupported command", file=sys.stderr)
@@ -984,7 +984,7 @@ def _run_r3_evidence(args: argparse.Namespace) -> int:
 
 
 def _run_r3(args: argparse.Namespace) -> int:
-    from .. import consumer_config
+    from ..hosts import consumer_config
     from ..review import r3
 
     if args.r3_command == "provision":
@@ -1065,7 +1065,7 @@ def _onboard_human(document: Mapping[str, object]) -> str:
 
 
 def _run_settings(mode: str, args: argparse.Namespace) -> int:
-    from ..github_settings import GitHubSettingsError, main as settings_main
+    from ..hosts.github_settings import GitHubSettingsError, main as settings_main
 
     try:
         config = _settings_config_from_file(args.config)
@@ -3017,7 +3017,7 @@ def _run_root_policy(args: argparse.Namespace) -> int:
     """
 
     from ..custody import root_policy as policy_module
-    from .. import repo_root
+    from . import repo_root
 
     try:
         # The root `ch root policy` scans is resolved, not assumed: `--root .`
@@ -3527,7 +3527,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_r3(args)
 
     if args.command == "consumer-apply":
-        from ..github_settings import main as settings_main
+        from ..hosts.github_settings import main as settings_main
 
         settings_argv = [args.mode]
         if args.config is not None:

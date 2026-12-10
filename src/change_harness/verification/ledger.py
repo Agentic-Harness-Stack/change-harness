@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ..canonical import canonical_bytes, digest
+from ..evidence.canonical import canonical_bytes, digest
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import unittest
 from pathlib import Path
 
@@ -38,6 +39,23 @@ def _dependencies(path: Path) -> set[str]:
                     if dep in MODULES:
                         deps.add(dep)
     return deps
+
+
+def _canonical_imports(path: Path) -> set[str]:
+    """Relative ``change_harness`` import targets, package-qualified."""
+
+    targets: set[str] = set()
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            base = path.parent
+            for _ in range(max(0, node.level - 1)):
+                base = base.parent
+            relative = base.relative_to(SRC)
+            prefix = ".".join(relative.parts)
+            target = node.module or ""
+            targets.add(f"{prefix}.{target}".strip("."))
+    return targets
 
 
 def _graph() -> dict[str, set[str]]:
@@ -94,7 +112,9 @@ class ImportGraphTests(unittest.TestCase):
         for path in paths:
             deps = _dependencies(path)
             self.assertNotIn("verify", deps, str(path))
-            self.assertIn("canonical", deps, str(path))
+            self.assertIn("evidence.canonical", _canonical_imports(path), str(path))
+        canonical = importlib.import_module("change_harness.evidence.canonical")
+        self.assertEqual(Path(canonical.__file__).resolve(), SRC / "evidence" / "canonical.py")
 
 
 if __name__ == "__main__":

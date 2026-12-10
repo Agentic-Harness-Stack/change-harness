@@ -2,7 +2,7 @@
 
 The adapter is offline and deterministic.  It verifies the raw-body HMAC before
 parsing, normalizes ``pull_request`` and ``merge_group`` webhooks into
-:class:`~change_harness.host_contract.HostEvent`, and builds the
+:class:`~change_harness.hosts.host_contract.HostEvent`, and builds the
 ``change-harness/verdict`` check-run request.  It never calls GitHub.
 """
 
@@ -13,7 +13,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from change_harness.host_contract import (
+from .host_contract import (
     CHECK_NAME,
     Decision,
     HostEvent,

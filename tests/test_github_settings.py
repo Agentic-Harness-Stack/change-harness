@@ -675,7 +675,7 @@ class CliWiringTests(SettingsTestBase):
         out = io.StringIO()
         with mock.patch.dict(os.environ, {"GITHUB_TOKEN": TOKEN}, clear=False):
             with mock.patch(
-                "change_harness.github_settings.UrllibHttpTransport",
+                "change_harness.hosts.github_settings.UrllibHttpTransport",
                 return_value=fake,
             ):
                 with contextlib.redirect_stdout(out):

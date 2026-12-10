@@ -88,7 +88,7 @@ class NoRuntimeAssertsTests(unittest.TestCase):
 
     def test_require_text_fails_closed_under_O(self) -> None:
         completed = run_python(
-            "from change_harness import consumer_config as c\n"
+            "from change_harness.hosts import consumer_config as c\n"
             "try:\n"
             "    c._require_text(None, 'probe')\n"
             "except c.ConsumerConfigError as exc:\n"
@@ -102,7 +102,7 @@ class NoRuntimeAssertsTests(unittest.TestCase):
 
     def test_require_text_returns_the_value_under_O(self) -> None:
         completed = run_python(
-            "from change_harness import consumer_config as c\n"
+            "from change_harness.hosts import consumer_config as c\n"
             "print('VALUE:' + c._require_text('  ok  ', 'probe'))\n"
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
@@ -112,7 +112,7 @@ class NoRuntimeAssertsTests(unittest.TestCase):
         # Simulate the invariant breaking: _text() unexpectedly yields None.
         completed = run_python(
             "from unittest import mock\n"
-            "from change_harness import consumer_config as c\n"
+            "from change_harness.hosts import consumer_config as c\n"
             "with mock.patch.object(c, '_text', return_value=None):\n"
             "    try:\n"
             "        c._enum(123, 'mode', ['a'], 'a')\n"
@@ -147,8 +147,12 @@ class NoRuntimeAssertsTests(unittest.TestCase):
         # Structural ratchet for the four guards that are not reachable through
         # a simple public call: their messages must stay specific, not generic.
         texts = {
-            name: (SRC / name).read_text(encoding="utf-8")
-            for name in ("consumer_config.py", "github_settings.py", "audit.py")
+            name: path.read_text(encoding="utf-8")
+            for name, path in {
+                "consumer_config.py": SRC / "hosts" / "consumer_config.py",
+                "github_settings.py": SRC / "hosts" / "github_settings.py",
+                "audit.py": SRC / "cli" / "audit.py",
+            }.items()
         }
         expected = {
             "consumer_config.py": ["raise ConsumerConfigError(f\"{name} is required\")"],
