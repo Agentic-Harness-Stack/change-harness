@@ -418,8 +418,8 @@ class DeclaredPhaseIsCollectedByCi(unittest.TestCase):
         """
         profile = _load_profile()
         module = _module_of_command(profile.phases["docs"].command)
-        if not (REPO_ROOT / "tests" / "test_verify.py").is_file():
-            self.skipTest("tests/test_verify.py absent; no control pattern to use")
+        if not (REPO_ROOT / "tests" / "unit" / "admission" / "test_verify.py").is_file():
+            self.skipTest("tests/unit/admission/test_verify.py absent; no control pattern to use")
         collected, _ = _collects(
             {"start": "tests", "pattern": "test_verify*.py", "top": None}, module
         )
