@@ -16,7 +16,7 @@
 - **Research/mixed/index**: reference material, current-plus-target pages, or navigation.
 
 See the complete [design status inventory](inventory.md) and the
-[2026-12-10 semantic audit](audit-2026-12-10.md).
+[2026-12-10 semantic audit](../reports/audits/2026-12-10-design-page-audit.md).
 
 The current v0.1 authority is ADR 0040. The final-state service target is
 ADR 0041-0044. ADR 0045 is a **reviewed target** for observe/enforce evidence,
