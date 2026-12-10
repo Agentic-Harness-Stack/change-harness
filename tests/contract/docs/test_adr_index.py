@@ -56,6 +56,17 @@ class AdrIndexTests(unittest.TestCase):
             if target is not None:
                 self.assertIn(target, self.ids, f"{entry['file']} -> amendment_of:{target}")
 
+    def test_amends_relations_are_reciprocal(self) -> None:
+        for entry in self.entries:
+            if entry["status"] == "Proposed":
+                continue
+            for target in entry.get("amends", []):
+                self.assertIn(
+                    entry["id"],
+                    self.by_id[target].get("amended_by", []),
+                    f"{entry['id']} amends {target}, but {target}.amended_by does not list it",
+                )
+
     def test_readme_links_every_adr(self) -> None:
         text = README.read_text(encoding="utf-8")
         for entry in self.entries:
