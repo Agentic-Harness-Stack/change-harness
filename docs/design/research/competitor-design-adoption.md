@@ -364,21 +364,11 @@ experience. Generate schema and validator from one source; the AGT
 
 ### Standards claim register
 
-No "conforms" claim without a published profile and evidence. The table below
-is the vocabulary the docs and product may use.
-
-| Framework | Claim we may make | Status / limit |
-|---|---|---|
-| OWASP LLM Top 10 (2025) | Aligns with selected controls (supply chain, excessive agency, prompt-injection resistance); crosswalk pending | No conformance; no control-ID claim without an edition-specific crosswalk |
-| OWASP ASI (2026) | Aligns with selected agent-governance controls; crosswalk pending | No 10/10 badge; runtime/integration controls are out of scope |
-| NIST AI RMF / CAISI | Supports GOVERN/MAP/MEASURE/MANAGE for change authorization | Relationship, not conformance; CAISI profiles unpublished |
-| EU AI Act Art. 12/19/26 | Supports change record-keeping and human oversight evidence | Not an AI-system runtime log; retention/legal review required |
-| SLSA / in-toto | Uses in-toto v1 + DSSE + Sigstore bundle v0.3; ACA is change provenance | ACA is not SLSA build provenance; add SLSA provenance for verifier runs |
-| CycloneDX / SPDX | Maps ACA materials to AIBOM fields where known | Hosted model weights may be `unknown`; not a complete AIBOM |
-| MCP authorization | Records server/version/tool-definition digests or `unobserved` | Not an MCP gateway; no authorization/conformance claim |
-| A2A | Not supported | None; no agent-card/authorization claim |
-| Git AI standard v3 | Optional `refs/notes/ai` line attribution material | Notes are unsigned/observed; not review or authority |
-| Sigstore | Uses DSSE + bundle v0.3 when a verified certificate/tlog exists | A bundle without verification material is a container, not proof |
+The single vocabulary now lives in
+[standards-claim-register.md](standards-claim-register.md). It defines
+`uses/aligns/partial/none`, forbids uncertified `conforms`, and records the
+limits for in-toto/SLSA/Sigstore/DSSE/TUF/Tekton/Witness/C2SP/Git AI/OIDC/
+CycloneDX/SPDX/MCP/A2A/NIST/ISO/EU/OWASP.
 
 ## 6. What not to borrow
 

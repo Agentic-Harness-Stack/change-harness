@@ -66,6 +66,7 @@ in the ADR index/status JSON.
 | [research/external-design-register.md](research/external-design-register.md) | research | Research/reference; design-only, no runtime dependency. |
 | [research/oss-integration-backlog.md](research/oss-integration-backlog.md) | research | Research/reference; not a live contract. |
 | [research/prior-art.md](research/prior-art.md) | research | Research/reference; not a live contract. |
+| [research/standards-claim-register.md](research/standards-claim-register.md) | research | Research/reference; single standards claim vocabulary; not a conformance certificate. |
 | [research/upstream-adoption.md](research/upstream-adoption.md) | research | Research/reference; not a live contract. |
 | [verification/README.md](verification/README.md) | index | Directory/index navigation. |
 | [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target design; enforce-mode only, not live in v0.1. |
