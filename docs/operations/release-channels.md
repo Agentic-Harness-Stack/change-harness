@@ -1,0 +1,61 @@
+# Release channels and support claims
+
+Status: current governance note (2026-12-10). ADR 0040 remains the current v0.1
+authority; ADR 0041-0044 are the target and are **not live**. Code and signed
+artifacts win over this page.
+
+This page separates what is shipped in the v0.1 preview from what is being built
+for the target service. A tag or artifact does not by itself promote a target
+component to a supported production claim.
+
+## Channels
+
+| Channel | Artifacts | Claim | Required evidence |
+|---|---|---|---|
+| **v0.1 core preview** | `change-harness` wheel/sdist, `ch` CLI, local console, reusable GitHub workflows | Offline/R0 gate preview; not a hosted product | Core CI, package install, release dry run, tag checksums |
+| **v0.1 native CLI** | Windows portable ZIP, Linux deb/rpm | CLI packaging preview; the bundled `ch server` portion is target/experimental until the service scope is cut over | `native-build`, clean-host smokes, release artifacts |
+| **Target service preview** | `change-harness-control-plane` wheel/image, Helm chart, compose/systemd, Remote UI | Target/experimental; single-tenant/single-node; no production claim | Dry run, image digest/SBOM/scan, a tagged pre-release, deployment drills |
+| **Target signer preview** | `change-harness-signer` wheel, container/compose, systemd | Target/experimental; file-mounted key is self-hosted/private only | Package checks, signer `--check`, `/healthz`, key-custody review |
+| **Publisher/merger** | `change-harness-publisher`, `change-harness-merger` wheels | Packages exist; interfaces are not live-wired | Not claimable until a host publication/merge drill exists |
+
+## Non-claims
+
+The following are **not** v0.1 support claims and must not be described as live:
+
+- hosted multi-tenant control plane, multi-tenant Remote UI, or GitLab UI;
+- HA, PostgreSQL/object-store/queue runtime, or cross-replica session revocation;
+- Managed App private keys in HSM/KMS (the current signer asset uses a mounted
+  PEM for self-hosted/private deployments; the Managed HSM/KMS path is not
+  implemented);
+- publisher or merger production behavior, or a control-plane-only merge path;
+- production credentials, consumer traffic, or Remote UI traffic before
+  ADR 0043 §6.3 gates G1-G11 have evidence.
+
+## Release gates
+
+- A manual `release.yml` dispatch is a non-publishing dry run for wheels and
+  native artifacts; it skips the image/registry, Helm packaging, signing,
+  GitHub Release, and PyPI jobs.
+- A tag is the only publishing path. It does not satisfy the ADR 0043 acceptance
+  gates and does not promote a target service to production.
+- Target service production claims additionally need the security review,
+  staging/canary, migration rehearsal, backup/restore, and rollback evidence
+  listed in ADR 0043 §9 and the control-plane service specification §6.3.
+
+## Unsupported or not-designed paths
+
+- Multi-forge Remote UI, multi-tenant authorization, and managed reviewer pools
+  remain out of scope.
+- A self-hosted signer with a mounted PEM is not the Managed App HSM/KMS path.
+- SQLite remains single-writer; one instance per tenant is the only supported
+  topology.
+
+## Related
+
+- [ADR 0040](../adr/0040-v0-1-authority-decisions.md) — current v0.1 authority.
+- [ADR 0041](../adr/0041-final-state-managed-control-plane.md) /
+  [0042](../adr/0042-final-state-authority-and-rollout.md) /
+  [0043](../adr/0043-hosted-service-contract-and-security.md) /
+  [0044](../adr/0044-managed-app-key-custody-and-merge-authority.md) — target.
+- [Control-plane service specification](../design/control-plane/final-control-plane-service.md).
+- [Install and native packaging](start/install.md).

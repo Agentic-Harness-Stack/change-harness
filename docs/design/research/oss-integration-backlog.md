@@ -1,7 +1,7 @@
 # OSS Integration Backlog
 
-- 状态：Proposed
-- 基线：`main` `c2e5238`
+- 状态：Proposed；任务完成状态需以当前 `integration_readiness` 结果为准
+- 初始基线：`main` `c2e5238`（2026-12-07 快照，不是当前状态）
 - 来源：[0002 开源组件审查](../../reviews/archive/0002-open-source-integration-review.md)
 - 机器可读候选：`tools/oss_candidates.json`
 - 只读缺口报告：`python3 tools/integration_readiness.py --root .`
@@ -13,9 +13,9 @@
 
 `OSS-xxx` 是本文内部的 backlog 追踪编号，**不是** API、标准编号、GitHub issue 或代码标识符，也不应出现在日志/异常/函数名里。代码、pin、manifest、运维文档请用描述性文字；需要指回任务时写“见 `docs/design/research/oss-integration-backlog.md` 的 <任务标题>”。`OSS-` 只在本文和指向本文的评审记录中使用。
 
-## 0. 当前快照（2026-12-07）
+## 0. 初始快照（2026-12-07；可能已过期）
 
-`integration_readiness.py` 的实测结果：
+`integration_readiness.py` 在 2026-12-07 的实测结果如下。当前状态请重新运行下方只读命令，不要把快照数字当作当前结论：
 
 - P0 候选：13 个；**0 个缺口**。
 - 缺 pin/manifest/conformance：0 / 0 / 0。

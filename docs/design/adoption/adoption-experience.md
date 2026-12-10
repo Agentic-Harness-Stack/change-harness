@@ -1,6 +1,9 @@
 # 部署与试用体验：从 60 秒演示到 R0 强制执行
 
-> 状态：设计提案（未实现），2026-12-07。
+> 状态：设计提案（部分实现；Tier 0/1 仍未闭环），2026-12-07。
+> 更新 2026-12-10：v0.1 仍不实现 hosted control plane（ADR 0040）；final-state
+> target 改为同仓库 service package/runtime（ADR 0041/0043），本页早先的
+> “生产服务必须独立 repo”已删除。
 > 范围：GitHub.com 首个路径。
 > 关系：本文把 [Provisioning and onboarding](provisioning-and-onboarding.md) 的北向目标
 > 落成可执行的命令、状态机、安全边界、发布工程和验收标准；它不改变 admission
@@ -131,7 +134,7 @@
 ### 2.2 非目标
 
 - 不启用 R1–R3；`ch onboard` 必须明确拒绝并解释原因。
-- v0.1 不实现 hosted control plane、多租户服务、仪表盘；final-state target 见 ADR 0041/0042/0043，当前仍不实现，且生产服务必须独立 repo。
+- v0.1 不实现 hosted control plane、多租户服务、仪表盘；final-state target 见 ADR 0041/0042/0043，当前仍不实现；target service 与 core 同仓库、同 build（ADR 0043），但尚未 cutover。
 - 不承诺零点击安装 GitHub App；平台没有这个 API。
 - 不让 root 私钥进入仓库、CI、日志或 agent context。
 - 不替代 GitHub ruleset/environment/checks 的语义。

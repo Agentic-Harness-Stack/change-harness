@@ -14,6 +14,11 @@ services/control-plane[server]`, runs the service discovery/count guard, and
 gates the required `test` check. No source, `scripts/`, or `tools/` move is
 authorized by that change.
 
+Implementation note (2026-12-10): the local console package is now
+`src/change_harness/local_ui/`; wheel/clean-install CI and release dry runs
+exist, so this page's pre-move packaging claims are historical. The Slice 0
+authorization and the no-move rule are unchanged.
+
 The program-level plan is [directory-structure.md](directory-structure.md);
 the control-plane boundary is [ADR 0038](../../adr/0038-control-plane-boundary.md).
 ADR 0001 is a target sketch, not the detailed refactor plan.
@@ -33,7 +38,7 @@ draft mattered because it exposed the real blockers:
   pinned verification.
 - Test and script moves are coupled: ~180 tests compute `parents[1]`; source
   modules use `parents[2]`; `data-files`/`_scripts_dir` ship flat scripts;
-  `tests/test_packaging.py` globs flat modules; there is no wheel CI.
+  flat-path assumptions still exist in packaging tests; wheel/clean-install CI now exists, so packaging checks must follow the current test layout.
 - Service tests and packaging tests were coupled to root discovery. The
   `test_control_plane_*` suite now lives in `services/control-plane/tests`;
   packaging, core import-boundary, and the core host-adapter tests stay flat.
@@ -63,7 +68,7 @@ src/change_harness/
   hosts/        host contract, forge adapters, settings, consumer config, protection read model
   review/       reviewers, review policy, self-review, r3, merge queue
   cli/          ch commands, onboarding, adoption, audit/report
-  ui/           existing local console/API package
+  local_ui/     existing local console/API package
   __init__.py   version / stable entrypoint only
 ```
 
@@ -80,7 +85,7 @@ root `__init__`):
 | `hosts` | `host_contract`, `forge`, `github_forge`, `gitlab_forge`, `github_settings`, `gh_aw`, `consumer_config`, `protection` (read/derive) |
 | `review` | `reviewers`, `reviewer_config`, `reviewer_onboarding`, `review_policy`, `self_review`, `r3`, `r3_seats`, `r3_provision`, `merge_queue` |
 | `cli` | `cli`, `onboard`, `adoption`, `repo_root`, `audit`, `protection` (refresh) |
-| `ui` | existing `ui/{__init__,api,server,workspace}.py` + assets |
+| `local_ui` | existing `local_ui/{__init__,api,server,workspace}.py` + assets |
 
 Implementation note (2026-12-09): the `hosts`, `evidence`, `review`,
 `policy`, `root`, `verification`, `custody`, and `cli` slices have landed as

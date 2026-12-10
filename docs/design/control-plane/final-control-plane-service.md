@@ -29,13 +29,18 @@ protocols describe the session/state surface a future shared store must
 implement (SQLite is still the only implementation). Origin checks also accept
 the configured OAuth redirect origin, so a TLS-terminating ingress does not
 have to rewrite request URLs.
-No live credentials or sockets are used by the tests. The production
-service, versioned API, deployment, live OAuth traffic, HA, and acceptance gates
-remain unimplemented. The
-production service is a separate package/runtime target in this repository
-(`services/control-plane` plus `deploy/control-plane`); it is **not live**, and
-no production credentials, consumer traffic, Remote UI traffic, or PPTForge R3
-merge may depend on it until the acceptance gates in §6.3 pass.
+No live credentials or sockets are used by the tests. Target deployment assets
+(control-plane image/compose/systemd/Helm, the signer, and the single-tenant
+Remote UI) exist as **experimental preview**; they are not evidence that the
+production contract is implemented. The versioned production API, multi-tenant
+service, production-grade HA, Managed App HSM/KMS custody, live production
+OAuth traffic, and the §6.3 acceptance gates remain unimplemented. The current
+signer deployment mounts a PEM for a self-hosted/private deployment; it does not
+implement the ADR 0044 Managed App HSM/KMS path. The production service is a
+separate package/runtime target in this repository (`services/control-plane`
+plus `deploy/control-plane`); it is **not live**, and no production credentials,
+consumer traffic, Remote UI traffic, or PPTForge R3 merge may depend on it until
+the acceptance gates in §6.3 pass.
 
 This document is R3 truth material, not policy, a pin, or an ADR. `MUST`/`MUST
 NOT` statements are requirements on the future service package/runtime target
