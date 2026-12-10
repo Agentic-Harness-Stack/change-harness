@@ -211,5 +211,10 @@ Remaining work before calling the image supported:
 3. Verify the evidence from a clean host with the documented `cosign verify`
    identity and issuer.
 
+Manual `release.yml` dispatch is a dry run: it builds the wheels and native
+artifacts but skips the image/registry, Helm packaging, signing, GitHub Release,
+and PyPI jobs. Use it to exercise the build path; the image and chart evidence
+still require a tagged release or a local dry run.
+
 Installation context and the local/ECS alternatives are in
 [docs/operations/start/install.md](../../docs/operations/start/install.md).
