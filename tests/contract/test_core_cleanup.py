@@ -23,7 +23,7 @@ import json
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "src" / "change_harness"
 POLICY = REPO / "policies" / "change-harness.policy.json"
 GATE = REPO / "scripts" / "check_trust_policy.py"
