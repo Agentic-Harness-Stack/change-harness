@@ -1919,6 +1919,32 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
     )
     add_parser.add_argument("--json", action="store_true", help="print JSON (default)")
 
+    setup_parser = commands.add_parser(
+        "setup",
+        help=(
+            "validate a secret-free three-seat reviewer plan and emit public-key "
+            "handoff and fixture-test commands"
+        ),
+    )
+    setup_parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="repository root (default: the cwd)",
+    )
+    setup_parser.add_argument(
+        "--plan",
+        required=True,
+        type=Path,
+        help="reviewer-plan JSON containing no keys, tokens, or passwords",
+    )
+    setup_parser.add_argument(
+        "--no-write",
+        action="store_true",
+        help="validate and render handoff without writing .change-harness/reviewer-plan.json",
+    )
+    setup_parser.add_argument("--json", action="store_true")
+
     status_parser = commands.add_parser(
         "status",
         help="show the three seats, key ids, independence, and candidate readiness",
@@ -2027,6 +2053,31 @@ def _run_reviewer(args: argparse.Namespace) -> int:
             return exc.exit_code
         print(json.dumps(document, indent=2, sort_keys=True))
         return int(document.get("exit_code", 0))
+
+    if args.reviewer_command == "setup":
+        try:
+            plan_document = json.loads(args.plan.read_text(encoding="utf-8-sig"))
+            document = reviewer_onboarding.reviewer_setup(
+                args.root,
+                plan=plan_document,
+                write_plan=not args.no_write,
+            )
+        except (OSError, ValueError, reviewer_onboarding.ReviewerOnboardingError) as exc:
+            print(
+                json.dumps({"ok": False, "error": str(exc)}, indent=2, sort_keys=True),
+                file=sys.stderr,
+            )
+            return 2
+        if args.json:
+            print(json.dumps(document, indent=2, sort_keys=True))
+        else:
+            print(f"reviewer plan: {document['plan_path']}")
+            for row in document["handoff"]:
+                print(f"  {row['seat']} ({row['owner']})")
+                print(f"    reviewer host: {row['generate_key_on_reviewer_host']}")
+                print(f"    import:       {row['import_public_key']}")
+                print(f"    test:         {row['fixture_test']}")
+        return 0
 
     if args.reviewer_command == "status":
         try:

@@ -1,11 +1,12 @@
 # Reviewer Onboarding: guided BYO reviewer integration
 
 Status: target design with first slices implemented (2026-12-10). The current
-implementation provides the reviewer primitives, `ch reviewer status --check`,
-the local reviewer state file, and a command-adapter `ch reviewer test` that
-checks fixture findings, binding, and a DSSE signature. The interactive
-`ch reviewer setup`, HTTP/human/import adapters, UI seat cards, root handoff
-automation, and live canary are still target.
+implementation provides the reviewer primitives, plan-based
+`ch reviewer setup --plan`, `ch reviewer status --check`, the local reviewer
+state file, and a command-adapter `ch reviewer test` that checks fixture
+findings, binding, and a DSSE signature. The interactive setup, HTTP/human/import
+adapters, UI seat cards, root handoff automation, and live canary are still
+target.
 
 Scope: make it easy for an adopter to bring an existing reviewer (an agent, a
 hosted API, a human, or an already signing producer) into the three-seat
@@ -122,6 +123,7 @@ workspace.
 | Root signature | manual offline ceremony | unchanged; no tool signing |
 | Runner template | GitHub/GitLab templates | generated from an adapter recipe with minimal placeholders |
 | Reviewer execution | user-supplied command | four adapter contracts: HTTP, command, human, import |
+| Seat plan | plan-based `ch reviewer setup --plan` validates and emits handoff | interactive/UI setup |
 | Fixture test | command-adapter `ch reviewer test` writes local state and verifies findings/binding/signature | HTTP/human/import adapters and richer diagnostics |
 | Live canary | manual pilot | `ch reviewer test --live` after registry signing |
 | UI | no reviewer setup flow | three seat cards with status and copyable commands |
@@ -573,8 +575,8 @@ A deployment is reviewer-onboarding-ready only when:
 
 1. **State and status contract** — implemented as `status --check`, local
    `.change-harness/state/reviewer-tests.json`, per-seat state and next action.
-2. **Guided setup** — target: interactive and `--non-interactive`; public-key
-   handoff; generated workflow/command; no secrets.
+2. **Guided setup** — plan-based `--plan` implemented with secret scanning and
+   handoff commands; interactive/UI setup and generated workflows remain target.
 3. **Fixture test** — command adapter implemented; HTTP/human/import adapters
    and richer diagnostics remain target. The test is test-only and writes no
    admission evidence.

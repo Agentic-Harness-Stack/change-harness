@@ -611,6 +611,79 @@ out = Path(os.environ["CH_REVIEW_OUTPUT_DIR"])
         )
         return f"{sys.executable} {script}" + (" bad" if bad else "")
 
+    def valid_plan(self) -> dict:
+        return {
+            "schema": "change-harness/reviewer-plan/v0.1",
+            "target_risk": "R3",
+            "seats": [
+                {
+                    "seat": seat,
+                    "owner": f"owner-{index}",
+                    "agent": f"reviewer-{index}",
+                    "principal": f"agent:reviewer-{index}",
+                    "vendor": f"vendor-{index}",
+                    "model_family": f"model-{index}",
+                    "framework": f"framework-{index}",
+                    "context": f"context-{index}",
+                    "execution": "command",
+                    "signing": "runtime",
+                }
+                for index, seat in enumerate(SEATS, start=1)
+            ],
+        }
+
+    def test_setup_writes_secret_free_plan_and_handoff(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        document = reviewer_onboarding.reviewer_setup(
+            self.repo,
+            plan=self.valid_plan(),
+        )
+
+        self.assertTrue(document["ok"])
+        self.assertEqual(
+            document["plan_path"], ".change-harness/reviewer-plan.json"
+        )
+        plan_path = self.repo / ".change-harness" / "reviewer-plan.json"
+        self.assertTrue(plan_path.is_file())
+        written = json.loads(plan_path.read_text(encoding="utf-8"))
+        self.assertEqual(written["schema"], "change-harness/reviewer-plan/v0.1")
+        self.assertEqual([row["seat"] for row in written["seats"]], list(SEATS))
+        self.assertEqual(len(document["handoff"]), 3)
+        for row in document["handoff"]:
+            self.assertIn("--public-key", row["import_public_key"])
+            self.assertIn("ch reviewer test", row["fixture_test"])
+            self.assertNotIn("private", json.dumps(row).lower())
+        self.assertNotIn("token", json.dumps(written).lower())
+
+    def test_setup_rejects_duplicate_seat_and_secret_fields(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        plan = self.valid_plan()
+        plan["seats"][1]["seat"] = plan["seats"][0]["seat"]
+        with self.assertRaises(reviewer_onboarding.ReviewerOnboardingError):
+            reviewer_onboarding.reviewer_setup(self.repo, plan=plan)
+
+        plan = self.valid_plan()
+        plan["seats"][0]["api_token"] = "not-allowed"
+        with self.assertRaisesRegex(
+            reviewer_onboarding.ReviewerOnboardingError, "secret material"
+        ):
+            reviewer_onboarding.reviewer_setup(self.repo, plan=plan)
+
+    def test_setup_no_write_keeps_handoff_offline(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        document = reviewer_onboarding.reviewer_setup(
+            self.repo,
+            plan=self.valid_plan(),
+            write_plan=False,
+        )
+        self.assertTrue(document["ok"])
+        self.assertFalse(
+            (self.repo / ".change-harness" / "reviewer-plan.json").exists()
+        )
+
     def test_fixture_test_passes_and_updates_local_state(self) -> None:
         from change_harness.review import reviewer_testing
 

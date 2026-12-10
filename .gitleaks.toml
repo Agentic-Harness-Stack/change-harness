@@ -14,8 +14,10 @@ paths = [
   '''services/control-plane/tests/test_control_plane_credentials\.py''',
   '''tests/test_publisher\.py''',
   '''tests/test_trust_policy\.py''',
+  '''tests/unit/policy/test_trust_policy\.py''',
   '''tests/test_trust_policy_pin\.py''',
   '''tests/test_reviewer_onboarding\.py''',
+  '''tests/unit/review/test_reviewer_onboarding\.py''',
   '''tests/test_check_admission_inputs\.py''',
   '''tests/.*__pycache__/.*''',
 ]

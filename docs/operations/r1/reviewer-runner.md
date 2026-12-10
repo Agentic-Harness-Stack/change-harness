@@ -144,6 +144,20 @@ Promotion remains the manual offline path in
 An unsigned candidate is not a live registry. Do not sign it on a networked
 host and do not describe it as admission evidence.
 
+## Plan the three seats before enrollment
+
+Keep the seat plan secret-free and offline:
+
+```bash
+ch reviewer setup --root . --plan reviewer-plan.json
+# writes .change-harness/reviewer-plan.json and prints per-seat handoff commands
+```
+
+The plan names each seat, owner, agent, principal, execution shape, signing mode,
+and independence dimensions. It must not contain a private key, token, password,
+API key, or credential. `--no-write` renders the handoff without writing the
+local plan. The plan is not a registry and grants no authority.
+
 ## Fixture test before root signing
 
 After all three public keys are registered, run the command adapter against the
