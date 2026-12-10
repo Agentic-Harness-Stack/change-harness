@@ -1,1 +1,1 @@
-"""Contract tier: layout, docs, schema, policy-parity, and test-manifest guards."""
+"""Contract tier: layout, docs, schema, policy-parity, and test-infrastructure guards."""

@@ -12,10 +12,14 @@ import re
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
-TESTS = REPO / "tests"
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import REPO_ROOT, TESTS_ROOT
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import REPO_ROOT, TESTS_ROOT
+
+REPO = REPO_ROOT
+TESTS = TESTS_ROOT
 
 _CROSS_IMPORT = re.compile(
     r"^\s*(?:from|import)\s+(?:tests\.)?(test_[A-Za-z0-9_]+)", re.MULTILINE

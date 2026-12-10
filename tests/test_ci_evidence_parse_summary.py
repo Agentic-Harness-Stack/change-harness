@@ -155,8 +155,8 @@ class ParseTestsSummaryTests(unittest.TestCase):
         node = schema["properties"]["tests"]
         # The type contract is asserted directly rather than by importing the
         # suite's own validator: test-to-test imports are forbidden by
-        # test_helpers_contract, and a second copy of a validator is how
-        # parsers drift.
+        # tests/contract/test_helpers_contract.py, and a second copy of a
+        # validator is how parsers drift.
         for field in ("collected", "passed", "failed", "skipped"):
             self.assertIn(
                 "null",

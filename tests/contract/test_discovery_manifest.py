@@ -19,19 +19,31 @@ import json
 import unittest
 from pathlib import Path
 
-from change_harness.test_manifest import build_manifest
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.discovery import (
+        PATTERN,
+        dep_is_absent,
+        discover,
+        failed_imports,
+        failed_test_ids,
+        is_placeholder_id,
+        test_ids,
+    )
+    from tests.paths import REPO_ROOT, TESTS_ROOT, repo_root
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from discovery import (
+        PATTERN,
+        dep_is_absent,
+        discover,
+        failed_imports,
+        failed_test_ids,
+        is_placeholder_id,
+        test_ids,
+    )
+    from paths import REPO_ROOT, TESTS_ROOT, repo_root
 
-from discovery import (
-    PATTERN,
-    dep_is_absent,
-    discover,
-    failed_imports,
-    failed_test_ids,
-    is_placeholder_id,
-    test_ids,
-)
-TESTS_ROOT = Path(__file__).resolve().parent
-REPO_ROOT = TESTS_ROOT.parent
+from change_harness.evidence.test_manifest import build_manifest
+
 MANIFEST = TESTS_ROOT / "discovery-manifest.json"
 SCHEMA = "change-harness/test-discovery-manifest/v0.1"
 
@@ -75,6 +87,11 @@ class DiscoveryManifestTests(unittest.TestCase):
         # dependency is absent the module may fail to import; only such a real
         # import failure removes its tests from discovery.
         cls.optional = dict(cls.manifest.get("optional_modules", {}))
+
+    def test_repo_root_is_independent_of_caller_depth(self) -> None:
+        for start in (TESTS_ROOT, TESTS_ROOT / "__init__.py", REPO_ROOT / "src"):
+            with self.subTest(start=start):
+                self.assertEqual(repo_root(start), REPO_ROOT)
 
     def test_manifest_floor_still_covers_the_source_tree(self) -> None:
         self.assertEqual(self.manifest["schema"], SCHEMA)
