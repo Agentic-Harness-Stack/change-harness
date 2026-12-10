@@ -1,4 +1,11 @@
-"""Local single-use permit ledger for the M2 rehearsal stage."""
+"""Local single-use permit ledger for the M2 rehearsal stage.
+
+Records can be signed with an Ed25519 ledger key and a signed checkpoint can be
+written over the record set. P0 keeps the checkpoint as a local artifact that an
+operator pins as a Git tag/release asset; there is no Rekor/Trillian dependency.
+Unsigned legacy records remain readable but are not authoritative when trusted
+keys are configured.
+"""
 
 from __future__ import annotations
 
@@ -7,14 +14,16 @@ import json
 import os
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from ..evidence.canonical import canonical_bytes, digest
 
 _TREE_RE = re.compile(r"^[0-9a-f]{40}$")
+CHECKPOINT_SCHEMA = "change-harness/ledger-checkpoint/v0.1"
 
 
 @dataclass(frozen=True)
@@ -29,11 +38,84 @@ def _parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
 
 
+def _canonical_record_bytes(record: Mapping[str, Any]) -> bytes:
+    unsigned = dict(record)
+    unsigned.pop("signature", None)
+    return canonical_bytes(unsigned)
+
+
+def sign_ledger_record(
+    record: Mapping[str, Any], signing_key: Any
+) -> dict[str, Any]:
+    """Return a copy of ``record`` with a detached-content Ed25519 signature.
+
+    The signature covers the canonical record without the ``signature`` field,
+    so adding the signature cannot change what was signed. The key is a
+    :class:`change_harness.root.root_custody.RootKeyMaterial`; importing that
+    module lazily keeps the ledger usable without the optional bootstrap extra.
+    """
+
+    from ..root.root_custody import sign_payload
+
+    unsigned = dict(record)
+    unsigned.pop("signature", None)
+    signature = sign_payload(signing_key, _canonical_record_bytes(unsigned))
+    signed = dict(unsigned)
+    signed["signature"] = {
+        "key_id": signing_key.key_id,
+        "alg": "ed25519",
+        "sig": signature,
+    }
+    return signed
+
+
+def verify_ledger_record(
+    record: Mapping[str, Any], trusted_keys: Mapping[str, str]
+) -> list[str]:
+    """Verify a record's Ed25519 signature against ``key_id -> public key``.
+
+    Unsigned legacy records return ``["ledger record is unsigned"]``; callers
+    that require an authoritative record must treat that as not-a-pass.
+    """
+
+    from ..root.root_custody import verify_payload
+
+    signature = record.get("signature")
+    if signature is None:
+        return ["ledger record is unsigned"]
+    if not isinstance(signature, dict):
+        return ["ledger record signature is malformed"]
+    errors = signature_shape_errors(signature)
+    if errors:
+        return errors
+    if signature.get("alg") != "ed25519":
+        return ["ledger record signature algorithm is not ed25519"]
+    key_id = signature.get("key_id")
+    public_key = trusted_keys.get(key_id) if isinstance(key_id, str) else None
+    if not isinstance(public_key, str) or not public_key:
+        return ["ledger record signing key is not trusted"]
+    if not verify_payload(
+        public_key,
+        _canonical_record_bytes(record),
+        signature.get("sig"),
+    ):
+        return ["ledger record signature is invalid"]
+    return []
+
+
 class LocalLedger:
-    def __init__(self, root: Path) -> None:
+    def __init__(
+        self,
+        root: Path,
+        *,
+        signing_key: Any | None = None,
+        trusted_keys: Mapping[str, str] | None = None,
+    ) -> None:
         self.root = root
         self.permits = root / "permits"
         self.tmp = root / "tmp"
+        self.signing_key = signing_key
+        self.trusted_keys = dict(trusted_keys) if trusted_keys else None
         self.permits.mkdir(parents=True, exist_ok=True)
         self.tmp.mkdir(parents=True, exist_ok=True)
 
@@ -95,6 +177,14 @@ class LocalLedger:
             "consumed_at": current.isoformat().replace("+00:00", "Z"),
             "state": "CONSUMED",
         }
+        if self.signing_key is not None:
+            record = sign_ledger_record(record, self.signing_key)
+        elif self.trusted_keys is not None:
+            return LedgerResult(
+                False,
+                "SIGNING_UNAVAILABLE",
+                "ledger signing key is required when trusted keys are configured",
+            )
         path = self._path_for(permit_id)
         temp_path = self.tmp / f"{uuid.uuid4().hex}.json"
         fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -126,6 +216,11 @@ class LocalLedger:
                 raise ValueError(f"ledger record is unreadable: {path}: {exc}") from exc
             if not isinstance(record, dict):
                 raise ValueError(f"ledger record is not an object: {path}")
+            signature_errors = self._record_signature_errors(record)
+            if signature_errors:
+                raise ValueError(
+                    f"ledger record is not authoritative: {path}: {signature_errors[0]}"
+                )
             epoch = record.get("epoch")
             if not isinstance(epoch, int) or isinstance(epoch, bool) or epoch < 0:
                 raise ValueError(f"ledger record has no valid epoch: {path}")
@@ -143,6 +238,14 @@ class LocalLedger:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return LedgerResult(False, "CORRUPT", "ledger record is unreadable")
+        signature_errors = self._record_signature_errors(record)
+        if signature_errors:
+            state = (
+                "UNSIGNED_LEGACY"
+                if "ledger record is unsigned" in signature_errors
+                else "SIGNATURE_INVALID"
+            )
+            return LedgerResult(False, state, signature_errors[0])
         if record.get("permit_digest") != digest(permit):
             return LedgerResult(False, "BINDING_MISMATCH", "ledger record permit digest mismatch")
         for field in (
@@ -163,6 +266,14 @@ class LocalLedger:
             existing = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return LedgerResult(False, "CORRUPT", "existing record is unreadable")
+        signature_errors = self._record_signature_errors(existing)
+        if signature_errors:
+            state = (
+                "UNSIGNED_LEGACY"
+                if "ledger record is unsigned" in signature_errors
+                else "SIGNATURE_INVALID"
+            )
+            return LedgerResult(False, state, signature_errors[0], existing)
         if existing.get("permit_digest") != digest(permit):
             return LedgerResult(False, "BINDING_MISMATCH", "existing permit digest mismatch", existing)
         for field in (
@@ -177,6 +288,108 @@ class LocalLedger:
         if existing.get("request_id") == request_id:
             return LedgerResult(True, "ALREADY_CONSUMED", "idempotent retry", existing)
         return LedgerResult(False, "REPLAY", "permit was already consumed", existing)
+
+    def _record_signature_errors(self, record: Mapping[str, Any]) -> list[str]:
+        if self.trusted_keys is None:
+            return []
+        return verify_ledger_record(record, self.trusted_keys)
+
+    def records(self) -> list[dict[str, Any]]:
+        records: list[dict[str, Any]] = []
+        for path in self.permits.glob("*.json"):
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"ledger record is unreadable: {path}: {exc}") from exc
+            if not isinstance(record, dict):
+                raise ValueError(f"ledger record is not an object: {path}")
+            signature_errors = self._record_signature_errors(record)
+            if signature_errors:
+                raise ValueError(
+                    f"ledger record is not authoritative: {path}: {signature_errors[0]}"
+                )
+            records.append(record)
+        records.sort(
+            key=lambda record: (
+                str(record.get("consumed_at", "")),
+                str(record.get("permit_id", "")),
+                str(record.get("request_id", "")),
+            )
+        )
+        return records
+
+    def write_checkpoint(
+        self,
+        path: Path,
+        *,
+        now: datetime | None = None,
+        ttl_seconds: int = 3600,
+    ) -> dict[str, Any]:
+        if self.signing_key is None:
+            raise ValueError("checkpoint signing requires a ledger signing key")
+        current = now or datetime.now(UTC)
+        if not isinstance(ttl_seconds, int) or isinstance(ttl_seconds, bool) or ttl_seconds <= 0:
+            raise ValueError("ttl_seconds must be a positive int")
+        records = self.records()
+        checkpoint = {
+            "schema": CHECKPOINT_SCHEMA,
+            "seq": len(records),
+            "records_digest": digest(records),
+            "issued_at": current.isoformat().replace("+00:00", "Z"),
+            "expires_at": (current + timedelta(seconds=ttl_seconds))
+            .isoformat()
+            .replace("+00:00", "Z"),
+        }
+        signed = sign_ledger_record(checkpoint, self.signing_key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(signed, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        return signed
+
+    def verify_checkpoint(
+        self,
+        path: Path,
+        *,
+        now: datetime | None = None,
+        min_seq: int = 0,
+    ) -> list[str]:
+        if self.trusted_keys is None:
+            return ["no trusted ledger keys configured"]
+        try:
+            checkpoint = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return [f"checkpoint is unreadable: {exc}"]
+        if not isinstance(checkpoint, dict):
+            return ["checkpoint is not an object"]
+        if checkpoint.get("schema") != CHECKPOINT_SCHEMA:
+            return ["checkpoint schema is not supported"]
+        errors = verify_ledger_record(checkpoint, self.trusted_keys)
+        if errors:
+            return errors
+        try:
+            records = self.records()
+        except ValueError as exc:
+            return [str(exc)]
+        if checkpoint.get("seq") != len(records):
+            return ["checkpoint sequence does not match the ledger record count"]
+        if not isinstance(checkpoint.get("seq"), int) or isinstance(
+            checkpoint.get("seq"), bool
+        ) or checkpoint["seq"] < min_seq:
+            return ["checkpoint sequence is below the required floor"]
+        if checkpoint.get("records_digest") != digest(records):
+            return ["checkpoint records digest does not match the ledger"]
+        try:
+            expires_at = _parse_time(checkpoint["expires_at"])
+            issued_at = _parse_time(checkpoint["issued_at"])
+        except (KeyError, TypeError, ValueError):
+            return ["checkpoint timestamps are malformed"]
+        current = now or datetime.now(UTC)
+        if expires_at <= current:
+            return ["checkpoint is expired"]
+        if issued_at > current + timedelta(minutes=5):
+            return ["checkpoint issued_at is in the future"]
+        return []
 
 
 EVENT_TYPES = ("CONSUMED", "MERGED", "FAILED")
