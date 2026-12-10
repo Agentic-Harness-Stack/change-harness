@@ -97,7 +97,7 @@ class HelpersContractTests(unittest.TestCase):
             "unit/admission/test_permit.py",
             "test_report.py",
             "e2e/test_runtime.py",
-            "test_verify.py",
+            "unit/admission/test_verify.py",
         ):
             with self.subTest(name=name):
                 text = (TESTS / name).read_text(encoding="utf-8")

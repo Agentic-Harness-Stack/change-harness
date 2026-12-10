@@ -85,3 +85,4 @@ by name above.
 - Runbooks and operational status: [docs/operations/README.md](../operations/README.md)
 - Active findings: [docs/reviews/README.md](../reviews/README.md)
 - Release notes: [docs/releases/v0.1.md](../releases/v0.1.md)
+- [2026-12-10 deployment release dry run](audits/2026-12-10-deployment-release-dry-run.md)

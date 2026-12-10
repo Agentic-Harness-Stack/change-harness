@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root, TESTS_ROOT
+except ImportError:
+    from paths import repo_root, TESTS_ROOT
+
 import json
 import sys
 import tempfile
@@ -21,7 +26,7 @@ from change_harness.verification.verify import (
 # bootstrap lets the shared `helpers` module resolve in BOTH discovery
 # and package-style runs. See #317 for the layering change that would
 # remove it entirely.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(TESTS_ROOT))
 from helpers import (  # noqa: E402
     add_complete_admission,
     make_admission,

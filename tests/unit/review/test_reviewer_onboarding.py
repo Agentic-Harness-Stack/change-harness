@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import base64
 import contextlib
 import hashlib
@@ -21,7 +26,7 @@ from change_harness.reviewer_onboarding import (
     add_reviewer,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SEATS = ("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
 
 PUBLIC_KEY_A = """-----BEGIN PUBLIC KEY-----
@@ -67,6 +72,12 @@ def run_cli(argv: list[str]) -> tuple[int, str, str]:
 
 class ReviewerOnboardingTests(unittest.TestCase):
     def setUp(self) -> None:
+        self._pythonpath = mock.patch.dict(
+            os.environ,
+            {"PYTHONPATH": str(REPO_ROOT / "src")},
+        )
+        self._pythonpath.start()
+        self.addCleanup(self._pythonpath.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.tmp = Path(self._tmp.name)

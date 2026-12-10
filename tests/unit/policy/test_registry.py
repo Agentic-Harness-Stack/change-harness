@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import base64
 import hashlib
 import json
@@ -24,7 +29,7 @@ from change_harness.custody.registry import (
     verify_registry,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 EXAMPLE_PATH = REPO_ROOT / "root" / "seat-registry.example.json"
 
 REQUIRED_FIELDS = ("seat", "principal", "vendor", "model_family", "framework", "context")

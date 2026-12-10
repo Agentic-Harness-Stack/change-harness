@@ -19,6 +19,11 @@ module, injects ``sys.path``, or uses a bare ``assert``.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,7 +31,7 @@ from pathlib import Path
 from change_harness.custody import root_policy
 from change_harness.policy import classify
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repo_root()
 
 # Build and cache directories that are not repository content. Mirrors
 # ``_TRANSIENT`` in ``tests/test_layout_contract.py`` so both scans of the tree

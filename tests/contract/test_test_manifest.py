@@ -250,7 +250,7 @@ class CurrentTestsManifestTests(unittest.TestCase):
         manifest = build_manifest(TESTS_ROOT, root=REPO_ROOT)
 
         self.assertIn(
-            "test_verification.VerificationProfileTests.test_load_and_plan",
+            "unit.admission.test_verification.VerificationProfileTests.test_load_and_plan",
             manifest.ids,
         )
         self.assertIn("contract/test_test_manifest.py", manifest.files)

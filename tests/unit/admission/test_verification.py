@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root, TESTS_ROOT
+except ImportError:
+    from paths import repo_root, TESTS_ROOT
+
 import json
 import sys
 import tempfile
@@ -168,11 +173,11 @@ class VerificationProfileTests(unittest.TestCase):
 
 
 REPO_PROFILE = (
-    Path(__file__).resolve().parent / "fixtures" / "profiles"
+    TESTS_ROOT / "fixtures" / "profiles"
     / "change-harness.r1.fixture.json"
 )
 # The repository's real profile and policy, as a consumer would load them.
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 REPO_PROFILE_ACTUAL = REPO_ROOT / "profiles" / "change-harness.json"
 REPO_POLICY = REPO_ROOT / "policies" / "change-harness.policy.json"
 

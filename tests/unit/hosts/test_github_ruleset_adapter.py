@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import contextlib
 import hashlib
 import importlib.util
@@ -16,7 +21,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 ADAPTER_TOOL = REPO / "scripts" / "ops" / "github_ruleset_adapter.py"
 APPLY_TOOL = REPO / "scripts" / "ops" / "ruleset_apply.py"
 PLAN_TOOL = REPO / "tools" / "ruleset_plan.py"
