@@ -73,6 +73,9 @@ license-gated overlay in the same build system.
 | [0047](0047-verifier-provenance.md) | Enforce-mode evidence requires verifier-run provenance | Proposed | none | Target: SLSA v1 verifier provenance; builder id/inputs/run details; signed/stored and bound into decision/permit/ledger; Chains model only. |
 | [0048](0048-evidence-collection.md) | Evidence collection is a signed policy over functionary-mapped attestations | Proposed | none | Target: EvidenceCollection/Policy, functionaries, Rego deny, expiry/coverage, offline verification; Witness model only. |
 
+
+| [0049](0049-upgrade-bootstrap-independent-of-the-gate.md) | Upgrade bootstrap is independent of the gate it replaces | Proposed | none | Target: deployment owner key + product release manifest + independent bootstrap verifier for pin moves; root recovery stays under ADR 0046; no consumer data in the product. |
+
 ## Gaps and aliases
 
 - **0015**: Withdrawn/never merged; ADR 0018 supersedes the proposal (branch only).
