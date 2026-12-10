@@ -1,10 +1,11 @@
 # Repository assets
 
-`change-harness.png` is this repository's own mark: 256×256, transparent
-background, referenced by both READMEs. It shows a closed enclosure with a
-padlock around a code-bracket symbol, in the green system: enclosure `#065f46`,
-padlock `#059669`, inner symbol `#34d399`.
+`change-harness.svg` is the source mark: 256×256, transparent background.
+It shows a rounded-square enclosure with a padlock and a `</>` glyph, in the
+green system: enclosure `#065f46`, padlock `#059669`, inner symbol `#34d399`.
+`change-harness.png` is a 512×512 raster rendered from the SVG and referenced by
+both READMEs for compatibility.
 
-Only assets that this repository's documentation renders belong here. The
-organization mark, the shared brand grammar, and sibling-project marks are
-organization-level concerns; this repository carries only its own mark.
+Only this repository's own documentation assets belong here. The organization
+mark, the shared brand grammar, and sibling-project marks are organization-level
+concerns; this repository carries only its own mark.
