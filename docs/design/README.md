@@ -28,7 +28,7 @@ Do not collapse these into one word:
   is reference, not authority.
 
 See the complete [design status inventory](inventory.md) and the
-[2026-12-10 semantic audit](audit-2026-12-10.md) and [v2 partial pass](audit-2026-12-10-v2.md).
+[2026-12-10 semantic audit](audit-2026-12-10.md) and [v2 audit](audit-2026-12-10-v2.md).
 
 The current v0.1 authority is ADR 0040. The final-state service target is
 ADR 0041-0044. ADR 0045 is a **reviewed target** for observe/enforce evidence,

@@ -13,7 +13,7 @@ in the ADR index/status JSON.
 |---|---|---|
 | [README.md](README.md) | index | Directory/index navigation. |
 | [audit-2026-12-10.md](audit-2026-12-10.md) | historical | First design audit for the pages at 3472a07; evidence, not a contract. |
-| [audit-2026-12-10-v2.md](audit-2026-12-10-v2.md) | historical | Partial second-pass audit covering the seven pages added after 3472a07 plus seat registry; full design-system audit remains open. |
+| [audit-2026-12-10-v2.md](audit-2026-12-10-v2.md) | historical | Design-level v2 audit: all 63 inventory pages, 44 registered ADRs, seat registry, core technical checks, advancedness scores. |
 | [admission/README.md](admission/README.md) | index | Directory/index navigation. |
 | [admission/author-principal-mapping.md](admission/author-principal-mapping.md) | current | Current implementation contract; code/tests win over prose. |
 | [admission/c0-standing-grants.md](admission/c0-standing-grants.md) | target | Target design; not live in v0.1. |
