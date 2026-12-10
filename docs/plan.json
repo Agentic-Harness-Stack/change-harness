@@ -247,7 +247,7 @@
       "status": "planned",
       "depends_on": ["U0", "U5"],
       "exit": ["deterministic SAST, LLM review and optional human seats produce head/tree-bound evidence", "quorum is risk-based and requires independent signed reviewers", "no reviewer can merge, approve or become authority"],
-      "evidence": ["docs/design/admission/r1-live-admission.md", "docs/design/research/oss-integration-backlog.md", "spec/integrations/open-code-review", "tests/test_open_code_review_connector.py"]
+      "evidence": ["docs/design/admission/r1-live-admission.md", "docs/design/research/oss-integration-backlog.md", "spec/integrations/open-code-review", "tests/integration/gate/test_open_code_review_connector.py"]
     }
   ]
 }
