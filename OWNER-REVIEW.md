@@ -22,12 +22,11 @@ from the pre-rebase side.
 - `src/change_harness/root/establishment_records.py` and
   `src/change_harness/root/pin_lines.py`: `AUDITED_ESTABLISHMENT_REFS` and
   `AUDITED_PIN_LINES` emptied; the rescue/establishment code is retained.
-- `establishments/Agentic-Harness-Stack__Zeren.json` and
-  `establishments/Agentic-Harness-Stack__Zeren.pin.json`: deleted (v0.1
-  quarantine).
-- `establishments/README.md`, `docs/operations/root/root-limitations.md`,
+- `establishments/` directory and its two real Zeren records: removed from the
+  reference tree; v0.1 recovery/establishment is not an authority path.
+- `docs/operations/root/root-limitations.md`,
   `docs/operations/root/root-adoption.md`, and `docs/operations/README.md`:
-  quarantine and v0.1 limitation banners.
+  v0.1 limitation and deferred banners.
 - `root/gates.lock`: `gate_scripts_digest` and `gate_workflows_digest`
   recomputed on this tree.
 
