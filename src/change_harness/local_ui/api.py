@@ -21,9 +21,8 @@ from typing import Any, Callable, Mapping
 
 from .. import __version__
 from ..cli import adoption as adoption_module
-from ..hosts import consumer_config
+from ..hosts import consumer_config, protection as protection_module
 from ..cli import onboard as onboard_module
-from .. import protection as protection_module
 from ..review import r3 as r3_module
 from ..cli.audit import AuditError, observe_repo
 from ..policy import PolicyError

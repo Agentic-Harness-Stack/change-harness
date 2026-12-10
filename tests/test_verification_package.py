@@ -73,6 +73,21 @@ PUBLIC = {
     "permit": (
         "build_permit",
     ),
+    "publisher": (
+        "EVIDENCE_SCHEMA",
+        "PERMIT_SCHEMA",
+        "PUBLISHER_SCHEMA",
+        "STATUS_ACTION_REQUIRED",
+        "STATUS_BLOCKING",
+        "STATUS_SUCCESS",
+        "TrustAnchor",
+        "TrustAnchorError",
+        "PublisherRequest",
+        "PublisherResult",
+        "gate_signing_payload",
+        "select_trust_anchor",
+        "verify_publisher_input",
+    ),
     "receipt": (
         "SCHEMA_ID",
         "build_receipt",
@@ -94,6 +109,24 @@ PUBLIC = {
         "CosignVerifier",
         "SignatureResult",
         "public_key_digest",
+    ),
+    "trust_policy": (
+        "ROOT_SIGNATURE_SCHEMA",
+        "TRUST_POLICY_ROTATION_SCHEMA",
+        "TRUST_POLICY_SCHEMA",
+        "RootSignature",
+        "TrustPolicy",
+        "TrustPolicyError",
+        "TrustPolicyKey",
+        "TrustPolicyRotation",
+        "TrustPolicyRotationState",
+        "TrustPolicySource",
+        "canonical_trust_policy_bytes",
+        "canonical_trust_policy_rotation_bytes",
+        "load_trust_policy",
+        "load_trust_policy_rotation",
+        "trust_policy_rotation_digest",
+        "validate_trust_policy_rotation",
     ),
     "verification": (
         "CEILINGS",
@@ -151,10 +184,12 @@ import change_harness.verification.hidden_tests
 import change_harness.verification.keyless
 import change_harness.verification.ledger
 import change_harness.verification.permit
+import change_harness.verification.publisher
 import change_harness.verification.receipt
 import change_harness.verification.root_approval
 import change_harness.verification.runtime
 import change_harness.verification.signature
+import change_harness.verification.trust_policy
 import change_harness.verification.verification
 import change_harness.verification.verification_report
 import change_harness.verification.verify

@@ -172,7 +172,7 @@ jobs:
               tests.test_service_publisher \
               tests.test_service_merger \
               tests.test_control_plane_hosts \
-              tests.test_control_plane_packaging \
+              tests.package.test_control_plane_packaging \
               tests.test_control_plane_import_boundary
       - name: Build service distributions
         run: |

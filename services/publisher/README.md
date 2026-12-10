@@ -2,7 +2,7 @@
 
 `change-harness-publisher` is the separate status-publication identity. It does
 not decide admission and cannot merge. Before publishing anything it calls the
-pinned core verifier (`change_harness.publisher.verify_publisher_input`) over
+pinned core verifier (`change_harness.verification.publisher.verify_publisher_input`) over
 the evidence bundle, merge permit, and gate-signature evidence supplied by the
 control plane.
 

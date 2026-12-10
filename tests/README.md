@@ -36,6 +36,7 @@ run by the hosted `service-authority` CI job, which installs
 `-e . -e "services/control-plane[server]"`. That tree has its own
 `discovery-manifest.json` and `test_discovery.py` count guard. Only
 `test_control_plane_hosts.py` (core adapters),
-`test_control_plane_packaging.py`, and `test_control_plane_import_boundary.py`
-stay in this flat tree; `test_discovery_manifest.py` fails if any other
+`test_control_plane_import_boundary.py` stay in this flat tree;
+`tests/package/test_control_plane_packaging.py` lives in the package tier;
+`test_discovery_manifest.py` fails if any other
 `test_control_plane_*` file reappears here.
