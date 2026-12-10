@@ -270,9 +270,12 @@ kit:
   but enrollment still needs reviewer-owned public keys, a root-signed seat
   registry, and a live canary. No private key, token, or registry signature is
   part of this kit.
-- **R2 activation tooling:** `scripts/ops/pptforge_activate.py` builds the R3
-  candidate only at this revision; the R2 path is the B1-B5 sequence in this
-  kit. An R2-capable activation flow is a remaining implementation gap.
+- **R2 activation tooling:** `scripts/ops/pptforge_activate.py` now accepts an
+  explicit R2 target (`plan.target_risk` or `config.autonomy`), writes
+  `profiles/r2.candidate.json`, and refuses R3 profile paths and the R3 kit
+  under R2. The R2 path still needs the observed base-ref name, App IDs, a
+  root-signed seat registry, and root approval; the B1-B5 sequence remains the
+  live deployment path.
 - **R3 path:** there is none in this consumer policy. All universal R3 entries
   are demoted with declared `demotions`.
 - **Live claim:** B2-B5 have not run in PPTForge, so the R2 deployment is not

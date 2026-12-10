@@ -29,6 +29,7 @@ SEATS = ("primary_reviewer", "adversarial_reviewer", "contracts_reviewer")
 VALID_FROM = "2099-01-01T00:00:00Z"
 VALID_UNTIL = "2100-01-01T00:00:00Z"
 ROOT_KEY_ID = "root-key-pptforge"
+BASE_REF_OBSERVED = "base-ref / base-ref"
 APP_IDS = {
     "adjudicator": {"app_id": 101, "installation_id": 201},
     "merger": {"app_id": 102, "installation_id": 202},
@@ -36,6 +37,10 @@ APP_IDS = {
 EXPECTED_FILES = {
     "change-harness.candidate.yaml",
     "profiles/r3.candidate.json",
+}
+EXPECTED_R2_FILES = {
+    "change-harness.candidate.yaml",
+    "profiles/r2.candidate.json",
 }
 LIVE_FILES = {
     "change-harness.yaml": "live config\n",
@@ -131,6 +136,7 @@ def make_plan() -> dict[str, Any]:
         "root_principal": "human:owner",
         "apps": make_apps(),
         "registry": signed_registry(reviewers),
+        "base_ref_check": BASE_REF_OBSERVED,
     }
 
 
@@ -158,9 +164,25 @@ class ActivationTestCase(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertNotIn(marker, upper)
 
+    def r2_config(self) -> dict[str, Any]:
+        config = copy.deepcopy(self.activation()["config"])
+        config["autonomy"] = "R2"
+        config["profile"] = "profiles/r2.json"
+        return config
+
+    def r2_plan(self) -> dict[str, Any]:
+        return {
+            "target_risk": "R2",
+            "config": self.r2_config(),
+            "root_principal": "human:owner",
+            "apps": make_apps(),
+            "registry": signed_registry(),
+            "base_ref_check": BASE_REF_OBSERVED,
+        }
+
 
 class BuildActivationTests(ActivationTestCase):
-    def test_valid_activation_is_r3_first_and_base_ref(self) -> None:
+    def test_valid_r3_activation_is_target_first_and_base_ref(self) -> None:
         activation = self.activation()
 
         self.assertEqual(activation["schema"], self.module.ACTIVATION_SCHEMA)
@@ -184,8 +206,9 @@ class BuildActivationTests(ActivationTestCase):
                 "quality (3.11)",
                 "quality (3.12)",
                 "quality (3.13)",
-                "base-ref",
+                BASE_REF_OBSERVED,
                 "change-harness/verdict",
+                "change-harness/root-approval",
             ],
         )
         self.assertNotIn("render-preview", config["required_checks"])
@@ -210,7 +233,9 @@ class BuildActivationTests(ActivationTestCase):
                 "profile": "profiles/r3.json",
             },
         )
-        self.assertEqual(activation["checks"]["r3_first"], True)
+        self.assertEqual(activation["target_risk"], "R3")
+        self.assertEqual(activation["checks"]["target_first"], True)
+        self.assertEqual(activation["checks"]["root_approval"], "change-harness/root-approval")
         self.assertEqual(activation["checks"]["render_preview"], "advisory")
         self.assertFalse(activation["live_writes"])
 
@@ -273,7 +298,7 @@ class BuildActivationTests(ActivationTestCase):
         self.assertEqual(plan["required_checks"], config["required_checks"])
         self.assertTrue(plan["auto_merge"]["enabled"])
         self.assertEqual(plan["auto_merge"]["merger_app"], "merger")
-        self.assertTrue(plan["auto_merge"]["r3_first"])
+        self.assertEqual(plan["auto_merge"]["target_risk"], "R3")
         self.assertEqual(plan["break_glass"]["owner"], "root")
         self.assertFalse(plan["break_glass"]["app_bypass"])
         self.assertEqual(
@@ -293,6 +318,7 @@ class BuildActivationTests(ActivationTestCase):
 
         readiness = activation["readiness"]
         self.assertEqual(readiness["schema"], self.module.READINESS_SCHEMA)
+        self.assertEqual(readiness["target_risk"], "R3")
         self.assertEqual(readiness["status"], "ready")
         self.assertTrue(readiness["ready"])
         self.assertFalse(readiness["live_writes"])
@@ -313,6 +339,11 @@ class BuildActivationTests(ActivationTestCase):
         self.assertEqual(readiness["apps"]["adjudicator"]["app_id"], 101)
         self.assertEqual(readiness["apps"]["merger"]["installation_id"], 202)
         self.assertEqual(readiness["required_checks"], config["required_checks"])
+        self.assertEqual(readiness["base_ref"], BASE_REF_OBSERVED)
+        self.assertEqual(
+            readiness["root_approval"], "change-harness/root-approval"
+        )
+        self.assertTrue(readiness["target_first"])
         self.assertEqual(
             [item["id"] for item in readiness["checks"]],
             list(self.module.READINESS_CHECK_IDS),
@@ -334,6 +365,111 @@ class BuildActivationTests(ActivationTestCase):
         self.assertIn("Evidence:", "\n".join(activation["checklist"]))
         self.assert_safe(json.dumps(activation, sort_keys=True))
 
+    def test_r2_plan_activates_r2_paths_only(self) -> None:
+        activation = self.activation(self.r2_plan())
+
+        self.assertEqual(activation["target_risk"], "R2")
+        self.assertEqual(activation["config"]["autonomy"], "R2")
+        self.assertEqual(activation["config"]["profile"], "profiles/r2.json")
+        self.assertEqual(activation["profile"]["autonomy_ceiling"], "R2")
+        self.assertNotIn("R3", activation["profile"]["risks"])
+        self.assertIn("tests", activation["profile"]["risks"]["R2"])
+        self.assertEqual(
+            set(activation["candidate_paths"].values()), EXPECTED_R2_FILES
+        )
+        self.assertEqual(
+            activation["live_paths"]["profile"], "profiles/r2.json"
+        )
+        for path in (
+            activation["live_paths"]["profile"],
+            activation["candidate_paths"]["profile"],
+        ):
+            with self.subTest(path=path):
+                self.assertNotIn("r3", path.lower())
+        checks = activation["required_checks"]
+        self.assertIn(BASE_REF_OBSERVED, checks)
+        self.assertIn("change-harness/verdict", checks)
+        self.assertIn("change-harness/root-approval", checks)
+        self.assertEqual(activation["checks"]["autonomy"], "R2")
+        self.assertTrue(activation["checks"]["target_first"])
+        self.assertFalse(activation["checks"]["r3_first"])
+        self.assertEqual(
+            activation["checks"]["root_approval"],
+            "change-harness/root-approval",
+        )
+        readiness = activation["readiness"]
+        self.assertEqual(readiness["target_risk"], "R2")
+        self.assertTrue(readiness["target_first"])
+        self.assertFalse(readiness["r3_first"])
+        self.assertEqual(readiness["base_ref"], BASE_REF_OBSERVED)
+        self.assertEqual(
+            [item["id"] for item in readiness["external_actions"]],
+            list(self.module.external_action_ids("R2")),
+        )
+        self.assertIn(
+            "first-live-r2",
+            [item["id"] for item in readiness["external_actions"]],
+        )
+        self.assertEqual(
+            activation["activation_plan"]["auto_merge"]["target_risk"], "R2"
+        )
+        preview = self.module.preview_activation(self.root, activation)
+        self.assertEqual(
+            {item["path"] for item in preview["files"]}, EXPECTED_R2_FILES
+        )
+        self.assertEqual(preview["target_risk"], "R2")
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_r2_target_can_be_derived_from_config(self) -> None:
+        plan = self.r2_plan()
+        del plan["target_risk"]
+        activation = self.activation(plan)
+        self.assertEqual(activation["target_risk"], "R2")
+        self.assertEqual(activation["config"]["autonomy"], "R2")
+        self.assertEqual(activation["profile"]["autonomy_ceiling"], "R2")
+
+    def test_r2_rejects_the_r3_kit(self) -> None:
+        plan = copy.deepcopy(self.plan)
+        plan["target_risk"] = "R2"
+        with self.assertRaises(self.module.PPTForgeActivationError) as error:
+            self.activation(plan)
+        self.assertIn("conflict", str(error.exception).lower())
+
+    def test_r2_rejects_r3_profile_paths(self) -> None:
+        plan = self.r2_plan()
+        plan["live_profile_path"] = "profiles/r3.json"
+        plan["config"]["profile"] = "profiles/r3.json"
+        with self.assertRaises(self.module.PPTForgeActivationError) as error:
+            self.activation(plan)
+        self.assertIn("R3 path", str(error.exception))
+
+        config_plan = self.r2_plan()
+        config_plan["config"] = self.r2_config()
+        config_plan["config"]["profile"] = "profiles/r3.json"
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(config_plan)
+
+    def test_r2_rejects_an_r3_profile_document(self) -> None:
+        plan = self.r2_plan()
+        plan["profile"] = copy.deepcopy(self.activation()["profile"])
+        with self.assertRaises(self.module.PPTForgeActivationError):
+            self.activation(plan)
+
+        r3_map = self.activation(self.r2_plan())["profile"]
+        r3_map["risks"]["R3"] = ["static", "format", "build", "tests"]
+        plan = self.r2_plan()
+        plan["profile"] = r3_map
+        with self.assertRaises(self.module.PPTForgeActivationError) as error:
+            self.activation(plan)
+        self.assertIn("R3 risk path", str(error.exception))
+
+    def test_conflicting_target_sources_are_rejected(self) -> None:
+        plan = self.r2_plan()
+        plan["target_risk"] = "R3"
+        with self.assertRaises(self.module.PPTForgeActivationError) as error:
+            self.activation(plan)
+        self.assertIn("conflict", str(error.exception).lower())
+
     def test_built_kit_document_is_accepted(self) -> None:
         kit_module = self.module._load_kit_module()
         kit = kit_module.build_kit(
@@ -348,11 +484,21 @@ class BuildActivationTests(ActivationTestCase):
                 "kit": kit,
                 "apps": make_apps(),
                 "registry": signed_registry(),
+                "base_ref_check": BASE_REF_OBSERVED,
             }
         )
         self.assertEqual(activation["repo"], "acme/pptforge")
+        self.assertEqual(activation["target_risk"], "R3")
         self.assertEqual(
-            activation["required_checks"], list(self.module.REQUIRED_CHECKS)
+            activation["required_checks"],
+            [
+                "quality (3.11)",
+                "quality (3.12)",
+                "quality (3.13)",
+                BASE_REF_OBSERVED,
+                "change-harness/verdict",
+                "change-harness/root-approval",
+            ],
         )
 
     def test_config_only_plan_is_supported(self) -> None:
@@ -391,43 +537,64 @@ class BuildActivationTests(ActivationTestCase):
                 "quality (3.11)",
                 "quality (3.12)",
                 "quality (3.13)",
-                "base-ref",
+                BASE_REF_OBSERVED,
+                "change-harness/root-approval",
+            ],
+            "missing root approval": [
+                "quality (3.11)",
+                "quality (3.12)",
+                "quality (3.13)",
+                BASE_REF_OBSERVED,
+                "change-harness/verdict",
             ],
             "missing quality": [
                 "quality (3.11)",
                 "quality (3.12)",
-                "base-ref",
+                BASE_REF_OBSERVED,
                 "change-harness/verdict",
+                "change-harness/root-approval",
             ],
             "wrong quality": [
                 "quality (3.11)",
                 "quality (3.12)",
                 "quality (3.10)",
-                "base-ref",
+                BASE_REF_OBSERVED,
                 "change-harness/verdict",
+                "change-harness/root-approval",
             ],
             "render-preview required": [
                 "quality (3.11)",
                 "quality (3.12)",
                 "quality (3.13)",
-                "base-ref",
+                BASE_REF_OBSERVED,
                 "render-preview",
                 "change-harness/verdict",
+                "change-harness/root-approval",
             ],
             "hidden check": [
                 "quality (3.11)",
                 "quality (3.12)",
                 "quality (3.13)",
-                "base-ref",
+                BASE_REF_OBSERVED,
                 "hidden-tests",
                 "change-harness/verdict",
+                "change-harness/root-approval",
             ],
-            "duplicate": [
+            "guessed base-ref": [
                 "quality (3.11)",
                 "quality (3.12)",
                 "quality (3.13)",
                 "base-ref",
                 "change-harness/verdict",
+                "change-harness/root-approval",
+            ],
+            "duplicate": [
+                "quality (3.11)",
+                "quality (3.12)",
+                "quality (3.13)",
+                BASE_REF_OBSERVED,
+                "change-harness/verdict",
+                "change-harness/root-approval",
                 "change-harness/verdict",
             ],
         }
@@ -554,8 +721,27 @@ class BuildActivationTests(ActivationTestCase):
             "quality (3.12)",
             "quality (3.13)",
             "change-harness/verdict",
+            "change-harness/root-approval",
         ]
         cases["missing base-ref"] = missing_checks
+
+        missing_observed = copy.deepcopy(self.plan)
+        del missing_observed["base_ref_check"]
+        cases["missing observed base-ref"] = missing_observed
+
+        guessed_observed = copy.deepcopy(self.plan)
+        guessed_observed["base_ref_check"] = "base-ref"
+        cases["guessed observed base-ref"] = guessed_observed
+
+        missing_root_approval = copy.deepcopy(self.plan)
+        missing_root_approval["required_checks"] = [
+            "quality (3.11)",
+            "quality (3.12)",
+            "quality (3.13)",
+            BASE_REF_OBSERVED,
+            "change-harness/verdict",
+        ]
+        cases["missing root approval"] = missing_root_approval
 
         for name, plan in cases.items():
             with self.subTest(case=name):
@@ -747,9 +933,17 @@ class BuildActivationTests(ActivationTestCase):
         ] = "agent:someone-else"
         cases.append(("wrong reviewer", wrong_reviewer))
 
-        not_r3_first = copy.deepcopy(activation)
-        not_r3_first["checks"]["r3_first"] = False
-        cases.append(("not R3-first", not_r3_first))
+        not_target_first = copy.deepcopy(activation)
+        not_target_first["checks"]["target_first"] = False
+        cases.append(("not target-first", not_target_first))
+
+        wrong_target = copy.deepcopy(activation)
+        wrong_target["checks"]["autonomy"] = "R2"
+        cases.append(("wrong target", wrong_target))
+
+        missing_root_approval = copy.deepcopy(activation)
+        missing_root_approval["checks"]["root_approval"] = "change-harness/verdict"
+        cases.append(("wrong root approval", missing_root_approval))
 
         advisory_required = copy.deepcopy(activation)
         advisory_required["checks"]["render_preview"] = "required"
@@ -956,6 +1150,41 @@ class CliTests(ActivationTestCase):
             check=False,
             env={**os.environ, "PYTHONPATH": str(REPO / "src")},
         )
+
+    def test_cli_target_flag_selects_r2(self) -> None:
+        plan = self.r2_plan()
+        del plan["target_risk"]
+        path = self.write("r2-plan.json", json.dumps(plan))
+        completed = self.run_tool(
+            "--root",
+            str(self.root),
+            "--plan",
+            str(path),
+            "--target",
+            "R2",
+            "--json",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        document = json.loads(completed.stdout)
+        self.assertEqual(document["target_risk"], "R2")
+        self.assertEqual(
+            {item["path"] for item in document["files"]}, EXPECTED_R2_FILES
+        )
+        self.assertFalse((self.root / "profiles/r3.candidate.json").exists())
+
+    def test_cli_target_flag_must_match_the_plan(self) -> None:
+        path = self.plan_path()
+        completed = self.run_tool(
+            "--root",
+            str(self.root),
+            "--plan",
+            str(path),
+            "--target",
+            "R2",
+            "--json",
+        )
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("conflict", completed.stderr.lower())
 
     def test_plan_json_is_dry_run(self) -> None:
         plan = self.plan_path()
