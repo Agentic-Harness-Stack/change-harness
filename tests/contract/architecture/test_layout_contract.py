@@ -202,6 +202,7 @@ class LayoutContractTests(unittest.TestCase):
 
     def test_declared_triggers_match_the_workflow_files(self) -> None:
         expected = {
+            "base-ref.yml": "workflow_call",
             "change-harness-enforce.yml": "workflow_call",
             "change-harness-merge-group.yml": "merge_group",
             "change-harness-pr.yml": "workflow_call",

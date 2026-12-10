@@ -3,10 +3,11 @@
 Status: **not live**. This page is the activation checklist for the PPTForge
 pilot. Final target: the first R3 live PPTForge PR runs the final policy;
 R0/R1/R2 are risk classes and later canaries, not rollout gates (ADR 0042
-revision). The base-ref reusable workflow and the PPTForge caller are still
-templates; nothing here runs until a maintainer performs the reviewed changes
-below. No check is required, no auto-merge is configured, and no R3 claim is
-made by this document.
+revision). The harness-owned base-ref reusable workflow is activated in this
+branch; the PPTForge caller is still a template. Nothing here runs in PPTForge
+until a maintainer merges and audits the harness commit, pins the caller, and
+performs the reviewed changes below. No check is required, no auto-merge is
+configured, and no R3 claim is made by this document.
 
 Scope: the GitHub path for PPTForge, with the repository's existing
 `quality (3.11/3.12/3.13)` matrix preserved, the trusted `base-ref` provider
@@ -68,16 +69,122 @@ immediately, and the first live PR is R3; R0/R1/R2/R3 are risk classes, not
 rollout stages. Do not copy these inputs while lowering `mode` or `autonomy`;
 that would be a different, unsupported policy.
 
+## Guided root and reviewer setup
+
+The tools already separate the human root ceremony from the mechanical steps.
+Use a machine that is not the reviewer runner for the root key, and keep every
+private key outside the PPTForge checkout.
+
+### Root principal and offline key
+
+1. Set the deployment root principal in `root/authority.yaml` and
+   `root/trustees.yaml` (for the pilot, `human:ralf003`). Never use a factory or
+   another deployment's principal.
+2. Generate the root key. The cosign path is required for the lightweight
+   policy bundle that `check_lightweight_trust.py` verifies:
+
+   ```bash
+   mkdir -p /secure/offline/pptforge
+   cosign generate-key-pair --output-key-prefix /secure/offline/pptforge/root
+   cp /secure/offline/pptforge/root.pub root/trustees.public.pem
+   ```
+
+   `ch root keygen` is the pure-Python alternative for a full/trust-policy tree
+   or for a local registry rehearsal; it writes an encrypted JSON envelope and
+   works with `ch root sign-doc`, `ch root sign-bundle`, and
+   `ch root sign-registry`. The PPTForge lightweight policy is verified with a
+   cosign bundle (`check_lightweight_trust.py`), so use one cosign root key for
+   the whole pilot; the local envelope is not a substitute for that bundle. Do
+   not mix the two root keys: one deployment has one root identity.
+3. Record `key_id`/fingerprint in `root/trustees.yaml` and the same fingerprint
+   in `root/lightweight-policy.json`. Commit only the public material.
+
+### Three reviewer seats
+
+Each reviewer owns a key and a runner. Run `ch reviewer add` in the PPTForge
+checkout on the reviewer's own machine (or import an existing `.pub`):
+
+```bash
+ch reviewer add --root . \
+  --agent pptforge-primary --seat primary_reviewer \
+  --principal agent:pptforge-primary \
+  --vendor openai --model-family gpt-5 --framework codex --context isolated-primary \
+  --generate-key /secure/offline/pptforge/reviewers/primary
+# repeat for adversarial_reviewer and contracts_reviewer with distinct
+# principals, vendors, model families, frameworks, contexts, and keys
+ch reviewer status --root . --write-registry
+```
+
+`--generate-key` uses the reviewer's own cosign installation and copies only
+the `.pub` into `root/reviewer-pubkeys/`; the private key stays outside the
+checkout. An existing key can be enrolled with
+`--public-key /secure/.../reviewer.pub` instead. A partial roster is allowed
+while the three seats are being enrolled; `status` fails closed until all three
+seats, keys, principals, and independence dimensions are distinct.
+
+### Root-sign the generated documents
+
+The registry candidate is signed after all three reviewer public keys exist:
+
+```bash
+# cosign path (same root identity as step 2)
+python scripts/root_sign_registry.py \
+  --registry root/seat-registry.json \
+  --out root/seat-registry.json \
+  --key /secure/offline/pptforge/root.key \
+  --key-id <root key id>
+
+# no-cosign local path: interactive ceremony with the ch envelope from step 2.
+# The output must be a new path; move it into place after the signature exists.
+ch root sign-registry --store file --path /secure/offline/pptforge/root.enc \
+  --registry root/seat-registry.json --out root/seat-registry.signed.json
+mv root/seat-registry.signed.json root/seat-registry.json
+```
+
+Sign the standing grant and the PPTForge lightweight policy with the cosign
+root identity:
+
+```bash
+ch root sign --document root/standing-grants.json \
+  --key /secure/offline/pptforge/root.key \
+  --key-id <root key id> --out root/standing-grants.bundle
+ch root sign --document root/lightweight-policy.json \
+  --key /secure/offline/pptforge/root.key \
+  --key-id <root key id> --out root/lightweight-policy.bundle
+```
+
+For a full/trust-policy tree whose verifier accepts the local envelope,
+`ch root sign-bundle` writes the same sidecar shape without cosign:
+
+```bash
+ch root sign-bundle --store file --path /secure/offline/root.enc \
+  --document root/standing-grants.json --out root/standing-grants.bundle
+```
+
+The registry candidate generation, root signing, App installation, and ruleset
+changes are separate reviewed steps. `ch root sign-registry` and
+`ch root sign-bundle` refuse non-interactive stdin, so an agent cannot mint a
+root signature unattended.
+
+### Apps
+
+Register two separate per-deployment Apps from
+`apps/adjudicator.candidate.json` and `apps/merger.candidate.json`, then record
+their `app_id` and `installation_id` in `root/apps.yaml` and the activation plan.
+The adjudicator gets `checks: write` and no contents write; the merger gets
+contents write and no checks write. The kit does not and cannot create these
+identities.
+
 ## Activation checklist
 
 ### 1. Publish the harness workflow commit
 
-- [ ] Copy `templates/hosts/github/base-ref.yml` to the harness repository's
-      `.github/workflows/base-ref.yml` in a separate reviewed change. This is a
-      workflow change: it alters the workflow digest and needs the corresponding
-      root-owned pin update in the same change.
-- [ ] Audit the resulting harness commit and record its full 40-character SHA.
-- [ ] Confirm the workflow requests `contents: read` only, declares no secrets,
+- [x] Copy `templates/hosts/github/base-ref.yml` to the harness repository's
+      `.github/workflows/base-ref.yml` in this reviewed change. This is a
+      workflow change: it alters the workflow digest and carries the
+      corresponding root-owned pin update.
+- [ ] Audit the merged harness commit and record its full 40-character SHA.
+- [x] Confirm the workflow requests `contents: read` only, declares no secrets,
       creates no GitHub App check, and publishes advisory evidence only.
 
 ### 2. Pin the PPTForge caller
@@ -283,8 +390,8 @@ local only.
 
 This page documents the plan only. Still required before any live claim:
 
-- the harness-owned `.github/workflows/base-ref.yml` does not exist at this
-  HEAD; the file in `templates/hosts/github/` is a template;
+- the harness-owned `.github/workflows/base-ref.yml` is active in this branch,
+  but the merged/audited harness SHA has not yet been recorded;
 - the PPTForge caller still carries the placeholder SHA and is not in PPTForge;
 - the per-deployment adjudicator and merger Apps are not installed or
   authorized for PPTForge;

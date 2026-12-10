@@ -12,7 +12,8 @@ installed in the interpreter that runs the sandbox; the harness installs
 nothing.
 
 The canonical workflow template is
-[`templates/hosts/github/base-ref.yml`](../../../templates/hosts/github/base-ref.yml). The
+[`templates/hosts/github/base-ref.yml`](../../../templates/hosts/github/base-ref.yml);
+its active copy is `.github/workflows/base-ref.yml`. The
 [PPTForge pilot](pptforge-pilot.md) explains where the sandbox report fits
 before enforcement is enabled.
 

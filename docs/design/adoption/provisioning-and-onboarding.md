@@ -114,6 +114,12 @@ not used in the per-PR evidence, review, permit, or merge path.
 
 ## Reviewer agent connectors
 
+The user-facing integration flow is specified in
+[reviewer onboarding](../admission/reviewer-onboarding.md): seat plan, public-key
+handoff, adapter contract, fixture test, root signature, and live canary. The
+connector rules below remain the trust boundary; the onboarding design only
+makes them usable.
+
 A reviewer must have a verifiable identity (public key) and the ability to
 produce attestations. The adopter should not assemble these by hand.
 
