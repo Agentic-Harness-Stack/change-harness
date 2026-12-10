@@ -140,7 +140,7 @@ ch protection status [--json]
 
 - `tests/test_ui_server.py`：HTML/JS、路由、四状态、setup、evidence、scaffold、
   多 repo/IDOR、无 secret/绝对路径。
-- `tests/test_protection.py`：状态派生、快照读写、过期、无 secret。
+- `tests/unit/admission/test_protection.py`：状态派生、快照读写、过期、无 secret。
 - `ch onboard`/docs 测试继续通过。
 - Playwright：桌面/移动、当前仓库、切换、抽屉、中文、无 console error。
 
