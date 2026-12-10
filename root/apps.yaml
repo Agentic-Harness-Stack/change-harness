@@ -13,8 +13,6 @@ apps:
       pull_requests: read
     repositories:
       - Agentic-Harness-Stack/change-harness
-      - Agentic-Harness-Stack/Zeren
-      - Agentic-Harness-Stack/doc-harness
     notes: >
       Adjudicator identity only. It creates verdict check-runs; it does not merge.
       The private key is stored outside the repository. A separate merger identity
@@ -33,8 +31,6 @@ apps:
       pull_requests: write
     repositories:
       - Agentic-Harness-Stack/change-harness
-      - Agentic-Harness-Stack/Zeren
-      - Agentic-Harness-Stack/doc-harness
     notes: >
       Merger identity only. It cannot create verdict checks. It must verify a
       successful App-owned verdict and a consumed permit report before merging.

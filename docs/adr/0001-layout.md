@@ -37,7 +37,7 @@ Rules:
 2. Extract behavior into `src` before moving files; keep compatibility facades.
 3. Directory moves are C0/root migrations, not cleanup.
 4. Make gate pin patterns recursive and fail on unpinned new gate files; regenerate `gates.lock`, and re-sign the trust policy only when its key/fingerprint/policy content changes.
-5. Keep `root/authority.yaml` and `root/apps.yaml` as root-owned config; only `*.example.*` moves to `examples/root`.
+5. Keep `root/authority.yaml`, `root/apps.yaml`, and `root/*.example.*` as root-owned/config in v0.1. Moving templates to `examples/root` is a deferred Phase 2 architecture change, not a cleanup step.
 6. Node production gates live in `gate/github`, never in a dev-only `tools/` tree.
 7. Do not create empty test directories; add the test target and fixtures first.
 8. Main-controlled admission tests live in `gate/admission-tests/`; `tests/` is PR-editable and must never host them.
@@ -47,7 +47,7 @@ Rules:
 
 - Phase 0: truth/status/ADR/review registry; no file moves.
 - Phase 1: docs/tests/scripts boundaries; extract scripts into `src`; move Node gates with package/tests/pins; move the main-controlled admission tests to `gate/admission-tests/`.
-- Phase 2: `src` layering and root/examples separation; compatibility shims; regenerate pins and root signature.
+- Phase 2: `src` layering; root/examples separation remains deferred until an owner-approved architecture change; compatibility shims; regenerate pins and root signature.
 - Phase 3: packaging/community/CI hardening; install/demo/examples; only then claim community-ready.
 
 ## Consequences
