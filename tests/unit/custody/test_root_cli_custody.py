@@ -10,6 +10,11 @@ symlink is never written through, a wrong passphrase fails closed, and
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import base64
 import io
 import json
@@ -21,7 +26,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(repo_root() / "src"))
 
 from change_harness import cli, root_custody  # noqa: E402
 from change_harness.root_custody import EncryptedFileStore  # noqa: E402

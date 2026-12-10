@@ -6,6 +6,11 @@ no socket is opened.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import base64
 import importlib
 import json
@@ -23,7 +28,7 @@ try:
 except ModuleNotFoundError:
     hashes = serialization = padding = rsa = load_pem_public_key = None
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repo_root()
 SIGNER_SRC = ROOT / "services" / "signer" / "src"
 if str(SIGNER_SRC) not in sys.path:
     sys.path.insert(0, str(SIGNER_SRC))

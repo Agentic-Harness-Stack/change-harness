@@ -9,6 +9,11 @@ variable and the boundary together.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import importlib.util
 import os
 import sys
@@ -17,7 +22,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SCRIPT = HERE.parent / "scripts" / "trusted_tests.py"
+SCRIPT = repo_root() / "scripts" / "trusted_tests.py"
 
 
 def _load():
