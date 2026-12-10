@@ -1435,6 +1435,28 @@ class StoreBackedPageTests(unittest.TestCase):
         self.assertIn('href="/ui/audit"', dashboard.text)
         self.assertEqual(dashboard.headers["cache-control"], "no-store")
 
+    def test_pages_expose_skip_link_focus_and_current_nav(self) -> None:
+        store = make_store(self)
+        store.bind_repo(TENANT, "github", REPO, default_branch="main")
+        ui = make_ui(store=store)
+        client = make_client(ui)
+        _, headers = self.session_headers(ui)
+
+        dashboard = client.get("/ui/", headers=headers)
+        config = client.get("/ui/config", headers=headers)
+        evidence = client.get("/ui/evidence", headers=headers)
+        css = client.get("/ui/assets/app.css")
+
+        for response in (dashboard, config, evidence):
+            self.assertIn('class="skip-link" href="#main"', response.text)
+            self.assertIn('id="main" tabindex="-1"', response.text)
+        self.assertIn('aria-current="page"', dashboard.text)
+        self.assertIn('href="/ui/config" aria-current="page"', config.text)
+        self.assertIn('href="/ui/evidence" aria-current="page"', evidence.text)
+        self.assertEqual(css.status_code, 200)
+        self.assertIn(":focus-visible", css.text)
+        self.assertIn(".skip-link:focus", css.text)
+
     def test_store_config_and_evidence_survive_reopen(self) -> None:
         store = make_store(self)
         store.save_config_snapshot(TENANT, {"check_name": "persisted"})
