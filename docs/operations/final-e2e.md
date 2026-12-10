@@ -14,7 +14,7 @@ fakes:
 | `publisher` | A deterministic evidence bundle and merge permit through `change_harness.verification.publisher.verify_publisher_input` with a fake public-key verifier | Permit, evidence-bundle, gate-signature, and idempotency digests; `signature_verification: verified` from the fake port |
 | `verdict` | The host-neutral `change-harness/verdict` `Decision` contract | Trusted verdict digest bound to the base-ref, quorum, and publisher evidence digests |
 | `ruleset` | `tools/ruleset_plan.py` plus the offline `scripts/ops/ruleset_apply.py` check/audit/diff path | Current, desired, audit, diff, and update-request digests |
-| `activation` | `scripts/ops/pptforge_activate.py` build, validate, and preview | Activation candidate digest, config/profile digests, and PPTForge readiness |
+| `activation` | `scripts/ops/pptforge_activate.py` build, validate, and preview | Activation candidate digest, config/profile digests, target risk, and PPTForge readiness |
 
 The combined report is `ok: true` only when every stage passes. Each stage
 carries its own `status`, `ok`, `reasons`, `evidence`, `digests`, and a stage
@@ -40,8 +40,11 @@ For the fixed local inputs, a passing report shows that:
   strict checks, the merge queue, and no bypass actors, and the diff/audit
   path sees no weakening;
 - the PPTForge activation candidate is ready, remains an unsigned candidate,
-  keeps the required base-ref/verdict/quality checks, and the preview writes
-  nothing.
+  keeps the required observed base-ref, verdict, root-approval, and quality
+  checks, targets the plan's R2 or R3 profile path, and the preview writes
+  nothing. The activation stage supports the R3 track and an explicit R2
+  target; the Phase B R2 track can use this target-aware activation or the
+  separate Phase B kit and its own consumers.
 
 The report is deterministic for the fixed inputs: the same run produces
 byte-identical JSON and the same result digest.
@@ -73,8 +76,9 @@ byte-identical JSON and the same result digest.
   merge, and it changes no policy, pin, workflow, or ruleset.
 - **Not PPTForge activation.** The activation stage is readiness and preview
   only. The live consumer files, root documents, keys, workflows, policies,
-  App installation, auto-merge, and first live R3 pull request remain live
-  gates.
+  App installation, auto-merge, and the first live R2 or R3 pull request for
+  the selected target remain live gates. The Phase B R2 track has its own
+  B1-B5 gates and makes no R3 claim.
 
 ## Exact command
 
@@ -130,9 +134,11 @@ substitute for the live gates:
   permissions;
 - a reviewed live ruleset export/update through the reviewed apply path, with
   C0 root approval where required;
-- the first live R3 pull request with the quality matrix, observed `base-ref`
-  check, `change-harness/verdict`, merge queue, and the ledger
-  `CONSUMED`/`MERGED` sequence.
+- the first live R2 or R3 pull request for the activation target, with the
+  quality matrix, observed `base-ref` check, `change-harness/verdict`,
+  `change-harness/root-approval`, merge queue, and the ledger
+  `CONSUMED`/`MERGED` sequence. An R2 Phase B canary is a separate consumer
+  deployment: it makes no R3 claim and does not lift the release freeze.
 
 If the local E2E report is not ok, stop and fix the failing stage; do not enable
 the required checks or write activation files to work around it.

@@ -42,4 +42,4 @@ The root is reserved for this index, the glossary, the roadmap/plan, and the two
 status documents named by the integrity baseline. Do not invent parallel
 `ops/` or `review/` directories.
 
-Current boundary: R0-only preview (`root/authority.yaml`), while the policy declares R3 as the target ceiling. R1-R3 are not enabled until admission/quorum/verification and the secret boundary land; #672 is closed without the ruleset verdict/root-approval control.
+Current boundary: R0-only preview (`root/authority.yaml`), while the policy declares R3 as the target ceiling. R1-R3 are not enabled until admission/quorum/verification and the secret boundary land; #672 is closed without the ruleset verdict/root-approval control. The product supports R3, but consumer policy is separate: PPTForge Phase B may declare an R2 ceiling with no effective R3 path, without claiming R3 or lifting the release freeze.

@@ -474,7 +474,7 @@
       "title": "Final-state hosted control plane, Managed App, Remote UI, and private GitLab",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Owner direction for the final-state target; amends ADR 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service is a separate package/runtime target in this repository (one version/release/SBOM/manifest/chart) with security review; open-source base includes core+service, enterprise is a license overlay in the same build.",
+      "note": "Owner direction for the final-state target; amends ADR 0007/0038/0040. v0.1 no-root/quarantine remains current until implementation/security gates pass; full service is a separate package/runtime target in this repository (one version/release/SBOM/manifest/chart) with security review; open-source base includes core+service, enterprise is a license overlay in the same build. The 2026-12-10 owner clarification keeps R3 as a product capability while allowing a consumer with no R3 path to deploy at R2.",
       "amends": [
         "0007",
         "0038",
@@ -493,7 +493,7 @@
       "title": "Final-state authority, target/current reconciliation, and rollout",
       "status": "Accepted",
       "implementation": "none",
-      "note": "Target authority: final-state target vs current v0.1; service package/runtime target stays in this repository (one version/release/SBOM/manifest/chart); offline root; first live PPTForge R3 under final policy; R0/R1/R2 later canaries; owner accepts R3-first risk; root/pin gates.",
+      "note": "Target authority: final-state target vs current v0.1; service package/runtime target stays in this repository (one version/release/SBOM/manifest/chart); offline root; product supports R3; 2026-12-10 owner clarification allows a consumer with no R3 path to deploy at R2 (PPTForge Phase B), without claiming R3 and without lifting the release freeze; a real PPTForge R3 change live remains the release condition; root/pin gates.",
       "scope": "target",
       "amends": [
         "0041",
