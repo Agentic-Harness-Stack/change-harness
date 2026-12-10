@@ -61,3 +61,5 @@ The following are **not** v0.1 support claims and must not be described as live:
   [0044](../adr/0044-managed-app-key-custody-and-merge-authority.md) — target.
 - [Control-plane service specification](../design/control-plane/final-control-plane-service.md).
 - [Install and native packaging](start/install.md).
+- [Release setup runbook](release-setup.md).
+- [v0.1.0-preview.6 failed-tag incident](../reports/audits/2026-12-10-v0.1.0-preview.6-tag-incident.md).
