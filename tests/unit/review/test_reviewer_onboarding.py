@@ -364,6 +364,10 @@ class ReviewerOnboardingTests(unittest.TestCase):
         self.assertTrue(
             all(row["state"] == "registry_pending" for row in document["seats"])
         )
+        handoff = document["root_handoff"]
+        self.assertTrue(handoff["cosign_command"].startswith("python scripts/root_sign_registry.py "))
+        self.assertIn("ch root sign-registry", handoff["local_envelope_command"])
+        self.assertNotIn("PRIVATE KEY", json.dumps(handoff))
 
         (self.repo / "root" / "seat-registry.json").write_text(
             json.dumps(

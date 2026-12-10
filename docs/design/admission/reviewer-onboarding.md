@@ -4,9 +4,9 @@ Status: target design with first slices implemented (2026-12-10). The current
 implementation provides the reviewer primitives, plan-based
 `ch reviewer setup --plan`, `ch reviewer status --check`, the local reviewer
 state file, a command-adapter `ch reviewer test` that checks fixture findings,
-binding, and a DSSE signature, and setup-page reviewer cards backed by the same
-status. The interactive setup, HTTP/human/import adapters, root handoff
-automation, and live canary are still target.
+binding, and a DSSE signature, setup-page reviewer cards backed by the same
+status, and root-handoff commands in status. The interactive setup,
+HTTP/human/import adapters, and live canary are still target.
 
 Scope: make it easy for an adopter to bring an existing reviewer (an agent, a
 hosted API, a human, or an already signing producer) into the three-seat
