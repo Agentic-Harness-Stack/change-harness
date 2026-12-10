@@ -340,7 +340,10 @@
     const repoActive = Boolean(state.activeId) && area !== "repos" && area !== "help";
     nav.hidden = !repoActive;
     nav.querySelectorAll("[data-area]").forEach((button) => {
-      button.classList.toggle("active", repoActive && button.dataset.area === area);
+      const active = repoActive && button.dataset.area === area;
+      button.classList.toggle("active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
     });
   }
 
@@ -410,18 +413,48 @@
     );
   }
 
+  function setShellInert(inert) {
+    const header = document.querySelector("header");
+    if (header) header.inert = inert;
+    $("main").inert = inert;
+  }
+
+  function trapFocus(container, event) {
+    if (event.key !== "Tab") return;
+    const focusable = Array.from(
+      container.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((node) => node.offsetParent !== null || node === document.activeElement);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
   function openDrawer(title, nodes) {
+    state.lastFocus = document.activeElement;
     $("drawer-title").textContent = title;
     clear($("drawer-body"));
     append($("drawer-body"), [nodes]);
     $("drawer").hidden = false;
     $("drawer-backdrop").hidden = false;
+    setShellInert(true);
     $("drawer-close").focus();
   }
 
   function closeDrawer() {
     $("drawer").hidden = true;
     $("drawer-backdrop").hidden = true;
+    setShellInert(false);
+    if (state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus();
+    state.lastFocus = null;
     state.previewToken = null;
     state.previewRepoId = null;
   }
@@ -671,11 +704,10 @@
                   badge(reviewerStateLabel(row.state), reviewerStateTone(row.state))
                 ),
                 el("p", { text: row.principal || "未注册 principal" }),
-                el(
-                  "p",
-                  { class: "muted" },
-                  { text: row.execution ? `${row.execution} · ${row.owner || "owner?"}` : "未规划 adapter" }
-                ),
+                el("p", {
+                  class: "muted",
+                  text: row.execution ? `${row.execution} · ${row.owner || "owner?"}` : "未规划 adapter",
+                }),
                 el("p", { class: "muted", text: row.key_present ? "公钥已导入" : "公钥未导入" }),
                 row.errors?.length ? el("p", { class: "muted", text: row.errors.join("; ") }) : null,
                 row.next_action && row.next_action !== "none"
@@ -837,14 +869,20 @@
 
     const phaseNodes = phases.map((phase, index) => {
       const isOpen = phase.id === expanded;
+      const bodyId = `phase-body-${index}`;
       const body = el(
         "div",
-        { class: "phase-body" },
+        { class: "phase-body", id: bodyId },
         ...array(phase.tasks).map((task) => renderTask(task, repo.repo_id))
       );
       const head = el(
         "button",
-        { class: "phase-head", type: "button" },
+        {
+          class: "phase-head",
+          type: "button",
+          "aria-expanded": String(isOpen),
+          "aria-controls": bodyId,
+        },
         el("span", { class: "phase-index", text: String(index + 1) }),
         el("h3", { text: phase.title }),
         el("span", { class: "phase-state" }, phaseBadge(phase.status))
@@ -856,7 +894,7 @@
       return el("section", { class: "phase" }, head, isOpen ? body : null);
     });
 
-    view.append(
+    append(view, [
       pageHead("接入", "接入这个仓库", "一次只展开当前阶段；敏感操作只在终端执行。"),
       setRepoHead(repo, [
         stateBadge(protection.display_state || protection.state || "in_progress"),
@@ -897,7 +935,7 @@
       reviewerCard(document.reviewers),
       r3Card(r3),
       adoptionCard(adoption),
-    );
+    ]);
     renderAreaNav("setup");
     window.document.title = `接入 · ${repo.full_name} · Change Harness`;
   }
@@ -1432,11 +1470,13 @@
     $("add-repo-error").hidden = true;
     $("repo-path").value = "";
     $("repo-name").value = "";
+    setShellInert(true);
     setTimeout(() => $("repo-path").focus(), 0);
   }
 
   function closeAddRepo() {
     $("add-repo-dialog").hidden = true;
+    setShellInert(false);
     if (state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus();
     state.lastFocus = null;
   }
@@ -1484,9 +1524,19 @@
       stored = null;
     }
     if (stored === "light" || stored === "dark") document.documentElement.dataset.theme = stored;
-    $("theme").addEventListener("click", () => {
+    const themeButton = $("theme");
+    const syncTheme = () => {
+      const dark = currentTheme() === "dark";
+      themeButton.setAttribute("aria-pressed", String(dark));
+      const label = dark ? "切换到浅色主题" : "切换到深色主题";
+      themeButton.setAttribute("aria-label", label);
+      themeButton.setAttribute("title", label);
+    };
+    syncTheme();
+    themeButton.addEventListener("click", () => {
       const next = currentTheme() === "light" ? "dark" : "light";
       document.documentElement.dataset.theme = next;
+      syncTheme();
       try {
         localStorage.setItem("ch_ui_theme", next);
       } catch {
@@ -1519,6 +1569,8 @@
     $("refresh").addEventListener("click", refreshCurrent);
     $("drawer-close").addEventListener("click", closeDrawer);
     $("drawer-backdrop").addEventListener("click", closeDrawer);
+    $("drawer").addEventListener("keydown", (event) => trapFocus($("drawer"), event));
+    $("add-repo-dialog").addEventListener("keydown", (event) => trapFocus($("add-repo-dialog"), event));
     document.querySelectorAll("[data-area]").forEach((button) => {
       button.addEventListener("click", () => {
         if (!state.activeId) return;
