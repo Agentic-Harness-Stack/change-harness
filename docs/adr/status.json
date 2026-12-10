@@ -65,9 +65,9 @@
       "title": "Human-minimal operating policy",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Accepted target policy; current containment R0-only; amended by ADR 0009/0040.",
+      "note": "Accepted target policy; current containment R0-only; amended by ADR 0040. ADR 0009 (Proposed) proposes author/fixer-agnostic admission and reviewer-only independence; base contract partially implemented, root/C0 acceptance pending.",
       "amended_by": [
-        "0009"
+        "0040"
       ]
     },
     {
