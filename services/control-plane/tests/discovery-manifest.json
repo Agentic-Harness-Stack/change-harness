@@ -1,0 +1,6 @@
+{
+  "schema": "change-harness/test-discovery-manifest/v0.1",
+  "pattern": "test*.py",
+  "minimum_test_file_count": 13,
+  "minimum_test_count": 329
+}

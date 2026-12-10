@@ -210,8 +210,10 @@ Before any v0.2 move:
 ### 4. CI
 
 - Land #675 before any move and freeze new top-level directories.
-- Fold control-plane tests into `test`; use a hosted `ubuntu-latest` job for an
-  optional Docker/import build; do not add jobs to the busy ECS runners.
+- Run the control-plane tests in the hosted `service-authority` job that
+  installs core + `services/control-plane[server]`; keep packaging and
+  import-boundary tests in `test`; use a hosted `ubuntu-latest` job for the
+  Docker/import build; do not add jobs to the busy ECS runners.
 - Keep `test`, `test-311`, and `ledger-integrity`; add a wheel build/install
   smoke test.
 - No root key: owner bootstrap per ADR 0037; #672 was closed without applying the verdict/root-approval control.

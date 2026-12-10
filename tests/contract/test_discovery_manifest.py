@@ -46,6 +46,14 @@ from change_harness.evidence.test_manifest import build_manifest
 
 MANIFEST = TESTS_ROOT / "discovery-manifest.json"
 SCHEMA = "change-harness/test-discovery-manifest/v0.1"
+SERVICE_TESTS = REPO_ROOT / "services" / "control-plane" / "tests"
+SERVICE_MANIFEST = SERVICE_TESTS / "discovery-manifest.json"
+# These protect the core distribution or the one-image build, so they stay in
+# the root R1 tree. Every other test_control_plane_* file is a service test.
+ROOT_SERVICE_FILES = {
+    "test_control_plane_hosts.py",
+    "test_control_plane_import_boundary.py",
+}
 
 
 def _module_name(relative: str) -> str:
@@ -175,6 +183,52 @@ class DiscoveryManifestTests(unittest.TestCase):
             len(discovered),
             self.manifest["minimum_test_count"],
             "discovered test count fell below the manifest floor",
+        )
+
+
+class ServiceTestPlacementTests(unittest.TestCase):
+    """Keep service tests under the service package without losing them.
+
+    The root suite does not discover ``services/control-plane/tests``, so this
+    static check is the required ``ci / test`` guard that a moved service test
+    still exists. The service CI job runs the dynamic discovery/count test that
+    also compares discovered IDs with the service source manifest.
+    """
+
+    def test_service_tests_are_not_left_in_the_root_tree(self) -> None:
+        remaining = {
+            path.name for path in TESTS_ROOT.glob("test_control_plane_*.py")
+        }
+        self.assertEqual(
+            remaining,
+            ROOT_SERVICE_FILES,
+            "service tests belong under services/control-plane/tests; only the "
+            "packaging, import-boundary, and core host-adapter guards stay flat",
+        )
+        self.assertTrue((SERVICE_TESTS / "__init__.py").is_file())
+        self.assertTrue((SERVICE_TESTS / "service_support.py").is_file())
+
+    def test_service_manifest_floor_covers_the_service_tree(self) -> None:
+        manifest = json.loads(SERVICE_MANIFEST.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["schema"], SCHEMA)
+        self.assertEqual(manifest["pattern"], PATTERN)
+        source = build_manifest(SERVICE_TESTS, root=REPO_ROOT)
+        test_files = [
+            relative
+            for relative in source.files
+            if fnmatch.fnmatch(Path(relative).name, PATTERN)
+        ]
+        self.assertGreaterEqual(
+            len(test_files),
+            manifest["minimum_test_file_count"],
+            "service test files disappeared; update its discovery-manifest.json "
+            "only for an intentional removal",
+        )
+        self.assertGreaterEqual(
+            source.id_count,
+            manifest["minimum_test_count"],
+            "service test IDs disappeared; update its discovery-manifest.json "
+            "only for an intentional removal",
         )
 
 

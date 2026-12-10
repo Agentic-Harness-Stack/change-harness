@@ -8,6 +8,12 @@ framework** to be decided per domain, not a normative 56-module map. The
 current tree and [repository-layout.md](repository-layout.md) remain
 authoritative. No directory moves are authorized by this document.
 
+Implementation note (2026-12-09): the service-test move is complete because the
+hosted `service-authority` job installs `-e . -e
+services/control-plane[server]`, runs the service discovery/count guard, and
+gates the required `test` check. No source, `scripts/`, or `tools/` move is
+authorized by that change.
+
 The program-level plan is [directory-structure.md](directory-structure.md);
 the control-plane boundary is [ADR 0038](../../adr/0038-control-plane-boundary.md).
 ADR 0001 is a target sketch, not the detailed refactor plan.
@@ -27,10 +33,10 @@ draft mattered because it exposed the real blockers:
   pinned verification.
 - Test and script moves are coupled: ~180 tests compute `parents[1]`; source
   modules use `parents[2]`; `data-files`/`_scripts_dir` ship flat scripts;
-  `tests/package/test_packaging.py` globs flat modules; there is no wheel CI.
-- The eight `test_control_plane_*` tests are still in `tests/`, not
-  `services/control-plane/tests`; moving them without a service CI job drops
-  them from discovery.
+  `tests/test_packaging.py` globs flat modules; there is no wheel CI.
+- Service tests and packaging tests were coupled to root discovery. The
+  `test_control_plane_*` suite now lives in `services/control-plane/tests`;
+  packaging, core import-boundary, and the core host-adapter tests stay flat.
 - `GATE_SCRIPT_FILES` is ~165 entries. Every source/script/tool move is a pin
   and C0 change; no root key (ADR 0037) and #672 mean many owner-bootstrap
   changes. A 56-module + 238-test big-bang is not a v0.1 deliverable.
@@ -184,45 +190,45 @@ package tree. It is the prerequisite for any candidate move.
 
 - Add one repo-root helper and replace the `parents[1]`/`parents[2]`
   assumptions; add `tests/__init__.py`-style layer support only when tests
-  move. Fix `tests/package/test_packaging.py` so it discovers `_load_script`
-  callers recursively, not only flat modules.
+  move. Fix `tests/test_packaging.py` so it discovers `_load_script` callers
+  recursively, not only flat modules.
 - Add a hosted wheel smoke: build, clean venv install, run outside the checkout
   with no `PYTHONPATH`: `ch --version`, `ch onboard --apply`, policy/schema
   data, and flat script lookup.
-- Add a hosted control-plane job (`pip install -e . -e
-  services/control-plane[server]` + tests + Docker/import) before moving service
-  tests. Until it exists, the eight `test_control_plane_*` tests stay in
-  `tests/`.
-- Add a discovered-test-count assertion and a skip ceiling; the current count
-  is 238, with 8 service tests included. Do not make a dynamically rebuilt
-  manifest the oracle.
+- The hosted `service-authority` job now installs `-e . -e
+  services/control-plane[server]`, runs the service discovery/count guard and
+  the service tests, and is a prerequisite of the required `test` check. The
+  service tests therefore live in `services/control-plane/tests`.
+- Add a discovered-test-count assertion and a skip ceiling; the root manifest
+  and the service manifest are separate static floors. Do not make a
+  dynamically rebuilt manifest the oracle.
 
-Slice 0 has no `evidence/`, `root/`, or other directory moves, no
-`scripts/`/`tools/` split, and no service test move.
+Slice 0 has no `evidence/`, `root/`, or other directory moves and no
+`scripts/`/`tools/` split. The service test move is complete only because the
+service job exists and installs both distributions.
 
 ## 3. Tests
 
 The candidate ownership groups are:
 
-- `tests/contract` — layout, docs, schemas, policy parity, tooling, encoding,
-  test-manifest/coverage guards;
+- `tests/contract` — layout, docs, schemas, policy parity, packaging, tooling,
+  encoding, test-manifest/coverage guards;
 - `tests/workflows` — CI, merge-group, Node gate, scorecard, supply chain,
   pin/gate-digest, workflow security;
 - `tests/e2e` — end-to-end admission, R1 ceremony, R3 integration, consumer
   smoke, base-ref sandbox;
-- `tests/package` — Python distribution metadata, native artifacts, container
-  packaging, and public/action bundle guards;
-- `tests/integration` — third-party integration manifests, readiness, and
-  upstream pin parity; root/establishment/permit/verification/trusted evidence
-  follows only after Slice 0 path helpers;
+- `tests/integration` — root/establishment/permit/verification/trusted
+  evidence; split by domain only after Slice 0 path helpers;
 - `tests/unit/{policy,root,verification,custody,hosts,review,cli,ui}` — the
   candidate map;
 - `tests/support` — `helpers.py` and future script/path helpers;
-- `services/control-plane/tests` — only after the service CI job exists.
+- `services/control-plane/tests` — service suite, run by the hosted
+  `service-authority` job; it has its own discovery/count manifest.
 
-The eight service tests remain in `tests/` for now. The full per-file map is
-deferred to each domain's ADR; a 238-row map in this document would be a
-candidate, not an authorization.
+The service tests are in `services/control-plane/tests`; packaging,
+import-boundary, and the core host-adapter tests remain in `tests/`. The full
+per-file map is deferred to each domain's ADR; a 238-row map in this document
+would be a candidate, not an authorization.
 
 ## 4. Gates and per-domain adoption
 
@@ -268,9 +274,9 @@ Slice 0:
   `verify`; the top-level SCC test is green.
 - Root-approval/ledger checks remain inside pinned verification; no injectable
   bypass.
-- Repo-root helper + wheel smoke + discovered-count assertion + service CI are
-  in place; the eight service tests remain in `tests/` until that job is
-  required.
+- Repo-root helper + wheel smoke + discovered-count assertions + service CI are
+  in place; the required `test` check fails when `service-authority` fails, so
+  the moved service tests remain covered.
 - No directory move; `GATE_SCRIPT_FILES`/lock changes only for the pinned
   files touched; ADR 0037 bootstrap recorded; #672/#675 status reported.
 

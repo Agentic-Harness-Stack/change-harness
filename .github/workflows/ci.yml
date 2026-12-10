@@ -7,10 +7,11 @@ on:
 
 # Cost: a pull_request used to start six jobs here and five more in verdict.yml.
 # A branch push therefore paid for eleven jobs, and every saved edit re-ran them.
-# The split below keeps the two jobs that catch a wrong change quickly on every
-# PR, and leaves the wider matrix to `main`, where it also covers the merged tree
-# the receipt is written about. `if:` on the job, not on the trigger, so the same
-# file stays the single definition of what CI means.
+# The split below keeps the required checks on every PR, and leaves the wider
+# matrix to `main`, where it also covers the merged tree the receipt is written
+# about. `if:` on the job, not on the trigger, so the same file stays the single
+# definition of what CI means. `test` waits for the service job because the
+# control-plane suite moved under `services/control-plane/tests`.
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,6 +22,12 @@ permissions:
 
 jobs:
   test:
+    # The service job installs core + service[server] and runs the moved
+    # service tests. Make this required check depend on it, and fail the job
+    # explicitly below: a dependent job that is merely skipped after its need
+    # fails must not be readable as a green required check.
+    needs: service-authority
+    if: always()
     timeout-minutes: 30
     runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu-latest' }}
     steps:
@@ -57,6 +64,11 @@ jobs:
         run: python3 scripts/check_plan.py
       - name: Trust policy check
         run: python3 scripts/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub
+      - name: Require the service CI job
+        if: needs['service-authority'].result != 'success'
+        run: |
+          echo "service-authority result: ${{ needs['service-authority'].result }}" >&2
+          exit 1
   test-311:
     # The job id is retained because the main protection ruleset requires the
     # check name `test-311`. The full suite runs once in `test`; this job keeps
@@ -122,34 +134,51 @@ jobs:
           set -euo pipefail
           python3 -m venv .venv
           .venv/bin/python -m pip install --quiet --upgrade pip
-          .venv/bin/python -m pip install --quiet -e . PyYAML cryptography
-          rm -rf change_harness.egg-info src/change_harness.egg-info
+          # The service tests moved under services/control-plane/tests only
+          # after this job installed both distributions: core and the service
+          # with its server extra. PyYAML and cryptography cover the chart and
+          # signer tests; Helm is installed above.
+          .venv/bin/python -m pip install --quiet \
+            -e . -e "services/control-plane[server]" PyYAML cryptography
+          rm -rf change_harness.egg-info src/change_harness.egg-info \
+            services/control-plane/src/*.egg-info
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
       - name: Compile service packages
         run: |
           set -euo pipefail
           python3 -m compileall -q \
             services/control-plane/src \
+            services/control-plane/tests \
             services/signer/src \
             services/publisher/src \
             services/merger/src
+      - name: Service discovery and control-plane tests
+        run: |
+          set -euo pipefail
+          # The service tree is outside the root test discovery. The discovery
+          # test inside it compares unittest IDs with the service source
+          # manifest and enforces its own count floors.
+          python3 -m unittest discover \
+            -s services/control-plane/tests \
+            -t services/control-plane/tests -v
       - name: Service authority tests
         run: |
           set -euo pipefail
+          # Packaging and the core import boundary stay in the root tree; run
+          # them here too because this job has both distributions installed.
           PYTHONPATH=src:services/control-plane/src:services/signer/src:services/publisher/src:services/merger/src \
             python3 -m unittest -q \
               tests.test_service_signer \
               tests.test_service_publisher \
               tests.test_service_merger \
-              tests.test_control_plane_api_surface \
-              tests.test_control_plane_credentials \
-              tests.test_control_plane_service \
-              tests.test_control_plane_import_boundary \
-              tests.test_control_plane_helm
+              tests.test_control_plane_hosts \
+              tests.package.test_control_plane_packaging \
+              tests.test_control_plane_import_boundary
       - name: Build service distributions
         run: |
           set -euo pipefail
           python3 -m pip install --quiet build
+          python3 -m build --sdist --wheel --outdir dist services/control-plane
           python3 -m build --sdist --wheel --outdir dist services/signer
           python3 -m build --sdist --wheel --outdir dist services/publisher
           python3 -m build --sdist --wheel --outdir dist services/merger
