@@ -66,6 +66,13 @@ PYTHONPATH=src:scripts python3 -m unittest discover -s gate/admission-tests
 
 Release validation runs all four suites: root, service-local, Node and hidden.
 
+## Expected skips
+
+Root suite: three tests require real root/cosign material and one requires an
+establishments/ directory; service suite: one FastAPI-absence test is not
+applicable when the server extra is installed. Any other skip is unexpected and
+must be fixed or explicitly documented.
+
 ## Service tests
 
 All control-plane service tests live under `services/control-plane/tests` and
