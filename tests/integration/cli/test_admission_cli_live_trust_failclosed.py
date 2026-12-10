@@ -26,7 +26,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-REPO = Path(__file__).resolve().parents[1]
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
+REPO = repo_root()
 sys.path.insert(0, str(REPO / "src"))
 
 from change_harness import admission_cli  # noqa: E402
