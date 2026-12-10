@@ -3,212 +3,179 @@
 
 # Change Harness
 
-### Agent 代码的合并门禁。
-
-**让 Agent 交付变更，但不把钥匙交给 Agent。**
-
-Change Harness 是面向平台、DevEx 和安全团队的控制平面，服务于让 Agent
-写代码的团队。执行点是合并门禁：证据在 PR 之外验证，一次性许可绑定将要
-落地的精确代码树，可复验的回执说明为什么。策略裁决，独立身份合并，root
-留在人手里。
-
-发布时将以 GitHub、GitLab、Gerrit 原生集成和 CLI 交付，支持自托管和托管
-部署。
-
-**预发布 · 目标态** · [发布门槛](docs/operations/gate/launch-gates.md) · [项目状态](docs/program-status.md)
+### 智能体时代的代码信任基础设施
 
 <p>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"/></a>
   <a href="pyproject.toml"><img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue.svg"/></a>
-  <a href="docs/program-status.md"><img alt="Status: pre-release" src="https://img.shields.io/badge/status-pre--release-orange.svg"/></a>
+  <a href="docs/program-status.md"><img alt="Status: pre-alpha" src="https://img.shields.io/badge/status-pre--alpha-orange.svg"/></a>
 </p>
 
-[**English**](README.md) · **简体中文**
+**[English](README.md)** · **简体中文**
 
-[**为什么**](#为什么) · [**如何工作**](#如何工作) · [**快速开始**](#快速开始) · [**你得到什么**](#你得到什么) · [**对比**](#对比) · [**信任模型**](#信任模型) · [**现状**](#现状) · [**文档**](#文档)
+[为什么需要](#为什么需要) · [如何工作](#如何工作) · [快速开始](#快速开始) · [能力](#核心能力) · [与其他方案的关系](#与其他方案的关系) · [信任模型](#信任模型) · [文档](#文档)
 
 </div>
 
-## 为什么
+具体而言，Change Harness 是代码变更的**授权与证据层**。当智能体大规模参与软件开发，它在代码合并这一环节回答一个问题：将要落地的这棵精确代码树，是否经过独立验证、由谁授权、依据什么证据，以及事后能否复验。
 
-Agent 写代码的速度，已经超过团队的评审速度。旧的控制手段是为人的吞吐设计的：
+变更能否落地，不取决于智能体的身份或它给出的状态检查，而取决于在变更之外独立采集的证据、与实际代码严格绑定的一次性授权，以及人类保留的最高权限。每一次裁决都被签名记录。
 
-- **批准是一句结论。** “LGTM”和绿色检查就是授权——而 PR 里的一个 workflow
-  往往自己就能造出那个绿色检查。
-- **被批准的提交不是落地的树。** 一次 rebase、一次 squash，或者一个合并队列，
-  就把批准的 head 变成了别的东西。
-- **决定会蒸发。** 几个月后：这次合并是谁批准的、依据什么证据、用的是哪一版
-  策略？答案躺在过期的 CI 日志里。
+<div align="center">
+  <img src="docs/assets/agentic-harness-stack-hero.jpg" alt="智能体在带锁、受策略约束的封闭空间内工作" width="720" />
+</div>
 
-真正要问的不是“这个 PR 看起来对不对”，而是：
+## 为什么需要
 
-> **这个精确的变更是否被允许落地——由谁授权、落在哪棵树上、依据什么证据——
-> 而且你之后还能验证吗？**
+智能体把代码产出的速度提高了一个数量级，也让原本为人类开发者设计的代码准入机制暴露在新的风险中：
 
-Change Harness 让这个问题可以被回答。
+- **人工评审成为瓶颈。** 智能体可以在短时间内提交大量合并请求，评审队列的增长速度超过处理速度。
+- **状态检查不再天然可信。** 合并请求可以携带自己的工作流，而工作流能够影响甚至直接产生用于放行的检查结果；运行在待审代码上的 CI，本身处在被审查对象的控制范围内。
+- **批准的内容与落地的内容可能不一致。** 一次变基、压缩或合并队列操作，会让已批准的版本指向另一棵代码树。
+- **裁决难以追溯。** 一段时间之后，“谁批准了这次变更、依据什么证据、适用哪版策略”，往往只能从过期的日志里拼凑。
+
+因此，需要回答的问题不是“这个请求看起来对不对”，而是“将要落地的这棵精确代码树，是否被授权、由谁授权、依据什么证据，以及事后能否验证”。
 
 ## 如何工作
-
-**每一次变更，都带着自己的案卷。**
 
 ```mermaid
 flowchart LR
   accTitle: 变更准入流程
-  accDescr: 变更被提出，证据在 PR 之外产生，策略与评审 quorum 裁决，签发一次性许可，由独立 merger 落地，账本记录全过程。
-  A["提议"] --> B["证明<br/>在 PR 之外"]
-  B --> C{"策略 +<br/>评审 quorum"}
-  C -->|阻止| A
-  C -->|通过| D["许可<br/>精确代码树"]
-  D --> E["合并<br/>独立身份"]
-  E --> F[("账本")]
+  accDescr: 受信任环境在变更之外取证，策略结合评审给出裁决，签发绑定精确代码树的一次性许可，由独立身份合并并写入签名账本。
+  A["变更提议"] --> B["在变更之外独立取证"]
+  B --> C["策略裁决与评审"]
+  C --> D["一次性许可<br/>绑定精确代码树"]
+  D --> E["独立身份合并"]
+  E --> F[("签名哈希链账本")]
 ```
 
-受信任的计算用 base 测试跑 head 代码，加上隐藏测试和策略检查，然后签出
-PR 无法伪造的证据。许可绑定 base、head、结果树、证据、策略和有效期。
-独立身份负责合并；账本记录裁决和最终树。
+整个准入分为四步：
 
-门禁从受信任的 main 运行，不从变更运行。PR 不能给自己打分。
+1. **取证。** 由受信任的环境而非待审代码，基于基线和目标版本重新计算实际差异，运行基线测试、隐藏测试和策略检查，产出待审代码无法自行生成或签名的证据。
+2. **裁决。** 策略根据变更触及的路径确定风险等级，结合评审意见给出裁决。智能体的来源、模型和厂商都不是授权依据。
+3. **授权。** 门禁签发一次性、短时效的许可（permit），绑定基线、目标版本、结果代码树、证据摘要、策略摘要和有效期；任何一项不匹配，许可在合并前失效。
+4. **落地与留痕。** 独立的合并身份在确认许可、裁决和代码树一致后执行合并；签名的哈希链账本（ledger）记录裁决与最终代码树，可供回放。
+
+职责分离是这套机制的关键：签发裁决（verdict）的身份不能执行合并，执行合并的身份不能签发裁决；智能体不持有根权限（root）、证据、许可或合并密钥。门禁从受信任的主干运行，不从待审变更运行，待审代码无法给自己放行。
 
 ## 快速开始
 
-**目标态。** 需要 Python 3.12+，CLI 无运行时依赖。60 秒看完整个案卷——
-无需凭证、无需 GitHub App：
+项目当前处于预发布阶段，尚未发布到公共包仓库，需从源码运行。它仅依赖 Python 3.12 标准库，没有第三方运行时依赖。
 
 ```bash
-pipx install change-harness
-ch demo
+git clone https://github.com/Agentic-Harness-Stack/change-harness.git
+cd change-harness
+pip install -e .
 ```
 
-```text
-ALLOW   docs/quickstart.md        R0   证据已验证   permit 01J...   已合并
-BLOCK   root/trust-policy.json    C0   需要 root 审批
-REPLAY  permit 01J...             拒绝：已消费
-```
-
-只读检查任何仓库：
+只读检查，不会修改内容，也不会执行合并：
 
 ```bash
-ch doctor                 # 就绪检查
-ch observe --repo .       # 重新计算真实 diff 的风险
-ch ui                     # 127.0.0.1 上的本地控制台
+ch doctor              # 检查当前仓库的接入就绪情况
+ch observe --repo .    # 基于实际差异重新计算风险，只读
+ch ui                  # 启动本地只读控制台（127.0.0.1）
 ```
 
-保护一个仓库：
+接入一个仓库，默认只规划、不写入：
 
 ```bash
 ch onboard --repo owner/name
 ch onboard --repo owner/name --apply
 ```
 
-在 consumer 仓库的 checkout 中运行。创建两个 GitHub App（adjudicator 与
-merger）和离线 root 仪式仍是显式的人工步骤。见
-[接入指南](docs/operations/start/pilot.md)与
-[GitHub App 配置](docs/operations/start/github-app-setup.md)。
+解释一次裁决，只读且不授权：
 
-## 你得到什么
+```bash
+ch why <变更路径> --policy policies/change-harness.policy.json
+```
 
-| 结果 | Change Harness 如何做到 |
+接入会生成根权限脚手架并运行就绪检查。创建 GitHub 应用（裁决与合并两个独立身份）以及离线根权限仪式，仍需人工显式完成，见[接入指南](docs/operations/start/pilot.md)与[GitHub 应用配置](docs/operations/start/github-app-setup.md)。GitLab 和 Gerrit 通过各自的平台适配器走同一流程，许可、账本和根权限模型一致。
+
+## 核心能力
+
+| 能力 | 如何实现 |
 | --- | --- |
-| **以 Agent 的速度交付** | 由策略、证据和评审 quorum 决定，而不是逐变更审批队列。 |
-| **精确到树的授权** | 许可只认将要落地的那棵树；base、head、tree、策略或证据变了，许可立即失效。 |
-| **钥匙不在 Agent 手里** | Agent 不持有 root、证据、许可或合并密钥。adjudicator 不能合并，merger 不能签发 verdict。 |
-| **可复验的裁决** | 签名证据 + 哈希链账本；在引用材料保留期内，之后仍可复验。 |
-| **人持有 root** | 离线 root、C0 路径、撤销、冻结、预算由部署所有者掌控。 |
+| 跟得上智能体的产出速度 | 由策略、证据和评审决定准入，而不是堆积逐变更的人工审批队列。 |
+| 授权精确到代码树 | 许可只认将要落地的那棵树；基线、目标、树、策略或证据变化，许可立即失效。 |
+| 智能体不掌握密钥 | 智能体不持有根权限、证据、许可或合并密钥；裁决与合并身份彼此隔离。 |
+| 裁决可复验 | 签名证据加哈希链账本，在材料保留期内可随时回放、重新验证。 |
+| 人类保留最终控制权 | 离线根权限、最高风险路径、撤销、冻结和预算，均由部署所有者掌握。 |
+| 不形成厂商锁定 | 与现有 CI、规则和签名工具组合使用；同一套准入模型可跨 GitHub、GitLab、Gerrit。 |
 
 ### 不是又一个 CI
 
-Change Harness 不是 Agent 框架，不是测试运行器，也不替换你的代码托管平台。
-它是两者之间的授权与证据层。
+Change Harness 不是智能体框架，不是测试运行器，也不替代代码托管平台。它位于这些工具之间，专门处理“授权”和“证据”：测试仍由现有 CI 执行，准入规则仍由平台承载，而 Change Harness 证明将要落地的那棵树经过了什么验证、由谁授权。
 
-## 对比
+## 与其他方案的关系
 
-| 能力 | 常见原生方案 | Change Harness |
+| 能力 | 规则集 / 合并队列等原生方案 | Change Harness |
 | --- | --- | --- |
-| 授权精确的落地树 | 部分 | **是** |
-| 证据在 PR 之外产生 | 否 | **是** |
-| adjudicator 与 merger 分离 | 否 | **是** |
-| 可回放的裁决记录 | 部分 | **是** |
-| 人持有的 root / C0 | 否 | **是** |
+| 授权精确的落地代码树 | 部分 | **是** |
+| 证据在变更之外产生 | 否 | **是** |
+| 裁决身份与合并身份分离 | 否 | **是** |
+| 裁决记录可回放 | 部分 | **是** |
+| 人类掌握的根权限与最高风险路径 | 否 | **是** |
 
-原生 rulesets、merge queue、merge trains、submit requirements、provenance
-和策略引擎是底座，不是竞品。继续用它们；Change Harness 把它们收束成
-GitHub、GitLab、Gerrit 上同一次准入决策：
+规则集、合并队列、合并列车、提交要求、来源证明（provenance）和策略引擎都继续使用，Change Harness 将它们收束为同一次准入决策。规则集回答“某个检查是否通过”，Change Harness 回答“将要落地的那棵树上究竟验证了什么、由谁授权、为什么”。
 
-> Rulesets 检查的是“某个 check 过了没有”。Change Harness 证明的是“将要
-> 落地的那棵树上，究竟测了什么、谁授权、为什么”。
+与绑定特定可信硬件的重型智能体安全平台不同，Change Harness 不依赖专用 CPU、DPU 或可信硬件，以命令行优先、厂商中立的方式交付，在任意代码托管平台上即可落地，并可与硬件信任根方案组合使用。
 
-对比表反映 2026-12 的原生/默认能力；配置和附加组件可能改变结果。
-
-### 什么情况下不要用
-
-- 你不用 Agent 写变更，也没有审计要求。
-- 你无法控制代码托管平台的 admin/ruleset 层，或无法持有 root key。
-- 你只需要候选树测试；原生 merge queue 就够了。
+对比反映 2026 年 12 月的原生默认能力，配置与附加组件可能改变结果。以下情形不建议使用：不使用智能体编写变更且无审计要求；无法控制代码托管平台的管理层；只需要候选树测试，原生合并队列已足够。
 
 ## 信任模型
 
-| 方面 | 约定 |
-| --- | --- |
-| **Root** | 策略、密钥、撤销、冻结、预算的离线权威。它不是逐变更 reviewer。 |
-| **角色** | Author 提议；Verifier 证明；Adjudicator 签发 verdict；Merger 落地；Root 持有 C0。 |
-| **风险** | R0 文档/测试确定性合并；R1–R3 增加评审 quorum；C0 需要 root 审批。 |
-| **C0** | `root/**`、`spec/**`、`.github/workflows/**` 和受 pin 约束的输入；永不自动合并。 |
-| **边界** | 不防恶意代码托管平台管理员、被攻破的 root key，或被攻陷的特权 runner。 |
+**角色与职责：**
 
-在符合规范的部署中，root、adjudicator、merger、证据和许可密钥都在 Agent
-环境之外。密钥丢失是部署事故；恢复、轮换、撤销属于 root 仪式。
+| 角色 | 职责 | 不能做 |
+| --- | --- | --- |
+| 提议者（Author） | 发起变更 | 批准或合并 |
+| 评审者（Reviewer） | 为对应风险等级签署意见 | 合并 |
+| 验证者（Verifier） | 运行可信测试、产出证据 | 签发裁决 |
+| 裁决者（Adjudicator） | 发布裁决检查 | 合并 |
+| 合并者（Merger） | 验证并合并已授权的许可 | 签发裁决 |
+| 根权限（Root） | 制定策略、密钥、撤销、冻结、预算 | 不参与逐变更评审 |
 
-见 [C0 与 root](docs/design/authority/c0-and-root.md)、
-[角色](docs/design/admission/role-contract.md)与
-[许可与账本语义](docs/operations/gate/permit-and-ledger.md)。
+**风险分级：**
 
-## 现状
+| 等级 | 典型范围 | 准入方式 |
+| --- | --- | --- |
+| R0 | 文档、测试、带来源证明的依赖更新 | 确定性自动合并 |
+| R1 | 非保护代码的小幅变更 | 一名注册评审者加验证证据 |
+| R2 | 普通代码、契约、模式、部署配置 | 两名独立评审者 |
+| R3 | 安全、认证、发布、基础设施 | 两名独立评审者加根权限签署的常设授权 |
+| C0 | 根权限、规范、工作流、受版本锁定的输入 | 根权限审批，永不自动合并 |
 
-**预发布 · 目标态。** Change Harness 在私有仓库中开发，目标态端到端验证
-通过后才开放。我们不请你运行一个我们自己还没跑过的门禁。
+风险等级由门禁根据实际差异和策略计算，变更不能自行选择。C0 是最高受控集合而非普通风险等级，它与其他等级走同一套准入路径。
 
-**首日：** GitHub、GitLab、Gerrit；自托管和托管；R0–R3 评审 quorum 与 C0
-root 审批。*首日指发布范围，不是当前可用性。*
-
-当前发现见[项目状态](docs/program-status.md)；逐条声明的就绪度见
-[发布门槛](docs/operations/gate/launch-gates.md)。
-
-> Agent 全速前进。门禁保持确定性。root 留在人手里。
+**威胁边界：** Change Harness 用于阻止智能体自审批、变更自造证据、检查名称伪造、批准版本与落地树漂移以及许可重放。它不防御恶意的代码托管平台管理员、被攻破的根权限密钥或被攻陷的特权运行器，这些是明确划定的信任边界，而非隐含假设。详见 [RFC 0001](docs/rfc/0001-change-harness.md)、[C0 与根权限](docs/design/authority/c0-and-root.md)与[许可与账本语义](docs/operations/gate/permit-and-ledger.md)。
 
 ## 文档
 
 - [文档索引](docs/README.md)
+- [项目状态](docs/program-status.md)
 - [发布门槛](docs/operations/gate/launch-gates.md)
 - [RFC 0001：Change Harness](docs/rfc/0001-change-harness.md)
-- [C0 与 root](docs/design/authority/c0-and-root.md)
+- [C0 与根权限](docs/design/authority/c0-and-root.md)
+- [角色与职责分离](docs/design/admission/role-contract.md)
 - [许可与账本语义](docs/operations/gate/permit-and-ledger.md)
-- [项目状态](docs/program-status.md)
-- [评审发现](docs/reviews/README.md)
-- [已知缺口](docs/operations/known-gaps.md)
 - [术语表](docs/glossary.md)
 - [路线图](docs/roadmap.md)
+- [评审发现](docs/reviews/README.md)
 
-## 社区
+## 社区与贡献
 
-Change Harness 是 [Agentic Harness Stack](https://github.com/Agentic-Harness-Stack)
-的一员：用同一套信任模型，管住动作、文档和变更。
+Change Harness 是 [Agentic Harness Stack](https://github.com/Agentic-Harness-Stack) 的一员，同一套信任模型分别覆盖智能体的动作、文档与代码变更。
 
-公开仓库开放时，会同时启用 GitHub Discussions、带标签的 good first issues、
-公开 demo 仓库和设计伙伴计划。在此之前，安全评审和设计伙伴请求通过维护者
-沟通。
+仓库开放时将启用 GitHub Discussions、good first issue、公开演示仓库和设计伙伴计划。在此之前，安全反馈与设计伙伴沟通通过维护者进行。
 
-- [贡献](CONTRIBUTING.md)
+- [贡献指南](CONTRIBUTING.md)
 - [行为准则](CODE_OF_CONDUCT.md)
 - [治理](GOVERNANCE.md)
 - [安全策略](SECURITY.md)
 - [变更日志](CHANGELOG.md)
 
-最有价值的评估路径是读 RFC 和评审发现，然后挑战威胁模型。好的 issue：
-一条具体的门禁绕过或重放路径、一个被错误归级的 C0 路径、一个跨代码托管
-平台的语义缺口、一个评审 prompt 注入场景、合并队列里的成本爆炸。
-
-**如果你希望 Agent 快速前进但不持有钥匙，star 这个仓库并关注首个版本。**
+安全问题请勿提交公开 issue，按 [SECURITY.md](SECURITY.md) 处理。
 
 ## 许可
 
-Apache-2.0，贡献采用 DCO sign-off。
+Apache-2.0，贡献采用 DCO 签署。
