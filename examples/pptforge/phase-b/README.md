@@ -1,14 +1,22 @@
 # PPTForge Phase B deployment kit (R2 ceiling)
 
 Status: **template only; not live**. This directory is a deployment kit for a
-conservative PPTForge Phase B at an **R2 ceiling**. It does not modify the
-PPTForge checkout, does not create or use a root key, does not contain live App
-IDs or secret values, does not release anything, and makes no R3 claim.
+conservative PPTForge Phase B at an **R2 ceiling**. The 2026-12-10 owner
+decision separates product capability from consumer policy: the product
+supports R3, while this consumer truthfully has no effective R3 path and may
+deploy at R2. The kit does not modify the PPTForge checkout, does not create or
+use a root key, does not contain live App IDs or secret values, does not release
+anything, and makes no R3 claim. The release freeze remains until PPTForge has
+a real R3 change live.
 
-The kit is intentionally separate from
+The kit is paired with
+[`examples/pptforge/change-harness.r2.yaml`](../change-harness.r2.yaml) (the R2
+consumer config) and
+[`examples/pptforge/profiles/r2.json`](../profiles/r2.json) (the R2 verification
+profile). The R3 examples
 [`examples/pptforge/change-harness.yaml`](../change-harness.yaml) and
-[`examples/pptforge/profiles/r3.json`](../profiles/r3.json), which are the
-existing final-state **R3** examples. Those files are not inputs to this kit.
+[`examples/pptforge/profiles/r3.json`](../profiles/r3.json) remain valid product
+R3 examples; they are not inputs to this R2 kit.
 
 ## Files
 
@@ -156,7 +164,14 @@ root-signed seat registry exists, and the reviewer status check passes.
 
 ### B5 — Activate a canary at R2 and rehearse rollback
 
-After B1-B4, use a canary that is within the R2 ceiling:
+After B1-B4, promote the R2 templates through a reviewed change: use
+[`../change-harness.r2.yaml`](../change-harness.r2.yaml) as the consumer
+`change-harness.yaml` with `autonomy: R2`, and
+[`../profiles/r2.json`](../profiles/r2.json) as `profiles/r2.json`. Preview the
+policy overlay plan with `ch policy calibrate --plan <plan.json>` before writing
+it. Do not copy the R3 example or relabel it R2.
+
+Then use a canary that is within the R2 ceiling:
 
 1. Start with an R0 docs-only smoke, then an R1 tests-only change, then an R2
    `src/pptforge/**` change. Do not open an R3 release/deploy/infra pull request.
@@ -226,7 +241,17 @@ The adjudicator App has `checks: write` and no `contents: write`; the merger App
 has `contents: write` and no `checks: write`. They never share credentials. The
 caller is not the verdict producer.
 
-## What remains blocked
+## Owner decision and remaining gaps
+
+The 2026-12-10 owner decision resolves the R3-first contradiction: the product
+supports R3, while PPTForge may truthfully have no R3 path and deploy at R2.
+The ADRs, the PPTForge pilot runbook, the final sandbox/E2E docs, the coverage
+matrix/G12 rows, program status, release channels, and the PPTForge examples now
+distinguish product R3 capability from this consumer policy. The R3 examples
+remain the product's R3 templates; they are not the Phase B inputs.
+
+The following are still Phase B blockers, and none of them is resolved by this
+kit:
 
 - **PPTForge edits:** B2 is not applied here. The caller must be copied and
   reviewed on an authorized PPTForge branch; this kit does not touch
@@ -245,48 +270,19 @@ caller is not the verdict producer.
   but enrollment still needs reviewer-owned public keys, a root-signed seat
   registry, and a live canary. No private key, token, or registry signature is
   part of this kit.
-- **R3 path:** there is none. All universal R3 entries are demoted with declared
-  `demotions`.
+- **R2 activation tooling:** `scripts/ops/pptforge_activate.py` now accepts an
+  explicit R2 target (`plan.target_risk` or `config.autonomy`), writes
+  `profiles/r2.candidate.json`, and refuses R3 profile paths and the R3 kit
+  under R2. The R2 path still needs the observed base-ref name, App IDs, a
+  root-signed seat registry, and root approval; the B1-B5 sequence remains the
+  live deployment path.
+- **R3 path:** there is none in this consumer policy. All universal R3 entries
+  are demoted with declared `demotions`.
+- **Live claim:** B2-B5 have not run in PPTForge, so the R2 deployment is not
+  live and no R3 change has run.
 - **Release:** no tag, GitHub Release, PyPI publish, or production claim is
-  authorized. The repository release freeze remains in force.
-
-## Contradictions with the existing examples/docs
-
-The existing corpus still describes an R3-first PPTForge rollout. These are the
-places that contradict this R2 plan:
-
-- `docs/adr/0042-final-state-authority-and-rollout.md:60` — PPTForge's first live
-  PR runs at R3; R0/R1/R2 are later canaries, and a return to R0-first is a new
-  ADR.
-- `docs/adr/0041-final-state-managed-control-plane.md:45` and `:94` — first live
-  PPTForge PR at R3, no shadow phase.
-- `docs/operations/pilots/pptforge-pilot.md:4`, `:39`, `:66`, `:254`, `:260`,
-  `:546`, `:596`, `:669` — the pilot runbook is R3-first and says not to copy
-  the example while lowering `mode` or `autonomy`.
-- `examples/pptforge/change-harness.yaml:4` and `:28` — declares the final R3
-  policy and `autonomy: R3`.
-- `examples/pptforge/profiles/r3.json:80` — `autonomy_ceiling: R3`; no R2 profile
-  is shipped.
-- `docs/operations/release-channels.md:8` — the freeze is worded as "until
-  PPTForge R3 is live and the Phase B canary/rollback gates pass"; an R2-only
-  Phase B cannot satisfy the R3 half of that sentence.
-- `docs/operations/pilots/final-sandbox.md:70` and
-  `docs/operations/final-e2e.md:76` — still describe the first live R3 pull
-  request.
-- `docs/design/coverage-matrix.md:21` and
-  `docs/design/control-plane/final-control-plane-service.md:678` — target G12 is
-  the first live PPTForge R3 PR.
-- `docs/program-status.md:4` — target `autonomy: R3-unrestricted` with the
-  current reference deployment at R0-only; there is no R2 track.
-- `scripts/ops/pptforge_activate.py:93` — its required-check set omits
-  `change-harness/root-approval`, and the tool rejects any non-R3 config/profile
-  at `:1803` and `:1844`.
-
-Resolved by #794: `src/change_harness/review/reviewer_onboarding.py` now accepts
-`target_risk: R2` as well as R3, so this kit no longer lists the reviewer-plan
-restriction as a contradiction. The remaining conflicts are the R3-first
-rollout docs/examples and the PPTForge activation tool above. This kit records
-them rather than editing those files.
+  authorized. The repository release freeze remains in force until PPTForge has
+  a real R3 change live.
 
 ## No-R3 and no-release claim
 
@@ -294,4 +290,5 @@ This kit creates no R3 path and makes no R3 or release claim. The effective
 policy ceiling is R2, every universal R3 path is explicitly demoted, and no
 release, tag, PyPI publication, production traffic, or live enforcement is
 authorized by these files. Applying B2-B5 is an operator action outside this
-change.
+change. Deploying at R2 does not lift the release freeze; that still requires a
+real PPTForge R3 change live.

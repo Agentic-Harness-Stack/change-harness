@@ -39,8 +39,8 @@ signer deployment mounts a PEM for a self-hosted/private deployment; it does not
 implement the ADR 0044 Managed App HSM/KMS path. The production service is a
 separate package/runtime target in this repository (`services/control-plane`
 plus `deploy/control-plane`); it is **not live**, and no production credentials,
-consumer traffic, Remote UI traffic, or PPTForge R3 merge may depend on it until
-the acceptance gates in §6.3 pass.
+consumer traffic, Remote UI traffic, or a PPTForge merge at either ceiling may
+depend on it until the acceptance gates in §6.3 pass.
 
 > Terminology (ADR 0045): "result tree" in this document means the
 > candidate/landing tree that the permit authorizes, not the PR head. "Receipt"
@@ -675,12 +675,13 @@ The service security review MUST cover, with evidence:
 | G9 | Data retention/export/deletion and no-raw-body/no-secret controls verified | Audit/log/object-store inspection |
 | G10 | HA, fail-closed matrix, observability, backup/restore, rollback rehearsed | Drill records and runbooks |
 | G11 | Security review sign-off for service, Managed App custody, Remote UI auth/tenancy, and private GitLab | Signed review record |
-| G12 | Sandbox rehearsal twice, break-glass/rollback rehearsed, then PPTForge first live PR at R3; no shadow phase | Rehearsal evidence; live admission record |
+| G12 | Sandbox rehearsal twice, break-glass/rollback rehearsed, then the first live PPTForge PR at its declared ceiling. An R2 Phase B deployment is consumer policy with no R3 claim; a real PPTForge R3 change live is the separate release-freeze condition. | Rehearsal evidence; live admission record; real R3 change record |
 
 Passing G1-G11 is required before production credentials, consumer traffic, or
-Remote UI traffic. G12 is required before the first live PPTForge R3 merge.
-Nothing in this document authorizes a shadow/advisory product phase (ADR 0041
-§9, ADR 0042 §4).
+Remote UI traffic. G12 is required before the first live PPTForge merge at
+either ceiling. The release freeze additionally requires a real PPTForge R3
+change live; an R2 Phase B canary does not satisfy it. Nothing in this document
+authorizes a shadow/advisory product phase (ADR 0041 §9, ADR 0042 §4).
 
 ## 7. Non-goals and dependencies
 

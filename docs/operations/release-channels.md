@@ -5,9 +5,12 @@ authority; ADR 0041-0044 are the target and are **not live**. Code and signed
 artifacts win over this page.
 
 **Release freeze:** no new tag, GitHub Release, PyPI publish, or production claim
-is authorized until PPTForge R3 is live and the Phase B canary/rollback gates
-pass. The experimental target-service code may remain in the tree, but the
-release setup runbook is deferred.
+is authorized until PPTForge has a real R3 change live and the Phase B
+canary/rollback gates pass. An R2 Phase B deployment is allowed as consumer
+policy and makes no R3 claim; it does not lift this freeze. The product supports
+R3, but no document may describe the R3 capability as live before that change.
+The experimental target-service code may remain in the tree, but the release
+setup runbook is deferred.
 
 **Recorded exception:** the `v0.1.0.dev0` prerelease/tag was published on
 2026-12-10T10:05:51Z before this freeze was recorded. It remains an
@@ -40,6 +43,8 @@ The following are **not** v0.1 support claims and must not be described as live:
   PEM for self-hosted/private deployments; the Managed HSM/KMS path is not
   implemented);
 - publisher or merger production behavior, or a control-plane-only merge path;
+- an R2 Phase B deployment as R3 evidence, or the product R3 capability as
+  live before PPTForge has a real R3 change live;
 - production credentials, consumer traffic, or Remote UI traffic before
   ADR 0043 §6.3 gates G1-G11 have evidence.
 

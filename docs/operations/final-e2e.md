@@ -42,7 +42,9 @@ For the fixed local inputs, a passing report shows that:
 - the PPTForge activation candidate is ready, remains an unsigned candidate,
   keeps the required observed base-ref, verdict, root-approval, and quality
   checks, targets the plan's R2 or R3 profile path, and the preview writes
-  nothing.
+  nothing. The activation stage supports the R3 track and an explicit R2
+  target; the Phase B R2 track can use this target-aware activation or the
+  separate Phase B kit and its own consumers.
 
 The report is deterministic for the fixed inputs: the same run produces
 byte-identical JSON and the same result digest.
@@ -75,7 +77,8 @@ byte-identical JSON and the same result digest.
 - **Not PPTForge activation.** The activation stage is readiness and preview
   only. The live consumer files, root documents, keys, workflows, policies,
   App installation, auto-merge, and the first live R2 or R3 pull request for
-  the selected target remain live gates.
+  the selected target remain live gates. The Phase B R2 track has its own
+  B1-B5 gates and makes no R3 claim.
 
 ## Exact command
 
@@ -134,7 +137,8 @@ substitute for the live gates:
 - the first live R2 or R3 pull request for the activation target, with the
   quality matrix, observed `base-ref` check, `change-harness/verdict`,
   `change-harness/root-approval`, merge queue, and the ledger
-  `CONSUMED`/`MERGED` sequence.
+  `CONSUMED`/`MERGED` sequence. An R2 Phase B canary is a separate consumer
+  deployment: it makes no R3 claim and does not lift the release freeze.
 
 If the local E2E report is not ok, stop and fix the failing stage; do not enable
 the required checks or write activation files to work around it.

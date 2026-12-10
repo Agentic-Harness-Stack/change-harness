@@ -1,6 +1,8 @@
 # ADR 0042: Final-state authority, target/current reconciliation, and rollout
 
-- Status: Accepted (owner direction), **Target**, 2026-12-09.
+- Status: Accepted (owner direction), **Target**, 2026-12-09; clarified by the
+  2026-12-10 owner decision that separates product R3 capability from consumer
+  policy and keeps the release freeze until PPTForge has a real R3 change live.
 - Amends: ADR 0041 (final-state target), ADR 0040 (current v0.1 decisions),
   ADR 0038 (current experimental service), ADR 0037 (no-root exception).
 - Related: ADR 0043 (hosted service), ADR 0044 (Managed App key custody), ADR 0045 (local-first evidence/landing target),
@@ -13,16 +15,19 @@
 ## Context
 
 The owner has chosen the final-state target: Managed GitHub, Remote UI, private
-GitLab, user-owned reviewers, a hermetic gate, and PPTForge's first live PR
-running the final policy. ADR 0041 records that direction, but the corpus still
-contains three different authority statements:
+GitLab, user-owned reviewers, a hermetic gate, and a product that supports R3.
+The 2026-12-09 plan set PPTForge's first live PR at R3. The 2026-12-10 owner
+clarification keeps R3 as a product capability but allows a consumer such as
+PPTForge to have no effective R3 path and deploy at R2. ADR 0041 records that
+direction, but the corpus still contains three different authority statements:
 
 - ADR 0040 (Accepted) says v0.1 is a no-root preview and the control plane is
   quarantined.
 - ADR 0038 (Experimental) keeps the 18-file service skeleton in this repository.
 - ADR 0041 (Accepted target) says the full control plane is a separate service
-  package/runtime target in this repository and sets the first live PPTForge PR
-  to final R3, while also saying it cannot enforce R3 until gates pass.
+  package/runtime target in this repository and (as originally planned on
+  2026-12-09) sets the first live PPTForge PR to final R3, while also saying it
+  cannot enforce R3 until gates pass.
 
 The review found four concrete blockers:
 
@@ -57,12 +62,21 @@ The review found four concrete blockers:
    managed root, no service-held root key, no OS-keychain-as-boundary. ADR 0010
    stays Withdrawn; 0028/0029/0031/0033/0034 stay deferred for v1; root loss is
    re-onboard, not auto-recovery; 0035 stays rejected.
-4. **Rollout.** The final policy/profile is the target; **PPTForge's first live
-   PR runs the final policy at R3**. R0/R1/R2 are risk classes and later
-   canaries, not rollout gates. "No shadow" means no advisory product phase;
-   sandbox rehearsal still runs twice before the live PR. The owner accepts the
-   R3-first risk in this revision; rollback/break-glass must be rehearsed before
-   the live PR. A return to R0-first is a new ADR, not an implementation choice.
+4. **Rollout and consumer policy.** The final policy/profile is the target and
+   the product supports R3. R0/R1/R2/R3 are risk classes, not rollout gates.
+   The 2026-12-09 owner revision set PPTForge's first live PR at R3 and accepted
+   the R3-first risk. The 2026-12-10 owner clarification separates product
+   capability from consumer policy: PPTForge may truthfully have no effective
+   R3 path and may deploy Phase B at an **R2** ceiling under its own
+   root-signed policy (ADR 0014), using the Phase B kit; `ch policy calibrate`
+   previews the consumer overlay plan before it is written. That deployment is
+   not R3 evidence and cannot claim R3. "No shadow" means no advisory product
+   phase; sandbox rehearsal still runs twice before the first live PR. Rollback/break-glass must be rehearsed before the
+   first live PR at any ceiling. The release freeze is unchanged: no release
+   until PPTForge has a real R3 change live and the canary/rollback evidence
+   passes. A consumer that has a real R3 change runs it under the R3 policy; it
+   does not lower the ceiling to avoid R3. Changing the product target away from
+   R3 support is a new ADR, not an implementation choice.
 5. **C0/pins.** Archiving or replacing the service skeleton is a pin-coupled C0
    change; it requires the root-backed path and must not silently extend the
    no-root exception.
@@ -73,9 +87,11 @@ The review found four concrete blockers:
 ## Consequences
 
 - The final-state design can be completed now, but production credentials,
-  consumer traffic, Remote UI traffic, and PPTForge live R3 wait for the gates.
-- R3-first is the accepted target; R0/R1/R2 remain risk classes and later
-  canaries.
+  consumer traffic, Remote UI traffic, and a PPTForge live R3 change wait for
+  the gates.
+- The product supports R3; a consumer may deploy at R2 with no R3 path, but
+  that is consumer policy and does not satisfy the PPTForge R3 release
+  condition. R0/R1/R2/R3 remain risk classes, not rollout stages.
 - ADR 0041 is no longer read as "already running"; it is the target.
 - The v0.1 0040/0037/0038 remain current until cutover, then become historical.
 - The corpus has a clear target/current split, and the C0 pin deadlock is
@@ -93,12 +109,18 @@ The review found four concrete blockers:
   skew; the product is one repository and one build.
 - **Delete the service skeleton now.** Rejected until a root exists and the C0
   lock can be updated; archive/quarantine is the safe interim.
-- **R0-first canary.** Rejected by this owner revision: the target is R3-first;
-  changing it requires another ADR/risk acceptance.
+- **R0-first canary.** Rejected by the 2026-12-09 owner revision. The
+  2026-12-10 clarification does not revive R0-first: a consumer may deploy at
+  its declared R2 ceiling, but the product target remains R3-capable and a real
+  R3 change is still the release condition.
+- **Remove R3 from the product.** Rejected by owner direction: the product
+  supports R3; only the consumer's policy may have no R3 path.
 
 ## Review record
 
 Five roles reviewed the final-state direction. This owner revision resolves the
-current/target ambiguity, retains the R3-first target, corrects the App-key and
-rollout claims, and defines the gates. The service package/runtime target and
-App custody decisions are in ADR 0043/0044.
+current/target ambiguity and corrects the App-key and rollout claims. The
+2026-12-10 owner clarification keeps R3 as a product capability while allowing
+a truthful consumer R2 deployment; the release freeze remains until PPTForge
+has a real R3 change live. The service package/runtime target and App custody
+decisions are in ADR 0043/0044.
