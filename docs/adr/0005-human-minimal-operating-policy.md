@@ -2,7 +2,21 @@
 
 ## Status
 
-Accepted by owner delegation on 2026-11-23 as the default operating policy. **ADR 0040 (2026-12-09):** target operating policy; current containment is R0-only. Root-key and environment provisioning remain one-time root/admin actions. Secret handling is constrained by ADR 0006: the local agent is outside the root/CI signing boundary. Amended by ADR 0009 on 2026-11-25: author and fixer identity is outside admission, reviewer independence is among reviewers only, and self-review prevention is out of scope.
+Accepted by owner delegation on 2026-11-23 as the **target** default operating
+policy. ADR 0040 (2026-12-09) is the **current v0.1 authority** and keeps current
+containment R0-only; ADR 0041-0044 are the final-state target. Initial root-key
+and environment provisioning are one-time operator actions outside the agent
+session; this reference repository has no active root.
+
+ADR 0006 constrains secret handling: the local agent shares the operator's user
+and can read local secrets/root material. Its position outside the root/CI
+signing path is a policy boundary, not an OS isolation boundary.
+
+ADR 0009 (Proposed, 2026-11-25) proposes author/fixer-agnostic admission and
+reviewer-only independence. The base contract is partially implemented, but
+root/C0 acceptance is pending. Independence means distinct claimed seats, not
+verified pairwise independence; self-review prevention is out of scope and
+requires a separate deployment overlay.
 
 ## Principles
 
