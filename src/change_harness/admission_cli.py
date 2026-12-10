@@ -38,7 +38,14 @@ def _live_trust_bindings(args: argparse.Namespace) -> tuple[dict | None, list[st
         if args.lightweight_policy is not None:
             return load_live_bindings_lightweight(args.lightweight_policy), []
         return load_live_bindings(args.gates, args.revocations), []
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, TypeError, AttributeError) as exc:
+        # ``load_live_bindings_lightweight`` raises TypeError for a non-int
+        # epoch and AttributeError when the JSON top level is not an object
+        # (``policy.get(...)``). Both mean the live anchors cannot be shown to
+        # be current, so they belong in the verification report rather than in
+        # a traceback that escapes before ``--report-out`` is written. The
+        # product CLI already handles these; this admission entrypoint must
+        # stay in step with it.
         return None, [f"live trust anchors unavailable: {exc}"]
 
 def _verify_signature(
@@ -341,7 +348,12 @@ def _root_approval_inputs(
                 args.lightweight_policy.read_text(encoding="utf-8-sig")
             )
             vote_epoch = policy_object.get("epoch")
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError, AttributeError):
+            # A non-object top level makes ``policy_object.get`` raise
+            # AttributeError. Degrade to "no epoch" so verify_documents
+            # surfaces a normal C0 error (ADR 0013) instead of crashing the
+            # whole command; ``_live_trust_bindings`` already reports the
+            # binding failure. Matches the product CLI's implementation.
             vote_epoch = None
     else:
         vote_epoch = _gates_lock_value(args.gates, "epoch")
