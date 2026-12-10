@@ -111,11 +111,16 @@ gate.
 > no-lowering condition and the root-approval requirement for removing a C0
 > rule remain in force.
 
-Current mechanics: a new gate-critical or executable file must join
+Current mechanics: a new tracked file matching `GATE_SCRIPT_PATTERNS` must join
 `GATE_SCRIPT_FILES`, the explicit R2 allowlist, or `GATE_UNPINNED_DEV`;
-otherwise `gate-scripts-extra` fails closed. An unclassified new path still
-falls to `default_risk: C0`. Moving between pinned and unpinned, or between
-R2/R3/R1/R0/C0, is a policy change; a pin move is C0 by composition.
+otherwise `gate-scripts-extra` fails closed. This does not cover executable
+hooks, package initializers, local actions, dependency lockfiles, or dynamic
+loads; see [ADR 0036 §Implementation
+status](0036-minimal-c0-trust-base.md#implementation-status-2026-12-10). A path
+matching an explicit lower-tier rule does not fall to `default_risk: C0`; the
+backstop is for unclassified paths. Moving between pinned and unpinned, or
+between R2/R3/R1/R0/C0, is a policy change; a pin move is C0 by composition only
+when the check runs from a trusted copy.
 
 Do not lower protection until admission, agent quorum, deterministic
 verification, merge-queue/candidate-tree recheck, and the secret/environment
