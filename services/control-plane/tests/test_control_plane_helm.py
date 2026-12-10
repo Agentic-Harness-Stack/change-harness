@@ -325,6 +325,40 @@ class HelmChartTests(unittest.TestCase):
         self.assertNotEqual(completed.returncode, 0)
         self.assertIn("image.digest must be a sha256:", completed.stderr)
 
+    def test_helm_template_enforces_single_replica_and_persistence(self) -> None:
+        base = (
+            "template",
+            "change-harness",
+            str(CHART),
+            "--set",
+            f"image.digest={DIGEST}",
+        )
+        completed = run_helm(*base, "--set", "replicaCount=2")
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("replicaCount", completed.stderr)
+
+        completed = run_helm(
+            *base, "--set", "config.CHANGE_HARNESS_REMOTE_UI=1"
+        )
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("persistence", completed.stderr)
+
+        completed = run_helm(
+            *base,
+            "--set",
+            "config.CHANGE_HARNESS_REMOTE_UI=1",
+            "--set",
+            "persistence.enabled=true",
+        )
+        self.assertEqual(
+            completed.returncode,
+            0,
+            completed.stdout + completed.stderr,
+        )
+        deployment = document_of(load_rendered(completed.stdout), "Deployment")
+        self.assertEqual(deployment["spec"]["strategy"]["type"], "Recreate")
+        self.assertEqual(deployment["spec"]["replicas"], 1)
+
     def test_helm_template_rejects_a_tag_alongside_a_digest(self) -> None:
         completed = run_helm(
             "template",

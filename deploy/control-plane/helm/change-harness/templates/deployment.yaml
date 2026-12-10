@@ -1,3 +1,10 @@
+{{- if ne (int .Values.replicaCount) 1 }}
+{{- fail "replicaCount must be 1: the SQLite store is single-writer" }}
+{{- end }}
+{{- $remoteUI := toString .Values.config.CHANGE_HARNESS_REMOTE_UI }}
+{{- if and (or (eq $remoteUI "1") (eq $remoteUI "true")) (not .Values.persistence.enabled) (not .Values.persistence.existingClaim) }}
+{{- fail "CHANGE_HARNESS_REMOTE_UI=1 requires persistence.enabled=true or persistence.existingClaim" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -5,6 +12,8 @@ metadata:
   labels:
     {{- include "change-harness.labels" . | nindent 4 }}
 spec:
+  strategy:
+    type: Recreate
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:

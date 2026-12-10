@@ -12,11 +12,17 @@ if ! "$python" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)
 fi
 
 mkdir -p "$wheelhouse"
-"$python" -m pip wheel --no-deps --wheel-dir "$wheelhouse" "$root"
-"$python" -m pip wheel --no-deps --wheel-dir "$wheelhouse" "$root/services/control-plane"
+for package in \
+  "$root" \
+  "$root/services/control-plane" \
+  "$root/services/signer" \
+  "$root/services/publisher" \
+  "$root/services/merger"; do
+  "$python" -m pip wheel --no-deps --wheel-dir "$wheelhouse" "$package"
+done
 
 # Build-host-only step: vendor the server extras so the offline host can
-# install both wheels with --no-index. This is the only network use.
+# install these wheels with --no-index. This is the only network use.
 "$python" -m pip download --dest "$wheelhouse" \
   "fastapi>=0.110" \
   "uvicorn>=0.29" \
@@ -25,8 +31,10 @@ mkdir -p "$wheelhouse"
   "python-gitlab>=4.4" \
   "PyJWT[crypto]>=2.8"
 
-for path in policies profiles spec adapters deploy README.md; do
-  cp -a "$root/$path" "$out/"
+for path in policies profiles spec templates integrations examples deploy README.md; do
+  if [ -e "$root/$path" ]; then
+    cp -a "$root/$path" "$out/"
+  fi
 done
 
 if [[ ${WITH_IMAGE:-0} == "1" ]]; then
@@ -35,7 +43,7 @@ if [[ ${WITH_IMAGE:-0} == "1" ]]; then
   docker save change-harness-control-plane:offline > "$out/control-plane-image.tar"
 fi
 
-manifest_paths=(wheelhouse policies profiles spec adapters deploy README.md)
+manifest_paths=(wheelhouse policies profiles spec templates integrations examples deploy README.md)
 if [[ -f "$out/control-plane-image.tar" ]]; then
   manifest_paths+=(control-plane-image.tar)
 fi

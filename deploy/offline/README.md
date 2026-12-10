@@ -1,8 +1,9 @@
 # Offline bundle
 
 Build once on a connected host, verify and install on a disconnected host. The
-bundle carries the core/service wheels, their server extras, policy/spec data,
-adapter templates, and the deploy assets. It carries no secrets and no root
+bundle carries the core, control-plane, signer, publisher, and merger
+wheels, their server extras, policy/spec data, host templates, and the
+deploy assets. It carries no secrets and no root
 keys.
 
 ## Build on a connected host
@@ -26,7 +27,8 @@ sha256sum -c MANIFEST.sha256
 
 python3.12 -m venv venv
 venv/bin/python -m pip install --no-index --find-links wheelhouse \
-  change-harness "change-harness-control-plane[server]"
+  change-harness "change-harness-control-plane[server]" \
+  change-harness-signer change-harness-publisher change-harness-merger
 venv/bin/ch version
 venv/bin/ch server --check   # still requires the deployment's own env
 ```

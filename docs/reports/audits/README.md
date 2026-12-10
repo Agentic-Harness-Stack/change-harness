@@ -8,3 +8,4 @@ Status: historical evidence; not current-state claims.
 - [2026-12-08 overnight readiness](2026-12-08-overnight-readiness.md)
 - [2026-12-09 fresh-user run](2026-12-09-fresh-user-run.md)
 - [2026-12-09 offline bundle drill](2026-12-09-offline-bundle-drill.md)
+- [2026-12-10 deployment/release dry run](2026-12-10-deployment-release-dry-run.md)
