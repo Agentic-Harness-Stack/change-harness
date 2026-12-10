@@ -196,6 +196,11 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/root/root_custody.py",
     "src/change_harness/publisher.py",
     "src/change_harness/trust_policy.py",
+    # The canonical publisher/trust-policy verifiers live in the verification
+    # domain. The flat modules above remain pinned as well because they are
+    # C0 by the default policy and must not become unlisted gate surface.
+    "src/change_harness/verification/publisher.py",
+    "src/change_harness/verification/trust_policy.py",
     # Read-only workflow-invoked tools under tools/ are pinned. The change
     # policy files the tools path at R2, so a helper that runs inside a
     # workflow (or produces an artifact the gate consumes) is gate-relevant
@@ -238,7 +243,10 @@ GATE_SCRIPT_FILES = (
     "scripts/ci/prepare_test_deps.sh",
     "tools/check_trust_policy.py",
     "tools/gate_digest.py",
+    # The reviewer onboarding wizard lives in the review domain. The flat
+    # shim stays pinned too because its path is C0 under the default policy.
     "src/change_harness/reviewer_onboarding.py",
+    "src/change_harness/review/reviewer_onboarding.py",
     "templates/hosts/reviewers/gitlab-reviewer.yml",
     "templates/hosts/reviewers/github-reviewer.yml",
 )
@@ -278,6 +286,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/hosts/gitlab.py",
     "src/change_harness/hosts/gitlab_forge.py",
     "src/change_harness/hosts/host_contract.py",
+    "src/change_harness/hosts/protection.py",
     "src/change_harness/hosts/webhook.py",
     "src/change_harness/merge_queue.py",
     "src/change_harness/review/__init__.py",
@@ -326,6 +335,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/cli/audit.py",
     "src/change_harness/cli/main.py",
     "src/change_harness/cli/onboard.py",
+    "src/change_harness/cli/protection.py",
     "src/change_harness/cli/repo_root.py",
     "src/change_harness/repo_root.py",
     "src/change_harness/self_review.py",

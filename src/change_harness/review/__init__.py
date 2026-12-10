@@ -16,6 +16,7 @@ from . import (
     r3_seats,
     review_policy,
     reviewer_config,
+    reviewer_onboarding,
     reviewers,
     self_review,
 )
@@ -27,6 +28,7 @@ __all__ = [
     "r3_seats",
     "review_policy",
     "reviewer_config",
+    "reviewer_onboarding",
     "reviewers",
     "self_review",
 ]

@@ -706,7 +706,7 @@ def _run_server(args: argparse.Namespace) -> int:
 
 
 def _run_protection(args: argparse.Namespace) -> int:
-    from .. import protection
+    from . import protection
 
     try:
         root, explicit_repo = _onboard_root(args.repo, getattr(args, "root", None))
@@ -1952,7 +1952,7 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def _run_reviewer(args: argparse.Namespace) -> int:
-    from .. import reviewer_onboarding
+    from ..review import reviewer_onboarding
 
     if args.reviewer_command == "add":
         try:

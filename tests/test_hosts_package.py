@@ -5,9 +5,10 @@ The pure adapters moved from the control-plane service into
 safe:
 
 * the canonical adapters live in the core package and import only the standard
-  library and ``change_harness.host_contract``; they never grow an edge into
-  the control-plane service, a server dependency, a forge SDK, or gate
-  authority;
+  library plus pure low-layer core modules (``change_harness.host_contract``
+  and the stdlib-only ``change_harness.resources`` path resolver); they never
+  grow an edge into the control-plane service, a server dependency, a forge
+  SDK, or gate authority;
 * the historical ``control_plane.hosts`` import paths keep returning the
   canonical objects, while webhook dispatch and settings stay in the service.
 """
@@ -215,6 +216,15 @@ class HostsPackageTests(unittest.TestCase):
                     if imported == "change_harness.hosts" or imported.startswith(
                         "change_harness.hosts."
                     ):
+                        continue
+                    # The protection read/derive model stores its snapshot
+                    # under the shared per-user state root. ``resources`` is the
+                    # stdlib-only path resolver at the bottom of the core
+                    # graph, so it carries no gate, service, or CLI authority.
+                    if imported in {
+                        "change_harness.resources",
+                        "change_harness.__init__.resources",
+                    } or imported.startswith("change_harness.resources."):
                         continue
                     self.assertIn(
                         imported.split(".")[0],
