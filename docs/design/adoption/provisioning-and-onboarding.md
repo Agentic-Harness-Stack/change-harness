@@ -56,9 +56,11 @@ own change if compromised.
 | Admission | every pull request | verify independent evidence, issue exact-tree permit, enforce authority, write ledger |
 | Orchestration | runtime, R1+ | route reviewer/fixer agents, retry and circuit-break; today carried by `workflow_run`, later standalone behind `ForgePort` and `MergeQueuePort` |
 
-Provisioning is the missing layer. `scripts/init_consumer_root.py` is its seed
-and today writes six placeholder files; it grows into a single `ch onboard`
-entry point.
+Provisioning is the missing layer. `scripts/init_consumer_root.py` is the
+root-scaffold seed; its default lightweight path writes four `root/` files plus
+`profiles/change-harness.json`, while `scripts/consumer_init.py` owns consumer
+scaffolding. This grows into a single `ch onboard` state machine; that state
+machine is target-only.
 
 ## End-to-end user journey
 

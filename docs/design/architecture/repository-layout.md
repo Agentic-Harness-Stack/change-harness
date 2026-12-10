@@ -2,12 +2,12 @@
 
 Change Harness uses directory boundaries to make authority visible. This note is
 the **current, machine-checked contract** for the polyglot tree; ADR 0001
-remains the long-term target. `tests/test_layout_contract.py` enforces the two
+remains the long-term target. `tests/contract/architecture/test_layout_contract.py` enforces the two
 tables below, so a new top-level directory or a new workflow cannot land
 without a contract row. Structural gate invariants (admission-test location,
-C0 classification) live separately in `tests/test_repository_layout.py`.
+C0 classification) live separately in `tests/contract/architecture/test_repository_layout.py`.
 
-The staged target and migration are in
+The historical migration rationale is in
 [directory-structure.md](directory-structure.md); the control-plane boundary is
 recorded in [ADR 0038](../../adr/0038-control-plane-boundary.md); the module-level
 mapping and cycle-breaking plan are in [source-layout.md](source-layout.md) and
@@ -38,8 +38,9 @@ contract table.
 
 The mixed runtime is intentional and bounded: Node owns the GitHub merge gate,
 PowerShell owns the offline key ceremony, Python owns everything else.
-`scripts/` is still a flat mix of `.py` / `.ps1` / `.mjs`; isolating the
-non-Python ceremony scripts into `scripts/ceremony/` is a later phase.
+`scripts/` is still a flat mix of `.py` / `.ps1` / `.mjs`; the non-Python
+ceremony scripts are now under `scripts/ceremony/`, and the `.ps1` files remain
+in `GATE_UNPINNED_DEV` rather than the pinned gate set.
 Authority-bearing operator tools are grouped under `scripts/ops/` and pinned;
 most ceremony and adopter utilities are explicitly unpinned in
 `GATE_UNPINNED_DEV`. Moving a pinned entry still needs a `root/gates.lock`
@@ -66,11 +67,11 @@ repository (ADR 0041/0043).
 | `deploy/` | Deployment assets: systemd units, offline bundle, control-plane image/compose/Helm, signer image/compose, and the native PyInstaller/deb/rpm build. Control-plane/signer/Helm are target previews, not v0.1 production support. | Config / Markdown / Docker / native packaging | C0 by default; ADR 0040 target is explicit R2/R3 | No (the packaging workflows are pinned as workflows) | `native-build.yml`; `container-smoke.yml`; manual review |
 | `docs/` | Design contracts, ADRs, RFCs, reviews, reports, operations notes, plan, and repository-local images. | Markdown / JSON / PNG | R0 by default; R3 for `docs/design/**`, `docs/reviews/**`, `docs/plan.json`, `docs/roadmap.md`, `docs/status.md`; R2 for `docs/rfc/**` | No | `tests.test_docs_layout` (zero broken links, no duplicate dirs) |
 | `examples/` | Example consumer configs and manifests; documentation only, never authority. | JSON / YAML / Markdown | R0 for Markdown | No | No CI entrypoint; consumed by hand |
-| `gate/` | Main-controlled gate: `gate/admission-tests/` (Python hidden oracle) and `gate/github/` (Node merge/verdict gate + tests). | Python + Node ESM | R2; pinned | Yes — every file under `gate/` is in `GATE_SCRIPT_FILES` | `node --test gate/github/tests/*.test.mjs` (manual; see Node gate boundaries) |
+| `gate/` | Main-controlled gate: `gate/admission-tests/` (Python hidden oracle) and `gate/github/` (Node merge/verdict gate + tests). | Python + Node ESM | R2; pinned | Yes — every file under `gate/` is in `GATE_SCRIPT_FILES` | `node --test gate/github/tests/*.test.mjs` (CI `node-gate`; 3 targets) |
 | `integrations/` | One manifest per third-party project; indexes adapter, upstream pin, conformance, tools, examples, docs. Never code, never authority. | JSON / Markdown | R2 metadata; authority `none` | No | Schema tests in `tests/` |
 | `policies/` | Risk classification policy and trust inputs consumed by the gate. | JSON / Markdown | R2; pinned | Yes — policy JSON, parity corpus, and rego are in `GATE_SCRIPT_FILES` | `scripts/policy_parity.py` |
 | `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | R2; pinned live profile | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
-| `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal, never PR-editable | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
+| `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal; live main ruleset does not enforce path-specific PR blocking | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
 | `scripts/` | Pinned CI, gate and root entrypoints, plus `scripts/ops/` authority-bearing operator tools; flat layout outside `ops/` is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission-closure and gate entrypoints (trusted `.py` and `.mjs` files) and every `scripts/ops/` executable are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts and remaining dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
 | `services/` | Control-plane service package/runtime target in the same product repository: experimental single-tenant preview today (webhook dispatch, optional FastAPI app, auth/credentials/tenant/service/audit modules, single-tenant SQLite store/Remote UI, signer client); the pure host adapters live in the core `src/change_harness/hosts/` package; not a gate dependency; multi-tenant service and HA remain target. Released with the core as one version/release/SBOM/manifest/chart. | Python / Docker / Markdown | C0 by current fallback; ADR 0040 target is explicit R2/R3 | Yes — all service files and service tests are in `GATE_SCRIPT_FILES` | `python3 -m unittest discover -s services/control-plane/tests` |
 | `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
@@ -122,8 +123,8 @@ the only `workflow_run` workflow and is triggered by a completed
 
 The `main protection` ruleset additionally requires linear history. Strict
 up-to-date branches are a **target**, not live: the current ruleset has
-`strict_required_status_checks_policy=false`. `ledger protection` guards the
-ledger branch. Adding a workflow changes `gate_workflows_digest` and needs a
+`strict_required_status_checks_policy=false`. `ledger protection` is **not live**: the ledger ruleset is empty and the
+branch is writable with `contents: write`; protecting it is a stable-v0.1 gap. Adding a workflow changes `gate_workflows_digest` and needs a
 root pin regeneration.
 
 ## Node gate boundaries
@@ -134,19 +135,18 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   either a `node:*` builtin or a relative path. `gate/github/package.json`
   declares no `dependencies` / `devDependencies` / `optionalDependencies` /
   `peerDependencies`.
-- `gate/github/package.json` has a single `test` script:
-  `node --test tests/merge_pr.test.mjs tests/verify_oidc.test.mjs`. Both
-  targets exist. `tests/test_layout_contract.py` locks all three facts.
+- `gate/github/package.json` has one `test` script with three targets:
+  `node --test tests/merge_pr.test.mjs tests/verify_oidc.test.mjs
+  tests/check_run_direction.test.mjs`. All targets exist, and
+  `tests/contract/architecture/test_layout_contract.py` checks their existence.
 - Therefore **no lockfile is correct here**. `package-lock.json`,
   `pnpm-lock.yaml` and `yarn.lock` are C0 + `dependency_paths` in the policy;
   committing an empty one would enlarge the C0 surface and add a digest-pinned
   file with no reproducibility benefit. The original ticket's "no lockfile"
   item is a false positive and is closed as such.
-- The real gap is that these tests are **manual only**: no CI job runs
-  `node --test`. At the walkthrough baseline (`e979a90`) the ticket cited 53
-  cases; a fresh run on Node 22.13.1 reports **52 passing**. Adding a CI job
-  touches `.github/workflows/**` (C0) and needs the `workflow` OAuth scope,
-  so it stays staged rather than being faked with a local-only script.
+- CI runs the Node gate in the `node-gate` job (`.github/workflows/ci.yml`);
+  a fresh run on Node 22.13.1 reports **52 passing**. Adding/changing the job
+  still touches `.github/workflows/**` (C0) and needs the `workflow` OAuth scope.
 
 ## Rules
 
@@ -180,9 +180,9 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   public-release staging, activation, signing, and R1 registry/key tooling.
   Every executable there is pinned in `GATE_SCRIPT_FILES`. Read-only plan,
   diff, audit, sandbox, and evidence helpers stay in `tools/`.
-- `scripts/{ci,ops,dev}` and `tests/{unit,contract,integration,...}` are
-  later destinations, not empty placeholders. Create each directory only when
-  a real target moves there.
+- `scripts/{ci,ops}` and `tests/{unit,contract,integration,e2e,workflows,package}`
+  have landed as real tiers; `scripts/dev` does not exist. Create a new
+  subdirectory only when a real target moves there; do not add empty placeholders.
 - Every new top-level directory or `.github/workflows/*.yml` file must add its
   contract row in this document in the same change; the layout test fails
   otherwise.
@@ -191,7 +191,7 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   silently disappears and a broken invariant becomes a `None` value instead of
   an error. Use an ordinary `if ... is None: raise <ModuleError>(...)` branch,
   a narrowing helper such as `consumer_config._require_text`, or `typing.cast`
-  for pure static type narrowing. `tests/test_no_runtime_asserts.py` is a
+  for pure static type narrowing. `tests/contract/architecture/test_no_runtime_asserts.py` is a
   zero-tolerance ratchet (no exception set) and exercises the guards under
   `-O`. ``assert`` inside ``tests/`` is fine: unittest assertions are method
   calls, not statements guarded by the optimizer.

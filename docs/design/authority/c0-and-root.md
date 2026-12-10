@@ -32,8 +32,10 @@ trusted scripts, tools, build inputs (`Makefile`, `pyproject.toml`,
 `.gitattributes`), and the trusted CLI/evidence closure are R2 in the policy but
 pinned in `GATE_SCRIPT_FILES`; changing one moves `root/gates.lock`, which is
 C0, so the change is C0 by composition. Pinning is integrity, not
-classification. A new executable file must be pinned or explicitly allowlisted;
-a new unlisted path still falls to `default_risk: C0`.
+classification. Trusted Python/Node entrypoints must be pinned or explicitly allowlisted;
+ceremony `.ps1` and some non-Python scripts are in `GATE_UNPINNED_DEV`, and
+the broad `scripts/**` R2 glob does not by itself prove pin coverage. Closing
+that executable-pin gap is a design/implementation task, not a solved claim.
 
 Truth documents (`README.md`, `README.zh-CN.md`, `docs/design/**`,
 `docs/plan.json`, `docs/reviews/**`, `docs/roadmap.md`, `docs/status.md`) are
@@ -66,16 +68,18 @@ change-harness/
   root/
     trustees.yaml
     authority.yaml
-    policy/
     gates.lock
-    forge.lock
-    revocations/
+    revocations.json
+    trusted-evidence.pub
+    trusted-permit.pub
+    trust-policy.json
 ```
 
 - One repository, one root directory.
 - Private keys are offline; only public keys and signed policy are committed.
 - 1-of-1 solo trustee in v0.1.
 - The schema supports 2-of-3 later without changing the model.
+- The v0.1 tree has no `root/policy/` directory or `root/forge.lock`; policy material lives under `policies/` and is pinned by `root/gates.lock`.
 
 ## Reference repository bootstrap
 
@@ -107,7 +111,7 @@ The gate verifies:
   carries the same counter as metadata);
 - `root_key_id` is not listed in `root/revocations.json` (`revoked[]`);
 - TTL is valid;
-- nonce is unused.
+- nonce is recorded; a replay store/check is **not implemented** in `verification/root_approval.py` (only the schema requires a nonce).
 
 Permit verification with `--ledger-dir` also rejects a permit or live anchor
 whose epoch is below the highest epoch recorded by a consumed permit. That is
@@ -135,7 +139,7 @@ Rulesets:
 - one human break-glass identity; no App bypass actor.
 - linear history; signed commits where supported.
 
-`root/forge.lock` records the expected live configuration. A scheduled drift job compares the live ruleset/App installation to the lock; drift bumps epoch and invalidates permits.
+`root/forge.lock` and a scheduled drift job are **target-only**; no tracked forge lock or drift enforcement exists today. The live main ruleset has an `always` user bypass and no verdict/root-approval check, and the ledger ruleset is empty.
 
 ## Freeze and incident
 

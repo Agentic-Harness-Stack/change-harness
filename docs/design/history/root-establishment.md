@@ -3,7 +3,7 @@
 > Historical/design snapshot. Not the current root path; see ADR 0037/0040/0042.
 
 
-Status: design note for ADR 0028 revision. Not yet implemented.
+Status: historical design note for ADR 0028 revision; implementation exists in `root/root_establishment.py`, but ADR 0040 defers/quarantines the v0.1 authority path.
 Date: 2026-12-04
 
 ## The problem, stated once

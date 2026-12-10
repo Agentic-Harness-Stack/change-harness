@@ -60,7 +60,7 @@ production-ready as-is.
 | `services/control-plane/src/control_plane/service.py` | `ControlPlaneService` verifies, calls an injected `gate`, and publishes exactly one status; it never merges or approves | Keep the "publish only" rule; **remove** trust in an injected `Decision`; publish only from verified gate-signed artifacts |
 | `services/control-plane/src/control_plane/signer_client/` | `SignerClient` requests a short-lived installation token; `InstallationTokenProvider` caches it. No App PEM and no JWT signing exists in the control plane | Keep key custody in the signer; the service receives only short-lived installation tokens, never a private key |
 | `services/control-plane/src/control_plane/tenancy/__init__.py` | `TenantBinding` is exactly one tenant, provider, target, and optional operator; wildcard and multi-target bindings are rejected | Keep exact-match authorization as a primitive; replace the one-binding assumption with a tenant registry in the multi-tenant phase (§3.3) |
-| `services/control-plane/src/control_plane/auth/__init__.py` | OAuth state is a single-use in-memory store; sessions are stateless HMAC tokens with operator, tenant, expiry, and nonce claims | Add a shared single-use state store and server-side session revocation; keep HMAC claims as one layer, not the whole session model |
+| `services/control-plane/src/control_plane/auth/__init__.py` | OAuth state and sessions are backed by the SQLite persistence layer; the in-memory store remains a test/fallback path, and HMAC claims are only one layer | Keep the durable single-use state store and add full server-side session revocation; keep HMAC claims as one layer, not the whole session model |
 | `services/control-plane/src/control_plane/audit/__init__.py` | Append-only, hash-chained JSONL with fsync and a file lock; schema rejects raw bodies, headers, and secrets by name | Keep the event schema and tamper-evidence idea; store in the service DB/object store with replication and export, not a local file |
 | `services/control-plane/src/control_plane/settings.py` | One environment-backed `Settings` validates all exposed providers; outbound secrets are optional until publishing; App private-key variables are refused | Move tenant secrets to a secret manager; config rows contain references, never secret values |
 | `src/change_harness/hosts/` and `services/control-plane/src/control_plane/webhooks/__init__.py` | Pure verification/parsing/payload building for GitHub, GitLab, and Gerrit lives in the core hosts package; the service keeps webhook dispatch and fail-closed errors | Keep the adapters provider-neutral; webhook routing and persistence belong to the service |
@@ -156,11 +156,11 @@ A compromised adjudicator cannot write code; a compromised merger cannot forge
 the verdict. The merger MUST require a consumed permit bound to the exact
 result tree before merging. #672 remains required even with both Apps.
 
-The current skeleton signs App JWTs in-process (`credentials.py:259-317`) and
-accepts an inline PEM or reference (`settings.py:369-413`). That is an
-experimental convenience only. In the service, the private key never enters the
-process; the service calls a signer API with the App slug/installation id and
-gets back a short-lived token or publication capability.
+Current-state correction (2026-12-10): `credentials.py` is a refusal shim and
+`settings.py` rejects App private-key variables; App JWT signing and
+installation-token minting live in `services/signer`. The service calls a signer
+API and receives a short-lived token or publication capability. The target
+service never holds an App private key.
 
 ## 2. Service API
 
@@ -532,7 +532,7 @@ second repository. The overlay must not alter the gate trust boundary, make the
 core import the service, or move root/reviewer/model/App private keys into the
 service (ADR 0043 §11).
 
-The current 18-file skeleton is upgraded in place behind parity tests, or its
+The current 33-file experimental service is upgraded in place behind parity tests, or its
 obsolete code is archived/deleted in a C0 pin move with a real root (ADR 0042
 §5, ADR 0043 §1). No extraction to a second service repository is planned; the
 service target stays here. Until the upgrade lands it remains experimental and
@@ -706,7 +706,7 @@ Nothing in this document authorizes a shadow/advisory product phase (ADR 0041
 - **Managed App** — project-owned registration installed per consumer,
   app-global key in HSM/KMS, adjudicator/merger split (ADR 0044). Secret
   scanning/rotation/revocation and incident response must be reviewed.
-- **C0/pins** — archiving or replacing the 18-file skeleton is a pin-coupled C0
+- **C0/pins** — archiving or replacing the 33-file experimental service is a pin-coupled C0
   change; it requires the root-backed path and must not silently extend the
   no-root exception (ADR 0042 §5).
 - **Service package/runtime target** — `services/control-plane` plus
@@ -874,6 +874,18 @@ Remaining trust-anchor and HSM gaps (not closed by this core):
   separate C0/root-owned change.
 
 ## 9. Remote UI implementation status (2026-12-09)
+
+> Current-state correction (2026-12-10): the experimental service now has a
+> durable SQLite store/session backend, a default GitHub OAuth exchange adapter,
+> `GET /version`, `GET /readyz`, `GET /metrics`, and `GET /ui/audit`; it is no
+> longer only `/healthz` plus three webhook routes. The target below is still
+> not production-ready.
+
+> Current-state correction (2026-12-10): the experimental service now has a
+> durable SQLite store/session backend, a default GitHub OAuth exchange adapter,
+> `GET /version`, `GET /readyz`, `GET /metrics`, and `GET /ui/audit`; it is no
+> longer only `/healthz` plus three webhook routes. The target below is still
+> not production-ready.
 
 - The optional, single-tenant Remote UI is now an HTML page layer in
   `services/control-plane/src/control_plane/remote_ui/web.py` with one inline

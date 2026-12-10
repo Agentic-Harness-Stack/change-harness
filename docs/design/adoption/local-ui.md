@@ -34,8 +34,8 @@
 1. config 有效
 2. 两个 App 已安装且权限正确
 3. `admission` environment + 10 个 secret 名称存在
-4. root/证据/许可公钥与策略验证通过
-5. required check `change-harness/verdict` 生效
+4. root policy 验证通过；evidence/permit 公钥按 doctor 检查其存在，快照不把它们当作已完成的密码学验证
+5. **target:** required check `change-harness/verdict` 生效；当前 live ruleset 尚未强制该 check，因此当前 v1 不得把“已受保护”建立在它之上。
 6. 正 canary 已合并
 7. 反 canary 被拒绝
 8. 保护快照未过期
@@ -141,7 +141,7 @@ ch protection status [--json]
 - `tests/test_ui_server.py`：HTML/JS、路由、四状态、setup、evidence、scaffold、
   多 repo/IDOR、无 secret/绝对路径。
 - `tests/test_protection.py`：状态派生、快照读写、过期、无 secret。
-- `ch onboarding`/docs 测试继续通过。
+- `ch onboard`/docs 测试继续通过。
 - Playwright：桌面/移动、当前仓库、切换、抽屉、中文、无 console error。
 
 ## 10. 与其他文档

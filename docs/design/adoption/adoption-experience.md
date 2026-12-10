@@ -1,5 +1,8 @@
 # 部署与试用体验：从 60 秒演示到 R0 强制执行
 
+> Current-state correction (2026-12-10): release workflows now exist, `ch ui` has previewed scaffold/workspace writes, and the CLI has additional commands (`ui`, `protection`, `setup`, `status`, `server`, `adopt`, `r3`, `reviewer`, `pin`). Section 1 is a 2026-12-07 historical friction snapshot; the Tier 2/3/4 plan remains target.
+
+
 > 状态：设计提案（部分实现；Tier 0/1 仍未闭环），2026-12-07。
 > 更新 2026-12-10：v0.1 仍不实现 hosted control plane（ADR 0040）；final-state
 > target 改为同仓库 service package/runtime（ADR 0041/0043），本页早先的

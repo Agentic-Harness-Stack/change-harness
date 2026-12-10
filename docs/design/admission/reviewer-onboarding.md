@@ -126,7 +126,7 @@ workspace.
 | Seat plan | plan-based `ch reviewer setup --plan` validates and emits handoff; setup UI shows three reviewer cards | interactive setup flow |
 | Fixture test | command-adapter `ch reviewer test` writes local state and verifies findings/binding/signature | HTTP/human/import adapters and richer diagnostics |
 | Live canary | manual pilot | `ch reviewer test --live` after registry signing |
-| UI | no reviewer setup flow | three seat cards with status and copyable commands |
+| UI | three read-only setup cards with state and copyable commands | richer recheck/actions and interactive mutations |
 | Vendor integrations | none | adapter packs, starting with a WorkBuddy HTTP recipe |
 
 The existing operations runbook
@@ -562,7 +562,7 @@ A deployment is reviewer-onboarding-ready only when:
 2. no private key or provider token was entered into the adopter workspace or
    UI;
 3. all three fixture tests pass;
-4. the registry candidate digest is shown and root-signed;
+4. the registry candidate is shown and root-signed; printing a candidate digest from `root_handoff` is target;
 5. all required live canaries pass;
 6. `ch reviewer status --check` exits 0 and distinguishes `ready` from
    `advisory`;
@@ -582,8 +582,9 @@ A deployment is reviewer-onboarding-ready only when:
    admission evidence.
 4. **UI seat cards** — implemented: three read-only cards in setup with state,
    next command, and no secret fields; richer recheck/actions remain target.
-5. **Root handoff** — candidate digest, exact `ch root sign-registry` command,
-   signed-registry detection.
+5. **Root handoff (partial)** — exact `ch root sign-registry` command and
+   signed-registry detection; `root_handoff` does not yet expose a candidate
+   digest or print it. Add the digest or keep this slice partial.
 6. **Live canary** — after root signing, one canary per seat; readiness only on
    pass.
 7. **Adapter recipes** — generic HTTP/command/human/import; WorkBuddy Managed

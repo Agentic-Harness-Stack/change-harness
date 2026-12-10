@@ -38,9 +38,10 @@ folded into the same flow.
 ## Managed and self-hosted
 
 - **Managed (final-state target, not live in v0.1):** the project owns the
-  Managed App and hosted control-plane in a separate service repository; the
-  consumer installs the App and configures the repository. Root private keys
-  remain local to the consumer (ADR 0041/0043/0044).
+  Managed App and hosted control-plane in this same product repository (one
+  version/release/SBOM/chart; ADR 0041/0043); the consumer installs the App and
+  configures the repository. Root private keys remain local to the consumer.
+  The local `ch ui` console is distinct from the service Remote UI.
 - **Self-hosted:** the consumer runs the control-plane image/container and
   creates its own App via the GitHub App Manifest flow. GitLab/Gerrit use their
   webhook/token equivalents.
