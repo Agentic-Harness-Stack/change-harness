@@ -3,7 +3,7 @@
 ## Status
 
 Design proposal. GitHub.com path first. **Scope:** v0.1 current state is ADR 0040;
-the final-state target is ADR 0041-0044. A same-user managed keychain is a local
+the final-state target is ADR 0041-0044; ADR 0045 adds a reviewed local-first evidence/landing target. A same-user managed keychain is a local
 convenience, not a production boundary; final production roots use high-assurance
 offline/HSM custody (ADR 0006/0042/0044). This document complements
 [ADR 0005](../../adr/0005-human-minimal-operating-policy.md) (human-minimal
@@ -53,7 +53,7 @@ own change if compromised.
 | Layer | Trigger | Responsibility |
 |---|---|---|
 | Provisioning | one-time onboarding | detect stack; generate and assemble the full GitHub configuration |
-| Admission | every pull request | verify independent evidence, issue exact-tree permit, enforce authority, write ledger |
+| Admission | every pull request | verify independent evidence, issue landing-object permit (exact candidate tree), enforce authority, write ledger |
 | Orchestration | runtime, R1+ | route reviewer/fixer agents, retry and circuit-break; today carried by `workflow_run`, later standalone behind `ForgePort` and `MergeQueuePort` |
 
 Provisioning is the missing layer. `scripts/init_consumer_root.py` is the

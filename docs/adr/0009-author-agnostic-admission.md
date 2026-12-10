@@ -2,11 +2,16 @@
 
 ## Status
 
-Proposed on 2026-11-25. Amends the identity and self-review rules in ADR 0005 and RFC 0001. Root and C0 authority are unchanged.
+Proposed on 2026-11-25. Amends the identity and self-review rules in ADR 0005
+and RFC 0001. Root and C0 authority are unchanged. Implementation note
+(2026-12-10): the admission path no longer accepts author/fixer inputs and the
+role contract follows this decision; the ADR remains Proposed for root/C0
+acceptance. The advisory `cli.py self-review` command remains outside
+admission.
 
 ## Context
 
-The change is the unit of trust, not the submitter. Admission already treats the change as untrusted: risk is computed from the base-tree policy and the real diff, evidence is recomputed, and attestations are bound to the exact tree. Identity of the submitter adds no trustworthy signal to that decision.
+The change is the unit of trust, not the submitter. Admission already treats the change as untrusted: risk is computed from the base-tree policy and the real diff, evidence is recomputed, and attestations are bound to the exact head tree (the landing object is bound at permit issuance; ADR 0045). Identity of the submitter adds no trustworthy signal to that decision.
 
 The earlier design made author identity a quorum input anyway. It required reviewers to differ from the author and fixer, and it forbade self-review. That created three problems:
 
@@ -18,13 +23,13 @@ Reviewer independence does not need the author. It needs reviewers who can form 
 
 ## Decision
 
-1. **Admission is author-agnostic.** The admission subject is the change: repository, base/head/tree, policy, and evidence. Author identity, vendor, model, framework, context, and provenance are not gate, quorum, routing, or self-review inputs. If an external audit tool records an author, admission must not read it. The optional `author` field in the planned v0.1 change-contract schema is audit metadata only and is never read by admission; changing or removing that C0-pinned schema is a separate root-approved change.
+1. **Admission is author-agnostic.** The admission subject is the change: repository, base/head/tree, policy, and evidence. Author identity, vendor, model, framework, context, and provenance are not gate, quorum, routing, or self-review inputs. If an external audit tool records an author, admission must not read it, except for the optional deployment overlay in decision 4 when the operator explicitly enables it. The optional `author` field in the planned v0.1 change-contract schema is audit metadata only and is never read by the base admission path; changing or removing that C0-pinned schema is a separate root-approved change.
 
 2. **Reviewer independence is among reviewers only.** Two reviewers are independent when they occupy different seats and, where the quorum policy requires it, differ in vendor, model family, framework and context. Those four fields are self-reported; `verify_quorum` accepts them as distinctness inputs, not as evidence that the reviewers reasoned independently. Credential and trust domain are not comparable, because `Attestation` does not carry them - this ADR does not claim a check the code cannot perform.
 
-3. **R1 quorum is reviewer-only.** R1 requires one independent reviewer, R2 two independent reviewers, R3 two independent reviewers plus a root-signed standing grant, and C0 root approval. No risk class requires the author or fixer to differ from a reviewer.
+3. **R1 quorum is reviewer-only.** R1 requires one registered reviewer with hidden/verification evidence; it is a conditional risk acceptance and does **not** claim strong independence. R2/R3 require two reviewer attestations in distinct seats (independence claimed; verified only with supporting evidence), plus a root-signed standing grant for R3. C0-scoped uses a root-signed standing grant plus reviewer quorum; C0-critical requires per-change root approval. No risk class requires the author or fixer to differ from a reviewer.
 
-4. **Self-review prevention is out of scope.** Change Harness does not resolve author identity. A deployment that wants to prevent the same principal from authoring and reviewing must add a separate org policy with author identity and an auditable binding. That policy is not part of admission and must not be represented as reviewer independence.
+4. **Self-review prevention is out of scope.** Change Harness does not resolve author identity in the base contract. A deployment that wants to prevent the same principal from authoring and reviewing may add the optional `author-principal-mapping` overlay (described in `docs/design/admission/author-principal-mapping.md`) with author aliases and an auditable binding. When enabled it excludes matching attestations from quorum, but it is additional deployment policy, not identity evidence, reviewer independence, or the base admission contract.
 
 5. **No author-framework inequality requirement.** Reviewer selection must not require a reviewer's framework, vendor, model, or context to differ from the author's.
 

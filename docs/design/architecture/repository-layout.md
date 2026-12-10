@@ -14,7 +14,7 @@ mapping and cycle-breaking plan are in [source-layout.md](source-layout.md) and
 [ADR 0039](../../adr/0039-source-and-test-layout.md). Until those are accepted and
 implemented, the table below remains the current contract.
 
-**Product/repository target (ADR 0041-0044, not live):** `change-harness` is one
+**Product/repository target (ADR 0041-0044; ADR 0045 reviewed evidence/landing target; not live):** `change-harness` is one
 product repository. The final product compiles and deploys one tool/image/chart
 from `src/change_harness` (hermetic core/CLI), `services/control-plane` (server
 package), and `deploy/control-plane` (Dockerfile/helm), with one
@@ -117,7 +117,7 @@ the only `workflow_run` workflow and is triggered by a completed
 | `change-harness-verify.yml` | `workflow_call` | No | Reusable verification stage |
 | `change-harness-verdict.yml` | `workflow_call` | No | Reusable verdict stage (also publishes the advisory `change-harness/verdict`) |
 | `change-harness-enforce.yml` | `workflow_call` | No | Reusable enforce stage: `inspect` -> `test` -> `verify` -> `merge` |
-| `change-harness-merge-group.yml` | `merge_group` | `exact-tree` (when configured) | Read-only candidate-tree check: rebuilt merge tree must equal `head_sha^{tree}` |
+| `change-harness-merge-group.yml` | `merge_group` | `exact-tree` (when configured) | Read-only candidate-tree check: rebuilt merge tree must equal the `merge_group` synthetic commit tree (`head_sha^{tree}`), not the PR head |
 | `scorecard.yml` | `schedule`, `push(main)`, `workflow_dispatch` | No | Weekly private-repo Scorecard SARIF artifact; `publish_results: false` |
 | `upstream-watch.yml` | `schedule`, `workflow_dispatch` | No | Weekly pinned-upstream release/advisory report; no writes |
 

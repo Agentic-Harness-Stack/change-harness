@@ -42,7 +42,7 @@ Provisioning 的目标是“一条命令、最多两次授权、一个 recovery 
 
 - R1 = **1 registered reviewer + hidden/verification**；不承诺 pairwise/strong independence。
 - 一个 reviewer 无法证明 author 身份不同；author/self-review 不在信任模型内（ADR 0009）。
-- R2 才要求 2 个 independent reviewers；R3 2 + root grant。
+- R2 才要求 2 个 reviewer attestations in distinct seats（independence claimed，verified only with supporting evidence）；R3 2 + root grant。
 
 ### Provisioning experience
 

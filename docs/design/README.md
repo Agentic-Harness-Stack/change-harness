@@ -1,20 +1,27 @@
 # Design Contract Index
 
 > Not every page here is current enforcement: ADR 0040 is the current v0.1
-> authority, ADR 0041-0044 are the final-state target, and historical design
+> authority, ADR 0041-0044 are the final-state target, ADR 0045 is a reviewed
+> local-first evidence target, and ADR 0046-0048 are reviewed targets for root
+> lifecycle, verifier provenance, and evidence collection. Historical design
 > pages are marked or linked as such. Do not read a target page as live.
 
 - **Current**: the v0.1 decision or behavior this repository implements; code
   and live control still win over prose.
-- **Target**: accepted/planned design that is not live (ADR 0041-0044).
+- **Target**: accepted/planned or reviewed design that is not live (ADR
+  0041-0044, plus ADR 0045 for local-first evidence/landing authority and ADR
+  0046-0048 for root lifecycle/verifier provenance/evidence collection).
 - **Historical**: a record of an earlier design; not current guidance.
 - **Gap**: no complete design/runbook exists yet.
 - **Research/mixed/index**: reference material, current-plus-target pages, or navigation.
 
 See the complete [design status inventory](inventory.md).
 
-The current v0.1 authority is ADR 0040. The final-state target is ADR 0041-0044
-and is **not live**. Start with the [design coverage matrix](coverage-matrix.md)
+The current v0.1 authority is ADR 0040. The final-state service target is
+ADR 0041-0044. ADR 0045 is a **reviewed target** for observe/enforce evidence,
+split objects, coverage, and landing authority; ADR 0046-0048 are reviewed
+targets for root lifecycle, verifier provenance, and evidence collection. They
+are **not live** and do not enable R1+. Start with the [design coverage matrix](coverage-matrix.md)
 before treating any target page as a current contract.
 
 ## Status refresh (2026-12-10)

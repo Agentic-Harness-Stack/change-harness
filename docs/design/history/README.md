@@ -1,6 +1,9 @@
 # Historical and Retired Designs
 
-Status: historical record only. These pages are not current guidance.
+Status: historical record only. These pages are not current guidance. They may
+use retired terms (for example independent reviewer, result tree, or receipt);
+the [glossary](../../glossary.md), ADR 0040, ADR 0045, and the current design
+contracts win.
 
 - [A1 evidence](a1-evidence.md)
 - [Branch hygiene](branch-hygiene.md)

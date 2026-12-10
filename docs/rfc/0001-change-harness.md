@@ -136,7 +136,7 @@ See [review findings](../reviews/archive/0001-findings.md) and [C0/root design](
 | `EvidenceBundle` | content-addressed evidence | subject tree must equal tested tree |
 | `PolicyDecision` | deterministic decision | replayable; default deny |
 | `MergePermit` | single-use authorization | bound to exact tree, policy, evidence, nonce |
-| `Receipt` | landed result | records actual landed tree |
+| `Receipt` | landed result (historical term; see LandingReceipt in ADR 0045) | records actual landed tree; no embedded signature (ADR 0020) |
 | `Revocation` | key/agent/permit revocation | monotonic epoch |
 
 ### 6.2 State machine
@@ -192,6 +192,13 @@ Users may replace adapters with Hermes, Codex, Claude Code, OpenHands, or intern
 ### 7.3 Independence
 
 Reviewer independence is defined among reviewers only. An attestation records:
+> Historical note (2026-12-10): the independence model below is superseded in
+> part by ADR 0009 and the current role contract. `Attestation` has no
+> credential or trust-domain fields, so those dimensions are not verified by the
+> current gate; vendor/model/framework/context are self-reported unless
+> provenance-signed. ADR 0045 adds the coverage/`claimed` vs `verified`
+> distinction. This RFC remains historical, not current guidance.
+
 
 - principal, seat, and app ID;
 - credential and key id;

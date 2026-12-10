@@ -1,5 +1,11 @@
 # OSS Integration Backlog
 
+> Decision note: [external-design-register.md](external-design-register.md) is the
+> adopt/borrow/reference/defer/reject record. Backlog rows are candidates, not
+> approvals. SPIFFE/DID/VC, GUAC graph, Nix/Bazel, Temporal/Cedar/FROST are
+> deferred/rejected for v0.1 unless the register/specific ADR says otherwise.
+
+
 - 状态：Proposed；任务完成状态需以当前 `integration_readiness` 结果为准
 - 初始基线：`main` `c2e5238`（2026-12-07 快照，不是当前状态）
 - 来源：[0002 开源组件审查](../../reviews/archive/0002-open-source-integration-review.md)

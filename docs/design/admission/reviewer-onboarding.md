@@ -52,7 +52,7 @@ guided integration path.
 
 ### Goals
 
-- A new adopter can enroll three independent reviewer seats without editing
+- A new adopter can enroll three reviewer seats (independence claimed; verified only where evidence supports it) without editing
   YAML or reading the attestation schema.
 - The reviewer owner can keep the private key, model credential, runner, and
   provider account; the adopter receives only a public key and a status.

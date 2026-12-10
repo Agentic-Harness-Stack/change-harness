@@ -1,6 +1,9 @@
 # ADR 0018: A test removal is a C0 decision with evidence, not a silent gate failure
 
 - **Status:** Deferred by ADR 0040 (2026-12-09); no authorized_removed_ids implementation.
+- **Terminology (ADR 0045 target):** `result_tree_sha` below means the
+  candidate/landing tree for a merge-queue landing; the current direct path uses
+  the PR head tree, where they coincide.
 - **Classification of this change:** R0 (`docs/**`, `**/*.md`). This ADR changes no
   file under `src/`, `scripts/`, `policies/`, or `root/`. The mechanism it
   specifies is implemented by later PRs, each of which reclassifies as C0/R1 per
@@ -604,7 +607,7 @@ Negative:
 
 8. **Two-layer, later.** Reviewer attestations (ADR 0002) are not part of this
    mechanism. A future ADR may require that a removal approval's justification
-   line be signed by two independent reviewers *in addition* to the root
+   line be signed by two reviewer attestations in distinct seats *in addition* to the root
    approval. The split here (removal-approval is its own state; review is its
    own state) makes that addition additive.
 
