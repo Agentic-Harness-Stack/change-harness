@@ -5,8 +5,9 @@ implementation provides the reviewer primitives, plan-based
 `ch reviewer setup --plan`, `ch reviewer status --check`, the local reviewer
 state file, a command-adapter `ch reviewer test` that checks fixture findings,
 binding, and a DSSE signature, setup-page reviewer cards backed by the same
-status, and root-handoff commands in status. The interactive setup,
-HTTP/human/import adapters, and live canary are still target.
+status, root-handoff commands in status, and an HTTP/JSON fixture adapter for
+reviewers that return findings plus a signed attestation. The interactive
+setup, human/import adapters, and live canary are still target.
 
 Scope: make it easy for an adopter to bring an existing reviewer (an agent, a
 hosted API, a human, or an already signing producer) into the three-seat
@@ -51,7 +52,7 @@ guided integration path.
 
 ### Goals
 
-- A new adopter can enroll three independent reviewer seats without editing
+- A new adopter can enroll three reviewer seats (independence claimed; verified only where evidence supports it) without editing
   YAML or reading the attestation schema.
 - The reviewer owner can keep the private key, model credential, runner, and
   provider account; the adopter receives only a public key and a status.
@@ -124,7 +125,7 @@ workspace.
 | Runner template | GitHub/GitLab templates | generated from an adapter recipe with minimal placeholders |
 | Reviewer execution | user-supplied command | four adapter contracts: HTTP, command, human, import |
 | Seat plan | plan-based `ch reviewer setup --plan` validates and emits handoff; setup UI shows three reviewer cards | interactive setup flow |
-| Fixture test | command-adapter `ch reviewer test` writes local state and verifies findings/binding/signature | HTTP/human/import adapters and richer diagnostics |
+| Fixture test | command and HTTP/JSON adapters write local state and verify findings/binding/signature | human/import adapters and richer diagnostics |
 | Live canary | manual pilot | `ch reviewer test --live` after registry signing |
 | UI | three read-only setup cards with state and copyable commands | richer recheck/actions and interactive mutations |
 | Vendor integrations | none | adapter packs, starting with a WorkBuddy HTTP recipe |
@@ -577,9 +578,9 @@ A deployment is reviewer-onboarding-ready only when:
    `.change-harness/state/reviewer-tests.json`, per-seat state and next action.
 2. **Guided setup** — plan-based `--plan` implemented with secret scanning and
    handoff commands; interactive/UI setup and generated workflows remain target.
-3. **Fixture test** — command adapter implemented; HTTP/human/import adapters
-   and richer diagnostics remain target. The test is test-only and writes no
-   admission evidence.
+3. **Fixture test** — command and HTTP/JSON adapters implemented; human/import
+   adapters and richer diagnostics remain target. The test is test-only and
+   writes no admission evidence.
 4. **UI seat cards** — implemented: three read-only cards in setup with state,
    next command, and no secret fields; richer recheck/actions remain target.
 5. **Root handoff (partial)** — exact `ch root sign-registry` command and

@@ -102,8 +102,8 @@
       "id": "0009",
       "title": "Author-agnostic admission and reviewer-only independence",
       "status": "Proposed",
-      "implementation": "none",
-      "note": "Amends identity/self-review rules in ADR 0005; author identity is outside admission.",
+      "implementation": "partial",
+      "note": "Amends identity/self-review rules in ADR 0005; author identity is outside the base admission contract; author inputs retired, self-review CLI remains advisory; root/C0 acceptance pending.",
       "amends": [
         "0005"
       ]
@@ -452,6 +452,42 @@
         "0007",
         "0041"
       ]
+    },
+    {
+      "file": "0045-local-first-evidence-observation.md",
+      "id": "0045",
+      "title": "Local-first evidence is observation, not authorization",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Target: observe/enforce with distinct evidence paths; split EvidenceEnvelope/ReviewAttestation/Permit/DecisionReceipt/LandingReceipt/ACA; coverage honesty; capture-only hooks + C0 tripwire; landing-object/queue binding and authoritative ledger as enforce prerequisites; source reuse via upstream gates (Cordum BUSL design-only).",
+      "scope": "target"
+    },
+    {
+      "file": "0046-root-lifecycle.md",
+      "id": "0046",
+      "title": "Root lifecycle is versioned, thresholded, and expiring",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Target: RootManifest with thresholds, version/expiry, two-sided rotation, revocation/freeze/checkpoint, successor/recovery; TUF is a model, not a v0.1 dependency.",
+      "scope": "target"
+    },
+    {
+      "file": "0047-verifier-provenance.md",
+      "id": "0047",
+      "title": "Enforce-mode evidence requires verifier-run provenance",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Target: SLSA v1 provenance for the verifier run (builder id, inputs, run details, byproducts), signed/stored and bound into the decision/permit/ledger; Tekton Chains is a model, not a dependency.",
+      "scope": "target"
+    },
+    {
+      "file": "0048-evidence-collection.md",
+      "id": "0048",
+      "title": "Evidence collection is a signed policy over functionary-mapped attestations",
+      "status": "Proposed",
+      "implementation": "none",
+      "note": "Target: EvidenceCollection/EvidencePolicy, functionary map, Rego deny, expiry/coverage, offline verification; Witness is a model, not a dependency.",
+      "scope": "target"
     }
   ],
   "scope_values": [

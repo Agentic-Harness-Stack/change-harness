@@ -68,3 +68,27 @@ Negative checks:
 - A1 uses `--insecure-ignore-tlog=true`; there is no transparency-log audit.
 - The reference repository carries committed preview evidence/permit public keys and a signed v0.1 trust policy, but it has no active root private key (ADR 0037/0040); production key custody and consumer root signing are target.
 - The v0.1 preview reported a required verdict and signed-report auto-merge. The live ruleset now requires only `test`, `test-311`, and `ledger-integrity`, with an `always` bypass and no `change-harness/verdict`/root-approval check (#672 closed without applying it); the required verdict remains target.
+
+## Reviewed target: split objects (ADR 0045)
+
+A receipt is evidence; a permit is authorization. The reviewed target keeps them
+separate:
+
+| Object | Signer | Authorizes merge? |
+|---|---|---|
+| EvidenceEnvelope | collector/verifier | No |
+| ReviewAttestation | reviewer seat | No (quorum input) |
+| ACA | collector/agent adapter | No (observation) |
+| Permit | gate/root-authorized signer | **Yes** |
+| DecisionReceipt | gate (detached bundle) | No (records decision) |
+| LandingReceipt | merger/observer; names detached permit bundle (ADR 0020) | No (records landing) |
+
+- The permit references the evidence/ACA digest; ACA never references a permit
+  (no circularity).
+- The permit carries repo/change, base/head/candidate tree, policy digest,
+  evidence-set digest, nonce, epoch, expiry, audience, and ledger anchor.
+- A decision receipt names a detached signature bundle; it carries no embedded
+  signature (ADR 0020) and is not authority. A consumer must verify the separate
+  permit and ledger consumption.
+- Current detached signing/consumption remains a preview until the split
+  objects, candidate tree, and authoritative ledger exist.

@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import base64
 import hashlib
 import json
@@ -13,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(repo_root() / "src"))
 
 from change_harness import root_custody  # noqa: E402
 from change_harness.root_custody import (  # noqa: E402

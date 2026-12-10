@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import importlib
 import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = repo_root()
 PUBLISHER_SRC = ROOT / "services" / "publisher" / "src"
 CORE_SRC = ROOT / "src"
 for entry in (str(PUBLISHER_SRC), str(CORE_SRC)):

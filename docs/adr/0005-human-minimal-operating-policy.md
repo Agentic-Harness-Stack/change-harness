@@ -7,7 +7,7 @@ Accepted by owner delegation on 2026-11-23 as the default operating policy. **AD
 ## Principles
 
 - Humans retain root/constitutional authority, not daily PR review.
-- R0-R3 are agent-admitted with independent evidence and signed quorum.
+- R0-R3 are agent-admitted with independent evidence and signed quorum; "independent reviewer" in this ADR means distinct claimed seats, not proven pairwise independence.
 - C0-critical changes remain root-only.
 - Provider neutrality and exact-tree evidence are mandatory.
 - Missing, stale, unsigned, or ambiguous evidence fails closed.
@@ -27,7 +27,7 @@ Accepted by owner delegation on 2026-11-23 as the default operating policy. **AD
 - Legacy proposal, amended by ADR 0040/0042: root custody is managed by auto-detecting the OS keychain (macOS Keychain/Windows DPAPI/Linux libsecret); TPM is optional. ADR 0010 is Withdrawn; a same-user keychain is a convenience seal, not a boundary, and production roots use offline/HSM or an external signer. If no separate principal/VM/external signer exists, the user explicitly chooses high-assurance custody or defers; there is no silent downgrade.
 - Start 1-of-1; 2-of-3 threshold is an upgrade. Root appears only for onboarding, registry/trust-policy signing, revocation/freeze, and C0-critical; it is not in the per-PR CI path.
 - C0-critical: root per change (root, trust policy, signing keys, gate/verifier, agent permissions, required checks).
-- C0-scoped/R3: root-signed standing grant + independent reviewer quorum.
+- C0-scoped/R3: root-signed standing grant + reviewer quorum (independent means distinct claimed seats; verified only with supporting evidence).
 - Grants carry paths, risk, seats, TTL, revocation epoch, and policy/evidence bindings.
 - Root signs the seat registry; agents cannot self-register.
 
@@ -52,7 +52,7 @@ First target is R1 tests-only. R2/R3 remain closed until their prerequisites are
 - Reviewer connector code is loaded only from a root-signed allowlist with digest/owner/version. Out-of-list connectors are rejected; connectors cannot merge, approve, or read another seat's key.
 - Root-signed reviewer seat registry binds principal, seat, vendor, model family, framework, context, and public key; these are reviewer claims, not author claims.
 - Attestations bind tree, base/head, policy digest, evidence digest, grant, verdict, and expiry.
-- Reviewer independence is among reviewers only: distinct principal, seat, credential, and trust domain. Vendor/model/framework/context claims are provenance-aware.
+- Reviewer independence is among reviewers only: distinct principal and seat. Credential and trust-domain dimensions matter only where the attestation schema carries verified fields; ADR 0009 supersedes the earlier claim that the current `Attestation` verifies them. Vendor/model/framework/context claims are provenance-aware.
 - Author and fixer identity is outside admission; self-review prevention is out of scope and requires a separate org policy if desired (ADR 0009).
 
 ### Verification

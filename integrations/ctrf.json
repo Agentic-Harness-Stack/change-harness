@@ -10,7 +10,7 @@
   "authority": "none",
   "adapter": "tools/ctrf_report.py",
   "tool": null,
-  "conformance": "tests/test_ctrf_report.py",
+  "conformance": "tests/unit/reporting/test_ctrf_report.py",
   "examples": null,
   "docs": [
     "tools/README.md",

@@ -168,9 +168,9 @@ jobs:
           # them here too because this job has both distributions installed.
           PYTHONPATH=src:services/control-plane/src:services/signer/src:services/publisher/src:services/merger/src \
             python3 -m unittest -q \
-              tests.test_service_signer \
-              tests.test_service_publisher \
-              tests.test_service_merger \
+              tests.unit.services.test_service_signer \
+              tests.unit.services.test_service_publisher \
+              tests.unit.services.test_service_merger \
               tests.test_control_plane_hosts \
               tests.package.test_control_plane_packaging \
               tests.test_control_plane_import_boundary

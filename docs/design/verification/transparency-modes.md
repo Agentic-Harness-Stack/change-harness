@@ -37,3 +37,12 @@ a cosmetic flag.
 3. Do not add a second crypto verifier; use cosign/Sigstore bundle semantics.
 4. Keep the pinned trust root and timestamp material out of agent-writable
    paths; root/operator owns rotation.
+
+## Reviewed target: offline mode is a recorded coverage decision (ADR 0045)
+
+- Offline mode must be recorded in the receipt/coverage, not inferred from a
+  missing bundle. The receipt says "transparency: offline, reason, policy
+  digest" and is `incomplete` for any claim that requires inclusion.
+- Expired or unavailable evidence verifies as `incomplete`, never PASS.
+- A mode downgrade requires an explicit policy decision and a recorded reason;
+  a silent fallback is a failure.

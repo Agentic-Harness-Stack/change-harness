@@ -8,11 +8,16 @@ they need no YAML dependency.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import re
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 TEMPLATES = REPO_ROOT / "templates" / "hosts" / "github"
 BASE_REF = TEMPLATES / "base-ref.yml"
 ACTIVE_BASE_REF = REPO_ROOT / ".github" / "workflows" / "base-ref.yml"

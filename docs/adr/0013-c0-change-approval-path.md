@@ -92,6 +92,11 @@ enforced, and it has exactly the right fields:
 }
 ```
 
+> ADR 0045 target note: `result_tree_sha` here must be the candidate/landing
+> tree for a merge-queue landing, not merely the PR head tree. The current direct
+> path uses the PR head tree, where the two coincide; an approval that binds only
+> the head must not be represented as an exact landing authorization.
+
 What each field stops:
 
 | Field | Abuse it blocks |

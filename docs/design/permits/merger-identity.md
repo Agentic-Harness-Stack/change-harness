@@ -57,3 +57,32 @@ It does not create checks, edit rulesets, or bypass the required check.
   no auto-revert. Without a native GitHub merge queue, a base move between the
   check and the merge, and a post-merge mismatch, remain residual risks. This
   is not a full merge queue.
+
+## Reviewed target: landing authority (ADR 0045)
+
+The merger is the consumer of a permit, not the authorizer. The reviewed target
+changes the object from "PR head" to a landing object:
+
+```
+(repo, base_sha, base_tree, head_sha, head_tree,
+ candidate_tree, diff_digest, changed_paths,
+ policy_digest, evidence_collection_digest, verifier_provenance_digest,
+ review_attestation_digests, root_manifest_digest, epoch, checkpoint_seq,
+ epoch, nonce, issued_at, expires_at)
+```
+
+- A provider-neutral `LandingPort` supplies the candidate tree from the merge
+  queue/train/submit; a base advance invalidates pending permits and requires
+  re-verification/re-permit.
+- `CONSUMED` is a lease `(permit_id, slot, attempt)`; crash recovery reconciles
+  the ledger with the forge. A process crash must not permanently consume a
+  permit without an `ABANDONED`/`FAILED` outcome.
+- The merger records the landed commit/tree in a `LandingReceipt` (or ledger
+  event); a mismatch enters `INCIDENT`/`REVERT_PENDING`. Revert is a new
+  admitted change or root break-glass, not a silent history rewrite.
+- Batch landings authorize the batch candidate tree; per-PR permits cannot
+  authorize a batch, and a batch failure invalidates all members.
+
+The current direct-merge path and residual limits above remain true until the
+LandingPort and ledger lease are wired. Do not call the current check an
+"exact-tree queue binding".

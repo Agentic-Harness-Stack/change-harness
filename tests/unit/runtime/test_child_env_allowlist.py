@@ -10,6 +10,11 @@ Both are asserted against the real `_child_env`, not by reading the constant.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import importlib.util
 import os
 import sys
@@ -18,7 +23,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SCRIPT = HERE.parent / "scripts" / "trusted_tests.py"
+SCRIPT = repo_root() / "scripts" / "trusted_tests.py"
 
 
 def _load():

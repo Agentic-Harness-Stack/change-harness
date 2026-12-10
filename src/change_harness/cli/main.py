@@ -2004,11 +2004,24 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
     )
     test_parser.add_argument(
         "--command",
-        required=True,
+        default=None,
         help=(
             "reviewer-owned shell command; it receives CH_REVIEW_* and must "
             "write reviewer-output/findings.json and reviewer-output/attestation.json"
         ),
+    )
+    test_parser.add_argument(
+        "--url",
+        default=None,
+        help=(
+            "HTTP reviewer endpoint returning findings plus a signed attestation; "
+            "mutually exclusive with --command"
+        ),
+    )
+    test_parser.add_argument(
+        "--token-env",
+        default=None,
+        help="environment variable holding a bearer token for --url (never the value)",
     )
     test_parser.add_argument(
         "--timeout",
@@ -2108,6 +2121,8 @@ def _run_reviewer(args: argparse.Namespace) -> int:
                 args.root,
                 seat=args.seat,
                 command=args.command,
+                url=args.url,
+                token_env=args.token_env,
                 timeout=args.timeout,
                 cosign=args.cosign,
             )

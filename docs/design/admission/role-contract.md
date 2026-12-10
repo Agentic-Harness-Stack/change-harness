@@ -2,14 +2,14 @@
 
 ## Purpose
 
-Change Harness governs **which roles process a change and what evidence they must produce**. The change is untrusted. The submitter is outside the trust model: author identity, vendor, model, framework, context, and provenance are never admission, quorum, self-review, or routing inputs. A human, agent, or service may submit a change. Failed evidence or review is returned to the change branch for revision; who pushes the revision is not an admission input.
+Change Harness governs **which roles process a change and what evidence they must produce**. The change is untrusted. The base admission contract is author-agnostic: author identity, vendor, model, framework, context, and provenance are not admission, quorum, self-review, or routing inputs. A human, agent, or service may submit a change. Failed evidence or review is returned to the change branch for revision; who pushes the revision is not an admission input. An optional ADR 0009 deployment overlay may supply author aliases for exclusion only; it is additional policy, not identity evidence or reviewer independence.
 
 ## Actors
 
 | Role | Authority | Must not |
 |---|---|---|
 | Author / submitter | open or update a change; not a trust input | be treated as an admission authority |
-| Reviewer | produce a head-bound signed attestation from a registered review seat | count twice; claim a seat, credential, or trust domain it does not hold |
+| Reviewer | produce a head-bound signed attestation from a registered review seat | count twice; claim a seat or independence dimension it does not hold. Credential/trust-domain claims are not current attestation fields. |
 | Fixer / any pusher | update the change branch | be treated as a trust role or independence input |
 | Verifier | run trusted tests and recompute evidence | approve or merge |
 | Adjudicator | publish the verdict check | merge |
@@ -26,19 +26,20 @@ Quorum and routing are **reviewer-only**.
 |---|---|---|
 | R0 | 0 | verifier + adjudicator + merger |
 | R1 | 1 registered reviewer + hidden/verification | verifier + adjudicator + merger |
-| R2 | 2 independent reviewers | verifier + adjudicator + merger |
-| R3 | 2 independent reviewers | root authority via signed standing grant; per-change root only for C0-critical |
-| C0 | 0 | root approval; never auto-merge |
+| R2 | 2 distinct reviewer seats (independence claimed; verified only with supporting evidence) | verifier + adjudicator + merger |
+| R3 | 2 distinct reviewer seats (independence claimed; verified only with supporting evidence) | root authority via signed standing grant; per-change root only for C0-critical |
+| C0-scoped | 2 distinct reviewer seats (independence claimed) | root-signed standing grant; no per-PR root |
+| C0-critical | 0 | per-change root approval; never auto-merge |
 
 R1 deliberately does **not** claim pairwise/strong independence: one registered reviewer cannot prove that it is not the author, and author identity is out of scope. R1 is a **conditional risk acceptance**: tests-only scope, one registered reviewer, hidden/verification, and full audit; R2 requires two reviewers before expansion. Hidden/verification reduce test bypass and code-quality risk, but they do not prevent a same operator from controlling the author and reviewer. Strong independence starts at R2, where two reviewers must occupy different seats. On top of that, `_distinct_conflict` can require that accepted reviewers differ in vendor, model family, framework and context, each governed by its own `require_distinct_*` policy flag. Credential and trust domain are **not** checked, because `Attestation` carries no such fields: a claim that two reviewers hold different credentials or live in different trust domains cannot currently be verified by this gate. Every one of these claims is self-reported at attestation time, so distinctness here means "the claims differ", not "independent judgments were proven".
 
 There is no author-framework inequality requirement. The author's identity, vendor, model, framework, and context are not read by admission.
 
-Attestations bind repository, change id, base/head, policy, and expiry. The authority set is hashed into the permit.
+Attestations bind repository, change id, base/head, policy, and expiry. The landing object (including the candidate/result tree) is bound at permit issuance, not by the reviewer attestation. The authority set is hashed into the permit.
 
 ## Self-review
 
-Self-review prevention is explicitly **out of scope** for admission. Change Harness does not resolve or consume author identity, so it does not and cannot establish whether an approver is the author or fixer. A deployment that requires that separation must add a separate org policy that supplies author identity and an auditable binding; that policy is additional to the reviewer quorum and is not part of this role contract.
+Self-review prevention is explicitly **out of scope** for the base admission contract. The base path does not resolve or consume author identity, so it does not and cannot establish whether an approver is the author or fixer. A deployment that requires that separation adds the optional ADR 0009 overlay (`author-principal-mapping`), which supplies author aliases and an auditable binding; it excludes matching attestations from quorum but is not identity evidence, independence, or part of this base contract.
 
 ## Feedback loop
 
@@ -54,10 +55,38 @@ When evidence or review fails, the gate reports reasons on the PR check/comment.
 
 ## Invariants
 
-1. The change is untrusted; author identity, vendor, model, framework, and context are not admission inputs.
+1. The change is untrusted; the base admission contract does not read author identity, vendor, model, framework, or context. An optional ADR 0009 overlay may supply author aliases for excluding matching attestations; that is additional policy, not identity evidence or independence.
 2. A reviewer may not merge the change it reviewed.
 3. Reviewer independence is machine-checked on the fields the attestation actually carries: distinct seat names within a quorum, plus the vendor, model-family, framework and context fields that `_distinct_conflict` compares. There are no credential or trust-domain fields on `Attestation`, so those dimensions are **not** checked; a deployment that needs them must supply them outside admission.
-4. Self-review prevention is out of scope; a deployment that requires it must add a separate org policy with author identity.
-5. A permit binds the exact base/head/tree/evidence/policy and is consumed before merge.
+4. Self-review prevention is out of scope for the base contract; a deployment that requires it must add the optional ADR 0009 org policy with an auditable author binding.
+5. A permit binds the landing object (base/head, candidate/result tree, evidence, policy, epoch, expiry) and is consumed before merge. Reviewer attestations bind the head tree; the landing tree is bound at permit issuance.
 6. Missing, stale, or ambiguous evidence fails closed.
 7. Core role routing must not depend on GitHub-specific identifiers.
+
+## Reviewed target: coverage and authority (ADR 0045)
+
+The current role contract is honest about self-reported fields; the reviewed
+target makes that honesty part of the evidence contract.
+
+- Reviewer independence is **`claimed`** unless the attestation can be verified
+  against a registered seat registry; credential/trust-domain verification
+  requires target schema fields and is not claimed by the current schema. The decision
+  receipt must say which it is; do not render both at one confidence. The
+  current attestation schema has no credential/trust-domain fields.
+- Attestations and decision receipts carry coverage:
+  `executed/observed/unobserved` for activity and
+  `verified/claimed/unverified` for authority (independence, identity, policy,
+  evidence). Missing required coverage is `INCOMPLETE`. A decision receipt names
+  a detached signature bundle; it does not embed a signature and is not a
+  permit.
+- Agent reviewer seats are identities with keys, not free-text names. Agent
+  model/provider provenance is self-reported unless provider/gateway-signed;
+  it is an input, never authority.
+- Author-agnostic admission remains the default. A deployment that needs
+  author/self-review separation adds an optional org policy that supplies
+  author identity and an auditable binding; that policy is additional to
+  reviewer quorum and is not part of this contract.
+- Until reviewer identity/independence verification exists, docs and UI must
+  say "distinct claimed seats", not "independent review".
+
+See [landing authority](landing-authority.md) and ADR 0045.

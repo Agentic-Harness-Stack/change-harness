@@ -717,7 +717,7 @@ root 必须离线，但离线不等于“只能用 Windows PowerShell”。设�
     "negative_pr": {"number": 13, "conclusion": "failure",
                     "reason": "C0 change requires root approval"}
   },
-  "proven": ["R0 docs auto-merge", "C0 refusal", "exact-tree permit", "ledger trail"],
+  "proven": ["R0 docs auto-merge", "C0 refusal", "landing-object permit", "ledger trail"],
   "not_proven": ["R1+", "production custody", "merge_group", "signed ledger events"],
   "redacted": true
 }

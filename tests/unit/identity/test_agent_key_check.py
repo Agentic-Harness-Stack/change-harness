@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import base64
 import hashlib
 import sys
@@ -8,7 +13,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 sys.path.insert(0, str(REPO / "scripts"))
 
 import agent_key_check  # noqa: E402

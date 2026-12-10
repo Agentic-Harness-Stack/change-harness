@@ -8,6 +8,12 @@
 - **Related:** ADR 0002 (agent-native authority), ADR 0013 (C0 approval path),
   `spec/admission/schemas/merge-permit.schema.json`, `docs/design/permits/permit-signing.md`.
 
+> ADR 0045 terminology note: the "receipt" in this ADR is the landed-result
+> record (now called **LandingReceipt**). ADR 0045 adds a separate
+> **DecisionReceipt** (the gate's record of what was checked and the verdict).
+> It follows the same rule: no embedded signature; it names a detached signature
+> bundle and is not authority. The permit remains the only merge authorization.
+
 ## The problem
 
 `receipt.schema.json` required `signatures` to contain at least one entry. The permit

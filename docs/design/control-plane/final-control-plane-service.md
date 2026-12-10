@@ -42,6 +42,12 @@ plus `deploy/control-plane`); it is **not live**, and no production credentials,
 consumer traffic, Remote UI traffic, or PPTForge R3 merge may depend on it until
 the acceptance gates in §6.3 pass.
 
+> Terminology (ADR 0045): "result tree" in this document means the
+> candidate/landing tree that the permit authorizes, not the PR head. "Receipt"
+> means the gate decision/landing record; receipts name detached bundles and are
+> never authority. The control plane never substitutes for the gate, permit, or
+> authoritative ledger.
+
 This document is R3 truth material, not policy, a pin, or an ADR. `MUST`/`MUST
 NOT` statements are requirements on the future service package/runtime target
 and its operators. Current authority remains ADR 0040 / ADR 0037 / ADR 0038
