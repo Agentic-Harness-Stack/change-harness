@@ -79,7 +79,7 @@ separate:
 | EvidenceEnvelope | collector/verifier | No |
 | ReviewAttestation | reviewer seat | No (quorum input) |
 | ACA | collector/agent adapter | No (observation) |
-| Permit | gate/root-authorized signer | **Yes** |
+| Permit | gate signer authorized by root/policy (not a per-PR root signature) | **Yes** |
 | DecisionReceipt | gate (detached bundle) | No (records decision) |
 | LandingReceipt | merger/observer; names detached permit bundle (ADR 0020) | No (records landing) |
 
