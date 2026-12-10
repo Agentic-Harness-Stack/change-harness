@@ -185,6 +185,7 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/tests/service_support.py",
     "services/control-plane/tests/test_control_plane_api_surface.py",
     "services/control-plane/tests/test_control_plane_app.py",
+    "services/control-plane/tests/test_control_plane_error_paths.py",
     "services/control-plane/tests/test_control_plane_audit.py",
     "services/control-plane/tests/test_control_plane_auth.py",
     "services/control-plane/tests/test_control_plane_clients.py",
