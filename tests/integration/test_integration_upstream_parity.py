@@ -18,7 +18,12 @@ import unittest
 from pathlib import Path
 from types import ModuleType
 
-REPO = Path(__file__).resolve().parents[1]
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import repo_root
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import repo_root
+
+REPO = repo_root()
 INTEGRATIONS = REPO / "integrations"
 PINS = REPO / "upstream" / "pins.yaml"
 UPSTREAM_CHECK = REPO / "upstream" / "upstream_check.py"

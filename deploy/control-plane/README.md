@@ -183,7 +183,7 @@ front of the loopback bind.
 
 ## Verification status
 
-`tests/test_control_plane_packaging.py` checks the Dockerfile statically
+`tests/package/test_control_plane_packaging.py` checks the Dockerfile statically
 (build context, both installs, non-root user, no key copies, Makefile target,
 and documentation links). `tests/test_control_plane_helm.py` validates the
 chart values, digest pinning, no-secret boundary, migration Job, one-chart

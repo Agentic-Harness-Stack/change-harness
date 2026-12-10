@@ -27,7 +27,7 @@ draft mattered because it exposed the real blockers:
   pinned verification.
 - Test and script moves are coupled: ~180 tests compute `parents[1]`; source
   modules use `parents[2]`; `data-files`/`_scripts_dir` ship flat scripts;
-  `tests/test_packaging.py` globs flat modules; there is no wheel CI.
+  `tests/package/test_packaging.py` globs flat modules; there is no wheel CI.
 - The eight `test_control_plane_*` tests are still in `tests/`, not
   `services/control-plane/tests`; moving them without a service CI job drops
   them from discovery.
@@ -158,8 +158,8 @@ package tree. It is the prerequisite for any candidate move.
 
 - Add one repo-root helper and replace the `parents[1]`/`parents[2]`
   assumptions; add `tests/__init__.py`-style layer support only when tests
-  move. Fix `tests/test_packaging.py` so it discovers `_load_script` callers
-  recursively, not only flat modules.
+  move. Fix `tests/package/test_packaging.py` so it discovers `_load_script`
+  callers recursively, not only flat modules.
 - Add a hosted wheel smoke: build, clean venv install, run outside the checkout
   with no `PYTHONPATH`: `ch --version`, `ch onboard --apply`, policy/schema
   data, and flat script lookup.
@@ -178,14 +178,17 @@ Slice 0 has no `evidence/`, `root/`, or other directory moves, no
 
 The candidate ownership groups are:
 
-- `tests/contract` — layout, docs, schemas, policy parity, packaging, tooling,
-  encoding, test-manifest/coverage guards;
+- `tests/contract` — layout, docs, schemas, policy parity, tooling, encoding,
+  test-manifest/coverage guards;
 - `tests/workflows` — CI, merge-group, Node gate, scorecard, supply chain,
   pin/gate-digest, workflow security;
 - `tests/e2e` — end-to-end admission, R1 ceremony, R3 integration, consumer
   smoke, base-ref sandbox;
-- `tests/integration` — root/establishment/permit/verification/trusted
-  evidence; split by domain only after Slice 0 path helpers;
+- `tests/package` — Python distribution metadata, native artifacts, container
+  packaging, and public/action bundle guards;
+- `tests/integration` — third-party integration manifests, readiness, and
+  upstream pin parity; root/establishment/permit/verification/trusted evidence
+  follows only after Slice 0 path helpers;
 - `tests/unit/{policy,root,verification,custody,hosts,review,cli,ui}` — the
   candidate map;
 - `tests/support` — `helpers.py` and future script/path helpers;

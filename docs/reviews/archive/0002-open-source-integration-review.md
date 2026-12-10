@@ -366,7 +366,7 @@ Ring 3  Operational backends (post-v0.1)
 6. 更新 `tools/README.md`。
 7. 新增 `docs/design/research/oss-integration-backlog.md`：OSS-001..OSS-058，含 P0/P1/P2、依赖、验收、C0 标记和责任边界。
 8. 在 `docs/plan.json` 增加 `U0`–`U5` 上游节点，分别覆盖注册表/workflow、OPA、SBOM/CVE/VEX、attestation、merge queue、reviewer connectors/gh-aw。
-9. 新增 `tools/integration_readiness.py` + `tests/test_integration_readiness.py`：只读检查 mutable action refs，以及每个 P0 候选的 pin/manifest/conformance 缺口。
+9. 新增 `tools/integration_readiness.py` + `tests/integration/test_integration_readiness.py`：只读检查 mutable action refs，以及每个 P0 候选的 pin/manifest/conformance 缺口。
 10. 新增 `integrations/cosign.json`、`integrations/in-toto.json`、`integrations/junit.json`，把已实现的组件正式登记（authority 仍为 none）。
 
 **没有做**（需要 root/C0 或后续 PR）：修改 `.github/workflows/**`、`upstream/pins.yaml`、`root/gates.lock`、签名路径、OPA authority 切换。这些在本文中列为 P0/P1，并给出验收标准。

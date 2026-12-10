@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
-FLAT_TEST_BASELINE = 266
+FLAT_TEST_BASELINE = 257
 
 
 class TestTreePolicyTests(unittest.TestCase):
@@ -15,12 +15,13 @@ class TestTreePolicyTests(unittest.TestCase):
         self.assertLessEqual(
             len(flat),
             FLAT_TEST_BASELINE,
-            "new tests must go under tests/unit, tests/contract, tests/e2e "
-            "or a new explicit tier, not the flat tests/ root",
+            "new tests must go under tests/unit, tests/contract, tests/e2e, "
+            "tests/package, tests/integration or a new explicit tier, not the "
+            "flat tests/ root",
         )
 
     def test_tiers_are_present_and_discoverable(self) -> None:
-        for name in ("unit", "contract", "e2e"):
+        for name in ("unit", "contract", "e2e", "package", "integration"):
             with self.subTest(tier=name):
                 directory = TESTS / name
                 self.assertTrue((directory / "__init__.py").is_file())
