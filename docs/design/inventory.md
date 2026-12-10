@@ -76,3 +76,4 @@ in the ADR index/status JSON.
 | [verification/trusted-verifier.md](verification/trusted-verifier.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/verification-profile.md](verification/verification-profile.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/verifier-provenance.md](verification/verifier-provenance.md) | target | Target design; enforce-mode only, not emitted today. |
+| [verification/conformance-vectors.md](verification/conformance-vectors.md) | target | Design fixtures and negative cases for verifier/evidence conformance; not executable tests. |
