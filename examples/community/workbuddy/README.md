@@ -1,9 +1,10 @@
 # WorkBuddy Enterprise Managed Agents reviewer bridge
 
-Status: **template only**. `workbuddy_bridge.py` is not an active workflow and
-the repository does not import a WorkBuddy SDK. Copy it to a reviewer-owned
-runner, pin the copy, and keep the credentials in that runner's protected
-environment.
+Status: **community example, unsupported**. `workbuddy_bridge.py` is not a
+product-supported adapter, not an active workflow, and not part of the product
+acceptance or release artifact. Copy it to a reviewer-owned runner only if you
+explicitly choose it; pin the copy and keep credentials in that runner's
+protected environment.
 
 The bridge turns a normalized reviewer request into a WorkBuddy OpenAPI session
 plus ACP prompt, collects the `agent_message_chunk` stream, and writes a
@@ -80,7 +81,7 @@ export WORKBUDDY_API_URL="https://www.workbuddy.cn"
 export WORKBUDDY_API_KEY_ENV="WORKBUDDY_API_KEY"
 export WORKBUDDY_API_KEY="<service-key>"          # protected runner secret
 export WORKBUDDY_SESSION_ID="<existing-session>"  # optional but recommended
-python3 templates/hosts/reviewers/workbuddy/workbuddy_bridge.py \
+python3 examples/community/workbuddy/workbuddy_bridge.py \
   --diff "$CH_REVIEW_DIFF" \
   --output "$CH_REVIEW_FINDINGS"
 

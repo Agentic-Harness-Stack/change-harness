@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 REPO = repo_root()
-BRIDGE_PATH = REPO / "templates/hosts/reviewers/workbuddy/workbuddy_bridge.py"
+BRIDGE_PATH = REPO / "examples/community/workbuddy/workbuddy_bridge.py"
 SERVICE_TOKEN = "service-token-secret"
 ACCESS_TOKEN = "access-token-secret"
 ENTERPRISE = "enterprise-1"
@@ -282,6 +282,10 @@ class MockServer(ThreadingHTTPServer):
 
 
 class WorkBuddyBridgeTests(unittest.TestCase):
+    def test_bridge_is_a_community_example_not_a_product_template(self) -> None:
+        self.assertTrue(BRIDGE_PATH.is_file())
+        self.assertFalse((REPO / "templates/hosts/reviewers/workbuddy").exists())
+
     def setUp(self) -> None:
         self.bridge = load_bridge()
         self._tmp = tempfile.TemporaryDirectory()
