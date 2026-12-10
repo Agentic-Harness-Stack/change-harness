@@ -27,15 +27,21 @@ classification:
 - `.github/workflows/**` — a PR that can edit the pinned `uses:` line chooses
   which code judges it (ADR 0034 §4).
 
-Everything else is R2, R3, R1, or R0. Gate code, policy material, profiles,
-trusted scripts, tools, build inputs (`Makefile`, `pyproject.toml`,
-`.gitattributes`), and the trusted CLI/evidence closure are R2 in the policy but
-pinned in `GATE_SCRIPT_FILES`; changing one moves `root/gates.lock`, which is
-C0, so the change is C0 by composition. Pinning is integrity, not
-classification. Trusted Python/Node entrypoints must be pinned or explicitly allowlisted;
-ceremony `.ps1` and some non-Python scripts are in `GATE_UNPINNED_DEV`, and
-the broad `scripts/**` R2 glob does not by itself prove pin coverage. Closing
-that executable-pin gap is a design/implementation task, not a solved claim.
+Known non-C0 paths must be explicitly tiered; a path no lower rule names still
+falls to `default_risk: C0`. Gate code, policy material, profiles, trusted
+scripts, tools, and build inputs (`Makefile`, `pyproject.toml`,
+`.gitattributes`) are R2 in the policy. Files in `GATE_SCRIPT_FILES` are pinned;
+changing one moves `root/gates.lock`, which is C0, so the change is C0 by
+composition. Pinning is integrity, not classification.
+
+The trusted CLI/evidence closure is only partially pinned. The admission
+import closure's package initializer eagerly imports unpinned `intoto` and
+`junit` modules; `setup.py` and `src/sitecustomize.py` execute in the required
+`test` path; `conftest.py`, `.pth`, and pytest configuration are R2 and outside
+the pin patterns. Ceremony `.mjs` files are in `GATE_UNPINNED_DEV`, while the
+`.ps1` files remain unpinned. The broad `scripts/**` R2 glob does not by itself
+prove pin coverage. Closing this executable-pin and import-closure gap is a
+design/implementation task, not a solved claim.
 
 Truth documents (`README.md`, `README.zh-CN.md`, `docs/design/**`,
 `docs/plan.json`, `docs/reviews/**`, `docs/roadmap.md`, `docs/status.md`) are

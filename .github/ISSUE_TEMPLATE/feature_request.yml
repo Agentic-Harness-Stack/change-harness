@@ -57,10 +57,11 @@ body:
   - type: markdown
     attributes:
       value: |
-        C0 paths (gate code, workflows, policy, schemas, root material, and agent
-        permissions) require the root principal. Filing this request does not
-        authorize implementation, and a maintainer will say whether a design note
-        or ADR is required before code changes.
+        C0 paths are `root/**`, `spec/**`, and `.github/workflows/**`; they require
+        the root principal. Gate code, policy, profiles, scripts, and build inputs
+        are R2 and pinned where they carry admission authority, so a pin move is
+        C0 by composition. Filing this request does not authorize implementation,
+        and a maintainer will say whether a design note or ADR is required first.
 
   - type: textarea
     id: context

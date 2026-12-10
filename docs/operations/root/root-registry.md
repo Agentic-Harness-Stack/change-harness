@@ -184,11 +184,11 @@ describe an unsigned candidate as the live registry.
 
 ## Repository gate note
 
-`scripts/**` is a C0 path. A commit that adds `scripts/root_registry.py` must add
-it to the gate pin list (`GATE_SCRIPT_FILES` in
-`scripts/check_trust_policy.py`) and regenerate `root/gates.lock` through the
-root path; otherwise `check_trust_policy` fails closed on the extra gate script.
-Generating a candidate does not perform that pin update.
+`scripts/**` is R2 by classification. `scripts/root_registry.py` is in the pin
+set (`GATE_SCRIPT_FILES` in `scripts/check_trust_policy.py`), so a change to it
+moves `root/gates.lock` and is C0 by composition. A new script must be pinned or
+explicitly allowlisted; otherwise `check_trust_policy` fails closed on the extra
+gate script. Generating a candidate does not perform that pin update.
 
 ## Verification
 

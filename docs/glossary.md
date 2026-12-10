@@ -19,7 +19,7 @@ and the [verification profile](design/verification/verification-profile.md); the
 | **R1** | Tests-only scope requiring one registered reviewer plus hidden/verification evidence; a conditional risk acceptance that does not claim strong reviewer independence. |
 | **R2** | Risk class requiring two independent reviewers occupying distinct seats before scope expands. |
 | **R3** | Highest agent risk class: two independent reviewers plus a root-signed standing grant; per-change root approval only for C0-critical. |
-| **C0** | Constitutional class (not a risk class): changes that can alter what agents may do or how the system decides (gate, policy, keys, workflows, `root/**`); requires root approval and is never auto-merged. |
+| **C0** | Constitutional class (not a risk class). By classification: `root/**`, `spec/**`, and `.github/workflows/**`. Gate code, policy, profiles, scripts, tools, build inputs, and test hooks are R2; pinned R2 changes are C0 by composition through `root/gates.lock`. Requires root approval and is never auto-merged. |
 | **gate** | The main-controlled decision point that verifies evidence and policy and issues permits; it never executes from the PR head. |
 | **pin** | A machine-validated, digest-pinned upstream reference; unpinned upstream dependencies fail CI. |
 | **gates.lock** | `root/gates.lock` pins the gate scripts and epoch; its sha256 (`gate_digest`) is recorded in every permit. |

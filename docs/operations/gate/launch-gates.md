@@ -24,7 +24,7 @@ Owner is a role, not a person. Current implementation narrative stays in
 
 | ID | README claim | Gate | Evidence | Owner | Status |
 | --- | --- | --- | --- | --- | --- |
-| **G-01** | Gate code, policy material, and build inputs are pinned; C0 by composition | `root/gates.lock` parses; `check_trust_policy.py` returns `ok: true`; `ch doctor` FAILs on a broken anchor | CI log + command output | Gate owner | partial — 2026-12-09: lock parses and trust check is `ok: true`; `ch doctor` fail-closed test still open |
+| **G-01** | Gate code, policy material, and declared build inputs are pinned; executable hooks and lockfiles are a known gap | `root/gates.lock` parses; `check_trust_policy.py` returns `ok: true`; `ch doctor` FAILs on a broken anchor | CI log + command output | Gate owner | partial — 2026-12-09: lock parses and trust check is `ok: true`; `ch doctor` fail-closed test still open |
 | **G-02** | The gate computes the class from the real diff and policy | `policies/*.policy.json` and `root/authority.yaml` agree on autonomy/ceiling, or a documented precedence exists; `ch observe` matches the deployment mode | test + operator note | Policy/root | open — R3-unrestricted vs R0-only |
 | **G-03** | C0: only the root can authorize | A real consumer deployment completes a C0 change through RootApproval; approval bundle + ledger replay | decision bundle | Root custodian | open — implemented, not exercised |
 | **G-04** | Adjudicator cannot merge; merger cannot issue a verdict | Author cannot review/merge; fixer cannot review own fix; verifier/adjudicator/merger are distinct | policy + tests | Admission | open — `authority.yaml` says NOT ENFORCED |
@@ -78,6 +78,7 @@ claim before launch:
 - Read-only command guarantees (`ch doctor`, `ch observe`, `ch why`, `ch ui`).
 - Cross-forge parity of permit, ledger, and root semantics.
 - C0-by-composition for every pinned input.
+- Executable hooks (`conftest.py`, `.pth`, `setup.py`, `sitecustomize`/`usercustomize`) and dependency lockfiles are R2 and not currently pinned; pin or explicitly tier them before launch.
 - “PR code cannot sign evidence” adversarial test.
 - Ledger retention, restore, and replay drills.
 - Author-agnostic admission / no-lock-in.
