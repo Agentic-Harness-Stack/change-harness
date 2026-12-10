@@ -34,15 +34,15 @@ trust:
 pins:
 <<<<<<< HEAD
 <<<<<<< HEAD
-  gate_scripts_digest: sha256:8b6e1b53703ac1f20b3414b59845324cf7bed21c5d9666a71e32928df2e0d99f
-  gate_workflows_digest: sha256:ee73d401221a0b8ed0a5f011c23cb5ec98c777de72503e6ac714e996e671c446
+  gate_scripts_digest: sha256:140851ca5d8cd2b187ca8cbf2de6a5c3ebae053b8c366c551106b6bd387a1321
+  gate_workflows_digest: sha256:36e9ad89e4dddbb7a2f818bc4212112157d1174c287e3e0b2f1bbce9c3a452b3
 =======
-  gate_scripts_digest: sha256:8b6e1b53703ac1f20b3414b59845324cf7bed21c5d9666a71e32928df2e0d99f
+  gate_scripts_digest: sha256:140851ca5d8cd2b187ca8cbf2de6a5c3ebae053b8c366c551106b6bd387a1321
 =======
-  gate_scripts_digest: sha256:8b6e1b53703ac1f20b3414b59845324cf7bed21c5d9666a71e32928df2e0d99f
-  gate_workflows_digest: sha256:ee73d401221a0b8ed0a5f011c23cb5ec98c777de72503e6ac714e996e671c446
+  gate_scripts_digest: sha256:140851ca5d8cd2b187ca8cbf2de6a5c3ebae053b8c366c551106b6bd387a1321
+  gate_workflows_digest: sha256:36e9ad89e4dddbb7a2f818bc4212112157d1174c287e3e0b2f1bbce9c3a452b3
 =======
-  gate_scripts_digest: sha256:8b6e1b53703ac1f20b3414b59845324cf7bed21c5d9666a71e32928df2e0d99f
+  gate_scripts_digest: sha256:140851ca5d8cd2b187ca8cbf2de6a5c3ebae053b8c366c551106b6bd387a1321
 >>>>>>> c620989... test(contract): move remaining unit and contract tests into tiers
-  gate_workflows_digest: sha256:ee73d401221a0b8ed0a5f011c23cb5ec98c777de72503e6ac714e996e671c446
+  gate_workflows_digest: sha256:36e9ad89e4dddbb7a2f818bc4212112157d1174c287e3e0b2f1bbce9c3a452b3
 >>>>>>> b59b856... ci(release): scope image secret scanning to shipped project content
