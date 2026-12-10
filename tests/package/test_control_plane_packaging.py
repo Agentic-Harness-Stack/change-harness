@@ -395,6 +395,19 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertNotIn("PYPI_API_TOKEN", self.text)
         self.assertNotIn("twine upload", self.text)
 
+    def test_manual_dispatch_is_a_non_publishing_dry_run(self) -> None:
+        self.assertIn("workflow_dispatch:", self.text)
+        self.assertIn(
+            "A tag push is the only publishing path", self.text
+        )
+        self.assertGreaterEqual(
+            self.text.count("if: github.event_name == 'push'"), 5
+        )
+        self.assertIn(
+            "github.event_name == 'push' && vars.PYPI_PUBLISH == 'true'",
+            self.text,
+        )
+
     def test_records_digest_sbom_scan_and_signature(self) -> None:
         for needle in (
             "packages: write",

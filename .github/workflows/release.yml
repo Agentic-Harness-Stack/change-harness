@@ -1,8 +1,12 @@
 name: release
 
+# A tag push is the only publishing path. Manual dispatch is a dry run: it
+# builds wheels and native artifacts, but skips the image/registry, signing,
+# GitHub Release, and PyPI jobs.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -20,6 +24,7 @@ jobs:
           python-version: "3.12"
 
       - name: Verify the tag matches the package version
+        if: github.event_name == 'push'
         run: |
           version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
           test "v${version}" = "${GITHUB_REF_NAME}"
@@ -54,6 +59,7 @@ jobs:
           path: dist/
 
       - name: Publish the GitHub release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -63,6 +69,7 @@ jobs:
 
   image:
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -260,6 +267,7 @@ jobs:
           .venv\Scripts\python -m pip install --quiet "pyinstaller==6.20.0"
 
       - name: Verify the tag matches the package version
+        if: github.event_name == 'push'
         shell: pwsh
         run: |
           $version = .venv\Scripts\python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
@@ -407,6 +415,7 @@ jobs:
 
   native-evidence:
     needs: [native-windows, native-linux]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -490,7 +499,7 @@ jobs:
   publish-pypi:
     needs: build
     runs-on: ubuntu-latest
-    if: vars.PYPI_PUBLISH == 'true'
+    if: github.event_name == 'push' && vars.PYPI_PUBLISH == 'true'
     environment: pypi
     permissions:
       contents: read
@@ -510,7 +519,7 @@ jobs:
   verify-pypi:
     needs: publish-pypi
     runs-on: ubuntu-latest
-    if: vars.PYPI_PUBLISH == 'true'
+    if: github.event_name == 'push' && vars.PYPI_PUBLISH == 'true'
     steps:
       - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
 
