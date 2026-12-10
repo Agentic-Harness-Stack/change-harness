@@ -77,3 +77,14 @@ reappears in the root or tier trees instead of the service package.
 
 `test_repository_layout.py` guards the `gate/` versus `tests/` boundary; do not
 weaken it to make a move pass.
+
+## Coverage ratchet
+
+```bash
+python3 tests/coverage_ratchet.py          # check root + service baselines
+python3 tests/coverage_ratchet.py --update # intentional baseline refresh
+```
+
+The ratchet measures in-process branch coverage for `src/change_harness` and
+`services/control-plane/src/control_plane`; subprocess-only paths are covered by
+their integration tests, not by this percentage.

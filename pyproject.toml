@@ -52,6 +52,7 @@ test = [
   # Without it the guard skips on every runner and mypy regressions like #586
   # reach main with CI green.
   "mypy>=1.0",
+  "coverage>=7.6",
 ]
 # Developer tooling is intentionally not pinned here. Use the base package plus
 # the standard-library tests, or install your own linter/type checker separately.
