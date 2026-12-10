@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import inspect
 import sys
 import tempfile
@@ -30,7 +35,7 @@ from change_harness.review.reviewers import (
     parse_reviewer_output,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SCRIPT = REPO_ROOT / "scripts" / "fake_reviewer.py"
 BASE = "a" * 40
 HEAD = "b" * 40

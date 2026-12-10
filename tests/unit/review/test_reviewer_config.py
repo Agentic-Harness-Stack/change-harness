@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import tempfile
 import unittest
@@ -13,7 +18,7 @@ from change_harness.review.reviewer_config import (
     load_reviewers_config,
 )
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 EXAMPLE = REPO_ROOT / "tests" / "fixtures" / "reviewers.example.yaml"
 
 

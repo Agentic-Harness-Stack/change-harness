@@ -10,6 +10,11 @@ the implementation is broken proves nothing.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import sys
 import tempfile
@@ -17,7 +22,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = repo_root()
 SRC = REPO_ROOT / "src"
 for _path in (SRC, REPO_ROOT / "scripts"):
     if str(_path) not in sys.path:

@@ -412,5 +412,5 @@ They cover exact adapter URL/body/headers, `200`/`204` success, fail-closed
 plan, an unsafe or weakened plan, no network calls, no token leakage, an
 explicitly injected adapter, deterministic path-free/no-secret output, and the
 review package's digests, diff, audit, and rollback plan. See
-[`tests/test_github_ruleset_adapter.py`](../../../tests/test_github_ruleset_adapter.py)
+[`tests/test_github_ruleset_adapter.py`](../../../tests/unit/hosts/test_github_ruleset_adapter.py)
 and [`tests/test_ruleset_apply.py`](../../../tests/test_ruleset_apply.py).

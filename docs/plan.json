@@ -39,7 +39,7 @@
       "status": "done",
       "depends_on": ["D0"],
       "exit": ["head/tree/digest bindings checked", "negative tests pass"],
-      "evidence": ["src/change_harness/verification/verify.py", "tests/test_verify.py", "PR #2"]
+      "evidence": ["src/change_harness/verification/verify.py", "tests/unit/admission/test_verify.py", "PR #2"]
     },
     {
       "id": "L0",
@@ -47,7 +47,7 @@
       "status": "done",
       "depends_on": ["D0"],
       "exit": ["atomic consume", "replay rejected", "concurrency test passes"],
-      "evidence": ["src/change_harness/verification/ledger.py", "tests/test_ledger.py", "PR #6"]
+      "evidence": ["src/change_harness/verification/ledger.py", "tests/unit/admission/test_ledger.py", "PR #6"]
     },
     {
       "id": "C0",
@@ -72,7 +72,7 @@
         "src/change_harness/verification/ledger.py",
         "src/change_harness/report.py",
         "src/change_harness/cli/main.py",
-        "tests/test_ledger.py",
+        "tests/unit/admission/test_ledger.py",
         "tests/test_report.py"
       ]
     },
