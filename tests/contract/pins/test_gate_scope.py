@@ -14,6 +14,11 @@ Three fail-closed properties:
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import importlib.util
 import json
 import subprocess
@@ -24,7 +29,7 @@ from pathlib import Path
 
 from change_harness.policy import classify, load_policy
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 SCRIPT = REPO / "scripts" / "check_trust_policy.py"
 POLICY = REPO / "policies" / "change-harness.policy.json"
 CASES = REPO / "policies" / "parity" / "cases.json"

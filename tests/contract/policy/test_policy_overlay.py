@@ -8,6 +8,11 @@ through add-only overlay fields rather than hardcoded core rules.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import tempfile
 import unittest
@@ -15,7 +20,7 @@ from pathlib import Path
 
 from change_harness.policy import PolicyError, classify, load_policy
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 DEFAULT_POLICY = REPO / "policies" / "default.policy.json"
 DOC_HARNESS_OVERLAY = (
     REPO / "examples" / "adopters" / "doc-harness" / "doc-harness.policy.json"

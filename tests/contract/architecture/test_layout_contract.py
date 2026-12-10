@@ -21,6 +21,11 @@ contract.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import os
 import re
@@ -31,7 +36,7 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 LAYOUT = REPO / "docs" / "design" / "architecture" / "repository-layout.md"
 WORKFLOWS = REPO / ".github" / "workflows"
 NODE_GATE = REPO / "gate" / "github"

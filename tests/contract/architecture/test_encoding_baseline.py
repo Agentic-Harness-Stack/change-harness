@@ -7,6 +7,11 @@ JSON contract are covered end to end.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import subprocess
 import sys
@@ -14,7 +19,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 SCRIPT = REPO / "tools" / "check_encoding.py"
 UTF8_BOM = b"\xef\xbb\xbf"
 UTF16_LE_BOM = b"\xff\xfe"
@@ -113,7 +118,7 @@ class EncodingBaselineTests(unittest.TestCase):
     def test_guard_artefacts_are_bom_free(self) -> None:
         for relative in (
             "tools/check_encoding.py",
-            "tests/test_encoding_baseline.py",
+            "tests/contract/architecture/test_encoding_baseline.py",
             ".editorconfig",
             ".gitattributes",
         ):

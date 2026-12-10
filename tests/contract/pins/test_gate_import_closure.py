@@ -14,7 +14,12 @@ import re
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
+REPO = repo_root()
 ENTRYPOINTS = (
     Path("scripts/trusted_evidence.py"),
     Path("scripts/trusted_tests.py"),

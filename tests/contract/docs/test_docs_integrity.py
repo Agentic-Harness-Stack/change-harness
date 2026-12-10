@@ -8,6 +8,11 @@ itself cannot hide behind an in-process import.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import subprocess
 import sys
@@ -15,7 +20,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 TOOL = REPO / "tools" / "check_docs_integrity.py"
 PLAN = REPO / "docs" / "plan.json"
 KEYS = ("docs_root_files", "duplicate_basenames", "plan_missing_refs")
