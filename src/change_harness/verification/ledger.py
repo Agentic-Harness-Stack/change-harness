@@ -94,10 +94,13 @@ def verify_ledger_record(
     public_key = trusted_keys.get(key_id) if isinstance(key_id, str) else None
     if not isinstance(public_key, str) or not public_key:
         return ["ledger record signing key is not trusted"]
+    sig = signature.get("sig")
+    if not isinstance(sig, str):
+        return ["ledger record signature is malformed"]
     if not verify_payload(
         public_key,
         _canonical_record_bytes(record),
-        signature.get("sig"),
+        sig,
     ):
         return ["ledger record signature is invalid"]
     return []
