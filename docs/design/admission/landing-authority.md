@@ -228,17 +228,9 @@ not reproducible; do not claim they are.
 
 ## 7. Open items
 
-- Cache the candidate tree computation and reuse it across queue positions where
-  the base is unchanged.
-- Decide whether a batch-level permit is one object or a set of member permits
-  plus a batch envelope (recommended: batch envelope).
-- Pin Git/merge-tree versions and add cross-version fixtures.
-- Decide v0.1 external anchor: signed checkpoint in a Git tag/release vs Rekor.
-- Conformance suite for GitHub merge queue, GitLab merge trains, Gerrit submit,
-  and direct/observed landing.
-- Negative tests: forged local PASS, forged CONSUMED, ledger truncation, stale
-  queue base, check-run spoofing, replay with a different slot, batch partial
-  failure, revert of a batch member.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](../research/design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 8. Root, verifier, and evidence prerequisites
 

@@ -6,7 +6,8 @@ Status: reference material, not current contracts.
 - [Authority philosophy](authority-philosophy.md) — reviewed vision and competitor philosophies (ADR 0045).
 - [Competitor design adoption](competitor-design-adoption.md) — reviewed target design and source-reuse register.
 - [External design reference register](external-design-register.md)
-- [Standards claim register](standards-claim-register.md) — uses/aligns/partial/none; no uncertified conformance claims. — explicit adopt/borrow/reference/defer/reject decisions; no runtime dependency.
+- [Standards claim register](standards-claim-register.md)
+- [Design decision register](design-decision-register.md) — single owner/status/dependency register for open decisions. — uses/aligns/partial/none; no uncertified conformance claims. — explicit adopt/borrow/reference/defer/reject decisions; no runtime dependency.
 - [Design references](design-references.md)
 - [OSS integration backlog](oss-integration-backlog.md)
 - [Upstream adoption](upstream-adoption.md)

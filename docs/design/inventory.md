@@ -67,6 +67,7 @@ in the ADR index/status JSON.
 | [research/oss-integration-backlog.md](research/oss-integration-backlog.md) | research | Research/reference; not a live contract. |
 | [research/prior-art.md](research/prior-art.md) | research | Research/reference; not a live contract. |
 | [research/standards-claim-register.md](research/standards-claim-register.md) | research | Research/reference; single standards claim vocabulary; not a conformance certificate. |
+| [research/design-decision-register.md](research/design-decision-register.md) | research | Research/governance; single open/recommended/deferred decision register; not a contract. |
 | [research/upstream-adoption.md](research/upstream-adoption.md) | research | Research/reference; not a live contract. |
 | [verification/README.md](verification/README.md) | index | Directory/index navigation. |
 | [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target design; enforce-mode only, not live in v0.1. |

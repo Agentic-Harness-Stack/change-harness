@@ -296,13 +296,9 @@ an observer/collector outside the sandbox; the sandbox never holds the trust key
 
 ## 12. Open questions
 
-1. How much of EvidencePolicy lives in the existing policy bundle vs a separate
-   signed profile.
-2. Storage backend for v0.1: CAS/OCI vs a graph index.
-3. Per-type multiplicity rules for multi-party collections.
-4. Trust-ladder rules for vendor-signed receipts.
-5. Retention/expiry per evidence kind and the offline staleness bound.
-6. Whether to add a step graph (`artifactsFrom`) or keep per-item subject binding.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](../research/design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 13. References
 

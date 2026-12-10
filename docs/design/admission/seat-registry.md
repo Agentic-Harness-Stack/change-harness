@@ -158,13 +158,9 @@ Independence:
 
 ## 9. Open questions
 
-1. Registry signer: policy role vs root for all changes; threshold per profile.
-2. Trust-domain/credential source: OIDC issuer/tenant, SPIFFE (deferred), or
-   provider-signed claims.
-3. Seat multiplicity for human reviewers vs agent seats.
-4. Registry cadence/expiry and offline caching.
-5. How the author overlay and seat registry interact without reintroducing
-   author identity into base quorum.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](../research/design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 10. References
 

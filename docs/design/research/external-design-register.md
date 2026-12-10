@@ -67,6 +67,7 @@ Modes:
 - [Competitor design adoption](competitor-design-adoption.md)
 - [Prior art](prior-art.md)
 - [Standards claim register](standards-claim-register.md)
+- [Design decision register](design-decision-register.md)
 - [Authority philosophy](authority-philosophy.md)
 - [ADR 0045](../../adr/0045-local-first-evidence-observation.md)
 - [ADR 0046](../../adr/0046-root-lifecycle.md)

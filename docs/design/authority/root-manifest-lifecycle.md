@@ -318,14 +318,9 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 
 ## 13. Open questions
 
-1. Basic/Standard/Regulated thresholds and custody defaults per deployment type.
-2. Whether a TUF-backed root is worth it after the RootManifest lite works.
-3. Checkpoint cadence, max-staleness, and external anchor (signed Git tag vs
-   Rekor).
-4. Successor activation: time-locked, quorum-signed, or ceremony-only.
-5. Managed/BYOK root: assurance differences and risk acceptance wording.
-6. Artifact snapshot analogue for policy/spec/gate consistency, or rely on epoch
-   + policy/evidence digests.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](../research/design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 14. References
 

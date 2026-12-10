@@ -252,12 +252,9 @@ after the v0 loop works.
 
 ## 11. Open questions
 
-1. Observer implementation: separate job, controller, or platform attestation.
-2. Builder id scheme: deployment URI vs workflow identity vs SPIFFE id.
-3. Hosted-runner coverage semantics and what R2+ requires.
-4. Required SLSA level / hardware measurement.
-5. Transparency (Rekor) timing.
-6. Redaction ruleset ownership and retention classes.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](../research/design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 12. References
 

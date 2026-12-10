@@ -391,21 +391,9 @@ CycloneDX/SPDX/MCP/A2A/NIST/ISO/EU/OWASP.
 
 ## 7. Open decisions
 
-1. ACA namespace/versioning and neutral home (in-toto/SLSA, OpenSSF, CNCF, or a
-   new profile).
-2. Separate objects (recommended) or one bundle with an explicit non-authority
-   flag.
-3. Chainloop/Skylos/Bernstein adapters: CLI + statement first, or selective
-   ports. Cordum is design-only (BUSL).
-4. Ledger anchor: signed checkpoint in a Git tag/release vs Rekor for v0.1.
-5. Whether `observe` receipts should be signed with an ephemeral key for local
-   replay (recommended: optional, clearly labeled non-authoritative).
-6. Root lifecycle before "constitutional" is public: amendment, succession,
-   rotation, revocation, break-glass.
-7. Author-agnostic admission: default vs opt-in for regulated buyers.
-8. Permit constraints: adopt Cordum-style budgets/paths/remediation in v0.1 or
-   defer.
-9. First external producer and consumer of ACA.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 8. References
 

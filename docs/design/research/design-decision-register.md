@@ -1,0 +1,78 @@
+# Design decision register
+
+Status: **research/governance decision register**, 2026-12-10. This is the single
+place for open/recommended/deferred design decisions that were duplicated across
+the authority philosophy, competitor adoption, root lifecycle, landing authority,
+verifier provenance, evidence collection, seat registry, and reviewer onboarding
+pages. It is not a contract and does not authorize implementation.
+
+Status vocabulary: `decided`, `recommended`, `open`, `deferred`,
+`blocked-on-root`, `rejected`.
+
+| ID | Decision / question | Status | Owner | Dependency / next action | Sources |
+|---|---|---|---|---|---|
+| D1 | Public category: “audit-grade authorization/evidence” vs “merge gate for agent-written code” | open | Product | Choose the public category before launch copy | authority philosophy, README |
+| D2 | Receipt/ACA/permit: one bundle or split objects | decided | Architecture | Split DecisionReceipt/LandingReceipt/ACA/permit; receipts never authorize | ADR 0045, evidence, permit-signing |
+| D3 | Permit budgets/constraints (Cordum-style) in v0.1 | deferred | Architecture | Keep as optional constraint extension, not authority | competitor adoption |
+| D4 | Line attribution format | decided | Standards | Adopt Git AI v3 as observed material; no private format | standards register, git-ai |
+| D5 | Public “constitutional” language | blocked-on-root | Product/Security | Root ceremony, #672, C0 drill, amendment/succession first | authority philosophy, root lifecycle |
+| D6 | ACA neutral home and namespace | open | Standards | in-toto/SLSA vs OpenSSF vs CNCF vs new profile | competitor adoption |
+| D7 | Author-agnostic base vs optional author overlay | decided | Admission | Base is author-agnostic; ADR 0009 overlay excludes matching attestations only | ADR 0009, role contract |
+| D8 | First external producer and consumer of ACA | open | Ecosystem | Pick one agent/tool producer and one verifier/consumer | authority philosophy |
+| D9 | Adapter vs port for Chainloop/Skylos/Bernstein/Cordum | decided | Integration | Adapter first; Cordum BUSL design-only; no code copy | external register |
+| D10 | Ledger anchor: signed checkpoint in Git tag/release vs Rekor | open | Ledger | v0.1 local/manual Git-tag checkpoint; Rekor deferred | ADR 0046, ledger |
+| D11 | Observe receipt ephemeral signature | recommended | Evidence | Optional, clearly non-authoritative, never an enforce input | competitor adoption |
+| D12 | Root profiles, thresholds, custody defaults | open | Security/Root | Basic/Standard/Regulated defaults per deployment type | root lifecycle |
+| D13 | TUF-backed root vs RootManifest lite | deferred | Root | Prove RootManifest lite first; TUF runtime only with a consumer | ADR 0046 |
+| D14 | Checkpoint cadence, max-staleness, anchor | open | Root/Ledger | Pick cadence and freshness bound; anchor tied to D10 | root lifecycle |
+| D15 | Successor activation model | open | Root | Time-locked vs quorum-signed vs ceremony-only | root lifecycle |
+| D16 | Managed/BYOK root assurance differences | open | Product/Security | Define risk acceptance and supported tier | root lifecycle |
+| D17 | Artifact snapshot analogue for policy/spec/gate | deferred | Architecture | Rely on epoch + policy/evidence digests; no snapshot claim | root lifecycle |
+| D18 | Observer implementation (job/controller/platform attestation) | open | Verification | Choose observer boundary per deployment | verifier provenance |
+| D19 | Builder id scheme | recommended | Verification | OIDC/workflow identity now; SPIFFE deferred | verifier provenance, external register |
+| D20 | Hosted-runner coverage and R2+ requirements | open | Verification | Define observed vs digest-pinned runner coverage | verifier provenance |
+| D21 | Required SLSA level / hardware measurement | deferred | Verification | Defer beyond v0 | verifier provenance |
+| D22 | Redaction/retention ownership and classes | open | Evidence/Security | Define ruleset owner, audit floor, access/encryption | evidence collection |
+| D23 | EvidencePolicy location | decided | Evidence | Inside the existing signed policy bundle; no second PKI | ADR 0048 |
+| D24 | Evidence storage backend | deferred | Evidence | CAS/OCI first; graph index optional | evidence collection |
+| D25 | Per-type multiplicity/conflict rules | open | Evidence | Define min/max/all-must-pass and conflict behavior | evidence collection |
+| D26 | Vendor trust ladder | decided | Evidence | raw/claimed/verified; unlisted signer never satisfies a required type | ADR 0048 |
+| D27 | Retention/expiry per kind and offline staleness | open | Evidence | Tie to permit/ledger audit horizon | evidence collection |
+| D28 | Step graph (`artifactsFrom`) vs per-item binding | deferred | Evidence | Per-item binding in v0.1; no step graph claim | ADR 0048 |
+| D29 | Batch permit envelope vs member permits | recommended | Landing | Batch envelope target; v0.1 serial only | landing authority |
+| D30 | Candidate-tree cache/reuse | open | Landing | Reuse only while base unchanged | landing authority |
+| D31 | Git/merge-tree version pinning and cross-version fixtures | open | Landing | Pin versions before batch/queue claims | landing authority |
+| D32 | Landing conformance/negative suite | open | Landing | GitHub merge queue, GitLab trains, Gerrit, direct/observed | landing authority |
+| D33 | Seat registry signer/threshold | open | Admission | Policy role vs root; threshold per profile | seat registry |
+| D34 | Trust-domain/credential source | deferred | Admission/Identity | OIDC now; SPIFFE/VC/DID only with a consumer | seat registry, external register |
+| D35 | Seat multiplicity (human vs agent) | open | Admission | Define seat count per risk class | seat registry |
+| D36 | Registry cadence, expiry, offline caching | open | Admission | Tie to root/checkpoint freshness | seat registry |
+| D37 | Author overlay × seat registry interaction | decided | Admission | Base quorum never reads author; overlay only excludes matching attestations | ADR 0009, seat registry |
+| D38 | Reviewer setup default: TUI vs local UI vs both | open | Product | Shared JSON state; choose primary path | reviewer onboarding |
+| D39 | Reviewer plan file committed vs local | open | Product | Secret-free plan can be committed; generated runners need a separate decision | reviewer onboarding |
+| D40 | R1 one-seat vs all-risk three-seat | open | Admission | Separate policy decision; three-seat is R3 pilot shape | reviewer onboarding |
+| D41 | Vendor adapter allowlist | open | Admission | Required only if core loads adapter code; templates are not loaded | reviewer onboarding |
+| D42 | Author policy UI wording | decided | Product | Do not imply importing a reviewer implements self-review prevention | ADR 0009, reviewer onboarding |
+
+## Rules
+
+- Every unresolved design question belongs here; page-level “Open questions”
+  sections point here instead of duplicating status.
+- `decided` means the design decision is made, not implemented.
+- `blocked-on-root` means the design cannot be claimed publicly until the root
+  ceremony/C0 drill/approval exists.
+- Changing a status requires updating this register and the linked page/ADR;
+  implementation is still out of scope for this register.
+
+## References
+
+- [Authority philosophy](authority-philosophy.md)
+- [Competitor design adoption](competitor-design-adoption.md)
+- [External design register](external-design-register.md)
+- [Standards claim register](standards-claim-register.md)
+- [Root lifecycle](../authority/root-manifest-lifecycle.md)
+- [Landing authority](../admission/landing-authority.md)
+- [Verifier provenance](../verification/verifier-provenance.md)
+- [Evidence collection](../verification/evidence-collection.md)
+- [Seat registry](../admission/seat-registry.md)
+- [Reviewer onboarding](../admission/reviewer-onboarding.md)

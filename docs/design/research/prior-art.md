@@ -176,4 +176,5 @@ The full source-reuse register, including exact files and license modes, lives i
 - [Authority philosophy](authority-philosophy.md) — the reviewed vision, competitor philosophies, "exact authority, separated power, honest proof", and the multi-role review synthesis.
 - [Landing authority](../admission/landing-authority.md) — the reviewed target design for landing objects, LandingPort, the state machine, and the authoritative ledger.
 - [External design reference register](external-design-register.md)
-- [Standards claim register](standards-claim-register.md) — what is adopted, borrowed, referenced, deferred, or rejected; no runtime dependency.
+- [Standards claim register](standards-claim-register.md)
+- [Design decision register](design-decision-register.md) — what is adopted, borrowed, referenced, deferred, or rejected; no runtime dependency.
