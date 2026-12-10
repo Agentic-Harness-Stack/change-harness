@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+if __package__ and __package__.split(".")[0] == "tests":
+    from tests.paths import repo_root
+else:  # `python -m unittest discover -s tests` imports from tests/ directly.
+    from paths import repo_root
+
+REPO = repo_root()
 WORKFLOW = REPO / ".github" / "workflows" / "scorecard.yml"
 
 

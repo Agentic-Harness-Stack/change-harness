@@ -10,7 +10,7 @@
   "authority": "none",
   "adapter": ".github/workflows/scorecard.yml",
   "tool": null,
-  "conformance": "tests/test_scorecard_workflow.py",
+  "conformance": "tests/workflows/test_scorecard_workflow.py",
   "examples": null,
   "docs": [
     "docs/design/research/oss-integration-backlog.md",

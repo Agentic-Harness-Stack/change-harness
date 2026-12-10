@@ -24,7 +24,7 @@ class TestDiscoveryTests(unittest.TestCase):
                 )
 
     def test_tiered_suites_have_tests(self) -> None:
-        for name in ("unit", "contract", "e2e"):
+        for name in ("unit", "contract", "e2e", "workflows"):
             with self.subTest(tier=name):
                 directory = TESTS / name
                 self.assertTrue((directory / "__init__.py").is_file())

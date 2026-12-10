@@ -10,7 +10,7 @@
   "authority": "none",
   "adapter": ".github/workflows/ci.yml",
   "tool": null,
-  "conformance": "tests/test_workflow_security_steps.py",
+  "conformance": "tests/workflows/test_workflow_security_steps.py",
   "examples": null,
   "docs": [
     "tools/README.md",
