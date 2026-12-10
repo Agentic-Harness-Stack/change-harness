@@ -53,6 +53,7 @@ test = [
   # reach main with CI green.
   "mypy>=1.0",
   "coverage>=7.6",
+  "hypothesis>=6.100",
 ]
 # Developer tooling is intentionally not pinned here. Use the base package plus
 # the standard-library tests, or install your own linter/type checker separately.
