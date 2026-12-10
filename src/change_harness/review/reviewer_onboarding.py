@@ -39,6 +39,23 @@ ADD_SCHEMA = "change-harness/reviewer-add/v0.1"
 STATUS_SCHEMA = "change-harness/reviewer-status/v0.1"
 STATE_SCHEMA = "change-harness/reviewer-state/v0.1"
 STATE_RELATIVE = Path(".change-harness") / "state" / "reviewer-tests.json"
+PLAN_SCHEMA = "change-harness/reviewer-plan/v0.1"
+SETUP_SCHEMA = "change-harness/reviewer-setup/v0.1"
+PLAN_RELATIVE = Path(".change-harness") / "reviewer-plan.json"
+PLAN_EXECUTION = ("http-json", "command", "human", "import-attestation")
+PLAN_SIGNING = ("runtime", "external-signer", "tool-held", "advisory")
+_SECRET_FIELD_MARKERS = (
+    "private_key",
+    "private-key",
+    "privatekey",
+    "api_key",
+    "api-key",
+    "apikey",
+    "token",
+    "password",
+    "secret",
+    "credential",
+)
 
 MAX_KEY_BYTES = 64 * 1024
 MIN_DER_BYTES = 32
@@ -639,6 +656,168 @@ def _apply_states(
     ):
         return "canary_pending"
     return "not_ready"
+
+
+def _plan_secret_scan(value: Any, path: str = "plan") -> None:
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if isinstance(key, str) and any(
+                marker in key.lower() for marker in _SECRET_FIELD_MARKERS
+            ):
+                _fail(f"{path}.{key} must not contain secret material")
+            _plan_secret_scan(item, f"{path}.{key}")
+        return
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            _plan_secret_scan(item, f"{path}[{index}]")
+        return
+    if isinstance(value, str):
+        upper = value.upper()
+        if (
+            "PRIVATE KEY" in upper
+            or "BEGIN " in upper
+            or "GHP_" in upper
+            or "AKIA" in upper
+            or "XOXB-" in upper
+            or "XOXP-" in upper
+        ):
+            _fail(f"{path} must not contain secret material")
+
+
+def _plan_field(item: Mapping[str, Any], name: str, label: str) -> str:
+    return _required_text(item.get(name), f"{label}.{name}")
+
+
+def build_reviewer_plan(document: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate a secret-free seat plan and return its normalized form."""
+
+    if not isinstance(document, Mapping):
+        _fail("reviewer plan must be a JSON object")
+    if document.get("schema") != PLAN_SCHEMA:
+        _fail(f"reviewer plan schema must be {PLAN_SCHEMA}")
+    _plan_secret_scan(document)
+    target_risk = document.get("target_risk", "R3")
+    if target_risk != "R3":
+        _fail("reviewer plan target_risk must be R3 for the three-seat deployment")
+    raw_seats = document.get("seats")
+    if not isinstance(raw_seats, list):
+        _fail("reviewer plan seats must be a list")
+    if len(raw_seats) != len(SEATS):
+        _fail("reviewer plan must contain exactly the three reviewer seats")
+    seats: list[dict[str, Any]] = []
+    seen_seats: set[str] = set()
+    dimension_values: dict[str, set[str]] = {
+        name: set() for name in INDEPENDENCE_DIMENSIONS
+    }
+    for index, raw in enumerate(raw_seats):
+        if not isinstance(raw, Mapping):
+            _fail(f"reviewer plan seats[{index}] must be an object")
+        label = f"seats[{index}]"
+        seat = _seat_name(raw.get("seat"))
+        if seat in seen_seats:
+            _fail(f"reviewer plan contains duplicate seat {seat}")
+        seen_seats.add(seat)
+        execution = _required_text(raw.get("execution"), f"{label}.execution")
+        signing = _required_text(raw.get("signing"), f"{label}.signing")
+        if execution not in PLAN_EXECUTION:
+            _fail(
+                f"{label}.execution must be one of: " + ", ".join(PLAN_EXECUTION)
+            )
+        if signing not in PLAN_SIGNING:
+            _fail(f"{label}.signing must be one of: " + ", ".join(PLAN_SIGNING))
+        if signing == "advisory" and execution not in {"human", "import-attestation"}:
+            _fail(
+                f"{label}.signing=advisory requires a human or pre-signed execution"
+            )
+        item = {
+            "seat": seat,
+            "owner": _plan_field(raw, "owner", label),
+            "agent": _agent_name(raw.get("agent")),
+            "principal": _plan_field(raw, "principal", label),
+            "vendor": _plan_field(raw, "vendor", label),
+            "model_family": _plan_field(raw, "model_family", label),
+            "framework": _plan_field(raw, "framework", label),
+            "context": _plan_field(raw, "context", label),
+            "execution": execution,
+            "signing": signing,
+        }
+        for dimension in INDEPENDENCE_DIMENSIONS:
+            value = item.get(dimension)
+            if isinstance(value, str) and value:
+                if value in dimension_values[dimension]:
+                    _fail(
+                        f"reviewer plan reuses {dimension} value {value!r}; "
+                        "reviewer seats must be independent"
+                    )
+                dimension_values[dimension].add(value)
+        seats.append(item)
+    missing = [seat for seat in SEATS if seat not in seen_seats]
+    if missing:
+        _fail("reviewer plan is missing seats: " + ", ".join(missing))
+    seats.sort(key=lambda item: SEATS.index(str(item["seat"])))
+    return {
+        "schema": PLAN_SCHEMA,
+        "target_risk": target_risk,
+        "seats": seats,
+    }
+
+
+def reviewer_setup(
+    root: Path | str | None = None,
+    *,
+    plan: Mapping[str, Any],
+    write_plan: bool = True,
+) -> dict[str, Any]:
+    """Validate and persist a secret-free reviewer plan, then emit handoff commands."""
+
+    base = _root(root)
+    normalized = build_reviewer_plan(plan)
+    plan_path = base / PLAN_RELATIVE
+    if write_plan:
+        _atomic_write(
+            plan_path,
+            (json.dumps(normalized, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+        )
+    handoff: list[dict[str, str]] = []
+    for item in normalized["seats"]:
+        seat = str(item["seat"])
+        agent = str(item["agent"])
+        common = (
+            f"--agent {agent} --seat {seat} --principal {item['principal']} "
+            f"--vendor {item['vendor']} --model-family {item['model_family']} "
+            f"--framework {item['framework']} --context {item['context']}"
+        )
+        handoff.append(
+            {
+                "seat": seat,
+                "owner": str(item["owner"]),
+                "generate_key_on_reviewer_host": (
+                    "ch reviewer add --root /secure/handoff/change-harness "
+                    f"{common} --generate-key /secure/reviewer-keys/{agent}"
+                ),
+                "import_public_key": (
+                    f"ch reviewer add --root . {common} "
+                    f"--public-key ./handoff/{agent}.pub"
+                ),
+                "fixture_test": (
+                    f"ch reviewer test --root . --seat {seat} "
+                    f"--command ./scripts/review-{agent}.sh"
+                ),
+            }
+        )
+    return {
+        "schema": SETUP_SCHEMA,
+        "ok": True,
+        "plan_path": _display(plan_path, base),
+        "plan": normalized,
+        "handoff": handoff,
+        "next": [
+            "ask each reviewer owner to generate one key and return only the .pub",
+            "import the three .pub files with ch reviewer add",
+            "run ch reviewer test for each seat",
+            "root-sign the registry candidate after all tests pass",
+        ],
+    }
 
 
 def reviewer_status(
