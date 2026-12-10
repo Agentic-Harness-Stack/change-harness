@@ -94,7 +94,7 @@ class HelpersContractTests(unittest.TestCase):
         for name in (
             "test_cli_why_observe.py",
             "test_permit_issue_audit.py",
-            "test_permit.py",
+            "unit/admission/test_permit.py",
             "test_report.py",
             "e2e/test_runtime.py",
             "test_verify.py",

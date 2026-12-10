@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -118,7 +123,7 @@ class GrantTests(unittest.TestCase):
         self.assertIn("has no attestation", reason)
 
     def test_load(self) -> None:
-        self.assertEqual(load_grants(Path(__file__).resolve().parents[1] / "root" / "standing-grants.example.json")["grant_id"], "example-docs-adapters")
+        self.assertEqual(load_grants(repo_root() / "root" / "standing-grants.example.json")["grant_id"], "example-docs-adapters")
 
 
 if __name__ == "__main__":

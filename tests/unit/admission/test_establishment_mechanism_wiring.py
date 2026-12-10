@@ -13,13 +13,18 @@ an attested establishment and no other classification is touched.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import argparse
 import os
 import sys
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 sys.path.insert(0, str(REPO / "src"))
 
 from change_harness import cli  # noqa: E402

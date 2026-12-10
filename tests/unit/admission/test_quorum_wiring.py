@@ -17,10 +17,15 @@ is covered by their own suites (``test_check_admission_inputs.py``,
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 WORKFLOWS = REPO / ".github" / "workflows"
 RESOLVE_STEP = "Resolve admission quorum inputs"
 
