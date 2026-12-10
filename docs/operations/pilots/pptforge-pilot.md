@@ -499,7 +499,7 @@ protected-path grants, `hidden-tests` verification, placeholders such as
 `REPLACE_WITH_`, secret-looking values, private-key material, credential-bearing
 or wildcard App manifests, and any adjudicator/merger permission overlap that
 would let one identity both decide and merge. The tests are in
-[`tests/test_pptforge_kit.py`](../../../tests/test_pptforge_kit.py).
+[`tests/test_pptforge_kit.py`](../../../tests/integration/pptforge/test_pptforge_kit.py).
 
 Writing candidates does not activate anything. The deployment still needs the
 reviewed root, the installed per-deployment adjudicator and merger Apps, the
@@ -687,4 +687,4 @@ Writing the candidates is not activation. Promote them only through a reviewed
 change that renames them to `change-harness.yaml` and `profiles/r3.json`, then
 complete the remaining root, App, ruleset, and first live R3 steps above. The
 tests are in
-[`tests/test_pptforge_activate.py`](../../../tests/test_pptforge_activate.py).
+[`tests/test_pptforge_activate.py`](../../../tests/integration/pptforge/test_pptforge_activate.py).

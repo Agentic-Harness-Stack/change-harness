@@ -23,7 +23,7 @@ HERE = TESTS_ROOT
 
 
 def _load_sibling(name: str):
-    spec = importlib.util.spec_from_file_location(name, HERE / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, next(TESTS_ROOT.rglob(f"{name}.py")))
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
