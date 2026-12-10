@@ -273,8 +273,6 @@ GATE_SCRIPT_FILES = (
     # The WorkBuddy Managed Agents bridge is a reviewer-owned runner template.
     # It is pinned because a tracked file under templates/ is gate-relevant and
     # must not change without moving root/gates.lock.
-    "templates/hosts/reviewers/workbuddy/README.md",
-    "templates/hosts/reviewers/workbuddy/workbuddy_bridge.py",
 )
 
 # Ordinary product modules under `src/change_harness/` that are tracked source

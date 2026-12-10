@@ -256,17 +256,55 @@ class CalibrationTests(unittest.TestCase):
         self.assertNotIn("not-a-real-key", rendered)
         self.assertFalse(self.out.exists())
 
+    def test_full_overlay_supports_ceiling_default_and_additive_c0(self) -> None:
+        plan = self._plan(
+            profile="pptforge",
+            risk_overrides={"src/pptforge/**": "R2", "tests/**": "R1"},
+            risk_ceiling="R2",
+            default_risk="C0",
+            c0=["ops/**", "policies/**"],
+        )
+        result = calibrate(plan, write=True, out=self.out)
+
+        self.assertTrue(result["written"])
+        document = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual(document["risk_ceiling"], "R2")
+        self.assertEqual(document["default_risk"], "C0")
+        self.assertEqual(document["c0"], ["ops/**", "policies/**"])
+        self.assertEqual(document["risk_overrides"], {"src/pptforge/**": "R2", "tests/**": "R1"})
+        merged = load_policy(self.out)
+        self.assertEqual(merged["risk_ceiling"], "R2")
+        self.assertEqual(classify(["ops/tool.sh"], merged)["risk"], "C0")
+        self.assertEqual(classify(["policies/consumer.policy.json"], merged)["risk"], "C0")
+
+    def test_invalid_ceiling_and_catch_all_c0_are_rejected(self) -> None:
+        for plan in (
+            self._plan(risk_ceiling="C0"),
+            self._plan(risk_ceiling="R9"),
+            self._plan(c0=["**"]),
+            self._plan(c0="ops/**"),
+        ):
+            with self.subTest(plan=plan):
+                with self.assertRaises(CalibrationError):
+                    calibrate(plan)
+
     def test_validate_plan_returns_normalized_sorted_values(self) -> None:
-        profile, overrides, demotions = validate_plan(
+        profile, overrides, demotions, ceiling, default_risk, c0 = validate_plan(
             {
                 "profile": "  payments  ",
                 "risk_overrides": {"tests/**": "R0", "docs/**": "R0"},
                 "demotions": ["risk_overrides[tests/**]"],
+                "risk_ceiling": "R2",
+                "default_risk": "C0",
+                "c0": ["ops/**"],
             }
         )
         self.assertEqual(profile, "payments")
         self.assertEqual(overrides, {"tests/**": "R0", "docs/**": "R0"})
         self.assertEqual(demotions, ["risk_overrides[tests/**]"])
+        self.assertEqual(ceiling, "R2")
+        self.assertEqual(default_risk, "C0")
+        self.assertEqual(c0, ["ops/**"])
 
 
 if __name__ == "__main__":

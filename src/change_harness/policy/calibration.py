@@ -48,7 +48,9 @@ UNIVERSAL_POLICY = BUILTIN_POLICY_DIR / "universal.policy.json"
 UNIVERSAL_NAME = "universal"
 RISK_CHOICES = ("R0", "R1", "R2", "R3")
 C0 = "C0"
-PLAN_KEYS = frozenset({"profile", "risk_overrides", "demotions"})
+PLAN_KEYS = frozenset(
+    {"profile", "risk_overrides", "demotions", "risk_ceiling", "default_risk", "c0"}
+)
 DEMOTION_PREFIX = "risk_overrides["
 
 # A fixed, language-agnostic sample. The families mirror the ones the policy
@@ -74,6 +76,44 @@ def _validate_profile(value: Any) -> str | None:
     if not isinstance(value, str) or not value.strip():
         raise CalibrationError("plan field profile must be a non-empty string")
     return value.strip()
+
+
+def _validate_risk_ceiling(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or value not in RISK_CHOICES:
+        raise CalibrationError(
+            "plan field risk_ceiling must be one of R0, R1, R2, R3"
+        )
+    return value
+
+
+def _validate_default_risk(value: Any) -> str | None:
+    if value is None:
+        return None
+    if value != C0:
+        raise CalibrationError("plan field default_risk must be C0")
+    return value
+
+
+def _validate_c0(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise CalibrationError("plan field c0 must be a list of path patterns")
+    patterns: list[str] = []
+    for raw in value:
+        if not isinstance(raw, str) or not raw.strip():
+            raise CalibrationError("plan field c0 must be a list of path patterns")
+        pattern = raw.strip()
+        if "\\" in pattern or "\0" in pattern:
+            raise CalibrationError("c0 patterns must use POSIX paths and no NUL")
+        if _probe_is_unbounded(pattern):
+            raise CalibrationError(
+                f"c0 pattern {pattern!r} is a catch-all; name the path family"
+            )
+        patterns.append(pattern)
+    return sorted(set(patterns))
 
 
 def _validate_overrides(value: Any) -> dict[str, str]:
@@ -150,8 +190,17 @@ def _validate_demotions(value: Any, overrides: dict[str, str]) -> list[str]:
     return sorted(demotions)
 
 
-def validate_plan(document: Any) -> tuple[str | None, dict[str, str], list[str]]:
-    """Validate a plan document and return ``(profile, overrides, demotions)``."""
+def validate_plan(
+    document: Any,
+) -> tuple[
+    str | None,
+    dict[str, str],
+    list[str],
+    str | None,
+    str | None,
+    list[str],
+]:
+    """Validate a plan and return its normalized fields."""
 
     if not isinstance(document, dict):
         raise CalibrationError("calibration plan must be a JSON object")
@@ -163,13 +212,19 @@ def validate_plan(document: Any) -> tuple[str | None, dict[str, str], list[str]]
     profile = _validate_profile(document.get("profile"))
     overrides = _validate_overrides(document.get("risk_overrides"))
     demotions = _validate_demotions(document.get("demotions"), overrides)
-    return profile, overrides, demotions
+    risk_ceiling = _validate_risk_ceiling(document.get("risk_ceiling"))
+    default_risk = _validate_default_risk(document.get("default_risk"))
+    c0 = _validate_c0(document.get("c0"))
+    return profile, overrides, demotions, risk_ceiling, default_risk, c0
 
 
 def build_overlay(
     profile: str | None,
     overrides: dict[str, str],
     demotions: list[str],
+    risk_ceiling: str | None = None,
+    default_risk: str | None = None,
+    c0: list[str] | None = None,
 ) -> dict[str, Any]:
     """The exact overlay document the plan asks for."""
 
@@ -177,6 +232,12 @@ def build_overlay(
     if profile is not None:
         document["profile"] = profile
     document["extends"] = UNIVERSAL_NAME
+    if risk_ceiling is not None:
+        document["risk_ceiling"] = risk_ceiling
+    if default_risk is not None:
+        document["default_risk"] = default_risk
+    if c0:
+        document["c0"] = sorted(c0)
     document["demotions"] = list(demotions)
     document["risk_overrides"] = {
         pattern: overrides[pattern] for pattern in sorted(overrides)
@@ -331,8 +392,15 @@ def calibrate(
     so a refused plan leaves the target untouched.
     """
 
-    profile, overrides, demotions = validate_plan(document)
-    overlay = build_overlay(profile, overrides, demotions)
+    profile, overrides, demotions, risk_ceiling, default_risk, c0 = validate_plan(document)
+    overlay = build_overlay(
+        profile,
+        overrides,
+        demotions,
+        risk_ceiling=risk_ceiling,
+        default_risk=default_risk,
+        c0=c0,
+    )
     base = _load_universal()
     _check_c0_targets(overrides, base)
     silent_overlay = dict(overlay)
@@ -363,6 +431,14 @@ def calibrate(
         raise CalibrationError(
             "calibration must leave default_risk at C0; refusing to write"
         )
+    if risk_ceiling is not None and merged.get("risk_ceiling") != risk_ceiling:
+        raise CalibrationError(
+            f"risk_ceiling asked for {risk_ceiling} but the merged policy holds "
+            f"{merged.get('risk_ceiling')!r}"
+        )
+    merged_c0 = merged.get("c0") or []
+    if not isinstance(merged_c0, list) or any(item not in merged_c0 for item in c0):
+        raise CalibrationError("the merged policy did not retain the requested c0 paths")
     if classify(["unknown/area/file.xyz"], merged)["risk"] != C0:
         raise CalibrationError(
             "unknown paths no longer classify as C0; refusing to write"
@@ -399,6 +475,8 @@ def calibrate(
         "profile": profile,
         "extends": UNIVERSAL_NAME,
         "default_risk": C0,
+        "risk_ceiling": overlay.get("risk_ceiling"),
+        "c0": overlay.get("c0", []),
         "risk_overrides": overlay["risk_overrides"],
         "demotions": overlay["demotions"],
         "overlay": overlay,
@@ -417,6 +495,10 @@ def render_human(result: dict[str, Any]) -> str:
     if result.get("profile"):
         lines.append(f"profile: {result['profile']}")
     lines.append(f"default_risk: {result['default_risk']} (unknown paths)")
+    if result.get("risk_ceiling"):
+        lines.append(f"risk_ceiling: {result['risk_ceiling']}")
+    if result.get("c0"):
+        lines.append(f"additive c0: {len(result['c0'])}")
     lines.append(
         "risk_overrides: %d; demotions: %d"
         % (len(result["risk_overrides"]), len(result["demotions"]))
