@@ -34,6 +34,12 @@ floor, is documented for adopters in `../docs/operations/start/consumer-root.md`
 ("The risk-policy overlay"). The empty-`risk_policy` fallback in the reusable
 workflows now fall back to `universal.policy.json`; see #573.
 
+`ch policy calibrate --plan <plan.json> [--write]` turns a small plan
+(`profile`, `risk_overrides`, `demotions`) into a reviewed consumer overlay. It
+previews representative paths against `universal`, refuses to override or
+demote universal C0 paths, and writes only with `--write`. See
+`../docs/operations/policy-calibration.md`.
+
 **`.github/workflows/**` is C0 in every policy here** (ADR 0034 §4). Other
 `.github/` metadata is R2. This repository's own `change-harness.policy.json`
 carries the workflows in `c0`, because a pull request that can edit the pinned
