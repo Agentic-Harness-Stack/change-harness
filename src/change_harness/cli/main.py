@@ -2024,6 +2024,21 @@ def _add_reviewer_parser(sub: argparse._SubParsersAction) -> None:
         help="environment variable holding a bearer token for --url (never the value)",
     )
     test_parser.add_argument(
+        "--attestation",
+        type=Path,
+        default=None,
+        help=(
+            "existing signed reviewer attestation for human/import-attestation; "
+            "must be paired with --findings"
+        ),
+    )
+    test_parser.add_argument(
+        "--findings",
+        type=Path,
+        default=None,
+        help="existing findings JSON paired with --attestation",
+    )
+    test_parser.add_argument(
         "--timeout",
         type=float,
         default=180.0,
@@ -2123,6 +2138,8 @@ def _run_reviewer(args: argparse.Namespace) -> int:
                 command=args.command,
                 url=args.url,
                 token_env=args.token_env,
+                attestation=args.attestation,
+                findings=args.findings,
                 timeout=args.timeout,
                 cosign=args.cosign,
             )

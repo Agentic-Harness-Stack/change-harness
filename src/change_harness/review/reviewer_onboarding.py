@@ -787,10 +787,22 @@ def reviewer_setup(
             f"--vendor {item['vendor']} --model-family {item['model_family']} "
             f"--framework {item['framework']} --context {item['context']}"
         )
+        if item["execution"] in {"human", "import-attestation"}:
+            fixture_test = (
+                f"ch reviewer test --root . --seat {seat} "
+                f"--attestation ./reviewer-output/{seat}.attestation.json "
+                f"--findings ./reviewer-output/{seat}.findings.json"
+            )
+        else:
+            fixture_test = (
+                f"ch reviewer test --root . --seat {seat} "
+                f"--command ./scripts/review-{agent}.sh"
+            )
         handoff.append(
             {
                 "seat": seat,
                 "owner": str(item["owner"]),
+                "execution": str(item["execution"]),
                 "generate_key_on_reviewer_host": (
                     "ch reviewer add --root /secure/handoff/change-harness "
                     f"{common} --generate-key /secure/reviewer-keys/{agent}"
@@ -799,10 +811,7 @@ def reviewer_setup(
                     f"ch reviewer add --root . {common} "
                     f"--public-key ./handoff/{agent}.pub"
                 ),
-                "fixture_test": (
-                    f"ch reviewer test --root . --seat {seat} "
-                    f"--command ./scripts/review-{agent}.sh"
-                ),
+                "fixture_test": fixture_test,
             }
         )
     return {

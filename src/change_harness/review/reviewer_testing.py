@@ -302,6 +302,8 @@ def run_fixture_test(
     command: str | None = None,
     url: str | None = None,
     token_env: str | None = None,
+    attestation: Path | str | None = None,
+    findings: Path | str | None = None,
     timeout: float = 180.0,
     cosign: str = "cosign",
     verifier: Any = None,
@@ -312,8 +314,15 @@ def run_fixture_test(
     base = Path(root).expanduser().resolve()
     if seat not in SEATS:
         _fail("seat must be one of: " + ", ".join(SEATS))
-    if (command is None) == (url is None):
-        _fail("exactly one of --command or --url is required")
+    has_import = attestation is not None or findings is not None
+    if has_import and (attestation is None or findings is None):
+        _fail("--attestation and --findings must be provided together")
+    modes = sum(
+        item is not None and item is not False
+        for item in (command, url, has_import)
+    )
+    if modes != 1:
+        _fail("exactly one of --command, --url, or --attestation/--findings is required")
     if command is not None and not command.strip():
         _fail("--command must be non-empty")
     if timeout <= 0 or timeout > 180:
@@ -355,7 +364,13 @@ def run_fixture_test(
         "checks": {},
         "errors": [],
         "warnings": [],
-        "transport": "command" if command is not None else "http-json",
+        "transport": (
+            "command"
+            if command is not None
+            else "http-json"
+            if url is not None
+            else "import-attestation"
+        ),
         "command": {
             "exit_code": None,
             "stdout": "",
@@ -381,6 +396,13 @@ def run_fixture_test(
         )
         findings_path = output / "findings.json"
         attestation_path = output / "attestation.json"
+        if has_import:
+            findings_path = Path(str(findings)).expanduser().resolve()
+            attestation_path = Path(str(attestation)).expanduser().resolve()
+            result["import"] = {
+                "findings": str(findings_path),
+                "attestation": str(attestation_path),
+            }
         env = dict(os.environ)
         env.update(
             {
@@ -433,7 +455,7 @@ def run_fixture_test(
                     result["errors"].append(
                         f"REV-COMMAND-FAILED: reviewer command exited {completed.returncode}"
                     )
-        else:
+        elif url is not None:
             request_body = {
                 "schema": "change-harness/reviewer-request/v0.1",
                 "repo": FIXTURE_REPO,
@@ -484,22 +506,29 @@ def run_fixture_test(
 
         if not result["errors"]:
             try:
-                findings = _read_json(findings_path, "reviewer findings")
+                findings_document = _read_json(findings_path, "reviewer findings")
             except ValueError as exc:
                 result["errors"].append(f"REV-OUTPUT-INVALID: {exc}")
             else:
                 result["checks"]["findings"] = True
-                result["errors"].extend(_check_findings(findings))
+                result["errors"].extend(_check_findings(findings_document))
                 try:
-                    attestation = _read_json(attestation_path, "reviewer attestation")
-                    envelope = _attestation_envelope(attestation)
+                    attestation_document = _read_json(
+                        attestation_path, "reviewer attestation"
+                    )
+                    envelope = _attestation_envelope(attestation_document)
                     statement = envelope_statement(envelope)
                 except (ValueError, KeyError, TypeError) as exc:
                     result["errors"].append(f"REV-ATTESTATION-BAD: {exc}")
                 else:
                     result["checks"]["attestation"] = True
                     result["errors"].extend(
-                        _check_statement(statement, row=row, findings=findings, now=started)
+                        _check_statement(
+                            statement,
+                            row=row,
+                            findings=findings_document,
+                            now=started,
+                        )
                     )
                     result["errors"].extend(
                         _check_signature(envelope, key_id=key_id, verifier=verifier)
