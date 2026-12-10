@@ -56,8 +56,9 @@ The grant and quorum cover reviewer seats only. Author and fixer identity, vendo
 **Engine exists; live path absent.** `src/change_harness/root/grants.py` implements
 grant signing/verification and `verification/verify.py` delegates a C0 check, but:
 
-- the verifier reads `base_policy["c0_delegation"]`; no loader reads
-  `root/standing-grants.json`, and no such file or policy key is live;
+- the admission verifier reads `base_policy["c0_delegation"]`; no live
+  admission loader reads `root/standing-grants.json` (`review/r3.py` reads it
+  only for R3 readiness), and no such file or policy key is live;
 - `trusted_evidence.py` passes `grant_verifier=None`, so the live path does not
   verify a grant;
 - the verifier trusts policy-provided `quorum_ok`/`seats` and does not verify

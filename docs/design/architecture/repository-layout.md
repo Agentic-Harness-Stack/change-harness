@@ -39,8 +39,9 @@ contract table.
 The mixed runtime is intentional and bounded: Node owns the GitHub merge gate,
 PowerShell owns the offline key ceremony, Python owns everything else.
 `scripts/` is still a flat mix of `.py` / `.ps1` / `.mjs`; the non-Python
-ceremony scripts are now under `scripts/ceremony/`, and the `.ps1` files remain
-in `GATE_UNPINNED_DEV` rather than the pinned gate set.
+ceremony scripts are now under `scripts/ceremony/`. The `.ps1` files are
+currently **neither pinned nor listed in `GATE_UNPINNED_DEV`**; closing that
+executable-pin gap is required.
 Authority-bearing operator tools are grouped under `scripts/ops/` and pinned;
 most ceremony and adopter utilities are explicitly unpinned in
 `GATE_UNPINNED_DEV`. Moving a pinned entry still needs a `root/gates.lock`
@@ -72,7 +73,7 @@ repository (ADR 0041/0043).
 | `policies/` | Risk classification policy and trust inputs consumed by the gate. | JSON / Markdown | R2; pinned | Yes — policy JSON, parity corpus, and rego are in `GATE_SCRIPT_FILES` | `scripts/policy_parity.py` |
 | `profiles/` | Verification profiles; `profiles/change-harness.json` is the pinned default. | JSON / Markdown | R2; pinned live profile | Yes — `profiles/change-harness.json` | `tests.test_schemas` |
 | `root/` | Root-of-trust anchors: `gates.lock`, trustees, public keys, trust policy. | JSON / YAML / PEM | C0; root principal; live main ruleset does not enforce path-specific PR blocking | This directory *is* the pin source | `python3 scripts/check_trust_policy.py --root-dir . ...` |
-| `scripts/` | Pinned CI, gate and root entrypoints, plus `scripts/ops/` authority-bearing operator tools; flat layout outside `ops/` is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission-closure and gate entrypoints (trusted `.py` and `.mjs` files) and every `scripts/ops/` executable are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts and remaining dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
+| `scripts/` | Pinned CI, gate and root entrypoints, plus `scripts/ops/` authority-bearing operator tools; flat layout outside `ops/` is temporary until behavior extraction lands. | Python + PowerShell + Node ESM | R2; pinned trusted set | Partly — admission-closure and gate entrypoints (trusted `.py` and `.mjs` files) and every `scripts/ops/` executable are in `GATE_SCRIPT_FILES`; the PowerShell ceremony scripts are neither pinned nor in the explicit unpinned set (gap), and remaining dev utilities are listed in `GATE_UNPINNED_DEV` | `python3 -P -m unittest discover -s tests` |
 | `services/` | Control-plane service package/runtime target in the same product repository: experimental single-tenant preview today (webhook dispatch, optional FastAPI app, auth/credentials/tenant/service/audit modules, single-tenant SQLite store/Remote UI, signer client); the pure host adapters live in the core `src/change_harness/hosts/` package; not a gate dependency; multi-tenant service and HA remain target. Released with the core as one version/release/SBOM/manifest/chart. | Python / Docker / Markdown | C0 by current fallback; ADR 0040 target is explicit R2/R3 | Yes — all service files and service tests are in `GATE_SCRIPT_FILES` | `python3 -m unittest discover -s services/control-plane/tests` |
 | `spec/` | Machine-readable JSON Schemas and conformance fixtures. | JSON / Markdown | C0; root principal | Yes — the `schemas` section of `root/gates.lock` | `tests.test_schemas` |
 | `src/` | Installable Python package `change_harness` (CLI, verifier, application code); domain packages `hosts/`, `evidence/`, `review/`, `policy/`, `root/`, `verification/`, `custody/`, and `cli/` exist with flat compatibility shims. `report`, `admission_cli`, and `resources` remain flat because they are pinned admission-closure or cross-domain runtime modules. | Python | Mixed: trusted/evidence closure is R2 and pinned; ordinary modules are R2; publisher/trust-policy verifiers stay C0 by default | Partly — see `GATE_SCRIPT_FILES` | `PYTHONPATH=src python3 -P -m unittest discover -s tests` |
@@ -123,8 +124,9 @@ the only `workflow_run` workflow and is triggered by a completed
 
 The `main protection` ruleset additionally requires linear history. Strict
 up-to-date branches are a **target**, not live: the current ruleset has
-`strict_required_status_checks_policy=false`. `ledger protection` is **not live**: the ledger ruleset is empty and the
-branch is writable with `contents: write`; protecting it is a stable-v0.1 gap. Adding a workflow changes `gate_workflows_digest` and needs a
+`strict_required_status_checks_policy=false`. `ledger protection` is **not live**: ruleset `27869340` had no rules and
+`GET rules/branches/ledger` returned `[]` on 2026-12-10, so the branch is
+writable with `contents: write`; protecting it is a stable-v0.1 gap. Adding a workflow changes `gate_workflows_digest` and needs a
 root pin regeneration.
 
 ## Node gate boundaries
@@ -145,7 +147,7 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   with no reproducibility benefit. The original ticket's "no lockfile"
   item is a false positive and is closed as such.
 - CI runs the Node gate in the `node-gate` job (`.github/workflows/ci.yml`);
-  a fresh run on Node 22.13.1 reports **52 passing**. Adding/changing the job
+  a fresh run on the CI-pinned Node 24.13.1 reports **52 passing**. Adding/changing the job
   still touches `.github/workflows/**` (C0) and needs the `workflow` OAuth scope.
 
 ## Rules

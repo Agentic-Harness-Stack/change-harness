@@ -33,9 +33,9 @@ host-specific status payload. The control plane does not merge code.
 
 | Host | Event | Verdict surface | Merge execution |
 |---|---|---|---|
-| GitHub | `pull_request`, `merge_group` | check-run `change-harness/verdict` | author agent enables auto-merge/merge queue |
-| GitLab | merge request webhook | commit status / MR approval | merge when pipeline succeeds / merge train |
-| Gerrit | `patchset-created` hook | `Verified` label/comment | self-hosted service bot submit |
+| GitHub | `pull_request`, `merge_group` | check-run `change-harness/verdict` | merger App direct squash merge; auto-merge/merge queue target |
+| GitLab | merge request webhook | commit status only | MR approval/merge train target |
+| Gerrit | `patchset-created` hook | `Verified` label/comment shape | self-hosted submit target |
 
 GitHub/GitLab webhook secrets are verified with constant-time comparisons.
 Adapters build request bodies but do not perform network writes yet.

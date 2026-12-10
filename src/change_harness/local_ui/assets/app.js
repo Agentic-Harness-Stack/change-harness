@@ -671,6 +671,11 @@
                   badge(reviewerStateLabel(row.state), reviewerStateTone(row.state))
                 ),
                 el("p", { text: row.principal || "未注册 principal" }),
+                el(
+                  "p",
+                  { class: "muted" },
+                  { text: row.execution ? `${row.execution} · ${row.owner || "owner?"}` : "未规划 adapter" }
+                ),
                 el("p", { class: "muted", text: row.key_present ? "公钥已导入" : "公钥未导入" }),
                 row.errors?.length ? el("p", { class: "muted", text: row.errors.join("; ") }) : null,
                 row.next_action && row.next_action !== "none"

@@ -4,6 +4,11 @@ Status: current governance note (2026-12-10). ADR 0040 remains the current v0.1
 authority; ADR 0041-0044 are the target and are **not live**. Code and signed
 artifacts win over this page.
 
+**Release freeze:** no tag, GitHub Release, PyPI publish, or production claim is
+authorized until PPTForge R3 is live and the Phase B canary/rollback gates pass.
+The experimental target-service code may remain in the tree, but the release
+setup runbook is deferred.
+
 This page separates what is shipped in the v0.1 preview from what is being built
 for the target service. The owner direction for `v0.1.0.dev0` is to publish the
 target service artifacts too, but **experimentally**: a tag or artifact does not

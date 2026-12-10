@@ -32,9 +32,9 @@
 “已受保护”必须同时满足：
 
 1. config 有效
-2. 两个 App 已安装且权限正确
+2. `root/apps.yaml` 中两个 App 条目含 `app_id`/`installation_id`；安装状态与权限验证为 target，当前快照不调用 GitHub
 3. `admission` environment + 10 个 secret 名称存在
-4. root policy 验证通过；evidence/permit 公钥按 doctor 检查其存在，快照不把它们当作已完成的密码学验证
+4. root policy 验证通过；evidence/permit 公钥存在性由 config/local UI 检查，快照不把它们当作已完成的密码学验证
 5. **target:** required check `change-harness/verdict` 生效；当前 live ruleset 尚未强制该 check，因此当前 v1 不得把“已受保护”建立在它之上。
 6. 正 canary 已合并
 7. 反 canary 被拒绝

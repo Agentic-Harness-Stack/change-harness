@@ -5,6 +5,7 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | Page | Status | Evidence / disposition |
 |---|---|---|
 | [README.md](README.md) | index | Directory/index navigation. |
+| [audit-2026-12-10.md](audit-2026-12-10.md) | historical | Design audit record for the pages at 3472a07; evidence, not a contract. |
 | [admission/README.md](admission/README.md) | index | Directory/index navigation. |
 | [admission/author-principal-mapping.md](admission/author-principal-mapping.md) | current | Current implementation contract; code/tests win over prose. |
 | [admission/c0-standing-grants.md](admission/c0-standing-grants.md) | target | Target design; not live in v0.1. |
@@ -50,8 +51,8 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | [permits/merger-identity.md](permits/merger-identity.md) | current | Current implementation contract; code/tests win over prose. |
 | [permits/permit-signing.md](permits/permit-signing.md) | current | Current implementation contract; code/tests win over prose. |
 | [research/README.md](research/README.md) | index | Directory/index navigation. |
-| [research/authority-philosophy.md](research/authority-philosophy.md) | research | Research/reference; not an implementation claim. |
-| [research/competitor-design-adoption.md](research/competitor-design-adoption.md) | target | Target design; reviewed, not current enforcement. |
+| [research/authority-philosophy.md](research/authority-philosophy.md) | target | Reviewed target philosophy; not current enforcement. |
+| [research/competitor-design-adoption.md](research/competitor-design-adoption.md) | target | Reviewed competitor-adoption target design; not current. |
 | [research/design-references.md](research/design-references.md) | research | Research/reference; not a live contract. |
 | [research/external-design-register.md](research/external-design-register.md) | research | Research/reference; design-only, no runtime dependency. |
 | [research/oss-integration-backlog.md](research/oss-integration-backlog.md) | research | Research/reference; not a live contract. |

@@ -25,7 +25,7 @@ from change_harness import onboard as onboard_module
 from change_harness.onboard import Stage
 
 REPO = Path(__file__).resolve().parents[1]
-CASES = Path(__file__).resolve().parent / "test_onboard_cases.py"
+CASES = Path(__file__).resolve().parent / "integration" / "adoption" / "test_onboard_cases.py"
 
 SCAFFOLDED = {
     "root/apps.yaml",

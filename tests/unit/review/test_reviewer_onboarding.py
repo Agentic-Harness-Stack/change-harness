@@ -727,6 +727,86 @@ out = Path(os.environ["CH_REVIEW_OUTPUT_DIR"])
         for row in document["seats"]:
             self.assertEqual(row["state"], "registry_pending")
 
+    def test_setup_human_handoff_uses_attestation_paths(self) -> None:
+        from change_harness.review import reviewer_onboarding
+
+        plan = self.valid_plan()
+        plan["seats"][0]["execution"] = "human"
+        plan["seats"][0]["signing"] = "advisory"
+        document = reviewer_onboarding.reviewer_setup(
+            self.repo,
+            plan=plan,
+            write_plan=False,
+        )
+        human = next(
+            row for row in document["handoff"] if row["seat"] == plan["seats"][0]["seat"]
+        )
+        self.assertEqual(human["execution"], "human")
+        self.assertIn("--attestation", human["fixture_test"])
+        self.assertIn("--findings", human["fixture_test"])
+        self.assertNotIn("--command", human["fixture_test"])
+
+    def test_fixture_test_accepts_imported_attestation(self) -> None:
+        from change_harness.review import reviewer_onboarding, reviewer_testing
+        from change_harness.evidence.dsse import create_envelope
+
+        self.add_three()
+        row = next(
+            item
+            for item in reviewer_onboarding.reviewer_status(self.repo)["seats"]
+            if item["seat"] == "adversarial_reviewer"
+        )
+        payload = self.tmp / "imported"
+        payload.mkdir()
+        findings = {
+            "schema": "change-harness/reviewer-result/v0.1",
+            "verdict": "APPROVE",
+            "repo": reviewer_testing.FIXTURE_REPO,
+            "base_sha": reviewer_testing.FIXTURE_BASE,
+            "head_sha": reviewer_testing.FIXTURE_HEAD,
+            "tree_sha": reviewer_testing.FIXTURE_TREE,
+            "findings": [],
+        }
+        statement = {
+            "attestation_id": "import-fixture",
+            "change_id": reviewer_testing.FIXTURE_CHANGE,
+            "repo": reviewer_testing.FIXTURE_REPO,
+            "base_sha": reviewer_testing.FIXTURE_BASE,
+            "head_sha": reviewer_testing.FIXTURE_HEAD,
+            "tree_sha": reviewer_testing.FIXTURE_TREE,
+            "seat": row["seat"],
+            "principal": row["principal"],
+            "vendor": row["vendor"],
+            "model_family": row["model_family"],
+            "framework": row["framework"],
+            "context": row["context"],
+            "verdict": "APPROVE",
+            "issued_at": "2026-12-10T00:00:00Z",
+            "expires_at": "2099-12-10T00:00:00Z",
+            "policy_digest": reviewer_testing.FIXTURE_POLICY,
+            "evidence_bundle_digest": reviewer_testing.FIXTURE_EVIDENCE,
+        }
+        envelope = create_envelope(
+            statement,
+            lambda _pae: (row["key_id"], b"import-fixture-signature"),
+        )
+        findings_path = payload / "findings.json"
+        attestation_path = payload / "attestation.json"
+        findings_path.write_text(json.dumps(findings), encoding="utf-8")
+        attestation_path.write_text(
+            json.dumps({"envelope": envelope}), encoding="utf-8"
+        )
+        result = reviewer_testing.run_fixture_test(
+            self.repo,
+            seat="adversarial_reviewer",
+            attestation=attestation_path,
+            findings=findings_path,
+            verifier=lambda _payload, _keyid, _signature: True,
+            now=datetime(2026, 12, 10, tzinfo=UTC),
+        )
+        self.assertTrue(result["ok"], result["errors"])
+        self.assertEqual(result["transport"], "import-attestation")
+
     def test_fixture_test_accepts_http_json_with_signed_attestation(self) -> None:
         from change_harness.review import reviewer_testing
         from change_harness.evidence.dsse import create_envelope
