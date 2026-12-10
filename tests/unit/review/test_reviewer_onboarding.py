@@ -10,13 +10,16 @@ except ImportError:
 import base64
 import contextlib
 import hashlib
+import http.server
 import io
 import json
 import os
 import stat
 import sys
 import tempfile
+import threading
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -723,6 +726,81 @@ out = Path(os.environ["CH_REVIEW_OUTPUT_DIR"])
         self.assertEqual(document["overall_state"], "ready_for_root")
         for row in document["seats"]:
             self.assertEqual(row["state"], "registry_pending")
+
+    def test_fixture_test_accepts_http_json_with_signed_attestation(self) -> None:
+        from change_harness.review import reviewer_testing
+        from change_harness.evidence.dsse import create_envelope
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                reviewer = body["reviewer"]
+                head = body["head_sha"]
+                statement = {
+                    "attestation_id": "http-fixture",
+                    "change_id": body["change_id"],
+                    "repo": body["repo"],
+                    "base_sha": body["base_sha"],
+                    "head_sha": head,
+                    "tree_sha": body["tree_sha"],
+                    "seat": reviewer["seat"],
+                    "principal": reviewer["principal"],
+                    "vendor": reviewer["vendor"],
+                    "model_family": reviewer["model_family"],
+                    "framework": reviewer["framework"],
+                    "context": reviewer["context"],
+                    "verdict": "APPROVE",
+                    "issued_at": "2026-12-10T00:00:00Z",
+                    "expires_at": "2099-12-10T00:00:00Z",
+                    "policy_digest": body["policy_digest"],
+                    "evidence_bundle_digest": body["evidence_bundle_digest"],
+                }
+                envelope = create_envelope(
+                    statement,
+                    lambda _pae: (reviewer["key_id"], b"http-fixture-signature"),
+                )
+                payload = json.dumps(
+                    {
+                        "findings": {
+                            "schema": "change-harness/reviewer-result/v0.1",
+                            "verdict": "APPROVE",
+                            "repo": body["repo"],
+                            "base_sha": body["base_sha"],
+                            "head_sha": head,
+                            "tree_sha": body["tree_sha"],
+                            "findings": [],
+                        },
+                        "attestation": {"envelope": envelope},
+                    }
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, _format: str, *args: object) -> None:
+                return
+
+        self.add_three()
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        try:
+            result = reviewer_testing.run_fixture_test(
+                self.repo,
+                seat="adversarial_reviewer",
+                url=f"http://127.0.0.1:{server.server_address[1]}/review",
+                verifier=lambda _payload, _keyid, _signature: True,
+                now=datetime(2026, 12, 10, tzinfo=UTC),
+            )
+        finally:
+            thread.join(timeout=2)
+        self.assertTrue(result["ok"], result["errors"])
+        self.assertEqual(result["transport"], "http-json")
 
     def test_fixture_test_fails_closed_on_binding_mismatch(self) -> None:
         from change_harness.review import reviewer_testing

@@ -23,6 +23,9 @@ import json
 import os
 import subprocess
 import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -239,11 +242,66 @@ def _write_state(
     return path
 
 
+def _http_review(
+    *,
+    url: str,
+    token_env: str | None,
+    request_body: Mapping[str, Any],
+    timeout: float,
+) -> tuple[dict[str, Any] | None, list[str], dict[str, Any]]:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return None, ["REV-RUNNER-MISSING: --url must be an http(s) URL"], {}
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "change-harness-reviewer-test/0.1",
+    }
+    if token_env:
+        token = os.environ.get(token_env)
+        if not token:
+            return (
+                None,
+                [f"REV-RUNNER-MISSING: token environment {token_env!r} is empty"],
+                {"url": url},
+            )
+        headers["Authorization"] = f"Bearer {token}"
+    data = json.dumps(dict(request_body), sort_keys=True).encode("utf-8")
+    request = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(1_048_577)
+            status = response.status
+    except urllib.error.HTTPError as exc:
+        return (
+            None,
+            [f"REV-COMMAND-FAILED: HTTP reviewer returned {exc.code}"],
+            {"url": url, "status": exc.code},
+        )
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return (
+            None,
+            [f"REV-TIMEOUT: HTTP reviewer failed within {timeout:g}s: {exc}"],
+            {"url": url},
+        )
+    if len(raw) > 1_048_576:
+        return None, ["REV-OUTPUT-INVALID: HTTP reviewer response is too large"], {"url": url, "status": status}
+    try:
+        document = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        return None, [f"REV-OUTPUT-INVALID: HTTP response is not JSON: {exc}"], {"url": url, "status": status}
+    if not isinstance(document, dict):
+        return None, ["REV-OUTPUT-INVALID: HTTP response must be a JSON object"], {"url": url, "status": status}
+    return document, [], {"url": url, "status": status}
+
+
 def run_fixture_test(
     root: Path | str,
     *,
     seat: str,
-    command: str,
+    command: str | None = None,
+    url: str | None = None,
+    token_env: str | None = None,
     timeout: float = 180.0,
     cosign: str = "cosign",
     verifier: Any = None,
@@ -254,7 +312,9 @@ def run_fixture_test(
     base = Path(root).expanduser().resolve()
     if seat not in SEATS:
         _fail("seat must be one of: " + ", ".join(SEATS))
-    if not command.strip():
+    if (command is None) == (url is None):
+        _fail("exactly one of --command or --url is required")
+    if command is not None and not command.strip():
         _fail("--command must be non-empty")
     if timeout <= 0 or timeout > 180:
         _fail("--timeout must be greater than 0 and at most 180 seconds")
@@ -295,6 +355,7 @@ def run_fixture_test(
         "checks": {},
         "errors": [],
         "warnings": [],
+        "transport": "command" if command is not None else "http-json",
         "command": {
             "exit_code": None,
             "stdout": "",
@@ -345,32 +406,81 @@ def run_fixture_test(
                 "CH_REVIEW_FIXTURE_DIR": str(fixture),
             }
         )
-        try:
-            completed = subprocess.run(
-                command,
-                cwd=str(fixture),
-                env=env,
-                shell=True,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=timeout,
-                check=False,
-            )
-        except subprocess.TimeoutExpired:
-            result["errors"].append(f"REV-TIMEOUT: reviewer command exceeded {timeout:g}s")
-        except OSError as exc:
-            result["errors"].append(f"REV-COMMAND-FAILED: {exc}")
-        else:
-            result["command"] = {
-                "exit_code": completed.returncode,
-                "stdout": (completed.stdout or "")[-4000:],
-                "stderr": (completed.stderr or "")[-4000:],
-            }
-            if completed.returncode != 0:
-                result["errors"].append(
-                    f"REV-COMMAND-FAILED: reviewer command exited {completed.returncode}"
+        if command is not None:
+            try:
+                completed = subprocess.run(
+                    command,
+                    cwd=str(fixture),
+                    env=env,
+                    shell=True,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    timeout=timeout,
+                    check=False,
                 )
+            except subprocess.TimeoutExpired:
+                result["errors"].append(f"REV-TIMEOUT: reviewer command exceeded {timeout:g}s")
+            except OSError as exc:
+                result["errors"].append(f"REV-COMMAND-FAILED: {exc}")
+            else:
+                result["command"] = {
+                    "exit_code": completed.returncode,
+                    "stdout": (completed.stdout or "")[-4000:],
+                    "stderr": (completed.stderr or "")[-4000:],
+                }
+                if completed.returncode != 0:
+                    result["errors"].append(
+                        f"REV-COMMAND-FAILED: reviewer command exited {completed.returncode}"
+                    )
+        else:
+            request_body = {
+                "schema": "change-harness/reviewer-request/v0.1",
+                "repo": FIXTURE_REPO,
+                "change_id": FIXTURE_CHANGE,
+                "base_sha": FIXTURE_BASE,
+                "head_sha": FIXTURE_HEAD,
+                "tree_sha": FIXTURE_TREE,
+                "policy_digest": FIXTURE_POLICY,
+                "evidence_bundle_digest": FIXTURE_EVIDENCE,
+                "diff": diff.read_text(encoding="utf-8"),
+                "reviewer": {
+                    "seat": seat,
+                    "principal": str(row["principal"]),
+                    "vendor": str(row["vendor"]),
+                    "model_family": str(row["model_family"]),
+                    "framework": str(row["framework"]),
+                    "context": str(row["context"]),
+                    "key_id": key_id,
+                },
+            }
+            response, transport_errors, http_info = _http_review(
+                url=str(url),
+                token_env=token_env,
+                request_body=request_body,
+                timeout=timeout,
+            )
+            result["http"] = http_info
+            result["errors"].extend(transport_errors)
+            if response is not None:
+                findings = response.get("findings")
+                attestation = response.get("attestation")
+                if isinstance(findings, dict):
+                    findings_path.write_text(
+                        json.dumps(findings), encoding="utf-8"
+                    )
+                if isinstance(attestation, dict):
+                    attestation_path.write_text(
+                        json.dumps(attestation), encoding="utf-8"
+                    )
+                if not isinstance(findings, dict):
+                    result["errors"].append(
+                        "REV-OUTPUT-INVALID: HTTP response.findings must be an object"
+                    )
+                if not isinstance(attestation, dict):
+                    result["errors"].append(
+                        "REV-ATTESTATION-BAD: HTTP response.attestation must be an object"
+                    )
 
         if not result["errors"]:
             try:
