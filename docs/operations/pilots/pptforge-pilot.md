@@ -1,26 +1,65 @@
 # PPTForge pilot activation
 
 Status: **not live**. This page is the activation checklist for the PPTForge
-pilot. Final target: the first R3 live PPTForge PR runs the final policy;
-R0/R1/R2 are risk classes and later canaries, not rollout gates (ADR 0042
-revision). The harness-owned base-ref reusable workflow is activated in this
-branch; the PPTForge caller is still a template. Nothing here runs in PPTForge
-until a maintainer merges and audits the harness commit, pins the caller, and
-performs the reviewed changes below. No check is required, no auto-merge is
-configured, and no R3 claim is made by this document.
+pilot. The product target supports R3, and PPTForge has two truthful consumer
+tracks:
+
+- the **R3 final-state track**, where a real R3 change (release, deploy,
+  infrastructure, or another high-risk path) runs the final R3 policy; and
+- the **Phase B R2 track**, where PPTForge has no effective R3 path and deploys
+  an enforced R2 ceiling using the [Phase B kit](../../../examples/pptforge/phase-b/README.md)
+  and the `ch policy calibrate` preview/plan workflow.
+
+The R2 track is consumer policy, not a product limitation and not an R3 claim.
+The 2026-12-09 plan set the first live PPTForge PR at R3; the 2026-12-10 owner
+clarification allows the R2 deployment while keeping the release freeze until
+PPTForge has a real R3 change live (ADR 0042).
+
+The harness-owned base-ref reusable workflow is activated in this branch; the
+PPTForge caller is still a template. Nothing here runs in PPTForge until a
+maintainer merges and audits the harness commit, pins the caller, and performs
+the reviewed changes below. No check is required, no auto-merge is configured,
+and no R3 claim is made by this document.
 
 Scope: the GitHub path for PPTForge, with the repository's existing
 `quality (3.11/3.12/3.13)` matrix preserved, the trusted `base-ref` provider
 wired through the caller, and the `change-harness/verdict` check as the merge
 authority. `render-preview` stays advisory and is never a required check. The
-hidden suite stays disabled. The trust model is in
+hidden suite stays disabled. These properties hold on both tracks; the track
+changes the consumer's risk ceiling and verification profile, not the gate
+boundary. The trust model is in
 [Host Adapters and Control Plane](../../design/hosts/host-adapters.md) and
 [`templates/hosts/github/README.md`](../../../templates/hosts/github/README.md).
 
+## Consumer tracks
+
+### R2 Phase B track (no R3 path)
+
+The [Phase B kit](../../../examples/pptforge/phase-b/README.md) is the supported
+consumer-policy path when PPTForge truthfully has no R3 path. Its
+`consumer.policy.json` sets `risk_ceiling: R2`, keeps `default_risk: C0`, files
+`src/pptforge/**` at R2, `tests/**` at R1, and `.github/workflows/**`,
+`root/**`, `policies/**`, and `ops/**` at C0. It lowers universal's R3 docs
+entries to R0 with explicit `demotions`, so the effective policy has no R3
+path. `ch policy calibrate` previews the same plan shape (`profile`,
+`risk_overrides`, `demotions`) before a consumer overlay is written; the
+checked-in overlay also carries the R2 ceiling and C0 entry list that the
+calibrator does not write.
+
+Run B1-B5 in the Phase B README. B5 deliberately exercises R0 docs, R1 tests,
+and R2 source changes and must not open an R3 release/deploy/infrastructure
+pull request. The R2 canary makes no R3 claim and does not lift the release
+freeze.
+
+### R3 final-state track
+
+Use the R3 examples and the R3 activation flow below when PPTForge has a real
+R3 change. Do not relabel the R2 kit or lower the R3 example and call it R3.
+
 ## Preconditions
 
-Every item below is required before the first live pull request. Do not
-substitute a trial or advisory rollout.
+Every item below is required before the first live pull request on either
+track. Do not substitute a trial or advisory rollout.
 
 - The per-deployment PPTForge root exists and is the only trust anchor; no
   factory root or another deployment's root is reused.
@@ -42,21 +81,22 @@ substitute a trial or advisory rollout.
   `requirements-dev.txt`/`requirements-test.txt`/`requirements.txt`, or the
   runner image must preinstall the test dependencies.
 - The PPTForge root kit is reviewed: root, review policy, the root plus three
-  reviewer seats, standing grant, and `root/verification.json`. The provider
+  reviewer seats, standing grant, and `root/verification.json`. The root
+  authority ceiling matches the chosen track (R2 Phase B or R3). The provider
   document must be a `change-harness/verification-provider/v0.1` document that
   says `provider: base-ref`, `command: python -m pytest`,
   `workflow: .github/workflows/base-ref.yml`, and `hidden_suite: disabled`.
   Base-ref is the trusted verification provider; hidden tests remain disabled.
 - C0 root approval is wired and never auto-merges. Repository auto-merge and the
-  merge queue are enabled for R3, and only the merger identity performs the
-  merge.
+  merge queue are enabled for the declared ceiling (R2 or R3), and only the
+  merger identity performs the merge.
 - Only the root principal holds break-glass. The break-glass and rollback steps
   below are rehearsed before enforcement.
 - Reviewer identities, App ids, and keys are provisioned outside this repository.
   No private key, token, password, or secret value belongs in the PPTForge tree,
   the base-ref workflow, the caller, or an agent context.
 
-The example inputs are
+The R3 example inputs are
 [`examples/pptforge/change-harness.yaml`](../../../examples/pptforge/change-harness.yaml)
 and [`examples/pptforge/profiles/r3.json`](../../../examples/pptforge/profiles/r3.json).
 They are copyable final-state templates, not live configuration. They show the
@@ -64,10 +104,17 @@ R3 enforce policy, the base-ref provider, the preserved quality matrix,
 `render-preview` as advisory, and `hidden_suite: disabled`. The profile is a
 `change-harness/verification-profile/v0.1` document with
 `autonomy_ceiling: R3`, and the provider is a
-`change-harness/verification-provider/v0.1` document. The final policy applies
-immediately, and the first live PR is R3; R0/R1/R2/R3 are risk classes, not
-rollout stages. Do not copy these inputs while lowering `mode` or `autonomy`;
-that would be a different, unsupported policy.
+`change-harness/verification-provider/v0.1` document. They are the inputs for a
+real R3 change; they are not the Phase B R2 inputs. Do not copy these inputs
+while lowering `mode` or `autonomy` and call the result R3; a consumer with no
+R3 path uses the Phase B kit instead.
+
+The R2 Phase B inputs are
+[`examples/pptforge/change-harness.r2.yaml`](../../../examples/pptforge/change-harness.r2.yaml),
+[`examples/pptforge/phase-b/consumer.policy.json`](../../../examples/pptforge/phase-b/consumer.policy.json),
+[`examples/pptforge/profiles/r2.json`](../../../examples/pptforge/profiles/r2.json),
+and the caller/ruleset/reviewer-plan files in the same kit. They are templates
+with an R2 ceiling, no effective R3 path, and no live App ids or root keys.
 
 ## Guided root and reviewer setup
 
@@ -245,20 +292,21 @@ Configure the ruleset to require exactly the checks the repository produces:
 ### 5. Auto-merge and C0 root approval
 
 - [ ] Enable repository auto-merge and the merge queue before the first live
-      pull request.
+      pull request on either track.
 - [ ] The author agent enables auto-merge or enqueues the pull request after the
-      required checks exist. The merger identity performs the merge. R3 is never
-      a manual merge click.
+      required checks exist. The merger identity performs the merge. An R3
+      change is never a manual merge click.
 - [ ] C0 root approval remains a separate root decision. It never auto-merges and
       is never satisfied by a reviewer quorum or a passing verdict.
-- [ ] The first live pull request is R3 under the final policy; it is not an
-      advisory or trial phase. Do not defer required checks. R0/R1/R2 canaries
-      follow only after the R3 path is proven.
+- [ ] On the R3 track, the first live pull request is a real R3 change under the
+      final policy; it is not an advisory or trial phase. Do not convert it to
+      R2 to avoid the R3 profile. The R2 track uses the Phase B B5 canary and
+      does not claim R3.
 
-## First live PR (R3)
+## First live PR on the R3 track
 
-Open the first live pull request on an R3 path (release, deploy, infrastructure,
-or another high-risk path) and verify the whole path:
+On the R3 track, open the first live pull request on a real R3 path (release,
+deploy, infrastructure, or another high-risk path) and verify the whole path:
 
 1. The `quality` matrix, the observed `base-ref` check, and
    `change-harness/verdict` appear.
@@ -274,27 +322,31 @@ or another high-risk path) and verify the whole path:
    disabled.
 
 If any item is false, stop and apply [Rollback](#rollback). Do not describe the
-pilot as active and do not fall back to an advisory path.
+R3 track as active and do not fall back to an advisory path. The R2 Phase B
+track instead follows B5 in the [Phase B kit](../../../examples/pptforge/phase-b/README.md);
+it never describes its R2 canary as R3.
 
 ## Risk classes R0-R3, C1, and C0
 
 R0/R1/R2/R3 are risk classes applied to every live pull request; they are not
-rollout stages. The first live pull request is R3 under the final policy;
-R0/R1/R2 canaries follow only after the R3 path is proven. Use disposable/
-sandbox repositories for rehearsal; do not insert a trial or advisory period in
-PPTForge.
+rollout stages. A consumer's policy ceiling determines which classes it can
+admit: the R3 track admits R3, and the Phase B track declares R2 and has no
+effective R3 path. The R3 track does not treat an R2 change as a rehearsal for
+R3, and the R2 track does not claim R3. Use disposable/sandbox repositories for
+rehearsal; do not insert a trial or advisory period in PPTForge.
 
 - **R0** is a docs-only change. It still runs through the required checks and
   the verdict when it is live.
 - **R1** is a tests-only change. It must still pass the base overlay, the full
   quality matrix, and the verdict. A pull request that weakens or deletes a test
   cannot remove the base-owned copy; base-ref runs the base test.
-- **R2** is an ordinary source change. It keeps the full phase set and must
-  produce the same check and ledger evidence as R1.
+- **R2** is an ordinary source change. Under the Phase B policy it is the
+  highest admitted class and keeps the full phase set; it must produce the same
+  check and ledger evidence as R1. It does not become an R3 rehearsal.
 - **R3** is release, deploy, infrastructure, or another high-risk path. It
   requires the R3 profile, the merge queue, and the full evidence set; it is
-  never merged by a human click while the pilot is active. The first live pull
-  request uses this class.
+  never merged by a human click while the R3 track is active. On the R3 track,
+  the first live pull request uses this class; the Phase B track has no R3 path.
 - **C1** is not a risk class in this policy. A change labelled `C1` must be
   refused or escalated by the root, never treated as R1. Treat any `C1` mapping
   as a policy defect. If an external plan uses `C1` as a checkpoint name, map it
@@ -400,19 +452,24 @@ This page documents the plan only. Still required before any live claim:
   place;
 - no required check, C0 root approval path, auto-merge, merge queue, or ruleset
   change has been made;
-- no live pull request has run through this path, including the first live R3
-  PR and the later R0/R1/R2 canaries;
+- the Phase B R2 kit has not been applied in PPTForge (B1-B4), and no B5 R2
+  canary has run;
+- no live pull request has run through either track: neither the first live R3
+  PR nor the R3 track's later R0/R1/R2 canaries, and no R2 Phase B canary;
 - break-glass ownership and the rollback steps have not been rehearsed.
 
 Until those steps are complete and evidenced, the pilot is **not live**.
 
-## Kit generator (dry run)
+## R3 kit generator (dry run)
 
 [`scripts/ops/pptforge_kit.py`](../../../scripts/ops/pptforge_kit.py) generates the unsigned
 PPTForge final-state candidate root kit from deployment inputs. It is a
 `ch`-independent CLI: it does not require the installed `ch` entry point, makes
 no network call, reads no private key, signs nothing, and never claims the root
 or R3 is live. Root review, installation, and offline signing remain separate.
+The generated authority/review policy declares the R3 ceiling, so this generator
+is for the R3 track; a Phase B R2 deployment uses the root authority ceiling
+matching its own policy and the Phase B kit's B1-B5 sequence.
 
 The kit has exactly seven candidate documents:
 
@@ -509,7 +566,7 @@ tooling, so it lives under `scripts/ops/` and is pinned in
 `GATE_SCRIPT_FILES`; a change to it moves `root/gates.lock` through the normal
 root-owned pin path. The generator itself edits no pin or policy file.
 
-## Config activation (dry run)
+## R3 config activation (dry run)
 
 [`scripts/ops/pptforge_activate.py`](../../../scripts/ops/pptforge_activate.py) builds on the
 kit generator and produces the consumer configuration pair for the same kit
@@ -543,7 +600,7 @@ defaults. Activation readiness additionally requires:
 - the quality matrix, an observed `base-ref` check, and
   `change-harness/verdict` in the required checks, with `render-preview` kept
   advisory;
-- `mode: enforce`, `autonomy: R3`, R3-first auto-merge, the merge queue, C0
+- `mode: enforce`, `autonomy: R3`, R3 auto-merge, the merge queue, C0
   root-only approval, and root-only break-glass with no App bypass.
 
 A complete plan is therefore shaped like:
@@ -600,7 +657,7 @@ The activation document also carries the kit's two App manifests plus a
 readiness report and a root/reviewer activation plan. The readiness report
 records each required check with `status: pass`, the signed registry digest and
 signature key id, the three reviewer principals/key ids, both App and
-installation ids, the required-check set, R3-first auto-merge, C0 root-only,
+installation ids, the required-check set, R3 auto-merge, C0 root-only,
 the merge queue, and break-glass. It declares `live_writes: false` and lists
 the exact remaining external actions with the evidence to attach. The top-level
 `checklist` renders the same actions as human checkbox lines. `--checklist`
@@ -688,3 +745,8 @@ change that renames them to `change-harness.yaml` and `profiles/r3.json`, then
 complete the remaining root, App, ruleset, and first live R3 steps above. The
 tests are in
 [`tests/test_pptforge_activate.py`](../../../tests/integration/pptforge/test_pptforge_activate.py).
+
+This activation tool builds and validates the R3 candidate only at this
+revision. It is not the Phase B R2 path: an R2 deployment uses the Phase B kit's
+B1-B5 sequence and does not require this tool. An R2-capable activation flow
+remains a Phase B implementation gap owned outside this documentation change.

@@ -135,6 +135,13 @@ The write is atomic (temporary file plus rename) and refuses to replace an
 existing overlay without `--force`. Review the file and the preview like any
 other R2 change; the gate discovers it as the single policy file.
 
+`ch policy calibrate` writes only `profile`, `risk_overrides`, and `demotions`.
+It does not write `risk_ceiling`, `default_risk`, or `c0`; those stay in the
+overlay or its base. An R2 consumer deployment that needs an explicit ceiling
+sets `risk_ceiling: R2` in the reviewed overlay, as the
+[PPTForge Phase B kit](../../examples/pptforge/phase-b/README.md) does; a
+calibration preview alone does not declare a ceiling.
+
 ## Safety boundary
 
 - The plan is the only input file. The command has no key-file flag, opens no

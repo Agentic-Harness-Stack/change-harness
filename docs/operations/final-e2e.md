@@ -39,9 +39,10 @@ For the fixed local inputs, a passing report shows that:
 - the desired ruleset keeps the mandatory verdict and root-approval checks,
   strict checks, the merge queue, and no bypass actors, and the diff/audit
   path sees no weakening;
-- the PPTForge activation candidate is ready, remains an unsigned candidate,
+- the R3 PPTForge activation candidate is ready, remains an unsigned candidate,
   keeps the required base-ref/verdict/quality checks, and the preview writes
-  nothing.
+  nothing. The activation stage is the R3 track; the Phase B R2 track uses the
+  separate Phase B kit and its own consumers.
 
 The report is deterministic for the fixed inputs: the same run produces
 byte-identical JSON and the same result digest.
@@ -74,7 +75,7 @@ byte-identical JSON and the same result digest.
 - **Not PPTForge activation.** The activation stage is readiness and preview
   only. The live consumer files, root documents, keys, workflows, policies,
   App installation, auto-merge, and first live R3 pull request remain live
-  gates.
+  gates. The Phase B R2 track has its own B1-B5 gates and makes no R3 claim.
 
 ## Exact command
 
@@ -130,9 +131,11 @@ substitute for the live gates:
   permissions;
 - a reviewed live ruleset export/update through the reviewed apply path, with
   C0 root approval where required;
-- the first live R3 pull request with the quality matrix, observed `base-ref`
-  check, `change-harness/verdict`, merge queue, and the ledger
-  `CONSUMED`/`MERGED` sequence.
+- the first live R3 pull request on the R3 track with the quality matrix,
+  observed `base-ref` check, `change-harness/verdict`, merge queue, and the
+  ledger `CONSUMED`/`MERGED` sequence. An R2 Phase B canary is a separate
+  consumer deployment: it makes no R3 claim and does not lift the release
+  freeze.
 
 If the local E2E report is not ok, stop and fix the failing stage; do not enable
 the required checks or write activation files to work around it.

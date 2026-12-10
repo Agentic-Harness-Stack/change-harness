@@ -69,7 +69,9 @@ For the exact sanitized reports supplied, a completed `ok: true` report proves:
 - **No live R3 claim.** The R3 case is an R3-path rehearsal, not proof that the
   first live R3 pull request ran the final policy. The R3 profile phases,
   quality matrix, merge queue, per-deployment Apps, reviewer seats, and ledger
-  remain live activation requirements.
+  remain live activation requirements. An R2 Phase B deployment may use the
+  same local evidence but must not describe it as R3 evidence or as proof that
+  the release freeze is lifted.
 - **No test-quality or coverage proof.** A pass means the trusted base tests did
   not fail for this fixture. It does not prove the tests cover the change, that
   the change is correct, or that the dependency set matches CI.
@@ -141,21 +143,24 @@ Exit codes:
 - `1`: `--require-pass` was supplied and the combined result is not ok;
 - `2`: an input could not be read or was malformed, so no report was produced.
 
-## How it feeds PPTForge activation
+## How it feeds the PPTForge tracks
 
-Before the PPTForge required checks are enabled, run the base-ref rehearsal and
-the GitLab matrix, then run this combiner against both JSON reports and retain
-the combined report with the activation evidence. It is the single artifact
-that shows the local overlay, the GitHub-shaped pass, the GitLab-shaped pass,
-digest parity, C0 blocking, the R3 rehearsal, the negative matrix, replay
-refusal, and sanitization were all present at the same time.
+Before PPTForge required checks are enabled on either track, run the base-ref
+rehearsal and the GitLab matrix, then run this combiner against both JSON
+reports and retain the combined report with the activation evidence. It is the
+single artifact that shows the local overlay, the GitHub-shaped pass, the
+GitLab-shaped pass, digest parity, C0 blocking, the R3 rehearsal, the negative
+matrix, replay refusal, and sanitization were all present at the same time.
 
-It is supporting evidence only. The first live R3 pull request still needs the
-real `quality` matrix, the observed `base-ref` check name, the
+It is supporting evidence only. On the R3 track, the first live R3 pull request
+still needs the real `quality` matrix, the observed `base-ref` check name, the
 `change-harness/verdict` check, the merge queue, the ledger
 `CONSUMED`/`MERGED` sequence, and the C0 root-approval path described in the
-[PPTForge pilot](pptforge-pilot.md). If the combined report is not ok, stop and
-fix the input; do not enable the required checks to work around it.
+[PPTForge pilot](pptforge-pilot.md). The Phase B R2 track runs the same
+rehearsal before its R2 canary, keeps the R2 profile, and makes no R3 claim; an
+R2 canary does not lift the release freeze, which still requires a real R3
+change live. If the combined report is not ok, stop and fix the input; do not
+enable the required checks to work around it.
 
 This tool lives under `tools/`, so the reviewed change that lands it must also
 classify it in the gate script set (pinned or an explicit development utility)
