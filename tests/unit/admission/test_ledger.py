@@ -55,6 +55,14 @@ def make_permit(expires_at: datetime | None = None) -> dict:
     }
 
 
+def make_v02_permit(candidate: str | None = None) -> dict:
+    permit = make_permit()
+    permit["schema"] = "change-harness/merge-permit/v0.2"
+    permit["candidate_tree_sha"] = candidate or ("e" * 40)
+    permit["result_tree_sha"] = permit["candidate_tree_sha"]
+    return permit
+
+
 class LocalLedgerTests(unittest.TestCase):
     def test_consume_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -69,6 +77,35 @@ class LocalLedgerTests(unittest.TestCase):
             third = ledger.consume(permit, "request-2", now=NOW)
             self.assertFalse(third.ok)
             self.assertEqual(third.state, "REPLAY")
+
+    def test_v02_candidate_tree_is_recorded_and_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_v02_permit()
+            result = ledger.consume(permit, "request-1", now=NOW)
+            self.assertTrue(result.ok)
+            self.assertEqual(result.record["candidate_tree_sha"], "e" * 40)
+            self.assertEqual(
+                ledger.lookup(permit, "request-1").state, "CONSUMED"
+            )
+
+    def test_v02_missing_candidate_tree_is_invalid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_v02_permit()
+            permit.pop("candidate_tree_sha")
+            result = ledger.consume(permit, "request-1", now=NOW)
+            self.assertFalse(result.ok)
+            self.assertEqual(result.state, "INVALID")
+
+    def test_v02_candidate_mismatch_is_invalid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = LocalLedger(Path(tmp))
+            permit = make_v02_permit()
+            permit["candidate_tree_sha"] = "f" * 40
+            result = ledger.consume(permit, "request-1", now=NOW)
+            self.assertFalse(result.ok)
+            self.assertEqual(result.state, "INVALID")
 
     def test_lookup_after_consume(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
