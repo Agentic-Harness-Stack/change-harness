@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import importlib.util
 import unittest
 from pathlib import Path
 
 from change_harness.policy import classify, load_policy
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 POLICY = REPO / "policies" / "change-harness.policy.json"
 
 

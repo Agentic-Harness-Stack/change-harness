@@ -14,6 +14,11 @@ lowers anything is not silently accepted as cover for a different field.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import tempfile
 import unittest
@@ -21,7 +26,7 @@ from pathlib import Path
 
 from change_harness.policy import PolicyError, classify, load_policy
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 DEFAULT_POLICY = REPO / "policies" / "default.policy.json"
 
 

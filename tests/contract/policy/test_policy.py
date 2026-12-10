@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import importlib.util
 import json
 import tempfile
@@ -8,11 +13,11 @@ from pathlib import Path
 
 from change_harness.policy import classify, load_policy
 
-POLICY = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "policies" / "zeren.policy.json"
-CHANGE_POLICY = Path(__file__).resolve().parents[1] / "policies" / "change-harness.policy.json"
-UNIVERSAL_POLICY = (Path(__file__).resolve().parents[1]
+POLICY = repo_root() / "tests" / "fixtures" / "policies" / "zeren.policy.json"
+CHANGE_POLICY = repo_root() / "policies" / "change-harness.policy.json"
+UNIVERSAL_POLICY = (repo_root()
                     / "policies" / "universal.policy.json")
-SRC = Path(__file__).resolve().parents[1] / "src" / "change_harness"
+SRC = repo_root() / "src" / "change_harness"
 ENFORCEMENT_MODULES = (
     "verification/admission.py",
     "verification/attestation.py",
@@ -29,7 +34,7 @@ ENFORCEMENT_MODULES = (
 def _gate_script_files() -> set[str]:
     spec = importlib.util.spec_from_file_location(
         "check_trust_policy_for_policy_tests",
-        Path(__file__).resolve().parents[1] / "scripts" / "check_trust_policy.py",
+        repo_root() / "scripts" / "check_trust_policy.py",
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

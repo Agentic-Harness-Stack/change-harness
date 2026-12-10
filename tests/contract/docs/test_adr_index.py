@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import json
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 ADR_DIR = REPO / "docs" / "adr"
 STATUS = ADR_DIR / "status.json"
 README = ADR_DIR / "README.md"

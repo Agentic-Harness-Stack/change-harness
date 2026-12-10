@@ -16,6 +16,11 @@ against each other, and against the round-trip property the gate relies on.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import hashlib
 import importlib.util
 import re
@@ -24,7 +29,7 @@ import sys
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 sys.path.insert(0, str(REPO / "scripts"))
 
 import check_trust_policy as gate  # noqa: E402

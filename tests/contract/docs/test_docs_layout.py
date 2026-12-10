@@ -9,12 +9,17 @@ neither problem can silently return.
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import os
 import re
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 DOCS = REPO / "docs"
 
 _LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+?)(#[^)]*)?\)")

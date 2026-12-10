@@ -7,10 +7,15 @@ subdirectory has a README, and every subdirectory is linked from its parent inde
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 DOCS = REPO / "docs"
 ROOTS = ("design", "operations", "reports", "reviews", "product", "security", "service", "rfc", "releases")
 
