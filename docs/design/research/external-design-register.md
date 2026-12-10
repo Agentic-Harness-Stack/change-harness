@@ -9,8 +9,12 @@ Modes:
 - **ADOPT_FORMAT** — use the standard/envelope/predicate as-is.
 - **BORROW_CONCEPT** — borrow the design idea; no dependency or code copy.
 - **REFERENCE_ONLY** — read for inspiration; no design commitment yet.
+- **ADAPTER** — a future pinned CLI/JSON adapter, never a code copy; no current
+  runtime dependency.
 - **DEFER** — potentially valuable, but not v0.1.
 - **REJECT** — do not adopt/import (license, scope, or no consumer).
+- **REJECT_NOW** — rejected for v0.1; revisit only with a concrete consumer and
+  a new ADR.
 - **ALREADY_HAVE** — an equivalent primitive already exists; do not import.
 
 ## Register
@@ -38,16 +42,18 @@ Modes:
 | **TUF** | BORROW_CONCEPT | root metadata lifecycle, two-sided rotation, checkpoint/freshness | TUF runtime, targets/delegation/snapshot in v0.1 | [root lifecycle](../authority/root-manifest-lifecycle.md), ADR 0046 | only if a TUF-backed root is justified |
 | **Tekton Chains** | BORROW_CONCEPT | observer-style SLSA v1 provenance, builder id, input/output binding | Kubernetes/Tekton dependency | [verifier provenance](../verification/verifier-provenance.md), ADR 0047 | if the verifier runs outside GitHub Actions |
 | **in-toto Witness** | BORROW_CONCEPT | signed EvidencePolicy, functionary mapping, collection, Rego deny, expiry | Witness runtime, step graph/`artifactsFrom` in v0.1 | [evidence collection](../verification/evidence-collection.md), ADR 0048 | when a step-graph consumer exists |
-| **Chainloop / Bernstein / Skylos / AGT / git-ai** | ADAPTER / REFERENCE | local trace, policy loop, receipt UX, hooks, policy/identity/audit vocabulary, Git AI attribution | wholesale engines/control planes | competitor design adoption | via pinned CLI/JSON adapters |
-| **NIST AI RMF / ISO 42001 / EU AI Act / OWASP ASI/LLM** | BORROW_CONCEPT (docs) | control crosswalk and claim vocabulary | “conforms” claims without evidence | standards claim register | when evidence mapping is externally reviewed |
+| **Chainloop / Bernstein / Skylos / AGT / git-ai** | ADAPTER | local trace, policy loop, receipt UX, hooks, policy/identity/audit vocabulary, Git AI attribution | wholesale engines/control planes | competitor design adoption | via pinned CLI/JSON adapters |
+| **NIST AI RMF / ISO 42001 / EU AI Act / OWASP ASI/LLM** | BORROW_CONCEPT | control crosswalk and claim vocabulary | “conforms” claims without evidence | standards claim register | when evidence mapping is externally reviewed |
 | **AgentDojo / InjecAgent / PyRIT / Garak** | REFERENCE_ONLY | adversarial agent-security test fixtures | runtime dependency or a red-team platform | benchmark plan | when the adversarial benchmark exists |
 | **Blockchain / “immutable ledger”** | REJECT | — | hash-chain hype without transparency anchor | — | never as a claim; use signed checkpoint + anchor |
 | **Witness/TUF full runtime, MCP gateway, A2A runtime** | REJECT | — | duplicate platforms | — | only with a new ADR and a consumer |
 
 ## Rules
 
-- No row grants a runtime dependency. Any future adoption needs the upstream
-  pin, license, manifest, conformance, fallback/exit, and C0 approval gates.
+- No row grants a **current** runtime dependency. `ADAPTER` rows are future
+  integration modes, not active dependencies; no adapter is live in v0.1. Any
+  future adoption needs the upstream pin, license, manifest, conformance,
+  fallback/exit, and C0 approval gates.
 - A `BORROW_CONCEPT` row is not an implementation claim; it is a design input.
 - A `REJECT_NOW` row can be revisited only with a concrete consumer and a new
   ADR; “it is popular” is not a reason.

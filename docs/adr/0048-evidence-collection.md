@@ -25,16 +25,20 @@ policies, and policy expiry.
 1. **Enforce mode only.** Observe uses raw DSSE/in-toto envelopes and local
    trace; it does not require an EvidenceCollection/EvidencePolicy/Rego and
    never produces a permit.
-2. **Evidence is a thin EvidenceCollection.** It is an ordered, JCS-canonical,
-   digest-bound manifest over existing signed envelopes for one landing object;
-   the digest covers the full collection including the header.
+2. **Evidence is a thin raw EvidenceCollection plus a verifier Summary.** The
+   collection is an ordered, JCS-canonical, digest-bound manifest over raw
+   evidence envelopes; the digest covers header + items but excludes
+   `collection_digest`, `trust`, and summary fields. The verifier emits a
+   separate signed EvidenceSummary with per-item trust/coverage and the
+   aggregate verdict.
 3. **Policy is a signed, expiring profile inside the existing policy bundle.**
    It declares id/version/issued_at/expires/audience/root manifest/epoch,
    required types, functionaries, digest-bound Rego rules, and artifact
    bindings. It references the root/seat/verifier registry; no second PKI.
 4. **Functionary mapping is mandatory.** A valid signature by an unlisted key is
-   `raw` and excluded from enforce; `verified` requires signature + pinned
-   functionary + freshness + per-item artifact consistency.
+   `claimed`, not `verified`; unsigned evidence is `raw`. Neither satisfies a
+   required type. Only `verified` = signature + pinned functionary + freshness +
+   per-item artifact consistency counts.
 5. **All evidence binds the landing object.** Each envelope binds its own
    subject/materials; a collector cannot label arbitrary bytes as tree-bound.
    Cross-tree or mix-and-match evidence is refused.
@@ -48,9 +52,11 @@ policies, and policy expiry.
    cosign/SBOM collectors produce evidence; the verifier derives trust. No
    collector is a trust root.
 9. **Storage is pointer-based and offline-verifiable.** CAS/OCI plus a ledger
-   pointer; retention has an audit floor; offline verification needs the
-   collection, policy, root manifest + revocation set, keys/roots, landing
-   object, and trusted time/checkpoint; stale/unknown time is INCOMPLETE.
+   pointer; retention classes have an audit floor; redaction happens before the
+   digest, and secrets/PII never enter the ledger/receipt. Offline verification
+   needs the collection, summary, policy, root manifest + revocation set,
+   keys/roots, landing object, and trusted time/checkpoint; stale/unknown time
+   is INCOMPLETE.
 10. **Non-goals.** No collector engine, evidence warehouse/UI, scanning/analysis,
     or second policy language. Witness `artifactsFrom`/step graph is not
     implemented in v0.1; per-item subject binding is the substitute.

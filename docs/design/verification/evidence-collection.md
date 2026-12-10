@@ -67,9 +67,11 @@ PKI.
 
 ## 4. EvidenceCollection
 
-An EvidenceCollection is an ordered, digest-bound set of evidence envelopes for
-one landing object. The digest covers the **full canonical collection**,
-including the header:
+An EvidenceCollection is an ordered, digest-bound set of **raw** evidence
+envelopes for one landing object, produced by a collector or observer. It is not
+the final trust assessment; that is the verifier's EvidenceSummary. The digest
+covers the header + items and **excludes** `collection_digest`, `trust`, and
+summary fields (there is no circular hash).
 
 ```
 schema: change-harness/evidence-collection/v1
@@ -78,7 +80,7 @@ base: {commit, tree}
 head: {commit, tree}
 candidate_tree: {tree, strategy} | null
 policy: {id, version, digest, engine, epoch}
-root_manifest_digest, epoch, checkpoint_seq
+root_manifest_digest, epoch, root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state, ledger_checkpoint_seq, seat_registry_digest, seat_registry_version, seat_registry_epoch
 coverage: {
   executed: [...], observed: [...], unobserved: [...], reasons: [...]
 }
@@ -89,19 +91,21 @@ items: [
     digest: <envelope digest>,
     signer: {kind: key|certificate|workload, identity, key_id},
     subject: {base, head, head_tree, candidate_tree, policy_digest},
-    trust: raw|provenance|verified,
     coverage: {executed, observed, unobserved, reasons[]},
     expires_at, nonce, epoch
   }
 ]
-collection_digest: <JCS(canonical collection including header)>
+conflicts: [ {kind, type, digests[], reason} ]
+collection_digest: <JCS(header + canonical items + conflicts, excluding this field)>
 ```
 
 Rules:
 
-- Canonicalization is JCS (RFC 8785) over the full collection, including the
-  header. Items are ordered by `(kind, type, signer.key_id, digest)`; dedupe by
-  digest **before** hashing; conflicting duplicates are retained and marked.
+- Canonicalization is JCS (RFC 8785) over the header + items, excluding
+  `collection_digest`, `trust`, and summary fields. Items are ordered by
+  `(kind, type, signer.key_id, digest)`; dedupe by digest **before** hashing;
+  conflicting duplicates are retained in a canonical `conflicts` list **before**
+  hashing so the conflict is part of the digest.
 - Every item's own `subject`/materials must bind base/head/head_tree/
   candidate_tree/policy; the collection header is not a substitute for
   per-item binding. A collector cannot label arbitrary bytes as tree-bound.
@@ -111,11 +115,15 @@ Rules:
 - `candidate_tree: null` is allowed only for pre-queue observation. An enforce
   permit/collection requires a candidate tree; a null candidate in enforce is
   INCOMPLETE.
-- `trust` is derived by the verifier, not the collector: `raw` (unsigned/
-  unregistered), `provenance` (signed with provenance but no functionary match),
-  `verified` (signature + pinned functionary + freshness + artifact
-  consistency). Raw items are excluded from enforce collections; they may be
-  retained as metadata only.
+- The collector signs only the raw collection; it does not assert `trust`. The
+  verifier emits a separate **EvidenceSummary** with:
+  - `raw`: unsigned/unregistered, never satisfies a required type;
+  - `claimed`: signed with provenance but no functionary match, never satisfies
+    a required type;
+  - `verified`: signature + pinned functionary + freshness + per-item artifact
+    consistency; a required type must have a `verified` item.
+- Sandbox-origin bytes are `raw` unless an observer/collector outside the
+  sandbox wraps and signs them. A sandbox-held key never establishes trust.
 - Duplicate kinds conflict => INCOMPLETE unless the policy defines multiplicity
   for that type; all defined items must pass.
 - Expired items are INCOMPLETE; an empty collection is INCOMPLETE, not PASS.
@@ -156,8 +164,9 @@ Rules:
   audience/epoch`; an expired or wrong-audience policy fails.
 - It is signed by the policy role threshold from the root manifest; a policy
   signed by an unlisted key is not authoritative.
-- Functionaries are references to the root/seat/verifier registry; a valid
-  signature by an unlisted key is `raw`.
+- Functionaries are references to the root-signed [seat registry](../admission/seat-registry.md)
+  and verifier registry; a valid signature by an unlisted key is `claimed`, and
+  unsigned evidence is `raw`.
 - Rego modules are digest-bound; evaluate with strict-builtin-errors and treat
   error/undefined as BLOCKED. A non-empty `deny` set fails the stage.
 - A required type must be satisfied by a `verified` item, not merely a present
@@ -170,17 +179,21 @@ Rules:
 
 ## 6. Verification pipeline
 
-1. Verify each envelope's signature and certificate/key chain.
-2. Map the signer to a functionary in the signed policy; unlisted => raw.
+1. Verify the raw collection signature and each envelope's certificate/key
+   chain; a sandbox key is not a trust signer.
+2. Map the signer to a functionary in the signed policy; unlisted => `claimed`
+   (never satisfies a required type).
 3. Check freshness/expiry, nonce/epoch, root manifest digest.
 4. Check per-item subject binding and collection artifact consistency:
    base/head/candidate tree/diff/policy digest match the landing object and
    across stages.
 5. Evaluate Rego policies with strict-builtin-errors; collect `deny`.
 6. Check required types/coverage/multiplicity; missing/unobserved => INCOMPLETE.
-7. Produce an **EvidenceSummary** (separate from the collector):
-   per-item trust/coverage + aggregate verdict PASS/BLOCKED/INCOMPLETE.
-8. Bind the collection digest into the DecisionReceipt and Permit.
+7. Produce and sign an **EvidenceSummary** referencing `collection_digest`:
+   per-item `raw|claimed|verified` + coverage + aggregate
+   PASS/BLOCKED/INCOMPLETE.
+8. Bind the collection digest and summary digest into the DecisionReceipt and
+   Permit.
 
 ## 7. Collectors
 
@@ -189,17 +202,18 @@ A collector is a small port, not a trust root:
 ```
 EvidenceCollector:
   kind
-  collect(context, required_types) -> unsigned/raw envelopes
-  sign(collection) -> signed collection | null
+  collect(context, required_types) -> raw envelopes
+  sign(collection) -> signed raw collection | null
   store(collection) -> pointer
   query(pointer) -> collection
   capabilities() -> {types, signer, offline, retention}
 ```
 
 Collectors may wrap Witness, Chainloop, Skylos, git-ai, PR-Agent/OpenQodex,
-OPA, cosign/SLSA/SBOM, or native scripts. A collector's output is evidence; the
-verifier derives trust. A collector that cannot sign produces `raw` items,
-which are excluded from enforce.
+OPA, cosign/SLSA/SBOM, or native scripts. A collector's output is raw evidence;
+the verifier derives the assessment. A collector that cannot sign produces
+`raw` items. In enforce mode, sandbox-origin bytes must be wrapped and signed by
+an observer/collector outside the sandbox; the sandbox never holds the trust key.
 
 **Witness mapping (conceptual, not a wire-compatible import):**
 
@@ -216,9 +230,17 @@ which are excluded from enforce.
 ## 8. Storage, retention, and offline verification
 
 - Store collections in CAS/OCI; the ledger/receipt carries a pointer
-  `{uri, digest, media_type, retention_class}`.
-- Retention has a floor tied to the permit/ledger audit horizon; GC must not
-  delete evidence needed to re-verify a recorded decision.
+  `{uri, digest, media_type, retention_class, expires_at}`.
+- Define retention classes per evidence kind (`decision`, `audit`, `debug`,
+  `ephemeral`) and an audit floor tied to the permit/ledger horizon; GC must
+  not delete evidence needed to re-verify a recorded decision. `ephemeral` is
+  never allowed for a required enforce item.
+- Redaction happens **before** the digest is computed; the collection records
+  the redaction ruleset/version, count, and any redaction failure as
+  INCOMPLETE. Raw secrets/PII are never written to the ledger or receipt.
+- Evidence storage is access-controlled and encrypted at rest; the retention
+  policy names the legal/privacy owner. Redacted transcripts are marked as
+  weaker coverage, not silently treated as full evidence.
 - Offline verification needs the collection, policy, root manifest + revocation
   set, keys/roots, landing object, and a trusted time/checkpoint reference.
   Stale/unknown time or missing revocation data => INCOMPLETE.
@@ -229,11 +251,13 @@ which are excluded from enforce.
 
 ## 9. Integration
 
-- **DecisionReceipt**: includes `evidence_collection_digest`, per-check
-  `evidence_digest`, `root_manifest_digest`, `epoch`, `checkpoint_seq`, and
-  coverage.
-- **Permit**: references the collection/evidence digest; a permit is not issued
-  for an INCOMPLETE collection.
+- **DecisionReceipt**: includes `evidence_collection_digest`,
+  `evidence_summary_digest`, per-check `evidence_digest`,
+  `root_manifest_digest`, `epoch`, `root_checkpoint_seq`,
+  `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`,
+  `evidence_expires_at`, and coverage.
+- **Permit**: references the collection and summary digests; a permit is not
+  issued for an INCOMPLETE collection or a summary that is not verifier-signed.
 - **Verifier provenance**: the verifier's SLSA provenance is a required item and
   is itself verified.
 - **Root lifecycle**: policy/functionary keys are root-pinned; rotation/

@@ -38,7 +38,7 @@ stated in §9.
 A single 2-of-3 matrix for every role is a regulated profile, not a default. The
 supported profiles are:
 
-| Profile | Root/policy/spec | Gate/verifier/merger/ledger | Checkpoint | Intended use |
+| Profile | Root/policy/spec | Gate/verifier/merger/ledger | RootCheckpoint | Intended use |
 |---|---|---|---|---|
 | **Basic** | 1-of-1 offline key, annual rotation, documented risk acceptance | 1-of-1 protected key or workload identity | 1-of-1 online, Git-tag anchor | Small team, local/self-hosted pilot; no strong separation claim |
 | **Standard** | 2-of-3 offline root, 2-of-3 policy/spec | 2-of-3 gate/verifier; merger/ledger separate | 2-of-2 online, release/Git-tag anchor | Production team; default for enforce |
@@ -51,9 +51,12 @@ Rules:
 - Root/policy/spec thresholds cannot be lowered from Standard/Regulated without
   a C0 out-of-band change.
 - Thresholds may vary by risk class: R0 can use a single gate key under Basic;
-  C0-critical always requires the profile's root threshold, never a singleton.
+  C0-critical requires **at least Standard profile** and the profile's root
+  threshold, never a singleton. Basic may not process C0-critical; it must
+  upgrade or defer.
 - A 1-of-1 offline root is a single point of sovereignty. It is allowed only as
-  Basic, with a successor/recovery plan.
+  Basic, with a successor/recovery plan; it cannot be represented as Standard or
+  Regulated.
 
 ## 3. RootManifest
 
@@ -98,43 +101,53 @@ Rules:
   **except** an explicit recovery/establishment manifest (§8), which is accepted
   only with the ADR 0033 external record and a pinned fingerprint.
 - `epoch` increments on every root/policy/spec/trust-root/gate/verifier/merger/
-  ledger/checkpoint authority change. A routine policy content edit that does
-  not change keys/roles/thresholds is a policy-digest change, not an epoch bump.
+  ledger/checkpoint authority change, **and on freeze/unfreeze**. A routine
+  policy content edit that does not change keys/roles/thresholds is a
+  policy-digest change, not an epoch bump.
 - `activation_epoch` pre-publishes the next manifest; it is not active before
   that epoch, and the ledger records the activation.
 - `checkpoint_seq` is the last checkpoint sequence this manifest is bound to. It
   is **not** a checkpoint digest; the checkpoint is a separate signed object
-  (§7), avoiding a circular digest.
+  (§4), avoiding a circular digest.
 - `successor` includes proof-of-possession and a signed acceptance at
   commitment; an unproven successor is not a recovery path.
 
-## 4. Checkpoint object
+## 4. RootCheckpoint object
 
-Checkpoints are a separate signed object, not embedded in the manifest:
+The **RootCheckpoint** is a separate signed object, not embedded in the manifest.
+It must not be confused with the **LedgerCheckpoint** defined by the landing
+authority; they are different signed objects with different sequence spaces.
 
 ```
-schema: change-harness/checkpoint/v1
-seq: <monotonic>
+schema: change-harness/root-checkpoint/v1
+seq: <monotonic root-checkpoint sequence>
 issued_at: <ISO-8601>
 expires: <ISO-8601>
-manifest_digest: <digest of the current RootManifest>
+state: active | frozen | recovering
+manifest_digest: <digest of the current RootManifest payload>
 manifest_version: <integer>
 epoch: <integer>
 ledger_anchor: {seq, digest}
 signer_key_ids: [...]
-signature: <detached DSSE/PAF bundle digest>
+signature_bundle_digest: <detached DSSE bundle digest>
 ```
 
 Rules:
 
-- The checkpoint signs the manifest digest; the manifest only references the
-  last checkpoint seq, so there is no circular digest.
-- Checkpoint `expires`/`max_age` is the freshness bound. A missing, expired, or
-  non-monotonic checkpoint is INCOMPLETE/freeze, never a pass.
+- The checkpoint signs the manifest payload digest; the manifest references only
+  `checkpoint_seq`, so there is no circular digest.
+- `state` is mandatory. Freeze/unfreeze increments `epoch` and changes `state`;
+  a fresh checkpoint with `state=frozen` blocks new permits and consumption.
+- Root checkpoint `expires`/`max_age` is the freshness bound. A missing,
+  expired, non-monotonic, or frozen checkpoint is INCOMPLETE/FROZEN, never a
+  pass.
 - Basic may use a 1-of-1 online checkpoint with a recorded risk acceptance;
-  Standard/Regulated use 2-of-2 or 2-of-3 and an external anchor.
-- The merger must not consume a permit after the checkpoint freshness bound
-  without a new checkpoint.
+  Standard uses 2-of-2; Regulated uses 2-of-3 plus an external anchor.
+- The merger must not consume a permit after the checkpoint freshness bound or
+  when `state != active`; it checks the bound checkpoint digest/state at
+  `CONSUMED`, not only at issuance.
+- The permit/DecisionReceipt carry both `root_checkpoint_seq`/`digest`/`state`
+  and `ledger_checkpoint_seq`; the two sequence spaces are never compared.
 
 ## 5. Roles and key handling
 
@@ -147,6 +160,33 @@ Rules:
   documented exception). Unknown algorithms are refused.
 - Private keys never enter the repository, control plane, agent context, logs,
   or CI cache. The root ceremony uses offline media and a recorded transcript.
+
+### Signed-object envelopes and domain separation
+
+Every signed object is a DSSE envelope with a unique `payloadType`; signatures
+are over the PAE and the `signatures` field is excluded from the signed payload.
+This prevents cross-object/cross-role signature replay.
+
+| Object | `payloadType` | Signer role |
+|---|---|---|
+| RootManifest | `application/vnd.change-harness.root-manifest.v1+json` | root threshold |
+| RootCheckpoint | `application/vnd.change-harness.root-checkpoint.v1+json` | checkpoint threshold |
+| C0 approval | `application/vnd.change-harness.c0-approval.v1+json` | root threshold |
+| Merge permit | `application/vnd.change-harness.merge-permit.v2+json` | gate threshold |
+| EvidenceCollection | `application/vnd.change-harness.evidence-collection.v1+json` | observer/verifier per policy |
+| DecisionReceipt | `application/vnd.change-harness.decision-receipt.v1+json` | gate threshold |
+| Ledger event | `application/vnd.change-harness.ledger-event.v1+json` | ledger threshold |
+| LandingReceipt | `application/vnd.change-harness.landing-receipt.v1+json` | merger identity |
+
+A threshold proof is `{role, payload_digest, key_ids, signatures}`; the role and
+signed payload are mandatory. Ledger events use the ledger role threshold;
+a single ledger signature is allowed only under Basic and is recorded as that
+profile's coverage, not as a Standard/Regulated claim.
+
+The DSSE `dsseEnvelope` is the v1 interoperability format. A detached
+`messageSignature` over PAE is a compatibility profile only; it must be labeled
+non-interoperable and must not be described as standard Sigstore/DSSE
+interoperability.
 
 ## 6. Lifecycle
 
@@ -197,9 +237,11 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 
 - **Revocation**: remove the key from the role, append revocation, bump the
   epoch. Permits/approvals signed under the old epoch are invalid.
-- **Freeze**: emit `ROOT_FROZEN` in the ledger/checkpoint; stop issuance and
-  merger consumption; require review before `ROOT_UNFROZEN`. A partitioned
-  consumer that missed the event is caught by the checkpoint/epoch check.
+- **Freeze**: increment `epoch`, set RootCheckpoint `state=frozen`, and emit
+  `ROOT_FROZEN`; stop issuance and merger consumption. Unfreeze increments the
+  epoch again and sets `state=active` after review. A partitioned consumer is
+  caught by the epoch/checkpoint-state check at `CONSUMED`, not only by a
+  freshness check.
 - **Rollback/freeze detection**: compare version/epoch/previous/expires and the
   checkpoint seq with the last trusted values; older/expired is refused.
 - **Recovery**: a recovery manifest has no valid old-threshold chain; it is
@@ -227,15 +269,20 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 
 ## 10. Integration
 
-- **C0 approval**: carries a threshold proof `{manifest_digest, epoch, key_ids,
+- **C0 approval**: carries a threshold proof `{role, payload_digest, key_ids,
   signatures >= threshold}`, C0 paths digest, policy digest, candidate/result
-  tree, TTL, nonce. A singleton root approval is rejected.
+  tree, TTL, nonce. A singleton root approval is rejected; C0-critical requires
+  at least Standard profile.
 - **Standing grants**: root-signed, carry epoch/scope; invalid after rotation.
-- **Permit**: carries `root_manifest_digest`, `epoch`, `checkpoint_seq`,
-  `threshold_proof`, `verifier_provenance_digest`,
-  `evidence_collection_digest`; TTL ≤ manifest expiry/checkpoint freshness.
-- **Ledger**: events carry root manifest digest/version/epoch/checkpoint seq and
-  threshold proof; `CONSUMED` checks them atomically.
+- **Permit**: carries `root_manifest_digest`, `epoch`, `root_checkpoint_seq`,
+  `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`,
+  `threshold_proof`, `evidence_collection_digest`,
+  `verifier_provenance_digest`, `evidence_expires_at`,
+  `provenance_expires_at`; TTL is the minimum of manifest/checkpoint/evidence/
+  provenance expiry.
+- **Ledger**: events carry root manifest digest/version/epoch, root checkpoint
+  seq/digest/state, ledger checkpoint seq, and threshold proof; `CONSUMED`
+  checks them atomically.
 - **DecisionReceipt/ACA**: coverage states whether root/epoch/checkpoint were
   verified; `verified` is not claimed for an expired/unknown root.
 - **Verifier provenance**: builder identity and root/policy digests are inputs;
@@ -253,8 +300,11 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 | Singleton root approval for C0 | Refused |
 | Epoch mismatch on approval/permit | Refused; re-verify/re-permit |
 | `activation_epoch` not reached | N+1 not active |
-| Frozen gate / missed freeze | Checkpoint/epoch check stops consumption |
+| `checkpoint.state != active` | FROZEN; no permit/consumption |
+| Frozen gate / missed freeze | Epoch bump + checkpoint state stop consumption |
 | Checkpoint missing/expired/stale | INCOMPLETE; no pass |
+| Evidence/provenance expiry before consumption | INCOMPLETE; re-collect/re-verify |
+| Basic profile attempts C0-critical | Refused; upgrade/defer |
 | Successor not proven/accepted | Refused; recovery required |
 
 ## 12. Current / target boundary

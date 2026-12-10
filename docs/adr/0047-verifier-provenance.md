@@ -21,7 +21,9 @@ provenance.
 1. **Verifier-run provenance is required in enforce mode.** An **observer/
    signer outside the verifier sandbox** emits an in-toto statement with SLSA v1
    provenance covering the evidence/result tree, builder identity, inputs, run
-   details, and byproducts. The sandbox has no signing credential.
+   details, and byproducts. The sandbox has no signing credential. Sandbox-
+   origin bytes are `raw` until an observer/collector outside the sandbox wraps
+   and signs them; a sandbox key never establishes trust.
 2. **Inputs are immutable digests, not refs.** `resolvedDependencies` includes
    base/head Git commits, sha256 candidate tree, policy, `gates.lock`, trust
    root, root manifest/epoch/checkpoint, gate nonce/invocation id, and every
@@ -44,9 +46,11 @@ provenance.
 7. **No circular digest.** The provenance subject is evidence + result tree, not
    the DecisionReceipt that embeds the provenance digest; the decision is signed
    after provenance.
-8. **Replay and freshness fail closed.** Gate nonce + invocation id uniqueness,
-   epoch/checkpoint seq, base/head/candidate tree, and expiry are checked. A
-   reused invocation or stale provenance is refused/INCOMPLETE.
+8. **Replay, concurrency, and freshness fail closed.** Gate nonce + invocation
+   id uniqueness, epoch/root checkpoint seq/digest/state, base/head/candidate
+   tree, and expiry are checked. Concurrent runs for one landing object must be
+   deduplicated or deterministically selected; disagreement is INCOMPLETE, not
+   a race. A reused invocation or stale provenance is refused/INCOMPLETE.
 9. **Tekton Chains is a model, not a dependency.** Emit the SLSA shape from the
    Change Harness observer; no Kubernetes/Tekton requirement.
 10. **Provenance is not authority.** It proves who produced the evidence; the

@@ -87,7 +87,11 @@ Use SLSA v1 `Provenance` inside an in-toto statement; publish the custom
         "trust_root_digest": "sha256:...",
         "root_manifest_digest": "sha256:...",
         "epoch": 7,
-        "checkpoint_seq": 42,
+        "root_checkpoint_seq": 42,
+        "root_checkpoint_digest": "sha256:...",
+        "root_checkpoint_state": "active",
+        "ledger_checkpoint_seq": 17,
+        "seat_registry_digest": "sha256:...",
         "gate_nonce": "<unique>",
         "command": ["ch", "verify", "..."]
       },
@@ -103,6 +107,7 @@ Use SLSA v1 `Provenance` inside an in-toto statement; publish the custom
         {"name": "policy", "digest": {"sha256": "..."}},
         {"name": "gates.lock", "digest": {"sha256": "..."}},
         {"name": "trust_root", "digest": {"sha256": "..."}},
+        {"name": "seat_registry", "digest": {"sha256": "..."}},
         {"name": "evidence-input", "digest": {"sha256": "..."}}
       ]
     },
@@ -131,18 +136,25 @@ Rules:
   snapshots inputs and hashes the snapshot it executes to close TOCTOU.
 - `policy`/`gates.lock`/`trust_root` are read from the base tree or an
   out-of-band pin, never from the candidate tree. A candidate that changes C0
-  inputs must go through the C0 path.
+  inputs must go through the C0 path. The verifier also binds the root
+  checkpoint seq/digest/state, ledger checkpoint seq, and seat-registry
+  digest/version/epoch it used, so a stale/frozen authority cannot be reused.
 - `subject` contains evidence + result tree; it does **not** contain the
   DecisionReceipt that embeds the provenance digest. The decision is signed
   after the provenance; this avoids a circular digest.
 - `invocationId` is gate-issued and unique per landing attempt; `gate_nonce` is
   in externalParameters. Uniqueness scope is `(deployment, repo, change,
-  invocation)` and is recorded in the ledger.
+  invocation)` and is enforced by the ledger, not just recorded. Provenance
+  carries `expires_at`; an expired run is INCOMPLETE.
 - `byproducts` logs/traces carry redaction ruleset/version and a retention
   class; raw secrets/PII are forbidden.
-- If multiple concurrent verifier runs exist for one landing object, the gate
-  selects one provenance digest (latest valid, same inputs) and records the
-  selection in the DecisionReceipt; the others are byproducts, not authority.
+- **Concurrent runs are deterministic.** One invocation is authoritative per
+  landing attempt. If multiple runs exist, they must have identical provenance
+  inputs/digests; disagreement is INCOMPLETE, not “latest valid wins”. The gate
+  records the selected digest and the selection rule in the DecisionReceipt; the
+  others are byproducts, not authority.
+- Sandbox-origin bytes are `raw` until an observer/collector outside the sandbox
+  wraps and signs them. A sandbox-held key is not a trust signer.
 
 ## 5. Builder identity and isolation
 
@@ -181,9 +193,11 @@ Rules:
 ## 7. Integration
 
 - **DecisionReceipt**: includes `verifier_provenance_digest`, `invocation_id`,
-  `builder_id`, `root_manifest_digest`, `epoch`, `checkpoint_seq`, and authority
-  coverage `verified|claimed|unverified`; the hosted-runner image is recorded as
-  activity `observed`, not authority.
+  `builder_id`, `root_manifest_digest`, `epoch`, `root_checkpoint_seq`,
+  `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`,
+  `provenance_expires_at`, and authority coverage
+  `verified|claimed|unverified`; the hosted-runner image is recorded as activity
+  `observed`, not authority.
 - **Permit**: references the evidence/collection digest and the verifier
   provenance digest; a permit without verified provenance is not issued in
   enforce mode.

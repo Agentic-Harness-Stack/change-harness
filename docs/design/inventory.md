@@ -2,10 +2,18 @@
 
 Status: governance inventory (2026-12-10). This page lists every design page and its lifecycle. It is navigation, not an enforcement claim.
 
+### Status vocabulary
+
+The `Status` column is a **lifecycle/document-kind** label, not an ADR decision
+state. `target` means not live even when its ADR is accepted; `historical`
+includes dated audit records; `research` is reference. ADR decision state lives
+in the ADR index/status JSON.
+
 | Page | Status | Evidence / disposition |
 |---|---|---|
 | [README.md](README.md) | index | Directory/index navigation. |
-| [audit-2026-12-10.md](audit-2026-12-10.md) | historical | Design audit record for the pages at 3472a07; evidence, not a contract. |
+| [audit-2026-12-10.md](audit-2026-12-10.md) | historical | First design audit for the pages at 3472a07; evidence, not a contract. |
+| [audit-2026-12-10-v2.md](audit-2026-12-10-v2.md) | historical | Second-pass audit covering the seven pages added after 3472a07; evidence, not a contract. |
 | [admission/README.md](admission/README.md) | index | Directory/index navigation. |
 | [admission/author-principal-mapping.md](admission/author-principal-mapping.md) | current | Current implementation contract; code/tests win over prose. |
 | [admission/c0-standing-grants.md](admission/c0-standing-grants.md) | target | Target design; not live in v0.1. |
@@ -13,6 +21,7 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | [admission/r1-live-admission.md](admission/r1-live-admission.md) | target | Target design; not live in v0.1. |
 | [admission/reviewer-onboarding.md](admission/reviewer-onboarding.md) | target | Target design; not live in v0.1. |
 | [admission/role-contract.md](admission/role-contract.md) | mixed | Current subset plus target expansion; check the page status. |
+| [admission/seat-registry.md](admission/seat-registry.md) | target | Target design; root-signed seat/identity registry; not live in v0.1. |
 | [adoption/README.md](adoption/README.md) | index | Directory/index navigation. |
 | [adoption/adoption-experience.md](adoption/adoption-experience.md) | target | Target design; not live in v0.1. |
 | [adoption/local-ui.md](adoption/local-ui.md) | current | Current implementation contract; code/tests win over prose. |

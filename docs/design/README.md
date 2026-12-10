@@ -15,8 +15,20 @@
 - **Gap**: no complete design/runbook exists yet.
 - **Research/mixed/index**: reference material, current-plus-target pages, or navigation.
 
+### Status dimensions
+
+Do not collapse these into one word:
+
+- **Lifecycle**: `current`, `target`, `historical`, `transitional`, `mixed`.
+  `target` means “not live”, regardless of whether its ADR is accepted or proposed.
+- **Document kind**: `index`, `research`, `audit`, `governance`, or a contract page.
+- **Decision state**: ADR accepted/proposed/deferred/rejected; a target page can
+  cite a Proposed ADR and is still not live.
+- An **audit** page is historical evidence, not a contract; a **research** page
+  is reference, not authority.
+
 See the complete [design status inventory](inventory.md) and the
-[2026-12-10 semantic audit](audit-2026-12-10.md).
+[2026-12-10 semantic audit](audit-2026-12-10.md) and [v2 audit](audit-2026-12-10-v2.md).
 
 The current v0.1 authority is ADR 0040. The final-state service target is
 ADR 0041-0044. ADR 0045 is a **reviewed target** for observe/enforce evidence,

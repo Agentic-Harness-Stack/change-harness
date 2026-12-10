@@ -85,8 +85,14 @@ separate:
 
 - The permit references the evidence/ACA digest; ACA never references a permit
   (no circularity).
-- The permit carries repo/change, base/head/candidate tree, policy digest,
-  evidence-set digest, nonce, epoch, expiry, audience, and ledger anchor.
+- The permit carries the canonical landing object: repo/change,
+  base/head/candidate tree, policy digest, evidence collection + summary
+  digests, verifier provenance digest, review attestations, seat-registry
+  digest/version/epoch, root manifest/epoch, root checkpoint seq/digest/state,
+  ledger checkpoint seq, threshold proof, evidence/provenance expiry, landing
+  group/members, nonce, expiry, and audience. The canonical schema is
+  [landing authority](../admission/landing-authority.md) §1; the permit does not
+  re-list fields indefinitely.
 - A decision receipt names a detached signature bundle; it carries no embedded
   signature (ADR 0020) and is not authority. A consumer must verify the separate
   permit and ledger consumption.
