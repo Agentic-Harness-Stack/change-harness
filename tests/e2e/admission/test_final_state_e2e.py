@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import contextlib
 import copy
 import importlib.util
@@ -15,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 TOOL = REPO / "tools" / "final_state_e2e.py"
 DOC = REPO / "docs" / "operations" / "final-e2e.md"
 SECRET_MARKERS = (

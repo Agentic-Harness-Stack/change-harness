@@ -92,7 +92,7 @@ Exit codes:
 Run the focused tests with:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m unittest tests.test_final_state_e2e -q
+PYTHONPATH=src .venv/bin/python -m unittest tests.e2e.admission.test_final_state_e2e -q
 ```
 
 ## Safety properties
