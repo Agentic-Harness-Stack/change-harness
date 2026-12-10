@@ -142,9 +142,9 @@ The Node gate is a **zero-dependency ES module**, not an under-managed package:
   tests/check_run_direction.test.mjs`. All targets exist, and
   `tests/contract/architecture/test_layout_contract.py` checks their existence.
 - Therefore **no lockfile is correct here**. `package-lock.json`,
-  `pnpm-lock.yaml` and `yarn.lock` are C0 + `dependency_paths` in the policy;
-  committing an empty one would enlarge the C0 surface and add a digest-pinned
-  file with no reproducibility benefit. The original ticket's "no lockfile"
+  `pnpm-lock.yaml` and `yarn.lock` are R2 + `dependency_paths` in the policy and
+  are not currently pinned; committing an empty one would add a dependency file
+  with no reproducibility benefit. The original ticket's "no lockfile"
   item is a false positive and is closed as such.
 - CI runs the Node gate in the `node-gate` job (`.github/workflows/ci.yml`);
   a fresh run on the CI-pinned Node 24.13.1 reports **52 passing**. Adding/changing the job

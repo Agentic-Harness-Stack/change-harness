@@ -1,6 +1,7 @@
 # ADR 0036: The minimal C0 trust base and pin-coupled changes
 
 - Status: Accepted, 2026-12-08; amended by ADR 0040 (2026-12-09) for the default-C0 backstop and explicit non-C0 classifications.
+- Amends: ADR 0004 (C0 path list; §Decision is historical).
 - Related: ADR 0004 (C0 minimization), ADR 0012 (CLI boundary), ADR 0034
   (workflow pin line), `policies/change-harness.policy.json`,
   `scripts/check_trust_policy.py`, `root/gates.lock`.
@@ -35,7 +36,8 @@ documents. The result was three problems:
 - `.github/workflows/**` — a PR that can edit the pinned `uses:` line chooses
   which code judges it (ADR 0034 §4).
 
-Everything else is R2, R3, R1, or R0.
+Everything else is explicitly R2, R3, R1, or R0; an unclassified path still
+falls to the C0 backstop.
 
 ### 2. A pin move is the C0 act
 
@@ -54,7 +56,9 @@ files, but their edits are still root-approved through the lock:
 - `scripts/**` that run in the trusted admission path;
 - `profiles/change-harness.json`;
 - `tools/**` that run in a workflow;
-- `Makefile`, `pyproject.toml`, lockfiles, `.gitattributes`, and the workflows.
+- `Makefile`, `pyproject.toml`, and `.gitattributes`; dependency lockfiles are
+  R2 and are not currently pinned. Workflow files are C0 by classification
+  (§1); the workflow pin is an additional control.
 
 A new executable file is not accepted because a broad `r2` glob matches it. It
 must be added to `GATE_SCRIPT_FILES`, to the explicit R2 allowlist, or to
@@ -62,6 +66,12 @@ must be added to `GATE_SCRIPT_FILES`, to the explicit R2 allowlist, or to
 the latter is still an explicit review decision, not a glob. Otherwise
 `gate-scripts-extra` fails, and a new unlisted path still falls to
 `default_risk: C0`.
+
+This registration rule covers `GATE_SCRIPT_PATTERNS`. `conftest.py`, pytest
+plugins, `.pth`, `sitecustomize`/`usercustomize`, and `setup.py` are R2 and are
+not currently in the pin set or matched by those patterns; closing that
+executable-hook gap is an open follow-up, not a solved control. The same applies
+to package initializers reached by the admission import closure.
 
 ### 3. Truth documents are R3, not C0
 
@@ -99,9 +109,11 @@ After the merge, any policy change moves the lock and is C0 by composition.
   import closure and gate inputs, not every developer utility. The follow-up is
   a closure test that derives the trusted entrypoint's import set instead of
   growing `GATE_SCRIPT_FILES` by review.
-- The trusted CLI/evidence closure (`__init__`, `cli`, `audit`, `report`,
-  `repo_root`, `self_review`, `verification_report`) is pinned in this change.
-  Isolating the admission entrypoint from the product CLI remains a follow-up.
+- The trusted CLI/evidence closure is only partially pinned: `report.py` and
+  `verification_report.py` are pinned, while `cli/*`, `audit`, `repo_root`,
+  `self_review`, and some evidence package initializers remain in the explicit
+  R2 allowlist. A closure test that includes package initializers remains a
+  follow-up.
 
 ## Alternatives rejected
 

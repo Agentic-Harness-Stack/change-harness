@@ -5,11 +5,11 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | Page | Status | Evidence / disposition |
 |---|---|---|
 | [README.md](README.md) | index | Directory/index navigation. |
-| [audit-2026-12-10.md](audit-2026-12-10.md) | governance | Semantic audit record and page disposition matrix. |
-| [admission/README.md
-| [admission/landing-authority.md](admission/landing-authority.md) | target | Reviewed target design for exact-tree permits, landing groups, and ledger. |](admission/README.md) | index | Directory/index navigation. |
+| [audit-2026-12-10.md](audit-2026-12-10.md) | historical | Design audit record for the pages at 3472a07; evidence, not a contract. |
+| [admission/README.md](admission/README.md) | index | Directory/index navigation. |
 | [admission/author-principal-mapping.md](admission/author-principal-mapping.md) | current | Current implementation contract; code/tests win over prose. |
 | [admission/c0-standing-grants.md](admission/c0-standing-grants.md) | target | Target design; not live in v0.1. |
+| [admission/landing-authority.md](admission/landing-authority.md) | target | Target design; reviewed, not live in v0.1. |
 | [admission/r1-live-admission.md](admission/r1-live-admission.md) | target | Target design; not live in v0.1. |
 | [admission/reviewer-onboarding.md](admission/reviewer-onboarding.md) | target | Target design; not live in v0.1. |
 | [admission/role-contract.md](admission/role-contract.md) | mixed | Current subset plus target expansion; check the page status. |
@@ -24,9 +24,9 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | [architecture/repository-layout.md](architecture/repository-layout.md) | current | Current implementation contract; code/tests win over prose. |
 | [architecture/runtime-contract.md](architecture/runtime-contract.md) | current | Current implementation contract; code/tests win over prose. |
 | [architecture/source-layout.md](architecture/source-layout.md) | transitional | Slice 0 landed; domain moves are owner-authorized/experimental; ADR 0039 remains Proposed. |
-| [authority/README.md
-| [authority/root-manifest-lifecycle.md](authority/root-manifest-lifecycle.md) | target | Target RootManifest lifecycle; enforce-mode only, not current. |](authority/README.md) | index | Directory/index navigation. |
+| [authority/README.md](authority/README.md) | index | Directory/index navigation. |
 | [authority/c0-and-root.md](authority/c0-and-root.md) | current | Current implementation contract; code/tests win over prose. |
+| [authority/root-manifest-lifecycle.md](authority/root-manifest-lifecycle.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [control-plane/README.md](control-plane/README.md) | index | Directory/index navigation. |
 | [control-plane/final-control-plane-service.md](control-plane/final-control-plane-service.md) | target | Target design; not live in v0.1. |
 | [coverage-matrix.md](coverage-matrix.md) | governance | Current coverage/gap map. |
@@ -50,18 +50,18 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | [permits/mechanism-token.md](permits/mechanism-token.md) | current | Current implementation contract; code/tests win over prose. |
 | [permits/merger-identity.md](permits/merger-identity.md) | current | Current implementation contract; code/tests win over prose. |
 | [permits/permit-signing.md](permits/permit-signing.md) | current | Current implementation contract; code/tests win over prose. |
-| [research/README.md
+| [research/README.md](research/README.md) | index | Directory/index navigation. |
 | [research/authority-philosophy.md](research/authority-philosophy.md) | target | Reviewed target philosophy; not current enforcement. |
 | [research/competitor-design-adoption.md](research/competitor-design-adoption.md) | target | Reviewed competitor-adoption target design; not current. |
-| [research/external-design-register.md](research/external-design-register.md) | research | Design-only external reference register; no runtime dependency. |](research/README.md) | index | Directory/index navigation. |
 | [research/design-references.md](research/design-references.md) | research | Research/reference; not a live contract. |
+| [research/external-design-register.md](research/external-design-register.md) | research | Research/reference; design-only, no runtime dependency. |
 | [research/oss-integration-backlog.md](research/oss-integration-backlog.md) | research | Research/reference; not a live contract. |
 | [research/prior-art.md](research/prior-art.md) | research | Research/reference; not a live contract. |
 | [research/upstream-adoption.md](research/upstream-adoption.md) | research | Research/reference; not a live contract. |
-| [verification/README.md
-| [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target EvidenceCollection design; enforce-mode only, not current. |
-| [verification/verifier-provenance.md](verification/verifier-provenance.md) | target | Target verifier-run provenance; not emitted by the current trusted workflow. |](verification/README.md) | index | Directory/index navigation. |
+| [verification/README.md](verification/README.md) | index | Directory/index navigation. |
+| [verification/evidence-collection.md](verification/evidence-collection.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [verification/keyless-signing-mode.md](verification/keyless-signing-mode.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/transparency-modes.md](verification/transparency-modes.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/trusted-verifier.md](verification/trusted-verifier.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/verification-profile.md](verification/verification-profile.md) | current | Current implementation contract; code/tests win over prose. |
+| [verification/verifier-provenance.md](verification/verifier-provenance.md) | target | Target design; enforce-mode only, not emitted today. |

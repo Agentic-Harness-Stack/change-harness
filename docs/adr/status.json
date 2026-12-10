@@ -52,10 +52,12 @@
       "title": "C0 minimization to gate, root, and security boundaries",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Amended by ADR 0036; the C0 path list is superseded.",
+      "note": "Minimization principle, no-lowering condition, and default-C0 backstop remain in force. The §Decision C0 list is historical: ADR 0036 (2026-12-08), clarified by ADR 0040, defines C0 by classification as root/**, spec/**, and .github/workflows/**; gate code, policy, profiles, trusted scripts, tools, build inputs, and test hooks are R2; pinned R2 changes are C0 by composition; lockfiles and most agent config are R2 unpinned; truth docs are R3. ADR 0044 is target-only merge authority. Executable-hook and admission-import pin gaps are open.",
       "amended_by": [
-        "0036"
-      ]
+        "0036",
+        "0044"
+      ],
+      "scope": "current"
     },
     {
       "file": "0005-human-minimal-operating-policy.md",
@@ -319,7 +321,13 @@
       "title": "The minimal C0 trust base and pin-coupled changes",
       "status": "Accepted",
       "implementation": "shipped",
-      "note": "Accepted; amended by ADR 0040 for the default-C0 backstop and explicit non-C0 classifications."
+      "note": "Accepted; amended by ADR 0040 for the default-C0 backstop and explicit non-C0 classifications.",
+      "amends": [
+        "0004"
+      ],
+      "amended_by": [
+        "0040"
+      ]
     },
     {
       "file": "0037-no-root-reference-bootstrap.md",

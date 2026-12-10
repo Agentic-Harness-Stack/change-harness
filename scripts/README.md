@@ -5,10 +5,11 @@ entrypoints. `scripts/ops/` is the operator tree: merge, ruleset, release,
 activation, signing, and root-key tooling. `tools/` is reserved for read-only
 dev/evidence helpers; see [`ops/README.md`](ops/README.md) for the split.
 
-Adding, removing, or materially changing a Python or Node entrypoint here is a
-C0 change: update `GATE_SCRIPT_FILES` in `check_trust_policy.py`, regenerate
-`root/gates.lock`, and land the change with the required root review. Do not put
-ad-hoc experiments or read-only developer utilities here; use `tools/`.
+`scripts/` is R2 by classification. A pinned entrypoint change moves
+`root/gates.lock` and is C0 by composition: update `GATE_SCRIPT_FILES` in
+`check_trust_policy.py`, regenerate the lock, and land it with the required root
+review. Unpinned developer utilities belong in `tools/` or the explicit
+`GATE_UNPINNED_DEV` list, not behind a broad `scripts/**` assumption.
 
 Groups currently present:
 
