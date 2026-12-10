@@ -9,7 +9,6 @@ import json
 import sys
 import unittest
 from datetime import UTC, datetime
-from pathlib import Path
 
 from change_harness.verification.permit import build_permit
 from change_harness.verification.verify import digest
@@ -36,6 +35,45 @@ class PermitTests(unittest.TestCase):
         self.assertEqual(permit["expires_at"], "2026-11-22T00:10:00Z")
         self.assertEqual(permit["signatures"], [])
         self.assertIn("gh-readonly-queue/main/pr-1", permit["merge_group_ref"])
+
+    def test_v02_candidate_tree_is_explicit_and_bound(self) -> None:
+        bundle = make_bundle()
+        head_tree = bundle["subject"]["tree_sha"]
+        candidate = "d" * 40
+        permit = build_permit(
+            bundle,
+            now=NOW,
+            candidate_tree_sha=candidate,
+            require_candidate_tree=True,
+        )
+        self.assertEqual(permit["schema"], "change-harness/merge-permit/v0.2")
+        self.assertEqual(permit["head_tree_sha"], head_tree)
+        self.assertEqual(permit["candidate_tree_sha"], candidate)
+        self.assertEqual(permit["result_tree_sha"], candidate)
+        self.assertNotEqual(permit["result_tree_sha"], permit["head_tree_sha"])
+
+    def test_v02_candidate_tree_is_required_when_requested(self) -> None:
+        with self.assertRaisesRegex(ValueError, "candidate_tree_sha is required"):
+            build_permit(
+                make_bundle(), now=NOW, require_candidate_tree=True
+            )
+
+    def test_v02_candidate_tree_must_be_a_tree_sha(self) -> None:
+        with self.assertRaisesRegex(ValueError, "candidate_tree_sha must be"):
+            build_permit(
+                make_bundle(),
+                now=NOW,
+                candidate_tree_sha="sha256:" + "a" * 64,
+                require_candidate_tree=True,
+            )
+
+    def test_v01_legacy_keeps_the_head_tree_binding(self) -> None:
+        permit = build_permit(make_bundle(), now=NOW)
+        self.assertEqual(permit["schema"], "change-harness/merge-permit/v0.1")
+        self.assertNotIn("candidate_tree_sha", permit)
+        self.assertEqual(
+            permit["result_tree_sha"], permit["head_tree_sha"]
+        )
 
     def test_ci_oidc_matches_permit_schema(self) -> None:
         schema = json.loads((repo_root() / "spec" / "admission" / "schemas" / "merge-permit.schema.json").read_text(encoding="utf-8"))

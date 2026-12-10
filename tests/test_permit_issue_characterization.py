@@ -795,6 +795,19 @@ class MainSuccessPathTests(_MainHarness):
         self.assertEqual(permit["ledger_seq"], 1)
         self.assertEqual(permit["signatures"], [])
 
+    def test_candidate_tree_emits_a_v02_permit(self) -> None:
+        rc, payload = self.invoke(
+            "--candidate-tree-sha",
+            "e" * 40,
+            "--require-candidate-tree",
+            bundle=_bundle("R0"),
+        )
+        self.assertEqual(rc, 0, payload)
+        permit = self.read_permit()
+        self.assertEqual(permit["schema"], "change-harness/merge-permit/v0.2")
+        self.assertEqual(permit["candidate_tree_sha"], "e" * 40)
+        self.assertEqual(permit["result_tree_sha"], "e" * 40)
+
     def test_r0_output_file_is_sorted_canonical_json(self) -> None:
         self.invoke(bundle=_bundle("R0"))
         raw = self.out.read_text(encoding="utf-8")

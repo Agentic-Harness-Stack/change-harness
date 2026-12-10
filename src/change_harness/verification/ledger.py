@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from ..evidence.canonical import canonical_bytes, digest
+
+_TREE_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,27 @@ class LocalLedger:
             return LedgerResult(False, "INVALID", "permit_id and expires_at are required")
         if not request_id:
             return LedgerResult(False, "INVALID", "request_id is required")
+        schema = permit.get("schema")
+        if schema not in (
+            "change-harness/merge-permit/v0.1",
+            "change-harness/merge-permit/v0.2",
+        ):
+            return LedgerResult(False, "INVALID", "permit schema is not supported")
+        candidate_tree_sha = None
+        if schema == "change-harness/merge-permit/v0.2":
+            candidate_tree_sha = permit.get("candidate_tree_sha")
+            if not isinstance(candidate_tree_sha, str) or _TREE_RE.fullmatch(
+                candidate_tree_sha
+            ) is None:
+                return LedgerResult(
+                    False, "INVALID", "v0.2 permit requires candidate_tree_sha"
+                )
+            if candidate_tree_sha != permit.get("result_tree_sha"):
+                return LedgerResult(
+                    False,
+                    "INVALID",
+                    "permit result_tree_sha does not match candidate_tree_sha",
+                )
         try:
             if _parse_time(expires_at) <= current:
                 return LedgerResult(False, "EXPIRED", "permit is expired")
@@ -66,6 +90,7 @@ class LocalLedger:
             "head_sha": permit.get("head_sha"),
             "head_tree_sha": permit.get("head_tree_sha"),
             "result_tree_sha": permit.get("result_tree_sha"),
+            "candidate_tree_sha": candidate_tree_sha,
             "epoch": permit.get("epoch"),
             "consumed_at": current.isoformat().replace("+00:00", "Z"),
             "state": "CONSUMED",
@@ -120,7 +145,13 @@ class LocalLedger:
             return LedgerResult(False, "CORRUPT", "ledger record is unreadable")
         if record.get("permit_digest") != digest(permit):
             return LedgerResult(False, "BINDING_MISMATCH", "ledger record permit digest mismatch")
-        for field in ("repo", "head_sha", "head_tree_sha", "result_tree_sha"):
+        for field in (
+            "repo",
+            "head_sha",
+            "head_tree_sha",
+            "result_tree_sha",
+            "candidate_tree_sha",
+        ):
             if record.get(field) != permit.get(field):
                 return LedgerResult(False, "BINDING_MISMATCH", f"ledger record {field} mismatch")
         if record.get("request_id") != request_id:
@@ -134,7 +165,13 @@ class LocalLedger:
             return LedgerResult(False, "CORRUPT", "existing record is unreadable")
         if existing.get("permit_digest") != digest(permit):
             return LedgerResult(False, "BINDING_MISMATCH", "existing permit digest mismatch", existing)
-        for field in ("repo", "head_sha", "head_tree_sha", "result_tree_sha"):
+        for field in (
+            "repo",
+            "head_sha",
+            "head_tree_sha",
+            "result_tree_sha",
+            "candidate_tree_sha",
+        ):
             if existing.get(field) != permit.get(field):
                 return LedgerResult(False, "BINDING_MISMATCH", f"existing {field} mismatch", existing)
         if existing.get("request_id") == request_id:
