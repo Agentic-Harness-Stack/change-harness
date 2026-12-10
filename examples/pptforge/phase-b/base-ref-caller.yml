@@ -1,0 +1,48 @@
+# PPTForge Phase B base-ref caller (R2 ceiling).
+#
+# This is a consumer caller template. It is not the verdict producer and it
+# does not activate itself: copy it to PPTForge's
+# .github/workflows/base-ref.yml only from an authorized PPTForge branch.
+#
+# Pin: full 40-character commit SHA from change-harness main, recorded from
+# the worktree base for this kit:
+#   eddc44e128dff17d5c0395ea603ee2ae1fea2a2d
+# Never replace it with main, a tag, or a short SHA. Re-audit and re-pin on
+# every harness bump; a branch or tag would let the consumer choose mutable
+# code.
+#
+# Observed check-name guidance (do not guess):
+# - [ ] Copy this file and pin the audited SHA.
+# - [ ] Open one pull request and let the caller run.
+# - [ ] Record the exact check name GitHub reports for the reusable workflow
+#       call. Reusable-workflow check names may be composed from the caller job
+#       and called job names, so the YAML name or job id is not enough.
+# - [ ] Use only the observed name in ruleset-plan.json and in the consumer
+#       required_checks list. Do not add a guessed alias.
+# - [ ] Keep this result advisory. The merge authority is
+#       change-harness/verdict from the adjudicator App, never this caller.
+#
+# Trust boundary and no-secret properties:
+# - pull_request_target loads this definition from PPTForge's base branch, so a
+#   pull request cannot edit the caller or choose another reusable workflow.
+# - The reusable workflow is read from the pinned harness commit.
+# - The job requests contents: read only, receives no secret values, requests
+#   no id-token or check write, and creates no GitHub App credential or check.
+# - test-command is literal trusted input from the base branch. Never
+#   interpolate pull request data into it.
+name: pptforge-base-ref
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  base-ref:
+    uses: Agentic-Harness-Stack/change-harness/.github/workflows/base-ref.yml@eddc44e128dff17d5c0395ea603ee2ae1fea2a2d
+    with:
+      base-ref: ${{ github.event.pull_request.base.sha }}
+      head-sha: ${{ github.event.pull_request.head.sha }}
+      test-command: python -m pytest
