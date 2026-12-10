@@ -64,9 +64,9 @@ and relies on snapshot/timestamp freshness to detect freeze and rollback.
    `activation_epoch`; the ledger records `ROOT_ACTIVATED`; open permits/leases
    are drained and re-verified/re-permitted under the new epoch. Permit TTL is
    capped by manifest expiry and checkpoint freshness.
-9. **C0 approvals carry a threshold proof.** The approval/permit records
-   `{manifest_digest, epoch, key_ids, signatures >= threshold}`; a singleton root
-   approval for C0 is rejected.
+9. **C0 approvals carry a threshold proof.** The approval/permit records the
+   manifest digest/epoch and `{role, payload_digest, key_ids, signatures >=
+   threshold}`; a singleton root approval for C0 is rejected.
 10. **Recovery and succession are explicit.** A recovery manifest has no valid
     old-threshold chain; it is accepted only with the ADR 0033 external record
     and a pinned fingerprint. Successor keys prove possession and accept at
