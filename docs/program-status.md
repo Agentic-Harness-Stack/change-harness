@@ -22,9 +22,12 @@ Last updated 2026-12-10 against `origin/main` `2d54dc3`; test counts are reporte
 - **Still not implemented or claimed**: versioned multi-tenant service, HA
   Postgres/object-store/queue, Managed App HSM/KMS custody, live publisher/merger
   wiring, GitLab UI, and ADR 0043 §6.3 gates G1-G11.
-- **v0.1 distribution gap**: `ch demo`, PyPI trusted publishing, and the `uvx`
-  path remain unfinished; the native/service artifacts are target previews, not
-  v0.1 production claims. See [release channels](operations/release-channels.md).
+- **v0.1 distribution snapshot (2026-12-10)**: `v0.1.0.dev0` was published as a
+  GitHub artifact preview with five packages, image, Helm, and native assets;
+  PyPI was not published. `ch demo`, PyPI trusted publishing, and the `uvx`
+  path remain unfinished. See
+  [release channels](operations/release-channels.md) and
+  [release evidence](reports/audits/2026-12-10-v0.1.0.dev0-release.md).
 
 ## North star
 

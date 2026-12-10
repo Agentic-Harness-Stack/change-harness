@@ -12,3 +12,4 @@ Status: historical evidence; not current-state claims.
 - [2026-12-10 competitor teardown](2026-12-10-competitor-teardown.md)
 - [2026-12-10 design consistency audit](2026-12-10-design-consistency-audit.md)
 - [2026-12-10 TUF/Tekton/Witness teardown](2026-12-10-tuf-tekton-witness-teardown.md)
+- [2026-12-10 v0.1.0.dev0 release evidence](2026-12-10-v0.1.0.dev0-release.md)
