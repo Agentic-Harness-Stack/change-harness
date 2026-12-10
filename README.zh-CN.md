@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/change-harness.png" alt="Change Harness" width="112" />
+  <img src="docs/assets/change-harness.png" alt="Change Harness 标志：带锁的代码括号封闭框" width="112" height="112" />
 
 # Change Harness
 
@@ -25,7 +25,7 @@ Change Harness 是面向平台、DevEx 和安全团队的控制平面，服务�
 
 [**English**](README.md) · **简体中文**
 
-[**为什么**](#瓶颈已经转移) · [**如何工作**](#如何工作) · [**快速开始**](#快速开始) · [**你得到什么**](#你得到什么) · [**对比**](#对比) · [**信任模型**](#信任模型) · [**现状**](#现状) · [**文档**](#文档)
+[**为什么**](#瓶颈已经转移) · [**如何工作**](#如何工作) · [**快速开始**](#快速开始) · [**你得到什么**](#你得到什么) · [**对比**](#对比) · [**信任模型**](#信任模型) · [**发布门槛**](docs/operations/gate/launch-gates.md) · [**现状**](#现状) · [**文档**](#文档)
 
 </div>
 
@@ -228,7 +228,9 @@ root key，或被攻陷的特权 runner。这些是明确的信任边界，不�
 后才开放。这是刻意的：我们不请你运行一个我们自己还没跑过的门禁。
 
 当前实现状态和开放发现见[项目状态](docs/program-status.md)；发布门槛见
-[发布门槛](docs/operations/gate/launch-gates.md)。
+[发布门槛](docs/operations/gate/launch-gates.md)。本 README 的每条实质性
+声明都对应其中一个 gate，状态明确标为 `verified`、`partial`、`open` 或
+`blocked`。
 
 | 维度 | 目标态 |
 | --- | --- |

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/assets/change-harness.png" alt="Change Harness" width="112" />
+  <img src="docs/assets/change-harness.png" alt="Change Harness — a locked enclosure around code brackets" width="112" height="112" />
 
 # Change Harness
 
@@ -26,7 +26,7 @@ CLI, for self-hosted and managed deployments.
 
 **English** · [**简体中文**](README.zh-CN.md)
 
-[**Why**](#the-bottleneck-moved) · [**How it works**](#how-it-works) · [**Quickstart**](#quickstart) · [**What you get**](#what-you-get) · [**Compare**](#compare) · [**Trust model**](#trust-model) · [**Status**](#status) · [**Docs**](#documentation)
+[**Why**](#the-bottleneck-moved) · [**How it works**](#how-it-works) · [**Quickstart**](#quickstart) · [**What you get**](#what-you-get) · [**Compare**](#compare) · [**Trust model**](#trust-model) · [**Launch gates**](docs/operations/gate/launch-gates.md) · [**Status**](#status) · [**Docs**](#documentation)
 
 </div>
 
@@ -249,7 +249,9 @@ deliberate: we do not ask you to run a gate we have not run ourselves.
 
 Current implementation status and open findings are tracked in
 [program status](docs/program-status.md); launch gates are tracked in
-[launch gates](docs/operations/gate/launch-gates.md).
+[launch gates](docs/operations/gate/launch-gates.md). Every material claim in
+this README maps to a gate there, with an explicit `verified`, `partial`,
+`open`, or `blocked` status.
 
 | Dimension | Target state |
 | --- | --- |
