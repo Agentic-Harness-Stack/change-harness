@@ -64,3 +64,14 @@ Status: governance inventory (2026-12-10). This page lists every design page and
 | [verification/trusted-verifier.md](verification/trusted-verifier.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/verification-profile.md](verification/verification-profile.md) | current | Current implementation contract; code/tests win over prose. |
 | [verification/verifier-provenance.md](verification/verifier-provenance.md) | target | Target design; enforce-mode only, not emitted today. |
+| [ui/README.md](ui/README.md) | index | UI design index and charter; local current, Remote experimental. |
+| [ui/page-inventory.md](ui/page-inventory.md) | mixed | Page inventory for current local console and experimental Remote UI. |
+| [ui/local-console.md](ui/local-console.md) | current | Local console design spec; code/tests win over prose. |
+| [ui/content-local.md](ui/content-local.md) | current | Local console copy/state matrix. |
+| [ui/remote-ui.md](ui/remote-ui.md) | target | Experimental Remote UI UX spec; visual unverified. |
+| [ui/content-remote.md](ui/content-remote.md) | target | Remote UI copy/state matrix; visual unverified. |
+| [ui/design-system.md](ui/design-system.md) | target | Shared token/component target; not yet implemented. |
+| [ui/accessibility.md](ui/accessibility.md) | target | WCAG 2.2 AA target and current gaps. |
+| [ui/testing.md](ui/testing.md) | target | Playwright/axe/visual/usability plan; not yet in CI. |
+| [ui/content.md](ui/content.md) | target | Shared content/vocabulary contract. |
+
