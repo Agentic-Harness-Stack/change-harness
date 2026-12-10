@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
-FLAT_TEST_BASELINE = 202
+FLAT_TEST_BASELINE = 200
 
 
 class TestTreePolicyTests(unittest.TestCase):
