@@ -11,13 +11,18 @@ move safe:
 
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root
+except ImportError:
+    from paths import repo_root
+
 import ast
 import importlib
 import sys
 import unittest
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = repo_root()
 PACKAGE = REPO / "src" / "change_harness"
 EVIDENCE = PACKAGE / "evidence"
 

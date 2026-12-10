@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+try:
+    from tests.paths import repo_root, TESTS_ROOT
+except ImportError:
+    from paths import repo_root, TESTS_ROOT
+
 import json
 import sys
 import unittest
@@ -13,7 +18,7 @@ from change_harness.verification.verify import digest
 # bootstrap lets the shared `helpers` module resolve in BOTH discovery
 # and package-style runs. See #317 for the layering change that would
 # remove it entirely.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(TESTS_ROOT))
 from helpers import make_admission, make_bundle  # noqa: E402
 
 NOW = datetime(2026, 11, 22, tzinfo=UTC)
@@ -33,13 +38,13 @@ class PermitTests(unittest.TestCase):
         self.assertIn("gh-readonly-queue/main/pr-1", permit["merge_group_ref"])
 
     def test_ci_oidc_matches_permit_schema(self) -> None:
-        schema = json.loads((Path(__file__).resolve().parents[1] / "spec" / "admission" / "schemas" / "merge-permit.schema.json").read_text(encoding="utf-8"))
+        schema = json.loads((repo_root() / "spec" / "admission" / "schemas" / "merge-permit.schema.json").read_text(encoding="utf-8"))
         allowed = set(schema["properties"]["ci_oidc"]["properties"])
         permit = build_permit(make_bundle(), now=NOW)
         self.assertLessEqual(set(permit["ci_oidc"]), allowed)
 
     def test_admission_fields_match_permit_schema(self) -> None:
-        schema = json.loads((Path(__file__).resolve().parents[1] / "spec" / "admission" / "schemas" / "merge-permit.schema.json").read_text(encoding="utf-8"))
+        schema = json.loads((repo_root() / "spec" / "admission" / "schemas" / "merge-permit.schema.json").read_text(encoding="utf-8"))
         bundle = make_bundle()
         bundle["admission"] = make_admission()
         permit = build_permit(bundle, now=NOW)
