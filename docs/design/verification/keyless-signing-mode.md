@@ -72,7 +72,8 @@ keyless 没有固定公钥，DSSE envelope 的 keyid 不再是公钥哈希。约
 
 - 试点 Zeren on GitHub：默认 keyless，reviewer workflow 路径受 gates.lock 摘要锁定，与 identity 精确绑定形成闭环。
 - 离线/自有根：保留 key 模式。
-- 不允许在同一 binding 混用，也不允许在一次 admission 内跨模式合并计数。
+- 不允许在同一 binding 混用；**一次 admission 内跨模式合并计数目前尚未强制**（`check_admission_inputs` 的 seat 选择可混用），这是待实现约束。
+- “2026-11-25 真实环境验证”是历史记录；POC 仓为私有，当前仓库无法独立复现该声明。
 
 ## 组件设计（伪代码，非业务实现）
 

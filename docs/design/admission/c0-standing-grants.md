@@ -36,9 +36,9 @@ forbidden_paths:
 
 ## Gate behavior
 
-- C0 path is matched against signed, unexpired grants from `root/`.
+- **Target:** the C0 path is matched against signed, unexpired grants from `root/`.
 - If no grant: fail closed (current behavior).
-- If grant: require two independent reviewer attestations (distinct principal/seat/credential/trust domain; vendor/model/framework claims are provenance-aware), no test-file changes, signed evidence, and a valid report.
+- If grant: require two reviewer attestations (distinct principal/seat plus the claim fields actually present; credential/trust-domain fields are not enforceable today), no test-file changes (target; not structurally enforced yet), signed evidence, and a valid report.
 - C0-critical always fails without a per-change root approval.
 
 ## Why
@@ -53,11 +53,23 @@ The grant and quorum cover reviewer seats only. Author and fixer identity, vendo
 
 ## Implementation
 
-1. Add signed `root/standing-grants.json` + bundle.
-2. `trusted_evidence.py` verifies grant signature, scope, expiry, and seat quorum.
-3. Add reviewer checks for qianwen/workbuddy; store attestations in evidence.
-4. Extend false-result drills: no grant, expired grant, wrong path, duplicate reviewer principal/seat, same trust domain, an unproven vendor/model/framework claim, and a GitHub token/App auth key presented as an attestation signature. Author/fixer identity is not a review input.
-5. Keep C0-critical root-only.
-6. Target decision: `docs/adr/0002-agent-native-authority.md`.
+**Engine exists; live path absent.** `src/change_harness/root/grants.py` implements
+grant signing/verification and `verification/verify.py` delegates a C0 check, but:
+
+- the verifier reads `base_policy["c0_delegation"]`; no loader reads
+  `root/standing-grants.json`, and no such file or policy key is live;
+- `trusted_evidence.py` passes `grant_verifier=None`, so the live path does not
+  verify a grant;
+- the verifier trusts policy-provided `quorum_ok`/`seats` and does not verify
+  attestation signatures or recompute quorum in this C0 path;
+- credential/trust-domain distinctness is not enforceable because `Attestation`
+  has no such fields; `tests/` is not in the protected-prefix set, so "no
+  test-file changes" is not structurally enforced.
+
+To make this real: choose one root-grant delivery path (artifact vs policy
+embedding), verify its signature/scope/expiry and recompute quorum, remove or
+extend the credential/trust-domain requirement, and enforce the no-test-change
+boundary. Keep C0-critical root-only. Target decision:
+`docs/adr/0002-agent-native-authority.md`.
 
 This is the minimal-human path; it does not remove root.

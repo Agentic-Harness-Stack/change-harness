@@ -20,11 +20,14 @@ a cosmetic flag.
   RFC3161 timestamp).
 - Verification must check the inclusion proof against the configured trust root
   and reject a bundle that only has a signature.
-- The verification result and the mode must be recorded in the evidence/permit
-  so a replay cannot silently downgrade to offline.
-- `tools/verify_sigstore_bundle.py --mode online` requires the inclusion proof.
-- This mode is not enabled by default; Rekor/timestamp wiring and long-term
-  trust-root handling remain OSS-033.
+- **Target:** the verification result and mode must be recorded in the
+  evidence/permit so a replay cannot silently downgrade to offline. Current
+  schemas/verifier carry no transparency field, so this is not yet enforced.
+- `tools/verify_sigstore_bundle.py --mode online` is a standalone verifier that
+  requires the inclusion proof; it is not wired into admission.
+- Online mode is not enabled by default; Rekor/timestamp wiring, result
+  recording, anti-downgrade enforcement, and long-term trust-root handling
+  remain OSS-033.
 
 ## Rules
 

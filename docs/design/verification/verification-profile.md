@@ -9,7 +9,7 @@ A profile is the adopter-owned verification contract. It names phases, cadences,
 
 `ch profile --file <profile.json> --cadence verify --risk R1` plans the phase set and blocks when a required phase is missing from the cadence. `evaluate()` consumes phase results and reports missing/failed phases; it never authorizes merge itself.
 
-Profiles are JSON in this MVP because the repository is dependency-free. YAML loading and `ch init/ch doctor` are follow-up work. The `profiles/*.example.json` files are starter mappings for zeren and doc-harness; they do not yet run inside those repositories.
+Profiles are JSON in this MVP because the repository is dependency-free. YAML loading and an `ch init` command are follow-up work; `ch doctor` exists. Starter mappings are `tests/fixtures/profiles/zeren.example.json` and `tests/fixtures/profiles/doc-harness.example.json`; they do not run inside those repositories.
 
 ## Execution
 
@@ -212,7 +212,7 @@ phases so a missing result is excused.
 *(Abbreviated: the real profile also defines `daily`/`weekly` cadences and the `R2`/`R3` risk classes. The `externally_satisfied`, `autonomy_ceiling`, phase commands and `R0`/`R1` values above are exact.)*
 
 Here `docs` is declared because `verdict.yml` never runs `make validate` (grep: 0 occurrences); the
-`ci / test` job's `Schema tests` step (`ci.yml:46`, `discover -s tests -v`) is what actually executes
+`ci / test` job's `Schema tests` step (`ci.yml:58`, `discover -s tests -v`) is what actually executes
 the `tests.test_schemas` module. The report then lists `docs` under `externally_satisfied` instead of
 `missing`.
 
@@ -253,8 +253,7 @@ other still covers the phase: narrowing the `discover` step and then recomputing
 supplying step both run the *same* `tests/test_schemas.py` module, and `tests/` is not in
 `GATE_SCRIPT_FILES` — so an edit to that file moves both paths at once, without touching any digest.
 
-I have *not* asserted that coverage; I measured it (see below), which is weaker than checking it.
-That check does not exist yet, and this section records the gap rather than closing it.
+That supply check now exists in `tests/test_externally_satisfied_is_supplied.py`: it parses the profile, resolves the supplying command, parses every `unittest discover` step, and requires each to collect `tests.test_schemas`. A narrowed discover is a negative control. The remaining residual is that `tests/test_schemas.py` itself is not in `GATE_SCRIPT_FILES`.
 
 **How to re-measure (the command is part of the claim).** `discover` ids carry no `tests.` prefix,
 so compare by id, not by `set` of differently-prefixed names:
@@ -269,15 +268,17 @@ def ids(x):
         else:
             yield t.id()
 direct = list(ids(l.loadTestsFromName('tests.test_schemas')))      # 37, ids start with 'tests.'
-seen = [i for i in ids(l.discover('tests')) if 'test_schemas' in i]  # 37, ids start with 'test_schemas.'
+seen = [i for i in ids(l.discover('tests')) if i.startswith('test_schemas.')]  # 37; substring filtering also catches the supply check's own test name
 # discover ids carry NO 'tests.' prefix, so strip it before comparing sets:
 strip = lambda s: s[len('tests.'):] if s.startswith('tests.') else s
 assert {strip(i) for i in direct} == {strip(i) for i in seen}
 ```
 
-Both paths collect **37** cases today: `make validate` runs them directly, and `ci.yml:46` runs them
-through `discover`. Matching count, different supply path — "who actually ran it" is decided by the
-workflow step, not by the module name.
+Both paths collect the same 37 `tests.test_schemas` cases today: `make validate`
+runs them directly, and `ci.yml:58` runs them through `discover` (the discover
+sweep also collects 38 `test_schemas`-related ids because the new supply check
+itself is discovered). Different supply path — "who actually ran it" is decided
+by the workflow step, not by the module name.
 
 ## Tests that need an external environment
 

@@ -45,6 +45,12 @@ STALE_CLAIMS = (
     "control plane never creates a green verdict from an injected decision",
     "18-file skeleton",
     "single-use in-memory store",
+    "reviewer routing (being added)",
+    "no reviewer setup flow",
+    "Live workflow wiring is a deployment residual",
+    "That check does not exist yet",
+    "Report/ledger events are not cryptographically chained",
+    "No `merge_group` candidate-tree re-gating",
 )
 
 STALE_PATHS = (

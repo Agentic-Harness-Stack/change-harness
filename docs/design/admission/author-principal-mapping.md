@@ -2,8 +2,9 @@
 
 ## Status
 
-Implemented in `scripts/check_admission_inputs.py`. Live workflow wiring is a
-deployment residual; see [Live workflow wiring](#live-workflow-wiring).
+Implemented in `scripts/check_admission_inputs.py` and wired into the live
+admission workflows; see [Live workflow wiring](#live-workflow-wiring). The
+optional operator-variable path remains unimplemented.
 
 This is an optional deployment policy. ADR 0009 keeps admission author-agnostic:
 the gate does not need an author to decide a change, and an author alias is not
@@ -114,21 +115,17 @@ would otherwise make quorum.
 
 ## Live workflow wiring
 
-The workflows at `.github/workflows/verdict.yml:636` and
-`.github/workflows/change-harness-enforce.yml:911` currently pass only the
-forge login:
+`.github/workflows/verdict.yml:616-619` and
+`.github/workflows/change-harness-enforce.yml:891-894` pass the forge login and
+append one `--author <principal>` per alias from the main-pinned consumer
+config's `author:` key:
 
 ```text
---author "github:$AUTHOR_LOGIN"
+--author "github:$AUTHOR_LOGIN" --author <alias>
 ```
 
-They do not yet read `change-harness.yaml`'s `author:` key or a principals
-variable. To use aliases in live admission, those invocations still need to:
-
-1. Resolve `AUTHOR_LOGIN` from the live PR object as they do today.
-2. Read the optional agent principal(s) from the base/main-pinned consumer
-   config or the operator variable, not from the PR tree.
-3. Add one `--author <principal>` argument per alias, alongside
-   `--author "github:$AUTHOR_LOGIN"`.
+The workflows check out `ref: main` for that config. The optional repository
+variable `CHANGE_HARNESS_AUTHOR_PRINCIPALS` is still not read; only the config
+key is implemented.
 4. Keep the existing failure rule: exit 2 or a nonzero exit with no verdict file
    is a workflow error, not a quorum shortfall.

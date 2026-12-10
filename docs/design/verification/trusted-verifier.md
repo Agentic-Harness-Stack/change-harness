@@ -1,8 +1,9 @@
 # Trusted Verifier — 2026-11-22
 
 > Current implementation notes for the v0.1 trusted-verifier path. The live
-> ruleset does not require `change-harness/verdict`/root approval, and
-> required-check/ledger items below are target; see Gate and Remaining limits.
+> ruleset does not require `change-harness/verdict`/root approval; required-check
+> enforcement is target. Ledger hash-chaining exists; see Gate and Remaining
+> limits for the unsigned-event and receipt gaps.
 
 ## Architecture
 
@@ -69,11 +70,20 @@ gate work tracked separately.
 
 ## Remaining limits (post-v0.1)
 
-- Tests run in a keyless job, but results are still stdout-count based and not a hidden-test oracle.
-- The verify report is signed; the gate/merge path appends `CONSUMED`/`MERGED` to the shared `ledger` branch, but ledger events are not cryptographically chained and the report has no receipt (D-07/D-19).
-- No `merge_group` candidate-tree re-gating.
-- Root bypass remains a manual admin bypass; no RootApproval automation.
-- No hidden-test oracle for adversarial code.
+- A hidden-test oracle now exists (`scripts/run_admission_tests.py`, invoked by
+  `verdict.yml`), but it runs head code in the same interpreter as the reporter
+  (residual D-15).
+- The verify report is signed; the gate/merge path appends hash-chained
+  `CONSUMED`/`MERGED` events to the shared `ledger` branch and
+  `ledger-integrity` checks them. Events are not signed (G-07), and the report
+  still has no live receipt producer (D-19).
+- An exact-tree `change-harness-merge-group.yml` check exists but is not a
+  required check and does not re-run the verdict.
+- RootApproval verification and upload are wired (`admission_cli.py`,
+  `verdict.yml`); root signing remains offline/manual and live enforcement still
+  has no root-approval required check.
+- The live ruleset requires only `test`, `test-311`, and `ledger-integrity`,
+  with an `always` bypass (#672 closed without applying the verdict check).
 
 ## Gate
 

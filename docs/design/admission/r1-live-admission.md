@@ -217,9 +217,12 @@ is no author/fixer rejection.
 
 R1 is one **registered** reviewer plus hidden/verification. A single seat cannot
 prove pairwise/strong independence; R2 requires two reviewers with distinct
-principal, seat, credential, and trust domain, and strong independence starts
-there. Model/framework claims are provenance-aware and unknown claims do not
-count.
+principal and seat, plus the vendor/model/family/framework/context claims that
+`_distinct_conflict` actually compares. Credential and trust-domain fields do
+not exist on `Attestation` and are **not checked**; adding them requires new
+attestation fields and verifier checks. Model/framework claims are
+provenance-aware and unknown claims do not count. R1 remains blocked live until
+a root-signed registry and the admission variables exist.
 
 ### Audit result
 
@@ -285,9 +288,10 @@ quorum.
 
 ### Quorum spec
 
-The quorum schedule is declared as data instead of being implied by workflow
-glue. It maps each risk to the seats and independence constraints the existing
-`QuorumPolicy` already consumes.
+The quorum schedule is target data, not a current loader. The example below is
+**illustrative**; no `QuorumSpec` producer/loader exists and the schema id is
+not a tracked `spec/` schema. The existing `QuorumPolicy` still consumes the
+profile/policy inputs directly.
 
 ```json
 {
