@@ -130,7 +130,7 @@ This is the destination once the phases land; it is not a forced top-level
 count:
 
 ```text
-.github/  templates/hosts/  deploy/{control-plane,systemd}/  docs/
+.github/  templates/hosts/  deploy/{control-plane,signer,native,offline,systemd}/  docs/
 examples/  gate/  integrations/  policies/  profiles/  root/  scripts/
 services/control-plane/  spec/  src/  tests/  tools/  upstream/
 ```
@@ -153,7 +153,11 @@ services/control-plane/  spec/  src/  tests/  tools/  upstream/
   single-tenant auth/tenant/credentials skeleton today; auth, tenancy, remote
   UI, and persistence grow here. It imports the core; the core never imports it.
 - `deploy/control-plane/` holds the Dockerfile/helm chart and server entrypoint
-  target for that package. One `ch`/server image may contain both the CLI and
+  target for that package; `deploy/signer/` holds the App-key signer image and
+  compose assets, `deploy/native/` the PyInstaller/deb/rpm build, and
+  `deploy/offline/` the connected-build/offline-install bundle. The signer's
+  file-mounted PEM is self-hosted/private only; the Managed HSM/KMS path is a
+  target, not implemented. One `ch`/server image may contain both the CLI and
   the server, but they run as separate processes. One
   version/release/SBOM/manifest/chart covers core + service.
 - `templates/hosts/` stays pinned consumer templates or moves to

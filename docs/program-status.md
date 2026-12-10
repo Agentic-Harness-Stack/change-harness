@@ -9,7 +9,22 @@
 > control: the ruleset still requires only test/test-311/ledger-integrity with
 > an `always` bypass and no verdict/root check; the gate is unmet.
 
-Last updated against `b84e8b6`; test counts are reported by CI, not frozen here.
+Last updated 2026-12-10 against `origin/main` `2d54dc3`; test counts are reported by CI, not frozen here. See the release-channel note for what is current v0.1 versus target preview.
+
+## 2026-12-10 deployment/release snapshot
+
+- **Current authority remains ADR 0040**; ADR 0041-0044 are the target and are
+  not live.
+- **Implemented target preview**: single-tenant SQLite store, GitHub Remote UI
+  OAuth/session wiring, control-plane wheel/image/compose/systemd/Helm, signer
+  package plus container/compose/systemd assets, release dry run, Windows/Linux
+  native packaging, and the release/native/container/platform workflows.
+- **Still not implemented or claimed**: versioned multi-tenant service, HA
+  Postgres/object-store/queue, Managed App HSM/KMS custody, live publisher/merger
+  wiring, GitLab UI, and ADR 0043 §6.3 gates G1-G11.
+- **v0.1 distribution gap**: `ch demo`, PyPI trusted publishing, and the `uvx`
+  path remain unfinished; the native/service artifacts are target previews, not
+  v0.1 production claims. See [release channels](operations/release-channels.md).
 
 ## North star
 
@@ -94,8 +109,8 @@ evidence.
 
 ## Evidence
 
-- Main: `b84e8b6`.
-- Tests: reported by CI; the suite runs on Python 3.12 (source floor 3.11+) and CI also installs the package, checks the ledger chain with git anchors, and rehearses the R1 ceremony with the pinned cosign.
+- Main: `2d54dc3`.
+- Tests: reported by CI; the suite runs on Python 3.12 (source floor 3.12) and CI also installs the package, checks the ledger chain with git anchors, and rehearses the R1 ceremony with the pinned cosign.
 - Gate self-check: `python3 scripts/check_trust_policy.py --root-dir . --policy root/trust-policy.json --gates root/gates.lock --trustees root/trustees.yaml --evidence-pub root/trusted-evidence.pub --permit-pub root/trusted-permit.pub` reports `ok: true`.
 - No L5 claim; the ceiling is still R0-only containment with executable R1+ primitives.
 

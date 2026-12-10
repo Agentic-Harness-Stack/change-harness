@@ -1,6 +1,6 @@
 # Host Adapters and Control Plane
 
-Status: v0.1 experimental skeleton; the final server/Remote UI is a separate hosted service (ADR 0041/0043) and is not live.
+Status: v0.1 experimental skeleton; the target service/Remote UI is a separate package/runtime in the same product repository (ADR 0041/0043), not live.
 
 > See [ADR 0038](../../adr/0038-control-plane-boundary.md) and
 > [directory-structure.md](../architecture/directory-structure.md): the host adapters are a
@@ -18,7 +18,7 @@ ch core (host-neutral)
   hosts/github.py, hosts/gitlab.py, hosts/gerrit.py, hosts/webhook.py
 
 services/control-plane
-  webhook dispatch / settings / status payloads / auth+tenant+credentials / future remote UI
+  webhook dispatch / settings / status payloads / auth+tenant+credentials / single-tenant SQLite + Remote UI preview
   webhooks/__init__.py, settings.py, clients.py
 
 templates/hosts/

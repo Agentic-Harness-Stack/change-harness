@@ -14,6 +14,16 @@ The current v0.1 authority is ADR 0040. The final-state target is ADR 0041-0044
 and is **not live**. Start with the [design coverage matrix](coverage-matrix.md)
 before treating any target page as a current contract.
 
+## Status refresh (2026-12-10)
+
+The authority/release pass refreshed the program status, control-plane service
+status, adoption design, coverage matrix, layout/contracts, local UI, host
+adapters, OSS backlog snapshot, and the release-channel note. ADRs, RFCs, and
+`history/` pages were **not deleted**: they are decision evidence and remain
+marked current/target/historical as appropriate. No page met the
+"completely wrong with no historical value" deletion bar; stale pages were
+refreshed or explicitly labeled instead.
+
 ## Domain indexes
 
 - [Authority](authority/README.md) — C0, root, gate authority.

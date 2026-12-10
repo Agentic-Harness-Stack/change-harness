@@ -9,6 +9,15 @@ This directory adds container and systemd assets to the existing
 `change-harness-signer` wheel. It does not make the signer part of the
 control-plane image.
 
+## Custody scope
+
+This is a **self-hosted/private experimental** deployment. The mounted PEM is
+not the Managed App HSM/KMS path required by ADR 0044: that path needs an
+HSM/KMS-backed signer that never exposes the private key, and it is not
+implemented here. Do not use this file-mounted asset for the public Managed App
+production trust domain. Managed App production credentials wait for the HSM/KMS
+custody, rotation/revocation, and break-glass review.
+
 ## Container
 
 ```bash
