@@ -482,6 +482,18 @@ def _validate_reviewers(allow_r3: bool) -> None:
         if len(set(values)) != len(values):
             _fail(f"reviewer plan reuses the {dimension} dimension across seats")
 
+    try:
+        from change_harness.review.reviewer_onboarding import (
+            ReviewerOnboardingError,
+            build_reviewer_plan,
+        )
+
+        build_reviewer_plan(plan)
+    except ReviewerOnboardingError as exc:
+        _fail(f"reviewer-plan.example.json is rejected by ch reviewer setup: {exc}")
+    except ImportError as exc:
+        _fail(f"cannot load the reviewer-plan validator: {exc}")
+
 
 def _validate_readme() -> None:
     text = _text(README)

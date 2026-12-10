@@ -144,13 +144,12 @@ ch reviewer setup --root <PPTForge-root> \
   --plan examples/pptforge/phase-b/reviewer-plan.example.json --no-write
 ```
 
-**Blocked today:** `change_harness.review.reviewer_onboarding.build_reviewer_plan`
-requires `target_risk: R3` (`src/change_harness/review/reviewer_onboarding.py:700`).
-This R2 plan therefore cannot pass `ch reviewer setup` unchanged. Do not relabel
-it R3 just to pass the tool. Either land an upstream change that accepts the
-deployment's actual ceiling, or record an explicit owner decision that the
-reviewer quorum is being provisioned for R3 capability while the policy remains
-at R2. The plan itself is still secret-free and reviewable.
+Current `main` accepts `target_risk: R2` in the reviewer plan (#794), and
+`validate_phase_b.py` runs the real `build_reviewer_plan` check. If the harness
+pin predates that fix, `ch reviewer setup` rejects the plan with "target_risk
+must be R3"; re-pin to a harness commit that contains #794 instead of
+relabelling the plan R3. The plan itself is secret-free and is not a registry or
+a grant of authority.
 
 Exit condition: three public keys enrolled, no private material in the repo, the
 root-signed seat registry exists, and the reviewer status check passes.
@@ -242,9 +241,10 @@ caller is not the verdict producer.
   pull request runs. Do not substitute `base-ref` or a guessed alias.
 - **Ruleset application:** no live ruleset change is made. It requires the
   export/audit/diff path, root approval, and a reviewed apply.
-- **Reviewer enrollment:** `ch reviewer setup` currently requires
-  `target_risk: R3`, so the R2 reviewer plan is blocked on that upstream
-  restriction or an explicit owner decision.
+- **Reviewer readiness:** the secret-free plan is accepted on current `main`,
+  but enrollment still needs reviewer-owned public keys, a root-signed seat
+  registry, and a live canary. No private key, token, or registry signature is
+  part of this kit.
 - **R3 path:** there is none. All universal R3 entries are demoted with declared
   `demotions`.
 - **Release:** no tag, GitHub Release, PyPI publish, or production claim is
@@ -281,12 +281,12 @@ places that contradict this R2 plan:
 - `scripts/ops/pptforge_activate.py:93` — its required-check set omits
   `change-harness/root-approval`, and the tool rejects any non-R3 config/profile
   at `:1803` and `:1844`.
-- `src/change_harness/review/reviewer_onboarding.py:700` — reviewer plans must
-  declare `target_risk: R3`.
 
-The tools may be correct for the final-state R3 target; they are not compatible
-with an R2-ceiling deployment without an explicit upstream change or an owner
-risk decision. This kit records the conflict rather than editing those files.
+Resolved by #794: `src/change_harness/review/reviewer_onboarding.py` now accepts
+`target_risk: R2` as well as R3, so this kit no longer lists the reviewer-plan
+restriction as a contradiction. The remaining conflicts are the R3-first
+rollout docs/examples and the PPTForge activation tool above. This kit records
+them rather than editing those files.
 
 ## No-R3 and no-release claim
 
