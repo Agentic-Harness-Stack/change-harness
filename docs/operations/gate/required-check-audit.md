@@ -404,7 +404,8 @@ The tests are:
 
 ```bash
 PYTHONPATH=src .venv/bin/python -m unittest \
-  tests.unit.hosts.test_github_ruleset_adapter tests.contract.authority.test_ruleset_apply -q
+  tests.unit.hosts.test_github_ruleset_adapter \
+  tests.contract.authority.test_ruleset_apply -q
 ```
 
 They cover exact adapter URL/body/headers, `200`/`204` success, fail-closed
