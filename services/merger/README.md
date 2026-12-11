@@ -23,5 +23,5 @@ boundary.
 
 ```sh
 PYTHONPATH=src:services/merger/src \
-  python3 -m unittest tests.test_service_merger -v
+  python3 -m unittest tests.unit.services.test_service_merger -v
 ```

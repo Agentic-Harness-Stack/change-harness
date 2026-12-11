@@ -167,7 +167,7 @@ authorization.
 
 ```bash
 python tools/gh_aw/check_workflow.py .github/workflows/doc-harness-reviewer.md --json
-python -m unittest tests.test_gh_aw_ecs_doc -v
+python -m unittest tests.integration.gh_aw.test_gh_aw_ecs_doc -v
 ```
 
 Both must pass. The static checker must report `ok: true`; the unit test only

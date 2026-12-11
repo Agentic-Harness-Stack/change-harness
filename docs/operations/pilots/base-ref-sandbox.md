@@ -112,7 +112,7 @@ Install the test dependencies in the interpreter that will run the sandbox
 first. The sandbox never installs them itself.
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m unittest tests.test_base_ref_sandbox -q
+PYTHONPATH=src .venv/bin/python -m unittest tests.integration.gate.test_base_ref_sandbox -q
 
 python tools/base_ref_sandbox.py \
   --base /path/to/pptforge-base \

@@ -193,6 +193,6 @@ gate script. Generating a candidate does not perform that pin update.
 ## Verification
 
 ```bash
-PYTHONPATH=src python -m unittest tests.test_root_registry -v
+PYTHONPATH=src python -m unittest tests.integration.root.test_root_registry -v
 make test
 ```
