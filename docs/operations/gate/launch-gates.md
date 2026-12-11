@@ -128,3 +128,5 @@ before every launch review.
 3. The root custodian signs the launch review.
 4. Any README claim without a verified gate is removed or moved to a roadmap
    note before the repository opens.
+
+CI runner policy (2026-12-11): ordinary pull-request jobs run on GitHub-hosted `ubuntu-latest`; the two self-hosted ECS runners are reserved for explicitly privileged/root jobs. Do not route generic test jobs through `CI_RUNNER_LABELS`.
