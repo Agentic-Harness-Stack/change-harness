@@ -54,7 +54,7 @@ else:
     FASTAPI_AVAILABLE = True
 
 SERVICE_NAME = "change-harness-control-plane"
-SERVICE_VERSION = "0.1.0.dev0"
+SERVICE_VERSION = "0.2.0"
 SERVICE_API_VERSION = "v1"
 WEBHOOK_PROVIDERS = ("github", "gitlab", "gerrit")
 _HEALTH_STATUS = {"status": "ok"}
@@ -378,7 +378,7 @@ def create_app(
 
     app = FastAPI(
         title="Change Harness control plane",
-        version="0.1.0.dev0",
+        version="0.2.0",
         description=(
             "Single-tenant control-plane skeleton: webhook verification, "
             "fail-closed gating, and status publication."
