@@ -158,6 +158,19 @@ and independence dimensions. It must not contain a private key, token, password,
 API key, or credential. `--no-write` renders the handoff without writing the
 local plan. The plan is not a registry and grants no authority.
 
+## Live connector ports
+
+For a real runner, use `LiveCommandReviewerConnector` instead of the fixture
+connector. It runs the configured reviewer command, parses structured findings,
+and calls an injected content signer for the exact attestation bytes. For root
+operations, `CustodyRootSigner` wraps an injected root-custody store and exposes
+only the public key.
+
+Both adapters are structural ports: the repository supplies the command,
+signer, and custody store; neither adapter embeds a private key or a live
+credential. The fixture-only adapters remain for tests and local demos and must
+not be used for a live seat.
+
 ## Fixture test before root signing
 
 After all three public keys are registered, run the command adapter against the

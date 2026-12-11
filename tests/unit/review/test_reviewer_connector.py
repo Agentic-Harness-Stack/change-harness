@@ -12,6 +12,7 @@ from change_harness.review.reviewer_config import ReviewerSpec
 from change_harness.review.reviewers import (
     CommandReviewerAdapter,
     CommandReviewerConnector,
+    LiveCommandReviewerConnector,
     ConnectorBatch,
     FixtureReviewerConnector,
     ReviewRequest,
@@ -348,6 +349,49 @@ class CommandReviewerConnectorTests(unittest.TestCase):
                 connector.review(
                     make_request(worktree=Path(tmp))
                 )
+
+
+class LiveCommandReviewerConnectorTests(unittest.TestCase):
+    def test_command_output_is_signed_through_the_live_connector(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            reviewer = ReviewerSpec(
+                seat="primary_reviewer",
+                principal="agent:alpha",
+                command=("true",),
+                vendor="vendor-a",
+                model_family="model-a",
+                framework="framework-a",
+                context="ctx-a",
+            )
+
+            def runner(_command, **kwargs):
+                Path(kwargs["env"]["CH_REVIEW_FINDINGS_PATH"]).write_text(
+                    '{"verdict":"APPROVE","findings":[]}', encoding="utf-8"
+                )
+                return type(
+                    "Completed",
+                    (),
+                    {"returncode": 0, "stdout": "", "stderr": ""},
+                )()
+
+            connector = LiveCommandReviewerConnector(
+                identity=IDENTITY,
+                reviewer=reviewer,
+                adapter=CommandReviewerAdapter(runner=runner),
+                key_id="key-alpha",
+                public_key=PUBLIC_KEY,
+                signer=signer,
+                clock=lambda: NOW,
+            )
+            attestation = connector.review(make_request(worktree=Path(tmp)))
+            self.assertEqual(attestation.verdict, "APPROVE")
+            self.assertEqual(attestation.key_id, "key-alpha")
+            self.assertTrue(
+                verifier(
+                    signed_attestation_bytes(attestation),
+                    attestation.signature,
+                )
+            )
 
 
 if __name__ == "__main__":

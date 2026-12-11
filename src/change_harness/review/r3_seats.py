@@ -20,6 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, NoReturn, Protocol, runtime_checkable
 
+from ..root import root_custody
 from .review_policy import DIMENSIONS, SCHEMA as REVIEW_POLICY_SCHEMA, parse_policy
 
 SEAT_REGISTRY_SCHEMA = "change-harness/seat-registry/v0.1"
@@ -730,3 +731,40 @@ class FixtureRootSigner:
         if not isinstance(canonical_bytes, (bytes, bytearray, memoryview)):
             raise RootSignerError("canonical_bytes must be bytes")
         return _root_signature(self._signer(bytes(canonical_bytes)))
+
+
+class CustodyRootSigner:
+    """A root signer backed by an injected root-custody store.
+
+    The store owns private-key decryption. This adapter loads the key for each
+    operation, exposes only the public key, and never serializes the private
+    half. The store must provide ``load() -> RootKeyMaterial``.
+    """
+
+    def __init__(self, store: object) -> None:
+        if not callable(getattr(store, "load", None)):
+            raise RootSignerError("store must provide load()")
+        self._store: Any = store
+
+    def key_id(self) -> str:
+        return self._key().key_id
+
+    def public_key(self) -> bytes:
+        return self._key().public_key_b64.encode("ascii")
+
+    def sign(self, canonical_bytes: bytes) -> str:
+        if not isinstance(canonical_bytes, (bytes, bytearray, memoryview)):
+            raise RootSignerError("canonical payload must be bytes")
+        try:
+            return root_custody.sign_payload(self._key(), bytes(canonical_bytes))
+        except root_custody.CustodyError as exc:
+            raise RootSignerError(f"root signing failed: {exc}") from exc
+
+    def _key(self) -> root_custody.RootKeyMaterial:
+        try:
+            key = self._store.load()
+        except root_custody.CustodyError as exc:
+            raise RootSignerError(f"root key could not be loaded: {exc}") from exc
+        if not isinstance(key, root_custody.RootKeyMaterial):
+            raise RootSignerError("root custody store returned an invalid key")
+        return key

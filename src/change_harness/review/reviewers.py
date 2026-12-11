@@ -1190,6 +1190,111 @@ class CommandReviewerConnector:
         return self._adapter.run(reviewer=self._reviewer, request=request)
 
 
+class LiveCommandReviewerConnector:
+    """A signing connector over a real reviewer command and injected signer.
+
+    The command adapter produces structured findings; the injected signer
+    signs the exact attestation bytes. No private key is held by this class.
+    """
+
+    def __init__(
+        self,
+        *,
+        identity: SeatIdentity,
+        reviewer: ReviewerSpec,
+        adapter: CommandReviewerAdapter,
+        key_id: str,
+        public_key: bytes,
+        signer: Callable[[bytes], str],
+        ttl: timedelta = timedelta(hours=1),
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
+        if not isinstance(identity, SeatIdentity):
+            raise ReviewerConnectorError("identity must be a SeatIdentity")
+        if not isinstance(reviewer, ReviewerSpec):
+            raise ReviewerConnectorError("reviewer must be a ReviewerSpec")
+        if not isinstance(adapter, CommandReviewerAdapter):
+            raise ReviewerConnectorError("adapter must be a CommandReviewerAdapter")
+        if not callable(signer):
+            raise ReviewerConnectorError("signer must be callable")
+        if not isinstance(ttl, timedelta) or ttl <= timedelta(0):
+            raise ReviewerConnectorError("ttl must be a positive timedelta")
+        if clock is not None and not callable(clock):
+            raise ReviewerConnectorError("clock must be callable")
+        self._identity = identity
+        self._reviewer = reviewer
+        self._adapter = adapter
+        self._key_id = _connector_text(key_id, "key_id")
+        self._public_key = _connector_public_key(public_key)
+        self._signer = signer
+        self._ttl = ttl
+        self._clock = clock or (lambda: datetime.now(UTC))
+
+    def identity(self) -> SeatIdentity:
+        return self._identity
+
+    def public_key(self) -> bytes:
+        return self._public_key
+
+    def can_sign(self) -> bool:
+        return True
+
+    def review(self, request: ReviewRequest) -> Attestation:
+        if not isinstance(request, ReviewRequest):
+            raise ReviewerConnectorError("request must be a ReviewRequest")
+        if request.tree_sha is None:
+            raise ReviewerConnectorError("request requires a tree_sha")
+        if request.policy_digest is None:
+            raise ReviewerConnectorError("request requires a policy_digest")
+        if request.evidence_bundle_digest is None:
+            raise ReviewerConnectorError("request requires an evidence_bundle_digest")
+        output = self._adapter.run(reviewer=self._reviewer, request=request)
+        if not isinstance(output, ReviewerOutput):
+            raise ReviewerConnectorError("reviewer adapter must return ReviewerOutput")
+        now = _coerce_now(self._clock())
+        issued_at = _iso(now)
+        expires_at = _iso(now + self._ttl)
+        identity = self._identity
+        material = "|".join(
+            (
+                request.change_id,
+                request.repo,
+                identity.principal,
+                request.head_sha,
+                request.tree_sha,
+                issued_at,
+                expires_at,
+            )
+        )
+        attestation = Attestation(
+            attestation_id="att-"
+            + hashlib.sha256(material.encode("utf-8")).hexdigest()[:32],
+            change_id=request.change_id,
+            repo=request.repo,
+            base_sha=request.base_sha,
+            head_sha=request.head_sha,
+            seat=self._reviewer.seat,
+            principal=identity.principal,
+            vendor=identity.vendor,
+            model_family=identity.model_family,
+            framework=identity.framework,
+            context=identity.context,
+            verdict=output.verdict,
+            issued_at=issued_at,
+            expires_at=expires_at,
+            signature="UNSIGNED",
+            tree_sha=request.tree_sha,
+            policy_digest=request.policy_digest,
+            evidence_bundle_digest=request.evidence_bundle_digest,
+            grant_id=request.grant_id,
+            key_id=self._key_id,
+        )
+        signature = _connector_signature(
+            self._signer(signed_attestation_bytes(attestation))
+        )
+        return replace(attestation, signature=signature)
+
+
 @dataclass(frozen=True)
 class ConnectorBatch:
     """Signed attestations plus advisory/error outcomes from a connector set."""
@@ -1294,6 +1399,7 @@ __all__ = [
     "CommandReviewerConnector",
     "ConnectorBatch",
     "FixtureReviewerConnector",
+    "LiveCommandReviewerConnector",
     "ReviewRequest",
     "ReviewSession",
     "ReviewerConnector",

@@ -5,7 +5,9 @@ import hashlib
 import unittest
 
 from change_harness.custody.registry import sign_registry, verify_registry
+from change_harness.root import root_custody
 from change_harness.review.r3_seats import (
+    CustodyRootSigner,
     FixtureRootSigner,
     RootSigner,
     RootSignerError,
@@ -113,6 +115,26 @@ class RootSignerTests(unittest.TestCase):
         root = make_signer()
         with self.assertRaises(RootSignerError):
             root.sign("not-bytes")  # type: ignore[arg-type]
+
+
+class CustodyRootSignerTests(unittest.TestCase):
+    def test_custody_store_signs_and_exposes_only_public_material(self) -> None:
+        key = root_custody.generate_root_key()
+
+        class Store:
+            def load(self):
+                return key
+
+        signer_impl = CustodyRootSigner(Store())
+        payload = b'{"root":true}'
+        signature = signer_impl.sign(payload)
+        self.assertEqual(signer_impl.key_id(), key.key_id)
+        self.assertTrue(
+            root_custody.verify_payload(
+                signer_impl.public_key().decode("ascii"), payload, signature
+            )
+        )
+        self.assertNotIn(b"PRIVATE", signer_impl.public_key())
 
 
 if __name__ == "__main__":
