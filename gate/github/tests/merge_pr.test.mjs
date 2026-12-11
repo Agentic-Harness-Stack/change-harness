@@ -612,3 +612,38 @@ test("verdict selection requires the App-owned check for the report", () => {
     );
   }
 });
+
+test("cross-language ledger signature fixture verifies", () => {
+  const vectorPath = new URL(
+    "../../../tests/fixtures/ledger-event-signature.json",
+    import.meta.url,
+  );
+  const vector = JSON.parse(fs.readFileSync(vectorPath, "utf8"));
+  const signed = { ...vector.event, signature: vector.signature };
+  const publicKey = crypto.createPublicKey({
+    key: {
+      kty: "OKP",
+      crv: "Ed25519",
+      x: Buffer.from(vector.public_key_b64, "base64").toString("base64url"),
+    },
+    format: "jwk",
+  });
+  assert.equal(
+    crypto.verify(
+      null,
+      Buffer.from(canonicalLedgerEvent(signed), "utf8"),
+      publicKey,
+      Buffer.from(signed.signature.sig, "base64"),
+    ),
+    true,
+  );
+  assert.equal(
+    crypto.verify(
+      null,
+      Buffer.from(canonicalLedgerEvent({ ...signed, event: "tampered" }), "utf8"),
+      publicKey,
+      Buffer.from(signed.signature.sig, "base64"),
+    ),
+    false,
+  );
+});
