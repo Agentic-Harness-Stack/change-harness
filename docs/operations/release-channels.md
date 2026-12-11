@@ -4,7 +4,7 @@ Status: current governance note (2026-12-10). ADR 0040 remains the current v0.1
 authority; ADR 0041-0044 are the target and are **not live**. Code and signed
 artifacts win over this page.
 
-**Release freeze:** no new tag, GitHub Release, PyPI publish, or production claim
+An R2 Phase B deployment is allowed as consumer policy; it does not lift this freeze. **Release freeze:** no new tag, GitHub Release, PyPI publish, or production claim
 is authorized until the v0.2 release gates pass. v0.2 is a single-repository
 GitHub R0/R1/R2 usable release with a single-tenant Remote UI/control-plane; it
 does not claim R3, multi-tenant, HA, or HSM/KMS. The product supports R3, but no
