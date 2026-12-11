@@ -61,6 +61,15 @@ jobs:
       result: ${{ steps.summary.outputs.result }}
       artifact-name: ${{ steps.summary.outputs.artifact-name }}
     steps:
+      - name: Require immutable base/head SHAs
+        run: |
+          set -euo pipefail
+          for value in "${{ inputs.base-ref }}" "${{ inputs.head-sha }}"; do
+            if ! [[ "$value" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "base-ref and head-sha must be full lowercase commit SHAs" >&2
+              exit 1
+            fi
+          done
       - name: Checkout the trusted base ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
