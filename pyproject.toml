@@ -58,9 +58,26 @@ test = [
 # Developer tooling is intentionally not pinned here. Use the base package plus
 # the standard-library tests, or install your own linter/type checker separately.
 dev = []
+# Mutation testing is an opt-in audit tool, never a normal test dependency.
+# The bounded proof and its limits are recorded in tests/mutation/README.md.
+mutation = ["mutmut>=3.10,<4"]
 
 [project.scripts]
 ch = "change_harness.cli:main"
+
+# Mutation testing is a bounded, opt-in audit, not part of the normal test
+# contract. mutmut copies the whole package (not just the mutated module) and
+# the tests into mutants/, then runs pytest from there so imports resolve to
+# the mutated tree. The focused selection keeps a run short; the provenance
+# test fails if the selected module is imported from anywhere else.
+[tool.mutmut]
+source_paths = ["src/change_harness"]
+only_mutate = ["src/change_harness/local_ui/workspace.py"]
+pytest_add_cli_args_test_selection = [
+  "tests/unit/test_mutation_import_provenance.py",
+  "tests/unit/test_local_ui_workspace.py",
+  "tests/unit/test_local_ui_workspace_behavior.py",
+]
 
 [project.urls]
 Homepage = "https://github.com/Agentic-Harness-Stack/change-harness"
