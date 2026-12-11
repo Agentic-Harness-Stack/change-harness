@@ -18,6 +18,7 @@ import {
   requiresCandidateTree,
   resolveRiskClass,
   resolveStrategy,
+  selectVerdictCheck,
   signLedgerEvent,
   validateCandidateTree,
   validateCandidateCheck,
@@ -545,6 +546,71 @@ test("ledger events sign canonically with Ed25519", () => {
   );
   assert.equal(verify(signed), true);
   assert.equal(verify({ ...signed, seq: 2 }), false);
+});
+
+test("verdict selection binds a non-zero permit check_run_id", () => {
+  const run = {
+    id: 9001,
+    name: "change-harness/verdict",
+    app: { id: 4242 },
+    conclusion: "success",
+    external_id: "chv1:test",
+  };
+  assert.equal(
+    selectVerdictCheck({
+      checkRuns: [run],
+      expectedAppId: 4242,
+      externalId: "chv1:test",
+      permitCheckRunId: 9001,
+    }),
+    run,
+  );
+  assert.equal(
+    selectVerdictCheck({
+      checkRuns: [run],
+      expectedAppId: 4242,
+      externalId: "chv1:test",
+      permitCheckRunId: 0,
+    }),
+    run,
+  );
+  expectRefusal(
+    () =>
+      selectVerdictCheck({
+        checkRuns: [run],
+        expectedAppId: 4242,
+        externalId: "chv1:test",
+        permitCheckRunId: 9002,
+      }),
+    /permit check_run_id does not match the published verdict/,
+  );
+});
+
+test("verdict selection requires the App-owned check for the report", () => {
+  const base = {
+    id: 9001,
+    name: "change-harness/verdict",
+    app: { id: 4242 },
+    conclusion: "success",
+    external_id: "chv1:test",
+  };
+  const cases = [
+    { ...base, app: { id: 1 } },
+    { ...base, conclusion: "failure" },
+    { ...base, external_id: "chv1:other" },
+    { ...base, name: "other/check" },
+  ];
+  for (const run of cases) {
+    expectRefusal(
+      () =>
+        selectVerdictCheck({
+          checkRuns: [run],
+          expectedAppId: 4242,
+          externalId: "chv1:test",
+        }),
+      /no successful App-owned verdict/,
+    );
+  }
 });
 
 test("cross-language ledger signature fixture verifies", () => {

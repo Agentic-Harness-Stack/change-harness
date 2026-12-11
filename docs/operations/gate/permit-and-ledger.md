@@ -14,7 +14,7 @@ records what each audit field means so a reader does not have to infer it.
 | `authority_set_hash` | gate quorum decision | which accepted seats authorized the change |
 | `verification_digest` | verification report | report the decision rested on |
 | `artifact_digest` | verification artifact | evidence of the checks that ran |
-| `check_run_id` | optional | currently written by the issuer but **not matched or recorded by the merger**; do not rely on it for dedupe |
+| `check_run_id` | optional | when non-zero, the exact App-owned verdict check-run the merger must find; the merger records the published check-run id on the ledger events |
 | `ledger_seq` | optional, advisory | the sequence the issuer *expected*; see below |
 | `result_tree_sha` | gate | the tree the permit authorizes to land |
 
@@ -26,8 +26,9 @@ or a validated revocation list is refused at issue time.
 `ledger_seq` on a permit is advisory. The ledger's own sequence is assigned when
 the merger consumes the permit:
 
-1. `CONSUMED` records `seq` (the next ledger position) and `permit_id`. The
-   permit may carry `check_run_id`, but the current merger does not record it.
+1. `CONSUMED` records `seq` (the next ledger position), `permit_id`, and the
+   published `check_run_id`. A permit that carries a non-zero id must name the
+   same App-owned verdict check-run the merger selected.
 2. `MERGED` records its own `seq`, `consumed_seq`, the merge commit, and the
    landed tree.
 3. `FAILED` records `consumed_seq` and a reason.

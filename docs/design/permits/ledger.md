@@ -35,14 +35,14 @@ Applying that ruleset is the first item under "Remaining for stable" below.
 
 - The intended ledger is a protected `ledger` branch with `ledger/events.jsonl`; write protection is **target/unverified** until the ruleset is applied.
 - The merger App creates the branch from `main` if absent.
-- It writes `CONSUMED` before the merge, then `MERGED` or `FAILED` after the merge attempt; events carry `seq`, `prev` hash, state, PR, permit, head/base, result tree, report/evidence digests, and timestamp.
+- It writes `CONSUMED` before the merge, then `MERGED` or `FAILED` after the merge attempt; events carry `seq`, `prev` hash, state, PR, permit, head/base, result tree, report/evidence digests, the published `check_run_id`, and timestamp. `MERGED` names `merge_style` so a single-parent squash/rebase commit can still be bound to the reviewed head.
 - Contents API `sha` provides compare-and-swap; conflicts retry up to 5 times.
 - The file is append-only by convention; branch protection is required before stable v0.1.
 
 ## Event schema
 
 ```json
-{"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"root_key_id":"...","repo":"...","pr":1,"permit_id":"...","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
+{"schema":"change-harness/ledger-event/v0.1","seq":2,"prev":"sha256:...","type":"MERGED","state":"MERGED","consumed_seq":1,"root_key_id":"...","repo":"...","pr":1,"permit_id":"...","check_run_id":123456,"merge_style":"squash","base_sha":"...","head_sha":"...","result_tree_sha":"...","merge_commit_sha":"...","report_digest":"sha256:...","evidence_bundle_digest":"sha256:...","at":"..."}
 ```
 
 In the current v0.1 gate path, `result_tree_sha` is the **PR head tree**, not a

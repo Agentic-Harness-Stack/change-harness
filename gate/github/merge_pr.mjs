@@ -61,6 +61,31 @@ export function requiresCandidateTree(riskClass) {
   return riskClass !== RISK_CLASS_R0;
 }
 
+export function selectVerdictCheck({
+  checkRuns,
+  expectedAppId,
+  externalId,
+  permitCheckRunId = 0,
+}) {
+  const verdict = (checkRuns || []).find(
+    (run) =>
+      run.name === "change-harness/verdict" &&
+      run.app?.id === expectedAppId &&
+      run.conclusion === "success" &&
+      run.external_id === externalId,
+  );
+  if (!verdict) refuse("no successful App-owned verdict for the current head");
+  // A permit issued before the field existed carries 0. A permit that names a
+  // check-run must name the exact App-owned verdict being merged.
+  if (permitCheckRunId && verdict.id !== permitCheckRunId) {
+    refuse(
+      "permit check_run_id does not match the published verdict",
+      "permit-check-run-mismatch",
+    );
+  }
+  return verdict;
+}
+
 function canonicalJson(value) {
   if (value === null) return "null";
   if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
@@ -479,6 +504,10 @@ async function main() {
     if (!created.ok && created.status !== 422) refuse(`ledger branch create failed: ${created.status}`);
   }
 
+  // The verdict check-run is recorded on every event once it is selected below.
+  // It is the durable link between the published verdict and the merge.
+  let verdictCheckRunId = null;
+
   async function appendLedgerEvent(type, extra = {}) {
     await ensureLedgerBranch();
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -500,6 +529,9 @@ async function main() {
         result_tree_sha: permit.result_tree_sha,
         report_digest: report.report_digest,
         evidence_bundle_digest: permit.evidence_bundle_digest,
+        // The published check-run id, not the permit's optional copy. Old
+        // permits carry 0, but the merge still records which verdict ran.
+        check_run_id: verdictCheckRunId,
         // Which root authorized this event, or null for a change that needed none.
         // The permit carries this from the verified root-approval document. The
         // key is always written, even when null, so a reader can distinguish a
@@ -571,14 +603,13 @@ async function main() {
   );
   if (!checksResponse.ok) refuse(`verdict check fetch failed: ${checksResponse.status}`);
   const checks = await checksResponse.json();
-  const verdict = (checks.check_runs || []).find(
-    (run) =>
-      run.name === "change-harness/verdict" &&
-      run.app?.id === expectedCheckAppId &&
-      run.conclusion === "success" &&
-      run.external_id === report.external_id,
-  );
-  if (!verdict) refuse("no successful App-owned verdict for the current head");
+  const verdict = selectVerdictCheck({
+    checkRuns: checks.check_runs,
+    expectedAppId: expectedCheckAppId,
+    externalId: report.external_id,
+    permitCheckRunId: permit.check_run_id,
+  });
+  verdictCheckRunId = verdict.id;
 
   const consumed = await appendLedgerEvent("CONSUMED", { state: "CONSUMED" });
   const mergeResponse = await fetch(`${apiBase}/repos/${repo}/pulls/${pr}/merge`, {
@@ -604,7 +635,7 @@ async function main() {
     await appendLedgerEvent("FAILED", { state: "FAILED", consumed_seq: consumed.seq, reason: error.message, merge_commit_sha: merged.sha });
     throw error;
   }
-  const receipt = await appendLedgerEvent("MERGED", { state: "MERGED", consumed_seq: consumed.seq, merge_commit_sha: merged.sha, result_tree_sha: mergeCommit.tree.sha });
+  const receipt = await appendLedgerEvent("MERGED", { state: "MERGED", consumed_seq: consumed.seq, merge_commit_sha: merged.sha, result_tree_sha: mergeCommit.tree.sha, merge_style: "squash" });
   console.log(JSON.stringify({ ok: true, sha: merged.sha, permit_id: permit.permit_id, ledger_seq: receipt.seq, strategy, risk_class: riskClass, candidate_tree_sha: candidate.predictedTreeSha }, null, 2));
 }
 
