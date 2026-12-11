@@ -65,9 +65,12 @@ function canonicalJson(value) {
   if (value === null) return "null";
   if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
   if (typeof value === "object") {
-    const keys = Object.keys(value).sort();
+    const keys = Object.keys(value)
+      .filter((key) => value[key] !== undefined)
+      .sort();
     return "{" + keys.map((key) => JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
   }
+  if (value === undefined) return "null";
   if (typeof value === "number" && !Number.isFinite(value)) {
     refuse("ledger event contains a non-finite number");
   }

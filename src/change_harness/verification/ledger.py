@@ -542,13 +542,17 @@ def verify_ledger_event_signature(
         return ["ledger event signing key is not trusted"]
     unsigned = dict(event)
     unsigned.pop("signature", None)
-    from ..root.root_custody import verify_payload
+    try:
+        from ..root.root_custody import verify_payload
 
-    if not verify_payload(
-        public_key,
-        canonical_bytes(unsigned),
-        signature["sig"],
-    ):
+        valid = verify_payload(
+            public_key,
+            canonical_bytes(unsigned),
+            signature["sig"],
+        )
+    except Exception:  # noqa: BLE001 - any verifier failure is fail-closed
+        return ["ledger event signature cannot be verified"]
+    if not valid:
         return ["ledger event signature is invalid"]
     return []
 
