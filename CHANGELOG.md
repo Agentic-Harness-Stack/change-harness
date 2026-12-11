@@ -4,6 +4,16 @@ All notable changes to Change Harness are recorded here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and release tags follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) with preview suffixes.
 
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- Durable publication request queue and live reviewer/custody connectors.
+- v0.2 local console scope, acceptance matrix, and non-publishing artifact
+  freeze.
+- Signed ledger receipts, C0 grant admission wiring, upgrade/rollback drill, and
+  R2 policy calibration.
+
 ## [Unreleased]
 
 ### Added

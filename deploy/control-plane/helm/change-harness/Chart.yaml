@@ -2,8 +2,8 @@ apiVersion: v2
 name: change-harness-control-plane
 description: Single-tenant Change Harness control plane (webhooks, publication intake, Remote UI)
 type: application
-version: 0.1.0-dev.0
-appVersion: 0.1.0.dev0
+version: 0.2.0
+appVersion: 0.2.0
 kubeVersion: ">=1.27.0-0"
 keywords:
   - change-harness

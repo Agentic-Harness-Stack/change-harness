@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from change_harness import __version__
 from change_harness.verification.verify import digest
 
 
@@ -20,7 +21,7 @@ def main() -> int:
         "schema": "change-harness/verify-report/v0.1",
         "report_id": str(uuid.uuid4()),
         "generated_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-        "tool": {"name": "change-harness", "version": "0.1.0.dev0"},
+        "tool": {"name": "change-harness", "version": __version__},
         "inputs": {
             "repo": policy["repo"],
             "change_id": policy.get("pr"),

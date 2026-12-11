@@ -14,6 +14,7 @@ from dataclasses import fields
 from datetime import UTC, datetime
 from pathlib import Path
 
+from change_harness import __version__
 from change_harness.verification.admission import AdmissionRequest, admit_with_policy
 from change_harness.verification.attestation import Attestation, QuorumPolicy, SeatRegistry
 from change_harness.custody.registry import SeatRegistryError, load_seat_registry
@@ -840,7 +841,7 @@ def failure_report(repo: str, head: str, base: str, errors: list[str]) -> dict:
         "schema": "change-harness/verify-report/v0.1",
         "report_id": str(uuid.uuid4()),
         "generated_at": now,
-        "tool": {"name": "change-harness", "version": "0.1.0.dev0"},
+        "tool": {"name": "change-harness", "version": __version__},
         "inputs": {"repo": repo, "base_sha": base, "head_sha": head},
         "verification": {
             "scope": "trusted-verifier",
