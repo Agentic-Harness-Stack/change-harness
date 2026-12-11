@@ -152,3 +152,4 @@ ch protection status [--json]
   线性 12 步被四阶段清单取代。
 - [Design references](../research/design-references.md)：参考产品的信息层级仍适用；v1
   不采用常驻三栏。
+- [UI design specs](../ui/README.md)：页面清单、布局/内容规格、设计系统、a11y 与测试计划。
