@@ -32,5 +32,10 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-  gate_scripts_digest: sha256:8c221d06ada6bfb69c15d38fee9a0f846d2516941f7864078013b162af9afb1e
+<<<<<<< HEAD
+  gate_scripts_digest: sha256:b1d891f3a2fb39d7fd48000111423a99dc9883f2b360be14022d57d8207b986b
   gate_workflows_digest: sha256:ae7566aa9941d04aea5f27bd6ea865e4d7af3716c6832a8aa2f902c5c4ff7810
+=======
+  gate_scripts_digest: sha256:b1d891f3a2fb39d7fd48000111423a99dc9883f2b360be14022d57d8207b986b
+  gate_workflows_digest: sha256:ae7566aa9941d04aea5f27bd6ea865e4d7af3716c6832a8aa2f902c5c4ff7810
+>>>>>>> 49b33f4... fix(public-release): ignore relative and escaped root path segments

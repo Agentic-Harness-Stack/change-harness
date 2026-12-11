@@ -64,7 +64,7 @@ PRIVATE_KEY_BLOCK_PATTERN = re.compile(
 # workflow content, while a home directory or a Windows profile is not.  A
 # placeholder such as ``<root>/root/policy.json`` is not an absolute path.
 LOCAL_PATH_PATTERN = re.compile(
-    rb"(?<![\w.<>-])(?:"
+    rb"(?<![\w.<>/\\-])(?:"
     rb"/(?:home|Users|root|private|var/folders|mnt|media)/[^\s\"'`<>{}|]+"
     rb"|[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^\s\"'`<>{}|]+"
     rb"|\\\\[A-Za-z0-9_.-]+\\[^\s\"'`<>{}|]+"
