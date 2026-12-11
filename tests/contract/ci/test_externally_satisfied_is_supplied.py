@@ -275,11 +275,6 @@ def _module_matches(test_type: type, module: str, wanted: Path) -> bool:
     unprefixed = module[6:] if module.startswith("tests.") else module
     if source in {module, unprefixed, module.rsplit(".", 1)[-1]}:
         return True
-    # A discover narrowed to ``tests/contract`` imports the file as
-    # ``schemas.test_schemas``; the profile names it by its repo-root path. A
-    # suffix match keeps the check tied to the file instead of the start dir.
-    if source and (module.endswith("." + source) or source.endswith("." + module)):
-        return True
     target = Path(getattr(test_type, "__file__", "") or "")
     if not target.name:
         return False
