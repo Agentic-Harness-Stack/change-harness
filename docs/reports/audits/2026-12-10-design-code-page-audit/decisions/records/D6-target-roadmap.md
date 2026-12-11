@@ -9,3 +9,7 @@ dependencies and tests exist.
 
 Affected: remaining target/implementation pages in `owner-queue.md`. Implementation
 is separate and requires its own PRs.
+
+Implementation: the non-C0 first slices are merged — LandingObject/LandingPort/reconciler/shadow
+check in #879 and RootSigner/ReviewerConnector/QuorumSpec/local R1 fixtures in #874.
+L3 authoritative landing and R2 live R1 remain blocked on root key, live ruleset, and owner sign-off.

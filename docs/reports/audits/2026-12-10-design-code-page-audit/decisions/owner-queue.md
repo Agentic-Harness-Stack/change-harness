@@ -3,7 +3,8 @@
 > **Post-merge status (2026-12-11T07:32Z):** the table below preserves the
 > audit-base finding text. Implementation is now merged: D2 tree/policy and
 > author-overlay opt-in (#836/#858), D3 check_run_id/merge_style (#833), D5
-> fail-closed/check (#844), D8 calibration guards (#829). D2 evidence/grant
+> fail-closed/check (#844), D8 calibration guards (#829), D6 L0-L2/R0-R1
+> (#874/#879). D2 evidence/grant
 > binding remains deferred; D6 remains a gated backlog.
 
 Status: 66/66 owner-approved (D1-D8) as of 2026-12-11. No C0/root/ruleset/live
