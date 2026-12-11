@@ -273,6 +273,10 @@ GATE_SCRIPT_FILES = (
     # The WorkBuddy Managed Agents bridge is a reviewer-owned runner template.
     # It is pinned because a tracked file under templates/ is gate-relevant and
     # must not change without moving root/gates.lock.
+    "src/change_harness/evidence/__init__.py",
+    "src/change_harness/review/__init__.py",
+    "src/change_harness/review/review_policy.py",
+    "src/change_harness/review_policy.py",
 )
 
 # Ordinary product modules under `src/change_harness/` that are tracked source
@@ -290,7 +294,6 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/consumer_config.py",
     "src/change_harness/dsse.py",
     "src/change_harness/establishment_records.py",
-    "src/change_harness/evidence/__init__.py",
     "src/change_harness/evidence/intoto.py",
     "src/change_harness/evidence/junit.py",
     "src/change_harness/forge.py",
@@ -313,11 +316,9 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/hosts/protection.py",
     "src/change_harness/hosts/webhook.py",
     "src/change_harness/merge_queue.py",
-    "src/change_harness/review/__init__.py",
     "src/change_harness/review/r3.py",
     "src/change_harness/review/r3_provision.py",
     "src/change_harness/review/r3_seats.py",
-    "src/change_harness/review/review_policy.py",
     "src/change_harness/review/reviewer_config.py",
     "src/change_harness/review/reviewers.py",
     "src/change_harness/review/self_review.py",
@@ -366,7 +367,6 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/self_review.py",
     "src/change_harness/github_settings.py",
     "src/change_harness/r3_seats.py",
-    "src/change_harness/review_policy.py",
     "src/change_harness/test_manifest.py",
     "src/change_harness/verification_report.py",
     "src/change_harness/verify.py",
