@@ -1,23 +1,28 @@
-# UI v2 browser tests
+# UI browser tests
 
-Playwright + axe-core harness for the UI v2 product design. It drives the
-static prototype at
-[`docs/design/ui/product-system-v2/prototype/index.html`](../../docs/design/ui/product-system-v2/prototype/index.html)
-served on `127.0.0.1:4173` and runs at the design frame size, 1440×1024.
+Playwright + axe-core harness for three surfaces:
 
-This directory is self-contained. CI runs it from the `ui-browser` job in
-`.github/workflows/ci.yml` (Node 24.13.1, Chromium with system dependencies);
-that job is not a required check. It does not modify production UI, release
+1. the UI v2 static prototype at
+   [`docs/design/ui/product-system-v2/prototype/index.html`](../../docs/design/ui/product-system-v2/prototype/index.html);
+2. the real local console started by `ch ui` against a temporary checkout;
+3. the real server-rendered Remote UI from `services/control-plane`, served by a
+   local authenticated test server.
+
+This directory is self-contained. CI runs all three suites from the
+`ui-browser` job in `.github/workflows/ci.yml` (Node 24.13.1, Python 3.12,
+Chromium with system dependencies). That job is deliberately **not** a required
+check. The suites do not modify production UI, remote OAuth, release
 automation, tags, PyPI, or other workflows.
 
 ## Setup
 
-Requires Node.js 22.12 or newer.
+Requires Node.js 22.12 or newer and Python 3.12 or newer.
 
 ```bash
 cd tests/ui
 npm ci
 npm run install:browsers
+python3 -m pip install -e ../.. -e "../../services/control-plane[server]"
 ```
 
 `npm ci` uses the committed `package-lock.json` and therefore the pinned
@@ -29,30 +34,47 @@ toolchain:
 If the host lacks Chromium system libraries, run
 `npx playwright install-deps chromium` once.
 
+The production suites spawn Python fixture servers with `python3` by default.
+Set `UI_PYTHON` to a specific interpreter when the one on `PATH` is not the
+environment with `change-harness` and `change-harness-control-plane[server]`:
+
+```bash
+UI_PYTHON=/path/to/python3.12 npm test
+```
+
 ## Scripts
 
 | Script | Purpose |
 | --- | --- |
-| `npm test` | Run all specs headlessly. Starts the prototype server automatically. |
-| `npm run test:headed` | Watch the interactions in a visible browser. |
-| `npm run test:ui` | Open Playwright's interactive UI mode. |
-| `npm run test:debug` | Run with the Playwright inspector. |
-| `npm run report` | Open the last HTML report. |
+| `npm test` | Run the prototype suite and both real production suites. |
+| `npm run test:prototype` | Run only the static prototype specs. |
+| `npm run test:production` | Run only the real local and remote production specs. |
+| `npm run test:local` | Run only the real `ch ui` console specs. |
+| `npm run test:remote` | Run only the real Remote UI specs. |
+| `npm run test:headed` | Watch prototype interactions in a visible browser. |
+| `npm run test:production:headed` | Watch the real production suites. |
+| `npm run test:ui` | Open Playwright's interactive UI mode for the prototype. |
+| `npm run test:debug` | Run the prototype with the Playwright inspector. |
+| `npm run report` | Open the last prototype HTML report. |
+| `npm run report:production` | Open the last production HTML report. |
 | `npm run serve` | Serve the prototype alone at `http://127.0.0.1:4173`. |
 | `npm run install:browsers` | Install the pinned Chromium build. |
 
 Useful focused runs:
 
 ```bash
-npm test -- specs/overview.spec.ts
-npm test -- --grep "evidence"
-npm test -- --grep-invert "axe serious"   # functional specs only
+npm run test:prototype -- specs/overview.spec.ts
+npm run test:production -- --grep "axe"
+npm run test:local
+npm run test:remote
 ```
 
-`UI_PROTOTYPE_URL` overrides the base URL. A server already listening there is
-reused outside CI.
+`UI_PROTOTYPE_URL` overrides the prototype base URL. A prototype server already
+listening there is reused outside CI.
 
 ## Coverage
+
+### Static prototype
 
 | Area | Spec |
 | --- | --- |
@@ -64,26 +86,89 @@ reused outside CI.
 | No console errors or page errors during a full interaction pass | `specs/console.spec.ts` |
 | axe serious/critical violations on every page, the drawer, and remote mode | `specs/accessibility.spec.ts` |
 
-The shared fixture (`fixtures/ui.ts`) fails any test that emits a browser
-console error or uncaught page error. It also provides the 1440×1024 viewport
-assertion, horizontal-overflow check, page navigation helper, and strict axe
-gate.
+### Real local console (`ch ui`)
+
+`production/local-console.spec.ts` and `production/local-empty.spec.ts` start
+the real CLI as a subprocess against a throwaway git checkout and parse the
+loopback URL and bearer token it prints:
+
+```text
+ch ui: http://127.0.0.1:<port>/#token=<token>
+```
+
+The specs never call the API directly and never mock it. They assert:
+
+| Area | What is exercised |
+| --- | --- |
+| Overview | Real `GET /api/v1/workspace`, `/overview`, and `/evidence` results; status, blockers, summary, next action. |
+| Setup | Real four-phase stepper and task text; no credential inputs in the page. |
+| Evidence | Real evidence rows from readiness/trust/admission data; drawer open and Escape close. |
+| Trust | Real reviewer, root, policy, and credential panels; handoff drawer and Escape close. |
+| Instance Operations | Real `GET /api/v1/meta` and R3 checks; bind/network/read-only boundary. |
+| Empty repository | A valid git checkout with no `change-harness.yaml`; real `unconfigured` state and empty-page behavior. |
+| Keyboard | Skip link, Enter navigation, Escape dialogs, restored focus. |
+| Layout | No horizontal overflow at 1440 and 1280. |
+| Console health | No browser console errors or uncaught page errors. |
+| axe | Strict serious/critical gate on every page and the evidence drawer. |
+
+### Real Remote UI (`services/control-plane`)
+
+`production/remote-console.spec.ts` imports the production `RemoteUI` router and
+page renderers and serves them with the production FastAPI app on loopback. It
+injects deterministic read-only data through the same provider seams used by
+`services/control-plane/tests/test_control_plane_web.py`, and issues a real
+signed session through the production OAuth adapter. The browser receives that
+session as the real `__Host-ch_session` cookie.
+
+The specs cover:
+
+| Area | What is exercised |
+| --- | --- |
+| Login | Real `/ui/login` landing page and the real `/ui/login/start` redirect to GitHub OAuth. |
+| Dashboard | Protection conclusion, status badges, publication summary, evidence summary. |
+| Config | Read-only configuration table with no text inputs or textarea. |
+| Evidence | Evidence records, hrefs, digests, summary cards. |
+| Audit | Tenant-scoped audit events. |
+| Publication | Publication requests, publisher outcome, digests, and recent decisions. |
+| Context | Tenant, repository, operator, read-only badge, and `aria-current` navigation on every page. |
+| Layout | No horizontal overflow at 1440 and 1280. |
+| Console health | No browser console errors or uncaught page errors. |
+| axe | Strict serious/critical gate on every page. |
+
+## Live-auth boundary
+
+A live authenticated Remote UI cannot be started in this repository's CI
+without a real GitHub OAuth app, an HTTPS callback, and real client secrets.
+The browser suite therefore stops at the real server-rendered fixture path
+described above:
+
+- the login **page** and login **start** route are the production routes;
+- the session is a real signed production session, not a fake cookie;
+- the OAuth authorization-code **exchange** with GitHub and the HTTPS callback
+  are not exercised;
+- no fake login page or fake authentication endpoint is added to the product.
+
+Everything after authentication is rendered by the real `RemoteUI` code from
+injected read-only data, so dashboard, config, evidence, audit, publication,
+tenant/repository/operator visibility, and accessibility are covered against
+production rendering.
 
 ## axe gate
 
 The accessibility specs are strict: any `serious` or `critical` violation fails
-the test, including violations in shared shell chrome that appear on every
+the test, including violations in shared shell chrome that appears on every
 page. There is no baseline, allowlist, or disabled rule.
 
-Against the current prototype all seven specs pass. The prototype fix
+Against the current prototype all seven prototype specs pass. The prototype fix
 `3f6ebc1` replaced the invalid `role="tablist"`/plain-button combination with a
 labelled navigation and moved the light `--faint` token to `#667069`, clearing
 the critical `aria-required-children` and serious `color-contrast` findings.
 
-Keep the gate strict: if a violation returns, fix the prototype or its tokens
-rather than adding a baseline, allowlist, or disabled rule.
+The real local and remote suites are also strict. If a violation returns, fix
+the production UI or its tokens rather than adding a baseline, allowlist, or
+disabled rule.
 
-## Evidence filtering
+## Prototype evidence filtering
 
 The prototype filters the evidence table by the four visible types (全部, 就绪,
 验证, 信任) and exposes `aria-pressed` on the chips. The browser spec asserts the
@@ -95,11 +180,15 @@ visible row count after each selection, so a chip that does nothing fails.
 tests/ui/
   package.json
   package-lock.json
-  playwright.config.ts
+  playwright.config.ts             # prototype, static server
+  playwright.production.config.ts  # real local + remote, no static server
   fixtures/
-    static-server.mjs   # dependency-free server for the static prototype
-    ui.ts               # console guard, navigation, viewport, axe helpers
-  specs/
+    static-server.mjs              # dependency-free server for the prototype
+    ui.ts                          # prototype console guard/nav/viewport/axe helpers
+    production.ts                  # Python fixture launcher + production helpers
+    local_ui_fixture.py            # temp checkout + real `ch ui` subprocess
+    remote_ui_fixture.py           # real RemoteUI + local authenticated server
+  specs/                           # prototype specs
     accessibility.spec.ts
     console.spec.ts
     evidence.spec.ts
@@ -107,6 +196,10 @@ tests/ui/
     overview.spec.ts
     seats.spec.ts
     setup.spec.ts
+  production/                      # real production specs
+    local-console.spec.ts
+    local-empty.spec.ts
+    remote-console.spec.ts
   README.md
 ```
 
