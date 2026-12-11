@@ -1,9 +1,8 @@
 # Owner decision records
 
-Status: pending owner sign-off. These files are decision intake forms; no
-approval is recorded. Each owner decision must name the decision, date, scope,
-conditions, affected pages, and whether a C0/root/ruleset/live change is
-required.
+Status: owner-approved (2026-12-11). These files record the owner decision and
+implementation status; C0/root/ruleset/live changes still require their own
+authorization.
 
 - [D1 Authority/ruleset](D1-authority-ruleset.md)
 - [D2 Admission binding](D2-admission-binding.md)
