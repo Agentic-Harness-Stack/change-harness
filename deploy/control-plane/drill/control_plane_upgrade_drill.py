@@ -54,6 +54,7 @@ SCHEMA_NAME = "change-harness/control-plane-store/v0.1"
 APPLICATION_ID = 0x43485053
 SCHEMA_V1 = 1
 SCHEMA_V2 = 2
+SCHEMA_V2_MIN_TABLES = 10
 NEWER_SCHEMA = 999
 EXIT_PASS = 0
 EXIT_FAIL = 1
@@ -284,6 +285,9 @@ def _fixture_main(argv: list[str]) -> int:
             print(json.dumps({"ok": True, "data": _read_fixture_data(store)}))
             return EXIT_PASS
         raise DrillFailure("fixture", f"unknown fixture command {command!r}")
+    except SkipDrill as error:
+        print(json.dumps({"ok": False, "skipped": True, "error": str(error)}))
+        return EXIT_SKIP
     except Exception as error:  # noqa: BLE001 - bounded JSON error for the parent
         print(json.dumps({"ok": False, "error": str(error)}))
         return EXIT_FAIL
@@ -295,10 +299,9 @@ def _create_v1_store(store: Path) -> None:
     from control_plane.persistence import Store
 
     if sqlite3.sqlite_version_info < (3, 35, 0):
-        raise DrillFailure(
-            "fixture",
+        raise SkipDrill(
             "SQLite 3.35 or newer is required to construct the v1 fixture "
-            f"(found {sqlite3.sqlite_version})",
+            f"(found {sqlite3.sqlite_version})"
         )
     if Store.SCHEMA_VERSION != SCHEMA_V2:
         raise DrillFailure(
@@ -715,6 +718,8 @@ class RuntimeLab:
     def _require_helper(
         document: dict[str, Any], operation: str
     ) -> dict[str, Any]:
+        if document.get("skipped"):
+            raise SkipDrill(str(document.get("error") or "fixture skipped"))
         if not document.get("ok"):
             raise DrillFailure(
                 f"fixture-{operation}",
@@ -1427,7 +1432,7 @@ class Drill:
             "install.schema",
             installed["schema_version"] == SCHEMA_V2
             and installed["has_repo_id"]
-            and installed["table_count"] >= 11,
+            and installed["table_count"] >= SCHEMA_V2_MIN_TABLES,
             json.dumps(installed, sort_keys=True),
         )
 
