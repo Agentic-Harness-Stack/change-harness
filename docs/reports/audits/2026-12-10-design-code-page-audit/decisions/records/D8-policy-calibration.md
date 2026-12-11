@@ -8,3 +8,6 @@ no hidden old-file merge.
 
 Conditions: C0/policy-path review before source change. Affected pages:
 policy-calibration, pptforge-pilot. Follow-up: implementation plan + tests.
+
+
+Implementation: protected --out and force-loss refusal merged in #829.

@@ -1,6 +1,6 @@
 # Control-plane Remote UI
 
-> **Current-state gap (2026-12-11):** missing-store behavior is not yet guaranteed fail-closed and provider/OAuth/store validation is incomplete. Treat this page as quarantine/target, not production readiness.
+> **Implementation status (2026-12-11):** D5 merged in #844. The service fails closed without a store and `ch server --check` validates Remote UI OAuth/tenant/store readiness. The control plane remains quarantined and is not production publisher/merger authority.
 
 
 Status: deployable for a single tenant, but experimental. The Remote UI is a

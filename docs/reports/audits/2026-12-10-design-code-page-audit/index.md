@@ -1,8 +1,8 @@
 # Design/code page audit — 2026-12-10
 
-Delivery: [draft PR #818](https://github.com/Agentic-Harness-Stack/change-harness/pull/818), branch `audit/page-first-closure`.
+Delivery: merged audit/docs PR #818; implementation PRs #829 (D8), #833 (D3), #836 (D2 tree/policy), #844 (D5) are merged.
 
-Status: **base audit complete; current-main revalidation in progress.** Base: `2420fd8a0bd0c2a3ae38415185190f331d1ffddb`; current main: `dd7ea5e3d7a1f0a8fa4ae17d8db1d29ce3d45c14` (2026-12-10T15:10Z).
+Status: **audit and initial implementation closure complete.** Base: `2420fd8a0bd0c2a3ae38415185190f331d1ffddb`; post-merge main: `46179f2f06829ceb29cbcf26a11e26b8a743af85`.
 Scope: every tracked Markdown page under `docs/` (199 pages at current main), not only
 `docs/design/**`. The previous design audit is treated as hypotheses, not evidence.
 
@@ -44,10 +44,10 @@ still has no strict YAML/format refusal; see
 - Design-judged: 145 design-bearing pages (145 judged, 0 pending owner/architecture review)
 - Non-design ledger-only: 54 pages
 - Current-main revalidation: 49 revalidated, 0 pending changed/affected pages
-- Independent verification: **base GO** and **current-main GO**; 49/49 affected pages revalidated (37 at `91e32e7`, 12 at `dd7ea5e3`); Architecture Review Group decisions pending
+- Independent verification: **base GO** and **current-main GO**; 49/49 affected pages revalidated (37 at `91e32e7`, 12 at `dd7ea5e3`); all D1-D8 owner decisions approved
 - Sync-drift repaired: 78/78 (doc-status/implementation-plan); implementation follow-ups remain separate
-- Doc-only repairs applied: 82 pages (through 2026-12-11T02:55Z); review batch independently verified GO
-- Architecture Review opinions: 8/8 groups reviewed; D1-D8 owner-approved (66 pages); implementation follow-ups remain (see `decisions/review-board.md`)
+- Doc-only repairs applied: 53 design/operations pages merged in #818; 82 repair flags including audit-only notes
+- Architecture Review opinions: 8/8 groups reviewed; D1-D8 owner-approved (66 pages); D8 merged, D3 merged, D2 tree/policy merged, D5 merged; D2 evidence/grant/overlay and D6 roadmap remain
 
 ## Rules
 

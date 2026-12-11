@@ -1,6 +1,6 @@
 # Risk-policy calibration: `ch policy calibrate`
 
-> **Current-state gap (2026-12-11):** `--force` can still drop `packages`/tier fields and `--out` is unrestricted; owner approved the fail-closed guard, implementation is pending.
+> **Implementation status (2026-12-11):** D8 is merged in #829. `--out` refuses the protected universal/self policy paths; `--force` refuses to replace an overlay containing `packages`/tier fields the plan cannot express. No automatic field merge.
 
 
 Status: current (2026-12-10). Scope: turning a reviewable JSON plan into a

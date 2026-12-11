@@ -11,3 +11,6 @@ weaker-preview label; no source change is made by this decision record.
 
 Affected pages: admission/role-contract, admission/reviewer-onboarding,
 ADR 0009. Follow-up: implementation plan for live flags and opt-in overlay.
+
+
+Implementation: tree/policy binding merged in #836. Still deferred: evidence-digest and grant-id producers, and author-overlay opt-in configuration.
