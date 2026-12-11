@@ -12,6 +12,12 @@ All notable changes to Change Harness are recorded here. The format is based on
   full|lightweight` records `layout:` in `change-harness.yaml`; `ch onboard`
   reads it and fails closed when the key is missing or disagrees with `root/`.
   Trees created before the key require the documented manual migration.
+- Remote UI publication/evidence view: `GET /ui/publication` and
+  `GET /ui/api/publication` render read-only publication-request state,
+  publisher/check outcomes, format-checked evidence/permit digests, and recent
+  decision summaries from injected providers. The views never write to a host,
+  sign, mint a permit, authorize a merge, or render tokens, keys, raw webhook
+  bodies, OAuth/session secrets, or paths.
 - `ch policy calibrate`: turn a reviewable JSON plan (`profile`,
   `risk_overrides`, `demotions`) into a consumer
   `policy-overlay/v0.1` file that extends `universal`. It previews

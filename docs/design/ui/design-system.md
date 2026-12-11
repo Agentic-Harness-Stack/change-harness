@@ -285,6 +285,7 @@ Light 主题阴影必须换成低透明度绿黑（当前 `rgba(16,35,27,.12)`�
 | 登录面板 | `.panel`、`a.button` | 登录、错误 | 单一主行动；OAuth 按钮有可读名称 |
 | 错误页 | `.panel`、`.error-code` | 401/403/503/500/过期 | 错误码可读；返回登录链接；不泄露 token/path |
 | 审计面板 | `.panel` + `config_table` | 有事件、空 | 事件顺序/时间/actor 可读；digest 可复制 |
+| Publication 面板 | `.panel` + `badges` + `config_table` + `.reasons` | request/outcome/decision、空 | state/publisher/verdict 有文字 label；digest 可换行；原因使用 `ul/li` |
 
 Remote UI 当前缺口：`<html lang="en">` 与中文优先目标不一致；无 skip link；
 无显式 `:focus-visible`；无 `aria-current`；错误页没有把焦点移到错误标题。

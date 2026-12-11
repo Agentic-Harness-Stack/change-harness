@@ -138,6 +138,11 @@ h2 {
   font-size: 1.15rem;
 }
 
+h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1rem;
+}
+
 .subtitle,
 .muted {
   color: var(--muted);
@@ -222,6 +227,16 @@ h2 {
 .evidence .meta {
   color: var(--muted);
   font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.reasons {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.reasons li {
+  margin: 0.25rem 0;
   overflow-wrap: anywhere;
 }
 
@@ -375,6 +390,7 @@ def page_shell(
             + link("/ui/", "Dashboard", "dashboard")
             + link("/ui/config", "Configuration", "config")
             + link("/ui/evidence", "Evidence", "evidence")
+            + link("/ui/publication", "Publication", "publication")
             + _logout_form(csrf_token)
             + "</nav>"
         )
@@ -486,6 +502,27 @@ def readonly_note() -> str:
     )
 
 
+def publication_note() -> str:
+    return (
+        '<p class="muted">Read-only publication and evidence view. Status '
+        "comes from injected control-plane data. This page cannot sign, mint "
+        "a permit, authorize a merge, or change host state.</p>"
+    )
+
+
+def reasons_list(
+    reasons: Sequence[str],
+    *,
+    empty_text: str = "No reasons are recorded.",
+) -> str:
+    """Render a bounded list of read-only decision reasons."""
+
+    if not reasons:
+        return f'<p class="empty">{esc(empty_text)}</p>'
+    items = "".join(f"<li>{esc(reason)}</li>" for reason in reasons)
+    return f'<ul class="reasons">{items}</ul>'
+
+
 def login_body() -> str:
     return (
         '<div class="panel">'
@@ -528,5 +565,7 @@ __all__ = [
     "facts",
     "login_body",
     "page_shell",
+    "publication_note",
     "readonly_note",
+    "reasons_list",
 ]

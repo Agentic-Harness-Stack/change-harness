@@ -150,6 +150,48 @@ paths:
                 type: string
         "401":
           description: No valid session.
+  /ui/publication:
+    get:
+      tags: [remote-ui]
+      operationId: readRemoteUiPublication
+      summary: Read tenant publication/publisher status (HTML)
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Tenant-scoped read-only publication and publisher page.
+          content:
+            text/html:
+              schema:
+                type: string
+        "401":
+          description: No valid session.
+        "403":
+          description: Session or query claim does not match the tenant binding.
+  /ui/api/publication:
+    get:
+      tags: [remote-ui]
+      operationId: readRemoteUiPublicationData
+      summary: Read tenant publication/publisher status (JSON)
+      description: |
+        Read-only, session-scoped view of injected publication data. The
+        response never contains a token, key, raw webhook body, header, or
+        absolute path, and it is never merge authority.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Tenant-scoped publication, publisher, digest, and decision data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicationView"
+        "401":
+          description: No valid session.
+        "403":
+          description: Session or query claim does not match the tenant binding.
+        "503":
+          description: The attached store or publication provider is unavailable.
   /ui/audit:
     get:
       tags: [remote-ui]
@@ -215,6 +257,132 @@ components:
           type: object
         error:
           $ref: "#/components/schemas/ErrorDetail"
+    PublicationRequestView:
+      type: object
+      additionalProperties: false
+      properties:
+        delivery_id:
+          type: string
+        state:
+          type: string
+          description: pending, published, failed, or unknown
+        provider:
+          type: string
+        repo:
+          type: string
+        change_id:
+          type: string
+        base_sha:
+          type: string
+        head_sha:
+          type: string
+        tree_sha:
+          type: string
+        policy_digest:
+          type: string
+        evidence_digest:
+          type: string
+        permit_digest:
+          type: string
+        created_at:
+          type: string
+    PublisherOutcomeView:
+      type: object
+      additionalProperties: false
+      properties:
+        published:
+          type: boolean
+        status:
+          type: string
+        check_name:
+          type: string
+        reasons:
+          type: array
+          items:
+            type: string
+        evidence_digest:
+          type: string
+        permit_digest:
+          type: string
+        idempotent_replay:
+          type: boolean
+    DecisionView:
+      type: object
+      additionalProperties: false
+      properties:
+        seq:
+          type: string
+        timestamp:
+          type: string
+        actor:
+          type: string
+        action:
+          type: string
+        verdict:
+          type: string
+        risk:
+          type: string
+        check_name:
+          type: string
+        target:
+          type: string
+        evidence_digest:
+          type: string
+        permit_digest:
+          type: string
+        reasons:
+          type: array
+          items:
+            type: string
+    PublicationView:
+      type: object
+      additionalProperties: true
+      required:
+        [tenant_id, repository, read_only, authorizes_merge, merge,
+         publication, publications, publisher, digests, decisions, audit]
+      properties:
+        tenant_id:
+          type: string
+        repository:
+          type: string
+        read_only:
+          type: boolean
+          const: true
+        authorizes_merge:
+          type: boolean
+          const: false
+        merge:
+          type: string
+          const: not_performed
+        publication:
+          oneOf:
+            - $ref: "#/components/schemas/PublicationRequestView"
+            - type: "null"
+        publications:
+          type: array
+          items:
+            $ref: "#/components/schemas/PublicationRequestView"
+        publisher:
+          oneOf:
+            - $ref: "#/components/schemas/PublisherOutcomeView"
+            - type: "null"
+        digests:
+          type: object
+          additionalProperties: false
+          required: [evidence, permit]
+          properties:
+            evidence:
+              type: string
+            permit:
+              type: string
+        decisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/DecisionView"
+        audit:
+          type: array
+          items:
+            type: object
     Error:
       type: object
       required: [ok, error]

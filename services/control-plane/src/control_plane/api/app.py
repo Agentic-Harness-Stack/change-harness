@@ -26,7 +26,7 @@ from ..audit import AuditLog
 from ..auth import GitHubOAuth, GitHubOAuthConfig
 from ..oauth import GitHubOAuthAdapter
 from ..persistence import Store
-from ..remote_ui import RemoteUI
+from ..remote_ui import RemoteUI, WebUIConfigurationError
 from ..service import ControlPlaneService
 from ..settings import ConfigurationError, Settings
 from ..tenancy import TenantBinding
@@ -169,6 +169,10 @@ def build_remote_ui(
     data_provider: object = None,
     audit: Any = None,
     store: Store | None = None,
+    publication_provider: object = None,
+    publication_reader: Callable[[object], object] | None = None,
+    publisher_reader: Callable[[object], object] | None = None,
+    decision_reader: Callable[[object], object] | None = None,
     clock: Callable[[], object] | None = None,
     random_bytes: Callable[[int], bytes] | None = None,
 ) -> RemoteUI:
@@ -182,8 +186,11 @@ def build_remote_ui(
     ``transport`` and store so no socket is opened.  A deployment that keeps
     the previous hook supplies ``exchange_code`` instead.  An optional ``store``
     also makes the pages read tenant-scoped configuration, evidence, and audit
-    data from SQLite.  Errors are fixed messages and never include a secret or
-    a path.
+    data from SQLite.  A ``publication_provider`` (or the individual
+    ``publication_reader``/``publisher_reader``/``decision_reader`` callables)
+    supplies the read-only publication page and JSON view; it is never created
+    implicitly and never receives a write path.  Errors are fixed messages and
+    never include a secret or a path.
     """
 
     env = os.environ if environ is None else environ
@@ -236,6 +243,10 @@ def build_remote_ui(
         audit=audit,
         exchange_code=exchange_code,
         data_provider=data_provider,
+        publication_provider=publication_provider,
+        publication_reader=publication_reader,
+        publisher_reader=publisher_reader,
+        decision_reader=decision_reader,
         store=store,
         allowed_origins=_trusted_origins(env),
     )
@@ -279,6 +290,10 @@ def create_app(
     transport: object = None,
     exchange_transport: object = None,
     oauth_transport: object = None,
+    publication_provider: object = None,
+    publication_reader: Callable[[object], object] | None = None,
+    publisher_reader: Callable[[object], object] | None = None,
+    decision_reader: Callable[[object], object] | None = None,
     clock: Callable[[], object] | None = None,
     random_bytes: Callable[[int], bytes] | None = None,
 ) -> Any:
@@ -295,7 +310,10 @@ def create_app(
     read provider and the durable OAuth/session stores to the Remote UI (or
     builds an environment-configured UI around it), so dashboard/config/
     evidence/audit pages read only from that SQLite store and logged-out
-    sessions stay revoked across a restart.  The environment-built UI uses the
+    sessions stay revoked across a restart.  ``publication_provider`` and the
+    individual publication readers are attached to an explicit ``RemoteUI`` or
+    passed to an environment-built one, so the publication page reads only
+    injected data and never writes to a host.  The environment-built UI uses the
     GitHub OAuth adapter by default; a live ``transport`` (or
     ``exchange_transport``/``oauth_transport`` alias) is used without opening a
     socket until a callback arrives, and tests inject a fake transport.  An
@@ -328,6 +346,21 @@ def create_app(
         raise ConfigurationError(
             "a router factory cannot be combined with store; pass a RemoteUI"
         )
+    publication_inputs = (
+        publication_provider,
+        publication_reader,
+        publisher_reader,
+        decision_reader,
+    )
+    if (
+        any(value is not None for value in publication_inputs)
+        and callable(ui)
+        and not isinstance(ui, RemoteUI)
+    ):
+        raise ConfigurationError(
+            "a router factory cannot be combined with publication providers; "
+            "pass a RemoteUI"
+        )
     config.validate()
     if store is None and remote_ui_enabled():
         store_path = _lookup(os.environ, STORE_ENV)
@@ -340,6 +373,19 @@ def create_app(
                 ) from None
     if isinstance(ui, RemoteUI) and store is not None:
         ui.attach_store(store)
+    if isinstance(ui, RemoteUI):
+        try:
+            if publication_provider is not None:
+                ui.attach_publication_provider(publication_provider)
+            ui.attach_publication_readers(
+                publication_reader=publication_reader,
+                publisher_reader=publisher_reader,
+                decision_reader=decision_reader,
+            )
+        except WebUIConfigurationError:
+            raise ConfigurationError(
+                "publication provider is invalid"
+            ) from None
     if ui is None and (store is not None or remote_ui_enabled()):
         ui = build_remote_ui(
             store=store,
@@ -347,6 +393,10 @@ def create_app(
             transport=transport,
             exchange_transport=exchange_transport,
             oauth_transport=oauth_transport,
+            publication_provider=publication_provider,
+            publication_reader=publication_reader,
+            publisher_reader=publisher_reader,
+            decision_reader=decision_reader,
             clock=clock,
             random_bytes=random_bytes,
         )
