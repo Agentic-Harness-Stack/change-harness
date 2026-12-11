@@ -1,17 +1,25 @@
-# C0 Standing Grants and Reviewer Quorum
+# R3 Standing Grants and Reviewer Quorum
 
-> Target design, not current enforcement. v0.1 is ADR 0040; standing C0 grants
-> are not live. C0-scoped is a target grant scope, not a current admission risk
-> class: `roles.py` has no C0-scoped profile and admission does not route it.
+> Target design, not current enforcement. v0.1 is ADR 0040; standing grants are
+> not live. **C0 standing grants are rejected.** A grant may cover R3 scope only;
+> every C0 change requires per-change root approval plus two C0-scoped seats.
 
-
-Goal: minimize human involvement. Root signs the constitution and scoped grants; agents execute within those grants.
+Goal: minimize human involvement for R3. Root signs the constitution and
+R3-scoped grants; agents execute within those grants. Root does not delegate C0.
 
 ## Layers
 
-- **R0-R3**: agent-native path; no human per PR. R3 uses a root-signed standing grant plus reviewer attestations in distinct claimed seats; independence is verified only with registry evidence, or credential/trust-domain evidence once those target fields exist.
-- **C0-scoped**: allowed only inside a root-signed standing grant, with two reviewer attestations in distinct claimed seats and deterministic evidence. The base contract does not prove pairwise independence.
-- **C0-critical**: gate/verifier/root/signing keys/agent permissions/required checks. Per-change root signature or explicit root bypass; no standing grant can delegate it.
+- **R0-R3**: agent-native path; no human per PR. R3 may use a root-signed R3
+  standing grant plus reviewer attestations in distinct seats; independence is
+  verified only with registry/trust-domain evidence once those target fields
+  exist. Without a grant, R3 uses per-change root approval or blocks.
+- **C0 (all scopes)**: never covered by a standing grant. Per-change root
+  approval plus two C0-scoped reviewer attestations and deterministic evidence.
+  C0-critical and C0-scoped both require the per-change root proof; the root
+  proof and seat proof bind the same candidate/policy/epoch/C0-path/evidence.
+- **C0 standing grant**: rejected. It is not a current or target admission
+  route; any document that claims otherwise is superseded by this page and the
+  Design Contract.
 
 ## Standing grant
 
@@ -22,8 +30,8 @@ issued_by: root-2026-01
 valid_from: 2026-11-23
 valid_until: 2027-02-28
 scopes:
-  - paths: ["templates/hosts/**", "docs/design/**"]
-    risk: C0-scoped
+  - paths: ["templates/hosts/**", "services/control-plane/**"]
+    risk: R3
     required_seats:
       - qianwen
       - workbuddy
@@ -38,10 +46,15 @@ forbidden_paths:
 
 ## Gate behavior
 
-- **Target:** the C0 path is matched against signed, unexpired grants from `root/`.
-- If no grant: fail closed (current behavior).
-- If grant: require two reviewer attestations (distinct principal/seat plus the claim fields actually present; credential/trust-domain fields are not enforceable today), no test-file changes (target; not structurally enforced yet), signed evidence, and a valid report.
-- C0-critical always fails without a per-change root approval.
+- **R3 target:** the R3 path may be matched against signed, unexpired R3 grants
+  from `root/`. If no grant: per-change root approval or fail closed.
+- If an R3 grant matches: require two reviewer attestations (distinct
+  principal/seat plus the claim fields actually present; credential/trust-domain
+  fields are not enforceable today), no test-file changes (target; not
+  structurally enforced yet), signed evidence, and a valid report.
+- **C0 target:** never matches a grant. Requires per-change root approval + two
+  C0-scoped seats; missing either is denied. C0-critical and C0-scoped use the
+  same per-change root requirement.
 
 ## Why
 
@@ -51,7 +64,11 @@ forbidden_paths:
 
 ## Author agnosticism
 
-The grant and quorum cover reviewer seats only. Author and fixer identity, vendor, model, framework, and context are not grant fields or quorum inputs. Self-review prevention is out of scope; a deployment that needs it must add a separate org policy with author identity (ADR 0009). See `docs/design/admission/role-contract.md`.
+Grants and quorum cover reviewer seats only. Author and fixer identity, vendor,
+model, framework, and context are not grant fields or quorum inputs in the
+current base path. Design Contract target: R2+ excludes the author and
+same-operator seats; R3 requires verified operator/trust-domain independence.
+Until that is enforced, R2+ is blocked. See `role-contract.md`.
 
 ## Implementation
 
@@ -74,7 +91,8 @@ embedding), verify its signature/scope/expiry and recompute quorum, remove or
 extend the credential/trust-domain requirement, and enforce the no-test-change
 boundary. The current verifier's policy-supplied `signature_valid`/`quorum_ok`
 and `seats` are not sufficient evidence; do not enable `c0_delegation` until a
-live verifier recomputes them. Keep C0-critical root-only. Target decision:
+live verifier recomputes them. Do not enable C0 delegation: C0 requires the
+per-change root threshold plus two C0-scoped seats. Target decision:
 `docs/adr/0002-agent-native-authority.md`.
 
 This is the minimal-human path; it does not remove root.

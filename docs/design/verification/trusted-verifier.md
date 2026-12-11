@@ -103,7 +103,7 @@ gate work tracked separately.
   event must recompute the candidate tree and bind it to the permit; a base
   advance invalidates the permit and requires re-verification.
 - The verifier emits coverage (`executed/observed/unobserved`,
-  `verified/claimed/unverified`) and `incomplete_reasons`. Missing required
+  `raw/claimed/verified`) and `incomplete_reasons`. Missing required
   evidence is `incomplete`, never PASS.
 - Models may produce review attestations or risk suggestions; they are signed
   inputs. Deterministic code counts quorum, evaluates policy, builds the

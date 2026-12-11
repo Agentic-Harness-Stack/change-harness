@@ -11,8 +11,10 @@ human/import-attestation validation for existing signed results. The interactive
 setup and live canary are still target.
 
 Scope: make it easy for an adopter to bring an existing reviewer (an agent, a
-hosted API, a human, or an already signing producer) into the three-seat
-registry without giving Change Harness custody of the reviewer runtime, private
+hosted API, a human, or an already signing producer) into the seat registry
+required by the selected risk profile (R1 one, R2 two distinct, R3
+owner + independent/security, C0 two C0-scoped plus root) without giving Change
+Harness custody of the reviewer runtime, private
 keys, model credentials, or provider account. Change Harness supplies the
 contract, enrollment, test, evidence, and fail-closed verification. It does not
 supply or host the reviewer.
@@ -24,7 +26,7 @@ The reviewer trust model and low-level tools exist:
 - `ch reviewer add` imports a public key, validates it, writes
   `root/seat-roster.json`, and copies only the public key to
   `root/reviewer-pubkeys/<agent>.pub`.
-- `ch reviewer status` checks the three seats, principals, key ids, and
+- `ch reviewer status` checks the configured seats, principals, key ids, and
   independence dimensions, and can request an unsigned registry candidate.
 - `scripts/root_registry.py` and the offline root ceremony produce and sign the
   seat registry.
@@ -53,7 +55,8 @@ guided integration path.
 
 ### Goals
 
-- A new adopter can enroll three reviewer seats (independence claimed; verified only where evidence supports it) without editing
+- A new adopter can enroll the seats required by the selected risk profile
+  (independence claimed; verified only where evidence supports it) without editing
   YAML or reading the attestation schema.
 - The reviewer owner can keep the private key, model credential, runner, and
   provider account; the adopter receives only a public key and a status.
@@ -125,10 +128,10 @@ workspace.
 | Root signature | manual offline ceremony | unchanged; no tool signing |
 | Runner template | GitHub/GitLab templates | generated from an adapter recipe with minimal placeholders |
 | Reviewer execution | user-supplied command | four adapter contracts: HTTP, command, human, import |
-| Seat plan | plan-based `ch reviewer setup --plan` validates and emits handoff; setup UI shows three reviewer cards | interactive setup flow |
+| Seat plan | plan-based `ch reviewer setup --plan` validates and emits handoff; setup UI shows the configured seat cards | interactive setup flow |
 | Fixture test | command, HTTP/JSON, human, and import-attestation paths write local state and verify findings/binding/signature | richer diagnostics and live canary |
 | Live canary | manual pilot | `ch reviewer test --live` after registry signing |
-| UI | three read-only setup cards with state and copyable commands | richer recheck/actions and interactive mutations |
+| UI | read-only setup cards for the configured seats, with state and copyable commands | richer recheck/actions and interactive mutations |
 | Vendor integrations | none | adapter packs, starting with a WorkBuddy HTTP recipe |
 
 The existing operations runbook
@@ -169,8 +172,10 @@ The CLI and UI use the same state and the same generated artifacts.
 
 The wizard asks only:
 
-- target risk policy (for the current pilot, three seats / R3);
-- the three seat names (defaults are the canonical seats);
+- target risk profile (R1/R2/R3/C0); three seats is one R3 pilot shape, not a
+  universal requirement;
+- the configured seat names (R1 defaults to one; R2 two distinct; R3
+  owner + independent/security; C0 two C0-scoped plus per-change root);
 - reviewer owner for each seat;
 - whether any seat is advisory-only.
 
@@ -331,7 +336,7 @@ REV-ADVISORY         the reviewer cannot sign; it cannot enter quorum
 
 ### 5.5 Root signature and live canary
 
-After all three fixture tests pass:
+After all configured fixture tests pass:
 
 ```bash
 ch reviewer status --root . --write-registry
@@ -422,7 +427,7 @@ API; the new commands are orchestration on top.
 
 ## 8. UI surface
 
-The local console’s “接入 → 身份与访问” step shows three seat cards.
+The local console’s “接入 → 身份与访问” step shows the seat cards required by the selected risk profile (one for R1, two distinct for R2, owner + independent/security for R3, two C0-scoped plus root for C0).
 
 ```text
 adversarial_reviewer                          [需处理]
@@ -559,11 +564,12 @@ The user must be able to recover without reading the protocol:
 
 A deployment is reviewer-onboarding-ready only when:
 
-1. three seat cards exist and each has an owner, execution shape, signing mode,
-   public key, and immutable key id;
+1. the configured seat cards exist (R1 one, R2 two distinct, R3 owner +
+   independent/security, C0 two C0-scoped plus root) and each has an owner,
+   execution shape, signing mode, public key, and immutable key id;
 2. no private key or provider token was entered into the adopter workspace or
    UI;
-3. all three fixture tests pass;
+3. all configured fixture tests pass;
 4. the registry candidate is shown and root-signed; printing a candidate digest from `root_handoff` is target;
 5. all required live canaries pass;
 6. `ch reviewer status --check` exits 0 and distinguishes `ready` from
@@ -582,7 +588,7 @@ A deployment is reviewer-onboarding-ready only when:
 3. **Fixture test** — command, HTTP/JSON, human, and import-attestation paths
    implemented; richer diagnostics and live canary remain target. The test is
    test-only and writes no admission evidence.
-4. **UI seat cards** — implemented: three read-only cards in setup with state,
+4. **UI seat cards** — implemented: configured read-only cards in setup (pilot: three) with state,
    next command, and no secret fields; richer recheck/actions remain target.
 5. **Root handoff (partial)** — exact `ch root sign-registry` command and
    signed-registry detection; `root_handoff` does not yet expose a candidate
@@ -615,7 +621,7 @@ duplicate the open-decision list.
 
 - [Role contract](role-contract.md) — reviewer-only trust model.
 - [R1 live admission](r1-live-admission.md) — reviewer connector port and modes.
-- [C0 standing grants](c0-standing-grants.md) — root-signed grant boundary.
+- [R3 standing grants](c0-standing-grants.md) — root-signed grant boundary; C0 grants are rejected.
 - [Reviewer runner](../../operations/r1/reviewer-runner.md) — manual path.
 - [Root seat registry](../../operations/root/root-registry.md) — registry and key
   rules.

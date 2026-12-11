@@ -70,8 +70,8 @@ PKI.
 An EvidenceCollection is an ordered, digest-bound set of **raw** evidence
 envelopes for one landing object, produced by a collector or observer. It is not
 the final trust assessment; that is the verifier's EvidenceSummary. The digest
-covers the header + items and **excludes** `collection_digest`, `trust`, and
-summary fields (there is no circular hash).
+covers the header + canonically sorted items + `conflicts` and **excludes**
+`collection_digest`, `trust`, and summary fields (there is no circular hash).
 
 ```
 schema: change-harness/evidence-collection/v1
@@ -80,7 +80,7 @@ base: {commit, tree}
 head: {commit, tree}
 candidate_tree: {tree, strategy} | null
 policy: {id, version, digest, engine, epoch}
-root_manifest_digest, epoch, root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state, ledger_checkpoint_seq, seat_registry_digest, seat_registry_version, seat_registry_epoch
+root_manifest_digest, epoch, root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state, ledger_checkpoint_seq, ledger_checkpoint_digest, seat_registry_digest, seat_registry_version, seat_registry_epoch
 coverage: {
   executed: [...], observed: [...], unobserved: [...], reasons: [...]
 }
@@ -124,6 +124,15 @@ Rules:
     consistency; a required type must have a `verified` item.
 - Sandbox-origin bytes are `raw` unless an observer/collector outside the
   sandbox wraps and signs them. A sandbox-held key never establishes trust.
+- A test result is `verified` only when both the result channel and the test
+  inputs/config are outside candidate control: separate process/container,
+  clean import path, pinned launcher/config, a result/exit code the candidate
+  cannot rewrite, and a base-controlled/hidden or digest-pinned test corpus.
+  Candidate changes to tests, `conftest.py`, `sitecustomize.py`, `.pth`, pytest
+  config, or startup hooks invalidate a required test or escalate to C0. If the
+  verifier executes candidate code in the same interpreter that writes the
+  result, or the candidate can change the tests, the report is `claimed`, even
+  with valid SLSA provenance, and cannot satisfy a required `test` type for R2+.
 - Duplicate kinds conflict => INCOMPLETE unless the policy defines multiplicity
   for that type; all defined items must pass.
 - Expired items are INCOMPLETE; an empty collection is INCOMPLETE, not PASS.

@@ -105,30 +105,42 @@ check and keeps an `always` bypass.
 
 ## Root approval
 
-A C0-critical change requires a per-change signed root approval. A C0-scoped
-change may satisfy root authority with a root-signed standing grant plus
-reviewer quorum (ADR 0005/0041); "root approval" below means per-change unless a
-valid grant covers the scope:
+Every C0 change requires a per-change signed root approval plus two C0-scoped
+seat attestations. **C0 standing grants are rejected**; a root-signed standing
+grant may cover R3 scope only, not C0. "Root approval" below is always
+per-change:
 
 ```text
-root_approval = DSSE({
+C0Approval = DSSE({
   repo, base_sha, head_sha, result_tree_sha,  # candidate/landing tree, not PR head
   c0_paths_digest, policy_digest, epoch,
-  nonce, approved_at, expires_at, root_key_id
+  evidence_collection_digest, evidence_summary_digest,
+  verifier_provenance_digest,
+  root_threshold_proof: {role, key_ids[], signatures[], threshold},
+  seat_threshold_proof: {role, seat_ids[2], key_ids[2], signatures[2], threshold: 2},
+  nonce, approved_at, expires_at
 })
 ```
 
-The gate verifies:
+The target gate verifies:
 
-- signature by the root key;
+- the root threshold proof reaches the profile threshold and every signature
+  covers the same C0Approval payload; a singleton root signature is not enough;
+- the two C0-scoped seat proofs are distinct, registered, unexpired, and cover
+  the same candidate/policy/epoch/C0-paths/evidence;
 - `c0_paths_digest` matches the base-tree C0 list;
 - `result_tree_sha` matches the candidate tree;
 - `policy_digest` matches the policy in force;
 - `epoch` matches `root/gates.lock` (single authority; `root/revocations.json`
   carries the same counter as metadata);
-- `root_key_id` is not listed in `root/revocations.json` (`revoked[]`);
+- every root/seat key is not revoked and the threshold is not rolled back;
 - TTL is valid;
-- nonce is recorded; a replay store/check is **not implemented** in `verification/root_approval.py` (only the schema requires a nonce).
+- nonce is recorded and checked. The replay store/check is **not implemented**
+  in `verification/root_approval.py` (only the schema requires a nonce); C0 is
+  target-only until it exists.
+
+A singleton root approval, a root-only approval, a one-seat approval, or an
+approval whose evidence digest differs from the permit is denied.
 
 Permit verification with `--ledger-dir` also rejects a permit or live anchor
 whose epoch is below the highest epoch recorded by a consumed permit. That is
@@ -169,7 +181,12 @@ Provide a separate freeze mechanism:
 - gate-level flag that pauses permit issuance;
 - automatic degrade to shadow after N days of root inactivity.
 
-Freeze is not C0: it is the emergency stop. Re-enabling requires root.
+Freeze is not C0: it is the emergency stop. A separate freeze record
+(monotonic `freeze_seq`, state, authority epoch) is signed by the
+checkpoint/emergency role so freeze does not require the offline root; unfreeze
+requires root threshold co-sign and advances `freeze_seq`, not the authority
+epoch. Consumption must read the pinned current freeze record and its digest,
+not only the state embedded in the permit. Re-enabling requires root.
 
 ## 1-of-1 safeguards
 

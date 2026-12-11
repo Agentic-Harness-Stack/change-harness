@@ -101,7 +101,8 @@ Rules:
   **except** an explicit recovery/establishment manifest (§8), which is accepted
   only with the ADR 0033 external record and a pinned fingerprint.
 - `epoch` increments on every root/policy/spec/trust-root/gate/verifier/merger/
-  ledger/checkpoint authority change, **and on freeze/unfreeze**. A routine
+  ledger/checkpoint authority change. Freeze/unfreeze is a separate
+  `FreezeRecord` generation and does not bump the authority epoch. A routine
   policy content edit that does not change keys/roles/thresholds is a
   policy-digest change, not an epoch bump.
 - `activation_epoch` pre-publishes the next manifest; it is not active before
@@ -128,6 +129,8 @@ manifest_digest: <digest of the current RootManifest payload>
 manifest_version: <integer>
 epoch: <integer>
 ledger_anchor: {seq, digest}
+freeze_seq: <integer>
+freeze_record_digest: <digest or null>
 signer_key_ids: [...]
 signature_bundle_digest: <detached DSSE bundle digest>
 ```
@@ -136,8 +139,11 @@ Rules:
 
 - The checkpoint signs the manifest payload digest; the manifest references only
   `checkpoint_seq`, so there is no circular digest.
-- `state` is mandatory. Freeze/unfreeze increments `epoch` and changes `state`;
-  a fresh checkpoint with `state=frozen` blocks new permits and consumption.
+- `state` is mandatory. The **authority epoch is root-signed and changes only
+  by root rotation/policy**, not by an emergency freeze. Freeze/unfreeze
+  advances `freeze_seq` and changes `FreezeRecord.state`; the RootCheckpoint
+  binds `freeze_record_digest`/`freeze_seq`, and a fresh `state=frozen` blocks
+  new permits and consumption.
 - Root checkpoint `expires`/`max_age` is the freshness bound. A missing,
   expired, non-monotonic, or frozen checkpoint is INCOMPLETE/FROZEN, never a
   pass.
@@ -147,7 +153,10 @@ Rules:
   when `state != active`; it checks the bound checkpoint digest/state at
   `CONSUMED`, not only at issuance.
 - The permit/DecisionReceipt carry both `root_checkpoint_seq`/`digest`/`state`
-  and `ledger_checkpoint_seq`; the two sequence spaces are never compared.
+  and `ledger_checkpoint_seq`/`digest`; the two sequence spaces are not compared
+  directly, but the root checkpoint’s `ledger_anchor` must be at or before the
+  presented ledger checkpoint; equal seq implies equal digest, and a later
+  checkpoint needs a checkpoint-chain/inclusion proof from the anchor.
 
 ## 5. Roles and key handling
 
@@ -237,11 +246,15 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 
 - **Revocation**: remove the key from the role, append revocation, bump the
   epoch. Permits/approvals signed under the old epoch are invalid.
-- **Freeze**: increment `epoch`, set RootCheckpoint `state=frozen`, and emit
-  `ROOT_FROZEN`; stop issuance and merger consumption. Unfreeze increments the
-  epoch again and sets `state=active` after review. A partitioned consumer is
-  caught by the epoch/checkpoint-state check at `CONSUMED`, not only by a
-  freshness check.
+- **Freeze**: an emergency/checkpoint role writes a signed `FreezeRecord`
+  (monotonic `freeze_seq`, state, authority epoch, expiry) so a 03:00 freeze does
+  not require the offline root; emit `ROOT_FROZEN` and stop issuance/consumption.
+  Unfreeze is a new `FreezeRecord` with a root threshold co-sign; it does not
+  change the authority epoch. A partitioned consumer must read the pinned
+  current freeze record at `CONSUMED`, not only the state embedded in the
+  permit; the root checkpoint binds the freeze record digest/seq. If the current
+  freeze record cannot be fetched or is older than the bound seq, the result is
+  FROZEN/INCOMPLETE, never PASS.
 - **Rollback/freeze detection**: compare version/epoch/previous/expires and the
   checkpoint seq with the last trusted values; older/expired is refused.
 - **Recovery**: a recovery manifest has no valid old-threshold chain; it is
@@ -269,22 +282,26 @@ If both thresholds cannot be met, this is recovery/establishment, not rotation.
 
 ## 10. Integration
 
-- **C0 approval**: carries a threshold proof `{role, payload_digest, key_ids,
-  signatures >= threshold}`, C0 paths digest, policy digest, candidate/result
-  tree, TTL, nonce. A singleton root approval is rejected; C0-critical requires
-  at least Standard profile.
-- **Standing grants**: root-signed, carry epoch/scope; invalid after rotation.
+- **C0 approval**: carries a root threshold proof and a two-seat C0-scoped
+  threshold proof, C0 paths digest, policy digest, candidate/result tree,
+  evidence collection/summary/provenance digests, TTL, nonce. A singleton root
+  approval or root-only approval is rejected; C0-critical requires at least
+  Standard profile.
+- **Standing grants**: root-signed, carry epoch/scope; R3 only; never C0;
+  invalid after rotation.
 - **Permit**: carries `root_manifest_digest`, `epoch`, `root_checkpoint_seq`,
-  `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`,
+  `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`, `ledger_checkpoint_digest`,
   `threshold_proof`, `evidence_collection_digest`,
   `verifier_provenance_digest`, `evidence_expires_at`,
-  `provenance_expires_at`; TTL is the minimum of manifest/checkpoint/evidence/
-  provenance expiry.
+  `provenance_expires_at`; TTL is the minimum of policy/manifest/root
+  checkpoint/ledger checkpoint/evidence/provenance/seat-registry/C0-approval
+  expiry.
 - **Ledger**: events carry root manifest digest/version/epoch, root checkpoint
-  seq/digest/state, ledger checkpoint seq, and threshold proof; `CONSUMED`
-  checks them atomically.
-- **DecisionReceipt/ACA**: coverage states whether root/epoch/checkpoint were
-  verified; `verified` is not claimed for an expired/unknown root.
+  seq/digest/state, ledger checkpoint seq/digest, and threshold proof;
+  `CONSUMED` checks them atomically.
+- **DecisionReceipt/LandingReceipt**: coverage states whether root/epoch/
+  checkpoint were verified; `verified` is not claimed for an expired/unknown
+  root. ACA is an observation predicate, not a receipt or root proof.
 - **Verifier provenance**: builder identity and root/policy digests are inputs;
   a missing root/epoch binding is INCOMPLETE.
 

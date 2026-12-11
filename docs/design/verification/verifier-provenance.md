@@ -60,6 +60,14 @@ the **verifier sandbox** from the **provenance observer/signer**.
   `observed`/`claimed`, not `verified`.
 - If a deployment cannot separate observer and sandbox, it must label the
   provenance **self-attestation** and not claim the stronger property.
+- Provenance is not sufficient for a `verified` test result. Both the result
+  channel and the test inputs/config must be outside candidate-controlled code
+  (separate process/container, clean import path, pinned launcher/config,
+  base-controlled/hidden or digest-pinned test corpus, result/exit code the
+  candidate cannot rewrite). Candidate test/config changes are C0 or invalidate
+  the required test. If the sandbox executes candidate code in the same
+  interpreter that writes the result, or the candidate can change the tests,
+  the test report is `claimed`, even when the provenance is valid.
 
 ## 4. Provenance shape
 
@@ -90,7 +98,7 @@ Use SLSA v1 `Provenance` inside an in-toto statement; publish the custom
         "root_checkpoint_seq": 42,
         "root_checkpoint_digest": "sha256:...",
         "root_checkpoint_state": "active",
-        "ledger_checkpoint_seq": 17,
+        "ledger_checkpoint_seq": 17, "ledger_checkpoint_digest": "sha256:<ledger-checkpoint>",
         "seat_registry_digest": "sha256:...",
         "gate_nonce": "<unique>",
         "command": ["ch", "verify", "..."]
@@ -194,7 +202,7 @@ Rules:
 
 - **DecisionReceipt**: includes `verifier_provenance_digest`, `invocation_id`,
   `builder_id`, `root_manifest_digest`, `epoch`, `root_checkpoint_seq`,
-  `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`,
+  `root_checkpoint_digest`, `root_checkpoint_state`, `ledger_checkpoint_seq`, `ledger_checkpoint_digest`,
   `provenance_expires_at`, and authority coverage
   `verified|claimed|unverified`; the hosted-runner image is recorded as activity
   `observed`, not authority.

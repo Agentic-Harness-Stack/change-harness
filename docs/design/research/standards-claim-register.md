@@ -1,9 +1,11 @@
 # Standards claim register
 
-Status: **research/reference**, 2026-12-10. This is the single vocabulary for
+Status: **research/reference**, 2026-12-11. This is the single vocabulary for
 standards claims in Change Harness docs and product copy. It is not a
-conformance certificate and does not grant a runtime dependency. External-source
-adoption modes live in [external-design-register.md](external-design-register.md).
+conformance certificate and does not grant a runtime dependency. `uses` here is
+a design/format claim; it becomes a product claim only when the named
+verification/conformance evidence exists. External-source adoption modes live in
+[external-design-register.md](external-design-register.md).
 
 ## Claim levels
 

@@ -31,6 +31,10 @@
 误称为高一级。Tier 0–2 的 first-value 流程、指标和升级边界见
 [first-value.md](first-value.md)。
 
+R0 在这里表示 **current v0.1 preview（Tier 3）**，不是 Design Contract 的目标风险类；
+目标风险是 R1–R3，C0 是 authority class。Tier 3 的“R0 可自动合并”不得被读成
+一般 R0 authority。
+
 | 层级 | 一句话 | 时间 | 凭证 | 命令 |
 |---|---|---|---|---|
 | **Tier 0 Demo** | 在临时目录里看见允许、拒绝、回执、篡改与重放 | 60 秒 | 无 | `ch demo` |
