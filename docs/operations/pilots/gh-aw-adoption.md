@@ -57,7 +57,7 @@ gh aw compile --strict --validate
 git diff --exit-code -- .github/workflows
 ```
 
-- `.github/workflows/*.md`、`*.lock.yml`、`.github/aw/actions-lock.json` 都是 C0；
+- `.github/workflows/*.md`、`*.lock.yml` 是 C0；`.github/aw/actions-lock.json` 是 R2 元数据；
 - `gh aw upgrade` 是 root/integrator 操作；
 - 编译/lock 变更需要 root/C0 审批。
 

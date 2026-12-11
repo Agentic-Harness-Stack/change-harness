@@ -20,12 +20,12 @@
   根 `Dockerfile` 的未构建 proposal 已移除；唯一产品镜像是
   [deploy/control-plane/Dockerfile](../../../deploy/control-plane/Dockerfile)。
 - `ch observe` 能在任意仓库上只读地重算风险，但它输出的是风险摘要，不是
-  “许可 → 消费 → 合并 → 回执”的完整故事（`src/change_harness/audit.py`）。
+  “许可 → 消费 → 合并 → 回执”的完整故事（`src/change_harness/cli/audit.py`）。
 - 想看见回执与拒绝，要读 `examples/offline-receipt/`，装 cosign，再手工拼
   digest 参数（[README](../../../examples/offline-receipt/README.md) 第 8–13 行）。
 - 真正的接入被生产身份挡住：2 个 GitHub App 手工创建（10–15 分钟）、10 个
   secret、离线 root ceremony、ruleset；`ch onboard` 只做 scaffold/audit，
-  明确不联网、不创建 App、不碰 key（`src/change_harness/onboard.py:1-33`）。
+  明确不联网、不创建 App、不碰 key（`src/change_harness/cli/onboard.py:1-33`）。
 
 本文设计一条 **四级信任阶梯**，每一级独立可用、独立可验证，且绝不把低一级
 误称为高一级：
@@ -72,7 +72,7 @@
 |---|---|---|
 | 包不在 PyPI，必须先有源码 checkout | [README](../../../README.md) 第 81–91 行；[pyproject.toml](../../../pyproject.toml) 第 7 行版本仍是 `0.1.0.dev0` | 想试之前先做环境工程 |
 | 要求 Python 3.12+ | [install.md](../../operations/start/install.md) 第 7–9 行；`pyproject.toml` 第 10 行 | 老系统/常见发行版直接卡住 |
-| root Dockerfile 曾是未构建 proposal | 已移除；唯一产品镜像是 [deploy/control-plane/Dockerfile](../../../deploy/control-plane/Dockerfile) | 不能把容器当作可信安装路径，除非 CI 真实构建 |
+| root Dockerfile 曾是未构建 proposal | 已移除；唯一**已发布**产品镜像来自 [deploy/control-plane/Dockerfile](../../../deploy/control-plane/Dockerfile)；仓库另有 signer/control-plane 预览 Dockerfile | 不能把容器当作可信安装路径，除非 CI 真实构建 |
 | 没有 release/deploy/rollback 自动化 | [operations/README.md](../../operations/README.md) 第 57–64 行 | 没有可复现的试用版本 |
 | 没有 `uvx`/`pipx`/devcontainer/Codespaces 路径 | 仓库内无 `.devcontainer/`；无 publish workflow | 每个用户自己发明安装方式 |
 
@@ -81,7 +81,7 @@
 | 摩擦 | 证据 | 用户感受 |
 |---|---|---|
 | 没有 `ch demo` | `cli.py` 的子命令表：`verify/why/observe/self-review/runtime/profile/verify-profile/consume/consumer-apply/bootstrap/plan/apply/doctor/onboard/version/root`（`src/change_harness/cli/main.py`） | 没有“先看见再决定”的入口 |
-| `ch observe` 只给风险摘要 | `src/change_harness/audit.py`；在本仓库输出 `BLOCKED` + `risk C0` | 不知道 permits/ledger 长什么样 |
+| `ch observe` 只给风险摘要 | `src/change_harness/cli/audit.py`；在本仓库输出 `BLOCKED` + `risk C0` | 不知道 permits/ledger 长什么样 |
 | 离线回执需要 checkout + cosign + 手拼 digest | `examples/offline-receipt/README.md` 第 8–13、20–30 行 | 试用门槛高于理解收益 |
 | 现有 shadow 发布的是 `change-harness/verdict` success | `.github/workflows/change-harness-verdict.yml` 第 195–207 行 | 容易被误读为“已经批准” |
 | shadow 只跑 preflight，不展示风险 | `.github/workflows/change-harness-pr.yml` 的 shadow 分支 | 看不到真正有价值的分类结果 |
@@ -95,8 +95,8 @@
 | GitHub 没有安装 App 的 API | 同上第 125–137 行；两次点击是平台边界 | 文档如实，但体验仍重 |
 | root ceremony 只有 PowerShell + cosign | [consumer-root.md](../../operations/start/consumer-root.md) 第 98–114 行 | Linux/macOS 用户被排除 |
 | 10 个 secret 由独立 operator 脚本上传 | [bootstrap.md](../../operations/start/bootstrap.md) 第 46–57、66–99 行 | 需要 token、PyNaCl、secret 目录 |
-| `ch onboard` 不创建 App、不联网、不碰 key | `src/change_harness/onboard.py:1-33`；写入阶段只有 `root-scaffold`、`profile` | 用户停在“脚手架已生成” |
-| 规则/环境有 `consumer-apply`，但没串进 onboard | `src/change_harness/github_settings.py` 已实现 plan/apply | 用户要自己知道先跑哪个 |
+| `ch onboard` 不创建 App、不联网、不碰 key | `src/change_harness/cli/onboard.py:1-33`；写入阶段只有 `root-scaffold`、`profile` | 用户停在“脚手架已生成” |
+| 规则/环境有 `consumer-apply`，但没串进 onboard | `src/change_harness/hosts/github_settings.py` 已实现 plan/apply | 用户要自己知道先跑哪个 |
 
 ### 1.4 恢复与反馈
 
@@ -111,7 +111,7 @@
 | 摩擦 | 证据 | 用户感受 |
 |---|---|---|
 | 7 个入口：README → install → bootstrap → github-app-setup → consumer-root → doctor → pilot | [operations/README.md](../../operations/README.md) 第 20–34 行 | 不知道该读哪一篇 |
-| required check 名字不一致：代码是 `change-harness/verdict`，部分文档写 `<adjudicator-slug>/verdict` | `gate/github/check_run.mjs:7`、`src/change_harness/github_settings.py` 的 `REQUIRED_CHECK` 对比 [consumer-root.md](../../operations/start/consumer-root.md) 第 319–327 行 | 配置了错误的 required check |
+| required check 名字不一致：代码是 `change-harness/verdict`，部分文档写 `<adjudicator-slug>/verdict` | `gate/github/check_run.mjs:7`、`src/change_harness/hosts/github_settings.py` 的 `REQUIRED_CHECK` 对比 [consumer-root.md](../../operations/start/consumer-root.md) 第 319–327 行 | 配置了错误的 required check |
 | 北向目标没有对应命令 | [provisioning-and-onboarding.md](provisioning-and-onboarding.md) 第 173–184 行 | 设计读起来对，做起来无路 |
 | 声明与观测有差距 | root Dockerfile 已移除；deploy image 仍需真实构建证据；release 未自动化；[known-gaps.md](../../operations/known-gaps.md) | 项目自己的可信度被削弱 |
 
@@ -602,7 +602,7 @@ merger 的 `default_permissions`：
 - 创建 `admission`（若不存在），`deployment_branch_policy` 只允许 `main`，
   `can_admins_bypass: false`。
 - 已存在但不符合时 fail closed，绝不覆盖保护规则；给出精确的手工修复说明。
-- 复用 `src/change_harness/github_settings.py` 的 plan/apply，不复制 API 逻辑。
+- 复用 `src/change_harness/hosts/github_settings.py` 的 plan/apply，不复制 API 逻辑。
 
 `signing-keys` 阶段：
 
@@ -822,8 +822,8 @@ GitHub adapter 实现它；测试用 fake HTTP server；离线用 `NullOnboardin
 |---|---|
 | `scripts/consumer_init.py` | scaffold 的配置/profile/ownership/callers |
 | `scripts/init_consumer_root.py` | root 模板复制 |
-| `src/change_harness/onboard.py` | 现有 5 个阶段探测；扩展为新状态机 |
-| `src/change_harness/github_settings.py` | environment/ruleset 的 plan/apply |
+| `src/change_harness/cli/onboard.py` | 现有 5 个阶段探测；扩展为新状态机 |
+| `src/change_harness/hosts/github_settings.py` | environment/ruleset 的 plan/apply |
 | `scripts/bootstrap.py` | secret 上传的封印/校验逻辑；包一层 |
 | `scripts/pilot_preflight.py` | 本地验收检查 |
 | `scripts/doctor.py` | 本地/远程就绪检查 |

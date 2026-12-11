@@ -295,7 +295,7 @@ inside the root or verdict authority process.
 a deterministic test change and checks the whole chain:
 
 ```bash
-ch reviewer test --root . --seat adversarial_reviewer
+ch reviewer test --root . --seat adversarial_reviewer --command "<adapter that writes reviewer-output/findings.json and attestation.json>"
 ```
 
 Checks:
@@ -314,7 +314,10 @@ The test is **not** admission evidence. It must carry a `test-only` marker and
 must never be uploaded as a reviewer attestation for a real PR. It exists to
 prove the wiring, not to grant authority.
 
-A test failure returns a stable code and an owner-specific action:
+The table is the target vocabulary. The core `ch reviewer test` path emits five
+codes; the WorkBuddy bridge adds `REV-BINDING-MISMATCH` only. `REV-KEY-MISSING`,
+`REV-KEY-MISMATCH`, `REV-INDEPENDENCE`, and `REV-ADVISORY` are doc/target codes,
+not emitted by those paths today. A test result is not admission evidence.
 
 ```text
 REV-KEY-MISSING      ask the reviewer owner to import or generate a public key
@@ -603,8 +606,8 @@ A deployment is reviewer-onboarding-ready only when:
   plan improves review; committing generated runner files needs a separate
   decision.
 - Does the deployment require three seats for all risks, or can R1 use one
-  seat? The current three-seat wizard is the R3/PPTForge pilot shape; a
-  one-seat R1 mode needs a separate policy decision.
+  seat? The current three-seat wizard accepts R2/R3 target plans; a one-seat R1 mode
+  needs a separate policy decision.
 - Do vendor adapter packs need a root-signed allowlist? The runner is
   reviewer-owned and the core only verifies signatures; a signed allowlist is
   required only if the core ever loads adapter code. Templates are not loaded.

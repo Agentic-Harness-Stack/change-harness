@@ -70,7 +70,7 @@ class TheDocsPhaseParagraphStillNamesItsSources(unittest.TestCase):
         text = _reflowed()
         self.assertIn("`Schema tests` step", text)
         self.assertIn("discover -s tests -v", text)
-        self.assertIn("`tests.test_schemas`", text)
+        self.assertIn("`tests.contract.schemas.test_schemas`", text)
 
     def test_it_names_the_phase_that_is_declared(self):
         text = _text()

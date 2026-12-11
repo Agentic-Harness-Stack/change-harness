@@ -142,7 +142,7 @@ ch protection status [--json]
   多 repo/IDOR、无 secret/绝对路径。
 - `tests/unit/admission/test_protection.py`：状态派生、快照读写、过期、无 secret。
 - `ch onboard`/docs 测试继续通过。
-- Playwright：桌面/移动、当前仓库、切换、抽屉、中文、无 console error。
+- Playwright（target；当前仓库没有该套件）：桌面/移动、当前仓库、切换、抽屉、中文、无 console error。
 
 ## 10. 与其他文档
 

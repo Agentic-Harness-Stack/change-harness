@@ -20,7 +20,7 @@ verdict.yml (workflow_run, runs from main)
   -> trusted_evidence.py consumes trusted test evidence:
        - validate raw repo/base/head
        - load policy/C0/gates from main
-       - reject C0 and test-file changes
+       - pass C0 through the unsigned-evidence collector; C0 is rejected later by `verification/verify.py` without root approval; reject test-file changes for R0
        - rebuild evidence with main policy
   -> sign evidence + permit with verifier keys
   -> consume ledger + ch verify
@@ -90,7 +90,7 @@ gate work tracked separately.
 - target: `test` + `change-harness/verdict` required; live ruleset currently lacks the verdict/root-approval check and keeps an always bypass (#672 closed without applying)
 - adjudicator creates verdict
 - merger performs merge
-- C0 requires root bypass
+- C0 requires per-change root approval, not a ruleset-actor bypass
 - v0.1 is an experimental trusted-verifier preview, not production-safe
 
 ## Reviewed target: landing and coverage (ADR 0045)
@@ -107,6 +107,6 @@ gate work tracked separately.
 - A decision receipt with a detached signature bundle is not merge authority;
   the merger verifies a separate permit and ledger consumption.
 
-The current limits above remain: no `merge_group` re-gating, no receipt,
-no hidden-test oracle. Do not claim exact-tree/queue binding until the
-LandingPort and re-gating exist.
+The current limits above remain: no `merge_group` re-gating, no live receipt,
+and a hidden-test oracle that shares the reporter interpreter (D-15). Do not
+claim exact-tree/queue binding until the LandingPort and re-gating exist.

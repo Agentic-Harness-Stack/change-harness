@@ -143,7 +143,7 @@ The gate must not execute from the PR head.
 
 ## Forge protection
 
-Rulesets:
+**Target rulesets (not live):**
 
 - `root/**`: required code-owner review, no force-push, no deletion.
 - `.github/workflows/**`: no agent write; root approval.

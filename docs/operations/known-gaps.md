@@ -18,9 +18,10 @@ runs-on: ${{ vars.CI_RUNNER_LABELS && fromJSON(vars.CI_RUNNER_LABELS) || 'ubuntu
 At the time of writing `CI_RUNNER_LABELS = ["self-hosted","linux","x64","ecs"]`,
 which resolves to exactly two machines, `ecs-anolis-1` and `ecs-anolis-2`.
 
-`ci.yml` alone defines six jobs, and `evidence.yml` and `policy-shadow.yml` add
-one each. A single pull request therefore queues eight jobs against two
-runners. While one PR was in flight, every check on the next PR sat in `queued`
+`ci.yml` defines 11 jobs; five use the ECS labels and six are hosted.
+`policy-shadow.yml` is hosted. `evidence.yml` is hosted and does not consume an
+ECS slot. A single pull request queues two ECS jobs (`test` and
+`promotion-check`) against two runners; the other ECS jobs are push-only. While one PR was in flight, every check on the next PR sat in `queued`
 with no runner assigned.
 
 This is not a capacity tuning problem alone. It also means a job that hangs
@@ -41,14 +42,13 @@ runner took 22 seconds two minutes earlier.
   `gate/github/merge_pr.mjs`, `scripts/trusted_evidence.py`);
 ```
 
-`evidence.yml` is scheduled onto the same ECS labels, and its own step names say
-it is keyless — `Prepare the suite's dependencies (no secrets)` and `Generate raw
+`evidence.yml` is hosted, and its own step names say it is keyless — `Prepare the suite's dependencies (no secrets)` and `Generate raw
 evidence (no secrets)`. What it actually invokes is `scripts/ci_evidence.py`, not
 `scripts/trusted_evidence.py`.
 
 So this is not the runbook being violated. It is the runbook naming a job that
 runs somewhere else, under a name close enough to the one that does run on the
-ECS box that a reader can conclude the reverse of what is true. That matters
+hosted evidence job that a reader can conclude the reverse of what is true. That matters
 because the whole point of the page is that untrusted compute produces raw
 measurement only, and a reader who cannot tell which script runs where cannot
 check that claim.
@@ -58,8 +58,8 @@ It is small, and until it exists the two documents read as contradictory.
 
 **Resolved (2026-12-03):** `docs/operations/gate/ecs-runner.md` now states the
 distinction explicitly: `evidence.yml` runs `ci_evidence.py` (raw measurement,
-no secrets) on this runner, while `trusted_evidence.py` is the secret-bearing
-verifier that never runs on ECS. A reader starting from that page can no longer
+no secrets) on a hosted runner, while `trusted_evidence.py` is the secret-bearing
+verifier that never runs on that hosted evidence job. A reader starting from that page can no longer
 conclude the reverse. The matching note inside `evidence.yml` itself is left
 for whoever can push a workflow-scoped change (the runbook page is the
 authoritative one; this note is authoritative wherever it is readable).

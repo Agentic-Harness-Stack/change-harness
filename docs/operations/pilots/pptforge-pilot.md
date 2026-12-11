@@ -41,10 +41,9 @@ consumer-policy path when PPTForge truthfully has no R3 path. Its
 `src/pptforge/**` at R2, `tests/**` at R1, and `.github/workflows/**`,
 `root/**`, `policies/**`, and `ops/**` at C0. It lowers universal's R3 docs
 entries to R0 with explicit `demotions`, so the effective policy has no R3
-path. `ch policy calibrate` previews the same plan shape (`profile`,
-`risk_overrides`, `demotions`) before a consumer overlay is written; the
-checked-in overlay also carries the R2 ceiling and C0 entry list that the
-calibrator does not write.
+path. `ch policy calibrate` previews and can write `profile`, `risk_overrides`,
+`demotions`, `risk_ceiling`, `default_risk: C0`, and additive `c0`; `packages`
+and tier lists remain direct overlay fields the plan cannot express.
 
 Run B1-B5 in the Phase B README. B5 deliberately exercises R0 docs, R1 tests,
 and R2 source changes and must not open an R3 release/deploy/infrastructure
@@ -444,7 +443,8 @@ This page documents the plan only. Still required before any live claim:
 
 - the harness-owned `.github/workflows/base-ref.yml` is active in this branch,
   but the merged/audited harness SHA has not yet been recorded;
-- the PPTForge caller still carries the placeholder SHA and is not in PPTForge;
+- the R3 PPTForge caller still carries the placeholder SHA and is not in PPTForge;
+  the Phase B R2 caller is pinned separately;
 - the per-deployment adjudicator and merger Apps are not installed or
   authorized for PPTForge;
 - the PPTForge root, `root/verification.json`, the root-signed registry, the
@@ -597,9 +597,9 @@ defaults. Activation readiness additionally requires:
   zeros, a placeholder, or a shared App/installation id is refused.
 - three reviewer principals with three distinct public key ids, taken from the
   root-signed registry and matched against the kit/config reviewers;
-- the quality matrix, an observed `base-ref` check, and
-  `change-harness/verdict` in the required checks, with `render-preview` kept
-  advisory;
+- the quality matrix, an observed `base-ref` check, `change-harness/verdict`,
+  and `change-harness/root-approval` for C0/root changes in the required
+  checks, with `render-preview` kept advisory;
 - `mode: enforce`, `autonomy: R3`, R3 auto-merge, the merge queue, C0
   root-only approval, and root-only break-glass with no App bypass.
 
@@ -744,9 +744,10 @@ Writing the candidates is not activation. Promote them only through a reviewed
 change that renames them to `change-harness.yaml` and `profiles/r3.json`, then
 complete the remaining root, App, ruleset, and first live R3 steps above. The
 tests are in
-[`tests/test_pptforge_activate.py`](../../../tests/integration/pptforge/test_pptforge_activate.py).
+[`tests/integration/pptforge/test_pptforge_activate.py`](../../../tests/integration/pptforge/test_pptforge_activate.py).
 
-This activation tool builds and validates the R3 candidate only at this
-revision. It is not the Phase B R2 path: an R2 deployment uses the Phase B kit's
-B1-B5 sequence and does not require this tool. An R2-capable activation flow
-remains a Phase B implementation gap owned outside this documentation change.
+This activation tool supports explicit R2 and R3 targets at this revision. An
+R2 target writes `profiles/r2.candidate.json`; R3 writes
+`profiles/r3.candidate.json`. Promotion to `profiles/r3.json` is the separate
+reviewed change described above. The Phase B kit still uses its B1-B5 sequence;
+R2 activation is no longer an implementation gap.

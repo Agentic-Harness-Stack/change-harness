@@ -112,7 +112,7 @@ input into a pass.
 Run the tests and the local matrix:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m unittest tests.test_final_sandbox -q
+PYTHONPATH=src .venv/bin/python -m unittest tests.integration.gate.test_final_sandbox -q
 
 PYTHONPATH=src .venv/bin/python tools/base_ref_sandbox.py \
   --base /path/to/pptforge-base \

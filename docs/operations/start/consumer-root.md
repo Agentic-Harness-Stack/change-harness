@@ -113,20 +113,20 @@ with your own identities before running the ceremony.
 
 ## Step 2: run the root ceremony (offline)
 
-There are **two parallel ways** to produce your root key. Pick one; both end with the
-same three values (`key_id`, `fingerprint`, `public_key`) that you record in
-`root/trustees.yaml`.
+There are **two parallel ways** to produce your root key. Pick one. Path B prints all three values (`key_id`, `fingerprint`,
+`public_key`) for `root/trustees.yaml`; Path A produces a cosign-compatible
+public PEM and bundle but does not emit a `key_id`.
 
 | Path | Needs | Produces | Sign with | Use when |
 |---|---|---|---|---|
-| **A. Ceremony script** | Node + the `cosign` binary | a cosign-compatible encrypted PEM (`root/trustees.public.pem`) + a `.bundle` sidecar | `ch root sign` / `cosign` | you want **cosign compatibility**: the `cosign verify-blob` check in step 8, a hardware token flow, or an auditor that reads PEM/cosign bundles |
+| **A. Ceremony script** | Node + the `cosign` binary | a cosign-compatible encrypted PEM (`root/trustees.public.pem`) + a `.bundle` sidecar; **no `key_id`** | `ch root sign` / `cosign` | you want **cosign compatibility**: the `cosign verify-blob` check in step 8, a hardware token flow, or an auditor that reads PEM/cosign bundles |
 | **B. `ch root keygen`** | only Python (change-harness, plus the optional `PyNaCl`) | an **encrypted JSON envelope** (`ciphertext`/`nonce`/`salt`/`version`), *not* a PEM | `ch root sign-doc` | you only need to sign **on this machine**; no Node, no cosign |
 
 The ceremony script depends on Node and `cosign` (`scripts/ceremony/root_ceremony.ps1`
 shells out to `scripts/ceremony/root_keygen.mjs`). A machine without those cannot run
 it — for that machine, path B is the supported route. If you will verify with
 `cosign verify-blob` (step 8) or need a PEM the cosign toolchain reads, use path A;
-path B's envelope is read by `ch root sign-doc` / `ch root verify-doc`, not by cosign.
+path B's envelope is read by `ch root sign-doc`, while `ch root verify-doc` takes the public key printed by `keygen`; neither is cosign-readable.
 
 ### Path A: the ceremony script (Node + cosign)
 
@@ -151,7 +151,7 @@ Keep the encrypted private key and passphrase offline and separate.
 `ch root keygen` generates an Ed25519 root key in-process and writes **only the
 encrypted private half** to an **AES/SecretBox + scrypt** JSON envelope (the fields are
 `ciphertext`, `nonce`, `salt`, `version`) — it is *not* a cosign PEM. The same envelope
-is read by `ch root sign-doc` and `ch root verify-doc`.
+is read by `ch root sign-doc`; `ch root verify-doc` takes the public key directly.
 
 ```bash
 export CHANGE_HARNESS_ROOT_PASSPHRASE='<long passphrase>'
@@ -254,8 +254,8 @@ Record the three printed values in `root/trustees.yaml`:
 > **Which one does step 8 use?** Path A + `cosign verify-blob` is the path step 8 shows.
 > If you took path B, sign with `ch root sign-doc` and verify with `ch root verify-doc`
 > (or publish the `public_key` and check it with `cosign verify-blob` only if you also
-> exported it in a cosign-readable form — the envelope's `public_key` is base64 raw
-> bytes, not a PEM).
+> exported it in a cosign-readable form — the `public_key` printed by `keygen` is
+> base64 raw bytes, not a PEM; the envelope itself has no public key).
 
 ## Step 3: create your own Apps
 
@@ -316,10 +316,8 @@ template ships in the package (`pip install` puts it under
 installed from PyPI or cloned the repository.
 
 It never overwrites `root/trust-policy.json` when that file already exists, so re-running
-is safe. It also does **not** restore one you deleted: `root-scaffold` reports
-`satisfied - root templates already present` as soon as the other eight targets are on
-disk, and leaves the missing policy file alone. Copy it back by hand from the same
-template (the path in the previous paragraph) if you ever remove it.
+is safe. On `--apply`, `root-scaffold` restores a deleted policy from the shipped
+template; it does not leave a missing `root/trust-policy.json` absent.
 
 ```bash
 ch onboard --apply --repo local/<your-repo>
@@ -418,9 +416,11 @@ python3 scripts/check_trust_policy.py \
   --permit-pub root/trusted-permit.pub
 ```
 
-Copy the reported `gate_scripts`, `gate_workflows`, `verifier_digest`, and schema
-digests into `root/gates.lock`, together with your evidence and permit public key
-digests. It fails until every value matches; that failure is the check working.
+Copy the reported `gate_scripts` and `gate_workflows` values into
+`root/gates.lock`. The checker does not print `verifier_digest` or the `schema-*`
+digests; take those from `root/gates.lock`/compute them explicitly and record them
+together with your evidence and permit public-key digests. It fails until every
+value matches; that failure is the check working.
 
 `verifier_digest` pins `src/change_harness/verification/verify.py` in the tree the gate runs from.
 On the lightweight path the gate runs from the reusable workflow's `.change-harness/`
@@ -464,7 +464,7 @@ cosign verify-blob --key root/trustees.public.pem \
 
 ## Step 9: rulesets and environment
 
-- Required checks: `test` and `<your-adjudicator-slug>/verdict`.
+- Required checks: `change-harness/verdict`; add `test` only if your repository uses it. Onboarding does not create a bypass actor; configure the root principal separately.
 - Required linear history; block force-push and branch deletion.
 - Bypass actor: your root principal only.
 - `delete_branch_on_merge: true`.
@@ -492,8 +492,8 @@ paths of **your** repository land in which risk class is the other input, the
 }
 ```
 
-`ch onboard --apply` (and `scripts/consumer_init.py`) writes the first version of
-this file as `policies/consumer.policy.json`. Commit it and pass its path as
+`scripts/consumer_init.py` writes the first version of this file as
+`policies/consumer.policy.json`; `ch onboard --apply` does not write it. Commit it and pass its path as
 `risk_policy`.
 
 **Extend `universal`, never `change-harness`.** A bare `extends` name resolves
@@ -623,7 +623,7 @@ For each stage it probes the tree first and reports the outcome:
 |---|---|---|
 | `root-scaffold` | Copies every `root/*.example.*` to its live name when none exist, plus the layout's policy template the scaffolder itself skips (`root/trust-policy.example.json` → `root/trust-policy.json` on the full layout, `root/lightweight-policy.example.json` → `root/lightweight-policy.json` on the lightweight one) so step 6 has a file to fill. This stage reads its templates from a change-harness checkout; it needs that checkout and `init_consumer_root.py` on the path (see Step 1). | `--apply` only |
 | `profile` | Writes `profiles/change-harness.json` (placeholder commands) when absent. | `--apply` only |
-| `placeholders` | Lists every `REPLACE_WITH_...` token still open **in the files a fresh scaffold owns**, counted once per file: a token repeated inside one file is reported once there, and files are then added together without deduplicating across them. Three numbers describe the same pristine tree and all are right: `placeholders` says **22** (the four per-file counts summed: `apps.yaml` 4, `authority.yaml` 10, `trustees.yaml` 3, `lightweight-policy.json` 5 — deduplicating across files instead gives **21**, because `REPLACE_WITH_YYYY-MM-DD` is in both `apps.yaml` and `authority.yaml`), the top-level `open` list holds **24** (22 + the two `profile` command tokens in `change-harness.yaml`), and `grep -rn REPLACE_WITH_ root/` counts **26 occurrences**. The four repeats that file-level counting collapses are `REPLACE_WITH_YOUR_CLIENT_ID` and `REPLACE_WITH_ISO8601_TIMESTAMP` plus `sha256:REPLACE_WITH_COMPUTED_DIGEST` and `REPLACE_WITH_YYYY-MM-DD`, which appears three times across two files. Use the stage number when asking "how much `root/` work is left"; use the top-level `open` list when asking "how many values do I invent in total". | never |
+| `placeholders` | Lists every `REPLACE_WITH_...` token still open **in the files a fresh scaffold owns**, counted once per file: a token repeated inside one file is reported once there, and files are then added together without deduplicating across them. Three numbers describe the same pristine tree and all are right: `placeholders` says **22** (the four per-file counts summed: `apps.yaml` 4, `authority.yaml` 10, `trustees.yaml` 3, `lightweight-policy.json` 5 — deduplicating across files instead gives **21**, because `REPLACE_WITH_YYYY-MM-DD` is in both `apps.yaml` and `authority.yaml`), the top-level `open` list holds **24** (22 + the two placeholder profile command tokens in `profiles/change-harness.json`), and `grep -rn REPLACE_WITH_ root/` counts **26 occurrences**. The four repeats that file-level counting collapses are `REPLACE_WITH_YOUR_CLIENT_ID` and `REPLACE_WITH_ISO8601_TIMESTAMP` plus `sha256:REPLACE_WITH_COMPUTED_DIGEST` and `REPLACE_WITH_YYYY-MM-DD`, which appears three times across two files. Use the stage number when asking "how much `root/` work is left"; use the top-level `open` list when asking "how many values do I invent in total". | never |
 | `policy-bundle` | Says whether `root/trust-policy.json` (or the lightweight policy) has a sidecar bundle. | never |
 | `readiness` | Runs the local layer of `ch doctor` off the network. | never |
 
