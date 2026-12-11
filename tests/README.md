@@ -115,8 +115,16 @@ When any of these lands, add a tiered test under `tests/unit`, `tests/contract`
 or `tests/integration` and remove its row. Do not add a passing test for absent
 behavior.
 
-Mutation status: the initial mutmut workspace audit was not trusted (all
-survivors despite selected tests, plus excessive generation time); no mutation
-result is claimed until a bounded mutant is proven to be exercised from the
-mutants tree.
+Mutation status: mutmut's workspace run is not trusted yet (all survivors
+despite selected tests, plus excessive generation time). A bounded manual audit
+of selected `local_ui/workspace.py` mutants is recorded below; it is not a
+whole-module mutation score.
+
+- `_now()` UTC mutation: killed by `test_added_at_is_utc`.
+- `prune_missing()` path mutation: killed by
+  `test_prune_keeps_an_existing_checkout`.
+- `summary()` preferences mutation: killed by the existing redacted-summary
+  test.
+- `default_workspace_path()` boolean mutation: equivalent for the tested
+  explicit-environment path; no behavior change observed.
 

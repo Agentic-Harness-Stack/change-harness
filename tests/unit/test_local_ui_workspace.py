@@ -101,6 +101,19 @@ class WorkspaceTests(unittest.TestCase):
         Workspace(self.path).add(root, "owner/one")
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
 
+
+    def test_added_at_is_utc(self) -> None:
+        root = self._repo("one")
+        entry = Workspace(self.path).add(root, "owner/one")
+        self.assertTrue(entry.added_at.endswith("Z"), entry.added_at)
+
+    def test_prune_keeps_an_existing_checkout(self) -> None:
+        root = self._repo("one")
+        workspace = Workspace(self.path)
+        entry = workspace.add(root, "owner/one")
+        self.assertEqual(workspace.prune_missing(), [])
+        self.assertEqual([item.repo_id for item in workspace.entries()], [entry.repo_id])
+
     def test_summary_redacts_repository_paths(self) -> None:
         root = self._repo("one")
         workspace = Workspace(self.path)
