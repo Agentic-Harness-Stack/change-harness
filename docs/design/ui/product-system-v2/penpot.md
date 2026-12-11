@@ -2,10 +2,25 @@
 
 ## Status
 
-Approved tool: **Penpot Cloud free workspace**. No Penpot MCP or signed-in
-workspace exists in this environment, so the Penpot file cannot be created
-here. The clickable HTML prototype is the reviewable reference; the steps below
-are the exact Penpot build plan.
+The editable Penpot Cloud file exists (created 2026-12-11 in Personal Projects /
+Drafts) and is named `Change Harness UI v2 — Product System`. It is private to
+the signed-in owner; the file URL is recorded in the team workspace rather than
+in this public document.
+
+Current file contents:
+
+- `00 Foundations` — imported token/type/spacing/status board.
+- `01 Components` — imported actions/status/field/card/stepper/evidence board.
+- `02 Shell` — imported local/remote shell layout board.
+- `03 High fidelity` — imported high-fidelity reference board for the seven
+  prototype screens.
+- `04 Mid fidelity` — imported Repositories/Trust/Instance Operations board.
+- `05 Flows` — imported first-run, blocked/fix, and remote read-only flow board.
+- `06 Handoff` — imported token/implementation/acceptance board.
+
+The clickable HTML prototype remains the higher-fidelity interaction reference.
+The Penpot file currently uses imported SVG/PNG boards rather than a complete
+native component library with variants; that is the remaining Penpot build.
 
 ## File
 
@@ -81,14 +96,14 @@ Every frame gets:
 - Export SVG frames for engineering reference.
 - Export tokens as JSON/CSS custom properties.
 - Keep the Penpot file as the editable source; link it from the design page.
-- Engineering maps components to `src/change_harness/local_ui/assets` in a later
-  implementation phase; no production CSS change in this design phase.
+- Engineering maps components to `src/change_harness/local_ui/assets` and the
+  Remote UI in `services/control-plane`; production implementation and browser
+  gates are now merged.
 
-## Blocker
+## Remaining build
 
-Owner must provide/sign in to a Penpot Cloud workspace. Once available:
-
-1. create the file with the page/frame structure;
-2. import or rebuild the prototype frames;
-3. run the [validation](validation.md) walkthrough;
-4. sign off before UI implementation.
+1. Replace imported boards with native components, variants, and instances.
+2. Build all frames in the table above at 1440×1024 and the auth/error frames.
+3. Add annotations and prototype connectors.
+4. Run the [validation](validation.md) walkthrough and collect sign-off.
+5. Link the private file from the internal design workspace, not this public doc.
