@@ -205,7 +205,8 @@ class AuthorOverlayShellTests(unittest.TestCase):
             overlay_decision_block(admission_step(path))
             + '\nprintf "%s" "$AUTHOR_OVERLAY_ENABLED"\n'
         )
-        environment = {"PATH": os.environ.get("PATH", "")}
+        environment = os.environ.copy()
+        environment.pop("CHANGE_HARNESS_AUTHOR_OVERLAY", None)
         if value is not _UNSET:
             environment["CHANGE_HARNESS_AUTHOR_OVERLAY"] = str(value)
         return subprocess.run(
