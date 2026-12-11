@@ -128,3 +128,14 @@ whole-module mutation score.
 - `default_workspace_path()` boolean mutation: equivalent for the tested
   explicit-environment path; no behavior change observed.
 
+## Release matrix
+
+One command reproduces the four suites and checks the expected skip counts:
+
+```bash
+PYTHONPATH=src:scripts:tests python3 tests/run_release_matrix.py --evidence /tmp/change-harness-matrix.json
+```
+
+Use `--root-only` for a fast local pass. The runner does not install packages;
+it fails if the root suite does not have exactly 4 skips or the service suite
+exactly 1.
