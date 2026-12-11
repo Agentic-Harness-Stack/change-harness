@@ -5,12 +5,12 @@ authority; ADR 0041-0044 are the target and are **not live**. Code and signed
 artifacts win over this page.
 
 **Release freeze:** no new tag, GitHub Release, PyPI publish, or production claim
-is authorized until PPTForge has a real R3 change live and the Phase B
-canary/rollback gates pass. An R2 Phase B deployment is allowed as consumer
-policy and makes no R3 claim; it does not lift this freeze. The product supports
-R3, but no document may describe the R3 capability as live before that change.
-The experimental target-service code may remain in the tree, but the release
-setup runbook is deferred.
+is authorized until the v0.2 release gates pass. v0.2 is a single-repository
+GitHub R0/R1/R2 usable release with a single-tenant Remote UI/control-plane; it
+does not claim R3, multi-tenant, HA, or HSM/KMS. The product supports R3, but no
+document may describe the R3 capability as live before a real R3 change.
+See [the v0.2 release scope](../releases/v0.2.md). The experimental target-service
+code may remain in the tree, but the release setup runbook is deferred.
 
 **Recorded exception:** the `v0.1.0.dev0` prerelease/tag was published on
 2026-12-10T10:05:51Z before this freeze was recorded. It remains an
