@@ -9,8 +9,10 @@ is authorized until the v0.2 release gates pass. v0.2 is a single-repository
 GitHub R0/R1/R2 usable release with a single-tenant Remote UI/control-plane; it
 does not claim R3, multi-tenant, HA, or HSM/KMS. The product supports R3, but no
 document may describe the R3 capability as live before a real R3 change.
-See [the v0.2 release scope](../releases/v0.2.md). The experimental target-service
-code may remain in the tree, but the release setup runbook is deferred.
+See [the v0.2 release scope](../releases/v0.2.md). An R2 Phase B deployment is
+allowed as consumer policy, makes no R3 claim, and does not lift this freeze.
+The experimental target-service code may remain in the tree, but the release
+setup runbook is deferred.
 
 **Recorded exception:** the `v0.1.0.dev0` prerelease/tag was published on
 2026-12-10T10:05:51Z before this freeze was recorded. It remains an
@@ -31,7 +33,7 @@ by itself promote a target component to a supported production claim.
 | **v0.1 native CLI** | Windows portable ZIP, Linux deb/rpm | CLI packaging preview; the bundled `ch server` portion is target/experimental until the service scope is cut over | `native-build`, clean-host smokes, release artifacts |
 | **Target service preview** | `change-harness-control-plane` wheel/image, Helm chart, compose/systemd, Remote UI | Target/experimental; single-tenant/single-node; no production claim | Dry run, image digest/SBOM/scan, a tagged pre-release, deployment drills |
 | **Target signer preview** | `change-harness-signer` wheel, container/compose, systemd | Target/experimental; file-mounted key is self-hosted/private only | Package checks, signer `--check`, `/healthz`, key-custody review |
-| **Publisher/merger** | `change-harness-publisher`, `change-harness-merger` wheels | Packages exist; interfaces are not live-wired | Not claimable until a host publication/merge drill exists |
+| **Publisher/merger** | `change-harness-publisher`, `change-harness-merger` wheels | Packages exist and the control-plane intake has a testable coordinator/adapter with injected hosts/verifiers; no HTTP trigger, durable intake, or live drill | Not claimable until a host publication/merge drill exists |
 
 ## Non-claims
 

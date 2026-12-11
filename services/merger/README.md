@@ -21,6 +21,14 @@ required check. Root, reviewer, and App private keys never enter this process;
 the host client receives only a short-lived installation token from the signer
 boundary.
 
+The control-plane intake can bind a stored row to this role with
+`control_plane.publication_requests.MergerWire` and `MergeCoordinator` (in the
+separate `change-harness-control-plane` package). `MergeCoordinator` requires
+the permit digest to match the row, then calls `Merger.merge`; the row state and
+any earlier publication success are not merge authority. The adapter imports
+`merger` lazily, so the control-plane package does not depend on this
+distribution at install time.
+
 ```sh
 PYTHONPATH=src:services/merger/src \
   python3 -m unittest tests.unit.services.test_service_merger -v

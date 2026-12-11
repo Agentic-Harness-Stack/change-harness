@@ -23,6 +23,15 @@ never becomes success.
 The package has no merge, approval, queue, or repository-settings method. The
 private key, root key, and reviewer keys never enter this process.
 
+The control-plane intake can bind a stored row to this role with
+`control_plane.publication_requests.PublisherWire` and
+`PublicationCoordinator` (in the separate `change-harness-control-plane`
+package). The adapter builds `PublicationRequest`/`PublicationTarget` from the
+row and `PublicationArtifacts`, then calls `Publisher.publish`. The control
+plane does not gain a merge path, and a published row is never merge authority.
+The adapter imports `publisher` lazily, so the control-plane package does not
+depend on this distribution at install time.
+
 ```sh
 PYTHONPATH=src:services/publisher/src \
   python3 -m unittest tests.unit.services.test_service_publisher -v

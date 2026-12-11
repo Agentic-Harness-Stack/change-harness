@@ -33,7 +33,13 @@ a compatibility shim for the historical service path.
   it can delegate to a service or keep the pure dispatch behavior. The service
   API is documented in [`api/openapi.yaml`](api/openapi.yaml).
 - `control_plane.publication_requests` - tenant-scoped publication intake rows
-  (identifiers and digests only) and an idempotent in-memory store.
+  (identifiers and digests only), an idempotent in-memory store, and the
+  injected publisher/merger wire. `PublicationCoordinator` and
+  `PublisherWire` bind a row to the separate `change-harness-publisher`;
+  `MergeCoordinator` and `MergerWire` bind one to the separate
+  `change-harness-merger`. The roles stay separate: publication success is
+  never merge authority, and the control-plane API has no merge route. The
+  adapters import the role packages lazily, so they are optional at runtime.
 - `control_plane.remote_ui`, `control_plane.auth`, `control_plane.tenancy`,
   `control_plane.audit`, `control_plane.webhooks`, and
   `control_plane.persistence` are the package boundaries for the Remote UI,
@@ -165,6 +171,46 @@ A missing credential, token failure, or publish failure returns
 no success claim. The service has no merge, approval, queue, or repository
 settings method. `create_app(settings, service=service)` installs it; without
 `service` the routes keep the pure dispatch behavior.
+
+## Publication/merge wire
+
+The target publisher contract does not publish from an injected control-plane
+`Decision`; it verifies gate-signed artifacts. The separate role packages can
+be reached through `control_plane.publication_requests` without giving the
+control plane merge authority:
+
+```python
+from control_plane.publication_requests import (
+    MergeCoordinator, MergerWire, PublicationArtifacts,
+    PublicationCoordinator, PublisherWire,
+)
+from merger import Merger
+from publisher import Publisher
+
+publisher_role = Publisher(host_publisher, audit=audit, verify=gate_verifier)
+publication = PublicationCoordinator(
+    intake_store, PublisherWire(publisher_role)
+)
+run = publication.publish(
+    tenant_id,
+    delivery_id,
+    PublicationArtifacts(bundle, permit, evidence, now=now),
+)
+
+merger_role = Merger(host_merger, permit_verifier)
+merge = MergeCoordinator(intake_store, MergerWire(merger_role))
+merge_run = merge.merge(tenant_id, delivery_id, consumed_permit, now=now)
+```
+
+`PublicationCoordinator` marks a row `published` only for a verified `success`
+whose result still matches the row and evidence bundle. It never merges.
+`MergeCoordinator` requires the permit digest to match the row, then delegates
+to the merger's consumed-permit verifier; the row state and any earlier
+publication success are not merge authority. The two roles should run in
+separate worker processes, and the control-plane API process should not hold
+merger credentials. This slice has no HTTP trigger and the current intake store
+is in-memory; see
+[control-plane publication wire](../../docs/operations/control-plane-publication-wire.md).
 
 ## Build the image
 
