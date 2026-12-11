@@ -1,6 +1,8 @@
 # C0, Embedded Root, and Trusted Gate
 
 > **Canonical definition:** [c0-definition.md](c0-definition.md) is normative.
+> The current effective C0 map is available with
+> `PYTHONPATH=src python3 tests/contract/authority/c0_effective_map.py --check`.
 > This page is the implementation/current-state map. If this page and the
 > canonical definition disagree, the canonical definition wins.
 

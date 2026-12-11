@@ -22,7 +22,9 @@ The current policy files and the monolithic `root/gates.lock` are the
 conservative implementation: the self-policy still classifies exactly three
 paths as C0, while pin coupling makes many R2 gate/policy/build files effective
 C0. Do not infer the canonical C0-C range from the current `c0` list or from a
-pin. The migration is tracked in the canonical page.
+pin. The migration is tracked in the canonical page. Use
+`PYTHONPATH=src python3 tests/contract/authority/c0_effective_map.py --check` to see the current
+effective C0/hidden-C0/pin-gap map; it is read-only.
 
 | File | What it is |
 |---|---|
