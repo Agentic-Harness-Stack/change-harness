@@ -167,6 +167,12 @@ def main() -> int:
     parser.add_argument("--ttl-seconds", type=int, default=600)
     parser.add_argument("--trust-policy", type=Path, default=Path("root/trust-policy.json"))
     parser.add_argument("--merge-group-ref")
+    parser.add_argument("--candidate-tree-sha")
+    parser.add_argument(
+        "--require-candidate-tree",
+        action="store_true",
+        help="refuse a legacy v0.1 permit and require a v0.2 candidate/landing tree",
+    )
     parser.add_argument("--app-id", type=int)
     parser.add_argument("--installation-id", type=int)
     parser.add_argument("--check-run-id", type=int, default=0)
@@ -216,6 +222,8 @@ def main() -> int:
             max_ttl_seconds=max_permit_ttl(args.trust_policy),
             merge_group_ref=args.merge_group_ref,
             audit_required=risk != "R0",
+            candidate_tree_sha=args.candidate_tree_sha,
+            require_candidate_tree=args.require_candidate_tree,
             **kwargs,
         )
     except ValueError as exc:

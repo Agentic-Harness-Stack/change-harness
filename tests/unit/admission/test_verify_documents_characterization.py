@@ -189,7 +189,23 @@ class VerifyDocumentsCharacterizationTests(unittest.TestCase):
         self.permit["schema"] = "other"
         self.assertEqual(
             verify(self.bundle, self.permit),
-            ["permit schema is not merge-permit/v0.1"],
+            ["permit schema is not merge-permit/v0.1 or v0.2"],
+        )
+
+    def test_v02_candidate_tree_is_accepted_and_mismatch_is_reported(self) -> None:
+        self.permit["schema"] = "change-harness/merge-permit/v0.2"
+        self.permit["candidate_tree_sha"] = self.permit["result_tree_sha"]
+        self.assertEqual(verify(self.bundle, self.permit), [])
+        self.permit["candidate_tree_sha"] = "d" * 40
+        self.assertEqual(
+            verify(self.bundle, self.permit),
+            ["permit result_tree_sha does not match candidate_tree_sha"],
+        )
+
+    def test_v02_without_candidate_tree_is_reported(self) -> None:
+        self.permit["schema"] = "change-harness/merge-permit/v0.2"
+        self.assertIn(
+            "permit v0.2 has no candidate_tree_sha", verify(self.bundle, self.permit)
         )
 
     def test_verdict_and_gate_verdict_must_both_pass(self) -> None:

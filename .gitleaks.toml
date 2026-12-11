@@ -16,8 +16,13 @@ paths = [
   '''tests/test_trust_policy\.py''',
   '''tests/unit/policy/test_trust_policy\.py''',
   '''tests/test_trust_policy_pin\.py''',
+  '''tests/contract/pins/test_trust_policy_pin\.py''',
   '''tests/test_reviewer_onboarding\.py''',
   '''tests/unit/review/test_reviewer_onboarding\.py''',
+  '''tests/integration/root/test_root_keygen_is_usable\.py''',
+  '''tests/integration/root/test_root_registry\.py''',
+  '''tests/integration/service/test_publisher\.py''',
   '''tests/test_check_admission_inputs\.py''',
+  '''tests/integration/cli/test_check_admission_inputs\.py''',
   '''tests/.*__pycache__/.*''',
 ]

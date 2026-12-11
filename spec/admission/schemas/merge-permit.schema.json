@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://changeharness.dev/spec/v0.1/merge-permit.schema.json",
-  "title": "Merge Permit v0.1",
+  "title": "Merge Permit v0.1/v0.2",
   "type": "object",
   "additionalProperties": false,
   "required": ["schema", "permit_id", "phase", "nonce", "repo", "change_id", "contract_digest", "base_sha", "head_sha", "head_tree_sha", "result_tree_sha", "merge_group_ref", "policy_digest", "gate_digest", "evidence_bundle_digest", "authority_set_hash", "risk_class", "epoch", "revocation_digest", "ledger_seq", "issued_at", "expires_at", "consumption_slot", "app_id", "installation_id", "check_run_id", "ci_oidc", "signatures"],
   "properties": {
-    "schema": {"const": "change-harness/merge-permit/v0.1"},
+    "schema": {"enum": ["change-harness/merge-permit/v0.1", "change-harness/merge-permit/v0.2"]},
     "permit_id": {"type": "string", "minLength": 1},
     "phase": {"enum": ["admission", "consumption"]},
     "nonce": {"type": "string", "minLength": 16},
@@ -17,6 +17,7 @@
     "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "head_tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
     "result_tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "candidate_tree_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$", "description": "The candidate/landing tree authorized by a v0.2 permit. It must equal result_tree_sha; v0.1 permits omit it and bind the PR head tree for legacy compatibility."},
     "merge_group_ref": {"type": "string", "minLength": 1},
     "policy_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "gate_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
@@ -66,6 +67,10 @@
     }
   },
   "allOf": [
+    {
+      "if": {"properties": {"schema": {"const": "change-harness/merge-permit/v0.2"}}},
+      "then": {"required": ["candidate_tree_sha"]}
+    },
     {
       "if": {"properties": {"phase": {"const": "consumption"}}},
       "then": {"required": ["result_tree_sha", "merge_group_ref", "ledger_seq"]}

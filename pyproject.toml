@@ -52,6 +52,8 @@ test = [
   # Without it the guard skips on every runner and mypy regressions like #586
   # reach main with CI green.
   "mypy>=1.0",
+  "coverage>=7.6",
+  "hypothesis>=6.100",
 ]
 # Developer tooling is intentionally not pinned here. Use the base package plus
 # the standard-library tests, or install your own linter/type checker separately.
@@ -82,6 +84,7 @@ change_harness = ["py.typed", "local_ui/assets/*"]
 "share/change-harness/policies" = [
     "policies/change-harness.policy.json",
     "policies/default.policy.json",
+    "policies/universal.policy.json",
 ]
 "share/change-harness/policies/parity" = ["policies/parity/*.json"]
 "share/change-harness/profiles" = [

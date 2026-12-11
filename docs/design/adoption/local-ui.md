@@ -138,7 +138,7 @@ ch protection status [--json]
 
 ## 9. 验收
 
-- `tests/test_ui_server.py`：HTML/JS、路由、四状态、setup、evidence、scaffold、
+- `tests/integration/ui/test_ui_server.py`：HTML/JS、路由、四状态、setup、evidence、scaffold、
   多 repo/IDOR、无 secret/绝对路径。
 - `tests/unit/admission/test_protection.py`：状态派生、快照读写、过期、无 secret。
 - `ch onboard`/docs 测试继续通过。

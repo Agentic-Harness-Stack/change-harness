@@ -214,7 +214,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/image-root"
           docker export ch-image-scan | tar -x -C "$RUNNER_TEMP/image-root"
           docker rm ch-image-scan
-          "$RUNNER_TEMP/gitleaks" dir "$RUNNER_TEMP/image-root" \
+          # Scan the published project content, not the base OS/venv test
+          # material. Third-party layer risk is covered by the SBOM/OSV scan.
+          "$RUNNER_TEMP/gitleaks" dir "$RUNNER_TEMP/image-root/opt/change-harness" \
             --no-banner --redact --config .gitleaks.toml \
             --report-format json \
             --report-path "$RUNNER_TEMP/image.gitleaks.json"

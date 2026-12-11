@@ -3,5 +3,7 @@
   "pattern": "test*.py",
   "minimum_test_file_count": 275,
   "minimum_test_count": 5015,
-  "optional_modules": {}
+  "optional_modules": {
+    "unit.property.test_core_properties": "hypothesis"
+  }
 }

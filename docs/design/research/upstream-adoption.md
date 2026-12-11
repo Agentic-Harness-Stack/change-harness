@@ -128,7 +128,7 @@
 
 - upstream 的 evidence producer（JUnit/SARIF/DSSE）应放在 main-controlled runner 或独立 attest job；
 - PR-side adapter 只能产生 raw input，不能直接决定 verdict；
-- `EvidencePort` 必须支持 raw/provenance/verified 三态，不能把 self-reported 当 trusted。
+- `EvidencePort` 必须支持 raw/claimed/verified 三态（`raw` 未签名、`claimed` 有签名但无 functionary、`verified` 通过 functionary/freshness/binding），不能把 self-reported 当 trusted。
 
 ### 2.4 Verification profile 约束
 

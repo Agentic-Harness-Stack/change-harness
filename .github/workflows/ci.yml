@@ -105,7 +105,7 @@ jobs:
           PYTHONPATH=src python3 -m unittest -q \
             tests.e2e.test_runtime \
             tests.contract.pins.test_gate_import_closure \
-            tests.test_control_plane_import_boundary \
+            tests.contract.architecture.test_control_plane_import_boundary \
             tests.contract.architecture.test_layout_contract
 
   service-authority:
@@ -164,16 +164,16 @@ jobs:
       - name: Service authority tests
         run: |
           set -euo pipefail
-          # Packaging and the core import boundary stay in the root tree; run
+          # Packaging and the core import-boundary guards now live in tiers; run
           # them here too because this job has both distributions installed.
           PYTHONPATH=src:services/control-plane/src:services/signer/src:services/publisher/src:services/merger/src \
             python3 -m unittest -q \
               tests.unit.services.test_service_signer \
               tests.unit.services.test_service_publisher \
               tests.unit.services.test_service_merger \
-              tests.test_control_plane_hosts \
+              tests.integration.hosts.test_control_plane_hosts \
               tests.package.test_control_plane_packaging \
-              tests.test_control_plane_import_boundary
+              tests.contract.architecture.test_control_plane_import_boundary
       - name: Build service distributions
         run: |
           set -euo pipefail
@@ -254,7 +254,7 @@ jobs:
       # verify-profile. It is a named job so a regression there is the check
       # that fails, not one line inside a 4000-test log.
       - name: Consumer path smoke
-        run: PYTHONPATH=src python3 -m unittest tests.test_consumer_smoke -v
+        run: PYTHONPATH=src python3 -m unittest tests.integration.adoption.test_consumer_smoke -v
   ledger-integrity:
     timeout-minutes: 20
     runs-on: ubuntu-latest

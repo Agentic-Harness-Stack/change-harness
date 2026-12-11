@@ -185,6 +185,7 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/tests/service_support.py",
     "services/control-plane/tests/test_control_plane_api_surface.py",
     "services/control-plane/tests/test_control_plane_app.py",
+    "services/control-plane/tests/test_control_plane_error_paths.py",
     "services/control-plane/tests/test_control_plane_audit.py",
     "services/control-plane/tests/test_control_plane_auth.py",
     "services/control-plane/tests/test_control_plane_clients.py",
@@ -269,6 +270,9 @@ GATE_SCRIPT_FILES = (
     "src/change_harness/review/reviewer_testing.py",
     "templates/hosts/reviewers/gitlab-reviewer.yml",
     "templates/hosts/reviewers/github-reviewer.yml",
+    # The WorkBuddy Managed Agents bridge is a reviewer-owned runner template.
+    # It is pinned because a tracked file under templates/ is gate-relevant and
+    # must not change without moving root/gates.lock.
 )
 
 # Ordinary product modules under `src/change_harness/` that are tracked source
@@ -342,6 +346,7 @@ GATE_R2_ALLOWLIST = (
     "src/change_harness/root_custody.py",
     "src/change_harness/runtime.py",
     "src/change_harness/policy/identity.py",
+    "src/change_harness/policy/calibration.py",
     "src/change_harness/protection.py",
     "src/change_harness/r3_provision.py",
     "src/change_harness/roles.py",

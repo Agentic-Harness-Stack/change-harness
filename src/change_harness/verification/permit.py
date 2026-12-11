@@ -10,12 +10,19 @@ from typing import Any
 from .verify import digest
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_TREE_RE = re.compile(r"^[0-9a-f]{40}$")
 _LEGACY_AUTHORITY_SET_HASH = digest({"seats": ["author", "reviewer", "verifier"]})
 
 
 def _sha256(value: str, name: str) -> str:
     if not isinstance(value, str) or _SHA256_RE.fullmatch(value) is None:
         raise ValueError(f"{name} must be sha256:<64 lowercase hex>")
+    return value
+
+
+def _tree_sha(value: str, name: str) -> str:
+    if not isinstance(value, str) or _TREE_RE.fullmatch(value) is None:
+        raise ValueError(f"{name} must be 40 lowercase hex characters")
     return value
 
 
@@ -138,9 +145,14 @@ def _permit_document(
     check_run_id: int,
     effective_verification_digest: str,
     effective_artifact_digest: str,
+    candidate_tree_sha: str | None,
 ) -> dict[str, Any]:
-    return {
-        "schema": "change-harness/merge-permit/v0.1",
+    permit = {
+        "schema": (
+            "change-harness/merge-permit/v0.2"
+            if candidate_tree_sha is not None
+            else "change-harness/merge-permit/v0.1"
+        ),
         "permit_id": str(uuid.uuid4()),
         "phase": "consumption",
         "nonce": uuid.uuid4().hex,
@@ -150,7 +162,11 @@ def _permit_document(
         "base_sha": subject["base_sha"],
         "head_sha": subject["head_sha"],
         "head_tree_sha": subject["tree_sha"],
-        "result_tree_sha": subject["tree_sha"],
+        "result_tree_sha": (
+            candidate_tree_sha
+            if candidate_tree_sha is not None
+            else subject["tree_sha"]
+        ),
         "merge_group_ref": merge_group_ref or f"refs/heads/gh-readonly-queue/main/pr-{change_id}",
         "policy_digest": policy["bundle_digest"],
         "gate_digest": effective_gate_digest,
@@ -173,7 +189,9 @@ def _permit_document(
         "test_set_digest": bundle.get("test_set_digest", ""),
         "signatures": [],
     }
-
+    if candidate_tree_sha is not None:
+        permit["candidate_tree_sha"] = candidate_tree_sha
+    return permit
 
 
 def _bundle_sections(bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]:
@@ -306,7 +324,16 @@ def build_permit(
     ledger_seq: int | None = None,
     gate_digest: str | None = None,
     audit_required: bool = False,
+    candidate_tree_sha: str | None = None,
+    require_candidate_tree: bool = False,
 ) -> dict[str, Any]:
+    candidate = (
+        _tree_sha(candidate_tree_sha, "candidate_tree_sha")
+        if candidate_tree_sha is not None
+        else None
+    )
+    if candidate is None and require_candidate_tree:
+        raise ValueError("candidate_tree_sha is required for this permit")
     current, expires = _ttl_context(now, ttl_seconds, max_ttl_seconds)
     subject, policy, change_id, risk_class = _bundle_context(bundle)
     effective_app_id, effective_installation_id = _audit_identity(
@@ -358,6 +385,7 @@ def build_permit(
         check_run_id=check_run_id,
         effective_verification_digest=effective_verification_digest,
         effective_artifact_digest=effective_artifact_digest,
+        candidate_tree_sha=candidate,
     )
     _attach_admission(
         permit,

@@ -8,6 +8,12 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Added
 
+- `ch policy calibrate`: turn a reviewable JSON plan (`profile`,
+  `risk_overrides`, `demotions`) into a consumer
+  `policy-overlay/v0.1` file that extends `universal`. It previews
+  representative path classifications, refuses to override or demote universal
+  C0 paths, writes only with `--write`, and never reads key material or signs a
+  root document.
 - Contributor Covenant 2.1 code of conduct with a private enforcement path.
 - `GOVERNANCE.md` describing the solo-maintainer model, C0 decisions, releases,
   succession, and amendments.
