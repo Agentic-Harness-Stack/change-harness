@@ -344,7 +344,7 @@ def make_client(ui: web.RemoteUI) -> object:
 def make_store(case: unittest.TestCase) -> object:
     temp = tempfile.TemporaryDirectory()
     case.addCleanup(temp.cleanup)
-    root = Path(temp.name)
+    root = Path(temp.name).resolve()
     store = Store(
         root / "state" / "control-plane.sqlite",
         root=root,
@@ -2274,7 +2274,7 @@ class AppRegistrationTests(unittest.TestCase):
 
     def test_create_app_builds_store_from_environment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "store.sqlite3"
+            path = Path(tmp).resolve() / "store.sqlite3"
             environ = {
                 **_BOOTSTRAP_ENV,
                 "CHANGE_HARNESS_REMOTE_UI": "1",
@@ -2289,7 +2289,7 @@ class AppRegistrationTests(unittest.TestCase):
 
     def test_readyz_fails_closed_when_the_store_closes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            store = Store(Path(tmp) / "store.sqlite3")
+            store = Store(Path(tmp).resolve() / "store.sqlite3")
             with patch.dict(
                 os.environ,
                 {**_BOOTSTRAP_ENV, "CHANGE_HARNESS_REMOTE_UI": "0"},
@@ -2395,7 +2395,7 @@ class AppRegistrationTests(unittest.TestCase):
 
     def test_environment_flag_builds_the_ui(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            store_path = Path(tmp) / "store.sqlite3"
+            store_path = Path(tmp).resolve() / "store.sqlite3"
             with patch.dict(
                 os.environ,
                 {
@@ -2438,7 +2438,7 @@ class AppRegistrationTests(unittest.TestCase):
                 {
                     **_BOOTSTRAP_ENV,
                     "CHANGE_HARNESS_REMOTE_UI": "1",
-                    "CHANGE_HARNESS_STORE": tmp,
+                    "CHANGE_HARNESS_STORE": str(Path(tmp).resolve()),
                 },
                 clear=True,
             ):
@@ -2447,7 +2447,7 @@ class AppRegistrationTests(unittest.TestCase):
 
             message = str(caught.exception)
             self.assertIn("store path is invalid", message)
-            self.assertNotIn(tmp, message)
+            self.assertNotIn(str(Path(tmp).resolve()), message)
             for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
                 self.assertNotIn(secret, message)
 

@@ -140,7 +140,7 @@ class ServerCheckTests(unittest.TestCase):
 
     def test_check_validates_remote_ui_configuration(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            store = Path(tmp) / "control-plane.sqlite3"
+            store = Path(tmp).resolve() / "control-plane.sqlite3"
             environ = {
                 "CHANGE_HARNESS_PROVIDERS": "github",
                 "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
@@ -181,7 +181,7 @@ class ServerCheckTests(unittest.TestCase):
 
     def test_check_uses_the_native_default_store_without_creating_it(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            store = Path(tmp) / "state" / "control-plane.sqlite3"
+            store = Path(tmp).resolve() / "state" / "control-plane.sqlite3"
             environ = {
                 "CHANGE_HARNESS_PROVIDERS": "github",
                 "CHANGE_HARNESS_GITHUB_WEBHOOK_SECRET": SECRET,
@@ -264,7 +264,7 @@ class ServerCheckTests(unittest.TestCase):
                     "oauth-state-secret-value"
                 ),
                 "CHANGE_HARNESS_TENANT_ID": "tenant-1",
-                "CHANGE_HARNESS_STORE": tmp,
+                "CHANGE_HARNESS_STORE": str(Path(tmp).resolve()),
             }
             with mock.patch.dict(os.environ, environ, clear=True):
                 code, stdout, _stderr = invoke(["server", "--check"])
@@ -273,7 +273,7 @@ class ServerCheckTests(unittest.TestCase):
             payload = json.loads(stdout)
             self.assertFalse(payload["ok"])
             self.assertIn("store path", payload["error"])
-            self.assertNotIn(tmp, stdout)
+            self.assertNotIn(str(Path(tmp).resolve()), stdout)
 
     def test_check_fails_closed_without_a_provider(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=True):
