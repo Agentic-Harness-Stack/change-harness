@@ -96,10 +96,31 @@ const probeDir = fs.mkdtempSync(path.join(process.env.TEMP || "/tmp", "rootkeyge
 try {
   const payload = path.join(probeDir, "probe");
   const bundle = path.join(probeDir, "probe.bundle");
+  const signingConfig = path.join(probeDir, "signing-config.json");
   fs.writeFileSync(payload, "root keygen self-test\n");
+  const config = spawnSync(
+    cosign,
+    [
+      "signing-config",
+      "create",
+      "--no-default-fulcio",
+      "--no-default-oidc",
+      "--no-default-rekor",
+      "--no-default-tsa",
+      "--out",
+      signingConfig,
+    ],
+    { encoding: "utf8" },
+  );
+  if (config.status !== 0 || !fs.existsSync(signingConfig)) {
+    fail(
+      "could not create an offline cosign signing config: " +
+        (config.stderr || config.stdout || "").trim().slice(0, 400),
+    );
+  }
   const signed = spawnSync(
     cosign,
-    ["sign-blob", "--yes", "--key", privatePath, "--bundle", bundle, payload],
+    ["sign-blob", "--yes", "--signing-config", signingConfig, "--key", privatePath, "--bundle", bundle, payload],
     { env: { ...process.env, COSIGN_PASSWORD: passphrase }, encoding: "utf8" },
   );
   if (signed.status !== 0 || !fs.existsSync(bundle)) {
@@ -110,7 +131,7 @@ try {
   }
   const verified = spawnSync(
     cosign,
-    ["verify-blob", "--key", publicPath, "--bundle", bundle, payload],
+    ["verify-blob", "--insecure-ignore-tlog=true", "--key", publicPath, "--bundle", bundle, payload],
     { encoding: "utf8" },
   );
   if (verified.status !== 0) {
