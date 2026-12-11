@@ -1,0 +1,23 @@
+{
+  "name": "change-harness-ui-prototype-tests",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Playwright + axe-core browser harness for the UI v2 static prototype",
+  "type": "module",
+  "scripts": {
+    "serve": "node fixtures/static-server.mjs",
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:ui": "playwright test --ui",
+    "test:debug": "playwright test --debug",
+    "report": "playwright show-report",
+    "install:browsers": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
