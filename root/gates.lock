@@ -34,8 +34,8 @@ trust:
 pins:
 <<<<<<< HEAD
   gate_scripts_digest: sha256:f2a080feb267192de90a5a6e1d0789fac54c67cc98877e9a08b74fee6fb85331
-  gate_workflows_digest: sha256:a69405ff890e64c297af4b613ccd23f5f0b75bdf06fdfe91fd1c91861f431386
+  gate_workflows_digest: sha256:edfef8430c0d88dccbea7b1b1aa83bd02ab8af9ed80c393a310f8be984c71b04
 =======
   gate_scripts_digest: sha256:f2a080feb267192de90a5a6e1d0789fac54c67cc98877e9a08b74fee6fb85331
-  gate_workflows_digest: sha256:a69405ff890e64c297af4b613ccd23f5f0b75bdf06fdfe91fd1c91861f431386
+  gate_workflows_digest: sha256:edfef8430c0d88dccbea7b1b1aa83bd02ab8af9ed80c393a310f8be984c71b04
 >>>>>>> 30d39be... ci(v0.2): add a manual acceptance matrix workflow
