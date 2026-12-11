@@ -630,7 +630,7 @@ that returns an App private key or mints a check-run from an internal
 | T7 | Session theft/XSS | Operator impersonation | HttpOnly/Secure/SameSite cookie, CSP, short TTL, revocation | Browser/header tests; pen test |
 | T8 | Webhook forgery/replay | False event/publish | Constant-time HMAC/token, App-scoped secret + installation binding, replay/idempotency | Signature, replay, body-limit tests |
 | T9 | Malicious PR content/log injection | Secret leak, log forgery | No raw bodies, structured logs, escaping, size limits | Redaction/fuzz tests |
-| T10 | Insider service admin abuses authority | Unauthorized grant/merge | RBAC separation, no keys, audit, root-only approvals, dual control for break-glass | Access review; audit replay |
+| T10 | Insider service admin abuses authority | Unauthorized grant/merge | RBAC separation, no keys, audit, per-change root approvals, dual control for break-glass | Access review; audit replay |
 | T11 | Supply-chain compromise | Service/verification compromise | Pinned dependencies, SBOM, signed images, isolated signer | Provenance verification |
 | T12 | Data exfiltration via export/logs/object store | Confidentiality loss | Minimization, encryption, tenant-scoped URLs, audited export | Export/authorization tests |
 | T13 | DoS via webhooks/queue | Publication outage | Rate limits, body limits, quotas, timeouts, backpressure | Load test; fail-closed test |
