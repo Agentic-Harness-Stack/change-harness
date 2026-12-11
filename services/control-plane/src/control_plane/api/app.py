@@ -5,7 +5,8 @@ providers the deployment enables.  An
 optional Remote UI page layer from :mod:`control_plane.web` is registered only
 when :func:`create_app` receives a ``ui`` object or router factory, or when the
 deployment explicitly enables it with ``CHANGE_HARNESS_REMOTE_UI`` (and the
-OAuth/tenant environment).  Without either the routes are unchanged.  Handlers
+OAuth/tenant/store environment).  Without either the routes are unchanged.
+Handlers
 read the raw request bytes for signature verification and dispatch through
 :func:`control_plane.webhooks.dispatch_webhook`; they never call a host API,
 create a check/status/label, merge, or log secrets or request bodies.
@@ -28,7 +29,15 @@ from ..oauth import GitHubOAuthAdapter
 from ..persistence import Store
 from ..remote_ui import RemoteUI, WebUIConfigurationError
 from ..service import ControlPlaneService
-from ..settings import ConfigurationError, Settings
+from ..settings import (
+    ConfigurationError,
+    REMOTE_UI_AUDIT_LOG_ENV,
+    REMOTE_UI_ENV,
+    REMOTE_UI_TRUSTED_ORIGINS_ENV,
+    STORE_ENV,
+    Settings,
+    remote_ui_enabled,
+)
 from ..tenancy import TenantBinding
 from ..webhooks import dispatch_webhook
 
@@ -48,26 +57,6 @@ SERVICE_NAME = "change-harness-control-plane"
 SERVICE_VERSION = "0.1.0.dev0"
 SERVICE_API_VERSION = "v1"
 WEBHOOK_PROVIDERS = ("github", "gitlab", "gerrit")
-REMOTE_UI_ENV = (
-    "CHANGE_HARNESS_REMOTE_UI",
-    "CONTROL_PLANE_REMOTE_UI",
-)
-REMOTE_UI_AUDIT_LOG_ENV = (
-    "CHANGE_HARNESS_REMOTE_UI_AUDIT_LOG",
-    "CHANGE_HARNESS_AUDIT_LOG",
-    "CONTROL_PLANE_AUDIT_LOG",
-)
-REMOTE_UI_TRUSTED_ORIGINS_ENV = (
-    "CHANGE_HARNESS_REMOTE_UI_TRUSTED_ORIGINS",
-    "CONTROL_PLANE_REMOTE_UI_TRUSTED_ORIGINS",
-)
-STORE_ENV = (
-    "CHANGE_HARNESS_STORE",
-    "CHANGE_HARNESS_STORE_PATH",
-    "CONTROL_PLANE_STORE",
-)
-_ENABLED_VALUES = frozenset({"1", "true", "yes", "on"})
-_DISABLED_VALUES = frozenset({"", "0", "false", "no", "off"})
 _HEALTH_STATUS = {"status": "ok"}
 _ERROR_STATUS = {
     "configuration_error": 500,
@@ -86,33 +75,6 @@ def _lookup(environ: Mapping[str, str], names: tuple[str, ...]) -> str | None:
         if isinstance(value, str) and value.strip():
             return value
     return None
-
-
-def remote_ui_enabled(
-    environ: Mapping[str, str] | None = None,
-) -> bool:
-    """Return whether the deployment explicitly enabled the Remote UI.
-
-    An absent flag keeps the previous application surface.  Recognized true
-    and false values are accepted; any other value fails closed with a fixed
-    message that carries no configuration values.
-    """
-
-    env = os.environ if environ is None else environ
-    for name in REMOTE_UI_ENV:
-        value = env.get(name)
-        if value is None:
-            continue
-        normalized = value.strip().casefold()
-        if normalized in _ENABLED_VALUES:
-            return True
-        if normalized in _DISABLED_VALUES:
-            return False
-        raise ConfigurationError(
-            "the Remote UI enable flag must be one of "
-            "1/0, true/false, yes/no, or on/off"
-        )
-    return False
 
 
 def _oauth_transport(
@@ -306,15 +268,18 @@ def create_app(
     ``CONTROL_PLANE_REMOTE_UI``) to a true value; a :class:`RemoteUI` instance
     or a zero-argument router factory adds the optional ``/ui`` page layer.
 
-    ``store`` is optional.  Supplying it attaches a tenant/repository-scoped
-    read provider and the durable OAuth/session stores to the Remote UI (or
-    builds an environment-configured UI around it), so dashboard/config/
-    evidence/audit pages read only from that SQLite store and logged-out
-    sessions stay revoked across a restart.  ``publication_provider`` and the
-    individual publication readers are attached to an explicit ``RemoteUI`` or
-    passed to an environment-built one, so the publication page reads only
-    injected data and never writes to a host.  The environment-built UI uses the
-    GitHub OAuth adapter by default; a live ``transport`` (or
+    ``store`` is optional for a webhook-only application or a caller that
+    injects its own ``RemoteUI``.  Supplying it attaches a
+    tenant/repository-scoped read provider and the durable OAuth/session stores
+    to the Remote UI (or builds an environment-configured UI around it), so
+    dashboard/config/evidence/audit pages read only from that SQLite store and
+    logged-out sessions stay revoked across a restart.  ``publication_provider``
+    and the individual publication readers are attached to an explicit
+    ``RemoteUI`` or passed to an environment-built one, so the publication page
+    reads only injected data and never writes to a host.  When the Remote UI is
+    enabled from the environment and no UI or store is injected, a store path
+    is required and a missing one fails closed.  The environment-built UI uses
+    the GitHub OAuth adapter by default; a live ``transport`` (or
     ``exchange_transport``/``oauth_transport`` alias) is used without opening a
     socket until a callback arrives, and tests inject a fake transport.  An
     injected ``exchange_code`` keeps the previous network-free hook.  An
@@ -362,9 +327,19 @@ def create_app(
             "pass a RemoteUI"
         )
     config.validate()
-    if store is None and remote_ui_enabled():
+    if (
+        store is None
+        and remote_ui_enabled()
+        and (ui is None or isinstance(ui, RemoteUI))
+    ):
         store_path = _lookup(os.environ, STORE_ENV)
-        if store_path is not None:
+        if store_path is None:
+            if ui is None:
+                raise ConfigurationError(
+                    "Remote UI is enabled but no store is configured; set "
+                    "CHANGE_HARNESS_STORE to a SQLite file path"
+                )
+        else:
             try:
                 store = Store(store_path)
             except Exception:

@@ -406,8 +406,10 @@ ch server --reload               # development only
 ```
 
 `ch server --check` reads the same environment, validates the enabled providers
-and bindings, prints a JSON summary, and exits 0 or 2 without binding a socket
-or importing FastAPI/uvicorn. Use it in CI or a deployment preflight.
+and bindings, and when the Remote UI is enabled it also validates the
+OAuth/tenant settings and the store path without opening or creating the store.
+It prints a JSON summary and exits 0 or 2 without binding a socket or importing
+FastAPI/uvicorn. Use it in CI or a deployment preflight.
 
 `--host` defaults to `127.0.0.1` and `--port` defaults to `8765`. The webhook
 routes are unauthenticated at the HTTP layer and rely on provider signatures;

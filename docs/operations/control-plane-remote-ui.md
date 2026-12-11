@@ -87,9 +87,11 @@ python -m pip install change-harness "change-harness-control-plane[server]"
 ch server --host 0.0.0.0 --port 8765
 ```
 
-`ch server --check` validates the provider/binding configuration, but not the
-OAuth or store paths. A missing OAuth/tenant/store setting fails closed at
-startup with a fixed message and does not echo values or paths.
+`ch server --check` validates the provider/binding configuration and, when the
+Remote UI is enabled, the OAuth/tenant configuration and the store path. It
+does not open or create the store and does not contact GitHub. A missing or
+malformed OAuth/tenant/store setting fails closed at startup with a fixed
+message and does not echo values or paths.
 
 ## Forge and tenancy scope
 

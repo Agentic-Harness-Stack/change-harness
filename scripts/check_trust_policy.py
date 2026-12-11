@@ -168,6 +168,7 @@ GATE_SCRIPT_FILES = (
     "services/control-plane/src/control_plane/service.py",
     "services/control-plane/src/control_plane/oauth.py",
     "services/control-plane/src/control_plane/settings.py",
+    "services/control-plane/src/control_plane/readiness.py",
     "services/control-plane/src/control_plane/clients.py",
     "services/control-plane/pyproject.toml",
     "services/control-plane/README.md",

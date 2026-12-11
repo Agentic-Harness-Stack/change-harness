@@ -344,7 +344,7 @@ def make_client(ui: web.RemoteUI) -> object:
 def make_store(case: unittest.TestCase) -> object:
     temp = tempfile.TemporaryDirectory()
     case.addCleanup(temp.cleanup)
-    root = Path(temp.name)
+    root = Path(temp.name).resolve()
     store = Store(
         root / "state" / "control-plane.sqlite",
         root=root,
@@ -2274,7 +2274,7 @@ class AppRegistrationTests(unittest.TestCase):
 
     def test_create_app_builds_store_from_environment(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "store.sqlite3"
+            path = Path(tmp).resolve() / "store.sqlite3"
             environ = {
                 **_BOOTSTRAP_ENV,
                 "CHANGE_HARNESS_REMOTE_UI": "1",
@@ -2289,7 +2289,7 @@ class AppRegistrationTests(unittest.TestCase):
 
     def test_readyz_fails_closed_when_the_store_closes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            store = Store(Path(tmp) / "store.sqlite3")
+            store = Store(Path(tmp).resolve() / "store.sqlite3")
             with patch.dict(
                 os.environ,
                 {**_BOOTSTRAP_ENV, "CHANGE_HARNESS_REMOTE_UI": "0"},
@@ -2394,19 +2394,62 @@ class AppRegistrationTests(unittest.TestCase):
             )
 
     def test_environment_flag_builds_the_ui(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store_path = Path(tmp).resolve() / "store.sqlite3"
+            with patch.dict(
+                os.environ,
+                {
+                    **_BOOTSTRAP_ENV,
+                    "CHANGE_HARNESS_REMOTE_UI": "1",
+                    "CHANGE_HARNESS_STORE": str(store_path),
+                },
+                clear=False,
+            ):
+                app = app_module.create_app(make_settings())
+                client = TestClient(app, base_url="https://testserver")
+
+                self.assertIsInstance(app.state.ui, web.RemoteUI)
+                self.assertIsInstance(app.state.store, Store)
+                self.assertIn("/ui/login", set(app.openapi()["paths"]))
+                response = client.get("/ui/login", follow_redirects=False)
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(is_html(response))
+
+    def test_environment_flag_without_a_store_fails_closed(self) -> None:
         with patch.dict(
             os.environ,
             {**_BOOTSTRAP_ENV, "CHANGE_HARNESS_REMOTE_UI": "1"},
-            clear=False,
+            clear=True,
         ):
-            app = app_module.create_app(make_settings())
-            client = TestClient(app, base_url="https://testserver")
+            with self.assertRaises(ConfigurationError) as caught:
+                app_module.create_app(make_settings())
 
-            self.assertIsInstance(app.state.ui, web.RemoteUI)
-            self.assertIn("/ui/login", set(app.openapi()["paths"]))
-            response = client.get("/ui/login", follow_redirects=False)
-            self.assertEqual(response.status_code, 200)
-            self.assertTrue(is_html(response))
+        message = str(caught.exception)
+        self.assertIn("no store is configured", message)
+        for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
+            self.assertNotIn(secret, message)
+        for marker in (PRIVATE_PATH, OTHER_PATH, "file:", "/home/", "/srv/"):
+            self.assertNotIn(marker, message)
+
+    def test_environment_flag_with_an_invalid_store_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(
+                os.environ,
+                {
+                    **_BOOTSTRAP_ENV,
+                    "CHANGE_HARNESS_REMOTE_UI": "1",
+                    "CHANGE_HARNESS_STORE": str(Path(tmp).resolve()),
+                },
+                clear=True,
+            ):
+                with self.assertRaises(ConfigurationError) as caught:
+                    app_module.create_app(make_settings())
+
+            message = str(caught.exception)
+            self.assertIn("store path is invalid", message)
+            self.assertNotIn(str(Path(tmp).resolve()), message)
+            for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
+                self.assertNotIn(secret, message)
 
     def test_environment_flag_can_disable_the_ui(self) -> None:
         with patch.dict(
