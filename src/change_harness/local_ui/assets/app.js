@@ -319,7 +319,7 @@
     const select = $("repo-switcher");
     clear(select);
     if (!state.repos.length) {
-      select.append(el("option", { value: "", text: "还没有仓库" }));
+      select.append(el("option", { value: "", text: "暂无仓库" }));
       select.disabled = true;
       return;
     }
@@ -531,7 +531,7 @@
       el(
         "section",
         { class: "section" },
-        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "接下来" }), el("p", { text: "只做当前这一步，其他步骤完成后会折叠。" }))),
+        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "后续步骤" }), el("p", { text: "仅需完成当前步骤；后续步骤将根据进度展开。" }))),
         el(
           "ol",
           { class: "steps" },
@@ -674,7 +674,7 @@
         el(
           "div",
           {},
-          el("h3", { text: "Reviewer 三席" }),
+          el("h3", { text: "评审席位（Reviewer）" }),
           el("p", { text: "只读状态；公钥导入、测试和 root 签名都在终端完成。页面不接收私钥或 token。" })
         ),
         badge(reviewerStateLabel(document.overall_state), reviewerStateTone(document.overall_state))
@@ -684,8 +684,8 @@
         : null,
       !document.plan_present && !document.error
         ? notice(
-            "还没有 reviewer plan",
-            "先运行：ch reviewer setup --plan reviewer-plan.json；再按每个 seat 的交接命令导入 .pub。",
+            "尚未配置 Reviewer 计划",
+            "请先运行：ch reviewer setup --plan reviewer-plan.json；再按每个席位的交接命令导入 .pub。",
             "info"
           )
         : null,
@@ -703,10 +703,10 @@
                   el("strong", { text: row.seat || "reviewer" }),
                   badge(reviewerStateLabel(row.state), reviewerStateTone(row.state))
                 ),
-                el("p", { text: row.principal || "未注册 principal" }),
+                el("p", { text: row.principal || "负责人未注册" }),
                 el("p", {
                   class: "muted",
-                  text: row.execution ? `${row.execution} · ${row.owner || "owner?"}` : "未规划 adapter",
+                  text: row.execution ? `${row.execution} · ${row.owner || "负责人未知"}` : "未规划适配器",
                 }),
                 el("p", { class: "muted", text: row.key_present ? "公钥已导入" : "公钥未导入" }),
                 row.errors?.length ? el("p", { class: "muted", text: row.errors.join("; ") }) : null,
@@ -729,7 +729,7 @@
   }
 
   function r3Card(document) {
-    const title = "R3 就绪";
+    const title = "发布就绪检查（R3）";
     if (isErrorDocument(document)) {
       return el(
         "section",
@@ -895,7 +895,7 @@
     });
 
     append(view, [
-      pageHead("接入", "接入这个仓库", "一次只展开当前阶段；敏感操作只在终端执行。"),
+      pageHead("接入", "仓库接入", "仅展开当前阶段；敏感操作需在终端执行。"),
       setRepoHead(repo, [
         stateBadge(protection.display_state || protection.state || "in_progress"),
         badge(classificationLabel(document.classification), "skip"),
@@ -908,7 +908,7 @@
       protection.display_state === "pending_verification"
         ? notice(
             "本地配置已存在",
-            "App、root 或配置已经存在，但还没有有效的保护快照。优先运行 ch protection refresh；不要重复安装。",
+            "App、root 或配置已存在，但尚无有效的保护快照。请优先运行 ch protection refresh；请勿重复安装。",
             "warn"
           )
         : null,
@@ -929,7 +929,7 @@
       el(
         "section",
         { class: "section" },
-        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "四阶段" }), el("p", { text: "已完成的阶段折叠；当前阶段默认展开。" }))),
+        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "接入阶段" }), el("p", { text: "已完成的阶段折叠；当前阶段默认展开。" }))),
         ...phaseNodes
       ),
       reviewerCard(document.reviewers),
@@ -1022,7 +1022,7 @@
     const repo = document.repo;
     const protection = document.protection || {};
     view.append(
-      pageHead("证据", "能不能信", "先看三条摘要，再决定查看哪一块。"),
+      pageHead("证据", "证据与验证", "先查看三项摘要，再展开具体证据。"),
       setRepoHead(repo, [stateBadge(protection.display_state || protection.state || "in_progress")]),
       el(
         "section",
@@ -1128,7 +1128,7 @@
                       formatTime(event.at),
                     ])
                 )
-              : el("p", { text: "还没有账本事件。" })
+              : el("p", { text: "暂无账本事件。" })
           ),
         ]
       );
@@ -1209,7 +1209,7 @@
         : el(
             "div",
             { class: "empty" },
-            el("h2", { text: "还没有仓库" }),
+            el("h2", { text: "暂无仓库" }),
             el("p", { text: "添加一个本地检出开始。只写本地工作区注册表，不创建 App、密钥或 root。" }),
             el("button", { class: "btn btn-primary", type: "button", text: "添加仓库", onclick: openAddRepo })
           )
