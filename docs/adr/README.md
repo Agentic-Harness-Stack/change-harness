@@ -29,7 +29,7 @@ license-gated overlay in the same build system.
 | ADR | Title | Status | Implementation | Notes |
 | --- | --- | --- | --- | --- |
 | [0001](0001-layout.md) | Target layout and C0 migration | Accepted | partial | Long-term target sketch; current experimental domain layout ratified 2026-12-11; no further moves without a new ADR. |
-| [0002](0002-agent-native-authority.md) | Agent-native authority for R0-R3 | Accepted | partial | Accepted as target; current containment is R0-only (ADR 0040). |
+| [0002](0002-agent-native-authority.md) | Agent-native authority for R0-R3 | Accepted | partial | Accepted as target; current containment is R0-only (ADR 0040). C0-scoped is not a routed risk class and the standing-grant delegation path is not live; do not enable `c0_delegation` before signature/quorum verification and the test boundary. |
 | [0003](0003-reuse-proven-primitives.md) | Reuse proven primitives and standards | Accepted | partial | Primitives adopted in part; not all proposed standards are in use. |
 | [0004](0004-c0-minimization.md) | C0 minimization to gate, root, and security boundaries | Accepted | partial | Minimization principle and default-C0 backstop remain current; the §Decision C0 list is historical, superseded by ADR 0036 and clarified by ADR 0040. ADR 0044 is target-only merge authority. |
 | [0005](0005-human-minimal-operating-policy.md) | Human-minimal operating policy | Accepted | partial | Accepted target policy; current containment R0-only; amended by ADR 0040. ADR 0009 (Proposed) proposes author/fixer-agnostic admission and reviewer-only independence; base contract partially implemented, root/C0 acceptance pending. |

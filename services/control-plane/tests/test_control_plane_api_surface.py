@@ -102,7 +102,9 @@ class OpenAPITests(unittest.TestCase):
             "/webhooks/{provider}",
             "/ui/config",
             "/ui/evidence",
+            "/ui/publication",
             "/ui/audit",
+            "/ui/api/publication",
         ):
             with self.subTest(path=path):
                 self.assertIn(path, paths)

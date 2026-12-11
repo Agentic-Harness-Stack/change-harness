@@ -9,10 +9,21 @@ mint permits, or merge.
 
 ## What it provides
 
-`GET /ui` serves dashboard, configuration, evidence, and audit pages from the
-SQLite store. Login uses GitHub OAuth; a single tenant binding limits which
-repository the session may read. Webhook routes remain HMAC/token verified and
-independent of the UI.
+`GET /ui` serves dashboard, configuration, evidence, publication, and audit
+pages. Configuration/evidence/audit read from the SQLite store when one is
+attached; the publication page reads only from an explicitly injected,
+read-only publication/publisher provider (or publication keys returned by the
+existing data provider). Login uses GitHub OAuth; a single tenant binding
+limits which repository the session may read. Webhook routes remain HMAC/token
+verified and independent of the UI.
+
+`GET /ui/publication` renders publication request state, the publisher/check
+outcome, evidence/permit digests, and recent decision summaries.
+`GET /ui/api/publication` returns the same allowlisted data as JSON for a local
+dashboard or test harness. Neither route writes to a host, signs, mints a
+permit, authorizes a merge, or exposes a token, key, raw webhook body, OAuth/
+session secret, database path, or object URI. The JSON response fixes
+`authorizes_merge: false` and `merge: "not_performed"`.
 
 The UI is registered only when `CHANGE_HARNESS_REMOTE_UI` is true. Without it
 the process exposes only `/healthz` and the enabled webhook routes.
@@ -89,6 +100,27 @@ authorization, cross-tenant admin view, or per-forge login adapter. Adding a
 second forge means adding its OAuth/login adapter and tenant tests before
 claiming UI support.
 
+## Publication provider boundary
+
+The SQLite store does not persist publication requests or publisher outcomes
+yet. Operators that want the publication page populated inject a read-only
+provider through `RemoteUI(publication_provider=...)`,
+`build_remote_ui(..., publication_provider=...)`, or
+`create_app(..., publication_provider=...)`. A provider may be a plain callable
+returning a combined view, or an object with `publication()`,
+`publisher_outcome()`, and/or `decisions()` methods. Individual
+`publication_reader`, `publisher_reader`, and `decision_reader` callables are
+also accepted. All readers receive the verified session and may be sync or
+async.
+
+The provider is a read model only. It must not perform a host write, call a
+publisher/merger, sign, mint a permit, or return secrets. The UI copies only an
+allowlist of request identities, SHA/digest values, status text, and bounded
+reason strings; digest-shaped fields are format-checked, and path-like or
+token-like text is redacted. A provider value that claims another tenant or
+repository fails closed with the fixed `internal_error` page. There is no
+default live provider and no environment variable that silently creates one.
+
 ## Single-instance boundary
 
 The SQLite store is a single-writer read model. OAuth state and sessions are
@@ -107,11 +139,14 @@ supported; logout revocation does not propagate across replicas.
 5. Login redirects to GitHub, returns to `/ui/callback`, and sets
    `__Host-ch_session`.
 6. `/ui` shows only the bound tenant/repository.
-7. `POST /ui/logout` with the session CSRF token clears the session.
-8. Restart the process; the old session is still valid until logout/expiry,
+7. `/ui/publication` shows empty states when no provider is injected, or the
+   request/outcome/decision data from the injected provider. `/ui/api/publication`
+   returns the same data as JSON with `authorizes_merge: false`.
+8. `POST /ui/logout` with the session CSRF token clears the session.
+9. Restart the process; the old session is still valid until logout/expiry,
    and a logged-out session stays revoked.
-9. The audit file, when configured, receives login/logout events without
-   secret values or filesystem paths.
+10. The audit file, when configured, receives login/logout events without
+    secret values or filesystem paths.
 
 ## Troubleshooting
 

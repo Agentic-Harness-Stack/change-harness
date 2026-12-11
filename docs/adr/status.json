@@ -40,7 +40,7 @@
       "title": "Agent-native authority for R0-R3",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Accepted as target; current containment is R0-only (ADR 0040).",
+      "note": "Accepted as target; current containment is R0-only (ADR 0040). C0-scoped is not a routed risk class and the standing-grant delegation path is not live; do not enable c0_delegation until signature/quorum verification and the test boundary exist.",
       "scope": "target",
       "amended_by": [
         "0040"

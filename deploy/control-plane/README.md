@@ -112,6 +112,32 @@ for the OAuth App, store ownership, verification, and single-instance
 boundary. Backup, upgrade, and rollback are in
 [control-plane-upgrade.md](../../docs/operations/control-plane-upgrade.md).
 
+## Upgrade and rollback drill
+
+[`drill/control_plane_upgrade_drill.py`](drill/control_plane_upgrade_drill.py)
+is a bounded local drill for the procedure in the
+[upgrade runbook](../../docs/operations/control-plane-upgrade.md). It creates a
+scratch SQLite v1 store, takes a live backup through the SQLite backup API,
+migrates it to v2, starts the image, probes health and the unauthenticated
+Remote UI surface without OAuth, fails closed on a newer schema, and restores
+the backup.
+
+```bash
+python3 deploy/control-plane/drill/control_plane_upgrade_drill.py \
+  --runtime image --image change-harness-control-plane:local
+```
+
+The drill uses an image that already exists in the local Docker daemon; it
+never pulls, builds, tags, pushes, or publishes one. It runs a scratch container
+with the same image tag and boundary the compose file declares (read-only root,
+UID 10001, dropped capabilities, `no-new-privileges`, bind-mounted data/audit),
+without starting the compose project or publishing a host port. It never opens
+a production store and uses only fake OAuth values. Without Docker, use
+`--runtime local` (with the `server` extra) for the reduced no-container run. If
+Docker or the image is unavailable it exits 2 with a skip report rather than
+reporting a pass. The runbook lists exact preconditions and known limitations,
+including the fake v1 runtime and the unexercised real OAuth login.
+
 ## Helm chart
 
 [`helm/change-harness`](helm/change-harness/Chart.yaml) is the one chart for

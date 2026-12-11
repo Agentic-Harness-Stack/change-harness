@@ -24,6 +24,12 @@ foundation, not the versioned ``/v1`` service contract:
 * ``GET /ui/``, ``GET /ui/config``, and ``GET /ui/evidence`` require a valid
   HMAC session for the bound tenant; a tenant mismatch is ``403``.  They render
   read-only HTML from the tenant binding plus the injected data provider.
+* ``GET /ui/publication`` and ``GET /ui/api/publication`` require the same
+  session and render only injected publication data: request state, one
+  publisher/check outcome, format-checked evidence/permit digests, and recent
+  decision summaries.  The JSON view fixes ``authorizes_merge: false``.  No
+  publication provider is created implicitly, and neither route writes to a
+  host or grants authority.
 * ``POST /ui/logout`` requires a session-derived CSRF token (header, JSON body,
   or HTML form field) and clears the session cookie.
 * ``GET /ui/assets/app.css`` serves the one inline stylesheet.
@@ -41,13 +47,21 @@ import base64
 import hashlib
 import hmac
 import inspect
+import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from . import assets as web_assets
+from .publication import (
+    UIDecision,
+    UIPublicationRequest,
+    UIPublicationView,
+    UIPublisherOutcome,
+    build_publication_view,
+)
 from ..audit import AuditError
 from ..auth import (
     Callback,
@@ -139,6 +153,27 @@ _CLEAR_SITE_DATA = '"cache", "cookies", "storage"'
 _GENERIC_ERROR = "the request could not be completed"
 _UNKNOWN = "unknown"
 _PATH_RE = re.compile(r"[A-Za-z]:[\\/]")
+_FILE_URI_RE = re.compile(r"(?i)\bfile:(?://)?\S*")
+_EMBEDDED_PATH_RE = re.compile(r"(?<!\S)(?:[A-Za-z]:[\\/]|/(?!/))\S+")
+_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
+_TOKEN_VALUE_RE = re.compile(
+    r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+    r"|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})"
+)
+_PUBLICATION_METHOD_GROUPS = (
+    (
+        ("publication", "publication_request", "publication_status"),
+        "publication",
+    ),
+    (
+        ("publisher", "publisher_outcome", "check_outcome"),
+        "publisher",
+    ),
+    (
+        ("decisions", "recent_decisions", "decision_history"),
+        "decisions",
+    ),
+)
 _MAX_EVIDENCE = 50
 _MAX_AUDIT = 50
 _MAX_CONFIG_ROWS = 100
@@ -232,6 +267,7 @@ class UIView:
     snapshot: UISnapshot
     config: tuple[tuple[str, str], ...]
     evidence: tuple[UIEvidence, ...]
+    publication: UIPublicationView = field(default_factory=UIPublicationView)
 
 
 def _secret_bytes(value: object, label: str) -> bytes:
@@ -400,6 +436,8 @@ def _safe_text(value: object, *, max_length: int = 200) -> str:
         for character in text
     )
     text = " ".join(text.split())
+    text = _FILE_URI_RE.sub("[redacted]", text)
+    text = _EMBEDDED_PATH_RE.sub("[redacted]", text)
     if len(text) > max_length:
         text = text[: max_length - 1].rstrip() + "\u2026"
     if _looks_like_path(text):
@@ -605,6 +643,46 @@ def _audit_events(
     return tuple(items)
 
 
+def _combine_sources(primary: object, fallback: object) -> object:
+    """Merge two provider values without letting the fallback win."""
+
+    if isinstance(primary, Mapping):
+        if isinstance(fallback, Mapping):
+            merged = dict(fallback)
+            merged.update(primary)
+            return merged
+        return primary
+    return fallback if primary is None else primary
+
+
+def _publication_readers(provider: object) -> dict[str, object]:
+    """Resolve the read-only methods of an injected publication provider.
+
+    A plain callable returns one combined publication view.  An object may
+    provide any of ``publication``/``publication_request``,
+    ``publisher``/``publisher_outcome``, or ``decisions``/
+    ``recent_decisions``; every method receives the verified session.
+    """
+
+    if provider is None:
+        return {}
+    if callable(provider):
+        return {"publication": provider}
+    readers: dict[str, object] = {}
+    for names, label in _PUBLICATION_METHOD_GROUPS:
+        for name in names:
+            method = getattr(provider, name, None)
+            if callable(method):
+                readers[label] = method
+                break
+    if not readers:
+        raise WebUIConfigurationError(
+            "publication_provider must be callable or provide "
+            "publication(), publisher_outcome(), or decisions()"
+        )
+    return readers
+
+
 def _build_snapshot(
     raw: object,
     binding: TenantBinding,
@@ -690,6 +768,10 @@ class RemoteUI:
         config_reader: Callable[[Session], object] | None = None,
         evidence_reader: Callable[[Session], object] | None = None,
         audit_reader: Callable[[Session], object] | None = None,
+        publication_reader: Callable[[Session], object] | None = None,
+        publisher_reader: Callable[[Session], object] | None = None,
+        decision_reader: Callable[[Session], object] | None = None,
+        publication_provider: object = None,
         store: Any = None,
         store_provider: Any = None,
         post_login_path: str = POST_LOGIN_PATH,
@@ -748,11 +830,21 @@ class RemoteUI:
                 raise WebUIConfigurationError(
                     "data_provider must be callable or provide snapshot()"
                 )
+        provider_readers = _publication_readers(publication_provider)
+        if publication_reader is None:
+            publication_reader = provider_readers.get("publication")  # type: ignore[assignment]
+        if publisher_reader is None:
+            publisher_reader = provider_readers.get("publisher")  # type: ignore[assignment]
+        if decision_reader is None:
+            decision_reader = provider_readers.get("decisions")  # type: ignore[assignment]
         for label, value in (
             ("exchange_code", exchange_code),
             ("config_reader", config_reader),
             ("evidence_reader", evidence_reader),
             ("audit_reader", audit_reader),
+            ("publication_reader", publication_reader),
+            ("publisher_reader", publisher_reader),
+            ("decision_reader", decision_reader),
         ):
             if value is not None and not callable(value):
                 raise WebUIConfigurationError(f"{label} must be callable")
@@ -782,6 +874,9 @@ class RemoteUI:
         self.config_reader = config_reader
         self.evidence_reader = evidence_reader
         self.audit_reader = audit_reader
+        self.publication_reader = publication_reader
+        self.publisher_reader = publisher_reader
+        self.decision_reader = decision_reader
         self.store = store
         self.store_provider = store_provider
         self.post_login_path = post_login_path
@@ -1208,6 +1303,8 @@ class RemoteUI:
         for secret in self._redactions:
             if secret in text:
                 text = text.replace(secret, "[redacted]")
+        if _PRIVATE_KEY_RE.search(text) or _TOKEN_VALUE_RE.search(text):
+            return "[redacted]"
         return text
 
     async def _provider_value(self, session: Session) -> object:
@@ -1234,6 +1331,41 @@ class RemoteUI:
         raw = await self._provider_value(session)
         return _build_snapshot(raw, self.tenant, self._text)
 
+    async def _publication_view(
+        self, session: Session, raw: object = None
+    ) -> UIPublicationView:
+        if raw is None:
+            raw = await self._provider_value(session)
+        publication_source = raw
+        if self.publication_reader is not None:
+            publication_source = await _resolve(
+                self.publication_reader(session)
+            )
+        if self.publisher_reader is not None:
+            publisher_source = await _resolve(
+                self.publisher_reader(session)
+            )
+        else:
+            publisher_source = _combine_sources(publication_source, raw)
+        if self.decision_reader is not None:
+            decision_source = await _resolve(self.decision_reader(session))
+        else:
+            decision_source = _combine_sources(publication_source, raw)
+        return build_publication_view(
+            publication_source,
+            publisher_source,
+            decision_source,
+            tenant_id=self.tenant.tenant_id,
+            repo=self.tenant.target,
+            text=self._text,
+        )
+
+    async def publication_view(self, session: Session) -> UIPublicationView:
+        """Return sanitized publication, publisher, and decision data."""
+
+        self.authorize_session(session)
+        return await self._publication_view(session)
+
     async def page_view(self, session: Session) -> UIView:
         """Return sanitized dashboard/config/evidence data in one pass."""
 
@@ -1256,7 +1388,13 @@ class RemoteUI:
             evidence = snapshot.evidence
         else:
             evidence = ()
-        return UIView(snapshot=snapshot, config=config, evidence=evidence)
+        publication = await self._publication_view(session, raw)
+        return UIView(
+            snapshot=snapshot,
+            config=config,
+            evidence=evidence,
+            publication=publication,
+        )
 
     async def read_config(self, session: Session) -> object:
         self.authorize_session(session)
@@ -1282,6 +1420,11 @@ class RemoteUI:
             for item in snapshot.evidence
         ]
 
+    async def read_publication(self, session: Session) -> dict[str, object]:
+        """Return the sanitized publication view as JSON-ready data."""
+
+        return (await self.publication_view(session)).to_dict()
+
     async def audit_view(self, session: Session) -> tuple[UIAuditEvent, ...]:
         """Return sanitized tenant-scoped audit events."""
 
@@ -1297,6 +1440,40 @@ class RemoteUI:
         if self.audit_reader is None:
             return []
         return await _resolve(self.audit_reader(session))
+
+    def attach_publication_provider(self, provider: object) -> None:
+        """Bind an injected read-only publication/publisher provider."""
+
+        readers = _publication_readers(provider)
+        if "publication" in readers:
+            self.publication_reader = readers["publication"]  # type: ignore[assignment]
+        if "publisher" in readers:
+            self.publisher_reader = readers["publisher"]  # type: ignore[assignment]
+        if "decisions" in readers:
+            self.decision_reader = readers["decisions"]  # type: ignore[assignment]
+
+    def attach_publication_readers(
+        self,
+        *,
+        publication_reader: Callable[[Session], object] | None = None,
+        publisher_reader: Callable[[Session], object] | None = None,
+        decision_reader: Callable[[Session], object] | None = None,
+    ) -> None:
+        """Bind individual read-only publication readers."""
+
+        for label, value in (
+            ("publication_reader", publication_reader),
+            ("publisher_reader", publisher_reader),
+            ("decision_reader", decision_reader),
+        ):
+            if value is not None and not callable(value):
+                raise WebUIConfigurationError(f"{label} must be callable")
+        if publication_reader is not None:
+            self.publication_reader = publication_reader
+        if publisher_reader is not None:
+            self.publisher_reader = publisher_reader
+        if decision_reader is not None:
+            self.decision_reader = decision_reader
 
     def attach_store(self, store: Any) -> None:
         """Bind a store for page reads, OAuth state, and session revocation."""
@@ -1589,6 +1766,9 @@ class RemoteUI:
                         ("Verification", snapshot.verification_status),
                     )
                 )
+                + "<h2>Publication</h2>"
+                + _publication_summary_html(view.publication)
+                + '<p><a href="/ui/publication">View publication details</a></p>'
                 + "<h2>Evidence</h2>"
                 + _evidence_html(
                     view.evidence,
@@ -1725,6 +1905,10 @@ class RemoteUI:
                         ("Verification", snapshot.verification_status),
                     )
                 )
+                + "<h2>Publication</h2>"
+                + _publication_summary_html(view.publication)
+                + _digest_html(view.publication)
+                + '<p><a href="/ui/publication">View publication details</a></p>'
                 + "<h2>Evidence</h2>"
                 + _evidence_html(
                     view.evidence,
@@ -1798,6 +1982,98 @@ class RemoteUI:
                 csrf_token=csrf,
                 active="audit",
             )
+
+        @router.get("/ui/publication")
+        async def ui_publication(request: Request) -> Any:
+            try:
+                session, token = _session_for(ui, request)
+                view = await ui.page_view(session)
+                csrf = ui.csrf_token(token)
+            except SessionMismatchError:
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
+                )
+            except SessionError:
+                return _html_error(
+                    401,
+                    "Sign in required",
+                    "A valid session is required to view this page.",
+                    code="unauthenticated",
+                )
+            except StoreMismatchError:
+                return _html_error(
+                    403,
+                    "Not authorized",
+                    "This session is not authorized for the deployment.",
+                    code="tenant_denied",
+                )
+            except StoreError:
+                return _html_error(
+                    503,
+                    "Unavailable",
+                    "The control-plane store is unavailable.",
+                    code="store_unavailable",
+                )
+            except Exception:
+                return _html_error(
+                    500,
+                    "Unavailable",
+                    "The request could not be completed.",
+                    code="internal_error",
+                )
+            snapshot = view.snapshot
+            publication = view.publication
+            body = (
+                web_assets.facts(
+                    (
+                        ("Tenant", snapshot.tenant_id),
+                        ("Repository", snapshot.repo),
+                        ("Operator", session.operator_id),
+                    )
+                )
+                + web_assets.publication_note()
+                + "<h2>Publication requests</h2>"
+                + _publication_requests_html(publication.requests)
+                + "<h2>Publisher outcome</h2>"
+                + _publisher_outcome_html(publication.outcome)
+                + "<h2>Evidence and permit</h2>"
+                + _digest_html(publication)
+                + "<h2>Recent decisions</h2>"
+                + _decisions_html(publication.decisions)
+                + _audit_link()
+            )
+            return _html_page(
+                title="Publication",
+                body=body,
+                nav=True,
+                csrf_token=csrf,
+                active="publication",
+            )
+
+        async def _publication_api(request: Request) -> Any:
+            try:
+                session, _ = _session_for(ui, request)
+                view = await ui.page_view(session)
+                audit = await ui.audit_view(session)
+            except (SessionMismatchError, StoreMismatchError):
+                return _json_error(403, "tenant_denied")
+            except SessionError:
+                return _json_error(401, "unauthenticated")
+            except StoreError:
+                return _json_error(503, "store_unavailable")
+            except Exception:
+                return _json_error(500, "internal_error")
+            return _json_response(
+                _publication_payload(view.publication, audit, ui.tenant)
+            )
+
+        @router.get("/ui/api/publication")
+        @router.get("/ui/api/publications", include_in_schema=False)
+        async def ui_api_publication(request: Request) -> Any:
+            return await _publication_api(request)
 
         @router.post("/ui/logout")
         async def ui_logout(request: Request) -> Any:
@@ -1992,6 +2268,180 @@ def _evidence_html(
     )
 
 
+def _publication_requests_html(
+    requests: Sequence[UIPublicationRequest],
+) -> str:
+    if not requests:
+        return '<p class="empty">No publication requests are recorded yet.</p>'
+    blocks: list[str] = []
+    for item in requests:
+        rows = [
+            (label, value)
+            for label, value in (
+                ("Delivery", item.delivery_id),
+                ("Provider", item.provider),
+                ("Repository", item.repo),
+                ("Change", item.change_id),
+                ("Base SHA", item.base_sha),
+                ("Head SHA", item.head_sha),
+                ("Tree SHA", item.tree_sha),
+                ("Policy digest", item.policy_digest),
+                ("Evidence digest", item.evidence_digest),
+                ("Permit digest", item.permit_digest),
+                ("Recorded", item.created_at),
+            )
+            if value
+        ]
+        blocks.append(
+            '<div class="panel">'
+            + web_assets.badges((("State", item.state),))
+            + web_assets.config_table(rows)
+            + "</div>"
+        )
+    return "".join(blocks)
+
+
+def _publisher_outcome_html(outcome: UIPublisherOutcome | None) -> str:
+    if outcome is None:
+        return '<p class="empty">No publisher outcome is recorded yet.</p>'
+    rows = [
+        (label, value)
+        for label, value in (
+            ("Check", outcome.check_name),
+            ("Evidence digest", outcome.evidence_digest),
+            ("Permit digest", outcome.permit_digest),
+        )
+        if value
+    ]
+    return (
+        '<div class="panel">'
+        + web_assets.badges(
+            (
+                ("Published", "yes" if outcome.published else "no"),
+                ("Status", outcome.status),
+            )
+        )
+        + web_assets.config_table(rows)
+        + "<h3>Reasons</h3>"
+        + web_assets.reasons_list(
+            outcome.reasons,
+            empty_text="No publisher reasons are recorded.",
+        )
+        + "</div>"
+    )
+
+
+def _digest_html(view: UIPublicationView) -> str:
+    rows = [
+        (label, value)
+        for label, value in (
+            ("Evidence digest", view.evidence_digest),
+            ("Permit digest", view.permit_digest),
+        )
+        if value
+    ]
+    if not rows:
+        return '<p class="empty">No evidence or permit digest is recorded yet.</p>'
+    return web_assets.config_table(rows)
+
+
+def _decisions_html(decisions: Sequence[UIDecision]) -> str:
+    if not decisions:
+        return '<p class="empty">No recent decisions are recorded yet.</p>'
+    blocks: list[str] = []
+    for item in decisions:
+        rows = [
+            (label, value)
+            for label, value in (
+                ("Sequence", item.seq),
+                ("Time", item.timestamp),
+                ("Actor", item.actor),
+                ("Action", item.action),
+                ("Risk", item.risk),
+                ("Check", item.check_name),
+                ("Target", item.target),
+                ("Evidence digest", item.evidence_digest),
+                ("Permit digest", item.permit_digest),
+            )
+            if value
+        ]
+        content = web_assets.badges((("Verdict", item.verdict or _UNKNOWN),))
+        if rows:
+            content += web_assets.config_table(rows)
+        if item.reasons:
+            content += "<h3>Reasons</h3>" + web_assets.reasons_list(
+                item.reasons
+            )
+        blocks.append(f'<div class="panel">{content}</div>')
+    return "".join(blocks)
+
+
+def _publication_summary_html(view: UIPublicationView) -> str:
+    latest = view.latest
+    outcome = view.outcome
+    return web_assets.badges(
+        (
+            (
+                "Publication",
+                latest.state if latest is not None else _UNKNOWN,
+            ),
+            (
+                "Publisher",
+                outcome.status if outcome is not None else _UNKNOWN,
+            ),
+        )
+    )
+
+
+def _publication_payload(
+    view: UIPublicationView,
+    audit: Sequence[UIAuditEvent],
+    binding: TenantBinding,
+) -> dict[str, object]:
+    return {
+        "tenant_id": binding.tenant_id,
+        "repository": binding.target,
+        "read_only": True,
+        "authorizes_merge": False,
+        "merge": "not_performed",
+        **view.to_dict(),
+        "audit": [
+            {
+                "seq": event.seq,
+                "timestamp": event.timestamp,
+                "actor": event.actor,
+                "action": event.action,
+                "target": event.target,
+                "result": event.result,
+                "digest": event.digest,
+            }
+            for event in audit
+        ],
+    }
+
+
+def _json_response(payload: object, status_code: int = 200) -> Any:
+    response = Response(
+        json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+        status_code=status_code,
+        media_type="application/json",
+    )
+    _security_headers(response)
+    return response
+
+
+def _json_error(status_code: int, code: str) -> Any:
+    return _json_response(
+        {"ok": False, "read_only": True, "error": {"code": code}},
+        status_code=status_code,
+    )
+
+
 def _audit_html(events: Sequence[UIAuditEvent]) -> str:
     blocks: list[str] = []
     for event in events:
@@ -2165,9 +2615,13 @@ __all__ = [
     "UIAuditError",
     "UIAuditEvent",
     "UICSRFError",
+    "UIDecision",
     "UIEvidence",
     "UIExchangeError",
     "UIIdentityError",
+    "UIPublicationRequest",
+    "UIPublicationView",
+    "UIPublisherOutcome",
     "UISnapshot",
     "UIView",
     "WebUIError",

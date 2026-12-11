@@ -8,7 +8,36 @@
 
 ## Status
 
-Accepted for the target architecture; **ADR 0040 (2026-12-09):** target only; current containment is R0-only. R0-only remains the current containment until independent tests, mandatory seat registry, and the secret boundary land.
+Accepted for the target architecture; **ADR 0040 (2026-12-09):** target only;
+current containment is R0-only. R0-only remains the current containment until
+independent tests, mandatory seat registry, and the secret boundary land.
+**C0-scoped is target-only and is not a current admission risk class; the
+standing-grant delegation path is not live.**
+
+## Implementation status (2026-12-11)
+
+Target only; the reference deployment is R0-only. The following are explicit
+gaps, not live capabilities:
+
+- `policy/roles.py` routes `R0`-`R3` and `C0`; `C0` is 0 reviewers plus
+  per-change root. There is **no `C0-scoped` profile**, so admission does not
+  route a C0-scoped change to the two-seat quorum described below.
+- `verification/verify.py` has a `_c0_delegation_errors` branch, but no shipped
+  policy declares `c0_delegation`; `scripts/trusted_evidence.py` supplies no
+  grant verifier, and that branch trusts policy-declared `signature_valid`,
+  `quorum_ok`, and `seats` rather than independently verifying attestation
+  signatures or recomputing quorum.
+- `tests/` is not a protected prefix in the standing-grant barrier, so the
+  C0-scoped no-test-change rule is not structurally enforced.
+- The per-change root path, R3 grant verification, and C0-critical barriers
+  exist, but the live ruleset still does not require the verdict/root-approval
+  check (#672) and the reference deployment has no active root.
+
+Before claiming C0-scoped readiness, choose and implement one routing model
+(a distinct C0-scoped class or an explicit R3-grant alias), verify the grant
+signature/scope/expiry and attestation quorum in the live path, enforce the
+test-file boundary, and satisfy the root/#672 prerequisites. Until then, keep
+R0-only and do not enable `c0_delegation`.
 
 ## Decision
 

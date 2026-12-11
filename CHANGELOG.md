@@ -12,6 +12,19 @@ All notable changes to Change Harness are recorded here. The format is based on
   full|lightweight` records `layout:` in `change-harness.yaml`; `ch onboard`
   reads it and fails closed when the key is missing or disagrees with `root/`.
   Trees created before the key require the documented manual migration.
+- Remote UI publication/evidence view: `GET /ui/publication` and
+  `GET /ui/api/publication` render read-only publication-request state,
+  publisher/check outcomes, format-checked evidence/permit digests, and recent
+  decision summaries from injected providers. The views never write to a host,
+  sign, mint a permit, authorize a merge, or render tokens, keys, raw webhook
+  bodies, OAuth/session secrets, or paths.
+- `deploy/control-plane/drill/control_plane_upgrade_drill.py`: a bounded
+  install/upgrade/rollback drill for the single-tenant control plane. It uses a
+  scratch v1 SQLite store, the SQLite backup API, the v1→v2 migration, health
+  and unauthenticated UI probes with fake OAuth values, a schema-v1 fail-closed
+  gate, and a restore-based rollback. It uses only an existing local image (or
+  the local Python packages), never publishes or tags an image, and reports a
+  skip (exit 2) when Docker or the image is unavailable.
 - `ch policy calibrate`: turn a reviewable JSON plan (`profile`,
   `risk_overrides`, `demotions`) into a consumer
   `policy-overlay/v0.1` file that extends `universal`. It previews
@@ -34,6 +47,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- ADR 0002: recorded that C0-scoped is target-only and not a routed risk class;
+  the standing-grant delegation path is not live and must not be enabled until
+  signatures/quorum are independently verified and the test-file boundary is
+  enforced. R1 readiness now lists these blockers.
 - ADR 0001/0039/0040: ratified the already-landed, owner-authorized
   domain/test/service layout as the **current experimental domain layout**.
   ADR 0001 remains the long-term target sketch; ADR 0039 is accepted for the

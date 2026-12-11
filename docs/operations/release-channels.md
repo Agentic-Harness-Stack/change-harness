@@ -33,7 +33,7 @@ by itself promote a target component to a supported production claim.
 | **v0.1 native CLI** | Windows portable ZIP, Linux deb/rpm | CLI packaging preview; the bundled `ch server` portion is target/experimental until the service scope is cut over | `native-build`, clean-host smokes, release artifacts |
 | **Target service preview** | `change-harness-control-plane` wheel/image, Helm chart, compose/systemd, Remote UI | Target/experimental; single-tenant/single-node; no production claim | Dry run, image digest/SBOM/scan, a tagged pre-release, deployment drills |
 | **Target signer preview** | `change-harness-signer` wheel, container/compose, systemd | Target/experimental; file-mounted key is self-hosted/private only | Package checks, signer `--check`, `/healthz`, key-custody review |
-| **Publisher/merger** | `change-harness-publisher`, `change-harness-merger` wheels | Packages exist; interfaces are not live-wired | Not claimable until a host publication/merge drill exists |
+| **Publisher/merger** | `change-harness-publisher`, `change-harness-merger` wheels | Packages exist and the control-plane intake has a testable coordinator/adapter with injected hosts/verifiers; no HTTP trigger, durable intake, or live drill | Not claimable until a host publication/merge drill exists |
 
 ## Non-claims
 

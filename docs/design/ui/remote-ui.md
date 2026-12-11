@@ -46,6 +46,8 @@
 | `/ui/` | GET | Dashboard | session + tenant/operator/repo | `web.py:1533` |
 | `/ui/config` | GET | Configuration（只读） | session + binding | `web.py:1605` |
 | `/ui/evidence` | GET | Evidence（只读） | session + binding | `web.py:1667` |
+| `/ui/publication` | GET | Publication（只读：请求/发布者/摘要/决策） | session + binding | 本次新增 |
+| `/ui/api/publication` | GET | Publication JSON（只读，allowlisted） | session + binding | 本次新增 |
 | `/ui/audit` | GET | Audit（只读，tenant-scoped） | session + binding | `web.py:1739` |
 | `POST /ui/logout` | POST | CSRF + origin/referer 校验后退出 | session + CSRF | `web.py:1798` |
 | `POST /ui/logout/all` | POST | 后端可撤销该 operator 的全部 session；当前壳无按钮 | session + CSRF | `web.py:1844` |
@@ -59,7 +61,8 @@
 
 ```text
 header.site
-  └─ .bar: “Change Harness Remote UI” + nav.links（Dashboard / Configuration / Evidence / Sign out）
+  └─ .bar: “Change Harness Remote UI” + nav.links（Dashboard / Configuration /
+     Evidence / Publication / Sign out）
 main（max-width: 60rem，单列）
   └─ h1 + optional subtitle + page body
 ```
@@ -488,6 +491,8 @@ main（max-width: 60rem，单列）
 - **Context facts**：Tenant、Repository、Operator（`dl.facts`，auto-fit 12rem）。
 - **Secondary link**：`View audit log`（当前在 facts 之后）。
 - **Status panel**：`h2 Status` + Reviewer/Grant/Verification badges。
+- **Publication summary**：`h2 Publication` + Publication/Publisher badges +
+  `View publication details` → `/ui/publication`（只读）。
 - **Evidence panel**：`h2 Evidence` + evidence list 或 empty。
 - 无 drawer/footer/status strip；单列 max 60rem。
 
@@ -549,6 +554,8 @@ main（max-width: 60rem，单列）
 - `snapshot.reviewer_status/grant_status/verification_status`：string；`unknown` 默认。
 - `view.evidence`：`UIEvidence(title, href, status, digest)`，最多 50 条。
 - `view.config`：本页不渲染；由 Configuration 页使用。
+- `view.publication.latest.state` / `view.publication.outcome.status`：Publication/
+  Publisher 摘要 badge；缺失时显示 `unknown`，不推断为 protected。
 - `csrf_token`：从 session 派生，仅用于 logout form，不显示为文本。
 - Dashboard 不显示 freshness/timestamp/protection snapshot；当前 contract 没有这些字段。
 
@@ -708,6 +715,8 @@ Evidence 是只读列表，不是执行或上传页面。
 - Context facts。
 - `View audit log` 链接。
 - `h2 Verification` + Reviewer/Grant/Verification badges。
+- `h2 Publication` + Publication/Publisher badges + evidence/permit digest（若有）+
+  `View publication details` → `/ui/publication`。
 - `h2 Evidence` + `ul.evidence` 或 empty。
 - 单列 max 60rem；无 drawer/footer。
 
@@ -754,6 +763,8 @@ Evidence 是只读列表，不是执行或上传页面。
 
 - Route：`GET /ui/evidence`；`UIView.evidence`。
 - 来源：`evidence_reader(session)` 或 `snapshot.evidence`。
+- 本页额外渲染 `view.publication.evidence_digest` / `permit_digest` 与
+  `_publication_summary_html()`；缺失时显示摘要空态，不显示 protected。
 - `UIEvidence`：`title`（≤300）、`href`（http(s) 或 `/ui/`，≤2048）、`status`（≤120）、
   `digest`（≤200）；最多 50 条。
 - `href` 不接受 `file:`、相对路径、userinfo、query/fragment 的 app-local 链接。
@@ -790,7 +801,147 @@ Evidence 是只读列表，不是执行或上传页面。
   长 digest 移动端；无 console error。
 - 视觉验收：**unverified**。
 
-## 9. `/ui/audit` — Audit
+## 9. `/ui/publication` — Publication
+
+### Purpose
+
+回答“这条变更的 publication request 现在是什么状态，publisher/check 给出了什么结果，
+evidence/permit 的 digest 是什么，最近的 decision 是什么？”
+这是只读的 publication/publisher 证据页，不是发布控制台，也不是 merge authority。
+
+### Entry / exit
+
+- Entry：顶部 nav “Publication”；Dashboard / Evidence 的 “View publication details” 链接。
+- Exit：Audit（主路径，`View audit log`）；Dashboard / Evidence（nav）；Sign out（utility）。
+- 直接链接：`/ui/publication`；可带 `?tenant=`/`?repo=`，但必须匹配 binding，否则 403。
+
+### Layout zones
+
+- **Top bar**：品牌 + nav（Dashboard / Configuration / Evidence / Publication / Sign out）。
+- **Context facts**：Tenant、Repository、Operator（`dl.facts`）。
+- **Read-only note**：声明该页不能 sign、mint permit、authorize merge 或修改 host state。
+- **`h2 Publication requests`**：每个 request 一个 `.panel`，state badge + 身份/SHA/digest 行；
+  空态为 `No publication requests are recorded yet.`。
+- **`h2 Publisher outcome`**：Published/Status badge、check name、evidence/permit digest、
+  reasons；空态为 `No publisher outcome is recorded yet.`。
+- **`h2 Evidence and permit`**：只显示已格式校验的 evidence/permit digest；缺失时显示空态。
+- **`h2 Recent decisions`**：每个 decision 一个 `.panel`（Verdict badge + 时间/action/risk/
+  check/target/digest/reasons）；空态为 `No recent decisions are recorded yet.`。
+- **Audit link**：`View audit log` → `/ui/audit`。
+- 单列 max 60rem；无 drawer/footer；没有写按钮。
+
+### Above-the-fold content priority
+
+1. Tenant / Repository / Operator 上下文。
+2. 最新 publication request 的 state 与 delivery/change。
+3. Publisher/check outcome（published、status、check name、reasons）。
+4. Evidence/permit digest。
+5. 最近 decision 摘要；完整 audit 走 `/ui/audit`。
+
+### Primary action
+
+- **唯一主 action**：“查看审计日志” → `/ui/audit`。
+- 次要点：每条 publication request 只读，不可重试、取消、发布或签名。
+- Handoff：publication 由 control-plane/publisher/merger 链路执行；UI 只读取注入的
+  read-only provider，不触发 host write，也不替代 gate/permit。
+
+### States
+
+| 状态 | 触发 | 表现 | 主 action |
+|---|---|---|---|
+| loading | 整页请求 | 浏览器加载态；无 app spinner | — |
+| populated | provider 有 request/outcome/decision | panels + badges + digests | 查看审计日志 |
+| empty | 无 provider 或 provider 返回空 | 各 section 显示空态 | 查看审计日志 |
+| request only | 只有 request，无 outcome | request panel + outcome 空态 | 查看审计日志 |
+| pending | `state=pending` | neutral badge；不显示为已发布 | 查看审计日志 |
+| published | `state=published` / `published=true` | good badge；仍不等于 merge authority | 查看审计日志 |
+| failed/blocking | `state=failed` / `status=blocking` | bad badge；reasons 可见 | 查看审计日志 |
+| invalid digest | digest 不是 sha256/hex | 该 digest 字段不渲染 | 查看审计日志 |
+| secret/path in text | reason 含 token/私钥/绝对路径 | 显示 `[redacted]` | 查看审计日志 |
+| provider mismatch | 数据 tenant/repo 与 binding 不一致 | 500 `internal_error` | 返回登录 |
+| provider unavailable | provider 抛 store 错误 | 503 `store_unavailable` | 返回登录 |
+| unauthenticated/forbidden | session 缺/错或跨 tenant | 401/403 error page | 登录/返回 |
+| unsupported | UI disabled | 404 | 部署者启用 |
+
+### Copy matrix
+
+| 项 | 目标 zh-CN（proposal） | 当前 en（evidence） |
+|---|---|---|
+| 标题 | 发布状态 | `Publication` |
+| 只读声明 | 只读 publication/证据视图。状态来自注入的 control-plane 数据；此页不能签名、mint permit、授权合并或修改 host state。 | 同义英文（`publication_note()`） |
+| 请求区 | 发布请求 | `Publication requests` |
+| 请求空态 | 尚未记录发布请求。 | `No publication requests are recorded yet.` |
+| 发布者区 | 发布者结果 | `Publisher outcome` |
+| 发布者空态 | 尚未记录发布者结果。 | `No publisher outcome is recorded yet.` |
+| 摘要区 | 证据与 permit | `Evidence and permit` |
+| 摘要空态 | 尚未记录证据或 permit digest。 | `No evidence or permit digest is recorded yet.` |
+| 决策区 | 最近决策 | `Recent decisions` |
+| 决策空态 | 尚未记录最近决策。 | `No recent decisions are recorded yet.` |
+| 主 CTA | 查看审计日志 | `View audit log` |
+
+### Data contract
+
+- Routes：`GET /ui/publication`（HTML）、`GET /ui/api/publication`（JSON）。
+- 来源优先级：`publication_reader` / `publisher_reader` / `decision_reader` →
+  `publication_provider` 对象的 `publication()` / `publisher_outcome()` / `decisions()` →
+  `data_provider` 返回的 `publications`/`publication`、`publisher`、
+  `decisions` 键。所有 reader 支持 sync/async。
+- `UIPublicationRequest`：delivery_id、state、provider、repo、change_id、base/head/tree
+  SHA、policy/evidence/permit digest、created_at；最多 10 条。
+- `UIPublisherOutcome`：published、status、check_name、reasons（最多 8 条）、
+  evidence/permit digest、idempotent_replay。
+- `UIDecision`：seq、timestamp、actor、action、verdict、risk、check_name、target、
+  evidence/permit digest、reasons；最多 20 条。
+- JSON：`tenant_id`、`repository`、`read_only: true`、`authorizes_merge: false`、
+  `merge: not_performed`、`publication`、`publications`、`publisher`、`digests`
+  （evidence/permit）、`decisions`、`audit`（最近 50 条 tenant-scoped audit event）。
+- digest 只接受 `sha256:<64 hex>` 或 40–64 hex；其他值不渲染。
+
+### Security constraints
+
+- S4/S5/S6/S7/S9/S10：session + tenant/repo binding、no-store、CSP、escaping、
+  tenant-scoped audit；GET 无 CSRF 需求，但不注册任何写入路由。
+- provider 数据按 allowlist 提取；不复制整个 mapping，不渲染 token、私钥、header、
+  raw webhook body、OAuth/session secret、DB path 或 object URI。
+- reason/actor/target 等自由文本经 `_safe_text` / `_text`；token-like 值、私钥 marker
+  和嵌入的绝对路径显示 `[redacted]`。
+- 页面固定声明“不授权合并”；JSON 固定 `authorizes_merge: false`、
+  `merge: not_performed`，不读取 provider 的 authority 声明。
+
+### Handoff
+
+- publication/check 的实际执行属于 control-plane/publisher；permit/merge 属于 gate/merger。
+- UI 不提供 retry、cancel、publish、sign、mint permit、approve 或 merge 按钮。
+- 若状态与预期不符，部署者检查注入 provider 的数据链路与 audit，不在 UI 修复。
+
+### Responsive
+
+- Desktop/tablet：单列 panels；reasons 与 digest 自动换行。
+- Mobile：badge 与 key/value 行纵向堆叠；长 SHA/digest 使用 `overflow-wrap:anywhere`。
+- 视觉验收：**unverified**（无 live instance，无截图）。
+
+### Accessibility
+
+- `h2`：Publication requests / Publisher outcome / Evidence and permit / Recent decisions。
+- state/status/verdict 使用带文字 label 的 badge，不只靠颜色。
+- reasons 使用 `ul/li`；digest 使用 `code`/可换行文本；空态是普通段落。
+- 键盘路径只经过 nav、audit link；没有隐藏写操作。
+
+### Acceptance
+
+- 代码测试：`PublicationViewTests.test_publication_page_shows_requests_outcome_and_decisions`、
+  `test_publication_empty_state_and_read_only_api`、
+  `test_injected_publication_provider_and_individual_readers`、
+  `test_publication_api_returns_allowlisted_json_and_aliases`、
+  `test_publication_api_requires_a_bound_session`、
+  `test_publication_failures_are_generic_and_fail_closed`、
+  `test_publication_values_are_escaped_and_redacted`、
+  `test_async_publication_reader_is_supported`。
+- Playwright（待 live instance）：populated/empty/request-only/pending/published/blocked/
+  provider mismatch/store down；1280/768/390；无 console error。
+- 视觉验收：**unverified**。
+
+## 10. `/ui/audit` — Audit
 
 ### Purpose
 
@@ -887,7 +1038,7 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
   手机宽度；无 console error。
 - 视觉验收：**unverified**。
 
-## 10. Store / empty / error / unsupported 状态矩阵
+## 11. Store / empty / error / unsupported 状态矩阵
 
 | 条件 | HTTP | code | 可观察页面 | 目标文案 | 主行动 | 禁止 |
 |---|---|---|---|---|---|---|
@@ -922,7 +1073,7 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
   绑定、`/v1` API 都不在当前 Remote UI 页面中；不要用空状态暗示“即将支持”。
 - **visual**：以上所有状态均未在 live instance 上截图或测量；`unverified`。
 
-## 11. 跨页响应式与可访问性验收
+## 12. 跨页响应式与可访问性验收
 
 ### 11.1 Responsive 验收
 
@@ -942,7 +1093,7 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
 - `prefers-reduced-motion`：当前无动画；新增动画需降级。
 - 目标中文文案需 `lang="zh-CN"`；当前英文页面 `lang="en"`，中文化未实现。
 
-## 12. 验收汇总与未决问题
+## 13. 验收汇总与未决问题
 
 ### 12.1 验收汇总
 
@@ -954,6 +1105,7 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
 | Dashboard | `SessionRouteTests` + `StoreBackedPageTests` | `unverified` |
 | Configuration | `test_config_page_is_read_only` + store tests | `unverified` |
 | Evidence | `test_evidence_page_lists_links_and_empty_state` + store tests | `unverified` |
+| Publication | `PublicationViewTests` + JSON/empty/failure tests | `unverified` |
 | Audit | `test_pages_read_persisted_store_data_and_audit` + empty/store tests | `unverified` |
 | Store/error | `test_store_unavailable_and_paths_are_not_rendered` | `unverified` |
 
@@ -979,7 +1131,7 @@ Audit 是 tenant-scoped 的只读证据页，不是管理后台或导出工具�
 8. **Login 边界说明**：是否在 login 页明确 GitHub-only、single-tenant、只读、不可
    approve/sign/merge？当前没有这段文案。
 
-## 13. 参考
+## 14. 参考
 
 - `docs/operations/control-plane-remote-ui.md`：部署、OAuth、single-tenant、single-instance 边界。
 - `docs/design/control-plane/final-control-plane-service.md` §9：Remote UI 实现状态与

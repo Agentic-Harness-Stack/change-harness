@@ -36,9 +36,11 @@
 | `remote.nav.dashboard` | 概览 | `Dashboard` | 业务页 nav |
 | `remote.nav.config` | 配置 | `Configuration` | 业务页 nav |
 | `remote.nav.evidence` | 证据 | `Evidence` | 业务页 nav |
+| `remote.nav.publication` | 发布状态 | `Publication` | 业务页 nav |
 | `remote.nav.audit` | 审计 | 当前 nav 无此项（仅正文 `View audit log`） | 目标 nav |
 | `remote.action.signout` | 退出登录 | `Sign out` | header logout form |
-| `remote.action.audit` | 查看审计日志 | `View audit log` | Dashboard/Config/Evidence 正文 |
+| `remote.action.audit` | 查看审计日志 | `View audit log` | Dashboard/Config/Evidence/Publication 正文 |
+| `remote.action.publication` | 查看发布详情 | `View publication details` | Dashboard/Evidence 正文 |
 | `remote.action.signin` | 返回登录 | `Return to sign in` | 所有 error 页 |
 | `remote.error.reference` | 参考代码：{code} | `Reference: {code}` | 所有 error 页 |
 | `remote.readonly.note` | 只读视图。此页面不会修改配置、审批或证据。 | `Read-only view. This page does not change configuration, approvals, or evidence.` | Configuration |
@@ -166,7 +168,28 @@
 | `remote.evidence.cta.audit` | 查看审计日志 | `View audit log` |
 | `remote.evidence.next` | 1）打开 evidence 链接；2）核对 Digest；3）查看审计日志。 | 当前无（target） |
 
-### 4.7 Audit（`/ui/audit`）
+### 4.7 Publication（`/ui/publication`）
+
+| Key | zh-CN（target） | 当前 en（evidence） |
+|---|---|---|
+| `remote.publication.title` | 发布状态 | `Publication` |
+| `remote.publication.note` | 只读 publication/证据视图。状态来自注入的 control-plane 数据；此页不能签名、mint permit、授权合并或修改 host state。 | 对应 `publication_note()` 英文 |
+| `remote.publication.requests` | 发布请求 | `Publication requests` |
+| `remote.publication.requests.empty` | 尚未记录发布请求。 | `No publication requests are recorded yet.` |
+| `remote.publication.outcome` | 发布者结果 | `Publisher outcome` |
+| `remote.publication.outcome.empty` | 尚未记录发布者结果。 | `No publisher outcome is recorded yet.` |
+| `remote.publication.digests` | 证据与 permit | `Evidence and permit` |
+| `remote.publication.digests.empty` | 尚未记录证据或 permit digest。 | `No evidence or permit digest is recorded yet.` |
+| `remote.publication.decisions` | 最近决策 | `Recent decisions` |
+| `remote.publication.decisions.empty` | 尚未记录最近决策。 | `No recent decisions are recorded yet.` |
+| `remote.publication.reasons.empty` | 尚未记录原因。 | `No reasons are recorded.` |
+| `remote.publication.cta.audit` | 查看审计日志 | `View audit log` |
+
+Published/Status/Verdict/State 值使用 §3 的 tone 规则；`pending`、`action_required`、
+`unknown` 为 neutral；`failed`/`blocking` 为 bad；`published`/`success` 为 good，
+但仍不代表 merge authority。
+
+### 4.8 Audit（`/ui/audit`）
 
 | Key | zh-CN（target） | 当前 en（evidence） |
 |---|---|---|

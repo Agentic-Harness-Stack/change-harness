@@ -15,10 +15,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 
+from change_harness.host_contract import CHECK_NAME
+
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 _REPO = re.compile(r"^[^/\s]+/[^/\s]+$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
+_CHECK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 _PROVIDERS = frozenset({"github", "gitlab", "gerrit"})
 _STATES = frozenset({"pending", "published", "failed"})
 
@@ -80,6 +83,7 @@ class PublicationRequest:
     delivery_id: str
     evidence_digest: str
     permit_digest: str
+    check_name: str = CHECK_NAME
     created_at: datetime | str | None = None
     state: str = "pending"
 
@@ -122,6 +126,12 @@ class PublicationRequest:
         object.__setattr__(
             self, "permit_digest", _digest(self.permit_digest, "permit_digest")
         )
+        check = _text(self.check_name, "check_name", 128)
+        if _CHECK.fullmatch(check) is None:
+            raise PublicationRequestError(
+                "check_name contains invalid characters"
+            )
+        object.__setattr__(self, "check_name", check)
         created = (
             datetime.now(tz=UTC)
             if self.created_at is None
@@ -152,6 +162,7 @@ class PublicationRequest:
             "delivery_id": self.delivery_id,
             "evidence_digest": self.evidence_digest,
             "permit_digest": self.permit_digest,
+            "check_name": self.check_name,
             "created_at": self.created_at.isoformat(),
             "state": self.state,
             "authorizes_merge": False,
@@ -191,6 +202,7 @@ class InMemoryPublicationRequestStore:
                 or existing.head_sha != request.head_sha
                 or existing.tree_sha != request.tree_sha
                 or existing.policy_digest != request.policy_digest
+                or existing.check_name != request.check_name
             ):
                 raise PublicationRequestError(
                     "delivery_id was reused with a different request"
@@ -223,6 +235,7 @@ class InMemoryPublicationRequestStore:
             delivery_id=existing.delivery_id,
             evidence_digest=existing.evidence_digest,
             permit_digest=existing.permit_digest,
+            check_name=existing.check_name,
             created_at=existing.created_at,
             state=state,
         )
@@ -259,6 +272,7 @@ def request_fingerprint(request: PublicationRequest) -> str:
             request.delivery_id,
             request.evidence_digest,
             request.permit_digest,
+            request.check_name,
         )
     )
     return "sha256:" + hashlib.sha256(
@@ -272,11 +286,34 @@ def row_from_mapping(document: Mapping[str, Any]) -> PublicationRequest:
     return PublicationRequest(**dict(document))
 
 
+from .coordinator import (  # noqa: E402
+    MergeCoordinator,
+    MergeRun,
+    MergerPort,
+    MergerWire,
+    PublicationArtifacts,
+    PublicationCoordinator,
+    PublicationRun,
+    PublicationWireError,
+    PublisherPort,
+    PublisherWire,
+)
+
 __all__ = [
     "InMemoryPublicationRequestStore",
+    "MergeCoordinator",
+    "MergeRun",
+    "MergerPort",
+    "MergerWire",
+    "PublicationArtifacts",
+    "PublicationCoordinator",
     "PublicationRequest",
     "PublicationRequestError",
     "PublicationRequestStore",
+    "PublicationRun",
+    "PublicationWireError",
+    "PublisherPort",
+    "PublisherWire",
     "request_fingerprint",
     "row_from_mapping",
 ]

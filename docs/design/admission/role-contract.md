@@ -28,8 +28,13 @@ Quorum and routing are **reviewer-only**.
 | R1 | 1 registered reviewer + hidden/verification | verifier + adjudicator + merger |
 | R2 | 2 distinct reviewer seats (independence claimed; verified only with supporting evidence) | verifier + adjudicator + merger |
 | R3 | 2 distinct reviewer seats (independence claimed; verified only with supporting evidence) | root authority via signed standing grant; per-change root only for C0-critical |
-| C0-scoped | 2 distinct reviewer seats (independence claimed) | root-signed standing grant; no per-PR root |
-| C0-critical | 0 | per-change root approval; never auto-merge |
+| C0-scoped **target** | 2 distinct reviewer seats (independence claimed) | root-signed standing grant; no per-PR root; **not a current routed risk class** |
+| C0-critical **current** | 0 | per-change root approval; never auto-merge |
+
+The C0-scoped row is target-only. `src/change_harness/policy/roles.py` has no
+`C0-scoped` profile; the current `C0` route is per-change root with 0 reviewers.
+The standing-grant verifier branch is not live and must not be enabled until it
+verifies signatures and recomputes quorum. See ADR 0002's implementation status.
 
 R1 deliberately does **not** claim pairwise/strong independence: one registered reviewer cannot prove that it is not the author, and author identity is out of scope. R1 is a **conditional risk acceptance**: tests-only scope, one registered reviewer, hidden/verification, and full audit; R2 requires two reviewers before expansion. Hidden/verification reduce test bypass and code-quality risk, but they do not prevent a same operator from controlling the author and reviewer. R2 requires two reviewers in different seats; verified independence can only start there, and only with supporting registry/credential evidence. On top of that, `_distinct_conflict` can require that accepted reviewers differ in vendor, model family, framework and context, each governed by its own `require_distinct_*` policy flag. Credential and trust domain are **not** checked, because `Attestation` carries no such fields: a claim that two reviewers hold different credentials or live in different trust domains cannot currently be verified by this gate. Every one of these claims is self-reported at attestation time, so distinctness here means "the claims differ", not "independent judgments were proven".
 

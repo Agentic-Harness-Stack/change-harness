@@ -253,6 +253,8 @@ toast 1.8s 消失不应承载唯一错误信息；错误必须同时留在页面
   横向滚动。
 - `.badge.good/.bad/.neutral` 的值文本必须自解释（如 `verified` 与
   `failed`），不能只靠红绿。
+- Publication 页的 state/publisher/verdict badge 必须有文字 label；reasons 使用
+  `ul/li`；长 SHA/digest 允许 `overflow-wrap:anywhere`；空态与错误页不得只靠颜色。
 - CSP 已禁止脚本（`default-src 'none'`）；无障碍增强不得引入内联脚本，
   应通过服务端 HTML 属性与 CSS 完成。
 

@@ -35,6 +35,9 @@ OFFLINE_SCRIPT = REPO / "deploy" / "offline" / "build-bundle.sh"
 SYSTEMD_UNIT = REPO / "deploy" / "systemd" / "change-harness-control-plane.service"
 REMOTE_UI_DOC = REPO / "docs" / "operations" / "control-plane-remote-ui.md"
 UPGRADE_DOC = REPO / "docs" / "operations" / "control-plane-upgrade.md"
+UPGRADE_DRILL = (
+    REPO / "deploy" / "control-plane" / "drill" / "control_plane_upgrade_drill.py"
+)
 SERVICE_PYPROJECT = REPO / "services" / "control-plane" / "pyproject.toml"
 SERVICE_DOCKERFILE = REPO / "services" / "control-plane" / "Dockerfile"
 SERVICES_README = REPO / "services" / "control-plane" / "README.md"
@@ -522,6 +525,41 @@ class DeployAssetsTests(unittest.TestCase):
             self.assertTrue((REPO / "docs" / "operations" / name).is_file())
         self.assertIn("control-plane-remote-ui.md", read(DEPLOY_README))
         self.assertIn("control-plane-upgrade.md", read(DEPLOY_README))
+
+    def test_upgrade_drill_is_bounded_and_documented(self) -> None:
+        self.assertTrue(UPGRADE_DRILL.is_file())
+        script = read(UPGRADE_DRILL)
+        for needle in (
+            'REPORT_SCHEMA = "change-harness/control-plane-upgrade-drill/v0.1"',
+            '"image", "inspect"',
+            '"server",',
+            '"--check",',
+            '"/healthz"',
+            '"/ui/login"',
+            "schema is newer than this runtime",
+            "--runtime",
+            "--keep",
+        ):
+            self.assertIn(needle, script)
+        for forbidden in (
+            "docker build",
+            "docker push",
+            "docker tag",
+            "docker login",
+            "git tag",
+        ):
+            self.assertNotIn(forbidden, script)
+
+        runbook = read(UPGRADE_DOC)
+        for heading in ("## Automated local drill", "### Preconditions", "### Known limitations"):
+            self.assertIn(heading, runbook)
+        self.assertIn("control_plane_upgrade_drill.py", runbook)
+        self.assertIn("--runtime local", runbook)
+        self.assertIn("exit status 0", runbook.lower())
+        self.assertIn("exit status 1", runbook.lower())
+        self.assertIn("exit status 2", runbook.lower())
+        self.assertIn("control_plane_upgrade_drill.py", read(DEPLOY_README))
+        self.assertIn("skip report", read(DEPLOY_README))
 
     def test_offline_bundle_is_linked_and_offline_safe(self) -> None:
         index = read(DEPLOY_INDEX)
