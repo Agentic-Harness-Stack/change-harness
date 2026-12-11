@@ -52,7 +52,7 @@
       "title": "Reuse proven primitives and standards",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Primitives adopted in part; not all proposed standards are in use."
+      "note": "Primitives adopted in part: in-toto, merge queue, and upstream pins are current; OPA is shadow (Python classifier is authority); SPIFFE/TUF are target/deferred."
     },
     {
       "file": "0004-c0-minimization.md",
