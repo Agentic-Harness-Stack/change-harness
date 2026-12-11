@@ -330,8 +330,8 @@
       "id": "0032",
       "title": "The root layout is an explicit input, not a derived fact",
       "status": "Deferred",
-      "implementation": "partial",
-      "note": "Consumer-root layout, not repo layout; deferred by ADR 0040; partial #638.",
+      "implementation": "shipped",
+      "note": "Consumer-root layout only; deferred as repo-layout authority by ADR 0040; implemented #638.",
       "implemented_by": "#638",
       "amended_by": [
         "0040"
