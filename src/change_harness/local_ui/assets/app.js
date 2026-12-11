@@ -1433,10 +1433,17 @@
 
     append(view, [
       pageHead("接入", "仓库接入", "按四个步骤完成保护配置；敏感动作保留在终端或浏览器完成。"),
-      setRepoHead(repo, [
-        stateBadge(protection.display_state || protection.state || "in_progress"),
-        badge(classificationLabel(document.classification), "skip"),
-      ]),
+      setRepoHead(
+        repo,
+        (() => {
+          const setupState = protection.display_state || protection.state || "in_progress";
+          const badges = [stateBadge(setupState)];
+          if (document.classification && document.classification !== setupState) {
+            badges.push(badge(classificationLabel(document.classification), "skip"));
+          }
+          return badges;
+        })()
+      ),
       protection.display_state === "pending_verification"
         ? notice(
             "本地配置已存在",
