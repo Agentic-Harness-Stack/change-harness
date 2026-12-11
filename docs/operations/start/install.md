@@ -147,7 +147,11 @@ image, the job environment, or the virtual environment. See the
 [ECS runner runbook](../gate/ecs-runner.md) for the trust boundary and labels.
 
 An installed distribution also gets a read-only copy of the reference material
-under `<python-prefix>/share/change-harness/`:
+under `<install-prefix>/share/change-harness/`. The prefix is the one pip wrote
+for this module: `~/.local` for `pip install --user`, the venv root for a venv
+install, `/usr` or `/usr/local` for a system install. `ch` derives it from the
+module's own location, so a `--user` install finds its data even when the
+interpreter reports a different default scheme:
 
 ```text
 share/change-harness/policies/   reference policies
