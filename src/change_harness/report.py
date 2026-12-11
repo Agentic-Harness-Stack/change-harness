@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .verification.verify import digest
 
 REPORT_SCHEMA = "change-harness/verify-report/v0.1"
@@ -96,7 +97,7 @@ def build_report(
         "schema": REPORT_SCHEMA,
         "report_id": str(uuid.uuid4()),
         "generated_at": current.isoformat().replace("+00:00", "Z"),
-        "tool": {"name": "change-harness", "version": "0.1.0.dev0"},
+        "tool": {"name": "change-harness", "version": __version__},
         "inputs": inputs,
         "verification": {
             "scope": "structural-only",

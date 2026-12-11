@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .. import __version__
 from .verify import digest
 
 _SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -275,7 +276,7 @@ def _effective_values(
     effective_gate_digest = (
         gate_digest
         if gate_digest is not None
-        else digest({"gate": "change-harness", "version": "0.1.0.dev0"})
+        else digest({"gate": "change-harness", "version": __version__})
     )
     return (
         effective_authority_set_hash,
