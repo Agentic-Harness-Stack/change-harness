@@ -32,5 +32,10 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-  gate_scripts_digest: sha256:8d25c537ea2dbe62ca0574550390242e42ce1587d9db00412c4afac6baaa91a2
-  gate_workflows_digest: sha256:1d2d2f550ed6b3cf25852d4d7a42f93a67313e3a4bf66b21a3b6b03552e18a9c
+<<<<<<< HEAD
+  gate_scripts_digest: sha256:4a907a73ba06e05a63d36498c34d8ef7cea1c668b8931a4291eac69076812058
+  gate_workflows_digest: sha256:5f7da3763b2e0cb75712ef7efba155fced31806f71fdc7a954f15aae6f65af83
+=======
+  gate_scripts_digest: sha256:4a907a73ba06e05a63d36498c34d8ef7cea1c668b8931a4291eac69076812058
+  gate_workflows_digest: sha256:5f7da3763b2e0cb75712ef7efba155fced31806f71fdc7a954f15aae6f65af83
+>>>>>>> 30d39be... ci(v0.2): add a manual acceptance matrix workflow

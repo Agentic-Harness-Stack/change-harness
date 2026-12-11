@@ -376,6 +376,7 @@ GATE_WORKFLOW_FILES = (
     ".github/workflows/release.yml",
     ".github/workflows/scorecard.yml",
     ".github/workflows/upstream-watch.yml",
+    ".github/workflows/v02-acceptance.yml",
     ".github/workflows/verdict.yml",
 )
 
