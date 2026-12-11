@@ -299,8 +299,11 @@ from .coordinator import (  # noqa: E402
     PublisherWire,
 )
 
+from .sqlite import SQLitePublicationRequestStore  # noqa: E402
+
 __all__ = [
     "InMemoryPublicationRequestStore",
+    "SQLitePublicationRequestStore",
     "MergeCoordinator",
     "MergeRun",
     "MergerPort",

@@ -212,8 +212,11 @@ whose result still matches the row and evidence bundle. It never merges.
 to the merger's consumed-permit verifier; the row state and any earlier
 publication success are not merge authority. The two roles should run in
 separate worker processes, and the control-plane API process should not hold
-merger credentials. This slice has no HTTP trigger and the current intake store
-is in-memory; see
+merger credentials. The in-memory intake store is for tests and the skeleton;
+`SQLitePublicationRequestStore` is an independent, tenant-scoped, idempotent
+durable queue for publisher/merger workers. It does not change the read-model
+schema and stores only identities, SHAs, and digests. This slice still has no
+HTTP trigger; see
 [control-plane publication wire](../../docs/operations/control-plane-publication-wire.md).
 
 ## Build the image
