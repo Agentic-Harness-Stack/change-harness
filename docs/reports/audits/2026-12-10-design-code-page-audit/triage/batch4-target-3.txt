@@ -1,0 +1,7 @@
+docs/adr/0005-human-minimal-operating-policy.md
+docs/adr/0041-final-state-managed-control-plane.md
+docs/adr/0045-local-first-evidence-observation.md
+docs/design/admission/c0-standing-grants.md
+docs/design/authority/root-manifest-lifecycle.md
+docs/design/verification/evidence-collection.md
+docs/product/README.md

@@ -1,0 +1,2 @@
+docs/adr/0003-reuse-proven-primitives.md
+docs/adr/0004-c0-minimization.md

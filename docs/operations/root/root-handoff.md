@@ -5,7 +5,7 @@ keys, and must not mark these steps complete without the signed artifacts.
 
 ## 1. Signed OPA bundle
 
-The shadow is already 50/50 on the parity corpus; `scripts/ops/opa_bundle.py` builds,
+The shadow is already 61/61 on the parity corpus; `scripts/ops/opa_bundle.py` builds,
 signs, and verifies a bundle. The Python classifier remains the authority until
 this artifact is reviewed and the switch is deliberate.
 

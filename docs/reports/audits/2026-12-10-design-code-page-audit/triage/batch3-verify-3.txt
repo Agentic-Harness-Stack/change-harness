@@ -1,0 +1,4 @@
+docs/operations/gate/ecs-runner.md
+docs/operations/gate/merge-group.md
+docs/operations/gate/promotion-checklist.md
+docs/operations/gate/workflow-boundaries.md

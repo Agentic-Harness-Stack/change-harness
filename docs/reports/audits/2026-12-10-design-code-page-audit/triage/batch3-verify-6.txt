@@ -1,0 +1,4 @@
+docs/operations/root/root-ceremony.md
+docs/operations/root/root-handoff.md
+docs/operations/root/root-limitations.md
+docs/operations/root/root-policy.md

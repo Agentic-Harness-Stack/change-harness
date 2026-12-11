@@ -51,7 +51,7 @@ On an offline machine:
 
 ## 5. Ruleset
 
-- Required checks: `test` and `<your-adjudicator-slug>/verdict`. Add a second
+- Required checks: `test` and `change-harness/verdict`. Add a second
   test job on your floor Python version if you keep one.
 - Require a pull request, linear history; block force-push and deletion.
 - Bypass actor: your root principal only.

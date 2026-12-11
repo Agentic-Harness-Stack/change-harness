@@ -1,0 +1,15 @@
+docs/adr/0010-managed-root-and-reviewer-connectors.md
+docs/adr/0018-authorized-test-removals.md
+docs/adr/0031-recovery-when-the-ledger-predates-root-key-id.md
+docs/adr/0037-no-root-reference-bootstrap.md
+docs/design/architecture/source-layout.md
+docs/design/history/console-ia.md
+docs/design/history/retirement-without-key.md
+docs/design/history/setup-experience.md
+docs/design/research/design-references.md
+docs/design/research/prior-art.md
+docs/operations/r1/r1-ceremony.md
+docs/operations/root/root-adoption.md
+docs/reports/audits/2026-12-08-overnight-readiness.md
+docs/reviews/README.md
+docs/reviews/archive/third-party-report-2026-12-04-critique.md

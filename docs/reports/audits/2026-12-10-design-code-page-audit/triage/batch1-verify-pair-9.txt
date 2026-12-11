@@ -1,0 +1,2 @@
+docs/operations/gate/required-check-audit.md
+docs/glossary.md

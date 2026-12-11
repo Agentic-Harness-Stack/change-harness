@@ -13,7 +13,7 @@ and data stay in the repository.
 - `.github/PULL_REQUEST_TEMPLATE.md`
 - `.github/ISSUE_TEMPLATE/bug.yml`, `feature.yml`, and `config.yml`
 - `change-harness.yaml`
-- the verification profile
+- `profiles/change-harness.json` (the verification profile)
 - `change-harness.ownership.yaml`
 
 Generated files are skipped when present; `--force` is the explicit overwrite path.
@@ -29,9 +29,10 @@ evidence remains unittest-specific.
 
 ## Boundary
 
-Change Harness owns the generic capability mechanics: PR hygiene, schema drift,
-tests, coverage, build/package smoke, benchmark execution, rule fixtures,
-ownership, evidence, verdict, permit, merge, and receipt.
+Change Harness owns the implemented generic mechanics: tests, docs, static/build
+phases, ownership, evidence, verdict, permit, merge, and receipt. PR hygiene,
+schema drift, coverage, benchmark execution, and rule fixtures are target
+mechanics; do not read this list as current tooling.
 
 The adopting repository owns only:
 
@@ -39,7 +40,7 @@ The adopting repository owns only:
 - rule/schema/benchmark data
 - package and CLI semantics
 - truth-path ownership data
-- license/private-path exceptions
+- license/private-path exceptions (target; no dedicated schema field yet)
 
 Domain CI is not a reason to keep a repository-authored admission workflow. If a
 phase needs a project-specific command, it belongs in the profile.

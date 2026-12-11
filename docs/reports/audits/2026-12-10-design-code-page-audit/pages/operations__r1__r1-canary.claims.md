@@ -1,0 +1,54 @@
+# Page audit: docs/operations/r1/r1-canary.md
+
+Base: `2420fd8a0bd0c2a3ae38415185190f331d1ffddb`
+Lifecycle: mixed (active canary runbook, target R1 profile/ceiling, partial enforce wiring)
+Audit state: claims-extracted
+Doc reader: batch3-doc-1 (Doc Reader)
+Code verifier: pending
+
+## Scope notes
+
+- Status is active (2026-11-25) for a single deployment's R1 docs + tests canary; the page explicitly separates current wiring from target values ("profile ceilings are target values, not live-enforcement claims") and says R2/R3 stay closed.
+- The enforce section is target; the page states the privileged enforce workflow already forwards admission inputs and identifies the remaining root-owned blocker (#659).
+- Claim IDs are page-local (`R` prefix). No code agreement was assessed.
+
+## Claims
+
+| ID | Quote / line | Claim type | Presented as | Evidence | Status | Drift hint |
+|---|---|---|---|---|---|---|
+| R1 | "Status: active (2026-11-25). Scope: the doc-harness **R1 docs + tests** canary for a single deployment." (L3-4) | status | current | candidate: doc-harness deployment; canary artifacts | pending | Adds seat registry, per-agent keys, two reviewer seats, hidden tests, verification report, R1 ceiling (L4-7). |
+| R2 | "The reference profile `profiles/change-harness.json` ships `autonomy_ceiling: R3`; the doc-harness profile `profiles/doc-harness.json` ships `autonomy_ceiling: R1`, and the canary uses the separate `profiles/doc-harness.r1.example.json` (also `R1`)." (L9-13) | config/path | mixed (current files, target ceilings) | candidate: `profiles/change-harness.json`; `profiles/doc-harness.json`; `profiles/doc-harness.r1.example.json` | pending | Page says ceilings are target values, not live enforcement. |
+| R3 | "The canary is **shadow first**. Do not enable enforcement until the evidence in [Evidence to collect] exists for five to ten R1 pull requests, the gate owner has wired the R1 admission inputs into the verdict workflow, and both doctors report `PASS`." (L16-19) | order/timing | current requirement | candidate: canary process; `scripts/doctor.py`; `scripts/r1_doctor.py` | pending | Five to ten PRs before enforce. |
+| R4 | "two independent seats with distinct vendors, principals, model families, frameworks, and contexts" (L27) | config/count | target | candidate: `root/seat-registry.json`; reviewer config | pending | R0 uses one independent seat; R1 adds `tests` phase (L25-29). |
+| R5 | "It does not authorize deployment-topology changes, root or workflow changes, dependency changes, or another project's truth documents. Those stay C0 and follow the root path." (L31-33) | authority | current | candidate: policy classification; root path | pending | R1 remains narrow. |
+| R6 | "\| Operator/root \| Root trust policy, offline root signing, per-agent public keys, App consent, environment secret **names** \| Put private keys, secret values, or `*.key` files in the deployment, `change-harness.yaml`, logs, or agent context \|" (L39) | permissions | current | candidate: role contract; deployment tree | pending | Table also defines Agent, Gate owner, Integrator boundaries (L40-42). |
+| R7 | "ADR 0006 still applies: a local agent is outside the root/CI signing boundary. Do not run bootstrap secret uploads or root signing from an agent session." (L44-45) | authority | current | candidate: ADR 0006; bootstrap/root scripts | pending | Operator-only session requirement. |
+| R8 | "root/seat-registry.json # root-signed; not a candidate" (L59) "hidden_tests/ test_*.py # main-controlled, PR-uneditable copy" (L60-61) "No private key, token, password, or secret value belongs in this tree." (L64) | path/security | current | candidate: deployment layout; `root/seat-registry.json`; `hidden_tests/` | pending | Also `keys/<agent>.pub` and `profiles/doc-harness.r1.json` (L53-61). |
+| R9 | "python $CH/scripts/doctor.py --repo Agentic-Harness-Stack/doc-harness --environment admission --profile profiles/doc-harness.json --token-env GITHUB_TOKEN" (L82) "python $CH/scripts/r1_doctor.py --deployment C:\src\doc-harness --config change-harness.yaml --profile profiles/doc-harness.r1.json --registry root/seat-registry.json --keys-dir keys --hidden-tests hidden_tests --json" (L89) | command/flags | current | candidate: `scripts/doctor.py`; `scripts/r1_doctor.py` | pending | R0 doctor must PASS before R1 doctor (L92). |
+| R10 | "cosign generate-key-pair --output-key-prefix /secure/offline/agent-keys/<agent-a>" (L100) "cp /secure/offline/agent-keys/<agent-a>.pub keys/<agent-a>.pub" (L102) | command/path | current | candidate: cosign key pair; `keys/` directory | pending | Private key stays offline; only `.pub` copied. |
+| R11 | "Exit `0` and a printed `key_id` are required. Never copy a `.key` file into the deployment. The R1 doctor fails on `.key` or `private` names under `keys/`." (L114-115) | behavior/verification | current | candidate: `scripts/agent_key_check.py`; `scripts/r1_doctor.py` key-material check | pending | Key-pair proof before acceptance. |
+| R12 | "Every field is required and must differ across the two seats" (L122) "seat, principal, vendor, model_family, framework, context" (L124-139) | schema | current | candidate: roster JSON; seat registry | pending | Two seats with distinct independence fields. |
+| R13 | "python scripts/root_registry.py --keys-dir keys --roster roster.json --out root/seat-registry.candidate.json" (L147) "The signed artifact, digest, and any pin change go through the C0/root path. A candidate is not authority." (L153-154) | command/authority | current | candidate: `scripts/root_registry.py`; `root/seat-registry.candidate.json` | pending | Generator reads only `.pub` files and writes unsigned candidate. |
+| R14 | "The R1 doctor additionally requires that each binding carries a distinct `key_id`, that every `key_id` matches a `.pub` file in `keys/`, and that the signature envelope digest and payload still cover the current bindings. A stale signature is a blocker" (L162-165) | behavior/verification | current | candidate: `scripts/r1_doctor.py`; signed registry envelope | pending | Re-sign with root, never hand-edit. |
+| R15 | "The hidden-test tree is main-controlled. It must not live in `tests/` or `.git/`... Put only `test_*.py` files with `unittest.TestCase` methods under `hidden_tests/`" (L169-171) "scripts/run_admission_tests.py --tests-dir gate/admission-tests --repo . --head "$HEAD"" (L180) | path/command | current requirement | candidate: `hidden_tests/`; `scripts/run_admission_tests.py`; verdict workflow | pending | Consumer may keep its own path and must pass it explicitly (L182-183). |
+| R16 | "`CHANGE_HARNESS_REQUIRE_HIDDEN_TESTS=1` in the privileged verifier so a missing hidden-test report is a failure, not an option." (L186-187) "scripts/verification_report.py --profile <profile> --cadence verify --risk R1" with `--trusted-tests`, `--base`, `--head`, `--tree`, and `--artifact-digest` (L188-190) | config/command | target | candidate: privileged verifier; `scripts/verification_report.py`; `scripts/check_admission_inputs.py` | pending | Also requires root-signed registry, two signed attestations, quorum policy, per-agent key dir (L192-197). |
+| R17 | "The privileged enforce workflow now passes those inputs: it reads the seven admission/quorum variables and forwards `--admission-inputs`, `--seat-registry`, `--attestations`, `--quorum-policy`, `--attestation-public-keys-dir`, and `--author` (`change-harness-enforce.yml`; `tests/test_quorum_wiring.py`)." (L199-202) "The remaining blocker is operational and root-owned: a root-signed `root/seat-registry.json`, per-agent attestation keys, reviewer attestations, and a live canary run. That work is tracked in #659." (L203-205) | status/path | current (partial) | candidate: `.github/workflows/change-harness-enforce.yml`; `tests/test_quorum_wiring.py`; issue #659 | pending | Seven variables; six forwarded flags. |
+| R18 | "schema: change-harness/consumer/v0.1" (L227) "mode: shadow # promote to enforce only after the canary" (L229) "autonomy: R1" (L230) "required_checks: - change-harness/verdict" (L241-242) | schema/config | current | candidate: `change-harness.yaml`; consumer schema `change-harness/consumer/v0.1` | pending | App mapping carries `app_id`/`installation_id`; environment is `main`-only, no admin bypass (L233-250). |
+| R19 | "`scripts/r1_doctor.py` is read-only. It reads the deployment directory and performs no writes and no network calls. It checks, in this order:" (L345-346) "The JSON result has `schema: change-harness/r1-doctor/v0.1`, a fixed check order, `counts`, and a `blockers` array... Exit code `0` means no `FAIL`; exit code `1` means at least one blocker." (L364-366) | behavior/schema | current | candidate: `scripts/r1_doctor.py`; 13-check table (L348-362) | pending | Checks: deployment, config, verification-profile, r1-ceiling, signed-registry, key-ids, key-material, seats, reviewer-config, hidden-tests, root-readiness, app-readiness, environment-readiness. |
+| R20 | "Promote only when all of the following are true: 1. Five to ten R1 shadow PRs have complete evidence and no stop condition... 4. `scripts/doctor.py` reports `PASS` for the live environment and `scripts/r1_doctor.py` reports `PASS` for the deployment. 5. The R1 profile is the reviewed profile in the repository, with ceiling `R1`." (L295-305) "Do not raise autonomy by editing the example file, the generated workflow, or a workflow input. The required check becomes blocking after the PR lands. Keep R2/R3 closed" (L307-310) | order/authority | target | candidate: policy change `mode: enforce`; required check blocking | pending | Promote with a reviewed policy change only. |
+
+## Findings
+
+- R2 is explicitly mixed: the files are named as current, but the page calls profile ceilings target values, not live-enforcement claims.
+- R17 records the current partial state: workflow wiring exists, while the root-signed registry, attestation keys, reviewer attestations, and live canary remain open (#659).
+- R19's 13-check order includes `deployment`, `config`, `verification-profile`, `r1-ceiling`, `signed-registry`, `key-ids`, `key-material`, `seats`, `reviewer-config`, `hidden-tests`, `root-readiness`, `app-readiness`, `environment-readiness`.
+- Design/implementation conflict (if any): not assessed by Doc Reader.
+- Target claim that is correctly not implemented: R3's enforcement gate, R16's required inputs, and R20's promotion are target; R17 states the remaining blocker.
+
+## Proposed disposition
+
+- `drift_type`: pending code verification
+- `design_disposition`: pending
+- `repair_target`: pending
+- `owner_decision`: no
+- Next action: Code Verifier to check profiles/ceilings, `scripts/r1_doctor.py` check order and exit codes, registry/attestation wiring, hidden-test enforcement, and #659 status against R1-R20.

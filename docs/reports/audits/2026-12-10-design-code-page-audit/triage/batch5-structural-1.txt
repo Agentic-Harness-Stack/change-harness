@@ -1,0 +1,16 @@
+docs/README.md
+docs/adr/0016-structural-skips-are-not-failures.md
+docs/adr/0029-genesis-for-a-deployment-that-never-had-a-root.md
+docs/adr/0035-this-repository-carries-no-consumers-name.md
+docs/design/architecture/directory-structure.md
+docs/design/history/a1-evidence.md
+docs/design/history/production-secrets.md
+docs/design/history/root-lifecycle.md
+docs/design/research/authority-philosophy.md
+docs/design/research/oss-integration-backlog.md
+docs/operations/pilots/gh-aw-ecs.md
+docs/operations/release-channels.md
+docs/program-status.md
+docs/reports/audits/2026-12-10-tuf-tekton-witness-teardown.md
+docs/reviews/archive/0002-open-source-integration-review.md
+docs/status.md

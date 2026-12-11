@@ -4,7 +4,7 @@ Status: active (2026-12-09). Scope: the shortest supported path to run Change
 Harness against `Agentic-Harness-Stack/doc-harness` at the **R0 docs** ceiling.
 It reaches shadow first and then enforce. R1-R3 stay closed.
 
-This quickstart uses five commands after one setup block. It performs no manual
+This quickstart uses five stages after one setup block. It performs no manual
 GitHub ruleset, required-check, or environment editing: `consumer-apply` owns
 those writes and `doctor` verifies them.
 
@@ -248,7 +248,7 @@ Local checks always run; the remote layer needs the token. On a tree that just
 came out of step 2's scaffold, the output is:
 
 ```text
-PASS profile: profile loads and defines static/tests phases, verify/merge cadences, and R0/R1 risks
+PASS profile: profile loads and defines build/docs/link/lint/static/tests phases, verify/merge cadences, and R0/R1 risks
 PASS root-instance: no self-hosted marker; treating this tree as a consumer deployment
 WARN template-identity: no root/*.example.* templates found to check while root/ carries trustees.yaml, apps.yaml, authority.yaml, lightweight-policy.json
 FAIL live-root-identity: live root still has unfilled scaffold placeholders (fill or remove them before deploying): ...
@@ -279,8 +279,10 @@ python -m change_harness.cli verify-profile --risk R0 --file profiles/doc-harnes
 skeleton (run without `--file` on a tree that copied only the doc-harness
 profile, it exits 2 with
 `[Errno 2] No such file or directory: 'profiles\\change-harness.json'`).
-Against the copied doc-harness profile it runs the R0 phases (`static`, `docs`,
-`lint`, `link`, `build`) in the current directory:
+Against the copied doc-harness profile it runs the full `verify` cadence
+(`build`, `docs`, `link`, `lint`, `static`, `tests`) in the current directory;
+R0 requires the five non-test phases, while optional `tests` still executes and
+can fail the report:
 
 ```text
 $ python -m change_harness.cli verify-profile --risk R0 --file profiles/doc-harness.json --out verification-report.json
@@ -326,7 +328,7 @@ The shadow over open pull requests needs GitHub:
 python $CH/scripts/shadow_github.py --repo Agentic-Harness-Stack/doc-harness --policy $CH/examples/adopters/doc-harness/ownership.example.json --all-open
 ```
 
-Without `GITHUB_TOKEN` it exits 1 with `<string>: GITHUB_TOKEN is required`.
+Without `GITHUB_TOKEN` it exits 1 with `GITHUB_TOKEN is required`.
 With one it reports each open pull request's predicted risk and evidence gaps.
 The report must classify ordinary documentation as R0 and the doc-harness truth
 documents as C0: `GOVERNANCE.md`, `AGENTS.md`, `docs/process/**`,

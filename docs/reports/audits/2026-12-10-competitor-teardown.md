@@ -1,5 +1,7 @@
 # Competitor teardown: Chainloop, AGT, and Skylos — 2026-12-10
 
+> **Research snapshot:** this teardown is a research/input record, not current enforcement or a live competitor claim. Recheck external facts before use.
+
 Status: **point-in-time research report**, not an active finding or an
 authority on the current state. Base: `origin/main` at `eb34c6e`.
 

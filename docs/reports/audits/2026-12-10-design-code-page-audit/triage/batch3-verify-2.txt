@@ -1,0 +1,4 @@
+docs/design/hosts/host-adapters.md
+docs/operations/control-plane-remote-ui.md
+docs/operations/control-plane-upgrade.md
+docs/operations/final-e2e.md

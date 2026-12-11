@@ -1,0 +1,4 @@
+docs/adr/0007-root-is-per-deployment.md
+docs/adr/0022-do-not-gate-the-ruler.md
+docs/adr/0028-root-recovery.md
+docs/adr/0040-v0-1-authority-decisions.md

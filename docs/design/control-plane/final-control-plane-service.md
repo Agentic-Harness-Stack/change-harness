@@ -675,12 +675,14 @@ The service security review MUST cover, with evidence:
 | G9 | Data retention/export/deletion and no-raw-body/no-secret controls verified | Audit/log/object-store inspection |
 | G10 | HA, fail-closed matrix, observability, backup/restore, rollback rehearsed | Drill records and runbooks |
 | G11 | Security review sign-off for service, Managed App custody, Remote UI auth/tenancy, and private GitLab | Signed review record |
-| G12 | Sandbox rehearsal twice, break-glass/rollback rehearsed, then the first live PPTForge PR at its declared ceiling. An R2 Phase B deployment is consumer policy with no R3 claim; a real PPTForge R3 change live is the separate release-freeze condition. | Rehearsal evidence; live admission record; real R3 change record |
+| G12 | Sandbox rehearsal twice, break-glass/rollback rehearsed, then the first live PPTForge PR at its declared ceiling. An R2 Phase B deployment is consumer policy with no R3 claim; its R2 canary and rollback/break-glass rehearsal are part of G12. A real PPTForge R3 change live is the separate release-freeze condition. | Rehearsal evidence; live admission record; real R3 change record |
 
 Passing G1-G11 is required before production credentials, consumer traffic, or
 Remote UI traffic. G12 is required before the first live PPTForge merge at
 either ceiling. The release freeze additionally requires a real PPTForge R3
-change live; an R2 Phase B canary does not satisfy it. Nothing in this document
+change live; an R2 Phase B canary does not satisfy it. For Phase B, the R2
+canary and rollback/break-glass rehearsal are still required before the first
+live merge at that ceiling. Nothing in this document
 authorizes a shadow/advisory product phase (ADR 0041 §9, ADR 0042 §4).
 
 ## 7. Non-goals and dependencies

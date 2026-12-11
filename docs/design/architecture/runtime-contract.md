@@ -17,7 +17,7 @@ python -m change_harness.cli runtime \
 
 1. The command must be self-contained and runnable from a clean checkout.
 2. The runtime job must be keyless; the runner strips environment names containing key/token/secret/password/credential.
-3. The test result must include expected test IDs or JUnit fields; the current collector records digests and counts, not a hidden oracle.
+3. The test result must include expected test IDs or JUnit fields. The runtime collector records digests and counts; the separate hidden-test oracle is `scripts/run_admission_tests.py`, not this collector.
 4. The command must not depend on GitHub-specific variables; provider values are passed by the adapter.
 5. Evidence must be generated from the PR head tree by a main-controlled runner, never trusted from the PR job.
 

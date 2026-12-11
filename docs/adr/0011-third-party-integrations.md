@@ -13,6 +13,15 @@ surfaces would be scattered across `src`, `tools`, `spec`, `examples`, and
 is trusted, where its adapter lives, what pin it uses, and whether it can
 authorize a merge.
 
+## Implementation status (2026-12-11)
+
+- Pin-to-manifest coverage is not enforced; existing integrations that predate
+  the layout are grandfathered pending an owner decision.
+- The target adapter path is `templates/hosts/`; `adapters/<id>/` is not current
+  and must not be used as a live path.
+- Manifest `authority: none` is schema-enforced; the C0 classifier is not the
+  guard for manifest authority fields.
+
 ## Decision
 
 Every external project gets one manifest at `integrations/<id>.json`. The

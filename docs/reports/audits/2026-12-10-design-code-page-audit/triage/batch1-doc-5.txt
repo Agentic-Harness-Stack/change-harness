@@ -1,0 +1,3 @@
+docs/design/permits/ledger.md
+docs/design/verification/transparency-modes.md
+docs/design/architecture/runtime-contract.md

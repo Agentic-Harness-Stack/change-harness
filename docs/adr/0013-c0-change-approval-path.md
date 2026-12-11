@@ -1,5 +1,7 @@
 # ADR 0013: The C0 approval path — one signed file, two read sites, zero new capabilities
 
+> **Current-state note (2026-12-11):** signature scope, nonce replay, `c0_paths_digest`, schema reader, epoch source, and sidecar naming still differ from the accepted path. v0.2 candidate-tree work is partial; do not treat the runbook as complete.
+
 - **Status:** Accepted, 2026-11-28; implemented by PR #378 on main (`ec2036a`). **ADR 0040 (2026-12-09):** accepted but unexercised in the reference repo (ADR 0037). The design below is the third revision.
 - **Classification of this change:** R3 (`docs/adr/**` plus `docs/adr/README.md`), **not C0**.
 - **Supersedes:** PR #367 draft of this file. That draft specified a new document

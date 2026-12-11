@@ -9,7 +9,7 @@ make promotion-check
 It checks:
 
 - OSS P0 integration gaps are zero (`tools/integration_readiness.py --fail-on-p0`);
-- `upstream/pins.yaml` is live/target-current (`tools/live_pins.py`);
+- `root/gates.lock` is live/target-current (`tools/live_pins.py`); `upstream/pins.yaml` is upstream pin metadata, not the live pin source;
 - the upstream registry schema/license/expiry is valid (`upstream/upstream_check.py`);
 - workflow boundaries and privileged-trigger rules (`scripts/check_workflow_boundaries.py`);
 - root trust policy, gate scripts, and gate workflows (`scripts/check_trust_policy.py`);

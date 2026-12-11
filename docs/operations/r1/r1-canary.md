@@ -199,10 +199,10 @@ pass it explicitly. Treat the following as required before R1 enforcement:
 The privileged enforce workflow now passes those inputs: it reads the seven
 admission/quorum variables and forwards `--admission-inputs`, `--seat-registry`,
 `--attestations`, `--quorum-policy`, `--attestation-public-keys-dir`, and
-`--author` (`change-harness-enforce.yml`; `tests/test_quorum_wiring.py`). The
+`--author` (`change-harness-enforce.yml`; `tests/unit/admission/test_quorum_wiring.py`). The
 remaining blocker is operational and root-owned: a root-signed
 `root/seat-registry.json`, per-agent attestation keys, reviewer attestations, and
-a live canary run. That work is tracked in #659.
+a live canary run. That work is doc-harness deployment/operator work; #659 closed on 2026-12-09 as blocked/external.
 
 Do not hand-edit the workflow in a doc-harness PR and do not weaken the gate or
 the root-signed registry to make the canary pass.
