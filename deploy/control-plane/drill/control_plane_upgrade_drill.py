@@ -537,19 +537,19 @@ def _probe_main(argv: list[str]) -> int:
             status, _, body = request("/ui/login")
             add(
                 "ui-login",
-                status == 200 and b"Sign in with GitHub" in body,
+                status == 200 and "使用 GitHub 登录".encode("utf-8") in body,
                 f"status={status} bytes={len(body)}",
             )
             status, _, body = request("/ui/")
             add(
                 "ui-requires-session",
-                status == 401 and b"Sign in required" in body,
+                status == 401 and "需要登录".encode("utf-8") in body,
                 f"status={status} bytes={len(body)}",
             )
             status, _, body = request("/ui/config")
             add(
                 "ui-config-requires-session",
-                status == 401 and b"Sign in required" in body,
+                status == 401 and "需要登录".encode("utf-8") in body,
                 f"status={status} bytes={len(body)}",
             )
             status, headers, _ = request("/ui/login/start")
@@ -565,7 +565,7 @@ def _probe_main(argv: list[str]) -> int:
             status, _, body = request("/ui/callback?error=access_denied")
             add(
                 "ui-callback-fails-closed",
-                status == 400 and b"OAuth login was not completed." in body,
+                status == 400 and "OAuth 登录未完成。".encode("utf-8") in body,
                 f"status={status} bytes={len(body)}",
             )
             status, headers, body = request("/ui/assets/app.css")

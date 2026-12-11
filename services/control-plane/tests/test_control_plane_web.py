@@ -534,9 +534,9 @@ class LoginRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(is_html(response))
-        self.assertIn("Sign in", response.text)
+        self.assertIn("登录", response.text)
         self.assertIn('href="/ui/login/start"', response.text)
-        self.assertIn("Continue with GitHub", response.text)
+        self.assertIn("使用 GitHub 登录", response.text)
         for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
             self.assertNotIn(secret, response.text)
         self.assertEqual(response.headers["cache-control"], "no-store")
@@ -925,7 +925,7 @@ class SessionRouteTests(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("No evidence is recorded yet.", response.text)
+        self.assertIn("暂无证据记录。", response.text)
         self.assertIn("unknown", response.text)
 
     def test_config_page_is_read_only(self) -> None:
@@ -938,13 +938,48 @@ class SessionRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(is_html(response))
-        self.assertIn("Read-only view", response.text)
+        self.assertIn("只读视图", response.text)
         self.assertIn("custom/check", response.text)
         self.assertIn(TENANT, response.text)
         self.assertIn(REPO, response.text)
         self.assertNotIn('action="/ui/config"', response.text)
         self.assertNotIn("<textarea", response.text)
         self.assertNotIn('type="text"', response.text)
+
+    def test_remote_shell_keeps_context_and_read_only_posture(self) -> None:
+        ui = make_ui(data_provider=sample_provider)
+        client = make_client(ui)
+        token = ui.oauth.issue_session(OPERATOR, TENANT)
+        headers = cookie_header(web.SESSION_COOKIE_NAME, token)
+
+        for path, active in (
+            ("/ui/", "dashboard"),
+            ("/ui/config", "config"),
+            ("/ui/evidence", "evidence"),
+            ("/ui/audit", "audit"),
+            ("/ui/publication", "publication"),
+        ):
+            with self.subTest(path=path):
+                response = client.get(path, headers=headers)
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(is_html(response))
+                self.assertIn('<html lang="zh-CN">', response.text)
+                self.assertIn(
+                    'class="skip-link" href="#main"', response.text
+                )
+                self.assertIn('id="main" tabindex="-1"', response.text)
+                self.assertIn('class="readonly-badge"', response.text)
+                self.assertIn("只读", response.text)
+                for marker in (TENANT, REPO, OPERATOR):
+                    self.assertIn(marker, response.text)
+                self.assertIn('aria-current="page"', response.text)
+                self.assertIn(
+                    f'href="{path}" aria-current="page"', response.text
+                )
+                self.assertNotIn('action="/ui/config"', response.text)
+                self.assertNotIn('action="/ui/evidence"', response.text)
+                self.assertNotIn("<textarea", response.text)
+                self.assertNotIn('<input type="text"', response.text)
 
     def test_evidence_page_lists_links_and_empty_state(self) -> None:
         ui = make_ui(data_provider=sample_provider)
@@ -967,7 +1002,7 @@ class SessionRouteTests(unittest.TestCase):
             headers=cookie_header(web.SESSION_COOKIE_NAME, token),
         )
         self.assertEqual(empty.status_code, 200)
-        self.assertIn("No evidence is recorded yet.", empty.text)
+        self.assertIn("暂无证据记录。", empty.text)
 
     def test_config_and_evidence_readers_remain_supported(self) -> None:
         ui = make_ui(
@@ -1236,7 +1271,7 @@ class PublicationViewTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(is_html(response))
         for marker in (
-            "Publication requests",
+            "发布请求",
             "delivery-1",
             "pending",
             "success",
@@ -1246,11 +1281,11 @@ class PublicationViewTests(unittest.TestCase):
             "publish_status",
             "gate evidence verified",
             OPERATOR,
-            "Read-only publication and evidence view",
+            "只读发布与证据视图",
             'href="/ui/publication" aria-current="page"',
         ):
             self.assertIn(marker, response.text)
-        self.assertNotIn("No publisher outcome is recorded yet.", response.text)
+        self.assertNotIn("暂无发布方结果。", response.text)
         self.assertNotIn(token, response.text)
         for secret in (CLIENT_SECRET, STATE_SECRET, SESSION_SECRET):
             self.assertNotIn(secret, response.text)
@@ -1266,10 +1301,10 @@ class PublicationViewTests(unittest.TestCase):
 
         self.assertEqual(page.status_code, 200)
         for marker in (
-            "No publication requests are recorded yet.",
-            "No publisher outcome is recorded yet.",
-            "No evidence or permit digest is recorded yet.",
-            "No recent decisions are recorded yet.",
+            "暂无发布请求。",
+            "暂无发布方结果。",
+            "暂无证据或许可摘要。",
+            "暂无最近裁决。",
         ):
             self.assertIn(marker, page.text)
 
@@ -1842,6 +1877,11 @@ class StoreBackedPageTests(unittest.TestCase):
         self.assertEqual(css.status_code, 200)
         self.assertIn(":focus-visible", css.text)
         self.assertIn(".skip-link:focus", css.text)
+        self.assertIn("prefers-color-scheme: dark", css.text)
+        self.assertIn("--accent:", css.text)
+        self.assertIn("--surface:", css.text)
+        self.assertIn("--faint: #667069;", css.text)
+        self.assertIn("--muted: #65716a;", css.text)
 
     def test_store_config_and_evidence_survive_reopen(self) -> None:
         store = make_store(self)
@@ -1939,9 +1979,9 @@ class StoreBackedPageTests(unittest.TestCase):
         dashboard = client.get("/ui/", headers=headers)
 
         self.assertEqual(audit.status_code, 200)
-        self.assertIn("No audit events are recorded yet.", audit.text)
+        self.assertIn("暂无审计事件。", audit.text)
         self.assertEqual(dashboard.status_code, 200)
-        self.assertIn("No evidence is recorded yet.", dashboard.text)
+        self.assertIn("暂无证据记录。", dashboard.text)
 
         store = make_store(self)
         store.save_config_snapshot(TENANT, {"check_name": "custom/check"})
@@ -1957,10 +1997,10 @@ class StoreBackedPageTests(unittest.TestCase):
 
         self.assertIn('custom/check', empty_config.text)
         self.assertIn(
-            "No evidence is recorded yet.", empty_evidence.text
+            "暂无证据记录。", empty_evidence.text
         )
         self.assertIn(
-            "No audit events are recorded yet.", empty_audit.text
+            "暂无审计事件。", empty_audit.text
         )
 
     def test_store_unavailable_and_paths_are_not_rendered(self) -> None:
