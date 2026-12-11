@@ -29,6 +29,8 @@ grant_id: adapters-2026
 issued_by: root-2026-01
 valid_from: 2026-11-23
 valid_until: 2027-02-28
+epoch: 7
+root_manifest_digest: sha256:<manifest>
 scopes:
   - paths: ["templates/hosts/**", "services/control-plane/**"]
     risk: R3
@@ -47,10 +49,13 @@ forbidden_paths:
 ## Gate behavior
 
 - **R3 target:** the R3 path may be matched against signed, unexpired R3 grants
-  from `root/`. If no grant: per-change root approval or fail closed.
-- If an R3 grant matches: require two reviewer attestations (distinct
-  principal/seat plus the claim fields actually present; credential/trust-domain
-  fields are not enforceable today), no test-file changes (target; not
+  from `root/`. The grant must match the current root manifest digest and epoch;
+  a rotation/revocation makes it stale. If no valid grant: per-change root
+  approval or fail closed.
+- If an R3 grant matches: require two reviewer attestations in distinct
+  principal/seat, and the independent/security seat must have **verified**
+  operator/trust-domain independence. A `claimed` independence result is
+  INCOMPLETE, not a pass. Also require no test-file changes (target; not
   structurally enforced yet), signed evidence, and a valid report.
 - **C0 target:** never matches a grant. Requires per-change root approval + two
   C0-scoped seats; missing either is denied. C0-critical and C0-scoped use the

@@ -33,7 +33,7 @@ The private key is stored only in Actions secrets and the offline key directory;
 
 `gate/github/merge_pr.mjs` requires:
 
-1. a verify report with `verdict: PASS`;
+1. a verify report with `verdict: ALLOW` (legacy `PASS` maps to ALLOW);
 2. `consumption.consumed: true`;
 3. report head equal to the current PR head;
 4. a successful `change-harness/verdict` check produced by the configured
@@ -43,7 +43,11 @@ The private key is stored only in Actions secrets and the offline key directory;
    current main, whose head is the authorized head, and whose predicted and
    authorized trees equal `result_tree_sha`; a missing, malformed, stale, or
    mismatched check refuses before `CONSUMED`;
-6. merge with the expected head SHA.
+6. the current `(attempt, fencing_token)` from the ledger/queue equals the
+   attempt/fence the merger holds, and the host refuses a stale fence; if the
+   host cannot enforce a fence, the receipt records weaker coverage and must
+   not claim exact-tree fencing;
+7. merge with the expected head SHA.
 
 R0 permits keep the legacy direct path (items 1-4 and 6).
 
@@ -79,7 +83,7 @@ these fields.
 - `CONSUMED` is a bounded lease `(landing_object_id, slot, attempt, lease_owner,
   lease_deadline, fencing_token)`; crash recovery reconciles the ledger with the
   forge. A process crash must not permanently consume a permit without an
-  `ABANDONED`/`FAILED` outcome.
+  `ABANDONED`/`INCIDENT` outcome; `FAILED` is not a target state.
 - The merger records the landed commit/tree and member set in a
   `LandingReceipt` (or ledger event); a tree/member mismatch enters
   `INCIDENT`/`REVERT_PENDING`. Revert is a new admitted change or root

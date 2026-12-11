@@ -84,7 +84,8 @@ authoritative ledger on the gate/merge path; a local ledger is observation-only.
   just the attempt.
 - Events: `PERMIT_ISSUED`, `LEASE_ACQUIRED`, `LEASE_RENEWED`, `LEASE_EXPIRED`,
   `CONSUMED`, `LANDED`, `VERIFIED_LANDING`, `ABANDONED`, `INCIDENT`,
-  `REVERTED`, `RECEIPTED`, `ROOT_ACTIVATED`, `ROOT_FROZEN`, `ROOT_UNFROZEN`,
+  `REVERTED`, `RECEIPT_PENDING`, `RECEIPTED`, `ROOT_ACTIVATED`, `ROOT_FROZEN`,
+  `ROOT_UNFROZEN`,
   `PARTIAL_LANDING`, `CHECKPOINT`.
 - `CONSUMED` is a lease event; a crash is reconciled against the forge, not
   treated as a terminal failure. The current gate still writes `CONSUMED`
@@ -94,8 +95,11 @@ authoritative ledger on the gate/merge path; a local ledger is observation-only.
   lease_deadline, fencing_token)`, not a one-shot irreversible write; a stale
   fencing token is replay.
 - **LedgerCheckpoint** is a separate signed object (`...ledger-checkpoint/v1`)
-  over `(ledger_seq, records_digest, issued_at, expires, root_manifest_digest,
-  epoch)`; it is distinct from the RootCheckpoint sequence. Both checkpoint
+  over `(ledger_seq, records_digest, prev_checkpoint_digest, records_root,
+  issued_at, expires, root_manifest_digest, epoch)`. `prev_checkpoint_digest`
+  chains checkpoints; `records_root` is the Merkle root of the prefix and is
+  used to prove later checkpoints from the root anchor. It is distinct from the
+  RootCheckpoint sequence. Both checkpoint
   seqs are bound in the permit/receipt. Their sequence spaces are not compared
   directly, but the root checkpoint’s `ledger_anchor` must be at or before the
   presented ledger checkpoint; equal seq means equal digest.
