@@ -7,7 +7,6 @@ import os
 import re
 import shlex
 import subprocess
-import sys
 import tempfile
 import uuid
 from collections.abc import Callable, Iterable
@@ -18,6 +17,10 @@ from pathlib import Path
 from change_harness.verification.admission import AdmissionRequest, admit_with_policy
 from change_harness.verification.attestation import Attestation, QuorumPolicy, SeatRegistry
 from change_harness.custody.registry import SeatRegistryError, load_seat_registry
+from change_harness.root.grant_authority import (
+    GrantAuthorityError,
+    load_grant_authority,
+)
 from change_harness.policy.roles import Reviewer
 from change_harness.evidence.test_manifest import (
     TestManifest,
@@ -1227,6 +1230,8 @@ def admission_gate(
     registry_verified: bool = False,
     verification: dict | None = None,
     available_reviewers: Iterable[Reviewer] | None = None,
+    grant_id: str | None = None,
+    grant_verifier: Callable[[str], bool] | None = None,
 ) -> dict:
     """Compute a real, non-authorizing gate admission for R1+ changes.
 
@@ -1282,6 +1287,7 @@ def admission_gate(
             ),
             verification=verification,
             artifact_digest=artifact_digest,
+            grant_id=grant_id,
         )
         reviewers = (
             tuple(available_reviewers)
@@ -1297,7 +1303,7 @@ def admission_gate(
             quorum_policy=quorum_policy,
             registry=registry,
             signature_verifier=signature_verifier,
-            grant_verifier=None,
+            grant_verifier=grant_verifier,
             now=now,
             profile=profile,
             mode="gate",
@@ -1463,6 +1469,10 @@ def main() -> int:
     parser.add_argument("--attestations", type=Path)
     parser.add_argument("--quorum-policy", type=Path)
     parser.add_argument("--attestation-public-keys-dir", type=Path)
+    parser.add_argument("--standing-grants", type=Path)
+    parser.add_argument("--standing-grants-bundle", type=Path)
+    parser.add_argument("--standing-grants-public-key", type=Path)
+    parser.add_argument("--grant-id")
     parser.add_argument("--cosign", default="cosign")
     parser.add_argument("--out-evidence", required=True, type=Path)
     parser.add_argument("--out-report", required=True, type=Path)
@@ -1686,6 +1696,32 @@ def main() -> int:
                         args.attestation_public_keys_dir,
                         cosign=args.cosign,
                     )
+            grant_authority = None
+            if gate_errors:
+                errors.extend(gate_errors)
+            else:
+                if args.standing_grants is not None or args.standing_grants_bundle is not None:
+                    if (
+                        args.standing_grants is None
+                        or args.standing_grants_bundle is None
+                        or args.standing_grants_public_key is None
+                    ):
+                        gate_errors.append(
+                            "--standing-grants, --standing-grants-bundle, and "
+                            "--standing-grants-public-key must be provided together"
+                        )
+                    else:
+                        try:
+                            grant_authority = load_grant_authority(
+                                args.standing_grants,
+                                args.standing_grants_bundle,
+                                public_key_path=args.standing_grants_public_key,
+                                cosign=args.cosign,
+                            )
+                        except GrantAuthorityError as exc:
+                            gate_errors.append(f"standing grant invalid: {exc}")
+                if not gate_errors and risk in {"R3", "C0"} and args.grant_id is None:
+                    gate_errors.append("--grant-id is required for R3/C0 admission")
             if gate_errors:
                 errors.extend(gate_errors)
             else:
@@ -1706,6 +1742,8 @@ def main() -> int:
                     signature_verifier=verifier,
                     registry_verified=True,
                     verification=verification_report,
+                    grant_id=args.grant_id,
+                    grant_verifier=grant_authority,
                 )
                 if admission["ok"] is not True:
                     detail = (
