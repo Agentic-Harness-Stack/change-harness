@@ -151,6 +151,7 @@ ch why <变更路径> --policy policies/change-harness.policy.json
 
 ## 文档
 
+- [用户手册](docs/user-guide.md)
 - [文档索引](docs/README.md)
 - [项目状态](docs/program-status.md)
 - [发布门槛](docs/operations/gate/launch-gates.md)

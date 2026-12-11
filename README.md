@@ -151,6 +151,7 @@ In the target state, risk levels R0–R3 apply. C0 is the constitutional set, no
 
 ## Documentation
 
+- [User guide](docs/user-guide.md)
 - [Documentation index](docs/README.md)
 - [Program status](docs/program-status.md)
 - [Launch gates](docs/operations/gate/launch-gates.md)

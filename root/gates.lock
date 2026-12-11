@@ -32,15 +32,5 @@ trust:
   permit_public_key_digest: sha256:37f426d30f496bfd372a09dd419f2af9fd418558ddc58a9a77886ad63b57a7ec
 
 pins:
-<<<<<<< HEAD
-<<<<<<< HEAD
-  gate_scripts_digest: sha256:265b547f0cc9957bd5b40adf39c494625928f65b25eca18ab5170db9c4220dab
+  gate_scripts_digest: sha256:8d25c537ea2dbe62ca0574550390242e42ce1587d9db00412c4afac6baaa91a2
   gate_workflows_digest: sha256:ae7566aa9941d04aea5f27bd6ea865e4d7af3716c6832a8aa2f902c5c4ff7810
-=======
-  gate_scripts_digest: sha256:265b547f0cc9957bd5b40adf39c494625928f65b25eca18ab5170db9c4220dab
-  gate_workflows_digest: sha256:ae7566aa9941d04aea5f27bd6ea865e4d7af3716c6832a8aa2f902c5c4ff7810
->>>>>>> 49b33f4... fix(public-release): ignore relative and escaped root path segments
-=======
-  gate_scripts_digest: sha256:265b547f0cc9957bd5b40adf39c494625928f65b25eca18ab5170db9c4220dab
-  gate_workflows_digest: sha256:ae7566aa9941d04aea5f27bd6ea865e4d7af3716c6832a8aa2f902c5c4ff7810
->>>>>>> 15ae594... chore: refresh pins for rebased mutation branch

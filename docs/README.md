@@ -2,6 +2,7 @@
 
 Canonical current status: [`program-status.md`](program-status.md). `status.md` is H1 history and must not override current enforcement.
 
+- [User guide](user-guide.md) — task-oriented manual for deploying and operating the gate
 - [Historical H1 status](status.md)
 - [Glossary](glossary.md)
 - [Roadmap](roadmap.md)
