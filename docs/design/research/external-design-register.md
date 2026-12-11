@@ -11,6 +11,10 @@ Modes:
 - **REFERENCE_ONLY** — read for inspiration; no design commitment yet.
 - **DEFER** — potentially valuable, but not v0.1.
 - **REJECT** — do not adopt/import (license, scope, or no consumer).
+- **REJECT_NOW** — current-scope rejection; revisit only with a new consumer and
+  a new decision (it is not a permanent ban).
+- **ADAPTER / REFERENCE** — adapter/reference input only; no gate or runtime
+  dependency and no adoption claim.
 - **ALREADY_HAVE** — an equivalent primitive already exists; do not import.
 
 ## Register
@@ -21,7 +25,7 @@ Modes:
 | **Rekor / Trillian** | REFERENCE_ONLY / DEFER | inclusion proofs, log key rotation, tlog vocabulary | running a transparency log in v0.1 | ADR 0046/0047 | when an external anchor or multi-deployment log is required |
 | **SCITT** | DEFER | signed statements + transparency architecture | IETF profile adoption before checkpoint | ADR 0046/0047 | after checkpoint/TSA is stable |
 | **RFC 3161 TSA** | DEFER | trusted time for offline freshness | online TSA as a single point of failure | ADR 0046 | after checkpoint freshness is implemented |
-| **SPIFFE / SPIRE** | REJECT_NOW | workload identity vocabulary (reference only) | full SPIFFE deployment, SVID issuance, SPIRE server | ADR 0047 | only if a multi-workload identity graph appears |
+| **SPIFFE / SPIRE** | REFERENCE_ONLY | workload identity vocabulary; ADR 0003 accepts the identity direction, but full SVID/SPIRE deployment is deferred | full SPIFFE deployment, SVID issuance, SPIRE server | ADR 0003/0047 | only if a multi-workload identity graph appears |
 | **W3C VC / DID** | REJECT_NOW | delegation/credential vocabulary (reference only) | VC/DID stack, resolvers, wallets | ADR 0047 | only if external agent credentials require it |
 | **OIDC / certificate constraints** | BORROW_CONCEPT | builder id from issuer/SAN/workflow; short-lived identity | a new IdP | ADR 0047, keyless signing mode | already the chosen path |
 | **FROST / threshold signatures** | REJECT_NOW | threshold signing concept | FROST implementation/dependency | ADR 0046 | only if independent Ed25519 multi-signature is operationally insufficient |

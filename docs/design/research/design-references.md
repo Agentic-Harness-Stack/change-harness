@@ -24,7 +24,7 @@ change-harness 控制台不是“仪表盘”，而是**一个持续存在的导
 3. **项目/实体切换（project/entity switcher）**：Vercel 的 team/project、
    Backstage 的 catalog entity、GitHub 的 repo context；用于多仓库。
 
-因此目标 shell 固定为：
+因此这里是参考模式/候选 shell；当前已实现的 v1 Local UI 单列 shell 是基线，以下不是固定实现承诺：
 
 ```text
 ┌──────────────┬──────────────────────────────────────┬─────────────────────┐

@@ -51,3 +51,7 @@ procedure exist.
   request" to the actual push trigger, or add a PR trigger if that was the intent;
   rewrite step 6 to the current detached-signature/public-key-digest gate instead
   of a `seat_registry_digest` field in `root/trust-policy.json`.
+
+## Repair applied 2026-12-11T02:20Z
+
+push trigger, test path and registry pin wording corrected.

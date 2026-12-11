@@ -44,3 +44,7 @@ current enforcement.
 - Next action: change "目标 shell 固定为" to "参考模式/候选 shell" and state that
   the v1 Local UI single-column shell is the implemented baseline; keep the
   pattern-level reference table.
+
+## Repair applied 2026-12-11T02:20Z
+
+reference-pattern target label and v1 shell baseline added.

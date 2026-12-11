@@ -41,3 +41,7 @@ Code verifier: n/a
 - `repair_target`: doc
 - `owner_decision`: yes (SPIFFE/SPIRE decision label vs ADR 0003)
 - Next action: define `REJECT_NOW` and `ADAPTER / REFERENCE` in the Modes list or map them to the existing enum; state whether the SPIFFE row means full-runtime `DEFER` or a narrower vocabulary-only `REFERENCE_ONLY`. Keep the design-only banner.
+
+## Repair applied 2026-12-11T02:20Z
+
+REJECT_NOW/ADAPTER definitions and SPIFFE reference-only label.
