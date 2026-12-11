@@ -1,0 +1,4 @@
+docs/operations/known-gaps.md
+docs/operations/pilots/base-ref-sandbox.md
+docs/operations/pilots/final-sandbox.md
+docs/operations/pilots/gh-aw-adoption.md

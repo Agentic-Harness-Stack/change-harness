@@ -1,0 +1,2 @@
+docs/design/architecture/factory-product-consumer.md
+docs/design/architecture/repository-layout.md

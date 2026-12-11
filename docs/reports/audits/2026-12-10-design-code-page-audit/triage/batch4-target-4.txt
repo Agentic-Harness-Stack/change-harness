@@ -1,0 +1,7 @@
+docs/adr/0008-gh-aw-agent-execution-adoption.md
+docs/adr/0042-final-state-authority-and-rollout.md
+docs/adr/0046-root-lifecycle.md
+docs/design/admission/landing-authority.md
+docs/design/hosts/gh-aw-integration.md
+docs/design/verification/verifier-provenance.md
+docs/roadmap.md

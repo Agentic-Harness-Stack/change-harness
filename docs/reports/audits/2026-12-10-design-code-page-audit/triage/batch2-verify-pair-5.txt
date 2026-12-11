@@ -1,0 +1,2 @@
+docs/adr/0022-do-not-gate-the-ruler.md
+docs/adr/0023-live-root-placeholder-scope.md

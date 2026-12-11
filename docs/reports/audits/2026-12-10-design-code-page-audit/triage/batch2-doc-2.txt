@@ -1,0 +1,4 @@
+docs/adr/0004-c0-minimization.md
+docs/adr/0013-c0-change-approval-path.md
+docs/adr/0024-rev-1-static-supply.md
+docs/adr/0036-minimal-c0-trust-base.md

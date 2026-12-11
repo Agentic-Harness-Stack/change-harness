@@ -1,0 +1,2 @@
+docs/design/verification/keyless-signing-mode.md
+docs/design/verification/transparency-modes.md

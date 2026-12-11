@@ -1,0 +1,2 @@
+docs/adr/0036-minimal-c0-trust-base.md
+docs/adr/0038-control-plane-boundary.md

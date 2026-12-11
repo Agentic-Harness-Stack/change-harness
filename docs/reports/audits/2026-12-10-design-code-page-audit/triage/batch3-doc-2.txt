@@ -1,0 +1,8 @@
+docs/design/adoption/local-ui.md
+docs/operations/control-plane-remote-ui.md
+docs/operations/gate/merge-group.md
+docs/operations/pilots/base-ref-sandbox.md
+docs/operations/r1/r1-root-agent.md
+docs/operations/root/root-handoff.md
+docs/operations/start/consumer-root.md
+docs/operations/start/install.md

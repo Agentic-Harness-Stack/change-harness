@@ -1,0 +1,2 @@
+docs/design/verification/trusted-verifier.md
+docs/design/verification/verification-profile.md

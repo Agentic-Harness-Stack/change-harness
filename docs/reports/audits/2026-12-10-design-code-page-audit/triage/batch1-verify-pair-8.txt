@@ -1,0 +1,2 @@
+docs/design/architecture/runtime-contract.md
+docs/operations/gate/permit-and-ledger.md

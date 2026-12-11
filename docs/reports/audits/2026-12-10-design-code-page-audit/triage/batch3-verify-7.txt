@@ -1,0 +1,4 @@
+docs/operations/start/bootstrap.md
+docs/operations/start/consumer-root.md
+docs/operations/start/doc-harness-quickstart.md
+docs/operations/start/doctor.md
