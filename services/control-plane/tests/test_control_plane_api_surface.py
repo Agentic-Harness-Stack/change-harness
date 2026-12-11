@@ -89,7 +89,7 @@ class OpenAPITests(unittest.TestCase):
     def test_openapi_is_valid_and_versioned(self) -> None:
         self.assertEqual(self.document["openapi"], "3.1.0")
         self.assertEqual(
-            self.document["info"]["version"], "0.1.0.dev0"
+            self.document["info"]["version"], "0.2.0"
         )
         self.assertTrue(self.document["paths"])
 
@@ -193,7 +193,7 @@ class VersionSurfaceTests(unittest.TestCase):
             client = TestClient(app_module.create_app())
             response = client.get("/version")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["version"], "0.1.0.dev0")
+        self.assertEqual(response.json()["version"], "0.2.0")
         self.assertEqual(response.json()["api_version"], "v1")
 
 
