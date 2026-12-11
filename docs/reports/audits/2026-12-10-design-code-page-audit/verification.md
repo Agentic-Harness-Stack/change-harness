@@ -24,8 +24,7 @@ The verifier's two non-blocking metadata notes were corrected:
 referenced intermediate-only files are now null with `claims_location` set to
 the page report.
 
-Architecture Review Group decisions are not audit verification; they remain in
-`decisions/architecture-review.md` and the owner queue.
+Architecture Review Group decisions are recorded in `decisions/`; post-merge implementation status is recorded in `decisions/owner-queue.md`. D2 evidence/grant and D6 roadmap remain deferred.
 
 - Current uncommitted doc-repair batch: independent verifier **GO** after four corrections (verdict check name, candidate profile filename, ECS installer labels, C0 attribution).
 

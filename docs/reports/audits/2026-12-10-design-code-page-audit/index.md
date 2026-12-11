@@ -2,7 +2,7 @@
 
 Delivery: merged audit/docs PR #818; implementation PRs #829 (D8), #833 (D3), #836 (D2 tree/policy), #844 (D5) are merged.
 
-Status: **audit and initial implementation closure complete.** Base: `2420fd8a0bd0c2a3ae38415185190f331d1ffddb`; post-merge main: `46179f2f06829ceb29cbcf26a11e26b8a743af85`.
+Status: **audit and initial implementation closure complete.** Base: `2420fd8a0bd0c2a3ae38415185190f331d1ffddb`; post-merge main: `c58f8e76b28720761ae6ce3571805eecb0cbddcb`.
 Scope: every tracked Markdown page under `docs/` (199 pages at current main), not only
 `docs/design/**`. The previous design audit is treated as hypotheses, not evidence.
 
@@ -47,7 +47,7 @@ still has no strict YAML/format refusal; see
 - Independent verification: **base GO** and **current-main GO**; 49/49 affected pages revalidated (37 at `91e32e7`, 12 at `dd7ea5e3`); all D1-D8 owner decisions approved
 - Sync-drift repaired: 78/78 (doc-status/implementation-plan); implementation follow-ups remain separate
 - Doc-only repairs applied: 53 design/operations pages merged in #818; 82 repair flags including audit-only notes
-- Architecture Review opinions: 8/8 groups reviewed; D1-D8 owner-approved (66 pages); D8 merged, D3 merged, D2 tree/policy merged, D5 merged; D2 evidence/grant/overlay and D6 roadmap remain
+- Architecture Review opinions: 8/8 groups reviewed; D1-D8 owner-approved (66 pages); D8 merged, D3 merged, D2 tree/policy + author-overlay opt-in merged, D5 merged; D2 evidence/grant and D6 roadmap remain
 
 ## Rules
 
