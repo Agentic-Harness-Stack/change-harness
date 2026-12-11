@@ -98,7 +98,7 @@ weaken the rule for one workflow; change the workflow.
 ## Tests
 
 ```bash
-python3 -m unittest tests.test_check_workflow_boundaries -v
+python3 -m unittest tests.contract.pins.test_check_workflow_boundaries -v
 ```
 
 The tests cover a valid privileged workflow, a missing environment,
