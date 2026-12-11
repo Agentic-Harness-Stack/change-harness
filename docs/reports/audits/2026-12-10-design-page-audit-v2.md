@@ -249,6 +249,18 @@ registered ADRs are swept; core pages have technical checks; advancedness is
 scored by layer/page; registers and runbook/first-value are linked; docs tests
 pass; no code/workflow/pin changes.
 
+## Post-T10 decision closure
+
+- Decision register resolved 33 `decided`, 1 `recommended`, 4 `open`
+  (D1 category, D6 ACA home, D8 first external producer/consumer, D16
+  managed/BYOK assurance), 3 `deferred` (D3 permit budgets, D21 SLSA level,
+  D34 trust-domain source), and 1 `blocked-on-root` (D5 public “constitutional”).
+- Added the V3 resolved defaults for root profiles/checkpoint cadence, verifier
+  observer/builder/hosted coverage, evidence retention/storage/multiplicity,
+  landing serial/batch/cache/pinning, seat registry signer/multiplicity/cadence,
+  reviewer onboarding, and observe receipt signing.
+- These are design defaults; lowering a security threshold requires a C0.
+
 ## T1 adoption/consumer audit
 
 | Page | Lifecycle | Disposition |
