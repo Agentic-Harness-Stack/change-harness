@@ -8,3 +8,6 @@ Status: index. Release notes are historical; current authority is ADR
   historical notes plus the 2026-12-08 preview.3 update. Not current
   enforcement; the live ruleset does not require the verdict/root-approval
   check.
+- [Change Harness v0.2 — Single-Repository GitHub Usable Release](v0.2.md) —
+  planned first usable scope: R0/R1/R2 live for one repository plus single-tenant
+  Remote UI/control-plane. Not released; R3 is out of scope.
