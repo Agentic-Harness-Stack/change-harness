@@ -3,51 +3,119 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="Change Harness 仓库接入与保护状态。">
   <title>Change Harness</title>
-  <link rel="stylesheet" href="/assets/styles.css?v=40">
-  <script src="/assets/app.js?v=40" defer></script>
+  <link rel="stylesheet" href="/assets/styles.css?v=41">
+  <script src="/assets/app.js?v=41" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
   <h1 class="sr-only">Change Harness 仓库控制台</h1>
+  <input id="sidebar-toggle" class="sidebar-toggle" type="checkbox" aria-label="折叠侧栏">
 
-  <header class="topbar">
-    <div class="topbar-inner">
+  <div class="shell">
+    <aside class="sidebar" aria-label="仓库导航">
       <div class="brand">
         <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
           <circle cx="16" cy="16" r="8.25" fill="none" stroke="currentColor" stroke-width="2.4"/>
           <path d="M6.5 24.5 25.5 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
         </svg>
-        <strong>Change Harness</strong><span class="brand-pill">本地只读</span>
+        <div class="brand-text">
+          <strong>Change Harness</strong>
+          <span class="brand-sub">仓库保护控制台</span>
+        </div>
+        <span class="brand-pill">本地</span>
       </div>
 
       <div class="repo-switcher">
+        <label class="side-label" for="repo-switcher">当前仓库</label>
         <select id="repo-switcher" aria-label="切换仓库"></select>
-        <button id="add-repo" class="btn btn-primary" type="button">添加仓库</button>
       </div>
 
-      <div class="top-actions">
-        <button id="all-repos" class="link" type="button">全部仓库</button>
-        <button id="help" class="link" type="button">帮助</button>
-        <button id="theme" class="btn btn-icon" type="button" aria-label="切换明暗主题" title="切换明暗主题"><span aria-hidden="true">◐</span></button>
-        <button id="refresh" class="btn btn-ghost" type="button">刷新</button>
+      <div class="side-section-head">
+        <span class="side-label">仓库</span>
+        <span class="side-count" id="repo-count" hidden></span>
+      </div>
+      <nav id="repo-list" class="repo-list" aria-label="仓库列表">
+        <p class="repo-list-note" role="status">正在读取本地工作区…</p>
+      </nav>
+
+      <button id="add-repo" class="btn btn-primary add-repo" type="button">
+        <span aria-hidden="true">＋</span><span class="side-text">添加仓库</span>
+      </button>
+
+      <div class="side-bottom">
+        <button id="all-repos" class="side-link" type="button">
+          <span class="side-icon" aria-hidden="true">▤</span><span class="side-text">全部仓库</span>
+        </button>
+        <button id="help" class="side-link" type="button">
+          <span class="side-icon" aria-hidden="true">?</span><span class="side-text">帮助与术语</span>
+        </button>
+        <button id="theme" class="side-link" type="button" aria-label="切换主题" title="切换主题（明暗）">
+          <span class="side-icon" aria-hidden="true">◐</span><span class="side-text">切换主题</span>
+        </button>
+        <label class="side-link sidebar-collapse" for="sidebar-toggle" title="折叠侧栏">
+          <span class="side-icon collapse-icon" aria-hidden="true">«</span><span class="side-text">折叠侧栏</span>
+        </label>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="contextbar">
+        <div class="context-main">
+          <span class="context-kicker" id="context-kicker">本地工作区</span>
+          <strong class="context-title" id="context-title">Change Harness</strong>
+          <span class="status-pill muted" id="context-status">本地只读</span>
+          <span class="context-meta" id="context-meta">仅从本地检出读取配置与证据</span>
+        </div>
+        <div class="context-actions">
+          <button id="refresh" class="btn btn-ghost" type="button">刷新</button>
+        </div>
+      </header>
+
+      <nav id="area-nav" class="area-nav" hidden aria-label="仓库区域">
+        <div class="area-tabs" role="group" aria-label="主要页面">
+          <button type="button" data-area="overview" class="active">概览</button>
+          <button type="button" data-area="setup">接入</button>
+          <button type="button" data-area="evidence">证据</button>
+        </div>
+        <div class="area-secondary" role="group" aria-label="次级入口">
+          <button type="button" data-area="trust">信任与权限</button>
+          <button type="button" data-area="operations">实例运维</button>
+        </div>
+      </nav>
+
+      <div class="workbench">
+        <main id="main" class="main" tabindex="-1">
+          <div id="fatal" class="fatal" role="alert" hidden></div>
+          <div id="view"></div>
+        </main>
+
+        <aside id="context-rail" class="context-rail" aria-label="上下文信息">
+          <section class="rail-card accent">
+            <span class="eyebrow">接下来</span>
+            <h2>选择仓库以查看保护结论</h2>
+            <p>左侧仓库列表显示每个仓库的当前状态。打开仓库后，这里会给出唯一下一步与证据新鲜度。</p>
+            <a class="btn btn-primary full" href="#/repos">查看全部仓库</a>
+          </section>
+          <section class="rail-card">
+            <span class="eyebrow">状态说明</span>
+            <div class="mini-row"><span class="status-pill ok">保护已生效</span><span>存在新鲜证据</span></div>
+            <div class="mini-row"><span class="status-pill warn">需要处理</span><span>存在阻塞或过期</span></div>
+            <div class="mini-row"><span class="status-pill muted">未配置</span><span>尚未开始接入</span></div>
+          </section>
+          <section class="rail-card quiet">
+            <span class="eyebrow">安全边界</span>
+            <p>控制台只读取本地配置、验证结果与证据，不接收私钥、令牌或 root 材料。</p>
+            <a class="link" href="#/help">打开帮助与术语</a>
+          </section>
+        </aside>
       </div>
     </div>
-    <nav id="area-nav" class="area-nav" hidden aria-label="仓库区域">
-      <button type="button" data-area="overview" class="active">概览</button>
-      <button type="button" data-area="setup">接入</button>
-      <button type="button" data-area="evidence">证据</button>
-    </nav>
-  </header>
+  </div>
 
-  <main id="main" class="main" tabindex="-1">
-    <div id="fatal" class="fatal" role="alert" hidden></div>
-    <div id="view"></div>
-  </main>
-
-  <aside id="drawer" class="drawer" aria-label="详情" aria-modal="true" role="dialog" hidden>
+  <aside id="drawer" class="drawer" aria-modal="true" role="dialog" aria-labelledby="drawer-title" hidden>
     <div class="drawer-head">
       <strong id="drawer-title">详情</strong>
       <button id="drawer-close" class="btn btn-icon" type="button" aria-label="关闭详情">×</button>
@@ -63,7 +131,7 @@
         <button id="add-repo-close" class="btn btn-icon" type="button" aria-label="关闭">×</button>
       </div>
       <p id="add-repo-copy" class="muted">输入本地检出的绝对路径。只写本地工作区注册表，不创建 App、密钥或 root。</p>
-      <p class="muted small">v1 需要本地检出：控制台只读取本地配置、验证配置和账本，不使用 GitHub token；远程安装发现尚未实现。</p>
+      <p class="muted small">本地控制台只读取本地配置、验证配置和账本，不使用 GitHub token；远程安装发现尚未实现。</p>
       <label class="field">
         <span>本地路径</span>
         <input id="repo-path" type="text" spellcheck="false" placeholder="/home/you/src/repo" required>

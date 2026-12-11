@@ -352,3 +352,4 @@ body.remote-mode .sidebar { background: #fbfcfb; }
   .main { padding: 24px 20px 80px; }
   .seat-grid { grid-template-columns: 1fr; }
 }
+.evidence-empty { margin: 0; padding: 18px 14px; color: var(--muted); font-size: 12px; }

@@ -23,6 +23,11 @@
       showPage(pageTarget.dataset.page);
       return;
     }
+    const filter = event.target.closest("[data-filter]");
+    if (filter) {
+      filterEvidence(filter.dataset.filter);
+      return;
+    }
     const open = event.target.closest("[data-open]");
     if (open) {
       if (open.dataset.open === "add-repo") openModal();
@@ -58,6 +63,21 @@
     const repo = event.target.closest(".repo-row[data-repo]");
     if (repo) selectRepo(repo.dataset.repo);
   });
+
+  function filterEvidence(type) {
+    document.querySelectorAll("[data-filter]").forEach((chip) => {
+      const active = chip.dataset.filter === type;
+      chip.classList.toggle("active", active);
+      chip.setAttribute("aria-pressed", String(active));
+    });
+    let visible = 0;
+    document.querySelectorAll(".evidence-row[data-evidence-type]").forEach((row) => {
+      const show = type === "all" || row.dataset.evidenceType === type;
+      row.hidden = !show;
+      if (show) visible += 1;
+    });
+    document.querySelector(".evidence-empty").hidden = visible !== 0;
+  }
 
   function selectRepo(id) {
     repoRows.forEach((row) => row.classList.toggle("active", row.dataset.repo === id));

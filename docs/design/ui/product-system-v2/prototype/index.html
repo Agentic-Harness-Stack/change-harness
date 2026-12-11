@@ -174,14 +174,15 @@
                 <article class="summary-card"><span class="status-pill warn">需注意</span><h3>信任</h3><p>6/7 项信任元数据存在。</p></article>
               </div>
               <section class="panel">
-                <div class="panel-head"><div><h2>证据记录</h2><p>按时间、类型和状态筛选。</p></div><div class="filters"><button class="chip active" type="button">全部</button><button class="chip" type="button">裁决</button><button class="chip" type="button">验证</button><button class="chip" type="button">信任</button></div></div>
+                <div class="panel-head"><div><h2>证据记录</h2><p>按类型筛选；打开行查看证明、来源与限制。</p></div><div class="filters" role="group" aria-label="证据筛选"><button class="chip active" type="button" data-filter="all" aria-pressed="true">全部</button><button class="chip" type="button" data-filter="readiness" aria-pressed="false">就绪</button><button class="chip" type="button" data-filter="verification" aria-pressed="false">验证</button><button class="chip" type="button" data-filter="trust" aria-pressed="false">信任</button></div></div>
                 <div class="evidence-table">
                   <div class="evidence-row head"><span>证据</span><span>类型</span><span>时间</span><span>状态</span><span></span></div>
-                  <button class="evidence-row" type="button" data-open="evidence-drawer"><span><strong>Required check 尚未生效</strong><small>默认分支 ruleset 未包含 change-harness/verdict</small></span><span>就绪</span><span>2 分钟前</span><span class="status-pill warn">需注意</span><span>查看</span></button>
-                  <button class="evidence-row" type="button" data-open="evidence-drawer"><span><strong>Canary 正例未运行</strong><small>缺少最近一次正向验证</small></span><span>验证</span><span>今天</span><span class="status-pill muted">未验证</span><span>查看</span></button>
-                  <button class="evidence-row" type="button" data-open="evidence-drawer"><span><strong>Root 公钥指纹</strong><small>root_2026_01 · 已签名</small></span><span>信任</span><span>昨天</span><span class="status-pill ok">已验证</span><span>查看</span></button>
-                  <button class="evidence-row" type="button" data-open="evidence-drawer"><span><strong>Reviewer 席位测试</strong><small>3 席中 2 席通过</small></span><span>信任</span><span>昨天</span><span class="status-pill warn">需注意</span><span>查看</span></button>
+                  <button class="evidence-row" type="button" data-evidence-type="readiness" data-open="evidence-drawer"><span><strong>Required check 尚未生效</strong><small>默认分支 ruleset 未包含 change-harness/verdict</small></span><span>就绪</span><span>2 分钟前</span><span class="status-pill warn">需注意</span><span>查看</span></button>
+                  <button class="evidence-row" type="button" data-evidence-type="verification" data-open="evidence-drawer"><span><strong>Canary 正例未运行</strong><small>缺少最近一次正向验证</small></span><span>验证</span><span>今天</span><span class="status-pill muted">未验证</span><span>查看</span></button>
+                  <button class="evidence-row" type="button" data-evidence-type="trust" data-open="evidence-drawer"><span><strong>Root 公钥指纹</strong><small>root_2026_01 · 已签名</small></span><span>信任</span><span>昨天</span><span class="status-pill ok">已验证</span><span>查看</span></button>
+                  <button class="evidence-row" type="button" data-evidence-type="trust" data-open="evidence-drawer"><span><strong>Reviewer 席位测试</strong><small>3 席中 2 席通过</small></span><span>信任</span><span>昨天</span><span class="status-pill warn">需注意</span><span>查看</span></button>
                 </div>
+                <p class="evidence-empty" hidden>没有匹配的证据。调整筛选后重试。</p>
               </section>
             </div>
             <aside class="rail">
