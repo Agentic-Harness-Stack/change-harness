@@ -2,12 +2,31 @@
   "use strict";
 
   const STATE_LABELS = {
-    unconfigured: "未接入",
-    in_progress: "接入中",
-    protected: "已受保护",
-    attention: "需处理",
+    unconfigured: "未配置",
+    in_progress: "配置中",
+    protected: "保护已生效",
+    attention: "需要处理",
     pending_verification: "待验证",
-    "self-hosted": "部署实例",
+    "self-hosted": "维护者实例",
+  };
+  const AREA_LABELS = {
+    overview: "概览",
+    setup: "接入",
+    evidence: "证据",
+    trust: "信任与权限",
+    operations: "实例运维",
+  };
+  const SETUP_STEP_TITLES = {
+    prepare: "准备",
+    identity: "身份与凭据",
+    root: "Root 与评审",
+    verify: "验证",
+  };
+  const SETUP_STEP_GOALS = {
+    prepare: "确认本地检出、验证命令与将写入的文件。",
+    identity: "安装 GitHub App，创建 admission 环境与密钥，并确认绑定。",
+    root: "完成 root 签名、评审席位与评审策略。",
+    verify: "启用必需检查，运行正/反验证，并生成保护快照。",
   };
   const CHECK_LABELS = {
     config: "基础配置",
@@ -22,7 +41,7 @@
     config: "基础配置",
     config_autonomy: "配置自治等级",
     profile: "验证配置",
-    required_check: "required check",
+    required_check: "必需检查",
     authority: "Root 授权",
     authority_ceiling: "Root 风险上限",
     review_policy: "评审策略",
@@ -32,7 +51,7 @@
     root_policy: "Root 策略",
     distribution: "分发",
     distribution_source: "分发来源",
-    canary: "canary",
+    canary: "Canary 验证",
   };
   const ADOPTION_REASON_LABELS = {
     "change-harness owns the admission verdict": "change-harness 拥有准入裁决",
@@ -57,6 +76,9 @@
     expandedPhase: null,
     setupR3: null,
     setupAdoption: null,
+    setupStep: null,
+    evidenceFilters: { type: "all", status: "all", time: "all" },
+    overviewEvidence: null,
     previewToken: null,
     previewRepoId: null,
     lastFocus: null,
@@ -136,17 +158,143 @@
       partial: "部分配置",
       shadow: "影子模式",
       enforce: "已强制",
-      "self-hosted": "部署实例",
+      "self-hosted": "维护者实例",
     };
     return labels[value] || "未知";
   }
 
   function badge(label, tone) {
-    return el("span", { class: `badge tone-${tone}`, text: label });
+    return el("span", { class: `badge tone-${tone} status-pill ${toneKey(tone)}`, text: label });
+  }
+
+  function toneKey(tone) {
+    if (tone === "fail") return "danger";
+    if (tone === "skip") return "muted";
+    if (["ok", "warn", "danger", "muted", "info"].includes(tone)) return tone;
+    return "muted";
+  }
+
+  function statusPill(label, tone) {
+    return el("span", { class: `status-pill ${toneKey(tone)}`, text: label });
+  }
+
+  function kvRows(entries) {
+    const list = el("div", { class: "kv" });
+    for (const [key, value] of entries) {
+      if (value === null || value === undefined || value === "") continue;
+      list.append(
+        el("div", {}, el("span", { text: key }), value instanceof Node ? value : el("strong", { text: text(value) }))
+      );
+    }
+    return list;
+  }
+
+  function railCard(title, nodes, { accent = false, quiet = false, action = null } = {}) {
+    return el(
+      "section",
+      { class: `rail-card${accent ? " accent" : ""}${quiet ? " quiet" : ""}` },
+      el("span", { class: "eyebrow", text: title }),
+      ...nodes,
+      action
+    );
+  }
+
+  function currentContextRail() {
+    return $("context-rail");
+  }
+
+  function clearContextRail() {
+    const rail = currentContextRail();
+    if (rail) clear(rail);
+  }
+
+  function mountContextRail(nodes) {
+    const rail = currentContextRail();
+    if (!rail) return false;
+    clear(rail);
+    append(rail, nodes);
+    return true;
+  }
+
+  function setContextBar({ kicker, title, status, tone, meta } = {}) {
+    const kickerNode = $("context-kicker");
+    if (kickerNode && kicker) kickerNode.textContent = kicker;
+    const titleNode = $("context-title");
+    if (titleNode && title) titleNode.textContent = title;
+    const statusNode = $("context-status");
+    if (statusNode) {
+      if (status) {
+        statusNode.hidden = false;
+        statusNode.textContent = status;
+        statusNode.className = `status-pill ${toneKey(tone || "muted")}`;
+      } else {
+        statusNode.hidden = true;
+        statusNode.textContent = "";
+      }
+    }
+    const metaNode = $("context-meta");
+    if (metaNode && meta !== undefined) metaNode.textContent = meta;
+  }
+
+  function updateRepoContext(repo, stateValue, lastChecked) {
+    const value = stateValue || "in_progress";
+    setContextBar({
+      kicker: "仓库",
+      title: repo?.full_name || "仓库",
+      status: stateLabel(value),
+      tone: stateTone(value),
+      meta: `本地检出 · ${lastChecked ? `最近检查：${formatTime(lastChecked)}` : "尚未检查"}`,
+    });
+  }
+
+  function hasCjk(value) {
+    return /[\u4e00-\u9fff]/.test(String(value || ""));
+  }
+
+  function unsafeDiagnostic(value) {
+    return /(Errno|Traceback|FileNotFoundError|No such file|OSError|\.{0,2}\/root\/|\\\\root\\\\|File ")/i.test(
+      String(value || "")
+    );
+  }
+
+  function diagnosticText(value, fallback) {
+    const raw = value === null || value === undefined ? "" : String(value).trim();
+    if (!raw) return fallback;
+    if (unsafeDiagnostic(raw)) return fallback;
+    const translated = apiText(raw);
+    if (unsafeDiagnostic(translated)) return fallback;
+    if (!hasCjk(translated) && /[A-Za-z]{3,}/.test(translated)) return fallback;
+    return translated;
+  }
+
+  function readinessReason(check) {
+    const raw = String(check?.reason || "").trim();
+    const fallback =
+      check?.status === "PASS"
+        ? "该项就绪检查已通过。"
+        : check?.status === "FAIL"
+          ? "该项就绪检查未通过；请在终端运行诊断命令查看原因。"
+          : "该项就绪检查未运行。";
+    if (!raw) return fallback;
+    const translated = apiText(raw);
+    if (translated !== raw) return translated;
+    if (hasCjk(raw)) return raw;
+    return fallback;
+  }
+
+  function trustNote(item) {
+    const raw = String(item?.note || "").trim();
+    const translated = apiText(raw);
+    if (translated !== raw) return translated;
+    if (raw && hasCjk(raw)) return raw;
+    if (item?.status === "present") return "元数据存在；远程校验未启用。";
+    if (item?.status === "invalid") return "元数据无效或仍包含占位符。";
+    if (item?.status === "absent") return "元数据缺失。";
+    return "元数据状态未知。";
   }
 
   function stateBadge(value) {
-    return el("span", { class: `state-badge tone-${stateTone(value)}`, text: stateLabel(value) });
+    return statusPill(stateLabel(value), stateTone(value));
   }
 
   function checkBadge(value) {
@@ -168,6 +316,11 @@
     const labels = { done: "已完成", blocked: "受阻", doing: "进行中", todo: "待开始", pending_verification: "待验证" };
     const tones = { done: "ok", blocked: "fail", doing: "warn", todo: "skip", pending_verification: "warn" };
     return badge(labels[value] || "待开始", tones[value] || "skip");
+  }
+
+  function phaseStatusText(value) {
+    const labels = { done: "已完成", blocked: "受阻", doing: "进行中", todo: "待开始", pending_verification: "待验证" };
+    return labels[value] || "待开始";
   }
 
   function taskBadge(value) {
@@ -321,6 +474,7 @@
     if (!state.repos.length) {
       select.append(el("option", { value: "", text: "暂无仓库" }));
       select.disabled = true;
+      populateRepoList();
       return;
     }
     select.disabled = false;
@@ -333,10 +487,71 @@
       );
     }
     if (state.activeId) select.value = state.activeId;
+    populateRepoList();
+  }
+
+  function clearLoadingIndicators() {
+    document
+      .querySelectorAll("[data-loading], .loading-note, #repo-list-loading, #workspace-loading")
+      .forEach((node) => {
+        node.hidden = true;
+        node.setAttribute("aria-hidden", "true");
+      });
+    document.querySelectorAll("p, span, div").forEach((node) => {
+      if (node.children.length === 0 && node.textContent.trim() === "正在读取本地工作区…") {
+        node.hidden = true;
+      }
+    });
+  }
+
+  function populateRepoList() {
+    const list = $("repo-list");
+    clearLoadingIndicators();
+    if (!list) return;
+    clear(list);
+    if (!state.repos.length) {
+      list.append(el("p", { class: "muted small", text: "暂无仓库" }));
+      return;
+    }
+    for (const summary of state.repos) {
+      const repo = summary.repo;
+      const value = summary.protection_display || summary.protection_state || "in_progress";
+      const tone = stateTone(value);
+      const dot = tone === "ok" ? "ok" : tone === "fail" || tone === "warn" ? "warn" : "muted";
+      const button = el(
+        "button",
+        {
+          class: `repo-row${repo.repo_id === state.activeId ? " active" : ""}`,
+          type: "button",
+          dataset: { repoId: repo.repo_id },
+        },
+        el("span", { class: `repo-dot ${dot}`, attrs: { "aria-hidden": "true" } }),
+        el(
+          "span",
+          {},
+          el("strong", { text: repo.full_name }),
+          el("small", {
+            text: `${stateLabel(value)} · ${summary.last_checked ? formatTime(summary.last_checked) : "尚未检查"}`,
+          })
+        )
+      );
+      button.addEventListener("click", () => navigate(`#/r/${repo.repo_id}`));
+      list.append(button);
+    }
+  }
+
+  function ensureAreaNav() {
+    const nav = $("area-nav");
+    if (!nav) return;
+    for (const area of ["trust", "operations"]) {
+      if (nav.querySelector(`[data-area="${area}"]`)) continue;
+      nav.append(el("button", { type: "button", dataset: { area }, text: AREA_LABELS[area] }));
+    }
   }
 
   function renderAreaNav(area) {
     const nav = $("area-nav");
+    if (!nav) return;
     const repoActive = Boolean(state.activeId) && area !== "repos" && area !== "help";
     nav.hidden = !repoActive;
     nav.querySelectorAll("[data-area]").forEach((button) => {
@@ -358,7 +573,6 @@
         status: "overview",
         admissions: "evidence",
         readiness: "evidence",
-        trust: "evidence",
         config: "evidence",
       };
       const area = legacy[parts[2]] || parts[2] || "overview";
@@ -406,8 +620,8 @@
   function pageHead(kicker, title, sub) {
     return el(
       "div",
-      {},
-      el("p", { class: "page-kicker", text: kicker }),
+      { class: "page-head" },
+      el("p", { class: "page-kicker eyebrow", text: kicker }),
       el("h1", { class: "page-title", text: title }),
       sub ? el("p", { class: "page-sub", text: sub }) : null
     );
@@ -478,7 +692,7 @@
             ["时间", formatTime(check.observed_at)],
           ])
         ),
-        drawerSection("说明", el("p", { text: apiText(check.detail) || "尚未验证" })),
+        drawerSection("说明", el("p", { text: diagnosticText(check.detail, "尚未验证") })),
         drawerSection(
           "快照",
           kv([
@@ -491,83 +705,294 @@
     );
   }
 
-  function renderOverview(document) {
+  function navigatePrimary(repoId, primary) {
+    if (!primary) return;
+    if (primary.target === "evidence") navigate(`#/r/${repoId}/evidence`);
+    else if (primary.target === "help") navigate("#/help");
+    else if (primary.target === "trust") navigate(`#/r/${repoId}/trust`);
+    else if (primary.target === "operations") navigate(`#/r/${repoId}/operations`);
+    else navigate(`#/r/${repoId}/setup`);
+  }
+
+  function overviewReason(document) {
+    const value = document.display_state || document.state;
+    if (value === "unconfigured") return "该仓库尚未接入 Change Harness。接入以影子模式开始，不会阻止合并。";
+    if (value === "in_progress") return "接入尚未完成；完成当前步骤后才会生成保护结论。";
+    if (value === "pending_verification") {
+      return "本地配置与身份已存在；完成验证并生成新的保护快照后才会显示“保护已生效”。";
+    }
+    if (value === "protected") return "合并由 Change Harness 准入；当前保护快照仍然有效。";
+    if (value === "self-hosted") {
+      return "该实例不执行消费者接入；请只读查看实例运维信息。";
+    }
+    return apiText(document.state_line) || "当前保护状态需要处理。";
+  }
+
+  function blockerTitle(item) {
+    const labels = {
+      canary: "最近验证尚未通过",
+      required_check: "必需检查尚未生效",
+      root: "信任根尚未验证",
+    };
+    return labels[item.id] || item.label || "待处理项";
+  }
+
+  function blockerSeverity(item) {
+    if (item.status === "fail") return { label: "高", className: "high" };
+    if (item.status === "skip") return { label: "中", className: "medium" };
+    return { label: "低", className: "low" };
+  }
+
+  function basisLabel(item) {
+    const labels = { canary: "最近验证", required_check: "必需检查", root: "信任根" };
+    return labels[item.id] || item.label || "证据";
+  }
+
+  function overviewEvidenceItems(document, evidenceDoc) {
+    if (evidenceDoc && !isErrorDocument(evidenceDoc)) return array(evidenceDoc.summary);
+    const basis = array(document.basis);
+    const find = (id) => basis.find((item) => item.id === id) || {};
+    return [
+      {
+        id: "admissions",
+        label: "裁决",
+        status: "skip",
+        detail: "证据摘要暂不可用；请打开证据页重试。",
+      },
+      {
+        id: "readiness",
+        label: "就绪",
+        status: document.status?.observe_status === "PASS" ? "pass" : "attention",
+        detail: "本地就绪状态已读取；远程检查在本地控制台中未运行。",
+      },
+      {
+        id: "trust",
+        label: "信任",
+        status: find("root").status || "skip",
+        detail: apiText(find("root").detail) || "尚未读取信任元数据。",
+      },
+    ];
+  }
+
+  function renderOverview(document, evidenceDoc = state.overviewEvidence) {
     const view = $("view");
     clear(view);
     const repo = document.repo;
-    const protection = document.protection || {};
-    const primary = document.primary_action || {};
-    const checked = document.last_checked ? `最近检查：${formatTime(document.last_checked)}` : "尚未生成保护快照";
+    const displayState = document.display_state || document.state;
+    const isSelfHosted = displayState === "self-hosted";
+    const primary = isSelfHosted
+      ? { label: "查看实例运维", target: "operations", kind: "navigate" }
+      : document.primary_action || {};
+    const checked = isSelfHosted
+      ? "只读实例；不生成仓库保护快照"
+      : document.last_checked
+        ? `最近检查：${formatTime(document.last_checked)}`
+        : "尚未生成保护快照";
+    const blockers = array(document.basis)
+      .filter((item) => item.status !== "pass")
+      .slice(0, 3);
+    const summaryItems = overviewEvidenceItems(document, evidenceDoc);
 
-    view.append(
-      pageHead("概览", "仓库状态", checked),
-      setRepoHead(repo),
+    const hero = el(
+      "section",
+      { class: "hero status-hero" },
+      el("div", { class: "status-line" }, stateBadge(displayState), el("span", { class: "muted", text: checked })),
+      el("h2", { text: isSelfHosted ? "实例只读" : stateLabel(displayState) }),
+      el("p", { text: overviewReason(document) }),
       el(
-        "section",
-        { class: "hero" },
-        el("h2", { text: stateLabel(document.display_state || document.state) }),
-        el("p", { text: apiText(document.state_line) }),
-        el(
-          "div",
-          { class: "hero-actions" },
-          el("button", {
-            class: "btn btn-primary",
-            type: "button",
-            text: primary.label || "继续接入",
-            onclick: () => {
-              if (primary.target === "evidence") navigate(`#/r/${repo.repo_id}/evidence`);
-              else if (primary.target === "help") navigate("#/help");
-              else navigate(`#/r/${repo.repo_id}/setup`);
-            },
-          }),
-          el("button", {
-            class: "btn btn-ghost",
-            type: "button",
-            text: "查看证据",
-            onclick: () => navigate(`#/r/${repo.repo_id}/evidence`),
-          })
-        )
-      ),
-      el(
-        "section",
-        { class: "section" },
-        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "后续步骤" }), el("p", { text: "仅需完成当前步骤；后续步骤将根据进度展开。" }))),
-        el(
-          "ol",
-          { class: "steps" },
-          ...array(document.steps).map((step) =>
-            el("li", {}, el("div", {}, el("strong", { text: step.title }), el("span", { text: step.detail })))
-          )
-        )
-      ),
-      el(
-        "section",
-        { class: "section" },
-        el(
-          "div",
-          { class: "section-head" },
-          el("div", {}, el("h3", { text: "保护依据" }), el("p", { text: "只有快照全部通过且未过期，才算已受保护。" }))
-        ),
-        el(
-          "ul",
-          { class: "basis" },
-          ...array(document.basis).map((item) =>
-            el(
-              "li",
-              {},
-              el("div", {}, el("div", { class: "basis-title", text: item.label }), el("div", { class: "basis-detail", text: apiText(item.detail) })),
-              checkBadge(item.status),
-              el("button", {
-                class: "btn btn-ghost btn-small",
-                type: "button",
-                text: "查看",
-                onclick: () => showCheckDetail(protection, item.id),
-              })
-            )
-          )
-        )
+        "div",
+        { class: "hero-actions actions" },
+        el("button", {
+          class: "btn btn-primary",
+          type: "button",
+          text: primary.label || "继续接入",
+          onclick: () => navigatePrimary(repo.repo_id, primary),
+        }),
+        el("button", {
+          class: "btn btn-ghost btn-secondary",
+          type: "button",
+          text: isSelfHosted ? "查看帮助" : "查看证据",
+          onclick: () =>
+            navigate(isSelfHosted ? "#/help" : `#/r/${repo.repo_id}/evidence`),
+        })
       )
     );
+
+    const readOnlyPanel = null;
+
+    const blockerPanel = isSelfHosted
+      ? null
+      : el(
+          "section",
+          { class: "section panel" },
+          el(
+            "div",
+            { class: "section-head panel-head" },
+            el(
+              "div",
+              {},
+              el("h3", { text: "阻塞项" }),
+              el("p", { text: "最多展示 3 条；全部处理后才可生成保护快照。" })
+            )
+          ),
+          blockers.length
+            ? el(
+                "ul",
+                { class: "blocker-list" },
+                ...blockers.map((item) => {
+                  const severity = blockerSeverity(item);
+                  return el(
+                    "li",
+                    {},
+                    el("span", { class: `severity ${severity.className}`, text: severity.label }),
+                    el(
+                      "div",
+                      {},
+                      el("strong", { text: blockerTitle(item) }),
+                      el("p", { text: apiText(item.detail) || "尚未验证" })
+                    ),
+                    el("button", {
+                      class: "btn btn-ghost btn-small",
+                      type: "button",
+                      text: "处理",
+                      onclick: () =>
+                        navigate(
+                          item.id === "root"
+                            ? `#/r/${repo.repo_id}/trust`
+                            : `#/r/${repo.repo_id}/setup`
+                        ),
+                    })
+                  );
+                })
+              )
+            : el("p", { class: "muted", text: "当前没有阻塞项。" })
+        );
+
+    const evidencePanel = isSelfHosted
+      ? null
+      : el(
+          "section",
+          { class: "section panel" },
+          el(
+            "div",
+            { class: "section-head panel-head" },
+            el("div", {}, el("h3", { text: "证据摘要" }), el("p", { text: "先看结论，再展开具体证据。" })),
+            el("button", {
+              class: "link",
+              type: "button",
+              text: "全部证据",
+              onclick: () => navigate(`#/r/${repo.repo_id}/evidence`),
+            })
+          ),
+          evidenceDoc && isErrorDocument(evidenceDoc)
+            ? notice("证据摘要暂不可用", evidenceDoc?.error?.message || "请打开证据页重试。", "danger")
+            : null,
+          el(
+            "div",
+            { class: "summary-grid" },
+            ...summaryItems.map((item) =>
+              el(
+                "article",
+                { class: "summary-card" },
+                summaryBadge(item.status),
+                el("h3", { text: item.label }),
+                el("p", { text: apiText(item.detail) })
+              )
+            )
+          )
+        );
+
+    const helpRail = railCard(
+      "需要协助",
+      [
+        el(
+          "p",
+          {},
+          "查看帮助与术语，或在终端运行 ",
+          el("code", { text: "ch doctor" }),
+          " 获取诊断。"
+        ),
+        el("button", { class: "link", type: "button", text: "打开帮助", onclick: () => navigate("#/help") }),
+      ],
+      { quiet: true }
+    );
+    const railNodes = isSelfHosted
+      ? [
+          railCard(
+            "下一步",
+            [
+              el("h3", { text: "查看实例运维" }),
+              el("p", { text: "实例级就绪与安全状态在实例运维页查看。" }),
+              el("button", {
+                class: "btn btn-primary full",
+                type: "button",
+                text: "查看实例运维",
+                onclick: () => navigate(`#/r/${repo.repo_id}/operations`),
+              }),
+            ],
+            { accent: true }
+          ),
+          railCard("实例范围", [
+            el("p", { text: "该实例不执行消费者接入，也不生成仓库保护快照。" }),
+          ]),
+          helpRail,
+        ]
+      : [
+          railCard(
+            "下一步",
+            [
+              el("h3", { text: primary.label || "继续接入" }),
+              el("p", { text: "完成当前步骤后重新检查保护状态。" }),
+              el("button", {
+                class: "btn btn-primary full",
+                type: "button",
+                text: primary.label || "继续接入",
+                onclick: () => navigatePrimary(repo.repo_id, primary),
+              }),
+            ],
+            { accent: true }
+          ),
+          railCard(
+            "证据新鲜度",
+            array(document.basis).map((item) =>
+              el(
+                "div",
+                { class: "mini-row" },
+                el("span", { text: basisLabel(item) }),
+                el("strong", {
+                  class: item.status === "pass" ? "ok-text" : item.status === "fail" ? "danger-text" : "warn-text",
+                  text: checkStatusLabel(item.status),
+                })
+              )
+            )
+          ),
+          helpRail,
+        ];
+    const externalRail = mountContextRail(railNodes);
+    const main = el(
+      "div",
+      { class: "overview-main" },
+      pageHead(
+        "概览",
+        isSelfHosted ? "实例状态" : "仓库保护状态",
+        isSelfHosted ? "实例级状态与边界" : checked
+      ),
+      setRepoHead(repo, isSelfHosted ? [badge("只读", "info")] : []),
+      hero,
+      readOnlyPanel,
+      blockerPanel,
+      evidencePanel
+    );
+
+    append(view, [
+      el(
+        "div",
+        { class: "overview-grid" },
+        main,
+        externalRail ? null : el("aside", { class: "rail" }, ...railNodes)
+      ),
+    ]);
+    updateRepoContext(repo, displayState, document.last_checked);
     renderAreaNav("overview");
     window.document.title = `${repo.full_name} · Change Harness`;
   }
@@ -629,7 +1054,7 @@
   }
 
   function r3CheckLabel(value) {
-    return R3_CHECK_LABELS[value] || value;
+    return R3_CHECK_LABELS[value] || "实例检查";
   }
 
   function adoptionReasonLabel(value) {
@@ -774,10 +1199,10 @@
                   {},
                   el("div", { class: "task-title", text: r3CheckLabel(check.id) }),
                   check.detail
-                    ? el("p", { class: "task-detail", text: apiText(check.detail) })
+                    ? el("p", { class: "task-detail", text: diagnosticText(check.detail, "实例检查未通过；请在终端运行 ch doctor 获取诊断。") })
                     : null,
                   check.fix
-                    ? el("p", { class: "task-detail", text: `修复：${apiText(check.fix)}` })
+                    ? el("p", { class: "task-detail", text: `修复：${diagnosticText(check.fix, "请重新检查或在终端运行 ch doctor。")}` })
                     : null
                 ),
                 checkBadge(check.status === "pass" ? "pass" : "fail")
@@ -858,53 +1283,160 @@
     );
   }
 
-  function renderSetup(document, r3 = state.setupR3, adoption = state.setupAdoption) {
+  function setupStepTitle(phase, index) {
+    return SETUP_STEP_TITLES[phase.id] || phase.title || `步骤 ${index + 1}`;
+  }
+
+  function setupStepChange(phase) {
+    if (phase.id === "prepare") return "确认检出与验证命令，并预览将写入的本地文件。";
+    if (phase.id === "identity") return "安装 App、创建 admission 环境与密钥引用，并确认绑定。";
+    if (phase.id === "root") return "完成 root 签名、评审席位与评审策略。";
+    if (phase.id === "verify") return "启用必需检查、运行正/反验证，并生成保护快照。";
+    return "完成当前步骤要求的本地动作。";
+  }
+
+  function renderSetup(document, adoption = state.setupAdoption) {
     const view = $("view");
     clear(view);
     const repo = document.repo;
     const protection = document.protection || {};
     const phases = array(document.phases);
-    const currentPhase = document.current_phase;
-    let expanded = state.expandedPhase || currentPhase || phases[0]?.id;
+    if (!phases.length) {
+      append(view, [
+        pageHead("接入", "仓库接入", "按四个步骤完成保护配置；敏感动作保留在终端或浏览器完成。"),
+        setRepoHead(repo, [stateBadge(protection.display_state || protection.state || "in_progress")]),
+        notice("接入计划暂不可用", "没有读取到接入阶段；请重新检查。", "danger"),
+      ]);
+      renderAreaNav("setup");
+      return;
+    }
+    const currentPhase = document.current_phase || phases.find((phase) => phase.status !== "done")?.id;
+    if (!state.setupStep || !phases.some((phase) => phase.id === state.setupStep)) {
+      state.setupStep = currentPhase || phases[0]?.id || null;
+    }
+    const selected = phases.find((phase) => phase.id === state.setupStep) || phases[0];
+    const selectedIndex = Math.max(0, phases.indexOf(selected));
+    const currentIndex = Math.max(0, phases.findIndex((phase) => phase.id === currentPhase));
+    const bodyId = `phase-body-${selectedIndex}`;
 
-    const phaseNodes = phases.map((phase, index) => {
-      const isOpen = phase.id === expanded;
-      const bodyId = `phase-body-${index}`;
-      const body = el(
+    const stepper = el(
+      "aside",
+      { class: "stepper", attrs: { "aria-label": "接入步骤" } },
+      ...phases.map((phase, index) => {
+        const isOpen = phase.id === selected.id;
+        const classes = [
+          "step",
+          isOpen ? "active" : "",
+          phase.status === "done" ? "done" : "",
+          index > currentIndex && phase.status === "todo" ? "locked" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        const head = el(
+          "button",
+          {
+            class: classes,
+            type: "button",
+            "aria-expanded": String(isOpen),
+            "aria-controls": bodyId,
+            dataset: { step: phase.id },
+          },
+          el("span", { text: String(index + 1) }),
+          el(
+            "div",
+            {},
+            el("strong", { text: setupStepTitle(phase, index) }),
+            el("small", { text: phaseStatusText(phase.status) })
+          )
+        );
+        head.addEventListener("click", () => {
+          state.setupStep = phase.id;
+          renderSetup(document, adoption);
+        });
+        return head;
+      })
+    );
+
+    const reconcile = document.reconcile || {};
+    const reconcilePanel =
+      selected.id === "prepare" && (reconcile.reuse?.length || reconcile.repair?.length || reconcile.manual?.length)
+        ? el(
+            "section",
+            { class: "section panel" },
+            el(
+              "div",
+              { class: "section-head panel-head" },
+              el(
+                "div",
+                {},
+                el("h3", { text: "已有配置" }),
+                el("p", { text: "已有仓库优先复用可复用的部分，不覆盖已有 App、密钥、root 或规则。" })
+              )
+            ),
+            el(
+              "ul",
+              { class: "steps" },
+              ...(reconcile.reuse || []).map((item) =>
+                el("li", {}, el("div", {}, el("strong", { text: "复用" }), el("span", { text: item })))
+              ),
+              ...(reconcile.repair || []).map((item) =>
+                el("li", {}, el("div", {}, el("strong", { text: "需修复" }), el("span", { text: item })))
+              ),
+              ...(reconcile.manual || []).map((item) =>
+                el("li", {}, el("div", {}, el("strong", { text: "需人工" }), el("span", { text: item })))
+              )
+            )
+          )
+        : null;
+
+    const stepPanel = el(
+      "section",
+      { class: "panel step-panel active", id: bodyId },
+      el(
         "div",
-        { class: "phase-body", id: bodyId },
-        ...array(phase.tasks).map((task) => renderTask(task, repo.repo_id))
-      );
-      const head = el(
-        "button",
-        {
-          class: "phase-head",
+        { class: "section-head panel-head" },
+        el(
+          "div",
+          {},
+          el("span", { class: "eyebrow", text: `步骤 ${selectedIndex + 1} / ${phases.length}` }),
+          el("h2", { text: setupStepTitle(selected, selectedIndex) }),
+          el("p", { text: SETUP_STEP_GOALS[selected.id] || "完成当前步骤要求的动作。" })
+        ),
+        phaseBadge(selected.status)
+      ),
+      el(
+        "div",
+        { class: "callout" },
+        el("strong", { text: "控制台不会在页面内接收密钥。" }),
+        " App 安装、environment、root 与 canary 通过终端或浏览器交接完成；本页只展示状态、命令与验证结果。"
+      ),
+      el("div", { class: "task-list" }, ...array(selected.tasks).map((task) => renderTask(task, repo.repo_id))),
+      el(
+        "div",
+        { class: "step-recheck" },
+        el(
+          "div",
+          {},
+          el("h4", { text: "重新检查" }),
+          el("p", { class: "muted small", text: "在终端完成本步操作后，重新读取状态；不会重复写入已存在的文件。" })
+        ),
+        el("button", {
+          class: "btn btn-primary btn-small",
           type: "button",
-          "aria-expanded": String(isOpen),
-          "aria-controls": bodyId,
-        },
-        el("span", { class: "phase-index", text: String(index + 1) }),
-        el("h3", { text: phase.title }),
-        el("span", { class: "phase-state" }, phaseBadge(phase.status))
-      );
-      head.addEventListener("click", () => {
-        state.expandedPhase = expanded === phase.id ? null : phase.id;
-        renderSetup(document);
-      });
-      return el("section", { class: "phase" }, head, isOpen ? body : null);
-    });
+          text: "我已执行，重新检查",
+          onclick: refreshCurrent,
+        }),
+        commandBlock(document.refresh_command || "ch protection refresh")
+      ),
+      selected.id === "verify" && adoption ? adoptionCard(adoption) : null
+    );
 
     append(view, [
-      pageHead("接入", "仓库接入", "仅展开当前阶段；敏感操作需在终端执行。"),
+      pageHead("接入", "仓库接入", "按四个步骤完成保护配置；敏感动作保留在终端或浏览器完成。"),
       setRepoHead(repo, [
         stateBadge(protection.display_state || protection.state || "in_progress"),
         badge(classificationLabel(document.classification), "skip"),
       ]),
-      notice(
-        "安全边界",
-        "本页可以预览并写入本地脚手架；App 安装、密钥、root 和 canary 需要操作员在终端或浏览器完成；浏览器不接收密钥。",
-        "info"
-      ),
       protection.display_state === "pending_verification"
         ? notice(
             "本地配置已存在",
@@ -912,30 +1444,47 @@
             "warn"
           )
         : null,
-      document.reconcile && (document.reconcile.reuse?.length || document.reconcile.repair?.length || document.reconcile.manual?.length)
-        ? el(
-            "section",
-            { class: "section" },
-            el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "已有配置" }), el("p", { text: "老仓库先复用能复用的，不覆盖已有 App、密钥、root 或规则。" }))),
-            el(
-              "ul",
-              { class: "steps" },
-              ...(document.reconcile.reuse || []).map((item) => el("li", {}, el("div", {}, el("strong", { text: "复用" }), el("span", { text: item })))),
-              ...(document.reconcile.repair || []).map((item) => el("li", {}, el("div", {}, el("strong", { text: "需修复" }), el("span", { text: item })))),
-              ...(document.reconcile.manual || []).map((item) => el("li", {}, el("div", {}, el("strong", { text: "需人工" }), el("span", { text: item }))))
-            )
-          )
-        : null,
       el(
-        "section",
-        { class: "section" },
-        el("div", { class: "section-head" }, el("div", {}, el("h3", { text: "接入阶段" }), el("p", { text: "已完成的阶段折叠；当前阶段默认展开。" }))),
-        ...phaseNodes
+        "div",
+        { class: "setup-grid" },
+        stepper,
+        el("div", { class: "setup-main" }, reconcilePanel, stepPanel),
+        mountContextRail([
+          railCard("本步会改变什么", [el("p", { text: setupStepChange(selected) })]),
+          railCard("不会做什么", [
+            el("p", { text: "不会在浏览器接收私钥或 secret，不会修改业务代码，也不会执行合并。" }),
+          ]),
+          railCard(
+            "需要帮助",
+            [
+              el("p", {}, "查看帮助与术语，或在终端运行 ", el("code", { text: "ch doctor" }), "。"),
+              el("button", { class: "link", type: "button", text: "打开帮助", onclick: () => navigate("#/help") }),
+            ],
+            { quiet: true }
+          ),
+        ])
+          ? null
+          : el("aside", { class: "rail" }, [
+              railCard("本步会改变什么", [el("p", { text: setupStepChange(selected) })]),
+              railCard("不会做什么", [
+                el("p", { text: "不会在浏览器接收私钥或 secret，不会修改业务代码，也不会执行合并。" }),
+              ]),
+              railCard(
+                "需要帮助",
+                [
+                  el("p", {}, "查看帮助与术语，或在终端运行 ", el("code", { text: "ch doctor" }), "。"),
+                  el("button", { class: "link", type: "button", text: "打开帮助", onclick: () => navigate("#/help") }),
+                ],
+                { quiet: true }
+              ),
+            ])
       ),
-      reviewerCard(document.reviewers),
-      r3Card(r3),
-      adoptionCard(adoption),
     ]);
+    updateRepoContext(
+      repo,
+      protection.display_state || protection.state || "in_progress",
+      protection.snapshot?.checked_at
+    );
     renderAreaNav("setup");
     window.document.title = `接入 · ${repo.full_name} · Change Harness`;
   }
@@ -1016,36 +1565,307 @@
     }
   }
 
-  function renderEvidenceSummary(document) {
+  function evidenceStatus(item) {
+    if (item === "pass") return "pass";
+    if (item === "fail") return "fail";
+    if (item === "attention" || item === "warn") return "attention";
+    return "skip";
+  }
+
+  function buildEvidenceRows(document) {
+    const rows = [];
+    const admissions = document.admissions || {};
+    for (const event of array(admissions.events)) {
+      rows.push({
+        id: `admission-${event.seq}`,
+        type: "adjudication",
+        typeLabel: "裁决",
+        title: `裁决事件 #${text(event.seq)}`,
+        detail: `${eventLabel(event.type)}${event.pr ? ` · PR #${event.pr}` : ""}`,
+        source: "本地账本",
+        observedAt: event.at,
+        status: admissions.verified ? "pass" : "skip",
+        limitation: "控制台只展示账本事件，不在界面内验证哈希链或签名。",
+        open: () => showAdmission(event.seq),
+      });
+    }
+    const readiness = document.readiness || {};
+    for (const check of array(readiness.checks)) {
+      rows.push({
+        id: `readiness-${check.name}`,
+        type: "readiness",
+        typeLabel: "就绪",
+        title: checkLabel(check.name),
+        detail: readinessReason(check),
+        source: "就绪检查",
+        observedAt: readiness.generated_at,
+        status: check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip",
+        limitation: "远程检查在本地控制台中为未运行（SKIP），不代表通过。",
+        open: () => openReadinessDetail(check, readiness),
+      });
+    }
+    const trust = document.trust || {};
+    for (const item of array(trust.items)) {
+      const status =
+        item.status === "verified" ? "pass" : item.status === "invalid" ? "fail" : item.status === "present" ? "attention" : "skip";
+      rows.push({
+        id: `trust-${item.id}`,
+        type: "trust",
+        typeLabel: "信任",
+        title: item.name,
+        detail: trustNote(item),
+        source: item.source || "信任元数据",
+        observedAt: trust.generated_at,
+        status,
+        limitation: "只展示元数据；不显示 secret、私钥或 token。",
+        open: () => openTrustItemDetail(item, trust),
+      });
+    }
+    return rows;
+  }
+
+  function openReadinessDetail(check, readiness) {
+    openDrawer(checkLabel(check.name), [
+      drawerSection(
+        "状态",
+        kv([
+          ["结果", checkBadge(check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip")],
+          ["来源", "就绪检查"],
+          ["时间", formatTime(readiness.generated_at)],
+        ])
+      ),
+      drawerSection("说明", el("p", { text: readinessReason(check) })),
+      drawerSection("限制", el("p", { text: "远程检查在本地控制台中为未运行（SKIP），不代表通过。界面不替代账本和 root 验证。" })),
+    ]);
+  }
+
+  function openTrustItemDetail(item, trust) {
+    const entries = [
+      ["类型", item.kind],
+      ["状态", item.status === "present" ? "元数据存在" : item.status === "invalid" ? "无效" : item.status === "verified" ? "已验证" : "缺失"],
+      ["来源", item.source],
+      ["生成时间", formatTime(trust.generated_at)],
+    ];
+    if (item.fingerprint) entries.push(["文件摘要（非密钥指纹）", el("code", { text: item.fingerprint })]);
+    if (item.role) entries.push(["角色", item.role]);
+    if (item.key_rotated_at) entries.push(["密钥轮换", formatTime(item.key_rotated_at)]);
+    openDrawer(item.name || "信任元数据", [
+      drawerSection("元数据", kv(entries)),
+      drawerSection("说明", el("p", { text: trustNote(item) })),
+      drawerSection("限制", el("p", { text: "只展示元数据；控制台不读取或显示 secret、私钥或 token。" })),
+    ]);
+  }
+
+  function withinEvidenceTime(observedAt, value) {
+    if (value === "all") return true;
+    if (!observedAt) return false;
+    const time = new Date(observedAt).getTime();
+    if (Number.isNaN(time)) return false;
+    const age = Date.now() - time;
+    if (value === "24h") return age <= 24 * 60 * 60 * 1000;
+    if (value === "7d") return age <= 7 * 24 * 60 * 60 * 1000;
+    return true;
+  }
+
+  function renderEvidence(document) {
     const view = $("view");
     clear(view);
     const repo = document.repo;
     const protection = document.protection || {};
-    view.append(
-      pageHead("证据", "证据与验证", "先查看三项摘要，再展开具体证据。"),
-      setRepoHead(repo, [stateBadge(protection.display_state || protection.state || "in_progress")]),
+    const rows = buildEvidenceRows(document);
+    const filters = state.evidenceFilters;
+    const rowNodes = [];
+
+    const typeChips = [
+      ["all", "全部"],
+      ["adjudication", "裁决"],
+      ["readiness", "就绪"],
+      ["trust", "信任"],
+    ].map(([value, label]) =>
+      el("button", {
+        class: `chip${filters.type === value ? " active" : ""}`,
+        type: "button",
+        dataset: { evidenceType: value },
+        text: label,
+        onclick: (event) => {
+          filters.type = value;
+          event.currentTarget.parentElement
+            .querySelectorAll("[data-evidence-type]")
+            .forEach((node) => node.classList.toggle("active", node.dataset.evidenceType === value));
+          applyFilters();
+        },
+      })
+    );
+
+    const statusSelect = el(
+      "select",
+      { class: "select", attrs: { "aria-label": "按证据状态筛选" } },
+      ...[
+        ["all", "全部状态"],
+        ["verified", "已验证"],
+        ["attention", "需注意"],
+        ["unverified", "未验证"],
+      ].map(([value, label]) => el("option", { value, text: label }))
+    );
+    statusSelect.value = filters.status;
+    statusSelect.addEventListener("change", () => {
+      filters.status = statusSelect.value;
+      applyFilters();
+    });
+
+    const timeSelect = el(
+      "select",
+      { class: "select", attrs: { "aria-label": "按证据时间筛选" } },
+      ...[
+        ["all", "全部时间"],
+        ["24h", "最近 24 小时"],
+        ["7d", "最近 7 天"],
+      ].map(([value, label]) => el("option", { value, text: label }))
+    );
+    timeSelect.value = filters.time;
+    timeSelect.addEventListener("change", () => {
+      filters.time = timeSelect.value;
+      applyFilters();
+    });
+
+    const countNode = el("span", { class: "muted small", text: `共 ${rows.length} 条` });
+    const emptyNode = el(
+      "div",
+      { class: "evidence-row evidence-empty" },
+      el("span", {}, el("strong", { text: "没有匹配的证据" }), el("small", { text: "调整筛选条件后重试。" }))
+    );
+    emptyNode.hidden = true;
+
+    const tableNode = el(
+      "div",
+      { class: "evidence-table", attrs: { role: "table", "aria-label": "证据记录" } },
+      el(
+        "div",
+        { class: "evidence-row head", attrs: { role: "row" } },
+        el("span", { attrs: { role: "columnheader" }, text: "证据" }),
+        el("span", { attrs: { role: "columnheader" }, text: "类型" }),
+        el("span", { attrs: { role: "columnheader" }, text: "来源" }),
+        el("span", { attrs: { role: "columnheader" }, text: "时间" }),
+        el("span", { attrs: { role: "columnheader" }, text: "状态" }),
+        el("span", { attrs: { role: "columnheader" }, text: "" })
+      ),
+      ...rows.map((row) => {
+        const node = el(
+          "button",
+          {
+            class: "evidence-row",
+            type: "button",
+            attrs: { role: "row" },
+            onclick: row.open,
+          },
+          el(
+            "span",
+            { attrs: { role: "cell" } },
+            el("strong", { text: row.title }),
+            el("small", { text: row.detail })
+          ),
+          el("span", { attrs: { role: "cell" }, text: row.typeLabel }),
+          el("span", { attrs: { role: "cell" }, text: row.source }),
+          el("span", { attrs: { role: "cell" }, text: formatTime(row.observedAt) }),
+          el("span", { attrs: { role: "cell" } }, summaryBadge(row.status)),
+          el("span", { attrs: { role: "cell" }, text: "查看" })
+        );
+        rowNodes.push({ row, node });
+        return node;
+      }),
+      emptyNode
+    );
+
+    function applyFilters() {
+      let visible = 0;
+      for (const entry of rowNodes) {
+        const typeMatches = filters.type === "all" || entry.row.type === filters.type;
+        const statusMatches =
+          filters.status === "all" ||
+          (filters.status === "verified" && entry.row.status === "pass") ||
+          (filters.status === "attention" && (entry.row.status === "attention" || entry.row.status === "fail")) ||
+          (filters.status === "unverified" && entry.row.status === "skip");
+        const timeMatches = withinEvidenceTime(entry.row.observedAt, filters.time);
+        const show = typeMatches && statusMatches && timeMatches;
+        entry.node.hidden = !show;
+        if (show) visible += 1;
+      }
+      emptyNode.hidden = visible !== 0;
+      countNode.textContent = `显示 ${visible} / ${rows.length} 条`;
+    }
+    applyFilters();
+
+    const summaryCards = array(document.summary).map((item) =>
+      el(
+        "article",
+        { class: "summary-card" },
+        summaryBadge(item.status),
+        el("h3", { text: item.label }),
+        el("p", { text: apiText(item.detail) }),
+        el("button", {
+          class: "link",
+          type: "button",
+          text: "查看",
+          onclick: () => showEvidenceSection(item.target),
+        })
+      )
+    );
+
+    const main = el(
+      "div",
+      { class: "evidence-main" },
+      el(
+        "div",
+        { class: "summary-grid" },
+        ...summaryCards
+      ),
       el(
         "section",
-        { class: "section" },
+        { class: "section panel" },
         el(
-          "ul",
-          { class: "evidence-summary" },
-          ...array(document.summary).map((item) =>
-            el(
-              "li",
-              {},
-              el("div", {}, el("h3", { text: item.label }), el("div", { class: "basis-detail", text: item.detail })),
-              summaryBadge(item.status),
-              el("button", {
-                class: "btn btn-ghost btn-small",
-                type: "button",
-                text: "查看",
-                onclick: () => showEvidenceSection(item.target),
-              })
-            )
-          )
-        )
+          "div",
+          { class: "section-head panel-head" },
+          el("div", {}, el("h3", { text: "证据记录" }), el("p", { text: "按类型、状态和时间筛选；打开行查看证明、来源与限制。" })),
+          el("div", { class: "filters" }, ...typeChips)
+        ),
+        el(
+          "div",
+          { class: "filter-row" },
+          el("div", { class: "filters" }, statusSelect, timeSelect),
+          countNode
+        ),
+        tableNode
       )
+    );
+
+    const railNodes = [
+      railCard("状态说明", [
+        el("div", { class: "mini-row" }, statusPill("已验证", "ok"), el("span", { text: "有新鲜证明" })),
+        el("div", { class: "mini-row" }, statusPill("需注意", "warn"), el("span", { text: "有缺口或已过期" })),
+        el("div", { class: "mini-row" }, statusPill("未验证", "skip"), el("span", { text: "没有执行或不可用" })),
+      ]),
+      railCard(
+        "边界",
+        [el("p", { text: "界面展示证据，不替代账本、签名和 root 验证。" })],
+        { quiet: true }
+      ),
+    ];
+
+    const externalRail = mountContextRail(railNodes);
+    append(view, [
+      pageHead("证据", "证据与验证", "先查看摘要，再展开具体证据；没有新鲜证据就不显示绿色。"),
+      setRepoHead(repo, [stateBadge(protection.display_state || protection.state || "in_progress")]),
+      el(
+        "div",
+        { class: "evidence-grid" },
+        main,
+        externalRail ? null : el("aside", { class: "rail" }, ...railNodes)
+      ),
+    ]);
+    updateRepoContext(
+      repo,
+      protection.display_state || protection.state || "in_progress",
+      protection.snapshot?.checked_at
     );
     renderAreaNav("evidence");
     window.document.title = `证据 · ${repo.full_name} · Change Harness`;
@@ -1074,7 +1894,7 @@
                   "div",
                   { class: "task" },
                   el("div", { class: "task-head" }, el("div", { class: "task-title", text: checkLabel(check.name) }), checkBadge(check.status === "PASS" ? "pass" : check.status === "FAIL" ? "fail" : "skip")),
-                  el("p", { class: "task-detail", text: apiText(check.reason) })
+                  el("p", { class: "task-detail", text: readinessReason(check) })
                 )
               )
             ),
@@ -1172,50 +1992,593 @@
     }
   }
 
+  function repoNextAction(summary) {
+    const value = summary.protection_display || summary.protection_state || "in_progress";
+    if (value === "protected") return "查看证据";
+    if (value === "attention") return "修复阻塞";
+    if (value === "pending_verification") return "完成验证";
+    if (value === "unconfigured") return "开始接入";
+    if (value === "self-hosted") return "查看说明";
+    return "继续接入";
+  }
+
+  function repoNextHash(summary) {
+    const value = summary.protection_display || summary.protection_state || "in_progress";
+    const repoId = summary.repo.repo_id;
+    if (value === "protected") return `#/r/${repoId}/evidence`;
+    if (value === "self-hosted") return "#/help";
+    return `#/r/${repoId}/setup`;
+  }
+
   function renderRepos(document) {
     const view = $("view");
     clear(view);
     const repos = array(document.repos);
-    view.append(
-      pageHead("工作区", "全部仓库", "选择一个仓库；切换仓库不会改变授权。"),
+    const query = el("input", {
+      id: "repo-search",
+      class: "input",
+      type: "search",
+      placeholder: "搜索仓库",
+      attrs: { "aria-label": "搜索仓库" },
+    });
+    const statusFilter = el(
+      "select",
+      { class: "select", attrs: { "aria-label": "按保护状态筛选" } },
+      ...[
+        ["all", "全部状态"],
+        ["protected", "保护已生效"],
+        ["attention", "需要处理"],
+        ["pending_verification", "待验证"],
+        ["in_progress", "配置中"],
+        ["unconfigured", "未配置"],
+        ["self-hosted", "维护者实例"],
+      ].map(([value, label]) => el("option", { value, text: label }))
+    );
+    const countNode = el("span", { class: "muted small", text: `共 ${repos.length} 个仓库` });
+    const emptyNode = el(
+      "div",
+      { class: "repo-table-row repo-empty" },
+      el("span", {}, el("strong", { text: "没有匹配的仓库" }), el("small", { text: "调整搜索或状态筛选后重试。" }))
+    );
+    emptyNode.hidden = true;
+    const rowNodes = [];
+
+    const table = el(
+      "div",
+      { class: "repo-table", attrs: { role: "table", "aria-label": "仓库列表" } },
       el(
         "div",
-        { class: "hero-actions" },
-        el("button", { class: "btn btn-ghost btn-small", type: "button", text: "清理失效检出", onclick: pruneWorkspace }),
-        el("button", { class: "btn btn-primary btn-small", type: "button", text: "添加仓库", onclick: openAddRepo })
+        { class: "repo-table-row head", attrs: { role: "row" } },
+        el("span", { attrs: { role: "columnheader" }, text: "仓库" }),
+        el("span", { attrs: { role: "columnheader" }, text: "状态" }),
+        el("span", { attrs: { role: "columnheader" }, text: "最近检查" }),
+        el("span", { attrs: { role: "columnheader" }, text: "下一步" }),
+        el("span", { attrs: { role: "columnheader" }, text: "操作" })
       ),
-      repos.length
-        ? table(
-            ["仓库", "本地检出", "状态", "最近检查", "告警", "操作"],
-            repos.map((summary) => [
-              el("button", {
-                class: "table-link",
-                type: "button",
-                text: summary.repo.full_name,
-                onclick: () => navigate(`#/r/${summary.repo.repo_id}`),
-              }),
-              el("code", { text: summary.repo.display_name }),
-              stateBadge(summary.protection_display || summary.protection_state || "in_progress"),
-              formatTime(summary.last_checked),
-              String(array(summary.warnings).length + (summary.error ? 1 : 0)),
-              el("button", {
-                class: "btn btn-ghost btn-small",
-                type: "button",
-                text: "移除",
-                onclick: () => forgetRepo(summary.repo.repo_id, summary.repo.full_name),
-              }),
-            ])
+      ...repos.map((summary) => {
+        const value = summary.protection_display || summary.protection_state || "in_progress";
+        const row = el(
+          "div",
+          { class: "repo-table-row", attrs: { role: "row" } },
+          el(
+            "span",
+            { attrs: { role: "cell" } },
+            el("strong", { text: summary.repo.full_name }),
+            el("small", { text: summary.repo.display_name })
+          ),
+          el("span", { attrs: { role: "cell" } }, stateBadge(value)),
+          el("span", { attrs: { role: "cell" }, text: formatTime(summary.last_checked) }),
+          el("span", { attrs: { role: "cell" }, text: repoNextAction(summary) }),
+          el(
+            "span",
+            { class: "row-actions", attrs: { role: "cell" } },
+            el("button", {
+              class: "btn btn-ghost btn-small",
+              type: "button",
+              text: "打开",
+              onclick: () => navigate(repoNextHash(summary)),
+            }),
+            el("button", {
+              class: "btn btn-ghost btn-small",
+              type: "button",
+              text: "移除",
+              onclick: () => forgetRepo(summary.repo.repo_id, summary.repo.full_name),
+            })
           )
-        : el(
-            "div",
-            { class: "empty" },
-            el("h2", { text: "暂无仓库" }),
-            el("p", { text: "添加一个本地检出开始。只写本地工作区注册表，不创建 App、密钥或 root。" }),
-            el("button", { class: "btn btn-primary", type: "button", text: "添加仓库", onclick: openAddRepo })
-          )
+        );
+        rowNodes.push({ summary, value, node: row });
+        return row;
+      }),
+      emptyNode
     );
+
+    function applyFilters() {
+      const needle = query.value.trim().toLowerCase();
+      const status = statusFilter.value;
+      let visible = 0;
+      for (const entry of rowNodes) {
+        const name = `${entry.summary.repo.full_name} ${entry.summary.repo.display_name}`.toLowerCase();
+        const matchQuery = !needle || name.includes(needle);
+        const matchStatus = status === "all" || entry.value === status;
+        const show = matchQuery && matchStatus;
+        entry.node.hidden = !show;
+        if (show) visible += 1;
+      }
+      emptyNode.hidden = visible !== 0;
+      countNode.textContent = `显示 ${visible} / ${repos.length} 个仓库`;
+    }
+    query.addEventListener("input", applyFilters);
+    statusFilter.addEventListener("change", applyFilters);
+
+    append(view, [
+      pageHead("仓库", "全部仓库", "选择一个仓库并查看当前需要处理的事项；切换仓库不会改变授权。"),
+      el(
+        "section",
+        { class: "section panel" },
+        el(
+          "div",
+          { class: "section-head panel-head" },
+          el("div", {}, el("h3", { text: "仓库" }), el("p", { text: "本地模式仅显示当前工作区注册的检出。" })),
+          el(
+            "div",
+            { class: "panel-actions" },
+            el("button", { class: "btn btn-ghost btn-small", type: "button", text: "清理失效检出", onclick: pruneWorkspace }),
+            el("button", { class: "btn btn-primary btn-small", type: "button", text: "添加仓库", onclick: openAddRepo })
+          )
+        ),
+        repos.length
+          ? el(
+              "div",
+              {},
+              el("div", { class: "filter-row" }, el("div", { class: "filters" }, query, statusFilter), countNode),
+              table
+            )
+          : el(
+              "div",
+              { class: "empty" },
+              el("h2", { text: "暂无仓库" }),
+              el("p", { text: "添加一个本地检出开始。只写本地工作区注册表，不创建 App、密钥或 root。" }),
+              el("button", { class: "btn btn-primary", type: "button", text: "添加仓库", onclick: openAddRepo })
+            )
+      ),
+    ]);
+    if (repos.length) applyFilters();
+    setContextBar({
+      kicker: "工作区",
+      title: "全部仓库",
+      status: "只读",
+      tone: "info",
+      meta: `本地工作区 · ${repos.length} 个仓库`,
+    });
     renderAreaNav("repos");
     window.document.title = "全部仓库 · Change Harness";
+  }
+
+  function openSeatHandoff(seat) {
+    const command = seat?.next_action || "ch reviewer setup --plan reviewer-plan.json";
+    openDrawer(seat?.seat ? `席位交接：${seat.seat}` : "添加评审席位（交接）", [
+      drawerSection(
+        "要求",
+        el(
+          "ul",
+          { class: "plan-list" },
+          el("li", { text: "为席位确定负责人，并准备独立公钥。" }),
+          el("li", { text: "在终端导入公钥并运行席位测试。" }),
+          el("li", { text: "更新评审策略与 quorum；新增席位后重新检查信任证据。" })
+        )
+      ),
+      drawerSection("终端交接", commandBlock(command)),
+      drawerSection(
+        "不会做什么",
+        el("p", { text: "本页不会创建席位、生成密钥或修改评审策略；也不会接收私钥或 passphrase。" })
+      ),
+      drawerSection(
+        "完成后",
+        el("p", { text: "在终端完成交接后，回到本页重新检查信任状态。" }),
+        el("button", {
+          class: "btn btn-primary btn-small",
+          type: "button",
+          text: "重新检查",
+          onclick: () => {
+            closeDrawer();
+            refreshCurrent();
+          },
+        })
+      ),
+    ]);
+  }
+
+  function renderTrust(document, setupDocument, r3Document) {
+    const view = $("view");
+    clear(view);
+    const repo = document.repo || setupDocument?.repo || {};
+    const reviewers = !isErrorDocument(setupDocument) ? setupDocument?.reviewers || {} : {};
+    const seats = array(reviewers.seats);
+    const overall = reviewers.overall_state;
+    const policy = document.policy || null;
+    const revocations = document.revocations || {};
+    const items = array(document.items);
+    const publicKeys = items.filter((item) => item.kind === "public-key");
+    const apps = items.filter((item) => item.kind === "app");
+    const environment = items.find((item) => item.kind === "environment");
+    const r3Checks = !isErrorDocument(r3Document) ? array(r3Document?.checks) : [];
+    const policyChecks = r3Checks.filter((check) =>
+      ["review_policy", "seat_registry", "standing_grant", "authority", "root_policy"].includes(check.id)
+    );
+
+    const seatCards = seats.map((seat) =>
+      el(
+        "article",
+        { class: "seat" },
+        el(
+          "div",
+          {},
+          el("strong", { text: seat.seat || "reviewer" }),
+          badge(reviewerStateLabel(seat.state), reviewerStateTone(seat.state))
+        ),
+        el("p", { text: `负责人：${seat.owner || seat.principal || "未注册"}` }),
+        el("p", { text: `公钥：${seat.key_present ? "已导入" : "未导入"}` }),
+        el("p", { text: `测试：${reviewerStateLabel(seat.state)}` }),
+        el("button", { class: "link", type: "button", text: "查看交接", onclick: () => openSeatHandoff(seat) })
+      )
+    );
+
+    const addSeatTile = el(
+      "button",
+      { class: "seat add-seat", type: "button" },
+      el("strong", { text: "＋ 添加席位" }),
+      el("p", { text: "最低 3 席；可按仓库资源扩展评审人。" }),
+      el("small", { text: "新增席位需完成公钥交接、测试，并更新评审策略与 quorum。" })
+    );
+    addSeatTile.addEventListener("click", () => openSeatHandoff(null));
+
+    const seatsPanel = el(
+      "section",
+      { class: "section panel" },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el(
+          "div",
+          {},
+          el("h3", { text: "评审席位（Reviewer）" }),
+          el(
+            "p",
+            {
+              text: `最低 3 席，当前 ${seats.length} 席；可按资源扩展。新增席位通过终端交接完成，不在页面内写入。`,
+            }
+          )
+        ),
+        el(
+          "div",
+          { class: "panel-actions" },
+          overall ? badge(reviewerStateLabel(overall), reviewerStateTone(overall)) : null,
+          el("button", { class: "btn btn-ghost btn-small", type: "button", text: "交接命令", onclick: () => openSeatHandoff(null) })
+        )
+      ),
+      seats.length < 3
+        ? notice(
+            "评审席位不足",
+            `当前 ${seats.length} 席；最低需要 3 席。请通过终端交接添加席位，完成后重新检查。`,
+            "warn"
+          )
+        : null,
+      el("div", { class: "seat-grid" }, ...seatCards, addSeatTile)
+    );
+
+    const policyEntries = policy
+      ? [
+          ["策略文件", policy.name],
+          ["Root 指纹", policy.root_fingerprint],
+          ["epoch", policy.epoch],
+          ["生效时间", policy.valid_from ? formatTime(policy.valid_from) : null],
+          ["失效时间", policy.valid_until ? formatTime(policy.valid_until) : null],
+          ["证据摘要", policy.evidence_digest],
+          ["许可摘要", policy.permit_digest],
+          ["占位符", policy.placeholders ? "仍存在 REPLACE_WITH 占位符" : null],
+        ]
+      : [];
+    const revocationEntries = [
+      ["吊销 epoch", revocations.epoch],
+      ["吊销数量", revocations.revoked_count],
+      ["来源", revocations.source],
+      ["错误", revocations.error],
+    ];
+
+    const rootPanel = el(
+      "section",
+      { class: "section panel" },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el("div", {}, el("h3", { text: "Root 与信任锚" }), el("p", { text: "只展示公开元数据；签名验证与 root 变更通过终端交接完成。" }))
+      ),
+      policy
+        ? kvRows(policyEntries)
+        : notice("尚未配置 root 策略", "root/lightweight-policy.json 或 root/trust-policy.json 不存在。", "warn"),
+      el(
+        "div",
+        { class: "subsection" },
+        el("h4", { text: "吊销状态" }),
+        kvRows(revocationEntries)
+      ),
+      el(
+        "div",
+        { class: "subsection" },
+        el("h4", { text: "公钥文件" }),
+        publicKeys.length
+          ? el(
+              "ul",
+              { class: "check-list" },
+              ...publicKeys.map((item) =>
+                el(
+                  "li",
+                  {},
+                  el(
+                    "div",
+                    {},
+                    el("strong", { text: item.name }),
+                    el("p", { text: item.fingerprint ? `文件摘要：${item.fingerprint}` : "文件缺失" })
+                  ),
+                  statusPill(item.status === "present" ? "存在" : "缺失", item.status === "present" ? "info" : "muted")
+                )
+              )
+            )
+          : el("p", { class: "muted small", text: "尚未发现公钥文件。" })
+      )
+    );
+
+    const policyPanel = el(
+      "section",
+      { class: "section panel" },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el("div", {}, el("h3", { text: "评审策略" }), el("p", { text: "展示实例就绪检查中的策略状态；quorum 与席位注册表通过交接更新。" }))
+      ),
+      policyChecks.length
+        ? el(
+            "ul",
+            { class: "check-list" },
+            ...policyChecks.map((check) =>
+              el(
+                "li",
+                {},
+                el(
+                  "div",
+                  {},
+                  el("strong", { text: r3CheckLabel(check.id) }),
+                  el("p", { text: diagnosticText(check.detail, "实例检查未通过；请在终端运行 ch doctor 获取诊断。") }),
+                  check.fix ? el("p", { text: `修复：${diagnosticText(check.fix, "请重新检查或在终端运行 ch doctor。")}` }) : null
+                ),
+                checkBadge(check.status === "pass" ? "pass" : "fail")
+              )
+            )
+          )
+        : el("p", { class: "muted small", text: "评审策略状态暂不可用；请到实例运维查看。" })
+    );
+
+    const credentialItems = [
+      ...apps.map((item) => ({
+        title: item.name,
+        detail: `${item.role || item.kind} · ${item.source || "root/apps.yaml"}`,
+        status: item.status === "present" ? "present" : "absent",
+      })),
+      ...(environment
+        ? [
+            {
+              title: "admission environment secrets",
+              detail: environment.note || "只展示引用与状态。",
+              status: environment.status === "present" ? "present" : "unknown",
+            },
+          ]
+        : []),
+    ];
+    const credentialsPanel = el(
+      "section",
+      { class: "section panel" },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el("div", {}, el("h3", { text: "凭据与轮换" }), el("p", { text: "只展示引用、存在状态与轮换时间，不显示 secret 或私钥。" }))
+      ),
+      credentialItems.length
+        ? el(
+            "ul",
+            { class: "check-list" },
+            ...credentialItems.map((item) =>
+              el(
+                "li",
+                {},
+                el("div", {}, el("strong", { text: item.title }), el("p", { text: item.detail })),
+                statusPill(
+                  item.status === "present" ? "存在" : item.status === "unknown" ? "未验证" : "缺失",
+                  item.status === "present" ? "ok" : "muted"
+                )
+              )
+            )
+          )
+        : el("p", { class: "muted small", text: "尚未发现凭据元数据。" }),
+      notice(
+        "远程校验未启用",
+        document.coverage?.note || "远程 App 与环境密钥校验未启用；控制台不读取 token。",
+        "info"
+      )
+    );
+
+    append(view, [
+      pageHead("信任与权限", "仓库信任配置", "查看评审席位、Root、评审策略与凭据边界；敏感变更通过交接完成。"),
+      setRepoHead(repo, [stateBadge(setupDocument?.protection?.display_state || setupDocument?.protection?.state || "in_progress")]),
+      el(
+        "div",
+        { class: "trust-grid" },
+        seatsPanel,
+        rootPanel,
+        policyPanel,
+        credentialsPanel
+      ),
+    ]);
+    mountContextRail([
+      railCard("评审席位", [
+        el("div", { class: "mini-row" }, el("span", { text: "当前席位" }), el("strong", { text: String(seats.length) })),
+        el("div", { class: "mini-row" }, el("span", { text: "最低要求" }), el("strong", { text: "3" })),
+        el("button", { class: "link", type: "button", text: "添加席位（交接）", onclick: () => openSeatHandoff(null) }),
+      ]),
+      railCard("安全边界", [el("p", { text: "Root/secret 变更在终端或浏览器完成；控制台不接收私钥或 passphrase。" })], {
+        quiet: true,
+      }),
+    ]);
+    updateRepoContext(
+      repo,
+      setupDocument?.protection?.display_state || setupDocument?.protection?.state || "in_progress",
+      setupDocument?.protection?.snapshot?.checked_at
+    );
+    renderAreaNav("trust");
+    window.document.title = `信任与权限 · ${repo.full_name || "仓库"} · Change Harness`;
+  }
+
+  function instanceCheckList(checks) {
+    return el(
+      "ul",
+      { class: "check-list" },
+      ...checks.map((check) =>
+        el(
+          "li",
+          {},
+          el(
+            "div",
+            {},
+            el("strong", { text: r3CheckLabel(check.id) }),
+            el("p", { text: diagnosticText(check.detail, "实例检查未通过；请在终端运行 ch doctor 获取诊断。") }),
+            check.fix ? el("p", { text: `修复：${diagnosticText(check.fix, "请重新检查或在终端运行 ch doctor。")}` }) : null
+          ),
+          checkBadge(check.status === "pass" ? "pass" : check.status === "skip" ? "skip" : "fail")
+        )
+      )
+    );
+  }
+
+  function renderOperations(metaDocument, r3Document) {
+    const view = $("view");
+    clear(view);
+    const meta = isErrorDocument(metaDocument) ? {} : metaDocument || {};
+    const r3 = isErrorDocument(r3Document) ? null : r3Document;
+    const checks = array(r3?.checks);
+    const canaryChecks = checks.filter((check) => String(check.id).includes("canary"));
+    const policyChecks = checks.filter((check) =>
+      ["config", "config_autonomy", "profile", "required_check", "authority", "authority_ceiling", "root_policy", "distribution", "distribution_source"].includes(
+        check.id
+      )
+    );
+
+    const r3Panel = el(
+      "section",
+      { class: "section panel" },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el(
+          "div",
+          {},
+          el("h3", { text: "R3 激活状态" }),
+          el("p", { text: "Change Harness 实例的离线就绪预检；不是用户应用的 CI/CD 或部署状态。" })
+        ),
+        r3 ? statusPill(r3.ready ? "已就绪" : "未就绪", r3.ready ? "ok" : "warn") : statusPill("暂不可用", "muted")
+      ),
+      r3
+        ? el(
+            "div",
+            {},
+            r3.live
+              ? notice("R3 已声明上线", "实例报告 R3 已激活；请以实例发布记录为准。", "info")
+              : notice("离线预检", "该预检不表示 R3 已上线；只读取本地实例数据，未访问网络。", "info"),
+            checks.length ? instanceCheckList(checks) : el("p", { class: "muted small", text: "没有可用的检查项。" })
+          )
+        : notice("实例就绪信息暂不可用", "请重新检查，或在终端运行 ch doctor 获取诊断。", "danger")
+    );
+
+    const canaryPanel = canaryChecks.length
+      ? el(
+          "section",
+          { class: "section panel" },
+          el(
+            "div",
+            { class: "section-head panel-head" },
+            el("div", {}, el("h3", { text: "Canary" }), el("p", { text: "最近一次正/反验证的实例级状态。" }))
+          ),
+          instanceCheckList(canaryChecks)
+        )
+      : null;
+
+    const policyPanel = policyChecks.length
+      ? el(
+          "section",
+          { class: "section panel" },
+          el(
+            "div",
+            { class: "section-head panel-head" },
+            el("div", {}, el("h3", { text: "策略与配置" }), el("p", { text: "策略版本、验证配置与分发来源的实例级状态。" }))
+          ),
+          instanceCheckList(policyChecks)
+        )
+      : null;
+
+    const infoPanel = el(
+      "section",
+      { class: "section panel" },
+      el(
+        "div",
+        { class: "section-head panel-head" },
+        el("div", {}, el("h3", { text: "实例信息" }), el("p", { text: "本地控制台与实例版本、绑定和安全边界。" }))
+      ),
+      isErrorDocument(metaDocument)
+        ? notice("实例信息暂不可用", "请重新检查，或在终端运行 ch doctor 获取诊断。", "danger")
+        : kvRows([
+            ["工具版本", meta.tool?.version],
+            ["API 版本", meta.api?.version],
+            ["本地绑定", meta.security?.bind],
+            ["只读", meta.api?.read_only ? "是" : "否"],
+            ["网络", meta.api?.network ? "已启用" : "关闭"],
+            ["浏览器接收密钥", meta.security?.secrets_in_browser ? "是" : "否"],
+            ["仓库写入", meta.security?.writes_repository === "explicit-preview" ? "仅显式预览确认" : meta.security?.writes_repository],
+            ["本地脚手架", meta.capabilities?.actions ? "可用" : "不可用"],
+          ])
+    );
+
+    append(view, [
+      pageHead("实例运维", "Change Harness 实例", "实例级就绪与安全状态；不描述用户应用的 CI/CD 或部署。"),
+      notice(
+        "实例级信息",
+        "本页仅适用于 Change Harness 实例本身；仓库级保护状态请查看概览与证据。",
+        "info"
+      ),
+      el(
+        "div",
+        { class: "ops-grid" },
+        r3Panel,
+        infoPanel,
+        canaryPanel,
+        policyPanel
+      ),
+    ]);
+    mountContextRail([
+      railCard("实例范围", [
+        el("p", { text: "R3、canary、策略与版本均为 Change Harness 实例级信息。" }),
+        el("p", { class: "muted small", text: "不描述用户应用的 CI/CD、发布或回滚状态。" }),
+      ]),
+      railCard("边界", [el("p", { text: "本页只读；控制台不读取 token，也不触发发布或回滚。" })], {
+        quiet: true,
+      }),
+    ]);
+    setContextBar({
+      kicker: "实例",
+      title: "Change Harness 实例",
+      status: "只读",
+      tone: "info",
+      meta: "实例级运维",
+    });
+    renderAreaNav("operations");
+    window.document.title = "实例运维 · Change Harness";
   }
 
   async function renderHelp() {
@@ -1225,7 +2588,7 @@
     try {
       meta = await apiRequest("/api/v1/meta");
     } catch (error) {
-      view.append(notice("帮助不可用", error instanceof Error ? error.message : String(error), "danger"));
+      view.append(notice("帮助不可用", "请重新检查，或在终端运行 ch ui 重新打开控制台。", "danger"));
       return;
     }
     const docs = Object.entries(meta.docs || {}).map(([name, url]) =>
@@ -1254,6 +2617,12 @@
       ),
       el("section", { class: "section" }, el("div", { class: "chip-row" }, ...docs))
     );
+    setContextBar({
+      kicker: "帮助",
+      title: "帮助与术语",
+      status: null,
+      meta: "版本、安全边界与文档",
+    });
     renderAreaNav("help");
     window.document.title = "帮助 · Change Harness";
   }
@@ -1267,15 +2636,18 @@
       repository: "仓库",
       "environment-secrets": "环境密钥",
       "ledger-branch": "账本分支",
-      "workflow-pins": "workflow pin",
-      cosign: "cosign",
+      "workflow-pins": "workflow 固定版本",
+      cosign: "cosign 签名",
     };
-    return labels[value] || value;
+    const label = labels[value];
+    if (label) return label;
+    const raw = String(value || "");
+    return raw && !/[A-Za-z]{3,}/.test(raw) ? raw : "就绪检查";
   }
 
   function eventLabel(value) {
     const labels = { MERGED: "已合并", CONSUMED: "已消费", FAILED: "失败", REFUSED: "已拒绝", ALLOW: "允许", BLOCK: "阻止" };
-    return labels[String(value || "").toUpperCase()] || value;
+    return labels[String(value || "").toUpperCase()] || "账本事件";
   }
 
   function docLabel(value) {
@@ -1415,6 +2787,7 @@
     const sequence = ++state.routeSeq;
     const parsed = parseRoute();
     clearFatal();
+    clearContextRail();
     try {
       if (parsed.kind === "repos") {
         const document = await apiRequest("/api/v1/workspace");
@@ -1439,24 +2812,41 @@
       state.activeId = parsed.repoId;
       $("repo-switcher").value = parsed.repoId;
       if (parsed.area === "setup") {
-        state.expandedPhase = null;
-        const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/setup`);
-        const [r3, adoption] = await Promise.all([
-          optionalApi(`/api/v1/repos/${parsed.repoId}/r3`),
+        state.setupStep = null;
+        const [document, adoption] = await Promise.all([
+          apiRequest(`/api/v1/repos/${parsed.repoId}/setup`),
           optionalApi(`/api/v1/repos/${parsed.repoId}/adoption`),
         ]);
         if (sequence !== state.routeSeq) return;
-        state.setupR3 = r3;
         state.setupAdoption = adoption;
-        renderSetup(document, r3, adoption);
+        renderSetup(document, adoption);
       } else if (parsed.area === "evidence") {
         const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/evidence`);
         if (sequence !== state.routeSeq) return;
-        renderEvidenceSummary(document);
-      } else {
-        const document = await apiRequest(`/api/v1/repos/${parsed.repoId}/overview`);
+        renderEvidence(document);
+      } else if (parsed.area === "trust") {
+        const [document, setupDocument, r3] = await Promise.all([
+          apiRequest(`/api/v1/repos/${parsed.repoId}/trust`),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/setup`),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/r3`),
+        ]);
         if (sequence !== state.routeSeq) return;
-        renderOverview(document);
+        renderTrust(document, setupDocument, r3);
+      } else if (parsed.area === "operations") {
+        const [metaDocument, r3] = await Promise.all([
+          apiRequest("/api/v1/meta"),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/r3`),
+        ]);
+        if (sequence !== state.routeSeq) return;
+        renderOperations(metaDocument, r3);
+      } else {
+        const [document, evidenceDocument] = await Promise.all([
+          apiRequest(`/api/v1/repos/${parsed.repoId}/overview`),
+          optionalApi(`/api/v1/repos/${parsed.repoId}/evidence`),
+        ]);
+        if (sequence !== state.routeSeq) return;
+        state.overviewEvidence = evidenceDocument;
+        renderOverview(document, evidenceDocument);
       }
     } catch (error) {
       if (sequence !== state.routeSeq) return;
@@ -1528,9 +2918,7 @@
     const syncTheme = () => {
       const dark = currentTheme() === "dark";
       themeButton.setAttribute("aria-pressed", String(dark));
-      const label = dark ? "切换到浅色主题" : "切换到深色主题";
-      themeButton.setAttribute("aria-label", label);
-      themeButton.setAttribute("title", label);
+      themeButton.setAttribute("title", dark ? "当前深色主题；切换到浅色主题" : "当前浅色主题；切换到深色主题");
     };
     syncTheme();
     themeButton.addEventListener("click", () => {
@@ -1571,12 +2959,15 @@
     $("drawer-backdrop").addEventListener("click", closeDrawer);
     $("drawer").addEventListener("keydown", (event) => trapFocus($("drawer"), event));
     $("add-repo-dialog").addEventListener("keydown", (event) => trapFocus($("add-repo-dialog"), event));
-    document.querySelectorAll("[data-area]").forEach((button) => {
-      button.addEventListener("click", () => {
-        if (!state.activeId) return;
-        navigate(`#/r/${state.activeId}${button.dataset.area === "overview" ? "" : `/${button.dataset.area}`}`);
+    const areaNav = $("area-nav");
+    if (areaNav) {
+      areaNav.addEventListener("click", (event) => {
+        const button = event.target.closest("[data-area]");
+        if (!button || !state.activeId) return;
+        const area = button.dataset.area;
+        navigate(`#/r/${state.activeId}${area === "overview" ? "" : `/${area}`}`);
       });
-    });
+    }
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         if (!$("add-repo-dialog").hidden) closeAddRepo();
@@ -1616,6 +3007,9 @@
       }
     }
     initTheme();
+    ensureAreaNav();
+    renderAreaNav("repos");
+    clearLoadingIndicators();
     bindEvents();
     if (!state.token) {
       setFatal("缺少会话令牌", "请重新运行 ch ui，并打开终端打印的 URL。令牌只在 URL 片段中。");
