@@ -120,3 +120,7 @@ Revalidated at `91e32e7` (origin/main). Live `main` is `dd7ea5e`; among the revi
 - `C37`/`C41` line refs: the gate-script pin is now `root/gates.lock:35` (not `:36`), and C41's duplicate `:39` no longer exists.
 
 Remaining gaps: target-only rows still unlabeled; C45 mechanism decision; C21/C22 vocabulary; C50 grant epoch. C41's concrete defect is fixed, but its line refs and C40's test path are stale.
+
+## Repair applied 2026-12-11T02:28Z
+
+Proposed target, result-tree and verdict terms corrected.

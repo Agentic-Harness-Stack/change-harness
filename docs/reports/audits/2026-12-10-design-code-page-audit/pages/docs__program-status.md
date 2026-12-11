@@ -114,3 +114,7 @@ snapshots when a new status snapshot is issued.
 label downgrade. Owner decisions: adoption classification, whether 58%/92% are
 intended estimates or should be recalculated, and whether to refresh the
 2026-11-24 review snapshot. No source page or live setting was modified.
+
+## Repair applied 2026-12-11T02:28Z
+
+gate/status/adopter/metrics and item 7 corrected.

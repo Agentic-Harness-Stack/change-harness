@@ -1,7 +1,7 @@
 # Glossary
 
 > Current/target note: v0.1 is R0-only containment (ADR 0040). ADR 0041-0044 are
-> the final-state service/authority target. ADR 0045 is a **reviewed target** for
+> the final-state service/authority target. ADR 0045 is a **Proposed target** for
 > local-first evidence, split receipt/permit objects, coverage honesty, and
 > landing authority; it is not live. The code and live ruleset are authoritative.
 
@@ -17,7 +17,7 @@ Definitions follow [RFC 0001](rfc/0001-change-harness.md), the
 |---|---|
 | **ChangeSet** | The change under consideration: repository, base/head, head tree, and diff digest. The author is not part of the admission object. |
 | **Landing object** | The object a permit authorizes: repository, base/head, head tree, **candidate/result tree**, diff, policy, evidence set, review attestations, epoch, nonce, and expiry. A permit for a PR head alone is not a landing authorization. |
-| **Candidate / result tree** | The tree that would land after a merge-queue position, rebase, squash, or batch. Current schemas call this `result_tree_sha`; it is not the PR head tree unless the landing is a clean fast-forward with an unchanged base. |
+| **Candidate / result tree** | The tree that would land after a merge-queue position, rebase, squash, or batch. In the live v0.1 gate path, `result_tree_sha` is the **PR head tree**; v0.2 permits can carry `candidate_tree_sha`. Candidate/landing-tree binding is target, not a live guarantee. |
 | **Evidence Bundle** | Content-addressed, independently produced evidence of the checks that ran, bound so the subject tree matches the tested tree (implemented as an in-toto Statement). |
 | **EvidenceEnvelope** | The signed container for evidence (DSSE or detached bundle). It is evidence, not authorization. |
 | **ACA (Agent Change Attestation)** | A pre-merge in-toto observation predicate for agent/session/provenance. It is never a permit and never contains a permit or landed tree. |
@@ -31,7 +31,7 @@ Definitions follow [RFC 0001](rfc/0001-change-harness.md), the
 | **LandingReceipt** | The post-merge record of what landed: permit id, `permit_bundle_digest`, candidate/result tree, landed tree/commit, ledger seq/anchor, and merger identity. It names a detached permit bundle; it carries no embedded signature (ADR 0020) and is not authority. |
 | **ReviewAttestation** | A signed claim by a reviewer principal in a seat, bound to repo/change, base/head, policy, nonce, and expiry. Independence dimensions are **claimed** unless verified against a registry/credential trust domain; credential/trust-domain fields are not in the current `Attestation` schema. |
 | **PolicyDecision** | The deterministic policy result (`allow`/`deny`/`escalate`) with risk and policy digest. It is replayable and default-deny. |
-| **Verdict** | The gate outcome (`PASS`/`BLOCKED`/`INCOMPLETE`) published by the adjudicator. `INCOMPLETE` never passes. The verdict is not a permit. Per-check status uses lowercase `pass/fail/incomplete`; the fail-closed meaning is identical. |
+| **Verdict** | The gate outcome (`PASS`/`FAIL`/`INCOMPLETE`) published by the adjudicator. `BLOCKED` is target language for the fail-closed host result. `INCOMPLETE` never passes. The verdict is not a permit. Per-check status uses lowercase `pass/fail/incomplete`; the fail-closed meaning is identical. |
 | **MergePermit** | A single-use, short-lived authorization for a landing object. It must be consumed against the authoritative ledger before merge. It is not a receipt. |
 | **DecisionReceipt** | The gate's record of what was checked and the verdict. It names a **detached** signature bundle (`signature_bundle`) over the decision, carries `signatures: []`, and never authorizes a merge by itself. LandingReceipt separately names the permit bundle (`permit_bundle_digest`), per ADR 0020. |
 | **Coverage** | Two machine-readable statements: `executed/observed/unobserved` for activity and `verified/claimed/unverified` for authority (independence, identity, policy, evidence). Missing required coverage is `INCOMPLETE` with reasons. |

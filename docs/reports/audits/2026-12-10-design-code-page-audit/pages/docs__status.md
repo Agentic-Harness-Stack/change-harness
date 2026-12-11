@@ -95,3 +95,7 @@ value, and `docs/README.md` links it as historical status.
 and remove/redirect "How to update". Owner decision: whether to keep the
 present-tense body for decision value or mark every H1 section explicitly
 superseded. No source page was modified.
+
+## Repair applied 2026-12-11T02:28Z
+
+H1 status and update instructions frozen; live ruleset truth corrected.
