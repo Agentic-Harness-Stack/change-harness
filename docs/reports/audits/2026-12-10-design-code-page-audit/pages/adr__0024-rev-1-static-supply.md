@@ -164,3 +164,7 @@ Targets: origin/main `91e32e7` and live main `dd7ea5e` (one commit ahead). Audit
 - D8.4's pre-publish `ci`-conclusion gate is still absent; C48's checks-read premise is still wrong.
 - The exact D8.3 command-containment invariant did not ship; the collection-based test is the current substitute.
 - The ADR index still says D8.3 open, and the ADR's test paths need refreshing after the tier moves.
+
+## Repair applied 2026-12-11T02:44Z
+
+D8.3/D8.4 and moved paths noted.

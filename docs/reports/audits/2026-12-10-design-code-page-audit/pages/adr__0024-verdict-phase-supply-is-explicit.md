@@ -89,3 +89,7 @@ Verification note: `src/change_harness/verification.py` moved to `src/change_har
 - `repair_target`: doc (primary); implementation only if the explicit `docs` phase step or a report schema is still wanted — neither is required by the shipped design.
 - `owner_decision`: yes for the delegation/required-check premise and for the C0 classification of the implementing paths; no for the verified shipped profile/semantics.
 - Next action: Design Judge confirms; doc refresh plus an explicit decision on retiring the explicit-`docs`-step and report-schema asks.
+
+## Repair applied 2026-12-11T02:44Z
+
+D8.3/D8.4 and moved test paths noted.

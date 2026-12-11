@@ -83,3 +83,7 @@ Evidence at `91e32e7`:
 | C10 (new: changed runner/install facts) | verified | #799 added `templates/hosts/reviewers/workbuddy/README.md` and `workbuddy_bridge.py` as a template-only, findings-only reviewer runner (the runner still signs); both are pinned in `scripts/check_trust_policy.py` and `root/gates.lock`, and the validator passes. No install command, `scripts/install_ecs_runner.py`, or release workflow changed in this range. | None for release channels; WorkBuddy is not a release artifact. |
 
 Remaining gaps: no material contradiction. Open precision/evidence limits: (1) tag-object vs release-publication time is unstated; (2) the PyPI non-publication claim is supported by current 404s, not a historical audit trail; (3) `docs/program-status.md` is stamped against an older `origin/main` (`2d54dc3`) but its release/status claims still match the current page.
+
+## Repair applied 2026-12-11T02:44Z
+
+revalidated; no material contradiction.

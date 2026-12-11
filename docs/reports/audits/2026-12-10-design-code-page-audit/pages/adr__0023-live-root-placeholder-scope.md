@@ -66,3 +66,7 @@ Code verifier: Kilo (batch2-verify-pair-5, independent)
 - `repair_target`: both (doc counts/wording; root/gates.lock artifact).
 - `owner_decision`: yes (the `root/gates.lock` repair is C0; the doc wording is ordinary review).
 - Next action: doc owner updates C21-C23 to the base counts (or replaces them with the named tests and no counts) and corrects C8/C9/C10-C12/C16; implementation owner resolves the `root/gates.lock` conflict markers and re-runs `tools/live_pins.py --root .`, `ch doctor`, and the doctor/onboard test suites. No change to the audit set or deferral behavior is required.
+
+## Repair applied 2026-12-11T02:44Z
+
+historical counts, copy source, lock/parser status noted.

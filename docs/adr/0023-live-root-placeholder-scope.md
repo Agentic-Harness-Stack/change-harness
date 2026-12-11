@@ -39,6 +39,15 @@ The bug is the **naming of the check's scope as an inline tuple**. A reviewer wh
 asks "what else in `root/` is the same kind of file, and is it on the list?"
 finds the answer by eye, and the eye missed two.
 
+## Implementation status (2026-12-11)
+
+- The mutation-count examples are historical; use the named doctor/onboard tests
+  instead of brittle totals.
+- `root/gates.lock` now parses as YAML at current main; the line-based pin parser
+  still lacks a strict conflict/YAML refusal.
+- `ch onboard` (not `init_consumer_root.py`) copies `trust-policy.json`; the
+  `LIVE_ROOT_NAMES` set is a superset.
+
 ## Decision
 
 1. The live-root file set is a module constant, `LIVE_ROOT_NAMES`, and it names
