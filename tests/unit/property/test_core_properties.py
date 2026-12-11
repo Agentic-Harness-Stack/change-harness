@@ -9,6 +9,22 @@ try:
     from hypothesis import given, settings, strategies as st
 except ImportError:  # base installs without the test extra
     hypothesis = None
+
+    class _MissingStrategies:
+        def __getattr__(self, name: str):
+            def _missing(*args: object, **kwargs: object) -> None:
+                return None
+
+            return _missing
+
+    st = _MissingStrategies()  # type: ignore[assignment]
+
+    def given(*args: object, **kwargs: object):
+        return lambda function: function
+
+    def settings(*args: object, **kwargs: object):
+        return lambda function: function
+
 else:
     hypothesis = True
 
