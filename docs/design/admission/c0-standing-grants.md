@@ -1,6 +1,8 @@
 # C0 Standing Grants and Reviewer Quorum
 
-> Target design, not current enforcement. v0.1 is ADR 0040; standing C0 grants are not live.
+> Target design, not current enforcement. v0.1 is ADR 0040; standing C0 grants
+> are not live. C0-scoped is a target grant scope, not a current admission risk
+> class: `roles.py` has no C0-scoped profile and admission does not route it.
 
 
 Goal: minimize human involvement. Root signs the constitution and scoped grants; agents execute within those grants.
@@ -70,7 +72,9 @@ grant signing/verification and `verification/verify.py` delegates a C0 check, bu
 To make this real: choose one root-grant delivery path (artifact vs policy
 embedding), verify its signature/scope/expiry and recompute quorum, remove or
 extend the credential/trust-domain requirement, and enforce the no-test-change
-boundary. Keep C0-critical root-only. Target decision:
+boundary. The current verifier's policy-supplied `signature_valid`/`quorum_ok`
+and `seats` are not sufficient evidence; do not enable `c0_delegation` until a
+live verifier recomputes them. Keep C0-critical root-only. Target decision:
 `docs/adr/0002-agent-native-authority.md`.
 
 This is the minimal-human path; it does not remove root.

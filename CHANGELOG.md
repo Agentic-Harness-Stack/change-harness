@@ -40,6 +40,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- ADR 0002: recorded that C0-scoped is target-only and not a routed risk class;
+  the standing-grant delegation path is not live and must not be enabled until
+  signatures/quorum are independently verified and the test-file boundary is
+  enforced. R1 readiness now lists these blockers.
 - ADR 0001/0039/0040: ratified the already-landed, owner-authorized
   domain/test/service layout as the **current experimental domain layout**.
   ADR 0001 remains the long-term target sketch; ADR 0039 is accepted for the
