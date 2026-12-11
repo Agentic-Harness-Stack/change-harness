@@ -9,12 +9,12 @@ Modes:
 - **ADOPT_FORMAT** — use the standard/envelope/predicate as-is.
 - **BORROW_CONCEPT** — borrow the design idea; no dependency or code copy.
 - **REFERENCE_ONLY** — read for inspiration; no design commitment yet.
+- **ADAPTER** — a future pinned CLI/JSON adapter, never a code copy; no current
+  runtime dependency.
 - **DEFER** — potentially valuable, but not v0.1.
 - **REJECT** — do not adopt/import (license, scope, or no consumer).
-- **REJECT_NOW** — current-scope rejection; revisit only with a new consumer and
-  a new decision (it is not a permanent ban).
-- **ADAPTER / REFERENCE** — adapter/reference input only; no gate or runtime
-  dependency and no adoption claim.
+- **REJECT_NOW** — rejected for v0.1; revisit only with a concrete consumer and
+  a new ADR.
 - **ALREADY_HAVE** — an equivalent primitive already exists; do not import.
 
 ## Register
@@ -25,7 +25,7 @@ Modes:
 | **Rekor / Trillian** | REFERENCE_ONLY / DEFER | inclusion proofs, log key rotation, tlog vocabulary | running a transparency log in v0.1 | ADR 0046/0047 | when an external anchor or multi-deployment log is required |
 | **SCITT** | DEFER | signed statements + transparency architecture | IETF profile adoption before checkpoint | ADR 0046/0047 | after checkpoint/TSA is stable |
 | **RFC 3161 TSA** | DEFER | trusted time for offline freshness | online TSA as a single point of failure | ADR 0046 | after checkpoint freshness is implemented |
-| **SPIFFE / SPIRE** | REFERENCE_ONLY | workload identity vocabulary; ADR 0003 accepts the identity direction, but full SVID/SPIRE deployment is deferred | full SPIFFE deployment, SVID issuance, SPIRE server | ADR 0003/0047 | only if a multi-workload identity graph appears |
+| **SPIFFE / SPIRE** | REJECT_NOW | workload identity vocabulary (reference only) | full SPIFFE deployment, SVID issuance, SPIRE server | ADR 0047 | only if a multi-workload identity graph appears |
 | **W3C VC / DID** | REJECT_NOW | delegation/credential vocabulary (reference only) | VC/DID stack, resolvers, wallets | ADR 0047 | only if external agent credentials require it |
 | **OIDC / certificate constraints** | BORROW_CONCEPT | builder id from issuer/SAN/workflow; short-lived identity | a new IdP | ADR 0047, keyless signing mode | already the chosen path |
 | **FROST / threshold signatures** | REJECT_NOW | threshold signing concept | FROST implementation/dependency | ADR 0046 | only if independent Ed25519 multi-signature is operationally insufficient |
@@ -42,16 +42,18 @@ Modes:
 | **TUF** | BORROW_CONCEPT | root metadata lifecycle, two-sided rotation, checkpoint/freshness | TUF runtime, targets/delegation/snapshot in v0.1 | [root lifecycle](../authority/root-manifest-lifecycle.md), ADR 0046 | only if a TUF-backed root is justified |
 | **Tekton Chains** | BORROW_CONCEPT | observer-style SLSA v1 provenance, builder id, input/output binding | Kubernetes/Tekton dependency | [verifier provenance](../verification/verifier-provenance.md), ADR 0047 | if the verifier runs outside GitHub Actions |
 | **in-toto Witness** | BORROW_CONCEPT | signed EvidencePolicy, functionary mapping, collection, Rego deny, expiry | Witness runtime, step graph/`artifactsFrom` in v0.1 | [evidence collection](../verification/evidence-collection.md), ADR 0048 | when a step-graph consumer exists |
-| **Chainloop / Bernstein / Skylos / AGT / git-ai** | ADAPTER / REFERENCE | local trace, policy loop, receipt UX, hooks, policy/identity/audit vocabulary, Git AI attribution | wholesale engines/control planes | competitor design adoption | via pinned CLI/JSON adapters |
-| **NIST AI RMF / ISO 42001 / EU AI Act / OWASP ASI/LLM** | BORROW_CONCEPT (docs) | control crosswalk and claim vocabulary | “conforms” claims without evidence | standards claim register | when evidence mapping is externally reviewed |
+| **Chainloop / Bernstein / Skylos / AGT / git-ai** | ADAPTER | local trace, policy loop, receipt UX, hooks, policy/identity/audit vocabulary, Git AI attribution | wholesale engines/control planes | competitor design adoption | via pinned CLI/JSON adapters |
+| **NIST AI RMF / ISO 42001 / EU AI Act / OWASP ASI/LLM** | BORROW_CONCEPT | control crosswalk and claim vocabulary | “conforms” claims without evidence | standards claim register | when evidence mapping is externally reviewed |
 | **AgentDojo / InjecAgent / PyRIT / Garak** | REFERENCE_ONLY | adversarial agent-security test fixtures | runtime dependency or a red-team platform | benchmark plan | when the adversarial benchmark exists |
 | **Blockchain / “immutable ledger”** | REJECT | — | hash-chain hype without transparency anchor | — | never as a claim; use signed checkpoint + anchor |
 | **Witness/TUF full runtime, MCP gateway, A2A runtime** | REJECT | — | duplicate platforms | — | only with a new ADR and a consumer |
 
 ## Rules
 
-- No row grants a runtime dependency. Any future adoption needs the upstream
-  pin, license, manifest, conformance, fallback/exit, and C0 approval gates.
+- No row grants a **current** runtime dependency. `ADAPTER` rows are future
+  integration modes, not active dependencies; no adapter is live in v0.1. Any
+  future adoption needs the upstream pin, license, manifest, conformance,
+  fallback/exit, and C0 approval gates.
 - A `BORROW_CONCEPT` row is not an implementation claim; it is a design input.
 - A `REJECT_NOW` row can be revisited only with a concrete consumer and a new
   ADR; “it is popular” is not a reason.
@@ -64,6 +66,8 @@ Modes:
 
 - [Competitor design adoption](competitor-design-adoption.md)
 - [Prior art](prior-art.md)
+- [Standards claim register](standards-claim-register.md)
+- [Design decision register](design-decision-register.md)
 - [Authority philosophy](authority-philosophy.md)
 - [ADR 0045](../../adr/0045-local-first-evidence-observation.md)
 - [ADR 0046](../../adr/0046-root-lifecycle.md)

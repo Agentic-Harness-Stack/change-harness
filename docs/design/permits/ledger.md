@@ -63,19 +63,31 @@ The current branch/local ledgers are a v0.1 preview. The reviewed target is one
 authoritative ledger on the gate/merge path; a local ledger is observation-only.
 
 - Event envelope: schema, `seq`, `prev` over exact prior bytes, type, repo,
-  change ref, `permit_id`, `consumption_slot`, `attempt`, base/head/head_tree/
+  change ref, `landing_object_id`, `permit_id`, `consumption_slot`, `attempt`,
+  `lease_owner`, `lease_deadline`, `fencing_token`, base/head/head_tree/
   candidate_tree/landed_tree/merge_commit, policy/evidence/report digests,
-  authority set, `root_key_id`, actor role, timestamp.
-- Ed25519 signature over canonical event bytes; key pinned in the root
-  registry; verify on read and in CI. A shape-checked signature is not enough.
-- Events: `CONSUMED`, `LANDED`, `VERIFIED_LANDING`, `FAILED`, `ABANDONED`,
-  `REVERTED`, `CHECKPOINT`. `CONSUMED` is a lease `(permit_id, slot, attempt)`,
-  not a one-shot irreversible write.
-- Signed checkpoints every N events and at day boundaries, pinned externally
-  (Git tag, release asset, transparency log) for truncation/reorder detection.
+  authority set, root manifest/epoch, root checkpoint seq/digest/state, ledger
+  checkpoint seq, evidence/provenance expiry, actor role, timestamp.
+- The event is signed by the **ledger role threshold** (DSSE, unique
+  `payloadType`, signatures over PAE); Basic may use a single ledger key only
+  with its recorded profile coverage. A shape-checked signature is not enough.
+- **One live permit/lease per `landing_object_id`.** A second permit is refused
+  unless the first is `FAILED`/`ABANDONED`/`EXPIRED`/`INVALIDATED`; the ledger
+  records the transition, not just the attempt.
+- Events: `LEASE_ACQUIRED`, `LEASE_RENEWED`, `LEASE_EXPIRED`, `CONSUMED`,
+  `LANDED`, `VERIFIED_LANDING`, `FAILED`, `ABANDONED`, `REVERTED`,
+  `ROOT_ACTIVATED`, `ROOT_FROZEN`, `ROOT_UNFROZEN`, `PARTIAL_LANDING`,
+  `CHECKPOINT`.
+- `CONSUMED` is a bounded lease `(landing_object_id, slot, attempt, lease_owner,
+  lease_deadline, fencing_token)`, not a one-shot irreversible write; a stale
+  fencing token is replay.
+- **LedgerCheckpoint** is a separate signed object (`...ledger-checkpoint/v1`)
+  over `(ledger_seq, records_digest, issued_at, expires, root_manifest_digest,
+  epoch)`; it is distinct from the RootCheckpoint sequence. Both checkpoint
+  seqs are bound in the permit/receipt; they are never compared to each other.
 - Pointer-based evidence: events carry `{uri, digest, media_type,
-  retention_class}`; raw evidence lives in CAS/object store, never inline.
-  Expired evidence verifies as `incomplete`, never `PASS`.
+  retention_class, expires_at}`; raw evidence lives in CAS/object store, never
+  inline. Expired evidence verifies as `INCOMPLETE`, never `PASS`.
 - The ledger proves inclusion and order, not completeness. Every receipt must
   say so.
 

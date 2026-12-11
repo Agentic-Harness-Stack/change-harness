@@ -78,6 +78,12 @@ claim before launch:
 - Read-only command guarantees (`ch doctor`, `ch observe`, `ch why`, `ch ui`).
 - Cross-forge parity of permit, ledger, and root semantics.
 - C0-by-composition for every pinned input.
+- Admission import closure: `evidence/__init__.py`, `evidence/intoto.py`,
+  `evidence/junit.py`, and the review/hosts closure reached by
+  `check_admission_inputs.py` are R2 and outside the pin set; the closure test
+  misses parent package initializers and aliases.
+- Self-referential pin check: the required PR job runs the checker from the PR
+  tree; the live ruleset does not require the App-owned verdict or root approval.
 - Executable hooks (`conftest.py`, `.pth`, `setup.py`, `sitecustomize`/`usercustomize`) and dependency lockfiles are R2 and not currently pinned; pin or explicitly tier them before launch.
 - “PR code cannot sign evidence” adversarial test.
 - Ledger retention, restore, and replay drills.

@@ -39,7 +39,7 @@ Reviewer independence does not need the author. It needs reviewers who can form 
 
 - The gate stays portable across forges and agent frameworks: it never needs to resolve a PR author or trust framework-supplied author metadata.
 - An author who also holds a reviewer credential can approve the change. Deployments that care about that separation must enforce it with the separate org policy; the gate does not claim to prevent it.
-- Reviewer collusion remains addressed by distinct trust domains, randomized seats or blind verdicts where available, and provenance-aware model claims.
+- Reviewer collusion remains addressed by distinct trust domains (outside the current `Attestation` schema; the gate does not verify them), randomized seats or blind verdicts where available, and provenance-aware model claims.
 - Audit records reviewer seats and their attestations. It does not record an author as an admission fact.
 - Existing admission code that accepts `author_principal`, excludes author/fixer principals, and rejects self-review is now a model gap. Retiring those inputs is a follow-up code change; this ADR is the decision record, not evidence that the code is already author-agnostic.
 - The optional `author` field in the planned change-contract schema remains for audit metadata. It is not an admission input; changing the C0-pinned schema is a separate root-approved change.

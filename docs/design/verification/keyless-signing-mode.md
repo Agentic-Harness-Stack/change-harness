@@ -4,9 +4,12 @@
 日期：2026-11-25
 
 ## 结论
-> ADR 0045 note: ACA/evidence envelopes must use this Sigstore bundle v0.3 and
-> PAE convention, or an embedded DSSE envelope only when the verifier enforces
-> its type/PAE. Do not add a second crypto verifier or a custom envelope.
+> ADR 0045 v1 target: ACA/evidence objects use a DSSE `dsseEnvelope` with a
+> unique `payloadType` and a signature over the PAE. The current
+> `messageSignature`-over-PAE path is a **compatibility profile only**: its
+> security semantics are equivalent, but it is not standard DSSE/Sigstore
+> interoperability and must be labeled as such. Do not add a second crypto
+> verifier or a custom envelope.
 
 
 mode C 的外部签名能力优先采用 Sigstore keyless，不自建 SoftHSM + thin HTTP signer。reviewer 身份锚定在稳定的 OIDC 工作负载身份上，签名材料是标准 Sigstore bundle。该模式已在独立测试仓库端到端跑通（签名、identity 验证、篡改拒绝、错误身份拒绝）。
@@ -37,7 +40,7 @@ keyless 产物直接使用标准 Sigstore bundle。签名对象是 DSSE 的 PAE 
 - 顶层 `messageSignature`：`messageDigest` 与 `signature`（base64 原始签名）
 - 顶层 `verificationMaterial`：`certificate.rawBytes`、`tlogEntries`、`timestampVerificationData`
 
-签名覆盖 PAE，而 PAE 已包含 payloadType、payload 与两者长度，因此类型混淆、拼接攻击与 payload 篡改都被签名约束，安全语义与原生 DSSE envelope 等价。选择 blob-over-PAE 而非 `dsseEnvelope` 是为了复用现有注入端口（signer 输入 PAE、输出 raw signature，见 D4），不重构 DSSE 层。
+签名覆盖 PAE，而 PAE 已包含 payloadType、payload 与两者长度，因此类型混淆、拼接攻击与 payload 篡改都被签名约束，安全语义与原生 DSSE envelope 等价。**但 `messageSignature` 不是标准 DSSE 互操作格式**：外部 verifier 需要知道 PAE 约定；v1 目标对象必须使用 `dsseEnvelope`，当前 blob-over-PAE 仅作为兼容 profile 并明确标注。选择 blob-over-PAE 是为了复用现有注入端口（signer 输入 PAE、输出 raw signature，见 D4），不重构 DSSE 层。
 
 Rekor 中条目的哈希是 `Hash(PAE(payloadType, payload))`，与现有 DSSE 的 PAE 口径一致。
 

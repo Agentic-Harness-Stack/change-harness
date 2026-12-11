@@ -7,8 +7,8 @@ Goal: minimize human involvement. Root signs the constitution and scoped grants;
 
 ## Layers
 
-- **R0-R3**: agent-native path; no human per PR. R3 uses a root-signed standing grant plus independent reviewer attestations.
-- **C0-scoped**: allowed only inside a root-signed standing grant, with two independent reviewer seats (reviewer-only independence) and deterministic evidence.
+- **R0-R3**: agent-native path; no human per PR. R3 uses a root-signed standing grant plus reviewer attestations in distinct claimed seats; independence is verified only with registry evidence, or credential/trust-domain evidence once those target fields exist.
+- **C0-scoped**: allowed only inside a root-signed standing grant, with two reviewer attestations in distinct claimed seats and deterministic evidence. The base contract does not prove pairwise independence.
 - **C0-critical**: gate/verifier/root/signing keys/agent permissions/required checks. Per-change root signature or explicit root bypass; no standing grant can delegate it.
 
 ## Standing grant

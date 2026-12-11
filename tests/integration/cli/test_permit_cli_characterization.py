@@ -119,17 +119,22 @@ class PermitSignCliTests(_TempPaths):
                 rc = permit_sign.main()
         return SimpleNamespace(rc=rc, out=out_buf.getvalue(), err=err_buf.getvalue())
 
-    def test_missing_password_exits_nonzero_before_cosign(self) -> None:
+    def test_missing_password_exits_two_before_cosign(self) -> None:
+        # A missing COSIGN_PASSWORD is an input/tooling error, not a signing
+        # verdict: the documented contract (docs/operations/r1/r1-root-agent.md)
+        # reserves exit 1 for a wrong signature/payload/digest and uses exit 2
+        # for an unreadable input. The refusal is structured JSON on stderr.
         run = mock.Mock(return_value=_result())
         with (
             self._password(None),
             self._patched_argv(self._argv()),
             mock.patch.object(permit_sign.subprocess, "run", run),
         ):
-            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
-                permit_sign.main()
-        self.assertNotEqual(caught.exception.code, 0)
-        self.assertEqual(str(caught.exception), "COSIGN_PASSWORD is required")
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf), contextlib.redirect_stdout(io.StringIO()):
+                rc = permit_sign.main()
+        self.assertEqual(rc, 2)
+        self.assertEqual(json.loads(err_buf.getvalue())["error"], "COSIGN_PASSWORD is required")
         run.assert_not_called()
 
     def test_empty_password_is_treated_as_missing(self) -> None:
@@ -139,9 +144,11 @@ class PermitSignCliTests(_TempPaths):
             self._patched_argv(self._argv()),
             mock.patch.object(permit_sign.subprocess, "run", run),
         ):
-            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
-                permit_sign.main()
-        self.assertEqual(str(caught.exception), "COSIGN_PASSWORD is required")
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf), contextlib.redirect_stdout(io.StringIO()):
+                rc = permit_sign.main()
+        self.assertEqual(rc, 2)
+        self.assertEqual(json.loads(err_buf.getvalue())["error"], "COSIGN_PASSWORD is required")
         run.assert_not_called()
 
     def test_exact_cosign_argv(self) -> None:
