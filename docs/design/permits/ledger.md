@@ -113,8 +113,20 @@ same `--ledger-key-file` and `--ledger-trusted-key` options; `ch verify` and the
 admission verifier accept `--ledger-checkpoint`. Unsigned legacy records remain
 readable but are not authoritative when a trusted key is configured.
 
-This signs the local permit ledger, not `ledger/events.jsonl`. The merge-event
-schema remains a preview until signed pre-merge events, slot/attempt leases,
-and landed-tree verification exist; signed merge events remain D-07 work.
+This signs the local permit ledger. The merge-event ledger now has an optional
+Ed25519 signing path and a verifier:
+
+```bash
+ch ledger verify-events --events ledger/events.jsonl \
+  --trusted-key "<key-id>=<base64-public-key>"
+```
+
+The merger signs new events only when both `GH_LEDGER_SIGNING_KEY` (an Ed25519
+private-key file) and `GH_LEDGER_KEY_ID` are set; one without the other refuses.
+Without both, events stay legacy-unsigned and a verifier with a trusted key
+rejects them. The signature covers the canonical event without its `signature`
+field, including `seq` and `prev`. Provisioning the ledger key as a root-pinned
+merger secret is still D-07 work; the merge-event schema remains a preview until
+signed pre-merge events, slot/attempt leases, and landed-tree verification exist.
 
 See [landing authority](../admission/landing-authority.md), [root lifecycle](../authority/root-manifest-lifecycle.md), [verifier provenance](../verification/verifier-provenance.md), and [evidence collection](../verification/evidence-collection.md).

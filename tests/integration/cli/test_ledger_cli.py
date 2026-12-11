@@ -8,6 +8,7 @@ written, and a separate verification process reads only public trust anchors.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -20,10 +21,12 @@ from unittest.mock import patch
 
 from change_harness import admission_cli
 from change_harness.cli.main import main
+from change_harness.evidence.canonical import canonical_bytes
 from change_harness.root.root_custody import (
     HAVE_NACL,
     EncryptedFileStore,
     generate_root_key,
+    sign_payload,
 )
 from change_harness.verification.ledger import LocalLedger
 
@@ -158,6 +161,41 @@ class LedgerCheckpointCliTests(unittest.TestCase):
         code, output = self.run_cli(self.checkpoint_argv())
         self.assertEqual(code, 1)
         self.assertIn("unsigned", output)
+
+    def test_verify_events_accepts_a_signed_event(self) -> None:
+        events = self.root / "events.jsonl"
+        event = {
+            "schema": "change-harness/ledger-event/v0.1",
+            "seq": 1,
+            "prev": "sha256:" + hashlib.sha256(b"").hexdigest(),
+            "type": "CONSUMED",
+            "permit_id": "permit-1",
+            "at": "2026-12-11T00:00:00Z",
+        }
+        signed = dict(event)
+        signed["signature"] = {
+            "key_id": self.key.key_id,
+            "alg": "ed25519",
+            "sig": sign_payload(self.key, canonical_bytes(event)),
+        }
+        events.write_text(json.dumps(signed) + "\n", encoding="utf-8")
+        argv = [
+            "ledger",
+            "verify-events",
+            "--events",
+            str(events),
+            "--trusted-key",
+            self.trusted,
+        ]
+        code, output = self.run_cli(argv)
+        self.assertEqual(code, 0, output)
+        self.assertTrue(json.loads(output)["ok"])
+
+        signed["permit_id"] = "permit-2"
+        events.write_text(json.dumps(signed) + "\n", encoding="utf-8")
+        code, output = self.run_cli(argv)
+        self.assertEqual(code, 1)
+        self.assertIn("signature is invalid", output)
 
     def test_admission_cli_loads_the_same_signing_key(self) -> None:
         args = SimpleNamespace(

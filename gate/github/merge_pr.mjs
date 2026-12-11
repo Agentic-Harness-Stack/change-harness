@@ -61,6 +61,43 @@ export function requiresCandidateTree(riskClass) {
   return riskClass !== RISK_CLASS_R0;
 }
 
+function canonicalJson(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (typeof value === "object") {
+    const keys = Object.keys(value).sort();
+    return "{" + keys.map((key) => JSON.stringify(key) + ":" + canonicalJson(value[key])).join(",") + "}";
+  }
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    refuse("ledger event contains a non-finite number");
+  }
+  return JSON.stringify(value);
+}
+
+export function canonicalLedgerEvent(event) {
+  if (event === null || typeof event !== "object" || Array.isArray(event)) {
+    refuse("ledger event is not an object");
+  }
+  const unsigned = { ...event };
+  delete unsigned.signature;
+  return canonicalJson(unsigned);
+}
+
+export function signLedgerEvent(event, privateKey, keyId) {
+  if (typeof keyId !== "string" || keyId.trim() === "") {
+    refuse("ledger signing key id is missing");
+  }
+  const unsigned = { ...event };
+  delete unsigned.signature;
+  const signature = crypto
+    .sign(null, Buffer.from(canonicalJson(unsigned), "utf8"), privateKey)
+    .toString("base64");
+  return {
+    ...unsigned,
+    signature: { key_id: keyId.trim(), alg: "ed25519", sig: signature },
+  };
+}
+
 export function validateCandidateCheck({ check, permit, baseSha }) {
   if (check === undefined || check === null) {
     refuse("candidate tree check is missing", "candidate-tree-missing");
@@ -376,6 +413,23 @@ async function main() {
 
   if (!appId || !installationId || !keyPath) refuse("merger app credentials are required");
 
+  const ledgerKeyPath = process.env.GH_LEDGER_SIGNING_KEY;
+  const ledgerKeyId = process.env.GH_LEDGER_KEY_ID;
+  if (Boolean(ledgerKeyPath) !== Boolean(ledgerKeyId)) {
+    refuse("ledger signing key and key id must be provided together");
+  }
+  let ledgerPrivateKey = null;
+  if (ledgerKeyPath) {
+    try {
+      ledgerPrivateKey = crypto.createPrivateKey(fs.readFileSync(ledgerKeyPath));
+    } catch (error) {
+      refuse(`ledger signing key is unreadable: ${error.message}`);
+    }
+    if (ledgerPrivateKey.asymmetricKeyType !== "ed25519") {
+      refuse("ledger signing key must be Ed25519");
+    }
+  }
+
   const base64url = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const now = Math.floor(Date.now() / 1000);
   const header = base64url({ alg: "RS256", typ: "JWT" });
@@ -452,7 +506,10 @@ async function main() {
         at: new Date().toISOString(),
         ...extra,
       };
-      const content = ledger.text + JSON.stringify(event) + "\n";
+      const signedEvent = ledgerPrivateKey
+        ? signLedgerEvent(event, ledgerPrivateKey, ledgerKeyId)
+        : event;
+      const content = ledger.text + JSON.stringify(signedEvent) + "\n";
       const body = { message: `ledger: ${type.toLowerCase()} ${repo}#${pr}`, content: Buffer.from(content).toString("base64"), branch: ledgerBranch };
       if (ledger.sha) body.sha = ledger.sha;
       const put = await fetch(`${apiBase}/repos/${repo}/contents/${ledgerPath}`, {
@@ -460,7 +517,7 @@ async function main() {
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (put.ok) return event;
+      if (put.ok) return signedEvent;
       if (put.status !== 409 && put.status !== 422) refuse(`ledger append failed: ${put.status}`);
     }
     refuse("ledger append conflict after retries");
