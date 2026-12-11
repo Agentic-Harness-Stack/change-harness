@@ -194,13 +194,18 @@ coverage: {
 }
 checks: [{id, rule, mode: block|advise, status: pass|fail|incomplete,
           required: bool, evidence_digest, findings[]}]
-evidence: [{kind, digest, trust: raw|provenance|verified, source}]
+evidence: [{kind, digest, trust: raw|claimed|verified, source}]
 identity: {agent, reviewer_seats, adjudicator, merger}
-root_manifest_digest, epoch, checkpoint_seq
+root_manifest_digest, epoch
+root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state
+ledger_checkpoint_seq
 verifier_provenance_digest: ... | null
-evidence_collection_digest: ...
+evidence_collection_digest, evidence_summary_digest
+seat_registry_digest, seat_registry_version, seat_registry_epoch
+landing_object_id: ... | null
 permit_id: ... | null
 ledger: {seq, anchor} | null
+evidence_expires_at, provenance_expires_at
 issued_at, expires_at, nonce
 policy_decision: allow | deny | escalate
 verdict: PASS | BLOCKED | INCOMPLETE
@@ -271,11 +276,12 @@ Rules:
   count, rewrite coverage. Treat it as `observed`, not authority.
 - MCP servers/tool definitions are recorded by digest or marked `unobserved`.
   Change Harness is not the MCP gateway.
-- Envelope: a **Sigstore bundle v0.3** whose signature covers the DSSE PAE.
-  Current keyless mode uses a `messageSignature` over PAE rather than an
-  embedded `dsseEnvelope`; an embedded `dsseEnvelope` is acceptable only when
-  the verifier enforces the envelope type and PAE. Otherwise use a bare DSSE
-  envelope with a detached key. No custom envelope, no `alg:none`.
+- Envelope: v1 interoperability uses a DSSE **`dsseEnvelope`** with a unique
+  `payloadType`; the signature covers the PAE. A Sigstore bundle may carry that
+  envelope. A detached `messageSignature` over PAE is a compatibility profile
+  only: it must be versioned, labeled non-interoperable, and must not be
+  described as standard Sigstore/DSSE interoperability. No custom envelope, no
+  `alg:none`.
 - Redaction: store the ruleset/version/count/failures and a short-retention
   pointer; never raw secrets/PII in the predicate. Redaction failure is
   `incomplete`.
@@ -285,7 +291,7 @@ Rules:
 ```
 EvidencePort:
   kind
-  collect(input) -> {raw, provenance, verified}
+  collect(input) -> {raw, claimed, verified}
   trust_level()
   digest()
   fallback()
@@ -293,10 +299,11 @@ EvidencePort:
 
 Adapters: Chainloop trace, Skylos `done`/risk-review, git-ai/agentdiff,
 PR-Agent/OpenQodex/Alibaba OCR, OPA, cosign/SLSA/SBOM. A declared trust level is
-a claim, not a result: the verifier derives `raw|provenance|verified` from a
-signature, a registered identity, and a trust root. An unsigned third-party
-receipt is `raw` and never counts toward quorum. A signed vendor finding proves
-who claimed it, not that it is true.
+a claim, not a result: the verifier derives `raw|claimed|verified` from a
+signature, a registered identity, and a trust root. Unsigned evidence is `raw`;
+signed evidence without a functionary match is `claimed`. Neither satisfies a
+required type; only `verified` does. A signed vendor finding proves who claimed
+it, not that it is true.
 
 ### 4.5 Policy developer loop
 
@@ -357,21 +364,11 @@ experience. Generate schema and validator from one source; the AGT
 
 ### Standards claim register
 
-No "conforms" claim without a published profile and evidence. The table below
-is the vocabulary the docs and product may use.
-
-| Framework | Claim we may make | Status / limit |
-|---|---|---|
-| OWASP LLM Top 10 (2025) | Aligns with selected controls (supply chain, excessive agency, prompt-injection resistance); crosswalk pending | No conformance; no control-ID claim without an edition-specific crosswalk |
-| OWASP ASI (2026) | Aligns with selected agent-governance controls; crosswalk pending | No 10/10 badge; runtime/integration controls are out of scope |
-| NIST AI RMF / CAISI | Supports GOVERN/MAP/MEASURE/MANAGE for change authorization | Relationship, not conformance; CAISI profiles unpublished |
-| EU AI Act Art. 12/19/26 | Supports change record-keeping and human oversight evidence | Not an AI-system runtime log; retention/legal review required |
-| SLSA / in-toto | Uses in-toto v1 + DSSE + Sigstore bundle v0.3; ACA is change provenance | ACA is not SLSA build provenance; add SLSA provenance for verifier runs |
-| CycloneDX / SPDX | Maps ACA materials to AIBOM fields where known | Hosted model weights may be `unknown`; not a complete AIBOM |
-| MCP authorization | Records server/version/tool-definition digests or `unobserved` | Not an MCP gateway; no authorization/conformance claim |
-| A2A | Not supported | None; no agent-card/authorization claim |
-| Git AI standard v3 | Optional `refs/notes/ai` line attribution material | Notes are unsigned/observed; not review or authority |
-| Sigstore | Uses DSSE + bundle v0.3 when a verified certificate/tlog exists | A bundle without verification material is a container, not proof |
+The single vocabulary now lives in
+[standards-claim-register.md](standards-claim-register.md). It defines
+`uses/aligns/partial/none`, forbids uncertified `conforms`, and records the
+limits for in-toto/SLSA/Sigstore/DSSE/TUF/Tekton/Witness/C2SP/Git AI/OIDC/
+CycloneDX/SPDX/MCP/A2A/NIST/ISO/EU/OWASP.
 
 ## 6. What not to borrow
 
@@ -394,21 +391,9 @@ is the vocabulary the docs and product may use.
 
 ## 7. Open decisions
 
-1. ACA namespace/versioning and neutral home (in-toto/SLSA, OpenSSF, CNCF, or a
-   new profile).
-2. Separate objects (recommended) or one bundle with an explicit non-authority
-   flag.
-3. Chainloop/Skylos/Bernstein adapters: CLI + statement first, or selective
-   ports. Cordum is design-only (BUSL).
-4. Ledger anchor: signed checkpoint in a Git tag/release vs Rekor for v0.1.
-5. Whether `observe` receipts should be signed with an ephemeral key for local
-   replay (recommended: optional, clearly labeled non-authoritative).
-6. Root lifecycle before "constitutional" is public: amendment, succession,
-   rotation, revocation, break-glass.
-7. Author-agnostic admission: default vs opt-in for regulated buyers.
-8. Permit constraints: adopt Cordum-style budgets/paths/remediation in v0.1 or
-   defer.
-9. First external producer and consumer of ACA.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 8. References
 
