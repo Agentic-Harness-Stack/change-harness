@@ -63,23 +63,26 @@ It does not create checks, edit rulesets, or bypass the required check.
 The merger is the consumer of a permit, not the authorizer. The reviewed target
 changes the object from "PR head" to a landing object:
 
-```
-(repo, base_sha, base_tree, head_sha, head_tree,
- candidate_tree, diff_digest, changed_paths,
- policy_digest, evidence_collection_digest, verifier_provenance_digest,
- review_attestation_digests, root_manifest_digest, epoch, checkpoint_seq,
- epoch, nonce, issued_at, expires_at)
-```
+The landing object is the canonical schema in
+[landing authority](../admission/landing-authority.md) §1:
+`landing_object_id`, base/head/head_tree, candidate_tree, diff, policy,
+evidence collection + summary digests, verifier provenance digest, review
+attestations, root manifest/epoch, root checkpoint seq/digest/state, ledger
+checkpoint seq, threshold proof, evidence/provenance expiry, landing
+group/members, nonce, and expiry. The merger must not re-list or reinterpret
+these fields.
 
 - A provider-neutral `LandingPort` supplies the candidate tree from the merge
   queue/train/submit; a base advance invalidates pending permits and requires
   re-verification/re-permit.
-- `CONSUMED` is a lease `(permit_id, slot, attempt)`; crash recovery reconciles
-  the ledger with the forge. A process crash must not permanently consume a
-  permit without an `ABANDONED`/`FAILED` outcome.
-- The merger records the landed commit/tree in a `LandingReceipt` (or ledger
-  event); a mismatch enters `INCIDENT`/`REVERT_PENDING`. Revert is a new
-  admitted change or root break-glass, not a silent history rewrite.
+- `CONSUMED` is a bounded lease `(landing_object_id, slot, attempt, lease_owner,
+  lease_deadline, fencing_token)`; crash recovery reconciles the ledger with the
+  forge. A process crash must not permanently consume a permit without an
+  `ABANDONED`/`FAILED` outcome.
+- The merger records the landed commit/tree and member set in a
+  `LandingReceipt` (or ledger event); a tree/member mismatch enters
+  `INCIDENT`/`REVERT_PENDING`. Revert is a new admitted change or root
+  break-glass, not a silent history rewrite.
 - Batch landings authorize the batch candidate tree; per-PR permits cannot
   authorize a batch, and a batch failure invalidates all members.
 

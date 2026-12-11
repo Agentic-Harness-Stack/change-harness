@@ -10,9 +10,9 @@ The bridge turns a normalized reviewer request into a WorkBuddy OpenAPI session
 plus ACP prompt, collects the `agent_message_chunk` stream, and writes a
 `change-harness/reviewer-result/v0.1` findings document. It does **not** sign
 anything. After it exits successfully, the reviewer runner calls the existing
-[`scripts/agent_attest.py`](../../../../scripts/agent_attest.py) step with the
+[`scripts/agent_attest.py`](../../../scripts/agent_attest.py) step with the
 seat-owned cosign key, exactly as the
-[reviewer runner runbook](../../../../docs/operations/r1/reviewer-runner.md)
+[reviewer runner runbook](../../../docs/operations/r1/reviewer-runner.md)
 describes.
 
 ## Authorization boundary

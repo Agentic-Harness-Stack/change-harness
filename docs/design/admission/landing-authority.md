@@ -9,18 +9,27 @@ is not a current implementation claim.
 A permit authorizes a **landing object**, not a PR head:
 
 ```
-(repo,
- base_sha, base_tree,
- head_sha, head_tree,
- candidate_tree,          # predicted/observed tree at the landing position
- diff_digest, changed_paths,
- policy_digest,
- evidence_collection_digest,
- verifier_provenance_digest,
- review_attestation_digests,
- root_manifest_digest, epoch, checkpoint_seq, threshold_proof,
- nonce, issued_at, expires_at)
+landing_object:
+  repo, base_sha, base_tree, head_sha, head_tree,
+  candidate_tree,        # candidate/landing tree at the queue position
+  diff_digest, changed_paths,
+  policy_digest,
+  evidence_collection_digest, evidence_summary_digest,
+  verifier_provenance_digest,
+  review_attestation_digests,
+  seat_registry_digest, seat_registry_version, seat_registry_epoch,
+  root_manifest_digest, epoch,
+  root_checkpoint_seq, root_checkpoint_digest, root_checkpoint_state,
+  ledger_checkpoint_seq,
+  threshold_proof: {role, payload_digest, key_ids, signatures},
+  evidence_expires_at, provenance_expires_at,
+  landing_group_id, members,
+  nonce, issued_at, expires_at
 ```
+
+`landing_object_id = digest(canonical(landing_object without permit_id,
+nonce, expires_at))`. The canonical schema is normative here; the permit,
+merger, ledger, and DecisionReceipt reference it instead of re-listing fields.
 
 Rules:
 
@@ -31,9 +40,18 @@ Rules:
   the base, so base binding is mandatory.
 - A permit is single-use, audience-bound, root/epoch/checkpoint-bound, and has
   a threshold proof. Replaying it is a different landing object and is refused.
-- `CONSUMED(slot, attempt)` checks the root manifest digest, epoch, checkpoint
-  seq, threshold proof, evidence collection digest, verifier provenance digest,
-  and candidate tree atomically. Any mismatch is `INVALIDATED`, not a merge.
+- **One live permit/lease per `landing_object_id`.** A second permit for the same
+  object is refused unless the first is `FAILED`, `ABANDONED`, `EXPIRED`, or
+  `INVALIDATED`; the ledger records the transition, not just the attempt.
+- `CONSUMED(slot, attempt)` checks the landing_object_id, root manifest digest,
+  epoch, root checkpoint seq/digest/state, ledger checkpoint seq, threshold
+  proof, evidence collection/summary digest, verifier provenance digest, seat
+  registry digest/version/epoch, candidate tree, and every expiry atomically.
+  Any mismatch/freeze is `INVALIDATED`/`INCOMPLETE`, not a merge.
+- Permit TTL is capped by the earliest of: root manifest expiry, root checkpoint
+  freshness, evidence expiry, verifier-provenance expiry, and the permit TTL.
+  Consumption re-checks the bound expiry; a pointer that cannot be re-resolved
+  as current is INCOMPLETE.
 - The merger consumes the permit for the landing object and records the result.
 - The landed tree is recorded after the forge reports it; a mismatch is an
   incident, not a silent success.
@@ -47,19 +65,33 @@ flags:
 ```
 LandingPort:
   observe(change_ref) -> {base_sha, head_sha, head_tree}
-  candidate(landing_group) -> {candidate_tree, strategy} | unsupported
-  enqueue(permit, landing_group) -> entry_ref
+  reserve(change_id, idempotency_key) ->
+    {entry_ref, candidate_tree, strategy, group_id} | unsupported
+  activate(entry_ref, landing_object_id, permit_digest) -> entry_ref
+  candidate(landing_group) -> {candidate_tree, strategy, members} | unsupported
+  enqueue(landing_object_id, entry_ref, idempotency_key) -> entry_ref
   dequeue/invalidate(entry_ref)
   landing(entry_ref) -> {landed_commit, landed_tree, members}
   revert(landing_ref) -> new_change_ref | unsupported
   capabilities() -> {
     serial | batch,
+    reservation_supported,
     candidate_tree_computable,
     landing_observed,
+    batch_atomic,
     batch_enumerable,
     revert_supported
   }
 ```
+
+`reserve` is the first idempotent step. It returns the queue entry and the
+candidate tree without authorizing a merge. Verification/adjudication then
+bind that candidate; `activate` marks the entry merge-eligible only after the
+permit exists. `enqueue` is idempotent by `(landing_object_id, idempotency_key)`;
+a crash after provider acceptance must return the same `entry_ref`, not create a
+second entry. A queue reshuffle that changes the candidate tree without a base
+advance moves the object to `REVERIFY`; a base advance moves it to
+`INVALIDATED`.
 
 Models:
 
@@ -82,21 +114,30 @@ must state the weaker coverage; it cannot claim landing authority.
 | State | Guard / transition | Idempotency key | Failure |
 |---|---|---|---|
 | `OBSERVED` | forge event; compute base/head trees | `(repo, change_ref, head_sha)` | malformed/force-push → new observation |
-| `VERIFIED` | evidence bundle valid, bound, unexpired | `(bundle_digest)` | fail/incomplete → `OBSERVED`/`CLOSED` |
+| `RESERVED` | `LandingPort.reserve` returns entry_ref + candidate tree; no permit yet | `(change_id, reserve_key)` | unsupported → `OBSERVED`/`CLOSED` |
+| `VERIFIED` | candidate-bound evidence/provenance valid, unexpired | `(candidate_tree, collection_digest, provenance_digest)` | fail/incomplete → `OBSERVED`/`CLOSED` |
 | `ADJUDICATED` | deterministic policy + quorum → PASS/FAIL/INCOMPLETE | `(policy_digest, authority_set_hash, evidence_digest)` | FAIL/INCOMPLETE → `OBSERVED`/`CLOSED` |
-| `PERMITTED` | issue signed permit with landing object, TTL, slot, queue epoch | `permit_id` | expiry → `EXPIRED` |
-| `QUEUED` | `LandingPort` accepts entry; base advance → `INVALIDATED`, re-verify/re-permit | `(entry_ref, epoch)` | base move → `INVALIDATED` |
-| `LANDING` | ledger `CONSUMED(slot, attempt)` is a lease; merge idempotency `(permit_id, slot)` | slot | crash/refusal → `FAILED`/`ABANDONED` |
-| `LANDED` | forge reports landed commit + tree | `(merge_commit)` | no report → reconcile |
-| `VERIFIED_LANDING` | landed tree == candidate tree | `(merge_commit, tree)` | mismatch → `INCIDENT`/`REVERT_PENDING` |
+| `PERMITTED` | issue signed permit with landing_object_id, TTL, threshold proof | `(landing_object_id, permit_id)` | expiry → `EXPIRED` |
+| `ACTIVE` | `LandingPort.activate(entry_ref, landing_object_id, permit_digest)` | `(landing_object_id, entry_ref)` | queue reshuffle → `REVERIFY`; base move → `INVALIDATED` |
+| `REVERIFY` | candidate/policy/evidence changed after reservation; re-run verifier/adjudicator | `(landing_object_id, candidate_tree)` | fail → `INVALIDATED`/`CLOSED` |
+| `QUEUED` | entry is merge-eligible; ledger/queue lease acquired | `(entry_ref, landing_object_id, epoch)` | base move → `INVALIDATED`; candidate change → `REVERIFY` |
+| `LANDING` | `CONSUMED(slot, attempt, lease_owner, lease_deadline)`; fencing token | `(landing_object_id, slot, attempt)` | crash/refusal → `FAILED`/`ABANDONED`; freeze → `FROZEN`/`INCIDENT` |
+| `LANDED` | forge reports landed commit + tree | `(merge_commit, landing_object_id)` | no report → reconcile |
+| `VERIFIED_LANDING` | landed tree == candidate tree; member set matches | `(merge_commit, tree, members)` | mismatch → `INCIDENT`/`REVERT_PENDING` |
 | `REVERTED` | a new admitted revert change or root break-glass | new permit | — |
+| `INVALIDATED` | base/candidate/epoch/checkpoint/expiry mismatch | `(landing_object_id, reason_digest)` | re-verify/re-permit |
+| `FROZEN` | root/checkpoint says frozen | `(landing_object_id, freeze_epoch)` | no merge; drain |
 
 Crash recovery:
 
 - One authoritative gate ledger; local ledgers are observation-only.
-- `CONSUMED` is a lease with `(permit_id, slot, attempt)`, not a one-shot
-  irreversible write. A retry with the same slot is idempotent; a different slot
-  is replay and is refused.
+- `CONSUMED` is a bounded lease with `(landing_object_id, slot, attempt,
+  lease_owner, lease_deadline, fencing_token)`, not a one-shot irreversible
+  write. A retry with the same slot/attempt/fencing token is idempotent; a
+  different slot or a stale fencing token is replay and is refused. A crashed
+  owner's lease is taken over only after the deadline, with a higher fencing
+  token; `LEASE_ACQUIRED`/`LEASE_RENEWED`/`LEASE_EXPIRED`/`ABANDONED` are
+  ledger events.
 - Reconcile against the forge: landed + tree match → `VERIFIED_LANDING`; landed
   + mismatch → `INCIDENT`; not landed + expired → `ABANDONED`; not landed +
   valid → resume only with the same slot.
@@ -105,19 +146,28 @@ Crash recovery:
 
 Batch semantics:
 
+- **v0.1 is serial.** Batch landing is target-only until a batch envelope exists.
 - A batch landing group authorizes the batch candidate tree, not individual PR
-  trees. Per-PR permits cannot authorize a batch.
-- A batch failure invalidates all members.
+  trees. Per-PR permits cannot authorize a batch. The landing object must carry
+  `landing_group_id` and the member digest set; `activate` must reject a permit
+  presented under a different group.
+- A batch failure invalidates all members; a provider that lands a prefix is a
+  `PARTIAL_LANDING` incident, not a success. `batch_atomic` must be true for a
+  batch authority claim; otherwise the receipt states the weaker coverage.
 - Auto-revert of one member after a batch landing is unsafe; revert is a new
   admitted change or root break-glass at batch granularity. Never rewrite history
   silently.
 
 Review evidence reuse:
 
-- A queue position change does not invalidate review evidence if the head tree
-  and attestations are unchanged.
+- Review attestations bind **repo, change id, head_sha/head_tree, policy, nonce,
+  and expiry**. Base is recorded as context, not as a reuse key.
+- A queue position change does not invalidate review evidence if head_tree and
+  policy are unchanged.
 - A base change invalidates the candidate tree and the permit; review evidence
-  may be reusable if it is bound to the head tree and policy, not the base.
+  is reusable only when head_tree and policy are unchanged. The verifier
+  re-gates the new candidate and issues a new permit. C0 approval remains
+  candidate-bound and is never reused across a candidate change.
 
 ## 4. Ledger
 
@@ -178,17 +228,9 @@ not reproducible; do not claim they are.
 
 ## 7. Open items
 
-- Cache the candidate tree computation and reuse it across queue positions where
-  the base is unchanged.
-- Decide whether a batch-level permit is one object or a set of member permits
-  plus a batch envelope (recommended: batch envelope).
-- Pin Git/merge-tree versions and add cross-version fixtures.
-- Decide v0.1 external anchor: signed checkpoint in a Git tag/release vs Rekor.
-- Conformance suite for GitHub merge queue, GitLab merge trains, Gerrit submit,
-  and direct/observed landing.
-- Negative tests: forged local PASS, forged CONSUMED, ledger truncation, stale
-  queue base, check-run spoofing, replay with a different slot, batch partial
-  failure, revert of a batch member.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](../research/design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 8. Root, verifier, and evidence prerequisites
 

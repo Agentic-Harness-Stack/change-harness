@@ -95,3 +95,36 @@ python3 tests/coverage_ratchet.py --update # intentional baseline refresh
 The ratchet measures in-process branch coverage for `src/change_harness` and
 `services/control-plane/src/control_plane`; subprocess-only paths are covered by
 their integration tests, not by this percentage.
+
+## Known gaps (not testable yet)
+
+The design audit (`docs/design/audit-2026-12-10.md`, retained in the audit
+history) lists target/implementation gaps that current code does not implement.
+They are intentionally **not** represented as green tests:
+
+| Gap | Status |
+|---|---|
+| Live governance: verdict/root-approval required checks, no always-bypass | not testable yet; requires ruleset/live owner action |
+| Active root key, root-approval nonce replay, forge lock | not testable yet; requires operator/root material |
+| Provider-neutral admission fields and R1 root-signed registry | not testable yet; feature not implemented |
+| C0 live grant artifact/loader, quorum recomputation, no-test-change enforcement | not testable yet; feature not implemented |
+| Unsigned ledger/receipt producer and online transparency admission | not testable yet; target design |
+| HA/managed service, live GitHub App/merge queue | out of scope for the v0.1 core test matrix |
+
+When any of these lands, add a tiered test under `tests/unit`, `tests/contract`
+or `tests/integration` and remove its row. Do not add a passing test for absent
+behavior.
+
+Mutation status: mutmut's workspace run is not trusted yet (all survivors
+despite selected tests, plus excessive generation time). A bounded manual audit
+of selected `local_ui/workspace.py` mutants is recorded below; it is not a
+whole-module mutation score.
+
+- `_now()` UTC mutation: killed by `test_added_at_is_utc`.
+- `prune_missing()` path mutation: killed by
+  `test_prune_keeps_an_existing_checkout`.
+- `summary()` preferences mutation: killed by the existing redacted-summary
+  test.
+- `default_workspace_path()` boolean mutation: equivalent for the tested
+  explicit-environment path; no behavior change observed.
+

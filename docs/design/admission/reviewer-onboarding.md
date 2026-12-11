@@ -597,20 +597,9 @@ A deployment is reviewer-onboarding-ready only when:
 
 ## 14. Open decisions
 
-- Should `setup` default to a TUI, the local UI, or both? The shared JSON state
-  makes both possible; the UI should be the primary product path.
-- Is the plan file committed, or is it local state? Committing a secret-free
-  plan improves review; committing generated runner files needs a separate
-  decision.
-- Does the deployment require three seats for all risks, or can R1 use one
-  seat? The current three-seat wizard is the R3/PPTForge pilot shape; a
-  one-seat R1 mode needs a separate policy decision.
-- Do vendor adapter packs need a root-signed allowlist? The runner is
-  reviewer-owned and the core only verifies signatures; a signed allowlist is
-  required only if the core ever loads adapter code. Templates are not loaded.
-- How should the org-specific author policy be surfaced? ADR 0009 keeps author
-  identity out of admission; the onboarding UI must not imply that importing a
-  reviewer implements self-review prevention.
+Canonical status, owner, dependency, and next action are tracked in the
+[design decision register](../research/design-decision-register.md). This page records context only; it does not
+duplicate the open-decision list.
 
 ## 15. Out of scope
 

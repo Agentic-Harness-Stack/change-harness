@@ -107,6 +107,7 @@ gate work tracked separately.
 - A decision receipt with a detached signature bundle is not merge authority;
   the merger verifies a separate permit and ledger consumption.
 
-The current limits above remain: no `merge_group` re-gating, no receipt,
-no hidden-test oracle. Do not claim exact-tree/queue binding until the
-LandingPort and re-gating exist.
+The current limits above remain: `merge_group` re-gating is not required, the
+decision-receipt producer is not live, and the hidden-test oracle still shares
+the interpreter (D-15). Do not claim exact-tree/queue binding until the
+LandingPort and re-gating are required.

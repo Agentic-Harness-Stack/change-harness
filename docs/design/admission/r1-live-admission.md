@@ -326,9 +326,11 @@ profile/policy inputs directly.
 
 The R1 default is one **registered** seat (`primary_reviewer`) plus
 hidden/verification for a tests-only change. It does not claim pairwise/strong
-independence. R2 requires two independent reviewers. Higher quorum (N-of-M) is a
-later declaration; the schedule can raise the count but the engine never lowers
-the risk minimum.
+independence. R2 requires two reviewer attestations in distinct claimed seats;
+independence is verified only with supporting registry evidence (or
+credential/trust-domain evidence once those target fields exist). Higher quorum
+(N-of-M) is a later declaration; the schedule can raise the count but the engine
+never lowers the risk minimum.
 
 ### Orchestration sequence
 
