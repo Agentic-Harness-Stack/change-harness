@@ -14,14 +14,14 @@ deployments may raise, not lower, the security threshold without a C0.
 
 | ID | Decision / question | Status | Owner | Dependency / next action | Sources |
 |---|---|---|---|---|---|
-| D1 | Public category: “audit-grade authorization/evidence” vs “merge gate for agent-written code” | open | Product | Choose the public category before launch copy | authority philosophy, README |
+| D1 | Public category: “audit-grade authorization/evidence” vs “merge gate for agent-written code” | recommended | Product | Choose the public category before launch copy | authority philosophy, README |
 | D2 | Receipt/ACA/permit: one bundle or split objects | decided | Architecture | Split DecisionReceipt/LandingReceipt/ACA/permit; receipts never authorize | ADR 0045, evidence, permit-signing |
 | D3 | Permit budgets/constraints (Cordum-style) in v0.1 | deferred | Architecture | Keep as optional constraint extension, not authority | competitor adoption |
 | D4 | Line attribution format | decided | Standards | Adopt Git AI v3 as observed material; no private format | standards register, git-ai |
 | D5 | Public “constitutional” language | blocked-on-root | Product/Security | Root ceremony, #672, C0 drill, amendment/succession first | authority philosophy, root lifecycle |
-| D6 | ACA neutral home and namespace | open | Standards | in-toto/SLSA vs OpenSSF vs CNCF vs new profile | competitor adoption |
+| D6 | ACA neutral home and namespace | recommended | Standards | in-toto/SLSA vs OpenSSF vs CNCF vs new profile | competitor adoption |
 | D7 | Author-agnostic base vs optional author overlay | decided | Admission | Base is author-agnostic; ADR 0009 overlay excludes matching attestations only | ADR 0009, role contract |
-| D8 | First external producer and consumer of ACA | open | Ecosystem | Pick one agent/tool producer and one verifier/consumer | authority philosophy |
+| D8 | First external producer and consumer of ACA | recommended | Ecosystem | Pick one agent/tool producer and one verifier/consumer | authority philosophy |
 | D9 | Adapter vs port for Chainloop/Skylos/Bernstein/Cordum | decided | Integration | Adapter first; Cordum BUSL design-only; no code copy | external register |
 | D10 | Ledger anchor: signed checkpoint in Git tag/release vs Rekor | decided | Ledger | v0.1 local/manual Git-tag checkpoint; Rekor deferred | ADR 0046, ledger |
 | D11 | Observe receipt ephemeral signature | decided | Evidence | Optional, clearly non-authoritative, never an enforce input | competitor adoption |
@@ -29,7 +29,7 @@ deployments may raise, not lower, the security threshold without a C0.
 | D13 | TUF-backed root vs RootManifest lite | decided | Root | Prove RootManifest lite first; TUF runtime only with a consumer | ADR 0046 |
 | D14 | Checkpoint cadence, max-staleness, anchor | decided | Root/Ledger | Pick cadence and freshness bound; anchor tied to D10 | root lifecycle |
 | D15 | Successor activation model | decided | Root | Time-locked vs quorum-signed vs ceremony-only | root lifecycle |
-| D16 | Managed/BYOK root assurance differences | open | Product/Security | Define risk acceptance and supported tier | root lifecycle |
+| D16 | Managed/BYOK root assurance differences | recommended | Product/Security | Define risk acceptance and supported tier | root lifecycle |
 | D17 | Artifact snapshot analogue for policy/spec/gate | decided | Architecture | Rely on epoch + policy/evidence digests; no snapshot claim | root lifecycle |
 | D18 | Observer implementation (job/controller/platform attestation) | decided | Verification | Choose observer boundary per deployment | verifier provenance |
 | D19 | Builder id scheme | decided | Verification | OIDC/workflow identity now; SPIFFE deferred | verifier provenance, external register |
@@ -76,6 +76,15 @@ security thresholds; lowering them needs a C0.
 | Reviewer onboarding | local UI primary, TUI secondary; secret-free plan may be committed, generated runners local; wizard must not force 3 seats for R1; no adapter allowlist until core loads adapter code |
 | Observe receipts | optional ephemeral signature for local replay; always non-authoritative and never an enforce input |
 | Standards/ACA | use existing in-toto/SLSA/Sigstore/DSSE/Git AI/OIDC; no custom envelope; ACA neutral home remains open |
+
+## V3 recommendations (external/product)
+
+| ID | Recommendation | Condition |
+|---|---|---|
+| D1 | Lead publicly with “the merge gate for agent-written changes”; keep “audit-grade authorization/evidence” as the enterprise/technical category | Validate in the first external message; no category claim beyond evidence |
+| D6 | Publish the ACA draft in an OpenSSF/in-toto/SLSA neutral venue; keep `change-harness.dev` as a versioned draft namespace until accepted | External reviewer + venue response |
+| D8 | First producer: Skylos `done` receipt or Chainloop trace adapter; first consumer: an independent `ch verify`/evidence consumer | Adapter passes conformance vectors |
+| D16 | BYOK/offline root is the default for Standard/Regulated; Managed App keys never become consumer root; Basic is explicit risk acceptance | Deployment profile + root ceremony |
 
 ## Rules
 

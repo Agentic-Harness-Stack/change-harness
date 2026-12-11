@@ -251,10 +251,11 @@ pass; no code/workflow/pin changes.
 
 ## Post-T10 decision closure
 
-- Decision register resolved 33 `decided`, 1 `recommended`, 4 `open`
-  (D1 category, D6 ACA home, D8 first external producer/consumer, D16
-  managed/BYOK assurance), 3 `deferred` (D3 permit budgets, D21 SLSA level,
-  D34 trust-domain source), and 1 `blocked-on-root` (D5 public “constitutional”).
+- Decision register resolved 33 `decided`, 5 `recommended`, 0 `open`:
+  D1 category, D6 ACA home, D8 first external producer/consumer, and D16
+  managed/BYOK assurance now carry recommendations; D12 default root is
+  recommended. 3 `deferred` (D3 permit budgets, D21 SLSA level, D34
+  trust-domain source), and 1 `blocked-on-root` (D5 public “constitutional”).
 - Added the V3 resolved defaults for root profiles/checkpoint cadence, verifier
   observer/builder/hosted coverage, evidence retention/storage/multiplicity,
   landing serial/batch/cache/pinning, seat registry signer/multiplicity/cadence,
