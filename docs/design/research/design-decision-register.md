@@ -14,7 +14,7 @@ deployments may raise, not lower, the security threshold without a C0.
 
 | ID | Decision / question | Status | Owner | Dependency / next action | Sources |
 |---|---|---|---|---|---|
-| D1 | Public category: “audit-grade authorization/evidence” vs “merge gate for agent-written code” | recommended | Product | Choose the public category before launch copy | authority philosophy, README |
+| D1 | Public category: “audit-grade authorization/evidence” vs “merge gate for agent-written code” | decided | Product | Lead with the merge gate for agent-written changes; keep audit-grade as the enterprise/technical category | authority philosophy, design contract |
 | D2 | Receipt/ACA/permit: one bundle or split objects | decided | Architecture | Split DecisionReceipt/LandingReceipt/ACA/permit; receipts never authorize | ADR 0045, evidence, permit-signing |
 | D3 | Permit budgets/constraints (Cordum-style) in v0.1 | deferred | Architecture | Keep as optional constraint extension, not authority | competitor adoption |
 | D4 | Line attribution format | decided | Standards | Adopt Git AI v3 as observed material; no private format | standards register, git-ai |
@@ -38,7 +38,7 @@ deployments may raise, not lower, the security threshold without a C0.
 | D22 | Redaction/retention ownership and classes | decided | Evidence/Security | Define ruleset owner, audit floor, access/encryption | evidence collection |
 | D23 | EvidencePolicy location | decided | Evidence | Inside the existing signed policy bundle; no second PKI | ADR 0048 |
 | D24 | Evidence storage backend | decided | Evidence | CAS/OCI first; graph index optional | evidence collection |
-| D25 | Per-type multiplicity/conflict rules | decided | Evidence | Define min/max/all-must-pass and conflict behavior | evidence collection |
+| D25 | Per-type multiplicity/conflict rules | decided | Evidence | R1–C0 minimum evidence matrix; policy may raise, never lower; missing/expired/conflict is INCOMPLETE | evidence collection, design contract |
 | D26 | Vendor trust ladder | decided | Evidence | raw/claimed/verified; unlisted signer never satisfies a required type | ADR 0048 |
 | D27 | Retention/expiry per kind and offline staleness | decided | Evidence | Tie to permit/ledger audit horizon | evidence collection |
 | D28 | Step graph (`artifactsFrom`) vs per-item binding | decided | Evidence | Per-item binding in v0.1; no step graph claim | ADR 0048 |
@@ -48,14 +48,21 @@ deployments may raise, not lower, the security threshold without a C0.
 | D32 | Landing conformance/negative suite | decided | Landing | GitHub merge queue, GitLab trains, Gerrit, direct/observed | landing authority |
 | D33 | Seat registry signer/threshold | decided | Admission | Policy role vs root; threshold per profile | seat registry |
 | D34 | Trust-domain/credential source | deferred | Admission/Identity | OIDC now; SPIFFE/VC/DID only with a consumer | seat registry, external register |
-| D35 | Seat multiplicity (human vs agent) | decided | Admission | Define seat count per risk class | seat registry |
+| D35 | Seat multiplicity (human vs agent) | decided | Admission | R1 one; R2 two distinct; R3 owner + independent/security; C0 root + two scoped; agent seats allowed R1–R3 | seat registry, design contract |
 | D36 | Registry cadence, expiry, offline caching | decided | Admission | Tie to root/checkpoint freshness | seat registry |
 | D37 | Author overlay × seat registry interaction | decided | Admission | Base quorum never reads author; overlay only excludes matching attestations | ADR 0009, seat registry |
 | D38 | Reviewer setup default: TUI vs local UI vs both | recommended | Product | Shared JSON state; choose primary path | reviewer onboarding |
 | D39 | Reviewer plan file committed vs local | decided | Product | Secret-free plan can be committed; generated runners need a separate decision | reviewer onboarding |
-| D40 | R1 one-seat vs all-risk three-seat | decided | Admission | Separate policy decision; three-seat is R3 pilot shape | reviewer onboarding |
+| D40 | R1 one-seat vs all-risk three-seat | decided | Admission | R1 one seat; R3 uses role-based owner + independent/security, not a universal three-seat rule | reviewer onboarding, design contract |
 | D41 | Vendor adapter allowlist | decided | Admission | Required only if core loads adapter code; templates are not loaded | reviewer onboarding |
 | D42 | Author policy UI wording | decided | Product | Do not imply importing a reviewer implements self-review prevention | ADR 0009, reviewer onboarding |
+| D43 | Public interoperability contract | decided | Standards/Architecture | ACA + EvidenceCollection are the public profile (in-toto/DSSE/Sigstore); Permit/RootManifest/RootCheckpoint stay internal; receipts are public audit objects | design contract, evidence collection |
+| D44 | Evidence automation boundary and minimum sets | decided | Evidence/Security | Machine evidence is automatic; only review attestations and C0 root approval need human/agent action; R1–C0 minimum matrix; policy may raise only | design contract, evidence collection |
+| D45 | Agent review seats and independence | decided | Admission | R1–R3 may use registered agent seats; R2 allows claimed independence with distinct keys; R3's independent/security seat must be verified as a different operator/trust domain; root remains human/offline | design contract, seat registry |
+| D46 | Enforce latency budgets | decided | Architecture | p95 excluding reviewer/root wait: R1 ≤2m, R2 ≤10m, R3 ≤30m; C0 human-bound; requires parallel/cache/prewarm/fail-fast | design contract |
+| D47 | C0 approval path | decided | Security/Root | Per-change root approval + two C0-scoped seats; no standing grant for C0; break-glass only by explicit root action with incident/freeze record | design contract, root lifecycle |
+| D48 | OSS / Enterprise boundary | decided | Product | OSS is the complete single-deployment proof; Enterprise adds managed custody, HA, multi-tenancy, compliance, retention, SLA, support; same trust invariants | design contract |
+| D49 | First 60-second workflow | decided | Product | Local exact-landing refusal demo with stale base/candidate mismatch/replay/forged authorization; ephemeral keys are non-authoritative; no root/network/App | design contract, first-value |
 
 ## V3 resolved defaults
 
@@ -76,12 +83,18 @@ security thresholds; lowering them needs a C0.
 | Reviewer onboarding | local UI primary, TUI secondary; secret-free plan may be committed, generated runners local; wizard must not force 3 seats for R1; no adapter allowlist until core loads adapter code |
 | Observe receipts | optional ephemeral signature for local replay; always non-authoritative and never an enforce input |
 | Standards/ACA | use existing in-toto/SLSA/Sigstore/DSSE/Git AI/OIDC; no custom envelope; ACA neutral home remains open |
+| Product | developer-first merge gate for agent-written changes; audit-grade authorization/evidence is the enterprise/technical category |
+| First value | local exact-landing refusal demo; no root/network/App; ephemeral keys are non-authoritative |
+| OSS/Enterprise | OSS complete single-deployment proof; Enterprise managed custody/HA/multi-tenancy/compliance/SLA; same invariants |
+| Evidence automation | machine evidence automatic; only review seat and C0 root need human/agent action; R1–C0 minimum matrix |
+| Review seats | agent seats allowed R1–R3; R2 claimed independence; R3 independent/security verified; root human/offline |
+| Latency | p95 excluding reviewer/root wait: R1 ≤2m, R2 ≤10m, R3 ≤30m; C0 human-bound |
+| C0 | per-change root approval + two scoped seats; no standing grant; break-glass with incident/freeze record |
 
 ## V3 recommendations (external/product)
 
 | ID | Recommendation | Condition |
 |---|---|---|
-| D1 | Lead publicly with “the merge gate for agent-written changes”; keep “audit-grade authorization/evidence” as the enterprise/technical category | Validate in the first external message; no category claim beyond evidence |
 | D6 | Publish the ACA draft in an OpenSSF/in-toto/SLSA neutral venue; keep `change-harness.dev` as a versioned draft namespace until accepted | External reviewer + venue response |
 | D8 | First producer: Skylos `done` receipt or Chainloop trace adapter; first consumer: an independent `ch verify`/evidence consumer | Adapter passes conformance vectors |
 | D16 | BYOK/offline root is the default for Standard/Regulated; Managed App keys never become consumer root; Basic is explicit risk acceptance | Deployment profile + root ceremony |
@@ -98,6 +111,7 @@ security thresholds; lowering them needs a C0.
 
 ## References
 
+- [Design contract](../design-contract.md)
 - [Authority philosophy](authority-philosophy.md)
 - [Competitor design adoption](competitor-design-adoption.md)
 - [External design register](external-design-register.md)
