@@ -35,6 +35,7 @@ in the ADR index/status JSON.
 | [architecture/source-layout.md](architecture/source-layout.md) | transitional | Slice 0 landed; domain moves are owner-authorized/experimental; ADR 0039 remains Proposed. |
 | [authority/README.md](authority/README.md) | index | Directory/index navigation. |
 | [authority/c0-and-root.md](authority/c0-and-root.md) | current | Current implementation contract; code/tests win over prose. |
+| [authority/c0-definition.md](authority/c0-definition.md) | target | Canonical C0 authority model; normative target, with current implementation mapping and migration order. |
 | [authority/root-manifest-lifecycle.md](authority/root-manifest-lifecycle.md) | target | Target design; enforce-mode only, not live in v0.1. |
 | [control-plane/README.md](control-plane/README.md) | index | Directory/index navigation. |
 | [control-plane/final-control-plane-service.md](control-plane/final-control-plane-service.md) | target | Target design; not live in v0.1. |

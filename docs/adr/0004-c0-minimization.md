@@ -1,5 +1,12 @@
 # ADR 0004: C0 minimization to gate, root, and security boundaries
 
+> **Canonical C0 definition (2026-12-11):**
+> [c0-definition.md](../design/authority/c0-definition.md) is the normative
+> authority model. This ADR is the historical minimization decision; its
+> §Decision C0 list is not the current authority map. The current conservative
+> implementation is recorded in [c0-and-root.md](../design/authority/c0-and-root.md).
+
+
 > **Current-state note (2026-12-11):** owner decision: `services/**` and
 > `deploy/**` are **R3**; `templates/**` and `examples/**` are **R2** (their
 > `README.md` files remain R3 truth docs). `services/` and `templates/` are
