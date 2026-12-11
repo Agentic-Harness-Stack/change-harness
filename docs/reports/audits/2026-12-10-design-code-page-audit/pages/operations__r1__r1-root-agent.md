@@ -55,3 +55,7 @@ Code verifier: batch3-verify-5 (Code Verifier)
 - `repair_target` (proposed): doc for C03/C20; both doc and code for C06/C10.
 - `owner_decision`: yes for C10 (which key-envelope strategy is authoritative) and C06 (reject vs exclude author attestations); no for C03/C20 doc paths.
 - Next action: doc owner fixes the version/test-path text; the R1 tooling owner decides the C10 key-compatibility and C06 self-attestation semantics. No source, workflow, ruleset, or ledger change was made by this verifier.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

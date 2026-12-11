@@ -1,5 +1,8 @@
 # R1 root-signed registry and per-agent attestations
 
+> **Current-state gap (2026-12-11):** the node-key/cosign path is incompatible and author self-attestation is not rejected. Do not use this runbook as a runnable R1 claim.
+
+
 Status: runnable test/operator path (2026-11-25). Scope: generate ephemeral
 cosign-compatible agent keys, build and root-sign a
 `change-harness/seat-registry/v0.1`, produce per-agent DSSE attestations, and

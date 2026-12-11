@@ -1,5 +1,7 @@
 # ADR 0022: CI on main is required; infrastructure must not masquerade as a verdict
 
+> **Current-state note (2026-12-11):** the live main ruleset has an `always` User bypass and requires only `test`, `test-311`, `ledger-integrity`; a red required check is not an unconditional merge stop.
+
 Status: accepted (2026-11-30); settings not applied (#672 was closed without
 applying the control) per ADR 0040 (2026-12-09). The settings change proposed
 here was **not applied** - see "Status of the change" below.

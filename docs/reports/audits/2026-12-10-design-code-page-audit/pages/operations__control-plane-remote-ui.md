@@ -52,3 +52,7 @@ Verification worktree: `c632d80` (base + #773/#776/#784); this page's text is un
 - `repair_target`: both (doc corrections; owner decision on store enforcement)
 - `owner_decision`: yes
 - Next action: correct the page and decide the store requirement; no source edit was made by this verifier.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

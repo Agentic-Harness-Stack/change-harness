@@ -99,3 +99,7 @@ Targets: origin/main `91e32e7` and live main `dd7ea5e` (one commit ahead). Audit
 - Close or explicitly document the `extends: "./default"` local-base shadow; the monotone merge is not enough because the base itself is consumer-authored.
 - Correct the ADR's c0-membership wording, `:604` fold reference, and test paths.
 - Keep C36 (first-bootstrap entry point) open until a dedicated ADR exists.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

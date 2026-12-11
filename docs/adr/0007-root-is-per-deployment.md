@@ -30,6 +30,15 @@ The template made this worse: `root/trustees.example.yaml` carried the factory's
 
 The underlying mistake is category confusion. A root key, a trustee list, a gate pin, and an App installation are deployment state. They were stored and described as if they were part of the shippable artifact, so "copy the repository" silently became "inherit someone else's constitutional authority".
 
+## Implementation status (2026-12-11)
+
+- `root/apps.yaml` names only the reference repository; Zeren/doc-harness
+  installation entries were removed. WorkBuddy is a community example, not a
+  default consumer seat.
+- Managed App HSM/KMS custody remains ADR 0044 target, not current.
+- A valid self-hosted marker is rejected by `init_consumer_root`/pilot preflight,
+  not by every `ch doctor` check.
+
 ## Decision
 
 1. **The root is per deployment.** Every consuming project runs its own root ceremony, produces its own `trustees`, `authority`, `apps`, `gates.lock`, `trust-policy.json` and `trust-policy.bundle`, and signs with its own offline root key.

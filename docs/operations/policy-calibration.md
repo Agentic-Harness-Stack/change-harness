@@ -1,5 +1,8 @@
 # Risk-policy calibration: `ch policy calibrate`
 
+> **Current-state gap (2026-12-11):** `--force` can still drop `packages`/tier fields and `--out` is unrestricted; owner approved the fail-closed guard, implementation is pending.
+
+
 Status: current (2026-12-10). Scope: turning a reviewable JSON plan into a
 consumer overlay at `policies/consumer.policy.json`. It is non-interactive and
 never reads key material or signs a root document.

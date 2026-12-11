@@ -1,5 +1,8 @@
 # Control-plane Remote UI
 
+> **Current-state gap (2026-12-11):** missing-store behavior is not yet guaranteed fail-closed and provider/OAuth/store validation is incomplete. Treat this page as quarantine/target, not production readiness.
+
+
 Status: deployable for a single tenant, but experimental. The Remote UI is a
 read-only publisher/UX surface, never the decision engine. It cannot sign,
 mint permits, or merge.

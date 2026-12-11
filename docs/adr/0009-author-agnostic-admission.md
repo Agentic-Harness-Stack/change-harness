@@ -1,5 +1,7 @@
 # ADR 0009: Author-agnostic admission and reviewer-only independence
 
+> **Current-state note (2026-12-11):** the base library is author-agnostic, but the live verdict/enforce path always passes `--author` and omits tree/policy/evidence/grant binding. Author overlay opt-in and exact binding are approved targets.
+
 ## Status
 
 Proposed on 2026-11-25. Amends the identity and self-review rules in ADR 0005

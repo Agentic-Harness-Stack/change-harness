@@ -64,3 +64,7 @@ Code verifier: Kilo (batch2-verify-pair-1, independent)
 - `repair_target`: both (doc corrections for C12/C27/C28/C37; policy/live-ruleset/root-lock repairs for the implementation gaps).
 - `owner_decision`: yes (live ruleset required-check change, explicit tiering of services/deploy/examples/templates, and root-lock repair).
 - Next action: Design Judge to confirm whether the named top-level paths are intended C0 or non-C0, and whether the live gate should enforce the verdict; root owner to remove the conflict markers and re-pin; doc owner to correct the historical residue and live-control wording.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

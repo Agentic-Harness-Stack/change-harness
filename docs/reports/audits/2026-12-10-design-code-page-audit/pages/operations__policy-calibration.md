@@ -65,3 +65,7 @@ Code verifier: manual audit batch (read-only source/tests)
 - `repair_target`: doc (C17, C18, C16 formatting/discovery, result schema/exit codes); implementation follow-up only if the owner wants a guard for `--out` base-policy paths or field preservation under `--force`.
 - `owner_decision`: yes (whether `--force` may replace a base/floor policy path or must preserve unmanaged overlay fields; whether the calibrator should refuse `--out` paths equal to `universal.policy.json`/`change-harness.policy.json`).
 - Next action: rewrite the safety boundary to "the plan is the only user-supplied input; the bundled universal floor is read through `load_policy()`"; add a `--force` warning that the overlay is rebuilt from the plan and that `packages`/tier hand-added fields must be re-added after calibration (or write to a new path and diff); qualify the discovery sentence with the `change-harness.policy.json` preference and single-`*.policy.json` condition; fix the emitted sample formatting; document the JSON result schema and exit codes; add focused tests for stdin, default output, atomic failure cleanup, and an output-path guard.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

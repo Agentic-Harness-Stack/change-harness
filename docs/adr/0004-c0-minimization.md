@@ -1,5 +1,7 @@
 # ADR 0004: C0 minimization to gate, root, and security boundaries
 
+> **Current-state note (2026-12-11):** `services/`, `deploy/`, `templates/`, and executable `examples/` paths still fall to default C0 unless explicitly tiered. Explicit tiering is target; the default-C0 backstop remains.
+
 ## Status
 
 Accepted 2026-11-23; **amended, not superseded**. The minimization principle,

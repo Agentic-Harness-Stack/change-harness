@@ -52,3 +52,7 @@ Code verifier: Kilo (batch2-verify-pair-5, independent)
 - `repair_target`: both (doc wording; implementation only if the owner decides to remove the bypass).
 - `owner_decision`: yes (ruleset/#672 and the standing bypass are owner-only).
 - Next action: owner decides whether the `always` bypass is intended. If not, remove it through a reviewed C0 ruleset change and re-run `tools/required_check_audit.py --expected-app`; if yes, record it as a break-glass exception in the ADR. Also either record the five PATCH/404 evidence or remove that historical sentence.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

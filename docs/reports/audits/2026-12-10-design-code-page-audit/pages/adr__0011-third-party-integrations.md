@@ -43,3 +43,7 @@ Code verifier: independent (batch2-verify-pair-3)
 - `repair_target`: both (doc precision plus registry/layout repair; no source edit in this audit)
 - `owner_decision`: yes — the owner must choose grandfathering versus enforcing the accepted layout/intake rules, and decide the target adapter path.
 - Next action: Design Judge confirms the disposition; owner decides grandfathering/enforcement; engineering adds the missing `github-rest-api` manifest or a recorded exception, aligns conformance/example/tool homes, and reconciles the adapter-path target wording.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

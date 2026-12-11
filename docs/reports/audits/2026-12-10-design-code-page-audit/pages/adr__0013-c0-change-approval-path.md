@@ -207,3 +207,7 @@ Targets: origin/main `91e32e7` and live main `dd7ea5e` (one commit ahead). Audit
 - The candidate/landing-tree binding needs the workflow to pass a candidate tree and the direct merge path to stop equating the result tree with the head tree.
 - The sidecar default name and the production missing-cosign diagnostic remain owner decisions.
 - A lock-file parse/conflict regression test is still absent.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

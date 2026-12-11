@@ -88,3 +88,7 @@ Targets: origin/main `91e32e7` and live main `dd7ea5e` (one commit ahead). Audit
 - The evidence workflow still trusts the author's whole `src/`, contrary to the ADR's stated guard; this needs either a base-`src` restore or an ADR correction.
 - Re-generate the stale counts (C14/C20) and refresh the moved test paths (C4/C5/C18).
 - Add a real lock parse/conflict test and decide whether `FILE_PINS` should be copied.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

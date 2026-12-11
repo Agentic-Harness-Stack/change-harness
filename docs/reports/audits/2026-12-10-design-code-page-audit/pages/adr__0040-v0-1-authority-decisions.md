@@ -108,3 +108,7 @@ Revalidated against live main `dd7ea5e` (worktree advanced from `91e32e7`; page 
 - Fixed at `dd7ea5e`: the `root/gates.lock` conflict markers (valid YAML; live pins OK) and the release-freeze record (`c632d80` records the `v0.1.0.dev0` exception).
 - Remaining: C02 (§6.3 citation), C06/C07/C25 counts, C10 explicit tiers, C15 review date, C19 evidence, C21/C40/C44 layout conflict, C34 0024.
 - New: `docs/adr/status.json:413-417` (0038) still says 18 files/not shipped and `:435-443` (0040) says "implementation pending Slice 0"; `examples/community/workbuddy/workbuddy_bridge.py` (moved in `dd7ea5e`) is another C0-by-default path with no explicit tier.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

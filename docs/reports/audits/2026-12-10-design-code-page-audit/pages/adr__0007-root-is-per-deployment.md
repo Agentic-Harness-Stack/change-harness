@@ -67,3 +67,7 @@ All code evidence was taken from a read-only extraction of the base commit to `/
 - `repair_target`: both (doc context/citations plus doctor/template/lock implementation)
 - `owner_decision`: yes (C0 `root/gates.lock` repair, template identity, and the doctor behavior decision)
 - Next action: Design Judge confirms the mixed lifecycle; the C0 owner repairs the lock and template; the doctor implementation either rejects the marker or the ADR records that the scaffolder/preflight are the enforcing tools. No source changes were made by this verifier.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

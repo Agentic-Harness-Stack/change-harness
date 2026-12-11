@@ -115,3 +115,7 @@ environment-specific and cannot be reproduced from the repository.
 - The verification-table statuses for C21/C22 and the trust-table status for
   C14 should be updated to "verified" with the 2026-12-10T15:11Z live evidence;
   otherwise the page is newly stale in the conservative direction.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

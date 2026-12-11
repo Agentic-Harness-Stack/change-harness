@@ -77,3 +77,7 @@ Evidence at `91e32e7`:
 | C22 (new: stage-table output) | minor doc-precision | The activation stage's evidence/digests do not expose `target_risk`; it appears only inside the activation candidate/preview (`scripts/ops/pptforge_activate.py:2992-3025`), while the table says the stage produces "target risk" (`docs/operations/final-e2e.md:17`). Candidate paths do show the selected profile. | Optionally surface `target_risk` in stage evidence or qualify the table. |
 
 Remaining gaps: (1) C10's vacuous `current == desired`; (2) C19's timestamp wording; (3) C22's `target risk` wording. No changed runner/install fact affects this harness; the WorkBuddy reviewer bridge added at this commit is a template-only reviewer runner, not an input to `final_state_e2e.py`.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.

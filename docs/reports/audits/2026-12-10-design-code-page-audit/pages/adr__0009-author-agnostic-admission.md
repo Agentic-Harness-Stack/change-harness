@@ -56,3 +56,7 @@ Code verifier: independent (batch2-verify-pair-3)
 - `repair_target`: doc | both (doc repair plus live sidecar/overlay decision; no source edit in this audit)
 - `owner_decision`: yes — root/C0 acceptance of ADR 0009 is still pending, and the overlay opt-in/live-binding choice is an owner policy decision.
 - Next action: Design Judge confirms the disposition; owner accepts or amends ADR 0009 for root/C0; engineering wires tree/policy/evidence/grant into the live admission-input call and reconciles `root/authority.yaml`; doc repair follows the confirmed wording.
+
+## Repair applied 2026-12-11T02:55Z
+
+current-state/status note added; implementation follow-ups remain.
