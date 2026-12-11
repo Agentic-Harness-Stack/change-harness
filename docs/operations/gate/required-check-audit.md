@@ -127,7 +127,7 @@ re-run this audit against the fresh export.
 ## Tests
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m unittest tests.test_required_check_audit -q
+PYTHONPATH=src .venv/bin/python -m unittest tests.contract.ci.test_required_check_audit -q
 ```
 
 The tests cover a complete ruleset, missing verdict and root-approval checks,
@@ -229,7 +229,7 @@ This tool stops at the proposed payload. A live change still needs:
 The tests for the planner are:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m unittest tests.test_ruleset_plan -q
+PYTHONPATH=src .venv/bin/python -m unittest tests.contract.authority.test_ruleset_plan -q
 ```
 
 They cover a plan that passes the audit, missing verdict and root-approval
@@ -283,7 +283,7 @@ fresh export and `tools/required_check_audit.py --expected-app` run.
 The tests are:
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m unittest tests.test_ruleset_diff -q
+PYTHONPATH=src .venv/bin/python -m unittest tests.contract.authority.test_ruleset_diff -q
 ```
 
 They cover a current ruleset that is missing the verdict/root-approval checks,
@@ -404,7 +404,8 @@ The tests are:
 
 ```bash
 PYTHONPATH=src .venv/bin/python -m unittest \
-  tests.test_github_ruleset_adapter tests.test_ruleset_apply -q
+  tests.unit.hosts.test_github_ruleset_adapter \
+  tests.contract.authority.test_ruleset_apply -q
 ```
 
 They cover exact adapter URL/body/headers, `200`/`204` success, fail-closed

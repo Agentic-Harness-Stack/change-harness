@@ -265,7 +265,7 @@ recovery path for test keys.
 ## Verification
 
 ```bash
-PYTHONPATH=src python -m unittest tests.test_r1_root_agent -v
+PYTHONPATH=src python -m unittest tests.integration.r1.test_r1_root_agent -v
 python scripts/ops/r1/r1_e2e.py
 make test
 ```

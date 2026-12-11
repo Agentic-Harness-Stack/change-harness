@@ -25,5 +25,5 @@ private key, root key, and reviewer keys never enter this process.
 
 ```sh
 PYTHONPATH=src:services/publisher/src \
-  python3 -m unittest tests.test_service_publisher -v
+  python3 -m unittest tests.unit.services.test_service_publisher -v
 ```
