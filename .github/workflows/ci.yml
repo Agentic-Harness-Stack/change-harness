@@ -32,6 +32,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          # The lightweight-trust characterization proves reuse refs are
+          # ancestors of the workflow SHA. A depth-1 checkout cannot answer
+          # that, so the schema suite fails closed with "cannot prove ancestry".
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
