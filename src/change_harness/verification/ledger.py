@@ -207,6 +207,7 @@ class LocalLedger:
             "permit_id": permit_id,
             "request_id": request_id,
             "permit_digest": digest(permit),
+            "consumption_slot": permit.get("consumption_slot"),
             "repo": permit.get("repo"),
             "head_sha": permit.get("head_sha"),
             "head_tree_sha": permit.get("head_tree_sha"),
@@ -370,10 +371,20 @@ class LocalLedger:
         if not isinstance(ttl_seconds, int) or isinstance(ttl_seconds, bool) or ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be a positive int")
         records = self.records()
+        # ``seq`` and ``records_digest`` already commit to the exact record set.
+        # The readable floor fields below make the same claim legible to an
+        # operator: which permits and which epoch the checkpoint anchors. They
+        # are optional on read so checkpoints written before them still verify.
+        permit_ids = sorted(
+            str(record.get("permit_id", "")) for record in records
+        )
+        max_epoch = self.max_epoch()
         checkpoint = {
             "schema": CHECKPOINT_SCHEMA,
             "seq": len(records),
             "records_digest": digest(records),
+            "permit_ids": permit_ids,
+            "max_epoch": max_epoch,
             "issued_at": current.isoformat().replace("+00:00", "Z"),
             "expires_at": (current + timedelta(seconds=ttl_seconds))
             .isoformat()
@@ -418,6 +429,26 @@ class LocalLedger:
             return ["checkpoint sequence is below the required floor"]
         if checkpoint.get("records_digest") != digest(records):
             return ["checkpoint records digest does not match the ledger"]
+        if "permit_ids" in checkpoint:
+            expected_ids = sorted(
+                str(record.get("permit_id", "")) for record in records
+            )
+            permit_ids = checkpoint["permit_ids"]
+            if not isinstance(permit_ids, list) or sorted(
+                str(value) for value in permit_ids
+            ) != expected_ids:
+                return ["checkpoint permit ids do not match the ledger"]
+        if "max_epoch" in checkpoint:
+            try:
+                ledger_epoch = self.max_epoch()
+            except ValueError as exc:
+                return [str(exc)]
+            if (
+                type(checkpoint["max_epoch"]) is not int
+                or checkpoint["max_epoch"] < 0
+                or checkpoint["max_epoch"] != ledger_epoch
+            ):
+                return ["checkpoint max epoch does not match the ledger"]
         try:
             expires_at = _parse_time(checkpoint["expires_at"])
             issued_at = _parse_time(checkpoint["issued_at"])
@@ -432,7 +463,20 @@ class LocalLedger:
 
 
 EVENT_TYPES = ("CONSUMED", "MERGED", "FAILED")
-LINK_FIELDS = ("repo", "pr", "base_sha", "head_sha", "result_tree_sha")
+# Fields that describe the permit/landing identity. A MERGED or FAILED event
+# that disagrees with the CONSUMED event it references is either a splice or a
+# second permit for the same landing, so every field present on both must agree.
+LINK_FIELDS = (
+    "repo",
+    "pr",
+    "base_sha",
+    "head_sha",
+    "result_tree_sha",
+    "permit_digest",
+    "consumption_slot",
+    "check_run_id",
+    "root_key_id",
+)
 SIGNATURE_ALGORITHMS = ("ed25519", "ecdsa-sha256", "rsa-sha256")
 SIGNATURE_FIELDS = ("key_id", "alg", "sig")
 LEGACY_MAX_SEQ = 6
@@ -618,6 +662,22 @@ def check_ledger_text(
         permit_id = event.get("permit_id")
         if not isinstance(permit_id, str) or not permit_id:
             errors.append(f"line {index} has no permit_id")
+        permit_digest = event.get("permit_digest")
+        if permit_digest is not None and (
+            not isinstance(permit_digest, str)
+            or re.fullmatch(r"sha256:[0-9a-f]{64}", permit_digest) is None
+        ):
+            errors.append(f"line {index} has a malformed permit_digest")
+        consumption_slot = event.get("consumption_slot")
+        if consumption_slot is not None and (
+            not isinstance(consumption_slot, str) or not consumption_slot.strip()
+        ):
+            errors.append(f"line {index} has a malformed consumption_slot")
+        check_run_id = event.get("check_run_id")
+        if check_run_id is not None and (
+            type(check_run_id) is not int or check_run_id < 0
+        ):
+            errors.append(f"line {index} has a malformed check_run_id")
         if event_type == "CONSUMED":
             seen_consumed = True
             if isinstance(permit_id, str):

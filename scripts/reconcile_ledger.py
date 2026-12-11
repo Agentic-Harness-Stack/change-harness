@@ -22,7 +22,11 @@ _REPO_SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_REPO_SRC) not in sys.path:
     sys.path.insert(0, str(_REPO_SRC))
 
-from change_harness.verification.ledger import parse_events  # noqa: E402
+from change_harness.verification.ledger import (  # noqa: E402
+    check_ledger_text,
+    parse_events,
+    parse_trusted_keys,
+)
 
 Runner = Callable[..., object]
 _SQUASH_SUBJECT = re.compile(r"\(#(?P<pr>\d+)\)$")
@@ -63,7 +67,15 @@ def reconcile(
     events_text: str,
     git: str = "git",
     limit: int | None = None,
+    trusted_keys: dict[str, str] | None = None,
 ) -> dict[str, object]:
+    # A coverage ratio computed from a ledger that fails its own chain or
+    # signature check is not coverage. Refuse before counting anything.
+    errors, _legacy = check_ledger_text(events_text, trusted_keys=trusted_keys)
+    if errors:
+        raise ValueError(
+            "ledger does not validate: " + "; ".join(errors[:3])
+        )
     merged: dict[str, str] = {}
     for _index, event, _line in parse_events(events_text):
         if event.get("type") != "MERGED":
@@ -100,6 +112,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int)
     parser.add_argument("--git", default="git")
     parser.add_argument(
+        "--ledger-trusted-key",
+        action="append",
+        default=[],
+        metavar="KEY_ID=BASE64",
+        help="verify every ledger event signature before counting coverage",
+    )
+    parser.add_argument(
         "--fail-on-unrecorded",
         action="store_true",
         help="exit 1 when a squash merge has no ledger event",
@@ -111,13 +130,22 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": f"cannot read ledger: {exc}"}, indent=2), file=sys.stderr)
         return 2
     try:
+        trusted_keys = (
+            parse_trusted_keys(args.ledger_trusted_key)
+            if args.ledger_trusted_key
+            else None
+        )
         report = reconcile(
             repo=args.repo,
             branch=args.branch,
             events_text=text,
             git=args.git,
             limit=args.limit,
+            trusted_keys=trusted_keys,
         )
+    except ValueError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
+        return 1
     except RuntimeError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, indent=2), file=sys.stderr)
         return 2

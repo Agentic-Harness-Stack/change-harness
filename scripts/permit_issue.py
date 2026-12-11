@@ -6,6 +6,11 @@ import json
 import re
 from pathlib import Path
 
+from change_harness.verification.ledger import (
+    check_ledger_text,
+    parse_events,
+    parse_trusted_keys,
+)
 from change_harness.verification.permit import build_permit
 from change_harness.verification.verify import admission_quorum_errors, digest
 
@@ -160,6 +165,33 @@ def load_revocations(path: Path, *, required: bool) -> tuple[list[str], str | No
     return [], digest(document)
 
 
+def next_ledger_seq(
+    path: Path, trusted_keys: dict[str, str] | None = None
+) -> int:
+    """Return the sequence the next append will take, from a verified ledger.
+
+    ``ledger_seq`` on a permit stays advisory: the merger assigns the real
+    sequence. Deriving it from a chain-verified events file makes the advisory
+    value a prediction of this ledger rather than a caller's unchecked number.
+    """
+
+    if not path.is_file():
+        raise ValueError(f"ledger events file not found: {path}")
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except OSError as exc:
+        raise ValueError(f"ledger events file is unreadable: {exc}") from exc
+    if not text.strip():
+        return 1
+    errors, _legacy = check_ledger_text(text, trusted_keys=trusted_keys)
+    if errors:
+        raise ValueError(
+            "ledger events file does not validate: " + "; ".join(errors[:3])
+        )
+    events = parse_events(text)
+    return max(seq for seq, _event, _line in events) + 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="permit-issue")
     parser.add_argument("--bundle", required=True, type=Path)
@@ -182,6 +214,18 @@ def main() -> int:
     parser.add_argument("--gate-digest")
     parser.add_argument("--revocation-digest")
     parser.add_argument("--ledger-seq", type=int)
+    parser.add_argument(
+        "--ledger-events",
+        type=Path,
+        help="validated ledger events file used to derive the advisory ledger_seq",
+    )
+    parser.add_argument(
+        "--ledger-trusted-key",
+        action="append",
+        default=[],
+        metavar="KEY_ID=BASE64",
+        help="trusted ledger signing key used to validate --ledger-events",
+    )
     args = parser.parse_args()
     bundle = json.loads(args.bundle.read_text(encoding="utf-8-sig"))
 
@@ -200,6 +244,44 @@ def main() -> int:
     if revocation_errors:
         print(json.dumps({"ok": False, "errors": revocation_errors}, indent=2))
         return 1
+    ledger_seq = args.ledger_seq
+    if args.ledger_events is not None:
+        try:
+            trusted_keys = (
+                parse_trusted_keys(args.ledger_trusted_key)
+                if args.ledger_trusted_key
+                else None
+            )
+            derived_seq = next_ledger_seq(args.ledger_events, trusted_keys)
+        except ValueError as exc:
+            print(json.dumps({"ok": False, "errors": [str(exc)]}, indent=2))
+            return 1
+        if ledger_seq is not None and ledger_seq != derived_seq:
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "errors": [
+                            f"--ledger-seq {ledger_seq} does not match the next "
+                            f"ledger position {derived_seq}"
+                        ],
+                    },
+                    indent=2,
+                )
+            )
+            return 1
+        ledger_seq = derived_seq
+    elif args.ledger_trusted_key:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "errors": ["--ledger-trusted-key requires --ledger-events"],
+                },
+                indent=2,
+            )
+        )
+        return 1
     kwargs: dict[str, object] = {
         "app_id": args.app_id,
         "installation_id": args.installation_id,
@@ -207,7 +289,7 @@ def main() -> int:
         "gate_digest": gate_digest,
         "epoch": epoch,
         "revocation_digest": args.revocation_digest or revocation_digest,
-        "ledger_seq": args.ledger_seq,
+        "ledger_seq": ledger_seq,
     }
     if risk not in ("R0", "C0"):
         admission = bundle["admission"]

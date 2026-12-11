@@ -406,3 +406,135 @@ class SignedLocalLedgerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _event_line(text: str, seq: int, payload: dict) -> str:
+    event = {
+        "schema": "change-harness/ledger-event/v0.1",
+        "seq": seq,
+        "prev": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest(),
+    }
+    event.update(payload)
+    return json.dumps(event) + "\n"
+
+
+class EventLinkageTests(unittest.TestCase):
+    def test_permit_digest_and_slot_must_agree_between_consumed_and_merged(self) -> None:
+        digest_value = "sha256:" + "a" * 64
+        text = _event_line(
+            "",
+            1,
+            {
+                "type": "CONSUMED",
+                "permit_id": "permit-1",
+                "permit_digest": digest_value,
+                "consumption_slot": "slot-1",
+            },
+        )
+        text += _event_line(
+            text,
+            2,
+            {
+                "type": "MERGED",
+                "permit_id": "permit-1",
+                "consumed_seq": 1,
+                "permit_digest": "sha256:" + "b" * 64,
+                "consumption_slot": "slot-2",
+            },
+        )
+        errors, _legacy = check_ledger_text(text)
+        self.assertTrue(any("permit_digest" in error for error in errors), errors)
+        self.assertTrue(any("consumption_slot" in error for error in errors), errors)
+
+    def test_malformed_slot_and_digest_are_reported(self) -> None:
+        text = _event_line(
+            "",
+            1,
+            {
+                "type": "CONSUMED",
+                "permit_id": "permit-1",
+                "permit_digest": "sha256:not-a-digest",
+                "consumption_slot": " ",
+            },
+        )
+        errors, _legacy = check_ledger_text(text)
+        self.assertTrue(any("permit_digest" in error for error in errors), errors)
+        self.assertTrue(any("consumption_slot" in error for error in errors), errors)
+
+    def test_check_run_id_must_be_a_non_negative_int(self) -> None:
+        text = _event_line(
+            "",
+            1,
+            {
+                "type": "CONSUMED",
+                "permit_id": "permit-1",
+                "check_run_id": True,
+            },
+        )
+        errors, _legacy = check_ledger_text(text)
+        self.assertTrue(any("check_run_id" in error for error in errors), errors)
+
+
+@unittest.skipUnless(HAVE_NACL, "PyNaCl is required for ledger signatures")
+class CheckpointFloorTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.key = generate_root_key()
+        self.trusted = {self.key.key_id: self.key.public_key_b64}
+        self.ledger = LocalLedger(
+            self.root, signing_key=self.key, trusted_keys=self.trusted
+        )
+        self.assertTrue(
+            self.ledger.consume(make_permit(), "request-1", now=NOW).ok
+        )
+
+    def test_checkpoint_records_the_readable_floor(self) -> None:
+        checkpoint = self.ledger.write_checkpoint(
+            self.root / "checkpoint.json", now=NOW
+        )
+        self.assertEqual(checkpoint["permit_ids"], ["permit-1"])
+        self.assertEqual(checkpoint["max_epoch"], 1)
+        self.assertEqual(
+            self.ledger.verify_checkpoint(
+                self.root / "checkpoint.json", now=NOW
+            ),
+            [],
+        )
+
+    def test_changed_permit_ids_are_rejected(self) -> None:
+        path = self.root / "checkpoint.json"
+        checkpoint = self.ledger.write_checkpoint(path, now=NOW)
+        checkpoint["permit_ids"] = ["permit-other"]
+        signed = sign_payload(self.key, canonical_bytes(
+            {key: value for key, value in checkpoint.items() if key != "signature"}
+        ))
+        checkpoint["signature"] = {
+            "key_id": self.key.key_id,
+            "alg": "ed25519",
+            "sig": signed,
+        }
+        path.write_text(json.dumps(checkpoint), encoding="utf-8")
+        self.assertEqual(
+            self.ledger.verify_checkpoint(path, now=NOW),
+            ["checkpoint permit ids do not match the ledger"],
+        )
+
+    def test_changed_max_epoch_is_rejected(self) -> None:
+        path = self.root / "checkpoint.json"
+        checkpoint = self.ledger.write_checkpoint(path, now=NOW)
+        checkpoint["max_epoch"] = 9
+        signed = sign_payload(self.key, canonical_bytes(
+            {key: value for key, value in checkpoint.items() if key != "signature"}
+        ))
+        checkpoint["signature"] = {
+            "key_id": self.key.key_id,
+            "alg": "ed25519",
+            "sig": signed,
+        }
+        path.write_text(json.dumps(checkpoint), encoding="utf-8")
+        self.assertEqual(
+            self.ledger.verify_checkpoint(path, now=NOW),
+            ["checkpoint max epoch does not match the ledger"],
+        )

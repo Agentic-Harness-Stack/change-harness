@@ -69,8 +69,8 @@ Branch state: feature branches are expected; a protected merge queue is target, 
 `docs/reviews/README.md` is the only active registry. Nine findings remain:
 
 - **P0**: D-02 (live root-signed seat registry), D-08 (C0 grant/approval/revocation/freeze closure), D-13 (custody outside the agent's account).
-- **P1**: D-07 (issued-time `ledger_seq`, report signing key, root-pinned ledger key and default merger signing; event signing/verification primitives exist), D-19 (default unsigned ledger events; `pr`/`head_sha` not commit-bound), D-20 (author-agnostic docs claim checks the code does not perform).
-- **P2**: D-06 (no `merge_group` queue, no auto-revert, unsigned ledger receipts), D-12 (layer/packaging/README layout), D-15 (hidden tests still share the head Python process).
+- **P1**: D-07 (report signing key and a root-pinned ledger event key; `ledger_seq` can now be derived from a verified ledger), D-19 (default live path still writes unsigned events and does not call the new receipt producer; `pr`/`head_sha` are now commit-bound by the anchored checker), D-20 (author-agnostic docs claim checks the code does not perform).
+- **P2**: D-06 (no `merge_group` queue, no auto-revert, receipts are bound but not signed by the receipt itself), D-12 (layer/packaging/README layout), D-15 (hidden tests still share the head Python process).
 
 Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 
@@ -92,7 +92,7 @@ Closed by evidence this cycle: D-03, D-04, D-09, D-11, D-16, D-17, D-18.
 
 1. Live root-signed seat registry and per-agent keys (operator; D-02).
 2. C0 grant scope verification, RootApproval, revocation and freeze execution (D-08).
-3. Report signing key, root-pinned ledger key, and default merger signing; event signing/verification primitives are implemented but not the default (D-07).
+3. Report signing key and signed ledger events (needs new key material; D-07).
 4. Independent hidden-test oracle outside the head process (D-15).
 5. `merge_group` candidate queue, auto-revert path, signed receipts (D-06).
 6. Layer/packaging/README restructure (D-12); custody outside this account (D-13).
