@@ -1,20 +1,28 @@
 # Source and test layout — Slice 0 and the domain framework
 
-Status: **Proposed/transitional** for ADR 0039. Reviewed targets: ADR 0045-0048 (evidence/landing/root/provenance); see the design index. This page remains historical/transitional and does not authorize moves. Slice 0 and owner-authorized domain/test/service moves landed; ADR 0039 remains Proposed, so those moves are experimental and the candidate map is non-normative. No **further** directory moves are authorized by this document. Basis: a snapshot of main around `9cd160a`
-(238 tests, 18 service files, 33 tools; current counts differ). Only the Slice 0 work described here
-is proposed as executable; the package layout beyond it is a **candidate
-framework** to be decided per domain, not a normative 56-module map. The
-current tree and [repository-layout.md](repository-layout.md) remain
-authoritative. No further directory moves are authorized by this document.
+Status: **current experimental domain layout**, owner-ratified 2026-12-11.
+ADR 0039 is Accepted/transitional with Slice 0 normative; the 56-module/238-test
+map remains non-normative. Reviewed targets: ADR 0045-0048
+(evidence/landing/root/provenance); see the design index. This page records the
+current experimental layout and does not authorize further moves. No **further**
+directory moves are authorized without a new ADR and the required C0/pin/install
+evidence. Basis: a snapshot of main around `9cd160a` (238 tests, 18 service
+files, 33 tools; current counts differ); the historical snapshot is not the
+current count. The current tree and [repository-layout.md](repository-layout.md)
+remain authoritative.
 
 Implementation note (2026-12-09): the service-test move is complete because the
 hosted `service-authority` job installs `-e . -e
 services/control-plane[server]`, runs the service discovery/count guard, and
-gates the required `test` check. Later owner-authorized slices moved the domains and split `scripts/`/`tools/`; this note records the original Slice 0 boundary, not a current prohibition.
+gates the required `test` check. The later owner-authorized domain/test/service
+moves are the current experimental layout (ratified 2026-12-11); this note
+records the original Slice 0 boundary, not a current prohibition.
 
 Implementation note (2026-12-10): the local console package is now
 `src/change_harness/local_ui/`; wheel/clean-install CI and release dry runs
-exist, so this page's pre-move packaging claims are historical. Slice 0 itself was a no-move change; later domain/test/service moves are owner-authorized/experimental.
+exist, so this page's pre-move packaging claims are historical. Slice 0 itself
+was a no-move change; later domain/test/service moves are the owner-ratified
+current experimental layout.
 
 The historical program-level plan is [directory-structure.md](directory-structure.md);
 the control-plane boundary is [ADR 0038](../../adr/0038-control-plane-boundary.md).
@@ -49,10 +57,11 @@ The earlier 56-module/238-file map is therefore a **candidate catalog**, not a
 move plan. The first executable slice is a no-move refactor that breaks the
 real cycle and fixes the test/package prerequisites.
 
-## 1. Candidate package framework
+## 1. Current experimental package framework
 
-This is the target direction, to be adopted domain by domain after the gates in
-§4. It is not a file-move authorization.
+This is the current experimental package framework, adopted domain by domain
+after the gates in §4 and ratified by owner direction on 2026-12-11. It is not
+an authorization for further file moves.
 
 ```text
 src/change_harness/
@@ -207,12 +216,13 @@ package tree. It is the prerequisite for any candidate move.
 
 Slice 0 itself made no `evidence/`, `root/`, or other directory moves and no
 `scripts/`/`tools/` split. Later owner-authored/merged PRs landed those moves
-and the service test move; ADR 0039 remains Proposed, so they are experimental.
-The current tree is authoritative; this page authorizes no further moves.
+and the service test move; ADR 0039 was accepted for that experimental layout
+on 2026-12-11. The current tree is authoritative; this page authorizes no
+further moves.
 
 ## 3. Tests
 
-The candidate ownership groups are:
+The package ownership groups are:
 
 - `tests/contract` — layout, docs, schemas, policy parity, packaging, tooling,
   encoding, test-manifest/coverage guards;
@@ -260,14 +270,15 @@ it moves only with a required CI/Docker job.
 
 ## 5. ADR 0001 relationship
 
-ADR 0001 remains the accepted target sketch. ADR 0039 does not replace its
-`src` decision by implication: it records Slice 0 and the per-domain framework,
-and can amend ADR 0001 explicitly when accepted. Until then:
+ADR 0001 remains the accepted long-term target sketch. ADR 0039 does not
+replace its `src` decision by implication: it records Slice 0 and the per-domain
+framework, and was accepted for the current experimental layout on 2026-12-11.
+The current boundary is:
 
-- no further directory moves are authorized; completed moves are owner-authorized/experimental;
+- no further directory moves are authorized; completed moves are owner-ratified experimental layout;
 - the current contract and tree are authoritative;
 - ADR 0001's five-layer names are not a move plan;
-- the candidate package table above is a direction, not a commitment.
+- the package table above records the current experimental layout, not a commitment to a future target.
 
 ## 6. Acceptance
 
@@ -300,7 +311,7 @@ Per-domain (later):
 | Pin/C0 churn with no root | One slice; owner bootstrap record; the scripts/tools split landed separately; #672. |
 | Test discovery silently skips | `__init__`, repo-root helper, count assertion, service CI. |
 | Installed CLI breaks | Wheel smoke; keep flat scripts/data-files. |
-| Two competing targets | ADR 0039 remains Proposed; completed moves are owner-authorized/experimental, not an accepted normative target. |
+| Two competing targets | ADR 0039 is accepted for the current experimental layout; completed moves are owner-ratified/experimental, not a new normative move authorization. |
 | Service creep into gate | Import-boundary test; service stays experimental. |
 
 The earlier 683-line candidate map was a review artifact; it is not part of

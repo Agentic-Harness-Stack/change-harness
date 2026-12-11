@@ -2,11 +2,37 @@
 
 ## Status
 
-Accepted as the target layout; implementation is phased. **ADR 0040 (2026-12-09):** the current flat tree is authoritative; no directory moves; this remains a target sketch. See also [ADR 0038](0038-control-plane-boundary.md) and
-[docs/design/architecture/directory-structure.md](../design/architecture/directory-structure.md) for the
-staged control-plane boundary and migration. The module/test mapping is in
-[ADR 0039](0039-source-and-test-layout.md) and
-[docs/design/architecture/source-layout.md](../design/architecture/source-layout.md). The first Phase 1 slice moved the main-controlled admission tests to `gate/admission-tests/` and the production Node gate to `gate/github/`; `src`, `scripts`, and `tests` layering remains in place until behavior extraction and the remaining C0 migration land. See `docs/design/architecture/repository-layout.md`.
+Accepted as the long-term target layout; implementation is phased. **2026-12-11
+owner ratification:** the owner-authorized domain/test/service moves that landed
+after the 2026-12-09 snapshot are the **current experimental domain layout**;
+they are not the five-layer target below. No further directory moves are
+authorized without a new ADR. ADR 0040's 2026-12-09 flat-tree/no-move snapshot is
+historical; see its 2026-12-11 amendment. See also
+[ADR 0038](0038-control-plane-boundary.md) and
+[docs/design/architecture/directory-structure.md](../design/architecture/directory-structure.md)
+for the staged control-plane boundary and historical migration rationale. The
+module/test mapping is in [ADR 0039](0039-source-and-test-layout.md) and
+[docs/design/architecture/source-layout.md](../design/architecture/source-layout.md).
+The current top-level contract is `docs/design/architecture/repository-layout.md`.
+
+## Current implementation status (2026-12-11)
+
+The tree is not flat and is not yet the target five-layer tree:
+
+- `src/change_harness/` has the experimental domain packages `policy`,
+  `evidence`, `root`, `verification`, `custody`, `hosts`, `review`, `cli`, and
+  `local_ui`, plus flat compatibility shims for historical import paths.
+- `tests/` is split into `unit`, `contract`, `integration`, `workflows`,
+  `package`, `e2e`, and `fixtures`; service tests live under
+  `services/control-plane/tests`.
+- `gate/github/` holds the pinned Node gate, and `gate/admission-tests/` holds
+  the main-controlled admission tests.
+- `scripts/` and `tools/` are split by authority; the pinned closure and
+  compatibility paths still constrain further moves.
+
+ADR 0039 is the accepted framework for this experimental layout. ADR 0001's
+`domain`/`ports`/`application`/`adapters` tree remains a long-term target
+sketch, not a move authorization or a description of the current tree.
 
 ## Context
 

@@ -2,7 +2,9 @@
 
 - Status: Accepted (owner direction), 2026-12-09; **Current** v0.1 authority.
   Amended by ADR 0041 and ADR 0042 for the final-state target. The no-root
-  preview and control-plane quarantine remain current until cutover.
+  preview and control-plane quarantine remain current until cutover. **Amended
+  2026-12-11:** the owner-ratified current experimental domain layout replaces
+  the 2026-12-09 flat-tree/no-move snapshot; see the amendment below.
 - Related: ADR 0001, 0002, 0004, 0005, 0007, 0010, 0013, 0016, 0018, 0019,
   0020, 0022, 0024, 0027, 0028, 0029, 0030, 0031, 0032, 0033, 0034, 0035,
   0036, 0037; Phase 0 index PR #693; ADR 0038/0039 accepted via #689/#692.
@@ -28,22 +30,39 @@ root, layout, and control-plane questions. The evidence is decisive:
   0029/0031/0033/0034 (recovery/genesis/establishment/pin), and 0035 (“no
   consumer name”), which conflict with each other and with the rootless
   reference.
-- The current tree is 56 flat `src` modules and 238 tests; ADR 0001 is a target
-  sketch; ADR 0039 is a candidate framework, not a move authorization. The real
-  SCC is `{ledger, policy, root_approval, verify}`.
+- At the 2026-12-09 snapshot, the tree had 56 flat `src` modules and 238 tests;
+  ADR 0001 is a target sketch; ADR 0039 is a candidate framework, not a move
+  authorization. The real SCC was `{ledger, policy, root_approval, verify}`.
+  These are snapshot facts, not current counts.
 - `services/control-plane` has 18 files including auth, tenants, credentials,
   audit, webhooks, and App clients; it has no accepted ADR and is not a gate
   dependency. ADR 0038 is Proposed in PR #689.
 
 ## Implementation status (2026-12-11)
 
-- Domain/test moves landed as owner-authored/experimental work; the flat-tree
-  "no moves" snapshot is historical and ADR 0001/0039 remain Proposed/transitional.
+- Domain/test/service moves landed as owner-authorized work and are ratified as
+  the current experimental domain layout. The 2026-12-09 flat-tree "no moves"
+  snapshot is historical; ADR 0001 remains the long-term target sketch and ADR
+  0039 is the accepted framework for the experimental layout.
 - The control plane is a 53-file experimental package in the v0.1.0.dev0 release,
   not an 18-file unshipped skeleton.
 - `services/`, `deploy/`, `templates/`, and executable examples still fall to
   default C0; explicit tiering is target.
 - `0024`/`0024-rev-1` remain separate; alias/renumber to `0026` is still open.
+
+## Amendment 2026-12-11 — current experimental domain layout
+
+Owner direction: ratify the already-landed, owner-authorized domain/test/service
+moves as the **current experimental domain layout**. This amendment supersedes
+Q3's `current flat tree` and `no directory moves` snapshot only; Q3's other
+points remain: ADR 0001 is not a repository-layout authority, ADR 0032 is a
+consumer-root layout decision, and the flat-tree snapshot is historical.
+
+- ADR 0001 remains the long-term target sketch.
+- ADR 0039 is Accepted as the framework for the current experimental layout;
+  its 56-module/238-test map remains non-normative.
+- No further directory moves are authorized without a new ADR and the required
+  C0/pin/install evidence.
 
 ## Decision
 
@@ -78,12 +97,17 @@ v0.1 is an explicit **no-root preview**:
 
 ### Q3 — Repository layout (A)
 
-The current flat tree is authoritative for v0.1. **No directory moves.** ADR
-0001 is amended to “target sketch; no move authorization”; ADR 0039 is
-accepted only as **Slice 0** (canonical extraction, SCC/import test, test/
-package prerequisites) plus a candidate framework. The 56-module/238-test map
-is non-normative. ADR 0032 is a consumer-root layout decision, not a
-repository-layout authority.
+> **Superseded 2026-12-11 for the tree snapshot only.** The owner-ratified
+> current experimental domain layout replaces this flat-tree/no-move statement;
+> see the amendment above. The rest of Q3 remains: ADR 0001 is not a
+> repository-layout authority, and ADR 0032 is consumer-root only.
+
+The 2026-12-09 decision was that the flat tree was authoritative for v0.1 and
+that no directory moves were authorized at that time. ADR 0001 is amended to
+“target sketch; no move authorization”; at that time ADR 0039 was limited to
+**Slice 0** (canonical extraction, SCC/import test, test/package prerequisites)
+plus a candidate framework. The 56-module/238-test map is non-normative. ADR 0032
+is a consumer-root layout decision, not a repository-layout authority.
 
 ### Q4 — Control plane (A, with the red-team delete option)
 
@@ -123,8 +147,9 @@ v0.1; that remains an owner choice.
 
 - v0.1 is honestly described as an offline gate/R0 preview, not a root-backed
   or control-plane product.
-- The flat tree and current tests remain the implementation; Slice 0 is the only
-  code prerequisite before any future layout move.
+- The current experimental domain layout and tests remain the implementation;
+  Slice 0 remains normative, and no further layout move is authorized without a
+  new ADR.
 - The ADR corpus gets one effective authority decision, while historical ADRs
   remain as context with explicit qualifiers.
 - The status index (status.json/README) records decision state separately from
@@ -133,7 +158,9 @@ v0.1; that remains an owner choice.
 ## Follow-ups
 
 1. #672: require the verdict/root-approval check; stop treating C0 as advisory.
-2. Slice 0: canonical extraction and SCC/import test; no directory moves.
+2. Slice 0: canonical extraction and SCC/import test. The later owner-authorized
+   domain/test/service moves are ratified as the current experimental layout;
+   no further moves without a new ADR.
 3. Control plane: quarantine or delete; correct ADR 0038 to actual scope.
 4. Rescue code: quarantine/delete ADR 0028/0029/0031/0033/0034 code; add the
    v0.1 root-limitations record.

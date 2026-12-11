@@ -1,0 +1,87 @@
+# Change Harness UI v2 — product system design
+
+Status: **target design** (2026-12-11). Not live. It does not change v0.1
+authority, release claims, or the current implementation.
+
+## Product thesis
+
+Change Harness is a repository protection gate. The UI must answer four user
+questions, in this order:
+
+1. Is this repository protected now?
+2. What proves that state?
+3. If not protected, what is the one next action?
+4. Who can change trust/root, and where must that happen?
+
+The UI is not a dashboard of internal gate stages. R3, canary, reviewer seats,
+and policy internals are secondary unless they directly explain a user outcome.
+
+## Locked product decisions
+
+- **Dual-mode unified workbench**: Local single-repository console and Remote
+  multi-repository operator console share one shell, page semantics, and design
+  system. Only context, permissions, and login differ.
+- **Desktop only**: 1440×1024 primary; 1280px minimum. No mobile frames.
+- **Enterprise calm**: light-first, neutral surfaces, controlled green accent,
+  formal typography; dark tokens exist but are not the primary exploration.
+- **Six product pages + Help**: Repositories, Overview, Setup, Evidence, Trust,
+  Instance Operations, Help.
+- **High fidelity**: Overview, Setup, Evidence. **Mid fidelity**: Repositories,
+  Trust, Instance Operations, Remote login/error.
+- **Readiness split**: repository blockers live in Overview/Setup; R3/canary/
+  instance readiness lives in Instance Operations.
+- **Setup is a four-step wizard**: Prepare → Identity & credentials → Root &
+  reviewers → Verify. Local can perform safe local actions/handoffs; Remote is
+  read-only.
+- **Reviewer seats are extensible**: at least three seats are required; a
+  repository with resources may add more. Adding a seat requires owner/key/
+  handoff/test and an updated review policy/quorum.
+- **Capability-based permissions**: Trust is repository-level; Instance
+  Operations is instance-level and operator-only. A small self-hosted deployment
+  may combine capabilities in one person; the UI must not assume either.
+
+## Documents
+
+- [Product brief](product-brief.md) — personas, jobs, top tasks, non-goals,
+  glossary.
+- [Information architecture](information-architecture.md) — shell, navigation,
+  capability matrix, page inventory.
+- [Page specifications](page-specs.md) — layout zones, content priority, states,
+  copy rules for every page.
+- [Design system](product-design-system.md) — tokens, typography, components, state
+  semantics.
+- [Prototype flows](flows.md) — local first-run, blocked/fix, audit, remote
+  operator, remote errors.
+- [Validation](validation.md) — heuristic/task walkthrough and acceptance.
+- [Penpot build and handoff](penpot.md) — Penpot Cloud file structure, frames,
+  components, export, and implementation mapping.
+- [Clickable desktop prototype](prototype/README.md) — open `index.html` for the
+  static reference; not production code.
+
+## Prototype
+
+Open `prototype/index.html` in a browser. It is a static, data-mock desktop
+prototype with:
+
+- local/remote mode toggle;
+- repository switcher;
+- Overview, Setup, Evidence, Repositories, Trust, Instance Operations, Help;
+- setup stepper, evidence drawer, add-repo modal, theme/mode context.
+
+It is intentionally not wired to any API. Do not treat mock values as product
+truth.
+
+## What this round does not do
+
+- No production UI implementation or CSS changes.
+- No mobile design.
+- No release/tag/PyPI changes; release freeze stays.
+- No backend/API, auth, tenant, HA, or Managed HSM changes.
+- No production claims for Remote UI or target service.
+
+## Penpot status
+
+The approved primary tool is Penpot Cloud. A Penpot file cannot be created
+without a signed-in workspace, so this checkout contains the Penpot-ready
+specification and a clickable reference prototype. See
+[penpot.md](penpot.md) for the exact file structure and build steps.

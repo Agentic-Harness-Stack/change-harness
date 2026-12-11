@@ -87,3 +87,15 @@ in the ADR index/status JSON.
 | [ui/testing.md](ui/testing.md) | target | Playwright/axe/visual/usability plan; not yet in CI. |
 | [ui/content.md](ui/content.md) | target | Shared content/vocabulary contract. |
 | [verification/conformance-vectors.md](verification/conformance-vectors.md) | target | Design fixtures and negative cases for verifier/evidence conformance; not executable tests. |
+| [ui/README.md](ui/README.md) | index | UI design index; links current baseline, Remote UI status, and target UI v2. |
+| [ui/product-system-v2/README.md](ui/product-system-v2/README.md) | target | UI v2 product thesis and design index; not live. |
+| [ui/product-system-v2/product-brief.md](ui/product-system-v2/product-brief.md) | target | Personas, jobs, top tasks, glossary, copy rules. |
+| [ui/product-system-v2/information-architecture.md](ui/product-system-v2/information-architecture.md) | target | Dual-mode shell, capabilities, page inventory, state model. |
+| [ui/product-system-v2/page-specs.md](ui/product-system-v2/page-specs.md) | target | Detailed desktop page layout/content/state specs. |
+| [ui/product-system-v2/product-design-system.md](ui/product-system-v2/product-design-system.md) | target | Tokens, typography, components, state semantics. |
+| [ui/product-system-v2/flows.md](ui/product-system-v2/flows.md) | target | Local/remote prototype flows and error branches. |
+| [ui/product-system-v2/validation.md](ui/product-system-v2/validation.md) | target | Task walkthrough, heuristics, acceptance. |
+| [ui/product-system-v2/prototype/README.md](ui/product-system-v2/prototype/README.md) | target | Static clickable desktop prototype; data mock, not production. |
+| [ui/product-system-v2/prototype/screenshots/README.md](ui/product-system-v2/prototype/screenshots/README.md) | target | Desktop 1440×1024 captures of the UI v2 prototype. |
+| [ui/product-system-v2/penpot.md](ui/product-system-v2/penpot.md) | target | Penpot file/frame/component/handoff plan; Cloud access blocked. |
+

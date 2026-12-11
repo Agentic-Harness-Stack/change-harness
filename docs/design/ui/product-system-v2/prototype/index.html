@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Change Harness UI v2 — Product Prototype</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <div class="prototype-banner">产品设计原型 · 桌面端 · 非生产界面 · 数据为示例</div>
+  <div class="shell" id="shell">
+    <aside class="sidebar" aria-label="仓库导航">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">◒</span>
+        <div><strong>Change Harness</strong><span class="brand-sub">Protection console</span></div>
+      </div>
+      <button class="repo-picker" type="button" id="repo-picker">acme/payments <span>⌄</span></button>
+      <div class="side-label">仓库</div>
+      <nav class="repo-list" aria-label="仓库列表">
+        <button class="repo-row active" type="button" data-repo="payments">
+          <span class="repo-dot warn"></span><span><strong>acme/payments</strong><small>需要处理 · 2 分钟前</small></span>
+        </button>
+        <button class="repo-row" type="button" data-repo="identity">
+          <span class="repo-dot ok"></span><span><strong>acme/identity</strong><small>保护已生效 · 1 小时前</small></span>
+        </button>
+        <button class="repo-row" type="button" data-repo="edge">
+          <span class="repo-dot muted"></span><span><strong>platform/edge</strong><small>待验证 · 昨天</small></span>
+        </button>
+      </nav>
+      <button class="btn btn-ghost add-repo" type="button" data-open="add-repo">＋ 添加仓库</button>
+      <div class="side-bottom">
+        <button class="side-link" type="button" data-page="help">帮助与术语</button>
+        <button class="side-link" type="button">切换到深色</button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="contextbar">
+        <div class="context-main">
+          <span class="context-kicker" id="context-kicker">仓库</span>
+          <strong id="context-title">acme/payments</strong>
+          <span class="status-pill warn" id="context-status">需要处理</span>
+          <span class="context-meta" id="context-meta">本地检出 · 2 分钟前检查</span>
+        </div>
+        <div class="context-actions">
+          <div class="mode-toggle" role="group" aria-label="模式">
+            <button class="active" type="button" data-mode="local">本地</button>
+            <button type="button" data-mode="remote">远程</button>
+          </div>
+          <button class="btn btn-ghost" type="button">刷新</button>
+          <button class="btn btn-icon" type="button" aria-label="更多操作">⋯</button>
+        </div>
+      </header>
+
+      <nav class="tabs" aria-label="仓库区域">
+        <button class="tab active" type="button" data-page="overview">概览</button>
+        <button class="tab" type="button" data-page="setup">接入</button>
+        <button class="tab" type="button" data-page="evidence">证据</button>
+        <button class="tab" type="button" data-page="trust">信任与权限</button>
+        <button class="tab operator-only" type="button" data-page="operations">实例运维</button>
+      </nav>
+
+      <main id="main" class="main" tabindex="-1">
+        <section class="page active" id="page-overview">
+          <div class="page-head">
+            <span class="eyebrow">概览</span>
+            <h1>仓库保护状态</h1>
+            <p>确认当前保护结论、阻塞项和唯一下一步。</p>
+          </div>
+
+          <div class="overview-grid">
+            <div class="overview-main">
+              <section class="status-hero">
+                <div class="status-line"><span class="status-pill warn">需要处理</span><span class="muted">最近检查：2 分钟前</span></div>
+                <h2>Required check 尚未生成最新证据</h2>
+                <p>仓库已接入 Change Harness，但保护快照不完整。完成接入验证后，才会显示“保护已生效”。</p>
+                <div class="actions">
+                  <button class="btn btn-primary" type="button" data-page="setup">继续接入</button>
+                  <button class="btn btn-secondary" type="button" data-page="evidence">查看证据</button>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head"><div><h2>阻塞项</h2><p>最多展示 3 条；全部处理后才可生成保护快照。</p></div><button class="link" type="button">查看全部 5 项</button></div>
+                <ul class="blocker-list">
+                  <li><span class="severity high">高</span><div><strong>Required check 未生效</strong><p>默认分支尚未要求 change-harness/verdict。完成验证后会提供 ruleset 交接。</p></div><button class="btn btn-ghost btn-small" type="button" data-page="setup">处理</button></li>
+                  <li><span class="severity medium">中</span><div><strong>Canary 尚未通过</strong><p>正/反 canary 未完成，保护快照缺少最新验证。</p></div><button class="btn btn-ghost btn-small" type="button" data-page="setup">处理</button></li>
+                  <li><span class="severity low">低</span><div><strong>Reviewer 席位未测试</strong><p>3 个席位中有 1 个尚未完成测试。</p></div><button class="btn btn-ghost btn-small" type="button" data-page="trust">查看</button></li>
+                </ul>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head"><div><h2>证据摘要</h2><p>先看结论，再展开具体证据。</p></div><button class="link" type="button" data-page="evidence">全部证据</button></div>
+                <div class="summary-grid">
+                  <article class="summary-card"><span class="status-pill danger">未验证</span><h3>裁决</h3><p>0 条账本事件；尚未在界面内验证。</p></article>
+                  <article class="summary-card"><span class="status-pill warn">需注意</span><h3>就绪</h3><p>本地通过；远程未运行。</p></article>
+                  <article class="summary-card"><span class="status-pill warn">需注意</span><h3>信任</h3><p>6/7 项信任元数据存在。</p></article>
+                </div>
+              </section>
+            </div>
+
+            <aside class="rail">
+              <section class="rail-card accent">
+                <span class="eyebrow">下一步</span>
+                <h3>完成接入验证</h3>
+                <p>在本地终端运行验证，然后回到这里检查保护快照。</p>
+                <button class="btn btn-primary full" type="button" data-page="setup">继续接入</button>
+              </section>
+              <section class="rail-card">
+                <span class="eyebrow">证据新鲜度</span>
+                <div class="mini-row"><span>保护快照</span><strong class="warn-text">缺失</strong></div>
+                <div class="mini-row"><span>最近 canary</span><strong class="warn-text">未通过</strong></div>
+                <div class="mini-row"><span>Root 签名</span><strong class="ok-text">已验证</strong></div>
+              </section>
+              <section class="rail-card quiet">
+                <span class="eyebrow">需要协助？</span>
+                <p>查看接入文档，或运行 <code>ch doctor</code> 获取诊断。</p>
+                <button class="link" type="button" data-page="help">打开帮助</button>
+              </section>
+            </aside>
+          </div>
+        </section>
+
+        <section class="page" id="page-setup">
+          <div class="page-head"><span class="eyebrow">接入</span><h1>仓库接入</h1><p>按步骤完成保护配置；敏感动作保留在终端或浏览器完成。</p></div>
+          <div class="setup-grid">
+            <aside class="stepper" aria-label="接入步骤">
+              <button class="step done" type="button" data-step="1"><span>1</span><div><strong>准备</strong><small>已完成</small></div></button>
+              <button class="step active" type="button" data-step="2"><span>2</span><div><strong>身份与凭据</strong><small>进行中</small></div></button>
+              <button class="step" type="button" data-step="3"><span>3</span><div><strong>Root 与评审</strong><small>待开始</small></div></button>
+              <button class="step" type="button" data-step="4"><span>4</span><div><strong>验证</strong><small>待开始</small></div></button>
+            </aside>
+            <div class="setup-main">
+              <section class="panel step-panel active" data-step-panel="2">
+                <div class="panel-head"><div><span class="eyebrow">步骤 2 / 4</span><h2>配置身份与凭据</h2><p>安装 GitHub App、创建 environment 与密钥；这些动作必须在受控环境完成。</p></div><span class="status-pill warn">进行中</span></div>
+                <div class="callout"><strong>不会在页面内接收密钥。</strong> 控制台只展示状态、命令和验证结果；App 私钥、secret、root 材料不会进入浏览器。</div>
+                <ol class="task-list">
+                  <li><div><strong>安装 GitHub App</strong><p>在组织内安装 Change Harness App，并限制到当前仓库。</p></div><button class="btn btn-ghost btn-small" type="button">打开安装页</button><span class="status-pill ok">已完成</span></li>
+                  <li><div><strong>创建 environment 与密钥</strong><p>在受控终端运行交接命令；完成后回到这里重新检查。</p></div><button class="btn btn-ghost btn-small" type="button">复制命令</button><span class="status-pill warn">待完成</span></li>
+                  <li><div><strong>确认绑定</strong><p>验证仓库、environment 和 App 安装范围一致。</p></div><button class="btn btn-primary btn-small" type="button">重新检查</button><span class="status-pill muted">未验证</span></li>
+                </ol>
+                <div class="handoff"><span class="eyebrow">终端交接</span><pre>ch bootstrap --repo acme/payments --apply</pre><button class="btn btn-ghost btn-small" type="button">复制</button></div>
+              </section>
+              <section class="panel step-panel" data-step-panel="1">
+                <div class="panel-head"><div><span class="eyebrow">步骤 1 / 4</span><h2>准备仓库</h2><p>确认本地检出、配置与 profile。</p></div><span class="status-pill ok">已完成</span></div>
+                <ul class="task-list"><li><div><strong>检测仓库</strong><p>已发现 change-harness.yaml 和 profiles/change-harness.json。</p></div><span class="status-pill ok">已完成</span></li></ul>
+              </section>
+              <section class="panel step-panel" data-step-panel="3">
+                <div class="panel-head"><div><span class="eyebrow">步骤 3 / 4</span><h2>Root 与评审</h2><p>配置 root、评审席位和评审策略。</p></div><span class="status-pill muted">待开始</span></div>
+                <div class="callout">Root 私钥与 reviewer 公钥导入必须在终端完成；本页只展示状态与交接命令。</div>
+              </section>
+              <section class="panel step-panel" data-step-panel="4">
+                <div class="panel-head"><div><span class="eyebrow">步骤 4 / 4</span><h2>验证保护</h2><p>启用 required check，运行 canary，并生成保护快照。</p></div><span class="status-pill muted">待开始</span></div>
+                <div class="callout">验证完成前，概览页保持“需要处理”，不会显示“保护已生效”。</div>
+              </section>
+            </div>
+            <aside class="rail">
+              <section class="rail-card"><span class="eyebrow">本步会改变什么</span><p>安装 App、创建 environment、写入 secret 引用。</p><span class="eyebrow">不会做什么</span><p>不会在浏览器接收私钥、不会合并 PR、不会修改业务代码。</p></section>
+              <section class="rail-card quiet"><span class="eyebrow">需要帮助？</span><p>查看接入文档，或在终端运行 <code>ch doctor</code>。</p></section>
+            </aside>
+          </div>
+        </section>
+
+        <section class="page" id="page-evidence">
+          <div class="page-head"><span class="eyebrow">证据</span><h1>证据与验证</h1><p>先查看摘要，再展开具体证据；没有新鲜证据就不显示绿色。</p></div>
+          <div class="evidence-grid">
+            <div class="evidence-main">
+              <div class="summary-grid">
+                <article class="summary-card"><span class="status-pill danger">未验证</span><h3>裁决</h3><p>0 条账本事件；尚未在界面内验证。</p></article>
+                <article class="summary-card"><span class="status-pill warn">需注意</span><h3>就绪</h3><p>本地通过；远程未运行。</p></article>
+                <article class="summary-card"><span class="status-pill warn">需注意</span><h3>信任</h3><p>6/7 项信任元数据存在。</p></article>
+              </div>
+              <section class="panel">
+                <div class="panel-head"><div><h2>证据记录</h2><p>按时间、类型和状态筛选。</p></div><div class="filters"><button class="chip active" type="button">全部</button><button class="chip" type="button">裁决</button><button class="chip" type="button">验证</button><button class="chip" type="button">信任</button></div></div>
+                <div class="evidence-table">
+                  <div class="evidence-row head"><span>证据</span><span>类型</span><span>时间</span><span>状态</span><span></span></div>
+                  <button class="evidence-row" type="button" data-open="evidence-drawer"><span><strong>Required check 尚未生效</strong><small>默认分支 ruleset 未包含 change-harness/verdict</small></span><span>就绪</span><span>2 分钟前</span><span class="status-pill warn">需注意</span><span>查看</span></button>
+                  <button class="evidence-row" type="button" data-open="evidence-drawer"><span><strong>Canary 正例未运行</strong><small>缺少最近一次正向验证</small></span><span>验证</span><span>今天</span><span class="status-pill muted">未验证</span><span>查看</span></button>
+                  <button class="evidence-row" type="button" data-open="evidence-drawer"><span><strong>Root 公钥指纹</strong><small>root_2026_01 · 已签名</small></span><span>信任</span><span>昨天</span><span class="status-pill ok">已验证</span><span>查看</span></button>
+                  <button class="evidence-row" type="button" data-open="evidence-drawer"><span><strong>Reviewer 席位测试</strong><small>3 席中 2 席通过</small></span><span>信任</span><span>昨天</span><span class="status-pill warn">需注意</span><span>查看</span></button>
+                </div>
+              </section>
+            </div>
+            <aside class="rail">
+              <section class="rail-card"><span class="eyebrow">状态说明</span><div class="mini-row"><span class="status-pill ok">已验证</span><span>有新鲜证明</span></div><div class="mini-row"><span class="status-pill warn">需注意</span><span>有缺口或过期</span></div><div class="mini-row"><span class="status-pill muted">未验证</span><span>没有执行或不可用</span></div></section>
+              <section class="rail-card quiet"><span class="eyebrow">边界</span><p>界面展示证据，不替代账本、签名和 root 验证。</p></section>
+            </aside>
+          </div>
+        </section>
+
+        <section class="page" id="page-repos">
+          <div class="page-head"><span class="eyebrow">仓库</span><h1>全部仓库</h1><p>选择仓库并查看当前需要处理的事项。</p></div>
+          <section class="panel">
+            <div class="panel-head"><div><h2>仓库</h2><p>本地模式仅显示当前检出；远程模式显示 tenant 内仓库。</p></div><button class="btn btn-primary btn-small" type="button" data-open="add-repo">添加仓库</button></div>
+            <div class="repo-table">
+              <div class="repo-table-row head"><span>仓库</span><span>状态</span><span>最近检查</span><span>下一步</span><span></span></div>
+              <div class="repo-table-row"><span><strong>acme/payments</strong><small>本地检出</small></span><span class="status-pill warn">需要处理</span><span>2 分钟前</span><span>完成接入验证</span><button class="btn btn-ghost btn-small" type="button" data-repo="payments" data-page="overview">打开</button></div>
+              <div class="repo-table-row"><span><strong>acme/identity</strong><small>本地检出</small></span><span class="status-pill ok">保护已生效</span><span>1 小时前</span><span>无需操作</span><button class="btn btn-ghost btn-small" type="button" data-repo="identity" data-page="overview">打开</button></div>
+              <div class="repo-table-row"><span><strong>platform/edge</strong><small>本地检出</small></span><span class="status-pill muted">待验证</span><span>昨天</span><span>生成保护快照</span><button class="btn btn-ghost btn-small" type="button" data-repo="edge" data-page="overview">打开</button></div>
+            </div>
+          </section>
+        </section>
+
+        <section class="page" id="page-trust">
+          <div class="page-head"><span class="eyebrow">信任与权限</span><h1>仓库信任配置</h1><p>查看 Reviewer 席位、Root、评审策略和凭据边界。</p></div>
+          <div class="trust-grid">
+            <section class="panel">
+              <div class="panel-head"><div><h2>评审席位（Reviewer）</h2><p id="seat-caption">最低 3 席，可按资源扩展；公钥和测试状态。</p></div><div class="panel-actions"><button class="btn btn-ghost btn-small" type="button" data-add-seat>添加席位</button><button class="btn btn-ghost btn-small" type="button">交接命令</button></div></div>
+              <div class="seat-grid" id="seat-grid">
+                <article class="seat"><div><strong>primary_reviewer</strong><span class="status-pill ok">已测试</span></div><p>负责人：alice</p><p>公钥：已导入</p><button class="link" type="button">查看详情</button></article>
+                <article class="seat"><div><strong>adversarial_reviewer</strong><span class="status-pill warn">待测试</span></div><p>负责人：bob</p><p>公钥：已导入</p><button class="link" type="button">查看详情</button></article>
+                <article class="seat"><div><strong>contracts_reviewer</strong><span class="status-pill muted">未配置</span></div><p>负责人：未注册</p><p>公钥：未导入</p><button class="link" type="button">查看交接</button></article>
+                <button class="seat add-seat" type="button" data-add-seat><strong>＋ 添加席位</strong><p>最低 3 席；有资源可扩展更多评审人。</p><small>新增席位后需更新评审策略和 seat registry。</small></button>
+              </div>
+            </section>
+            <section class="panel"><div class="panel-head"><div><h2>Root 与策略</h2><p>信任根、评审策略和风险上限。</p></div></div><div class="kv"><div><span>Root 指纹</span><strong>root_2026_01 · 已验证</strong></div><div><span>评审策略</span><strong>2-of-3 · 高风险需 adversarial</strong></div><div><span>风险上限</span><strong>R1</strong></div><div><span>常设授权</span><strong class="warn-text">1 项待确认</strong></div></div></section>
+            <section class="panel"><div class="panel-head"><div><h2>凭据与轮换</h2><p>只展示引用和状态，不显示 secret。</p></div></div><div class="kv"><div><span>GitHub App</span><strong>已安装</strong></div><div><span>Signer</span><strong>已配置</strong></div><div><span>上次轮换</span><strong>30 天前</strong></div><div><span>下一次轮换</span><strong>建议 60 天内</strong></div></div></section>
+          </div>
+        </section>
+
+        <section class="page" id="page-operations">
+          <div class="page-head"><span class="eyebrow">实例运维</span><h1>Change Harness 实例</h1><p>R3、canary、策略与实例健康；仅平台/安全操作员可见。</p></div>
+          <div class="ops-grid">
+            <section class="panel"><div class="panel-head"><div><h2>R3 启用</h2><p>Gate 自身的发布就绪，不是用户工程部署。</p></div><span class="status-pill warn">未就绪</span></div><ul class="check-list"><li><span class="status-pill danger">失败</span><div><strong>Root 风险上限</strong><p>当前 R1；R3 需要 R3。</p></div></li><li><span class="status-pill danger">失败</span><div><strong>Canary</strong><p>缺少 R3 canary 报告。</p></div></li><li><span class="status-pill ok">通过</span><div><strong>Policy bundle</strong><p>版本与实例一致。</p></div></li></ul></section>
+            <section class="panel"><div class="panel-head"><div><h2>Canary</h2><p>最近一次正/反验证。</p></div></div><div class="kv"><div><span>正 canary</span><strong class="warn-text">未运行</strong></div><div><span>反 canary</span><strong class="ok-text">通过</strong></div><div><span>最近运行</span><strong>2 天前</strong></div></div></section>
+            <section class="panel"><div class="panel-head"><div><h2>实例健康</h2><p>服务、审计与存储。</p></div></div><div class="kv"><div><span>Control plane</span><strong class="ok-text">健康</strong></div><div><span>审核日志</span><strong class="ok-text">正常</strong></div><div><span>Store</span><strong class="ok-text">正常</strong></div></div></section>
+            <section class="panel"><div class="panel-head"><div><h2>发布与回滚</h2><p>版本、迁移和上一 digest。</p></div></div><div class="kv"><div><span>当前版本</span><strong>0.1.0.dev0</strong></div><div><span>镜像 digest</span><strong class="mono">sha256:65f6…</strong></div><div><span>回滚准备</span><strong class="ok-text">已记录</strong></div></div></section>
+          </div>
+        </section>
+
+        <section class="page" id="page-help">
+          <div class="page-head"><span class="eyebrow">帮助</span><h1>帮助与术语</h1><p>版本、安全边界和文档入口。</p></div>
+          <div class="help-grid">
+            <section class="panel"><h2>保护状态</h2><div class="glossary"><div><strong>未配置</strong><p>尚未完成本地配置或绑定。</p></div><div><strong>待验证</strong><p>已有配置，但缺少新鲜保护快照。</p></div><div><strong>保护已生效</strong><p>快照、证据和 required check 全部通过。</p></div><div><strong>需要处理</strong><p>存在阻塞项或证据过期。</p></div></div></section>
+            <section class="panel"><h2>安全边界</h2><p>控制台不读取 token，不接收 App 私钥、secret 或 root 材料；敏感操作通过终端或浏览器交接完成。</p><h2>文档</h2><p><a href="#">安装与接入</a> · <a href="#">Root ceremony</a> · <a href="#">证据与账本</a></p></section>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-head"><strong id="drawer-title">证据详情</strong><button class="btn btn-icon" type="button" data-close="drawer" aria-label="关闭">×</button></div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <div class="modal-backdrop" id="modal-backdrop" hidden>
+    <form class="modal" id="add-repo-form" role="dialog" aria-modal="true" aria-labelledby="add-repo-title">
+      <div class="modal-head"><h2 id="add-repo-title">添加仓库</h2><button class="btn btn-icon" type="button" data-close="modal" aria-label="关闭">×</button></div>
+      <p class="muted">输入本地检出的绝对路径。只写本地工作区注册表，不创建 App、密钥或 root。</p>
+      <label class="field"><span>本地路径</span><input type="text" placeholder="/home/you/src/repo" required></label>
+      <label class="field"><span>owner/name（可选）</span><input type="text" placeholder="owner/name"></label>
+      <div class="modal-actions"><button class="btn btn-ghost" type="button" data-close="modal">取消</button><button class="btn btn-primary" type="submit">添加</button></div>
+    </form>
+  </div>
+</body>
+</html>
