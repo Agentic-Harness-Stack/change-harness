@@ -28,7 +28,7 @@
       "title": "Target layout and C0 migration",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Amended by ADR 0040: current flat tree authoritative; no moves; target sketch.",
+      "note": "Long-term target sketch; current experimental domain layout ratified 2026-12-11; no further moves without a new ADR; amended by ADR 0040.",
       "scope": "target",
       "amended_by": [
         "0040"
@@ -427,9 +427,11 @@
       "file": "0039-source-and-test-layout.md",
       "id": "0039",
       "title": "Break the verification cycle before any package move",
-      "status": "Proposed",
+      "status": "Accepted",
       "implementation": "partial",
-      "note": "Slice 0 only (canonical extraction + SCC/import test + test/package prerequisites); the 56-module/238-test map is a non-normative candidate. Code: PR #694."
+      "note": "Slice 0 normative; owner-ratified current experimental domain layout (#694, #718); the 56-module/238-test map is non-normative; no further moves without a new ADR.",
+      "scope": "transitional",
+      "implemented_by": "#694, #718"
     },
     {
       "file": "0040-v0-1-authority-decisions.md",
@@ -437,7 +439,7 @@
       "title": "v0.1 authority decisions — minimal C0, no-root preview, current layout, experimental control plane",
       "status": "Accepted",
       "implementation": "partial",
-      "note": "Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; implementation pending Slice 0; #672 closed without the ruleset verdict/root-approval control.",
+      "note": "Owner-direction decision record: minimal C0, no-root preview, current layout, experimental control plane; Slice 0 landed and the current experimental domain layout is ratified (2026-12-11); #672 closed without the ruleset verdict/root-approval control.",
       "amended_by": [
         "0041",
         "0042"

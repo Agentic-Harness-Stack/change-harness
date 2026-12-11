@@ -34,6 +34,10 @@ All notable changes to Change Harness are recorded here. The format is based on
 
 ### Documentation
 
+- ADR 0001/0039/0040: ratified the already-landed, owner-authorized
+  domain/test/service layout as the **current experimental domain layout**.
+  ADR 0001 remains the long-term target sketch; ADR 0039 is accepted for the
+  experimental framework; no further directory moves without a new ADR.
 - `brand/`: removed the organization-wide and sibling-project marks from this
   repository; the project's own mark moved to the optimized repository-local
   `docs/assets/change-harness.png`, and both READMEs reference only that copy.

@@ -11,8 +11,9 @@ The historical migration rationale is in
 [directory-structure.md](directory-structure.md); the control-plane boundary is
 recorded in [ADR 0038](../../adr/0038-control-plane-boundary.md); the module-level
 mapping and cycle-breaking plan are in [source-layout.md](source-layout.md) and
-[ADR 0039](../../adr/0039-source-and-test-layout.md). Until those are accepted and
-implemented, the table below remains the current contract.
+[ADR 0039](../../adr/0039-source-and-test-layout.md). ADR 0039 is accepted for the
+current experimental domain layout (owner-ratified 2026-12-11); the table below
+remains the current machine-checked contract, and further moves need a new ADR.
 
 **Product/repository target (ADR 0041-0044; ADR 0045 reviewed evidence/landing target; not live):** `change-harness` is one
 product repository. The final product compiles and deploys one tool/image/chart
