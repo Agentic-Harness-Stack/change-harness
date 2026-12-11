@@ -443,6 +443,9 @@ async function main() {
         result_tree_sha: permit.result_tree_sha,
         report_digest: report.report_digest,
         evidence_bundle_digest: permit.evidence_bundle_digest,
+        // The verdict check-run is optional in old permits; when present it must
+        // name the App-owned check that is being merged.
+        check_run_id: permit.check_run_id ?? null,
         // Which root authorized this event, or null for a change that needed none.
         // The permit carries this from the verified root-approval document. The
         // key is always written, even when null, so a reader can distinguish a
@@ -516,7 +519,8 @@ async function main() {
       run.name === "change-harness/verdict" &&
       run.app?.id === expectedCheckAppId &&
       run.conclusion === "success" &&
-      run.external_id === report.external_id,
+      run.external_id === report.external_id &&
+      (!permit.check_run_id || run.id === permit.check_run_id),
   );
   if (!verdict) refuse("no successful App-owned verdict for the current head");
 
@@ -544,7 +548,7 @@ async function main() {
     await appendLedgerEvent("FAILED", { state: "FAILED", consumed_seq: consumed.seq, reason: error.message, merge_commit_sha: merged.sha });
     throw error;
   }
-  const receipt = await appendLedgerEvent("MERGED", { state: "MERGED", consumed_seq: consumed.seq, merge_commit_sha: merged.sha, result_tree_sha: mergeCommit.tree.sha });
+  const receipt = await appendLedgerEvent("MERGED", { state: "MERGED", consumed_seq: consumed.seq, merge_commit_sha: merged.sha, result_tree_sha: mergeCommit.tree.sha, merge_style: "squash" });
   console.log(JSON.stringify({ ok: true, sha: merged.sha, permit_id: permit.permit_id, ledger_seq: receipt.seq, strategy, risk_class: riskClass, candidate_tree_sha: candidate.predictedTreeSha }, null, 2));
 }
 
