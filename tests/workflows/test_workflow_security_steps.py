@@ -17,6 +17,9 @@ ADMISSION_WORKFLOWS = {
     "verdict": REPO / ".github" / "workflows" / "verdict.yml",
     "enforce": REPO / ".github" / "workflows" / "change-harness-enforce.yml",
 }
+# enforce.yml makes the live-author resolution unconditional; only verdict.yml
+# still has the opt-in CHANGE_HARNESS_AUTHOR_OVERLAY switch.
+OVERLAY_WORKFLOWS = {"verdict": ADMISSION_WORKFLOWS["verdict"]}
 ADMISSION_STEP = "- name: Resolve admission quorum inputs"
 ADMISSION_STEP_END = "- name: Recompute trusted evidence"
 
@@ -115,7 +118,7 @@ def overlay_branches(step: str) -> tuple[str, str]:
 
 class AdmissionAuthorOverlayTests(unittest.TestCase):
     def test_admission_steps_read_the_overlay_variable(self) -> None:
-        for name, path in ADMISSION_WORKFLOWS.items():
+        for name, path in OVERLAY_WORKFLOWS.items():
             step = admission_step(path)
             with self.subTest(workflow=name):
                 self.assertIn(
@@ -125,7 +128,7 @@ class AdmissionAuthorOverlayTests(unittest.TestCase):
                 )
 
     def test_overlay_decision_defaults_off_and_refuses_unknown_values(self) -> None:
-        for name, path in ADMISSION_WORKFLOWS.items():
+        for name, path in OVERLAY_WORKFLOWS.items():
             step = admission_step(path)
             code = overlay_decision_block(step)
             with self.subTest(workflow=name):
@@ -136,7 +139,7 @@ class AdmissionAuthorOverlayTests(unittest.TestCase):
                 self.assertIn("exit 1", code)
 
     def test_author_is_resolved_and_passed_only_when_enabled(self) -> None:
-        for name, path in ADMISSION_WORKFLOWS.items():
+        for name, path in OVERLAY_WORKFLOWS.items():
             step = admission_step(path)
             code = "\n".join(
                 line for line in step.splitlines() if not line.lstrip().startswith("#")
@@ -162,7 +165,7 @@ class AdmissionAuthorOverlayTests(unittest.TestCase):
                 self.assertIn('"${AUTHOR_ARGS[@]}" \\', step)
 
     def test_disabled_overlay_records_the_compensating_control(self) -> None:
-        for name, path in ADMISSION_WORKFLOWS.items():
+        for name, path in OVERLAY_WORKFLOWS.items():
             step = admission_step(path)
             _, disabled = overlay_branches(step)
             with self.subTest(workflow=name):
@@ -175,14 +178,14 @@ class AdmissionAuthorOverlayTests(unittest.TestCase):
                 self.assertIn("compensating control", disabled.lower())
 
     def test_admission_steps_keep_ttl(self) -> None:
-        for name, path in ADMISSION_WORKFLOWS.items():
+        for name, path in OVERLAY_WORKFLOWS.items():
             step = admission_step(path)
             with self.subTest(workflow=name):
                 self.assertIn("GH_TOKEN: ${{ github.token }}", step)
                 self.assertIn("--max-attestation-ttl-seconds 86400 \\", step)
 
     def test_enabled_overlay_fails_closed_when_author_is_missing(self) -> None:
-        for name, path in ADMISSION_WORKFLOWS.items():
+        for name, path in OVERLAY_WORKFLOWS.items():
             step = admission_step(path)
             enabled, _ = overlay_branches(step)
             with self.subTest(workflow=name):
@@ -230,7 +233,7 @@ class AuthorOverlayShellTests(unittest.TestCase):
             ("on", "true"),
             ("1", "true"),
         )
-        for name, path in ADMISSION_WORKFLOWS.items():
+        for name, path in OVERLAY_WORKFLOWS.items():
             for value, expected in values:
                 with self.subTest(workflow=name, value=value):
                     completed = self.run_decision(path, value)
@@ -238,7 +241,7 @@ class AuthorOverlayShellTests(unittest.TestCase):
                     self.assertEqual(completed.stdout, expected)
 
     def test_unknown_value_is_refused(self) -> None:
-        for name, path in ADMISSION_WORKFLOWS.items():
+        for name, path in OVERLAY_WORKFLOWS.items():
             for value in ("yes", "enabled", "TRUE "):
                 with self.subTest(workflow=name, value=value):
                     completed = self.run_decision(path, value)
